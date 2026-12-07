@@ -19,17 +19,15 @@ import { orderedPhotos, shownAssetOf } from './book.js';
 import { handmadeMeasured } from './measured.js';
 import type { SourceBook } from './source.js';
 import type { HandmadeFitFlag, HandmadePhoto } from './types.js';
+import { STYLE_PASS, stylePasses } from '../style/thresholds.js';
 
 // ── The pass rule and its words ──────────────────────────────────────────────
 
-export const HANDMADE_PASS = { fit: 0.7, sameHand: 0.6 } as const;
+/** The one same-hand pass line (style/thresholds.ts): a handmade book is one of its callers. */
+export const HANDMADE_PASS = STYLE_PASS;
 
 /** true: the same hand; false: drifted; undefined: not checked yet. */
-export const handmadePasses = (h: QcHandmade | undefined): boolean | undefined => {
-  if (!h) return undefined;
-  if (!(h.fit.score >= HANDMADE_PASS.fit)) return false;
-  return h.sameHand === undefined || h.sameHand >= HANDMADE_PASS.sameHand;
-};
+export const handmadePasses = (h: QcHandmade | undefined): boolean | undefined => stylePasses(h);
 
 export const FIT_FLAG_WORDS: Record<HandmadeFitFlag, string> = {
   thin_lines: 'lines too thin',

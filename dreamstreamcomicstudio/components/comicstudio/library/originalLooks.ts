@@ -68,3 +68,67 @@ export function pendingOriginalLook(): string | undefined {
     sessionStorage.removeItem(pendingKey);
   } catch { /* An unavailable or expired selection simply opens the ordinary form. */ }
 }
+
+/**
+ * A published Original's look actions, as one row on its Library card and on its End card (STY-5; LAY-5 adds "Use this
+ * page design" to the same row). "Start a comic like this" opens New comic led by the look; "Use this look" (signed in)
+ * offers New comic or one of the person's comics. The buttons' names say the book.
+ */
+export const LOOK_ACTIONS = {
+  start: 'Start a comic like this',
+  use: 'Use this look',
+  startLabel: (title: string) => `Start a comic like ${title}`,
+  useLabel: (title: string) => `Use the look of ${title}`
+} as const;
+
+/** The app addresses the End card's look actions lead to (the reader's page is its own document: full navigations). */
+export function lookActionHrefs(slug: string): { start: string; use: string } {
+  const s = encodeURIComponent(slug);
+  return { start: `/?view=dashboard&look=${s}`, use: `/?view=gallery&uselook=${s}` };
+}
+
+/** A published Original's key for its slug ("DSOriginalWest001" → "glass-hills"); undefined for a held or unknown book. */
+export function publishedOriginalKey(slug: string): OriginalKey | undefined {
+  const key = originalKeyForSlug(slug);
+  return key && isPublishableOriginal(key) ? key : undefined;
+}
+
+/**
+ * The real look "Start a comic like this" carries into the new comic (`styleSource`, STY-5): sent only while the idea
+ * still holds that look's Art direction line, so a person who deleted it (or wrote another) starts without it.
+ */
+export function lookStyleSource(slug: string | undefined, idea: string | undefined): { kind: 'original'; key: OriginalKey } | undefined {
+  if (!slug || !idea) return undefined;
+  const key = publishedOriginalKey(slug);
+  const art = originalLook(slug)?.brief.split('\n').find((line) => line.startsWith('Art direction:'));
+  return key && art && idea.split('\n').some((line) => line.trim() === art) ? { kind: 'original', key } : undefined;
+}
+
+/**
+ * The look a new comic is created with (`styleSource`): the Full form's and Make my comic's alike, so "Start a comic like
+ * this" carries the real look whichever way the person starts. Not for a handmade book (its look is its own pages), nor
+ * for Make my comic with drawings of their own (those lead its look, KID-4's "Like your drawing").
+ */
+export function createStyleSource(
+  slug: string | undefined,
+  idea: string | undefined,
+  start?: 'handmade' | 'simple',
+  drawings = 0
+): { kind: 'original'; key: OriginalKey } | undefined {
+  if (start === 'handmade' || (start === 'simple' && drawings > 0)) return undefined;
+  return lookStyleSource(slug, idea);
+}
+
+/** The Original whose "Use this look" an End card link asked for (`/?view=gallery&uselook=<slug>`), read once. */
+export function pendingUseLook(): string | undefined {
+  try {
+    const url = new URL(window.location.href);
+    const slug = url.searchParams.get('uselook');
+    if (!slug) return undefined;
+    url.searchParams.delete('uselook');
+    window.history.replaceState(window.history.state, '', url);
+    return originalLook(slug) ? slug : undefined;
+  } catch {
+    return undefined;
+  }
+}

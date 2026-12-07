@@ -89,7 +89,16 @@
     "COMIC_QC_V2": "admins",
     // The Director's simple and young voices, the per-comic voice choice and More (docs/features/simple-creation.md).
     // Free: words only, no model call of its own. A kill switch: "off" = everyone hears the balanced voice; + deploy.
-    "COMIC_SIMPLE": "all"
+    "COMIC_SIMPLE": "all",
+    // Your drawings lead (docs/features/style-from-drawings.md): a comic's own drawings as its look on every page.
+    // On for everyone (owner decision #22), kept as a kill switch: "off" = today's behaviour; + deploy.
+    "COMIC_STYLE_SAMPLES": "all",
+    // A preset look's published preview joins its words as an inspiration sample (style-from-drawings.md § Studio
+    // Originals as looks; never the board). Admins first (owner decision #22): off | admins | all; + deploy.
+    "COMIC_LIBRARY_PRESET_BOARD": "admins",
+    // Same hand (docs/features/style-from-drawings.md § Same hand): page 1 that misses the drawings in Exactly pauses the
+    // run until the person chooses (owner decision 7). A kill switch: "off" = a note instead, the run goes on; + deploy.
+    "COMIC_STYLE_PAUSE": "all"
   },
 
   "d1_databases": [

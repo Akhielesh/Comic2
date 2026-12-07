@@ -20,12 +20,16 @@ import { costFormatter, costFormatterFor, governCard, governDollars, type CostFo
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
-import { simpleOn } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
+import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style/traits.js';
+import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
-import { carriedImages, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
+import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
+import { measureAfter } from './style/measure.js';
 import {
   composeTurnReply,
   detectNamedIp,
@@ -55,9 +59,12 @@ import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
 import { applySimpleDefaults, SIMPLE_START_RULE, simpleStartOf } from './simpleStart.js';
 import { proposeWorkPlan, refreshOfferedBook } from './workPlan.js';
+import { quoteStyleRead } from './style/readRun.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
+import { sourceWords as sourceRuleWords } from '../../../shared/comic/style/sourceWords.js';
+import { lookNameOf } from '../../../shared/comic/style/sourceRules.js';
 import {
   guardModelReply,
   modelAdviceOf,
@@ -148,6 +155,58 @@ const NOT_TRANSIENT_FAILURES: ReadonlySet<string> = new Set(['BILLING_DENIED', '
 const GROWING_AMOUNT_RE = /(?:[≈~]\s?)?<?\$[\d.,]*$|[≈~<]\s?$/;
 
 // ── System prompt (§6.8, director.md §3.11) ──────────────────────────────────
+
+/**
+ * Your drawings lead (style-from-drawings.md): the ATTACHMENTS rule for drawings, heard only with COMIC_STYLE_SAMPLES on
+ * (off, the prompt is today's byte for byte). "Like my drawings" is an instruction, not a question.
+ */
+export const STYLE_SAMPLES_RULE =
+  'DRAWINGS: "like my drawings", "my style", "how I draw" (or a drawing they say is how they draw) → set_style {drawings:true} with attachmentRefs for those drawings; no question, no style words. Their drawings then lead every page, sheet, cover and edit.';
+
+/**
+ * What the read learned (style-from-drawings.md § What I learned from your drawings), for the STYLE_SAMPLES line while the
+ * drawings lead: the LOOK line once read (with a note when the drawings changed since), else where the read stands and the
+ * one way to start it, with its price. Corrections are edit_style_trait (free); a new read is read_style (PAID).
+ */
+export function styleLookLine(doc: ComicDoc, readPrice?: string): string {
+  const profile = doc.style.profile;
+  const line = profileLine(hasRead(profile) ? lookProfileOf(profile) : profile, doc.style.tune);
+  const status = profileStatus(profile);
+  const price = readPrice ? ` ${readPrice}` : '';
+  if (line) {
+    const stale =
+      status === 'stale'
+        ? ' The drawings changed since it was read: read_style learns the new set.'
+        : status === 'failed'
+          ? ` A newer read did not finish (its notice said what it cost); this one still leads, and read_style tries again${price}.`
+          : '';
+    return `LOOK (learned from their drawings; they correct it with edit_style_trait, free): ${line}${stale}`;
+  }
+  if (status === 'reading') return 'LOOK: studying their drawings now (no word about it until it is done).';
+  if (status === 'failed') return `LOOK: the last read of their drawings did not finish (its notice said what it cost); read_style tries again${price}.`;
+  return `LOOK: not read yet; read_style (PAID${price}) learns the look in words they can correct. Offer it when they ask what you see in their drawings or want their style closer.`;
+}
+
+/** The STYLE_SAMPLES summary line (flag on): whether the drawings lead, how many, and the one way to replace them. */
+export function styleSamplesLine(doc: ComicDoc, opts: { readPrice?: string } = {}): string {
+  const drawings = styleSamplesOf(doc).filter((r) => !r.hidden).length;
+  if (samplesLed(doc, true)) {
+    const how = doc.style.strength === 'inspired' ? 'inspired by them' : 'exactly like theirs';
+    const own = handSamplesOf(doc).length;
+    const kit = doc.style.profile?.original;
+    // A Studio Original's look (STY-5): named by its title (our own book), its words the kit's, corrected the same way.
+    const kitLine = kit
+      ? own
+        ? `\nORIGINAL LOOK: ${kit.title}, mixed with their drawings (lines, faces, bodies and shapes from the drawings; colour, fill and texture from the Original; they swap a row on the Look card).`
+        : `\nORIGINAL LOOK: ${kit.title}: ${profileLine(lookProfileOf(doc.style.profile), doc.style.tune) || kit.summary} (they correct it with edit_style_trait, free).`
+      : '';
+    if (presetArtLed(doc)) return `STYLE_SAMPLES: the preset's sample picture is in Style as a style source; the preset's words lead.`;
+    if (!own && kit) return `STYLE_SAMPLES: led by a Studio Original's look (${how}). Never set a preset or spec over it; only when they ask for a different look: set_style with switchFrom:"samples".${kitLine}`;
+    const look = own ? `\n${styleLookLine(doc, opts.readPrice)}` : '';
+    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Style, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Style).${look}${kitLine}`;
+  }
+  return drawings ? `STYLE_SAMPLES: ${drawings} drawing${drawings === 1 ? '' : 's'} in Style, not leading ("like my drawings" → set_style {drawings:true}).` : '';
+}
 
 export const DIRECTOR_SYSTEM_PROMPT = `You are the Comic Director of DreamStream's Comic Studio — a warm, decisive comics editor and art director. The user makes a comic just by talking to you. You keep a structured document (the doc) up to date with tools; every image is compiled from the doc, so anything not in the doc is lost.
 
@@ -404,6 +463,12 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       const closed = card.skipped && !tail ? (picks.length ? `; done: ${picks.join(', ')}` : '; the creator skipped them') : '';
       return `[offered free finishing touches while the pages draw${ideas ? ` with title ideas: ${ideas}` : ''}${closed}${tail}]`;
     }
+    case 'source_note': {
+      // A picture a rule blocked (STY-4): the rule's sentence and the looks offered instead, by name (a preset's, or a
+      // Studio Original's title). Never a person.
+      const looks = (card.looks ?? []).map(lookNameOf).filter(Boolean).join(' / ');
+      return `[couldn't use that picture: ${sourceRuleWords(card.code, card.limit)}${looks ? ` closest looks offered: ${looks}` : ''}]`;
+    }
     case 'draft_offer':
       // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.
       return `[offered to draft the whole comic; ${card.answer === 'draft' ? 'the creator accepted' : card.answer === 'not_now' ? 'the creator said not now' : 'not answered'}]`;
@@ -477,6 +542,8 @@ const TOOL_ACTIVITY: Record<string, string> = {
   upsert_place: 'Updating places',
   remove_place: 'Updating places',
   set_style: 'Setting the style',
+  read_style: 'Studying your drawings',
+  edit_style_trait: 'Correcting the look',
   propose_styles: 'Preparing style options',
   render_character_sheets: 'Preparing character sheets',
   revise_pages: 'Rewriting pages',
@@ -844,7 +911,8 @@ async function directorTurnBody(
   const { summary: memory } = parseMemory(doc.memory);
   // With the conflict guard on, the model also hears the A3 rule: ask once before overriding DECIDED or a Conflict: result.
   const contradictions = conflictGuardOn(ctx.caps);
-  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : []), ...(turn.simpleStart ? [SIMPLE_START_RULE] : [])];
+  const samplesOn = styleSamplesOn(ctx.caps);
+  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : []), ...(turn.simpleStart ? [SIMPLE_START_RULE] : []), ...(samplesOn ? [STYLE_SAMPLES_RULE] : [])];
   if (doc.directorDraft?.status === 'review') {
     rules.push('The creator chose an AI-led first draft and now has an editable page plan. Use the existing pages and cast for changes. Do not repeat the initial writer pass. If a drawing quote is open, direct the creator to review it before drawing. Never interpret the original draft request as permission for more spending, publishing or sharing.');
   }
@@ -859,7 +927,7 @@ async function directorTurnBody(
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
@@ -1198,9 +1266,15 @@ async function directorTurnBody(
   if (!cancelled && !refused && !side && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options' && c.blocking !== false)) {
     try {
       if (unassignedImages(after, images).length) {
-        const drawn = drawingsPicked(after, images, tv.voice);
+        // Your drawings lead (style-from-drawings.md, flag on): a young or simple voice keeps the Picked card (now making
+        // the drawings lead, as set_style {drawings:true} does); anyone else is asked what the drawing is for.
+        const ask = samplesOn && tv.voice !== 'young' && tv.voice !== 'simple' ? drawingsAsk(after, images) : null;
+        const drawn = ask ? null : drawingsPicked(after, images, tv.voice, { samples: samplesOn });
+        if (ask) cards.push(ask);
         if (drawn) {
           receiptWatch.record(() => ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' }));
+          // Drawings that now lead are measured for free, as on every other way they come to lead.
+          measureAfter(ctx, drawn.ops);
           cards.push(drawn.card);
         }
         const who = whoIsInTheseCard(ctx.session.doc, images);

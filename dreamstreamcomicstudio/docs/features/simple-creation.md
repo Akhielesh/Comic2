@@ -724,7 +724,9 @@ The `book` plan of work, offered, shows as the Book card (`WorkPlanCard`'s `book
 book"):
 - the book's title and its story line;
 - three tiles, each a free picker: **Look** (the sample look's picture, or the child's drawing: "Your drawing guides the
-  look"), **Length** (a page stack, "4 pages · about 3 minutes"), **Friends** (their faces, "Bo + 2"). Each tile is named
+  look", or the Studio Original's look a "Start a comic like this" brought: its title, "A Studio Original's look", and
+  its picture; the picker offers it first and gives it the lead back after a sample look, `style-from-drawings.md`
+  § 24), **Length** (a page stack, "4 pages · about 3 minutes"), **Friends** (their faces, "Bo + 2"). Each tile is named
   by its own words (no label over them). They sit three across, the picture above the words, once their row is 19rem
   wide; narrower (a phone's conversation column) each tile is a row of its own, the picture at its start and the words
   beside it, so no word is cut;

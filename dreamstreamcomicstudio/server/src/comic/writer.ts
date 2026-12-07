@@ -45,6 +45,10 @@ import {
 import { ALWAYS_RULE, RATING_RULES, effectiveRating, isKidsAudience, isLittleKidsAudience, softenAction, type ContentRating } from '../../../shared/comic/safety.js';
 import { wordsPerPageFor } from '../../../shared/comic/bookShape.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type StylePreset } from '../../../shared/comic/stylePresets.js';
+import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
+import { fingerprintWords } from '../../../shared/comic/style/samplesSpec.js';
+import { profileLine } from '../../../shared/comic/style/traits.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { extractBalancedJson } from '../ai/jsonCoerce.js';
 import { effectiveLayout, harmonizePanelSizes, layoutPanelCount, parseLayout, synthesizeLayout } from './prompts.js';
@@ -194,6 +198,9 @@ const isRefusal = (err: unknown): boolean => err instanceof StudioError && REFUS
  * comes back as it is, and the caller checks it again: a lossless fix or an honest failure, never a silent pad or
  * drop. A repair call that was refused (credit, budget, a changed or stopped draft) while the reply still has it is
  * rethrown instead; a targeted call that failed otherwise comes back as `mustFixError`.
+ *
+ * `repair: false` makes one call only (the style read: a second call resends every image, so it would cost about the
+ * quote again): a usable first reply is kept as it is, problems and all.
  */
 export async function completeStructured<T>(args: {
   llm: LlmClient;
@@ -213,6 +220,8 @@ export async function completeStructured<T>(args: {
   signal?: AbortSignal;
   /** Problems a usable reply must not keep (the page count of a whole plan); see above. */
   mustFix?: (value: T) => string[];
+  /** false: one call only, no repair round (a call that resends images would cost about its quote again). */
+  repair?: boolean;
 }): Promise<{
   value: T;
   costUsd?: number;
@@ -246,7 +255,8 @@ export async function completeStructured<T>(args: {
     return { check, text };
   };
   const best = (value: T, attempts: number) => ({ value, costUsd, model, attempts });
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  const rounds = args.repair === false ? 1 : 2;
+  for (let attempt = 1; attempt <= rounds; attempt += 1) {
     throwIfAborted(args.signal);
     let result: LlmResult;
     try {
@@ -273,7 +283,7 @@ export async function completeStructured<T>(args: {
     model = result.model || model;
     const { check, text } = readReply(result);
     if (check.value !== undefined && !check.problems.length && got.settled === check.value) return { value: check.value, costUsd, model, attempts: attempt };
-    if (attempt === 2) break;
+    if (attempt === rounds) break;
     // What must be fixed leads the list (only 20 go back), and is never left out.
     const fix = check.value !== undefined ? mustFix(check.value) : [];
     const problems = [...fix, ...check.problems.filter((p) => !fix.includes(p))];
@@ -325,8 +335,8 @@ export async function completeStructured<T>(args: {
     return { ...best((got.settled ?? got.usable) as T, 3), ...(got.settled === undefined && repairFailed ? { mustFixError: repairFailed } : {}) };
   }
   const kept = got.settled ?? got.usable;
-  if (kept !== undefined) return best(kept, 2);
-  if (args.fallback) return { value: args.fallback(), costUsd, model, attempts: 2, fellBack: true };
+  if (kept !== undefined) return best(kept, rounds);
+  if (args.fallback) return { value: args.fallback(), costUsd, model, attempts: rounds, fellBack: true };
   throw new StudioError('PROVIDER_ERROR', args.failure, { status: 502, retryable: true });
 }
 
@@ -738,6 +748,9 @@ const pageDetail = (doc: ComicDoc, page: Page): string => {
   return lines.join('\n');
 };
 
+/** The drawings in Style the person has not hidden (the count the writer's STYLE line names). */
+const handDrawings = (doc: ComicDoc): number => styleSamplesOf(doc).filter((r) => !r.hidden).length;
+
 /** One page of a story outline (long plans are outlined first, then written in chunks). */
 export interface OutlinePage {
   n: number;
@@ -763,6 +776,8 @@ export const writerUserMessage = (
     task?: string;
     /** A whole new plan whose caller names the comic with it: the default TASK line also asks for the title. */
     title?: boolean;
+    /** COMIC_STYLE_SAMPLES on for this person (style-from-drawings.md): a comic its drawings lead says so in STYLE. */
+    styleSamples?: boolean;
   }
 ): string => {
   const b = doc.brief;
@@ -825,8 +840,18 @@ export const writerUserMessage = (
   if (doc.places.length) {
     parts.push(`PLACES (ids for placeId)\n${doc.places.map((p) => compactJson({ id: p.id, name: clean(p.name), look: clip(clean(p.look), 200) })).join('\n')}`);
   }
-  // The whole art direction (name and spec), so staging, shots and captions suit the look the pages are drawn in.
-  const style = [clip(clean(doc.style.name), 80), clip(clean(doc.style.spec), WRITER_STYLE_LIMIT)].filter(Boolean).join(' — ');
+  // The whole art direction (name and spec), so staging, shots and captions suit the look the pages are drawn in. A
+  // comic its drawings lead is drawn in that hand, not in words: the line says so, with what the drawings measured.
+  // Once read (style-from-drawings.md § What I learned), the look in words as the person corrected it.
+  // A Studio Original's look (alone or mixed with the drawings) is the merged look (style/mix.ts); a preset's preview
+  // alone leaves the preset's words leading.
+  const look = lookProfileOf(doc.style.profile);
+  const kit = doc.style.profile?.original;
+  const led = opts.styleSamples && samplesLed(doc, true) && !presetArtLed(doc);
+  const ledBy = kit && !handSamplesOf(doc).length ? 'a Studio Original\'s look' : kit ? "the artist's own style mixed with a Studio Original's look" : `the artist's own style (${handDrawings(doc)} drawing${handDrawings(doc) === 1 ? '' : 's'})`;
+  const style = led
+    ? `drawn in ${ledBy}: ${profileLine(look, doc.style.tune) || fingerprintWords(look)}`
+    : [clip(clean(doc.style.name), 80), clip(clean(doc.style.spec), WRITER_STYLE_LIMIT)].filter(Boolean).join(' — ');
   if (style) parts.push(`STYLE (keep it consistent on every page): ${style}`);
 
   const script = doc.source.script || '';
@@ -1655,6 +1680,8 @@ export async function writePagePlan(args: {
    * that uses it asks (the Director's draft of an untitled comic); every other plan pays for no title.
    */
   title?: boolean;
+  /** COMIC_STYLE_SAMPLES on for this person (caps.styleSamples): a comic its drawings lead says so in STYLE. */
+  styleSamples?: boolean;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1669,6 +1696,8 @@ export async function writePagePlan(args: {
   const { doc } = args;
   const rating = args.rating ?? effectiveRating(doc).rating;
   const storyFixes = args.storyFixes === true;
+  // Every writer message of this plan, with the style-from-drawings flag as the caller read it.
+  const userMessage = (o: Parameters<typeof writerUserMessage>[1]) => writerUserMessage(doc, args.styleSamples ? { ...o, styleSamples: true } : o);
   const revising = Array.isArray(args.pageIds) && args.pageIds.length > 0;
   const targets = revising ? doc.pages.filter((p) => args.pageIds!.includes(p.id)).sort((a, b) => a.n - b.n) : null;
   if (revising && !targets!.length) throw new StudioError('BAD_REQUEST', 'Those pages are no longer in the plan.', { status: 400 });
@@ -1698,7 +1727,7 @@ export async function writePagePlan(args: {
       llm: args.llm,
       role: 'writer',
       system,
-      user: writerUserMessage(doc, { instructions: args.instructions, targets, ...(titled ? { title: true } : {}) }),
+      user: userMessage({ instructions: args.instructions, targets, ...(titled ? { title: true } : {}) }),
       schemaName: 'comic_page_plan',
       schema: titled ? TITLED_PLAN_SCHEMA : PAGE_PLAN_SCHEMA,
       validate: (json) => {
@@ -1723,7 +1752,7 @@ export async function writePagePlan(args: {
         llm: args.llm,
         role: 'writer',
         system,
-        user: writerUserMessage(doc, { instructions: args.instructions, targets: group }),
+        user: userMessage({ instructions: args.instructions, targets: group }),
         schemaName: 'comic_page_plan',
         schema: PAGE_PLAN_SCHEMA,
         validate: (json) => {
@@ -1750,7 +1779,7 @@ export async function writePagePlan(args: {
       llm: args.llm,
       role: 'writer',
       system,
-      user: writerUserMessage(doc, {
+      user: userMessage({
         instructions: args.instructions,
         task:
           `Step 1 of 2 — OUTLINE ONLY. Pace the whole story across exactly ${pageCount} pages and return one entry per page (n = 1 to ${pageCount}): ` +
@@ -1791,7 +1820,7 @@ export async function writePagePlan(args: {
         llm: args.llm,
         role: 'writer',
         system,
-        user: writerUserMessage(doc, {
+        user: userMessage({
           instructions: args.instructions,
           outline,
           outlineCast,

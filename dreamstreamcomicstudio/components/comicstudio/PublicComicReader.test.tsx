@@ -783,6 +783,62 @@ describe('PublicComicReader — the End card the host gives', () => {
     expect(within(card).getByRole('button', { name: /Read again/ })).toHaveAttribute('data-primary');
     expect(card.querySelectorAll('[data-primary]')).toHaveLength(1);
   });
+
+  // STY-5: a published Studio Original offers its look to a signed-in reader who is not its owner, as links into the
+  // app (this page stays read-only). Everyone else keeps what they had.
+  describe('a Studio Original (STY-5)', () => {
+    const originalEndCard = async (slug: string, props: Partial<React.ComponentProps<typeof PublicComicReader>> = {}) => {
+      const doc = snapshotDoc((d) => {
+        d.cover.title = 'West of the Glass Hills';
+      });
+      const edition = payload({ slug, visibility: 'public' }, doc);
+      edition.publication.card.title = 'West of the Glass Hills';
+      api.loadPublicComicBySlug.mockResolvedValue(edition);
+      window.history.replaceState(null, '', `/c/${slug}`);
+      render(<PublicComicReader source={{ kind: 'slug', slug }} start={{ page: 1 }} {...props} />);
+      fireEvent.keyDown(await screen.findByTestId('comic-reader'), { key: 'End' });
+      return screen.findByTestId('end-card');
+    };
+
+    it('a signed-in reader: Start a comic like this and Use this look, named for the book, in place of register interest', async () => {
+      const card = await originalEndCard('DSOriginalWest001', { libraryReaderId: 'member' });
+      expect(within(card).getByRole('link', { name: 'Browse the Library' })).toHaveAttribute('data-primary');
+      expect(within(card).queryByRole('link', { name: 'Make comics like this' })).toBeNull();
+      const start = within(card).getByRole('link', { name: /^Start a comic like / });
+      const use = within(card).getByRole('link', { name: 'Use the look of West of the Glass Hills' });
+      expect(start).toHaveAttribute('aria-label', 'Start a comic like West of the Glass Hills');
+      expect(start).toHaveAttribute('href', '/?view=dashboard&look=DSOriginalWest001');
+      expect(use).toHaveAttribute('href', '/?view=gallery&uselook=DSOriginalWest001');
+      expect(card.querySelectorAll('[data-primary]')).toHaveLength(1);
+    });
+
+    it('signed out: register interest stays, and no look actions', async () => {
+      const card = await originalEndCard('DSOriginalWest001', { libraryReaderId: null });
+      expect(within(card).getByRole('link', { name: 'Make comics like this' })).toBeInTheDocument();
+      expect(within(card).queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+    });
+
+    it('its owner and an embed get none; a held Original (Tide) is never offered', async () => {
+      let card = await originalEndCard('DSOriginalWest001', { libraryReaderId: 'member', isOwner: true });
+      expect(within(card).queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+      cleanup();
+      window.history.replaceState(null, '', '/c/DSOriginalWest001/embed');
+      api.loadPublicComicBySlug.mockResolvedValue(payload({ slug: 'DSOriginalWest001', visibility: 'public' }));
+      render(<PublicComicReader source={{ kind: 'slug', slug: 'DSOriginalWest001', embed: true }} start={{ page: 1 }} libraryReaderId="member" />);
+      fireEvent.keyDown(await screen.findByTestId('comic-reader'), { key: 'End' });
+      card = await screen.findByTestId('end-card');
+      expect(within(card).queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+      cleanup();
+      card = await originalEndCard('DSOriginalTide001', { libraryReaderId: 'member' });
+      expect(within(card).queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+      expect(within(card).getByRole('link', { name: 'Make comics like this' })).toBeInTheDocument();
+    });
+
+    it('a member’s own comic is never offered as a look', async () => {
+      const card = await originalEndCard(SLUG, { libraryReaderId: 'member' });
+      expect(within(card).queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+    });
+  });
 });
 
 describe('account-scoped Library history at the reader entry point', () => {

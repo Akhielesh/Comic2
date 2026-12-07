@@ -22,9 +22,9 @@ export interface SynthArtOptions {
   rules?: { pitch: number; first: number; color?: RGB };
 }
 
-type Shape = { kind: 'circle'; cx: number; cy: number; r: number; fill: RGB } | { kind: 'poly'; pts: [number, number][]; fill: RGB };
+export type Shape = { kind: 'circle'; cx: number; cy: number; r: number; fill: RGB } | { kind: 'poly'; pts: [number, number][]; fill: RGB };
 
-const inside = (s: Shape, x: number, y: number): boolean => {
+export const inside = (s: Shape, x: number, y: number): boolean => {
   if (s.kind === 'circle') return (x - s.cx) ** 2 + (y - s.cy) ** 2 <= s.r * s.r;
   let c = false;
   const p = s.pts;
@@ -36,7 +36,7 @@ const inside = (s: Shape, x: number, y: number): boolean => {
   return c;
 };
 
-const outlineOf = (s: Shape): [number, number][] => {
+export const outlineOf = (s: Shape): [number, number][] => {
   if (s.kind === 'poly') return [...s.pts, s.pts[0]];
   const out: [number, number][] = [];
   for (let k = 0; k <= 48; k += 1) {
@@ -46,7 +46,7 @@ const outlineOf = (s: Shape): [number, number][] => {
   return out;
 };
 
-const put = (img: Rgba, x: number, y: number, c: RGB, a = 1) => {
+export const put = (img: Rgba, x: number, y: number, c: RGB, a = 1) => {
   const xi = Math.round(x);
   const yi = Math.round(y);
   if (xi < 0 || yi < 0 || xi >= img.w || yi >= img.h) return;
@@ -56,7 +56,7 @@ const put = (img: Rgba, x: number, y: number, c: RGB, a = 1) => {
   img.data[p + 2] += (c[2] - img.data[p + 2]) * a;
 };
 
-const stroke = (img: Rgba, x0: number, y0: number, x1: number, y1: number, width: number, c: RGB) => {
+export const stroke = (img: Rgba, x0: number, y0: number, x1: number, y1: number, width: number, c: RGB) => {
   const r = width / 2;
   const minX = Math.floor(Math.min(x0, x1) - r - 1);
   const maxX = Math.ceil(Math.max(x0, x1) + r + 1);
@@ -76,7 +76,7 @@ const stroke = (img: Rgba, x0: number, y0: number, x1: number, y1: number, width
 };
 
 /** The scene: two round-headed figures, a sun and a house (sizes in fractions of the page). */
-const sceneOf = (w: number, h: number, rnd: () => number): { shapes: Shape[]; strokes: [number, number, number, number][]; dots: [number, number][] } => {
+export const sceneOf = (w: number, h: number, rnd: () => number): { shapes: Shape[]; strokes: [number, number, number, number][]; dots: [number, number][] } => {
   const jitter = (v: number, s: number) => v + (rnd() - 0.5) * s;
   const shapes: Shape[] = [];
   const strokes: [number, number, number, number][] = [];

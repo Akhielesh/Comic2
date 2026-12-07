@@ -27,6 +27,7 @@ import {
   asOfCouldntRefresh,
   detailsFor,
   holdsCharacters,
+  keepsDrawings,
   leaderboardsLine,
   lmarenaEdit,
   observedLine,
@@ -201,6 +202,11 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
             {model.characters > 0 && (
               <span className={LINE} data-line="characters">
                 {holdsCharacters(model.characters)}
+              </span>
+            )}
+            {typeof model.drawings === 'number' && (
+              <span className={cx(LINE_SHAPE, 'text-[var(--ds-ink)]')} data-line="drawings">
+                {keepsDrawings(model.drawings)}
               </span>
             )}
             <span className={cx(LINE, 'tabular-nums')} data-line="uptime">

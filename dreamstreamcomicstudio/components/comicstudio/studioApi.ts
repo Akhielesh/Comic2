@@ -343,6 +343,10 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   // The Director's voice (simple-creation.md): the switch as a boolean; the young flag only as a literal `true`.
   if (typeof v.simple === 'boolean') caps.simple = v.simple;
   if (v.youngCreator === true) caps.youngCreator = true;
+  // Your drawings lead (style-from-drawings.md): only a literal `true` shows the drawings tile, nudge and lines.
+  if (v.styleSamples === true) caps.styleSamples = true;
+  // A preset look's preview as a sample (STY-5): only a literal `true` shows "Use this look" under the presets.
+  if (v.presetBoard === true) caps.presetBoard = true;
   return caps;
 };
 
@@ -357,6 +361,17 @@ export interface StudioProjectResponse {
 
 // ── Projects ─────────────────────────────────────────────────────────────────
 
+/** What became of the look a "Start a comic like this" asked for: added, or the one sentence why not (the comic exists). */
+export type CreatedLook = { ok: true; title?: string } | { ok: false; words: string };
+
+const createdLookOf = (raw: unknown): CreatedLook | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as { ok?: unknown; title?: unknown; words?: unknown };
+  if (r.ok === true) return typeof r.title === 'string' ? { ok: true, title: r.title } : { ok: true };
+  if (r.ok === false) return { ok: false, words: typeof r.words === 'string' && r.words.trim() ? r.words : "That look couldn't be added." };
+  return undefined;
+};
+
 export async function createStudioProject(input: {
   directorIdea?: string;
   creationId?: string;
@@ -364,13 +379,24 @@ export async function createStudioProject(input: {
   importFromProjectId?: string;
   /** "From a handmade book": the comic starts as a handmade book (private, 3:4, overlay lettering, kids). */
   start?: 'handmade';
-}, expectedAccountId?: string): Promise<StudioProjectResponse & { projectId: string }> {
+  /**
+   * New comic with drawings (STY-2, style-from-drawings.md § New comic): the drawings uploaded to Style next lead the
+   * look, so nothing picks a preset over them. The server honours it only where caps.styleSamples is on.
+   */
+  styleLead?: true;
+  /**
+   * "Start a comic like this" (STY-5, style-from-drawings.md § Studio Originals as looks): the new comic starts with that
+   * published Studio Original's real look (its crops as Style sources, leading at Inspired), free. Never with `start`.
+   */
+  styleSource?: { kind: 'original'; key: string };
+}, expectedAccountId?: string): Promise<StudioProjectResponse & { projectId: string; look?: CreatedLook }> {
   try {
-    const res = await post<typeof input, { projectId?: unknown; doc?: unknown; urls?: unknown; caps?: unknown }>('/api/comic/projects', input, expectedAccountId ? { expectedAccountId } : undefined);
+    const res = await post<typeof input, { projectId?: unknown; doc?: unknown; urls?: unknown; caps?: unknown; look?: unknown }>('/api/comic/projects', input, expectedAccountId ? { expectedAccountId } : undefined);
     const doc = asDoc(res?.doc);
     const projectId = typeof res?.projectId === 'string' && res.projectId ? res.projectId : doc.id;
     const caps = asCaps(res?.caps);
-    return { projectId, doc, urls: asUrls(res?.urls), ...(caps ? { caps } : {}) };
+    const look = createdLookOf(res?.look);
+    return { projectId, doc, urls: asUrls(res?.urls), ...(caps ? { caps } : {}), ...(look ? { look } : {}) };
   } catch (err) {
     throw toStudioApiError(err, 'generic');
   }
@@ -673,13 +699,20 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
       const before = str(parsed.beforeVersionId);
       // An attach that stopped on its backstop while work still runs says so (fx-sleep): the studio attaches again.
       const live = liveWorkOf(parsed.live);
+      // A refused one-tap pick or adoption (STY-4): calm words only, a code only in its own shape.
+      const refusedRaw = isObject(parsed.refused) ? parsed.refused : undefined;
+      const refusedCode = refusedRaw && str(refusedRaw.code) && CODE_RE.test(str(refusedRaw.code)!) ? str(refusedRaw.code) : undefined;
+      const refused = refusedRaw
+        ? { message: friendlyErrorMessage(refusedCode, str(refusedRaw.message), "That couldn't be used."), ...(refusedCode ? { code: refusedCode } : {}) }
+        : undefined;
       const done: StudioDoneEvent = {
         type: 'done',
         rev: num(parsed.rev) ?? -1,
         spentUsd: num(parsed.spentUsd) ?? 0,
         ...(saved !== undefined && saved > 0 ? { savedUsd: saved } : {}),
         ...(before ? { beforeVersionId: before } : {}),
-        ...(live && hasLiveWork(live) ? { live } : {})
+        ...(live && hasLiveWork(live) ? { live } : {}),
+        ...(refused ? { refused } : {})
       };
       return done;
     }

@@ -30,6 +30,9 @@ describe('B. picker sheet', () => {
     expect(copy.perPage('≈$0.05', '1K')).toBe('≈$0.05 per page at 1K');
     expect(copy.holdsCharacters(4)).toBe('Holds 4 characters per image');
     expect(copy.holdsCharacters(1)).toBe('Holds 1 character per image');
+    // Your drawings lead (style-from-drawings.md): how many of them a page on the model keeps in view.
+    expect(copy.keepsDrawings(3)).toBe('Keeps 3 of your drawings in view');
+    expect(copy.keepsDrawings(0)).toBe("Can't keep your drawings in view");
     expect(copy.providersLine(1, '97.7')).toBe('1 provider · 97.7% up (24 h)');
     expect(copy.providersLine(3, '99.1')).toBe('3 providers · 99.1% up (24 h)');
     expect(copy.leaderboardsLine([copy.lmarenaEdit(5), copy.aaEdit(4)])).toBe('Leaderboards: LMArena edit #5 · AA edit #4');

@@ -24,6 +24,7 @@ import {
   stepNoun,
   type StepFacts
 } from './workPlan';
+import { profileKeyOf } from './style/sampleSet';
 
 const page = (n: number, castIds: string[]): Page => ({
   id: `pg_${n}`,
@@ -412,5 +413,76 @@ describe('the book kind (KID-4: Make my comic)', () => {
   it('the per-message hint carries a Simple start and nothing else under that name', () => {
     expect(normalizeStudioHint({ surface: 'phone', input: 'touch', viewing: 'chat', start: 'simple' })).toMatchObject({ start: 'simple' });
     expect(normalizeStudioHint({ surface: 'phone', input: 'touch', viewing: 'chat', start: 'full' })).not.toHaveProperty('start');
+  });
+});
+
+describe('the style read row (STY-2: What I learned from your drawings)', () => {
+  const drawing = (path: string, extra: Record<string, unknown> = {}) => ({ path, source: 'upload' as const, at: 1, w: 800, h: 1000, photo: false, ...extra });
+  /** An unwritten comic whose two drawings lead. */
+  const led = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.pages = [];
+    doc.planStatus = 'none';
+    doc.format = { ...doc.format, pageCount: 4 };
+    doc.style = { ...doc.style, lead: 'samples', refs: [drawing('d1.png'), drawing('d2.png', { best: true })] };
+    return normalizeDoc(doc);
+  };
+
+  it('opens both kinds when the server asks for it and the drawings have no read; otherwise the steps are as before', () => {
+    expect(runStepsFor(led(), { styleRead: true })).toEqual([{ kind: 'read', count: 2 }, { kind: 'plan', count: 4 }, { kind: 'sheets', count: 2 }, { kind: 'pages', count: 4 }, { kind: 'cover' }, { kind: 'ready' }]);
+    expect(runStepsFor(led()).map((n) => n.kind)).toEqual(['plan', 'sheets', 'pages', 'cover', 'ready']);
+    expect(bookPlanFor(led(), { styleRead: true })).toEqual([
+      { kind: 'read', count: 2 },
+      { kind: 'plan', count: 4 },
+      { kind: 'sheets', count: 2, room: BOOK_SHEET_ROOM },
+      { kind: 'pages', count: 4 },
+      { kind: 'cover' }
+    ]);
+    // The hero's picture row still comes right after the story, not after the read.
+    const idea = led();
+    idea.cast = [];
+    expect(bookPlanFor(idea, { styleRead: true }).map((n) => n.kind)).toEqual(['read', 'plan', 'sheets', 'pages', 'cover']);
+    // Drawings that do not lead: no read row.
+    const notLed = led();
+    notLed.style = { ...notLed.style, lead: undefined };
+    expect(runStepsFor(notLed, { styleRead: true })[0].kind).toBe('plan');
+  });
+
+  it('the same drawings read before cost nothing: no row; another set is read again', () => {
+    const doc = led();
+    const profile = (readKey: string) => ({
+      v: 1 as const, key: readKey, status: 'read' as const, at: 1, samples: [], bands: {} as never, centre: {} as never, palette: [], readKey, readAt: 2
+    });
+    const same = { ...doc, style: { ...doc.style, profile: profile(profileKeyOf(doc.style.refs!)) } };
+    expect(runStepsFor(same, { styleRead: true })[0].kind).toBe('plan');
+    const other = { ...doc, style: { ...doc.style, profile: profile('an earlier set') } };
+    expect(runStepsFor(other, { styleRead: true })[0]).toEqual({ kind: 'read', count: 2 });
+    // A read under way is not offered twice.
+    const reading = { ...doc, style: { ...doc.style, profile: { ...profile('x'), status: 'reading' as const, leaseUntil: 9 } } };
+    expect(runStepsFor(reading, { styleRead: true })[0].kind).toBe('plan');
+  });
+
+  it('words: run, book, the live line, the noun, the detail, the checkpoint and "What happens"', () => {
+    expect(stepLabel('read', 3)).toBe('Learn the style from your 3 drawings');
+    expect(stepLabel('read', 1)).toBe('Learn the style from your drawing');
+    expect(stepLabel('read', 3, 'book')).toBe('Study your drawings');
+    expect(stepNoun({ kind: 'read', count: 2 })).toBe('reading your drawings');
+    expect(progressOf({ steps: [step('read', 0.01, { count: 2 })] }).label).toBe('Looking at your drawings');
+    const plan = { steps: [step('read', 0.01, { count: 2 }), step('plan', 0.02)] };
+    expect(checkpointLabel(plan, plan.steps[1])).toBe('Show me what you learned first');
+    expect(checkpointable(plan, plan.steps[0])).toBe(false);
+    const steps = [step('read', 0.01, { count: 2 }), step('plan', 0.01), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 }), step('cover', 0.05)];
+    expect(bookHappens(steps, ['Bo'])).toBe('I study your drawings · I write the story · I draw Bo · I draw 4 pages and a cover');
+    expect(bookHappens([step('read', 0.01, { count: 1 })], [])).toBe('I study your drawing');
+    // A shorter book keeps the read as it is (it does not scale with the pages).
+    expect(scaledBookTotal([step('read', 0.01), step('pages', 0.8, { count: 8 })], 8, 4)).toBeCloseTo(0.41, 4);
+  });
+
+  it('a drawing added before the read runs grows the plan; once read, the row is done', () => {
+    const plan = { steps: [step('read', 0.01, { count: 2 }), step('plan', 0.02, { count: 4 })] };
+    expect(planGrew(plan, [{ kind: 'read', count: 3 }, { kind: 'plan', count: 4 }])).toBe(true);
+    expect(planGrew({ steps: [{ ...plan.steps[0], status: 'done' }, plan.steps[1]] }, [{ kind: 'read', count: 3 }, { kind: 'plan', count: 4 }])).toBe(false);
+    // A run approved without a read never stops because the drawings are not read.
+    expect(planGrew({ steps: [plan.steps[1]] }, [{ kind: 'read', count: 2 }, { kind: 'plan', count: 4 }])).toBe(false);
   });
 });

@@ -31,6 +31,7 @@ import {
 import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, type DocOp, type PanelLineHome } from './ops.js';
 import { refsOf } from './refs.js';
 import { invertHandmadeOp } from './handmade/ops.js';
+import { invertStyleOp } from './style/ops.js';
 import { i18nOf } from './i18n.js';
 
 type Rec = Record<string, unknown>;
@@ -413,6 +414,12 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       if (op.owner?.kind === 'handmade') return null;
       const refs = refsOf(doc, op.owner) || [];
       const index = refs.findIndex((r) => r.path === op.path);
+      // A Library look's picture in Style (a Studio Original's crop, a preset's preview; style/mix.ts isLibraryLook):
+      // where it came from is server-only, and a client's re-add never carries it, so a plain re-add would come back as
+      // the person's own drawing. Not undoable here: the surfaces that take one away bring the look back whole
+      // (library_use, free) instead.
+      const prov = index >= 0 ? refs[index].provenance?.kind : undefined;
+      if (op.owner?.kind === 'style' && (prov === 'original' || prov === 'preset')) return null;
       return index >= 0 ? [{ op: 'ref_add', owner: op.owner, ref: refs[index], index }] : [];
     }
     case 'ref_move': {
@@ -504,6 +511,14 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'handmade_pilot':
     case 'handmade_share':
       return invertHandmadeOp(doc, op);
+    // --- Your drawings lead ---
+    case 'style_lead':
+    case 'style_sample':
+    case 'style_trait':
+    case 'style_tune':
+    case 'style_look':
+    case 'style_mix':
+      return invertStyleOp(doc, op);
     default:
       return null;
   }

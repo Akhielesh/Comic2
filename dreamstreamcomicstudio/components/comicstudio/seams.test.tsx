@@ -38,14 +38,14 @@ afterEach(() => {
 });
 
 describe('feature registries (real wave-1 modules)', () => {
-  it('fold the sixteen feature modules (eleven wave-1/2 modules + the W-M models, insights and reliability modules + Handmade Books + Comic History) into cards, tabs, header slots and admin sections', () => {
-    expect(featureModules()).toHaveLength(16);
+  it('fold the seventeen feature modules (eleven wave-1/2 modules + the W-M models, insights and reliability modules + Handmade Books + Your drawings lead + Comic History) into cards, tabs, header slots and admin sections', () => {
+    expect(featureModules()).toHaveLength(17);
     // Feature order = precedence: breakdown, lettering, timeline, refs, share, safety, i18n, immersive, library, mobile, usage.
     // credit: the usage module's money card (credit-safety.md). model_outage: M1-RELIABILITY's outage card (the W-M
     // modules come last, lowest precedence). handmade_plan: Handmade Books' storyboard card. history: Comic History's
     // card, tab (510, after Media) and header slot (240) — listed last, lowest precedence. finishing: the timeline
     // module's "While it draws" card (fn-premiere), after its versions card.
-    expect(registeredCardTypes()).toEqual(['breakdown', 'versions', 'finishing', 'refs', 'publish', 'share', 'translation', 'style_presets', 'credit', 'model_outage', 'handmade_plan', 'history']);
+    expect(registeredCardTypes()).toEqual(['breakdown', 'versions', 'finishing', 'refs', 'publish', 'share', 'translation', 'style_presets', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'history']);
     expect(registeredTabs().map((t) => [t.id, t.order])).toEqual([['media', 500], ['history', 510], ['languages', 800]]);
     // share 10 → mode 60 → savings 210 → usage 220 (P1-LIMITS' meter, registered by P2-AMEND) → key-balance 221 (the
     // own OpenRouter key's balance, credit-safety.md) → history 240 (after the usage meter, before Read) → model-status

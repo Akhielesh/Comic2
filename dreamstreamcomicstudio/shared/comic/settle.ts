@@ -36,6 +36,9 @@ import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
 import { castPageShown } from './finish.js';
+import { hasRead, lookName } from './style/traits.js';
+import { sourceWords } from './style/sourceWords.js';
+import { styleCheckPlanEnded, styleRestWaits } from './style/check.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -248,6 +251,8 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
     case 'share':
     case 'renders':
     case 'finishing':
+    case 'look':
+    case 'style_check':
       return card.type;
     case 'refs':
       return `refs:${ownerKey(card.owner)}`;
@@ -314,7 +319,14 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   model_outage: { kind: 'status', settles: 'moved past', staysLive: 'while its “wait and retry” is waiting in this tab' },
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
   handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
-  finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' }
+  finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
+  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
+  source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
+  style_check: {
+    kind: 'question',
+    settles: 'Keep going (page 1 kept), page 1 drawn again and passing with nothing left waiting, End plan, a newer Style check, or moved past once decided',
+    staysLive: 'while page 1’s miss waits on a choice (style.pilot is this page’s miss), or page 1 passed and the rest still waits for Keep going'
+  }
 };
 
 // ── Matching an answer to a card's choices (moved from director.ts normalizeAnswer / pickedChoices) ─────────────
@@ -568,10 +580,26 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'versions':
     case 'share':
     case 'history':
+    case 'look':
       return view();
+    case 'style_check': {
+      // Page 1 missed the drawings and the rest of the run waits on the person: the newest Style check stays open
+      // whatever the chat says next, until they choose. Keep going stamps 'kept'. Page 1 drawn again closer and passing
+      // reads 'pass': the card stays open while its rest still waits (Keep going draws it), else it is done. A plan of
+      // work that ended (End plan) closes it: nothing more runs from it.
+      const pilot = doc.style?.pilot;
+      const mine = !!pilot && pilot.pageId === card.pageId;
+      if (mine && pilot.verdict === 'kept') return settled('picked', { picked: ['keep'] });
+      const ended = styleCheckPlanEnded(doc, card);
+      if (mine && pilot.verdict === 'pass') return latest && !ended && styleRestWaits(doc, card, pilot.at) ? OPEN : settled('done');
+      if (mine && pilot.verdict === 'miss' && ended) return settled('closed');
+      if (mine && pilot.verdict === 'miss' && latest) return OPEN;
+      return view();
+    }
     case 'notice':
     case 'research':
     case 'credit':
+    case 'source_note':
       return passed ? settled('passed') : LIVE;
     default: {
       // Every card type the doc can store has a rule above: a new one does not compile until it gets one here (and in
@@ -1153,6 +1181,22 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'share':
       return { text: 'Share link', tone: 'plain' };
+    case 'style_check': {
+      // Words only, never an amount: what the person chose, or that a newer check replaced it.
+      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+      if (settle.outcome === 'newer') return { text: 'Closed — a newer Style check replaced it', tone: 'quiet', link };
+      if (settle.outcome === 'picked') return { text: 'Style check · you kept page 1 and the rest carried on', tone: 'done', link };
+      if (settle.outcome === 'done') return { text: 'Style check · page 1 now matches your drawings', tone: 'done', link };
+      if (settle.outcome === 'closed') return { text: 'Style check · closed when the plan of work ended', tone: 'quiet', link };
+      return { text: 'Style check · page 1 against your drawings', tone: 'plain', link };
+    }
+    case 'look': {
+      // The look as it stands (the person may have renamed it since), never a trait or an amount.
+      const profile = doc.style?.profile;
+      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+      if (settle.outcome === 'newer') return { text: 'Closed — a newer Look card replaced it', tone: 'quiet', link };
+      return hasRead(profile) ? { text: `What I learned · ${clip(lookName(profile), 40)}`, tone: 'plain', link } : { text: 'Your drawings', tone: 'plain', link };
+    }
     case 'finishing': {
       // Words only (it is all free): what the book has now, or that it was skipped (the card's Skip, or its Done once
       // something was picked: the same stamp, so the line lists what the book has). One link to where the toggles live.
@@ -1177,6 +1221,9 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
         : '';
       return { text: what ? `History · ${what}` : 'History', tone: 'plain' };
     }
+    case 'source_note':
+      // The reason, as the card said it (the looks it offered are not repeated).
+      return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
     case 'notice': {
       const fixes = Array.isArray(card.fixes) ? card.fixes.length : 0;
       const text = clip(str(card.text), 200) || 'A note';
@@ -1205,6 +1252,15 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
       return `answered: ${(settle.picked ?? []).map((id) => (settle.outcome === 'answered' ? clip(id, 80) : choiceLabel(card, id))).join(', ')}`;
     case 'conflict':
       return settle.outcome === 'resolved' ? 'resolved' : 'left as the creator’s';
+    case 'style_check':
+      // The Director never asks again about a page 1 the creator kept, nor redraws it on its own.
+      return settle.outcome === 'picked'
+        ? 'the creator kept page 1 as drawn; the rest went on'
+        : settle.outcome === 'done'
+          ? 'page 1 was drawn closer and now matches the drawings'
+          : settle.outcome === 'closed'
+            ? 'the creator ended the plan of work; nothing more runs from this check'
+            : '';
     case 'finishing': {
       // The Director never offers the finishing touches again once the card is closed (offer_finishing is offered
       // once). Closed with picks (Done) is not a skip: the model reads what the book has now, so it never re-offers

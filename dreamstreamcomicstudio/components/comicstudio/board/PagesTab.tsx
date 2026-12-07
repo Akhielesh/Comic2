@@ -17,7 +17,7 @@
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookImage, BookOpen, ChevronDown, ChevronUp, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
+import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
@@ -48,11 +48,13 @@ import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, o
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
-import { OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
+import { OVERLINE, STATUS_INK, TONE_TEXT } from '../../chat/studioDesign';
 import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
-import { proEditorV2On } from '../../../shared/comic/capabilities';
+import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilities';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
+import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
+import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
@@ -169,6 +171,28 @@ const FitButton: React.FC<{ studio: StudioController; target: RenderTarget; want
   );
 };
 
+// ── Same hand (style-from-drawings.md § Same hand) ───────────────────────────
+
+/**
+ * The tile's word for a page the style check read: "Same hand" or "Drifting", a word plus an icon, never colour alone.
+ * It sits in the header, away from every price and draw button. Compact cards (a phone's two columns) show it too,
+ * truncated before the page's title is; their drift note and Redraw closer open from "What drifted" below the art.
+ */
+const StyleWord: React.FC<{ view: TileStyleView; compact: boolean }> = ({ view, compact }) => {
+  const same = view.state === 'same';
+  const Icon = same ? CircleCheck : CircleAlert;
+  return (
+    <span
+      data-slot="page-style-word"
+      data-state={view.state}
+      className={cx('inline-flex min-w-0 items-center gap-1 text-[11px] font-medium leading-4', compact ? 'max-w-[60%]' : 'shrink-0', STATUS_INK[same ? 'healthy' : 'attention'])}
+    >
+      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span className="truncate">{view.word}</span>
+    </span>
+  );
+};
+
 // ── Page card ────────────────────────────────────────────────────────────────
 
 export const PageCard: React.FC<{
@@ -204,6 +228,15 @@ export const PageCard: React.FC<{
   const imageUrl = blocked ? undefined : studio.urlFor(asset, { width: thumbW });
   const drawn = hasImage(page.render);
   const busy = isBusy(page.render);
+  // Your drawings (COMIC_STYLE_SAMPLES): how many of the person's drawings in Style this version carried (refPaths).
+  const fromDrawings = pageDrawingsCount(doc, page, studio.caps);
+  // Same hand (§ Same hand): the check's word for a drawn page, its drift note, and in Exactly an ink "Redraw closer"
+  // (the page drawn again with what drifted named; never automatic). Inspired keeps the words only.
+  const styleView = tileStyleView(doc, page, styleSamplesOn(studio.caps), { byok, ...(prices ? { prices } : {}) });
+  // Compact cards: the drift note and Redraw closer open from a "What drifted" disclosure (never hidden for good).
+  const [driftOpen, setDriftOpen] = useState(false);
+  // The page's own id (one card per page): no generated id, so a board without the check renders exactly as before.
+  const driftId = `style-drift-${page.id}`;
   const spec = jobModel(doc, 'page');
   // The page and any sheets it still needs (the server draws and bills those first): one price for every way in.
   const price = pageDrawUsd(doc, page.id, byok, prices);
@@ -312,6 +345,7 @@ export const PageCard: React.FC<{
           </h4>
         )}
         {!compact && <StatusChip status={status} label={status === 'stale' ? 'Out of date' : undefined} className="shrink-0" />}
+        {styleView && <StyleWord view={styleView} compact={compact} />}
         <span className="ml-auto flex shrink-0 items-center">
           {drawn && !compact && (
             <IconButton size="sm" label={showScript ? 'Show the art' : 'Show the script'} onClick={() => setShowScript((v) => !v)}>
@@ -387,6 +421,36 @@ export const PageCard: React.FC<{
 
       <footer className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-0.5">
         {!scriptView && !compact && page.summary && <p className="mb-1 line-clamp-2 w-full text-[12px] leading-snug text-[var(--ds-muted)]">{page.summary}</p>}
+        {!compact && fromDrawings > 0 && (
+          <p data-line="drawings" className="mb-1 flex w-full items-center gap-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
+            <PenLine className="h-3 w-3 shrink-0" aria-hidden />
+            {DRAWINGS_COPY.pagesLine(fromDrawings)}
+          </p>
+        )}
+        {compact && styleView?.note && (
+          <GhostButton size="xs" aria-expanded={driftOpen} aria-controls={driftId} onClick={() => setDriftOpen((v) => !v)} data-testid="what-drifted">
+            {SAME_HAND_COPY.whatDrifted}
+            <ChevronDown className={cx('h-3 w-3 shrink-0', driftOpen && 'rotate-180')} aria-hidden />
+          </GhostButton>
+        )}
+        {styleView?.note && (!compact || driftOpen) && (
+          <div id={driftId} data-line="style" className="mb-1 flex w-full min-w-0 flex-col items-start gap-1">
+            <p className="m-0 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{styleView.note}</p>
+            {styleView.redraw && !waiting && (
+              <GhostButton
+                size="xs"
+                busy={busyKey === 'closer'}
+                onClick={() => fire('closer', () => studio.act(styleView.redraw!.action))}
+                aria-label={`${SAME_HAND_COPY.redrawCloser} on page ${page.n}, ${cost.quote(styleView.redraw.usd)}`}
+                className="max-w-full"
+                data-testid="redraw-closer"
+              >
+                <RotateCcw className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{SAME_HAND_COPY.redrawCloser}</span>{' '}
+                <span className="font-normal tabular-nums text-[var(--ds-muted)]">· {cost.quote(styleView.redraw.usd)}</span>
+              </GhostButton>
+            )}
+          </div>
+        )}
         {waiting ? (
           // The approval above draws this page and prices it once, there.
           <WaitingNote />

@@ -5,6 +5,7 @@
 import type { LetteringStyle, LetterStylePatch } from '../lettering/style.js';
 import type { ComicDoc, StyleBible } from '../doc.js';
 import { HANDMADE_PRESET, HANDMADE_PRESET_ID } from '../stylePresets.js';
+import { markerCrayonSpec } from '../style/samplesSpec.js';
 import type { HandFingerprint, HandmadeBook } from './types.js';
 
 /** What the look card says the look is, in three words. */
@@ -26,18 +27,8 @@ export const strokePercent = (strokeW: number | undefined): string => {
  */
 export function handmadeStyle(hand: HandFingerprint | undefined): Pick<StyleBible, 'status' | 'name' | 'spec' | 'palette' | 'linework' | 'avoid' | 'presetId' | 'paperGround'> {
   const pct = strokePercent(hand?.strokeW);
-  const textured = (hand?.crayonHf ?? 0.3) >= 0.12;
-  const simple = (hand?.detail ?? 0.2) <= 0.35;
-  const fill = textured
-    ? 'flat crayon colour with visible strokes and white showing through, sometimes past the lines'
-    : 'flat colour filled in by hand, sometimes past the lines';
-  const spec = [
-    `Naive hand-drawn picture in thick black felt-tip marker and wax crayon, exactly like the STYLE BOARD: bold, uneven black outlines about ${pct} of the page width, no tapering`,
-    fill,
-    'people as simple shapes: round heads, dot eyes, a few-line smile, straight stick arms and legs, hair as a few thick strokes, a ponytail as one curved stroke',
-    'everything faces the viewer, flat, no perspective',
-    `objects drawn flat from the front like icons${simple ? ', with very few details' : ''}.`
-  ].join('; ');
+  // Style-from-drawings' marker-and-crayon, naive case on ruled paper: the book's look is copied from its board.
+  const spec = markerCrayonSpec({ pct, textured: (hand?.crayonHf ?? 0.3) >= 0.12, simple: (hand?.detail ?? 0.2) <= 0.35, anchor: 'the STYLE BOARD' });
   const palette = hand?.palette?.length ? hand.palette.slice(0, 8) : HANDMADE_PRESET.palette;
   return {
     status: 'locked',

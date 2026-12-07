@@ -30,7 +30,7 @@ import {
   type SpendEstimate
 } from '../../../shared/comic/models';
 import type { PriceBook } from '../../../shared/comic/modelLock';
-import { estimateDocJobs, missingSheetsFor, pageTargets, quoteLockOf } from '../../../shared/comic/plan';
+import { estimateDocJobs, missingSheetsFor, pageTargets, quoteLockOf, withDrawingsRefs } from '../../../shared/comic/plan';
 import { styleDirectionsQuoteUsd } from '../../../shared/comic/priceBook';
 import type { StylePreset } from '../../../shared/comic/stylePresets';
 import type { StudioController } from '../types';
@@ -126,11 +126,12 @@ export interface DrawPlan {
 /**
  * What drawing these pages costs (and the sheets they need first). Lock-aware (plan.ts estimateDocJobs): a locked comic
  * prices on its locked model, as the server draws it; `prices` is the person's PriceBook (the studio's price sheet), so
- * the button names the price its approval will.
+ * the button names the price its approval will. A comic its drawings lead adds their extra references on the
+ * "extra references" line, as the gate's quote does (plan.ts withDrawingsRefs).
  */
 export const estimateDraw = (doc: ComicDoc, pages: Page[], byok: boolean, prices?: PriceBook): DrawPlan => {
   const sheets = sheetsNeededFor(doc, pages);
-  const estimate = estimateDocJobs(
+  const jobs = estimateDocJobs(
     doc,
     [
       { kind: 'page', count: pages.length, label: 'pages' },
@@ -138,7 +139,7 @@ export const estimateDraw = (doc: ComicDoc, pages: Page[], byok: boolean, prices
     ],
     { byok, ...(prices ? { prices } : {}) }
   );
-  return { pages, sheets, estimate };
+  return { pages, sheets, estimate: withDrawingsRefs(doc, jobs, pages, sheets, { byok }) };
 };
 
 /**
@@ -230,7 +231,8 @@ export const SPEND_KIND_LABEL: Record<SpendKind, string> = {
   cover: 'Cover',
   qc: 'Quality checks',
   translate: 'Translations',
-  read: 'Reading the book'
+  read: 'Reading the book',
+  style_read: 'Reading your drawings'
 };
 
 export const cssAspect = (ratio: AspectRatio | string): string => String(ratio || '2:3').replace(':', ' / ');
@@ -304,7 +306,10 @@ export const pageProgress = (doc: ComicDoc): { ready: number; total: number } =>
 
 // ── Style presets ────────────────────────────────────────────────────────────
 
-/** Ops that make a preset the (drafted) style; a locked board from another look is dropped. */
+/**
+ * Ops that make a preset the (drafted) style; a locked board from another look is dropped. While the person's drawings
+ * lead the look (style-from-drawings.md), picking a preset hands the lead back to the words: the drawings stay in Style.
+ */
 export const presetOps = (doc: ComicDoc, preset: StylePreset): DocOp[] => {
   const patch: Partial<Omit<StyleBible, 'options'>> & { board?: null } = {
     status: 'drafted',
@@ -320,6 +325,7 @@ export const presetOps = (doc: ComicDoc, preset: StylePreset): DocOp[] => {
   const ops: DocOp[] = [{ op: 'style', patch: patch as Partial<Omit<StyleBible, 'options'>> }];
   const colorMode = preset.colorMode || 'color';
   if (doc.format.colorMode !== colorMode) ops.push({ op: 'format', patch: { colorMode } });
+  if (doc.style.lead === 'samples') ops.push({ op: 'style_lead', lead: null });
   return ops;
 };
 

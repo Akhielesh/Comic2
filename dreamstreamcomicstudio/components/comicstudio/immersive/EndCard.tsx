@@ -41,6 +41,12 @@ export interface EndCardActions {
   browseLibraryHref?: string;
   /** Register interest on the comics landing: the outlined "Make comics like this". */
   makeLikeThisHref?: string;
+  /**
+   * A published Studio Original read by a signed-in reader who is not its owner (STY-5): its look actions, outlined, in
+   * the row beside the filled one and in place of "Make comics like this" ("Start a comic like this" opens New comic led
+   * by the look; "Use this look" opens the Library's sheet on that book). Their names say the book.
+   */
+  lookActions?: { title: string; startHref: string; useHref: string };
 }
 
 export interface EndCardProps {
@@ -75,6 +81,10 @@ const copyFor = (t: ReaderT) => ({
   nextIssue: (label: string) => t('nextIssue', { label }),
   browseLibrary: t('browseLibrary'),
   makeComicsLikeThis: t('makeComicsLikeThis'),
+  startComicLikeThis: t('startComicLikeThis'),
+  useThisLook: t('useThisLook'),
+  startComicLike: (title: string) => t('startComicLike', { title }),
+  useLookOf: (title: string) => t('useLookOf', { title }),
   readAgain: t('readAgain'),
   share: t('share'),
   readIn: (name: string) => t('readIn', { name }),
@@ -158,7 +168,11 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
   // An edition without a status is a published one (the slot only marks 'ready' explicitly when it can).
   const otherLang = language && language.options.find((o) => o.code !== language.current && (o.status === undefined || o.status === 'ready'));
   const primary = primaryOf(endCard, copy);
-  const makeHref = safeHref(endCard?.makeLikeThisHref);
+  const startLookHref = safeHref(endCard?.lookActions?.startHref);
+  const useLookHref = safeHref(endCard?.lookActions?.useHref);
+  const lookTitle = endCard?.lookActions?.title || title;
+  // A signed-in reader of a Studio Original gets its look actions; register interest is for everyone else.
+  const makeHref = startLookHref || useLookHref ? undefined : safeHref(endCard?.makeLikeThisHref);
   const next = primary.kind === 'nextIssue' || primary.kind === 'upNext' ? primary : null;
   const nextLogline = next?.kind === 'upNext' ? next.logline : undefined;
   const readAgain = (
@@ -245,6 +259,21 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             <a href={makeHref} className={OUTLINED}>
               {copy.makeComicsLikeThis}
             </a>
+          )}
+          {(startLookHref || useLookHref) && (
+            // The book's look actions, items of this same row (LAY-5 adds "Use this page design" here).
+            <div className="contents" data-look-actions="">
+              {startLookHref && (
+                <a href={startLookHref} className={OUTLINED} aria-label={copy.startComicLike(lookTitle)}>
+                  {copy.startComicLikeThis}
+                </a>
+              )}
+              {useLookHref && (
+                <a href={useLookHref} className={OUTLINED} aria-label={copy.useLookOf(lookTitle)}>
+                  {copy.useThisLook}
+                </a>
+              )}
+            </div>
           )}
         </div>
         )}

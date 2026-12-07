@@ -37,6 +37,8 @@ export interface PartsTreeProps {
   focusedPageId?: string | null;
   /** The card the person is on in the board. */
   part?: BoardPart | null;
+  /** COMIC_STYLE_SAMPLES is on: the Look row under Style while the drawings lead. */
+  samplesOn?: boolean;
   onOpen: (target: PartTarget) => void;
 }
 
@@ -45,10 +47,10 @@ const INDENT = ['', 'pl-11', 'pl-14', 'pl-16'];
 
 const ATTENTION = new Set(['out_of_date', 'withheld', 'failed', 'redraw_failed']);
 
-export function PartsTree({ doc, tabs, tab, focusedPageId, part, onOpen }: PartsTreeProps) {
+export function PartsTree({ doc, tabs, tab, focusedPageId, part, samplesOn, onOpen }: PartsTreeProps) {
   // The tab list is rebuilt on every render; its ids and labels are what the tree depends on.
   const tabsKey = tabs.map((t) => `${t.id}:${t.label}`).join('|');
-  const tree = useMemo(() => partsTree({ doc, tabs }), [doc, tabsKey]);
+  const tree = useMemo(() => partsTree({ doc, tabs, samplesOn }), [doc, tabsKey, samplesOn]);
   const index = useMemo(() => indexParts(tree), [tree]);
   const current = currentPartKey(index, { tab, focusedPageId, part });
   // Where the person deliberately went (the tab, the page they opened): its row comes into view.

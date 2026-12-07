@@ -16,6 +16,8 @@ import { STYLE_DIRECTION_COUNT, quoteStyleOptions } from '../panels/StylePanel';
 import { RenderThumb, tileModel, tileSources, unsignableOf } from './renderTile';
 import { failureSummary, retryAllFailed } from './RendersCard';
 import { useAction, useStudioSequenceGuard } from './useAction';
+import { styleSamplesOn } from '../../../../shared/comic/capabilities';
+import { samplesLed } from '../../../../shared/comic/style/sampleSet';
 
 import { FOCUS_RING } from '../../../chat/studioDesign';
 type StyleChoiceData = Extract<Card, { type: 'style_choice' }>;
@@ -50,6 +52,8 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
   const retry = failed.length > 1 ? retryAllFailed(doc, failed, studio.byok, prices) : null;
   const drawnBy = tileModel(doc, 'style_option');
   const isUnsignable = unsignableOf(studio);
+  // A tap is the person asking to replace the look their drawings lead (style-from-drawings.md): they stay in Style.
+  const switchFrom = samplesLed(doc, styleSamplesOn(studio.caps)) ? { switchFrom: 'samples' as const } : {};
 
   const status = locked
     ? `Locked: ${doc.style.name || 'style'}`
@@ -110,7 +114,7 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
               <button
                 key={o.id}
                 type="button"
-                onClick={() => void run(`pick:${o.id}`, { type: 'pick_style', optionId: o.id })}
+                onClick={() => void run(`pick:${o.id}`, { type: 'pick_style', optionId: o.id, ...switchFrom })}
                 disabled={picking}
                 aria-busy={isPending(`pick:${o.id}`) || undefined}
                 aria-label={`Use the ${o.name} style`}

@@ -28,8 +28,13 @@ import { LETTERING_STYLE_UNDO, PresetGallery } from '../lettering/PresetGallery'
 import { presetOps as letteringPresetOps } from '../lettering/styleOps';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { RefStrip } from '../refs/RefStrip';
+import { RefsDrawer } from '../refs/RefsDrawer';
+import { styleSamplesOn } from '../../../shared/comic/capabilities';
+import { STYLE_OWNER } from '../style/drawingsModel';
+import { YourDrawingsTile } from '../style/YourDrawingsTile';
+import { useStyleSwitch } from '../style/useStyleSwitch';
 import { EmptyIllustration, ImageFrame, VIEW_MAX_W, VersionsButton, frameSources } from './ImageFrame';
-import { hasImage, isBusy, jobModel, presetOps, quoteStyleOptions, sheetVisualStatus, studioByok } from './boardModel';
+import { hasImage, isBusy, jobModel, quoteStyleOptions, sheetVisualStatus, studioByok } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { Chip, ConfirmStrip, EmptyHint, GhostButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Surface, cx, useClickGuard } from './ui';
@@ -148,15 +153,17 @@ const AvoidEditor: React.FC<{ avoid: string[]; onChange: (next: string[]) => voi
   );
 };
 
-const OptionCard: React.FC<{ studio: StudioController; doc: ComicDoc; option: StyleOption; chosen: boolean; byok: boolean; cost: CostFormat; rating: ContentRating }> = ({
-  studio,
-  doc,
-  option,
-  chosen,
-  byok,
-  cost,
-  rating
-}) => {
+const OptionCard: React.FC<{
+  studio: StudioController;
+  doc: ComicDoc;
+  option: StyleOption;
+  chosen: boolean;
+  byok: boolean;
+  cost: CostFormat;
+  rating: ContentRating;
+  /** Picks this look (useStyleSwitch: while the person's drawings lead, it says so and offers Undo). */
+  onPick(option: StyleOption): unknown;
+}> = ({ studio, doc, option, chosen, byok, cost, rating, onPick }) => {
   const { busyKey, fire } = useClickGuard(3000);
   const prices = useStudioPrices(studio);
   const status = sheetVisualStatus(option.render);
@@ -167,7 +174,7 @@ const OptionCard: React.FC<{ studio: StudioController; doc: ComicDoc; option: St
   const retry = () => fire('retry', () => studio.act({ type: 'render_style_options', directions: [{ name: option.name, spec: option.spec }], quotedUsd: retryUsd }));
   const pick = () => {
     if (!ready || chosen) return;
-    fire('pick', () => studio.act({ type: 'pick_style', optionId: option.id }));
+    fire('pick', () => onPick(option));
   };
   const safety = { rating, onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'style_option', id: option.id } }) };
   // A veiled board (over the comic's rating) carries its own buttons (Show, Check again): it is never
@@ -243,7 +250,12 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const prices = useStudioPrices(studio);
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   const { busyKey, fire } = useClickGuard(4000);
-  const [section, setSection] = useState(style.status === 'empty' ? 'looks' : 'current');
+  // The person's drawings (COMIC_STYLE_SAMPLES): the "Your drawings" tile leads the Current style section, and a
+  // preset or drawn look picked while they lead applies with an Undo toast (useStyleSwitch).
+  const samplesOn = styleSamplesOn(studio.caps);
+  const sw = useStyleSwitch(studio);
+  const [drawer, setDrawer] = useState(false);
+  const [section, setSection] = useState(style.status === 'empty' && !sw.led ? 'looks' : 'current');
   const [confirming, setConfirming] = useState<StylePreset | null>(null);
   const locked = style.status === 'locked';
   const exploring = style.options.some((o) => isBusy(o.render));
@@ -259,7 +271,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       setConfirming(p);
       return;
     }
-    void studio.patch(presetOps(doc, p));
+    sw.applyPreset(doc, p);
     setSection('current');
   };
   const chosenOption = (o: StyleOption) => !!style.board?.path && style.board.path === o.render.asset?.path;
@@ -290,6 +302,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         <TabsTrigger value="lettering" className="min-w-0 flex-1 px-2 text-[12px]">Lettering</TabsTrigger>
       </TabsList>
       <TabsContent value="current" className="space-y-5">
+      {samplesOn && <YourDrawingsTile studio={studio} variant="hero" edit={sw.edit} onManage={() => setDrawer(true)} />}
       <Surface className="p-3 sm:p-4" aria-label="Current style">
         <SectionTitle
           icon={<Palette className="h-3.5 w-3.5" />}
@@ -306,7 +319,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         >
           Your style
         </SectionTitle>
-        {style.status === 'empty' && !style.spec ? (
+        {style.status === 'empty' && !style.spec && !sw.led ? (
           <EmptyHint icon={<EmptyIllustration variant="style" />} title="No style yet" className="py-6">
             <p>Choose a preset or explore directions drawn from your story.</p>
             <GhostButton size="sm" className="mt-3" onClick={() => setSection('looks')}>Choose a look</GhostButton>
@@ -358,15 +371,20 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         )}
       </Surface>
 
-      <section aria-labelledby="style-refs-title">
-        <SectionTitle id="style-refs-title">
-          Your style references ({styleRefs}/{capFor({ kind: 'style' })})
-        </SectionTitle>
-        <RefStrip studio={studio} owner={{ kind: 'style' }} />
-        <p className="mt-1 px-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
-          Photos or drawings whose look you like — linework, color, texture, mood. We borrow the look, never the content.
-        </p>
-      </section>
+      {/* With the person's drawings on, the tile above is Style's strip (every picture, the drawer for the rest). */}
+      {samplesOn ? (
+        <RefsDrawer studio={studio} owner={STYLE_OWNER} open={drawer} onClose={() => setDrawer(false)} />
+      ) : (
+        <section aria-labelledby="style-refs-title">
+          <SectionTitle id="style-refs-title">
+            Your style references ({styleRefs}/{capFor({ kind: 'style' })})
+          </SectionTitle>
+          <RefStrip studio={studio} owner={{ kind: 'style' }} />
+          <p className="mt-1 px-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
+            Photos or drawings whose look you like — linework, color, texture, mood. We borrow the look, never the content.
+          </p>
+        </section>
+      )}
 
       </TabsContent>
       <TabsContent value="looks" className="space-y-6">
@@ -389,7 +407,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
               confirmLabel="Replace style"
               cancelLabel="Keep current"
               onConfirm={() => {
-                void studio.patch(presetOps(doc, confirming));
+                sw.applyPreset(doc, confirming);
                 setConfirming(null);
                 setSection('current');
               }}
@@ -445,7 +463,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         {style.options.length ? (
           <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr))]">
             {style.options.map((o) => (
-              <OptionCard key={o.id} studio={studio} doc={doc} option={o} chosen={chosenOption(o)} byok={byok} cost={cost} rating={rating} />
+              <OptionCard key={o.id} studio={studio} doc={doc} option={o} chosen={chosenOption(o)} byok={byok} cost={cost} rating={rating} onPick={sw.pickLook} />
             ))}
           </div>
         ) : (
@@ -472,6 +490,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         )}
       </section>
       </TabsContent>
+      {sw.toasts}
     </Tabs>
   );
 };

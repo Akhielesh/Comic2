@@ -8,13 +8,13 @@
 
 import { describe, expect, it } from 'vitest';
 import { LAKE_MODEL, makeLakeComic } from '../../../shared/comic/__fixtures__/lakeComic.js';
-import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
+import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { ComicDoc } from '../../../shared/comic/doc.js';
 import type { StudioFocus } from '../../../shared/comic/events.js';
 import { MAX_TOOLS_PER_TURN } from './extensions.js';
 import { lakeDrawnDoc, sixPageDrawnDoc } from './golden/fixtures.js';
 import { newSession, plannedDoc, testContext } from './orchestrator.fakes.js';
-import { GROUP_HINTS, RESERVED_CORE_TOOLS, buildDirectorTools, buildTurnToolset, createDirectorTurn } from './tools.js';
+import { GROUP_HINTS, RESERVED_CORE_TOOLS, buildDirectorTools, buildTurnToolset, createDirectorTurn, namesAnotherComic, styleTurnRelevant } from './tools.js';
 import { toolGroups } from './tools/index.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { isLanguageAsk } from './tools/i18n.js';
@@ -323,5 +323,77 @@ describe('reserved core slot for dialogue_edit (plan §3 B3)', () => {
     const set = buildTurnToolset(ctx, createDirectorTurn({ userText: 'make it a whisper' }), toolGroups(), { maxTools: core + 3 });
     expect(set.groups).toEqual(['lettering']);
     expect(set.tools).toHaveLength(core + 3);
+  });
+});
+
+describe('the style group (STY-4) is offered only on a turn about the person\'s pictures elsewhere', () => {
+  const STYLE_ON: StudioCaps = { ...DEFAULT_CAPS, styleSamples: true };
+  const ALL: Record<string, () => ComicDoc> = { plannedDoc: () => plannedDoc(), lakeDrawnDoc, sixPageDrawnDoc };
+  const offeredWith = (doc: ComicDoc, userText: string, caps = STYLE_ON) => {
+    const ctx = testContext(newSession(doc), { caps });
+    const set = buildTurnToolset(ctx, createDirectorTurn({ userText }), toolGroups());
+    return { set, names: set.tools.map((t) => t.spec.function.name) };
+  };
+
+  for (const [fixture, make] of Object.entries(ALL)) {
+    for (const say of [
+      'draw it like my Sky Lanterns comic',
+      'use the dragon from Sky Lanterns',
+      'use my dragon picture',
+      'use the dragon from my last comic',
+      'can I use a picture from my image workspace?',
+      "copy @someone's comic style"
+    ]) {
+      it(`${fixture}: "${say}" offers find_images and use_image`, () => {
+        const { set, names } = offeredWith(make(), say);
+        expect(set.groups).toContain('style');
+        expect(names).toEqual(expect.arrayContaining(['find_images', 'use_image']));
+        expect(names.length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
+      });
+    }
+    for (const say of ['turn on guided reading', 'make the shouts red', 'use the Noir preset', 'draw page 2']) {
+      it(`${fixture}: "${say}" leaves the toolset exactly as it is with the flag off`, () => {
+        const on = offeredWith(make(), say);
+        const off = offeredWith(make(), say, DEFAULT_CAPS);
+        expect(on.set.groups).not.toContain('style');
+        expect(on.names).toEqual(off.names);
+      });
+    }
+  }
+
+  it('a name after "from" that is this comic\'s own (a character, a place or the title) is not another comic', () => {
+    const doc = plannedDoc();
+    const hero = doc.cast[0]!.name;
+    expect(namesAnotherComic(`take the line from ${hero}`, doc)).toBe(false);
+    expect(namesAnotherComic('use the dragon from Sky Lanterns', doc)).toBe(true);
+    expect(namesAnotherComic('use the dragon from sky lanterns', doc)).toBe(false);
+    expect(namesAnotherComic('copy the balloon from Page 3', doc)).toBe(false);
+    expect(offeredWith(doc, `take the line from ${hero}`).set.groups).not.toContain('style');
+  });
+
+  it('a typed answer to an open picture question keeps the style group (the second one)', () => {
+    const doc = plannedDoc();
+    doc.conversation = [
+      ...(doc.conversation || []),
+      {
+        id: 'm-ask',
+        role: 'assistant',
+        text: 'Which one?',
+        at: 1,
+        cards: [
+          {
+            type: 'options',
+            id: 'c-ask',
+            question: 'Which dragon?',
+            choices: [
+              { id: 'a', label: 'Dragon', visual: { kind: 'image', path: 'u/x/p/y/pages/1.webp', from: 'comic', projectId: 'p-other' } },
+              { id: 'b', label: 'Kite', visual: { kind: 'image', path: 'u/x/p/y/pages/2.webp', from: 'comic', projectId: 'p-other' } }
+            ]
+          }
+        ]
+      }
+    ] as ComicDoc['conversation'];
+    expect(styleTurnRelevant({ userText: 'the second one' }, doc)).toBe(true);
+    expect(offeredWith(doc, 'the second one').names).toContain('use_image');
   });
 });

@@ -20,6 +20,7 @@
 // Links out of /c/* are full navigations (its enforced CSP must not carry over into the app).
 
 import { isOriginalSlug } from '../../shared/comic/originals';
+import { lookActionHrefs, publishedOriginalKey } from './library/originalLooks';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { isProtectedStudioPath, directDisplayUrl, mergeUrls, type UrlEntry } from './signedAssets';
 import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
@@ -430,16 +431,23 @@ const ReaderShell: React.FC<ShellProps> = ({
       setNotice(await copyPageLink(page) ? t('pageLinkCopied') : t('pageLinkFailed'));
     } });
   }
+  // A published Studio Original read by a signed-in reader who is not its owner (STY-5): its look actions in place of
+  // register interest. They are links into the app (this page stays read-only and never reads the reader's comics).
+  const lookSlug = mode === 'slug' && editorial && !embed && !isOwner && !!libraryReaderId && slug && publishedOriginalKey(slug) ? slug : undefined;
   const endCard = useMemo(
-    () => ({
-      authorName: boot?.card.creator,
-      shareUrl,
-      // The End card's one filled button when there is nothing to read next, and register interest beside it
-      // (never for the owner or inside an embed).
-      browseLibraryHref: embed ? undefined : LIBRARY_HREF,
-      makeLikeThisHref: embed || isOwner ? undefined : comicsUrl('/#register')
-    }),
-    [boot?.card.creator, embed, isOwner, shareUrl]
+    () => {
+      const look = lookSlug ? lookActionHrefs(lookSlug) : undefined;
+      return {
+        authorName: boot?.card.creator,
+        shareUrl,
+        // The End card's one filled button when there is nothing to read next, and register interest beside it
+        // (never for the owner or inside an embed).
+        browseLibraryHref: embed ? undefined : LIBRARY_HREF,
+        makeLikeThisHref: embed || isOwner ? undefined : comicsUrl('/#register'),
+        ...(look ? { lookActions: { title: sharedTitle, startHref: look.start, useHref: look.use } } : {})
+      };
+    },
+    [boot?.card.creator, embed, isOwner, shareUrl, lookSlug, sharedTitle]
   );
 
   const confirmReadingLanguage = () => {

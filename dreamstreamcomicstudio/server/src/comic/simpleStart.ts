@@ -8,7 +8,7 @@
 // pickers and Make it! is the one Approve. If the turn ends without that card, the studio posts it itself.
 
 import { applyShapeOps, lengthOffered, shapeOpen, type BookShape } from '../../../shared/comic/bookShape.js';
-import { simpleOn } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import type { Card, ComicDoc, RefAsset } from '../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets.js';
@@ -16,6 +16,7 @@ import { isPlanLive } from '../../../shared/comic/workPlan.js';
 import { presetStyleOps } from './actions/library.js';
 import { turnBookShape } from './bookShapeTurn.js';
 import { drawingsPicked, isDrawing } from './refs/carried.js';
+import { measureAfter } from './style/measure.js';
 import type { StudioContext } from './types.js';
 import { turnVoiceOf, type TurnVoice } from './voice.js';
 
@@ -99,7 +100,8 @@ export const simpleDefaultsFor = (
     ops.push(...shaped);
     if (shaped.length) sim = applyOps(sim, shaped);
   }
-  const drawn = images.some(isDrawing) ? drawingsPicked(sim, [...images], tv.voice) : null;
+  // Your drawings lead (style-from-drawings.md): with the flag on, the drawings the Picked card files also lead the look.
+  const drawn = images.some(isDrawing) ? drawingsPicked(sim, [...images], tv.voice, { samples: styleSamplesOn(ctx.caps) }) : null;
   if (drawn) {
     ops.push(...drawn.ops);
     return { ops, shape, drawings: images.filter(isDrawing).length, card: drawn.card };
@@ -117,7 +119,7 @@ export const simpleDefaultsFor = (
  * with its Undo. The caller puts `card` (drawings) on the reply. A failed set-up leaves the comic as it was.
  */
 export const applySimpleDefaults = (
-  ctx: Pick<StudioContext, 'caps' | 'session' | 'projectId'>,
+  ctx: Pick<StudioContext, 'caps' | 'session' | 'projectId' | 'assets' | 'track'>,
   tv: Pick<TurnVoice, 'voice' | 'young'>,
   text: string,
   images: readonly RefAsset[],
@@ -126,5 +128,7 @@ export const applySimpleDefaults = (
   const defaults = simpleDefaultsFor(ctx, ctx.session.doc, tv, text, images);
   if (!defaults.ops.length) return null;
   record(() => ctx.session.commit(defaults.ops, { origin: 'director', label: SIMPLE_SET_UP_LABEL }));
+  // Your drawings lead: the drawings the set-up made lead are measured for free (style/measure.ts).
+  measureAfter(ctx, defaults.ops);
   return defaults;
 };

@@ -17,6 +17,8 @@ import { costFormatter, costViewFor } from './costText.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
 import { unitPrice } from '../../../shared/comic/plan.js';
 import { getImageModel, tierPagePrice } from '../../../shared/comic/models.js';
+import { ORIGINAL_STYLE_KITS } from '../../../shared/comic/originalStyles.js';
+import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 
 beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -467,6 +469,17 @@ describe('summaries', () => {
       { role: 'user', content: 'Hi\n\n[1 image(s) attached]' },
       { role: 'assistant', content: 'Pick one [asked: Tone? — options: Funny / Dark] [showed style options to pick from]' }
     ]);
+  });
+
+  it('conversationForDirector names the looks a blocked picture offered: a Studio Original by its title, a preset by its name', () => {
+    const preset = STYLE_PRESETS[0];
+    const conv: Msg[] = [
+      { id: 'u1', role: 'user', text: 'Use this one', at: 1 },
+      { id: 'a1', role: 'assistant', text: 'Here are close looks.', at: 2, cards: [{ type: 'source_note', id: 'n', code: 'other_member', looks: ['original:harbor', preset.id, 'original:nope'] }] }
+    ];
+    const said = conversationForDirector(conv)[1].content;
+    expect(said).toContain(`closest looks offered: ${ORIGINAL_STYLE_KITS.harbor.title} / ${preset.name}]`);
+    expect(said).not.toContain('original:');
   });
 });
 

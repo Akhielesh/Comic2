@@ -2,41 +2,29 @@
 // for my story" (cheap style boards, gated like any spend) and "describe your own".
 // Picking a preset drafts the style bible instantly (a `style` patch, no LLM).
 // Preset tiles show each look's picture through LookArt: static art in the first render, with no
-// library index and no backend call (free either way).
+// library index and no backend call (free either way). Under the grid, where COMIC_LIBRARY_PRESET_BOARD admits the
+// person, the six presets with sample art offer "Use this look": the words with the picture (style/PresetLookRow.tsx).
 
 import React, { useState } from 'react';
 import { Check, Lock, PenLine, Sparkles } from 'lucide-react';
-import type { ComicDoc, StyleBible } from '../../../../shared/comic/doc';
+import type { ComicDoc } from '../../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops';
 import { STYLE_DIRECTIONS_USD } from '../../../../shared/comic/models';
 import { useStudioPrices } from '../../usage/useStudioPrices';
-import { quoteStyleOptions } from '../../board/boardModel';
-import type { StudioCaps } from '../../../../shared/comic/capabilities';
+import { presetOps, quoteStyleOptions } from '../../board/boardModel';
+import { styleSamplesOn, type StudioCaps } from '../../../../shared/comic/capabilities';
 import { STYLE_PRESETS, type StylePreset } from '../../../../shared/comic/stylePresets';
 import { LookArt } from '../../library/LookArt';
 import { useCostFormat } from '../cost';
-import type { StudioActOutcome } from '../../types';
+import type { StudioActOutcome, StudioController } from '../../types';
 import { GhostButton, PrimaryButton, SectionLabel, cx } from '../ui';
+import { YourDrawingsTile } from '../../style/YourDrawingsTile';
+import { useStyleSwitch } from '../../style/useStyleSwitch';
+import { PresetLookRow } from '../../style/PresetLookRow';
 
 import { FOCUS_RING, TWO_LINE_TEXT } from '../../../chat/studioDesign';
-/** Ops that make a preset the (drafted) style. A locked board from another look is dropped. */
-export const presetOps = (doc: ComicDoc, preset: StylePreset): DocOp[] => {
-  const patch: Partial<Omit<StyleBible, 'options'>> & { board?: null } = {
-    status: 'drafted',
-    presetId: preset.id,
-    name: preset.name,
-    spec: preset.spec,
-    palette: preset.palette,
-    linework: preset.linework,
-    avoid: preset.avoid
-  };
-  // null clears it on the server (undefined would not survive JSON).
-  if (doc.style.board) patch.board = null;
-  const ops: DocOp[] = [{ op: 'style', patch: patch as Partial<Omit<StyleBible, 'options'>> }];
-  const colorMode = preset.colorMode || 'color';
-  if (doc.format.colorMode !== colorMode) ops.push({ op: 'format', patch: { colorMode } });
-  return ops;
-};
+/** Ops that make a preset the (drafted) style: one function, the board's (board/boardModel.ts). */
+export { presetOps };
 
 export const STYLE_DIRECTION_COUNT = 3;
 
@@ -58,9 +46,40 @@ export interface StylePanelProps {
   byok?: boolean;
   /** The user's caps (usage-terms prices for governed users; admins and own keys see dollars). */
   caps?: StudioCaps;
+  /**
+   * The studio, for the person's drawings (COMIC_STYLE_SAMPLES): the "Your drawings" tile on top, and a preset picked
+   * while the drawings lead says so with an Undo toast. Without it (or with the flag off) the panel is as before.
+   */
+  studio?: StudioController;
 }
 
-export const StylePanel: React.FC<StylePanelProps> = ({ doc, patch, act, onDescribeOwn, onDone, byok = false, caps }) => {
+interface StylePanelBodyProps extends StylePanelProps {
+  /** A preset becomes the style (default: the patch as before). */
+  applyPreset?(preset: StylePreset): void;
+  top?: React.ReactNode;
+  /** Under the preset grid: "Use this look" for the presets with sample art (STY-5, style/PresetLookRow.tsx). */
+  below?: React.ReactNode;
+}
+
+export const StylePanel: React.FC<StylePanelProps> = (props) =>
+  props.studio && styleSamplesOn(props.studio.caps) ? <StylePanelWithDrawings {...props} studio={props.studio} /> : <StylePanelBody {...props} />;
+
+const StylePanelWithDrawings: React.FC<StylePanelProps & { studio: StudioController }> = (props) => {
+  const sw = useStyleSwitch(props.studio);
+  return (
+    <>
+      <StylePanelBody
+        {...props}
+        applyPreset={(preset) => sw.applyPreset(props.doc, preset)}
+        top={<YourDrawingsTile studio={props.studio} variant="compact" edit={sw.edit} />}
+        below={<PresetLookRow studio={props.studio} />}
+      />
+      {sw.toasts}
+    </>
+  );
+};
+
+const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDescribeOwn, onDone, byok = false, caps, applyPreset, top, below }) => {
   const [confirming, setConfirming] = useState<StylePreset | null>(null);
   const cost = useCostFormat({ byok, caps });
   const prices = useStudioPrices({ doc });
@@ -76,11 +95,13 @@ export const StylePanel: React.FC<StylePanelProps> = ({ doc, patch, act, onDescr
       setConfirming(preset);
       return;
     }
-    void patch(presetOps(doc, preset));
+    apply(preset);
   };
+  const apply = (preset: StylePreset) => (applyPreset ? applyPreset(preset) : void patch(presetOps(doc, preset)));
 
   return (
     <div className="space-y-4 p-4">
+      {top}
       {/* Wraps by the panel's own width (it also opens inside the recap card): the buttons take
           their own rows when narrow, and the long label wraps inside its button instead of
           spilling out of a fixed-height pill. */}
@@ -122,7 +143,7 @@ export const StylePanel: React.FC<StylePanelProps> = ({ doc, patch, act, onDescr
               size="sm"
               data-autofocus
               onClick={() => {
-                void patch(presetOps(doc, confirming));
+                apply(confirming);
                 setConfirming(null);
               }}
             >
@@ -179,6 +200,7 @@ export const StylePanel: React.FC<StylePanelProps> = ({ doc, patch, act, onDescr
           })}
         </div>
       </div>
+      {below}
     </div>
   );
 };

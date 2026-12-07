@@ -21,6 +21,11 @@ export interface SimpleStartChoice {
   /** The caps are still on their way and no stored choice decides: show neither start yet. */
   pending: boolean;
   young: boolean;
+  /**
+   * The account's caps once read (null: none; undefined: not yet). The Full form reads caps.styleSamples from them: with
+   * it, its idea box holds up to 8 drawings that lead the look (STY-2, style-from-drawings.md § New comic).
+   */
+  caps: StudioCaps | null | undefined;
   setOn(on: boolean): void;
 }
 
@@ -46,7 +51,7 @@ export function useSimpleStart(accountId: string | undefined, enabled: boolean):
   const caps = !accountId ? null : read?.id === accountId ? read.caps : peekCaps(accountId);
   if (caps === undefined) {
     const chose = prefs.startSimple;
-    return { available: chose === true, on: chose === true, pending: enabled && chose === undefined, young: false, setOn };
+    return { available: chose === true, on: chose === true, pending: enabled && chose === undefined, young: false, caps, setOn };
   }
-  return { available: caps?.simple === true, on: simpleStartOn(caps, prefs), pending: false, young: caps?.youngCreator === true, setOn };
+  return { available: caps?.simple === true, on: simpleStartOn(caps, prefs), pending: false, young: caps?.youngCreator === true, caps, setOn };
 }

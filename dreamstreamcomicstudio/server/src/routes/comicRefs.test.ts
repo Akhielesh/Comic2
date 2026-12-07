@@ -320,6 +320,25 @@ describe('POST /projects/:id/refs', () => {
   });
 });
 
+describe('POST /projects/:id/refs to Style while your drawings lead (style-from-drawings.md)', () => {
+  const measured = () => JSON.stringify(vi.mocked(console.info).mock.calls).includes('comic_style_measured');
+
+  it('the new drawing is measured in the background of the upload ($0: no model call); a comic they do not lead is not', async () => {
+    const led = plannedDoc();
+    led.style = { ...led.style, refs: [ref(1, { photo: false })], lead: 'samples', strength: 'exact' };
+    const h = await harness({ doc: led });
+    expect((await upload(h, 'to=style')).status).toBe(201);
+    await vi.waitFor(() => expect(measured()).toBe(true));
+
+    vi.mocked(console.info).mockClear();
+    __resetSessionsForTests();
+    const plain = await harness();
+    expect((await upload(plain, 'to=style', png2)).status).toBe(201);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(measured()).toBe(false);
+  });
+});
+
 describe('DELETE /projects/:id/refs?owner=inbox', () => {
   it('removes an unsent composer upload (idempotent); other owners use the patch path', async () => {
     const doc = plannedDoc();

@@ -5,11 +5,15 @@
 // rows, the stops and the progress line. The server prices the steps (server/src/comic/workPlan.ts) and runs them, one
 // after another off each step's completion; the client renders the card and the ActivityLine from the same functions.
 //
-// Kinds: 'run' is the comic's own steps (plan, cast sheets, pages, cover, ready). 'book' is a Simple start's picture book
+// Kinds: 'run' is the comic's own steps (read, plan, cast sheets, pages, cover, ready). 'book' is a Simple start's picture book
 // (KID-4, docs/features/simple-creation.md § Make my comic): the same steps without "Ready to publish", worded as a book
 // ("Write the story", "Character pictures (2)"), and its character pictures row covers one more friend in its at-most
 // (`room`), so a story that brings one in never stops the run. Everything else here (the card, the stepper, nextStep)
 // is kind-agnostic.
+//
+// 'read' (STY-2, docs/features/style-from-drawings.md § What I learned): when the person's drawings lead and the set has
+// no current read, both kinds open with the paid style read, so the pages are drawn from what it learned. The server
+// asks for it (`styleRead`: the flag is on and a reading model is there); without it the steps are as before.
 //
 // Stops (the owner's rule: no stop after the one Approve unless the plan grows, or the person asked for a checkpoint):
 //   stopped    the person pressed Stop (Resume continues under the same approval);
@@ -24,6 +28,7 @@
 import type { ComicDoc, WorkPlan, WorkPlanStopReason, WorkStep, WorkStepKind } from './doc.js';
 import { splitHeldBack } from './pagePlanCheck.js';
 import { coverNeedsDraw, pageTargets, sheetTargets } from './plan.js';
+import { styleReadDue } from './style/traits.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -64,16 +69,22 @@ export interface StepNeed {
   room?: number;
 }
 
+/** What the server adds to a kind's steps: `styleRead` (the drawings can be read: flag on, a reading model). */
+export interface PlanNeedOpts {
+  styleRead?: boolean;
+}
+
 /** The page count a plan would be written for. */
 const plannedPageCount = (doc: Pick<ComicDoc, 'format'>): number => Math.max(1, Math.round(doc.format.pageCount || 1));
 
 /**
- * The comic's own steps as it stands, in run order: write the page plan (none yet), draw the cast sheets that are
- * missing, draw the pages that are undrawn or out of date (never the ones the plan-fit check holds back), draw the cover
- * when it is missing or out of date, then "Ready to publish". Empty when there is nothing to do. A handmade book has
- * its own one-approval flow on its bench and never gets a run plan.
+ * The comic's own steps as it stands, in run order: read the drawings (they lead, the set has no current read, and
+ * there is something to draw with it), write the page plan (none yet), draw the cast sheets that are missing, draw the
+ * pages that are undrawn or out of date (never the ones the plan-fit check holds back), draw the cover when it is
+ * missing or out of date, then "Ready to publish". Empty when there is nothing to do. A handmade book has its own
+ * one-approval flow on its bench and never gets a run plan.
  */
-export const runStepsFor = (doc: ComicDoc): StepNeed[] => {
+export const runStepsFor = (doc: ComicDoc, opts: PlanNeedOpts = {}): StepNeed[] => {
   if (doc.handmade) return [];
   const needs: StepNeed[] = [];
   const planned = doc.planStatus !== 'none' && doc.pages.length > 0;
@@ -83,6 +94,8 @@ export const runStepsFor = (doc: ComicDoc): StepNeed[] => {
   const pages = planned ? splitHeldBack(doc, pageTargets(doc).map((p) => p.id)).draw.length : plannedPageCount(doc);
   if (pages) needs.push({ kind: 'pages', count: pages });
   if (coverNeedsDraw(doc)) needs.push({ kind: 'cover' });
+  const reads = opts.styleRead && needs.length ? styleReadDue(doc) : 0;
+  if (reads) needs.unshift({ kind: 'read', count: reads });
   if (needs.length) needs.push({ kind: 'ready' });
   return needs;
 };
@@ -95,23 +108,25 @@ export const BOOK_SHEET_ROOM = 1;
 /**
  * A Simple start's picture book, as it stands: write the story (none yet), the character pictures still missing
  * (artwork cast never needs one: sheetTargets skips it), the pages, the cover. No "Ready to publish" row: the book is
- * ready when its cover is. The style read joins as a first row once the drawings are read (STY, release 3).
+ * ready when its cover is. When the person's drawings lead and are not read yet, "Study your drawings" comes first.
  * A book whose story is still to write and whose cast is empty (an idea alone) gets the hero's picture row the writer's
  * cast will need, with the same room: the writer adds the hero and a friend after Make it!, and that is the book the
  * person approved, not a grown plan (planGrew would stop on a sheets row the plan never had).
  */
-export const bookPlanFor = (doc: ComicDoc): StepNeed[] => {
-  const needs = runStepsFor(doc).filter((n) => n.kind !== 'ready');
-  const writes = needs.some((n) => n.kind === 'plan');
-  if (writes && !doc.cast.length && !needs.some((n) => n.kind === 'sheets')) needs.splice(1, 0, { kind: 'sheets', count: 1 });
+export const bookPlanFor = (doc: ComicDoc, opts: PlanNeedOpts = {}): StepNeed[] => {
+  const needs = runStepsFor(doc, opts).filter((n) => n.kind !== 'ready');
+  const writes = needs.findIndex((n) => n.kind === 'plan');
+  if (writes >= 0 && !doc.cast.length && !needs.some((n) => n.kind === 'sheets')) needs.splice(writes + 1, 0, { kind: 'sheets', count: 1 });
   return needs.map((n) => (n.kind === 'sheets' ? { ...n, room: BOOK_SHEET_ROOM } : n));
 };
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
-/** A book row's label: "Write the story", "Character pictures (2)", "Draw 4 pages", "Cover". */
+/** A book row's label: "Study your drawings", "Write the story", "Character pictures (2)", "Draw 4 pages", "Cover". */
 const bookStepLabel = (kind: WorkStepKind, n: number): string => {
   switch (kind) {
+    case 'read':
+      return n === 1 ? 'Study your drawing' : 'Study your drawings';
     case 'plan':
       return 'Write the story';
     case 'sheets':
@@ -125,11 +140,16 @@ const bookStepLabel = (kind: WorkStepKind, n: number): string => {
   }
 };
 
-/** A row's label: "Plan 8 pages", "Cast sheets (3)", "Draw 8 pages", "Cover", "Ready to publish" (a book's own words). */
+/**
+ * A row's label: "Learn the style from your 3 drawings", "Plan 8 pages", "Cast sheets (3)", "Draw 8 pages", "Cover",
+ * "Ready to publish" (a book's own words).
+ */
 export const stepLabel = (kind: WorkStepKind, count?: number, planKind: WorkPlan['kind'] = 'run'): string => {
   const n = Math.max(1, count ?? 1);
   if (planKind === 'book') return bookStepLabel(kind, n);
   switch (kind) {
+    case 'read':
+      return n === 1 ? 'Learn the style from your drawing' : `Learn the style from your ${n} drawings`;
     case 'plan':
       return `Plan ${plural(n, 'page')}`;
     case 'sheets':
@@ -148,6 +168,7 @@ export const stepLabel = (kind: WorkStepKind, count?: number, planKind: WorkPlan
 export const stepDetail = (step: Pick<WorkStep, 'kind'>): string | null => {
   if (step.kind === 'pages') return 'Balloons are placed as each page lands (free)';
   if (step.kind === 'plan') return 'Story, panels and words for every page';
+  if (step.kind === 'read') return 'Lines, colours and faces, in words you can change';
   return null;
 };
 
@@ -157,6 +178,8 @@ export const stepDetail = (step: Pick<WorkStep, 'kind'>): string | null => {
  */
 export const stepNoun = (step: Pick<WorkStep, 'kind' | 'count'>): string => {
   switch (step.kind) {
+    case 'read':
+      return step.count === 1 ? 'reading your drawing' : 'reading your drawings';
     case 'plan':
       return 'the page plan';
     case 'sheets':
@@ -174,6 +197,8 @@ export const stepNoun = (step: Pick<WorkStep, 'kind' | 'count'>): string => {
 /** The live line while a row runs: "Drawing pages". */
 export const runningLabel = (kind: WorkStepKind): string => {
   switch (kind) {
+    case 'read':
+      return 'Looking at your drawings';
     case 'plan':
       return 'Writing the page plan';
     case 'sheets':
@@ -195,6 +220,8 @@ export const checkpointable = (plan: Pick<WorkPlan, 'steps'>, step: WorkStep): b
 export const checkpointLabel = (plan: Pick<WorkPlan, 'steps'>, step: WorkStep): string => {
   const before = plan.steps[plan.steps.indexOf(step) - 1];
   switch (before?.kind) {
+    case 'read':
+      return 'Show me what you learned first';
     case 'plan':
       return 'Show me the plan before drawing';
     case 'sheets':
@@ -221,6 +248,8 @@ export const stopHeadline = (reason: WorkPlanStopReason): string => {
       return 'Your checkpoint';
     case 'failed':
       return 'A step didn’t finish';
+    case 'style_check':
+      return 'Page 1 missed your drawings';
     case 'stopped':
     default:
       return 'Paused';
@@ -273,12 +302,15 @@ export const planGrew = (plan: Pick<WorkPlan, 'steps'>, needs: readonly StepNeed
 // ── The Book card's words (KID-4) ────────────────────────────────────────────
 
 /**
- * What happens, in the Book card's own words: "I write the story · I draw Bo · I draw 4 pages and a cover". `names`:
+ * What happens, in the Book card's own words: "I study your drawings · I write the story · I draw Bo · I draw 4 pages
+ * and a cover". `names`:
  * the friends who get a picture (sheetTargets, the lead first); more than two read "Bo and 2 friends", one picture names
  * only the first ("I draw Bo"), and a row before the story names anyone reads "I draw the hero".
  */
 export const bookHappens = (steps: readonly Pick<WorkStep, 'kind' | 'count'>[], names: readonly string[]): string => {
   const parts: string[] = [];
+  const read = steps.find((s) => s.kind === 'read');
+  if (read) parts.push(read.count === 1 ? 'I study your drawing' : 'I study your drawings');
   if (steps.some((s) => s.kind === 'plan')) parts.push('I write the story');
   const sheets = steps.find((s) => s.kind === 'sheets');
   if (sheets) {

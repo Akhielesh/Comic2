@@ -45,7 +45,9 @@ export interface DirectorTool {
 export type ToolGroupId =
   | 'core' | 'lettering' | 'timeline' | 'breakdown' | 'safety' | 'publish' | 'i18n' | 'refs' | 'library' | 'reader' | 'models' | 'history'
   // --- Ship 2 (pro plan §4.7; B10) ---
-  | 'layout' | 'consistency' | 'research';
+  | 'layout' | 'consistency' | 'research'
+  // --- STY-4 (style-from-drawings.md § Reuse and refusals): find_images, use_image ---
+  | 'style';
 
 export interface ToolGroup {
   id: ToolGroupId;

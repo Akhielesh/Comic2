@@ -331,6 +331,21 @@ describe('project endpoints', () => {
     const res = await createStudioProject({ title: 'New' });
     expect(api.post).toHaveBeenCalledWith('/api/comic/projects', { title: 'New' }, undefined);
     expect(res.projectId).toBe('proj_9');
+    expect(res.look).toBeUndefined();
+  });
+
+  it('Start a comic like this sends the Original and reads back what became of its look (STY-5)', async () => {
+    api.post.mockResolvedValueOnce({ projectId: 'proj_9', doc: { ...rawDoc, id: 'proj_9' }, urls: {}, look: { ok: true, title: 'West of the Glass Hills' } });
+    const added = await createStudioProject({ title: 'Over the hills', styleSource: { kind: 'original', key: 'glass-hills' } });
+    expect(api.post).toHaveBeenCalledWith('/api/comic/projects', { title: 'Over the hills', styleSource: { kind: 'original', key: 'glass-hills' } }, undefined);
+    expect(added.look).toEqual({ ok: true, title: 'West of the Glass Hills' });
+    api.post.mockResolvedValueOnce({ projectId: 'proj_8', doc: { ...rawDoc, id: 'proj_8' }, urls: {}, look: { ok: false, words: "That one is rated above this comic's G limit." } });
+    expect((await createStudioProject({ styleSource: { kind: 'original', key: 'fox' } })).look).toEqual({ ok: false, words: "That one is rated above this comic's G limit." });
+    // An answer it cannot read is said plainly, never left blank.
+    api.post.mockResolvedValueOnce({ projectId: 'proj_7', doc: { ...rawDoc, id: 'proj_7' }, urls: {}, look: { ok: false } });
+    expect((await createStudioProject({ styleSource: { kind: 'original', key: 'fox' } })).look).toEqual({ ok: false, words: "That look couldn't be added." });
+    api.post.mockResolvedValueOnce({ projectId: 'proj_6', doc: { ...rawDoc, id: 'proj_6' }, urls: {}, look: 'yes' });
+    expect((await createStudioProject({ styleSource: { kind: 'original', key: 'fox' } })).look).toBeUndefined();
   });
 
   it('signs urls in batches and skips empty requests', async () => {

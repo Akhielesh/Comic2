@@ -116,6 +116,8 @@ aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left
 .comic-idea-form > .comic-idea-image-link { justify-self:start; }
 .comic-idea-start { display:flex; align-items:center; justify-content:center; gap:12px; min-width:110px; min-height:44px; padding:10px 18px; border-radius:var(--ds-radius-control); }
 .comic-idea-start svg { width:18px; height:18px; }
+/* Your drawings lead (STY-2): the one drawings tray inside the idea box, above the help line; never beside the price. */
+.comic-idea-drawings { margin:2px 16px 8px; }
 .comic-idea-help { margin:2px 16px 6px; color:var(--ds-muted); font-size:12px; line-height:1.5; }
 /* The planning price beside "Draft it for me": ink, never a colour (docs/features/cost-optimization.md). */
 .comic-idea-cost { margin-top:-4px; color:var(--ds-ink); font-variant-numeric:tabular-nums; }

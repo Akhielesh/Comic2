@@ -14,6 +14,8 @@
 
 import { newId, type Card, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type RankOptions } from '../../../../shared/comic/stylePresets.js';
+import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { samplesLed } from '../../../../shared/comic/style/sampleSet.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import type { DirectorTurn } from '../tools.js';
 import { drawnLooksRedirect, styleLooksAsk } from '../styleAsk.js';
@@ -136,7 +138,9 @@ const styleOpen = (doc: ComicDoc) => doc.style.status === 'empty' || doc.style.s
 export const libraryToolGroup: ToolGroup = {
   id: 'library',
   priority: 60,
-  when: (ctx) => styleOpen(ctx.session.doc),
+  // Not while the comic's own drawings lead its look (style-from-drawings.md): no preset is suggested over them; a look
+  // the person asks for goes through set_style with switchFrom.
+  when: (ctx) => styleOpen(ctx.session.doc) && !samplesLed(ctx.session.doc, styleSamplesOn(ctx.caps)),
   tools: (ctx, turn) => [suggestPresetsTool(ctx, turn), usePresetTool(ctx, turn)],
   promptRules: (doc) =>
     styleOpen(doc)

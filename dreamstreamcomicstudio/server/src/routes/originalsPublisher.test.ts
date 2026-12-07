@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import { originalsRoot } from '../comic/originals/book.js';
 import { createOriginalsPublisher } from './originalsPublisher.js';
 
 vi.mock('../comic/originals/import.js', () => ({ publishBundledOriginal: vi.fn() }));
@@ -38,7 +39,7 @@ describe('Studio Originals publication requests', () => {
     expect((await post('/harbor')).status).toBe(202);
     expect((await post('/fox')).status).toBe(409);
     expect(busy()).toBe(true);
-    expect(publish.mock.calls).toEqual([['harbor', '/app/editorial-originals']]);
+    expect(publish.mock.calls).toEqual([['harbor', originalsRoot()]]);
     finish({slug});
     const response = await post('/harbor');
     expect(response.status).toBe(200);

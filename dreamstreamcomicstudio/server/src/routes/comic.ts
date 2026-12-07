@@ -78,11 +78,14 @@ import { createStudioContext, signAssetPaths, type OrchestratorContext, type Stu
 import { notAvailableError } from '../comic/extensions.js';
 import { costFormatterFor, governCard, governDollars, standardPageProviderUsd } from '../comic/costText.js';
 import { ADAPT_SOURCE_IDEA, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, draftShapeOf, runDirectorDraft } from '../comic/directorDraft.js';
+import { draftStyleRead } from '../comic/style/readRun.js';
+import { adoptOriginal } from '../comic/style/adopt.js';
+import { ORIGINAL_STYLE_KITS, isKitKey, type PublishableOriginalKey } from '../../../shared/comic/originalStyles.js';
 import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/actions/draftOffer.js';
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -99,9 +102,11 @@ import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
-import { simpleOn } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
+import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
 import {
   LONG_MESSAGE_CHARS,
+  draftBaseRevOf,
   getStudioSession,
   DIRECTOR_DRAFT_LEASE_MS,
   listRenderTargets,
@@ -146,6 +151,8 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 
 /** Every action a client may send (single source: shared/comic/ops.ts). */
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
+/** One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card and adopting a picture (STY-4). */
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -591,9 +598,13 @@ async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, 
   const cap = budgetOf(doc.settings);
   // The same bound the draft's claim checks (runAction's plan_pages): the pass, its repair round and the targeted
   // page-count repair. An offer the claim would refuse for budget is never made.
-  const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + PLAN_WRITER_PASSES * planPagesUsd(doc, byok, prices) > cap + 1e-9;
+  // Drawings that lead are studied first (style-from-drawings.md § What I learned): the read's own price joins the quote.
+  const read = draftStyleRead(ctx, session.doc);
+  const readUsd = read?.usd ?? 0;
+  const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + readUsd + PLAN_WRITER_PASSES * planPagesUsd(doc, byok, prices) > cap + 1e-9;
   const cost = costFormatterFor(ctx);
-  return { pages, overBudget, cost, price: planPagesQuoteText(doc, cost, byok, prices), handmade: false as const };
+  const readText = read ? `, plus ${cost.approx(readUsd)} to study your drawings first` : '';
+  return { pages, overBudget, cost, price: `${planPagesQuoteText(doc, cost, byok, prices)}${readText}`, handmade: false as const };
 }
 
 /** The plain words for a draft the comic's budget cap refuses (the price in this person's terms). A handmade book's length
@@ -1330,7 +1341,25 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         if (kind === 'storybook') kindOps.push({ op: 'book', patch: { titlePage: true, endPage: true } });
         doc = applyOps(doc, kindOps);
       }
-      const { byok } = keysFor(req);
+      const { byok, contextDeps, keys } = keysFor(req);
+      // New comic with drawings (style-from-drawings.md § What I learned): the drawings added next lead the look, so
+      // nothing picks a preset over them. Only with COMIC_STYLE_SAMPLES on for this person; otherwise ignored.
+      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await capsFor(req, byok))) {
+        doc = applyOps(doc, withLeadDrafted(doc, [{ op: 'style_lead', lead: 'samples' }]));
+      }
+      // "Start a comic like this" (STY-5; style-from-drawings.md § Studio Originals as looks): one of the nine published
+      // Studio Originals by its kit key, adopted once the comic exists (below). A held book or an unknown key is a bad
+      // request (the Library only offers the nine).
+      let styleSource: PublishableOriginalKey | undefined;
+      if (body.styleSource !== undefined) {
+        const src = isObject(body.styleSource) ? body.styleSource : {};
+        if (src.kind !== 'original' || !isKitKey(src.key) || importFrom || body.start !== undefined || Object.keys(src).length !== 2) {
+          throw new StudioError('BAD_REQUEST', 'Invalid creation request. Open the new comic form again.', { status: 400 });
+        }
+        styleSource = src.key;
+      }
+      /** False when an idempotent retry found the comic already made (nothing is adopted twice). */
+      let fresh = true;
       const created = store()
         .create({ projectId, userId, doc })
         .catch(async (err: unknown) => {
@@ -1338,6 +1367,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             const previous = await store().load(creationId, userId);
             if (previous?.directorDraft?.idea === idea) {
               doc = previous;
+              fresh = false;
               return;
             }
           }
@@ -1345,11 +1375,33 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           throw err;
         });
       const [caps] = await Promise.all([capsFor(req, byok), created]);
+      // The comic exists: its look is adopted now, free and with Undo, before the first message. A refusal (a comic
+      // whose limit is below the book's) or a failure never blocks creation; the answer says what happened.
+      let lookOutcome: { ok: true; title: string } | { ok: false; words: string } | undefined;
+      if (styleSource && fresh && styleSamplesOn(caps)) {
+        try {
+          const session = await getStudioSession(projectId, userId, store());
+          const lookCtx = createStudioContext({
+            req,
+            session,
+            signalFrom: new AbortController().signal,
+            deps: { ...contextDeps, keys, assets: contextDeps.assets || assets() },
+            caps,
+            rating: effectiveRating(session.doc, caps.ratingCeiling).rating
+          });
+          const result = await adoptOriginal(lookCtx, styleSource, `original:${styleSource}`, 'user');
+          doc = session.doc;
+          lookOutcome = result.ok === true ? { ok: true, title: result.title ?? ORIGINAL_STYLE_KITS[styleSource].title } : { ok: false, words: result.words };
+        } catch (err) {
+          logger.warn('comic_create_look_failed', { projectId, key: styleSource, message: (err as Error)?.message });
+          lookOutcome = { ok: false, words: "That Studio Original's look couldn't be added. Try Use this look again." };
+        }
+      }
       // Comic History: the new comic's "Brought into the new studio" moment links its classic project (H6). Never throws.
       if (importFrom) notifyImported({ projectId, userId, doc, fromProjectId: importFrom, ...(fromVersionId ? { fromVersionId } : {}) });
       logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}), ...(doc.handmade ? { start: 'handmade' } : {}) });
       res.set('Cache-Control', 'private, no-store');
-      res.status(201).json({ projectId, doc, urls: await signDisplay(doc, userId), caps });
+      res.status(201).json({ projectId, doc, urls: await signDisplay(doc, userId), caps, ...(lookOutcome ? { look: lookOutcome } : {}) });
     })
   );
 
@@ -1544,7 +1596,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // turn lock. The reservation is released once this message's turn is over, or on any refusal or failure before.
     const startsDraft = request.kind === 'action' && request.action.type === 'start_director_draft';
     if (request.kind === 'action' && request.action.type === 'start_director_draft') {
-      ensureDraftCanStart(session.doc, request.action.expectedRev, request.action.confirmSwitch === true);
+      ensureDraftCanStart(session.doc, draftBaseRevOf(session, request.action.expectedRev), request.action.confirmSwitch === true);
     }
     if (request.kind === 'message' || startsDraft) {
       const reservation = session.reserveTurn();
@@ -1652,6 +1704,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const requestAt = confirmedAt ?? Date.now();
     // Until this request's last commit (the closing notice below): an attach that watches it ends only after that.
     const tail = session.retain('request');
+    // A refused one-tap action (REFUSAL_REPORTED): carried on the closing `done`.
+    let refused: { message: string; code?: string } | undefined;
     try {
       if (refusal || !ctx) {
         logRefusal(req, 'stream', { code: refusal?.code || 'INTERNAL', ...shape });
@@ -1717,14 +1771,22 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             // A `cancel` action is the same Stop as POST /cancel (scoped; see StopScope).
             if (runnable.type === 'cancel') stopSessionWork(session);
             // A click on a spend button IS the confirmation; the budget cap still applies.
-            const run = () =>
-              runAction(turnCtx, runnable, {
+            const run = async () => {
+              const started = await startAction(turnCtx, runnable, {
                 confirmed: isSpendAction(runnable) || runnable.type === 'approve_gate',
                 ...(turnCtx.caps ? { caps: turnCtx.caps } : {}),
                 // A UI click: its edits undo as the user's own (contract §7 ops origin).
                 origin: 'user',
                 ...(confirmedAt !== undefined ? { runAt: confirmedAt } : {})
               });
+              // A one-tap pick or adoption a rule refused (STY-4): the closing `done` says so, so the tap reports no
+              // success (no Undo toast). Its words are already in the chat or the sheet; never an error banner.
+              const outcome = started.outcome;
+              if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
+                refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
+              }
+              await started.done;
+            };
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
@@ -1763,7 +1825,13 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       await session.flush();
       // What software saved this request (free reuse instead of a paid redraw): the "Saved by software" toast.
       const savedUsd = round4(session.doc.spend.entries.reduce((sum, e) => (startEntries.has(e.id) ? sum : sum + (e.savedUsd || 0)), 0));
-      send({ type: 'done', rev: session.doc.rev, spentUsd: round4(Math.max(0, session.doc.spend.totalUsd - startSpend)), ...(savedUsd > 0 ? { savedUsd } : {}) });
+      send({
+        type: 'done',
+        rev: session.doc.rev,
+        spentUsd: round4(Math.max(0, session.doc.spend.totalUsd - startSpend)),
+        ...(savedUsd > 0 ? { savedUsd } : {}),
+        ...(refused ? { refused } : {})
+      });
       unsubscribe();
       clearInterval(heartbeat);
       if (!res.writableEnded) res.end();
@@ -1778,7 +1846,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     turnCtx: OrchestratorContext, session: StudioSession, idea: string, expectedRev: number, screenNote: string | undefined, abort: () => void,
     opts: { offerId?: string; confirmSwitch?: boolean } = {}
   ) {
-    ensureDraftCanStart(session.doc, expectedRev, opts.confirmSwitch === true);
+    ensureDraftCanStart(session.doc, draftBaseRevOf(session, expectedRev), opts.confirmSwitch === true);
     if (turnCtx.signal.aborted) return;
     // The idea came from the chat when it accepts the chat's offer (a card still in the conversation, answered on another
     // device or not), or resumes a chat-born draft unchanged (the Drafting mode sheet after Stop, the deadline or a

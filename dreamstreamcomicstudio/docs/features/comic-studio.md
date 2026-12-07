@@ -363,3 +363,98 @@ the preview, on the server for good). The child's cover becomes the comic's cove
 
 The whole feature: [`handmade-books.md`](handmade-books.md).
 
+
+## Your drawings lead (STY-1)
+
+Behind `COMIC_STYLE_SAMPLES` (production `all`, a kill switch; off = today byte for byte). A comic's own drawings can
+lead its look: `doc.style.lead: 'samples'` with a drawing in Style that can be sent. Then every page, sheet, cover and
+edit carries up to 3 of them (the starred one first, hidden ones kept but not sent) on every image model, labelled
+"THE ARTIST'S OWN DRAWING n" (Exactly like mine) or "STYLE SOURCE n" (Inspired by them), and the style words come from
+the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a preset or the default spec.
+
+- Ways in: the composer's "Draw my comic like these drawings? [Use my drawings]", "like my drawings" in chat
+  (`set_style {drawings:true}`, no question), the drawings card ("What should I do with this drawing?", leading with
+  "This is how I draw"; young and simple voices keep the Picked card, which now makes them lead), and the tile's
+  [Draw like these].
+- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Current style,
+  sits above the Style panel's presets and opens the References drawer's Style section: "Led by your drawings (3)",
+  the strip (★ first, hide, remove with Undo), [Add drawings], [Exactly like mine | Inspired by them] and Stop. With
+  the flag on it replaces the Style tab's references strip; "All pictures in Style" opens the drawer.
+- Reference tiles say Drawing or Photo; the model picker says "Keeps 3 of your drawings in view"; a drawn page says
+  "Drawn from 3 of your drawings". Making the drawings lead (or changing the strength) puts drawn pages out of date;
+  nothing is redrawn without Approve.
+- Nothing replaces them unasked: `pick_style`, `use_preset` and `set_style` need `switchFrom:'samples'`, which the
+  studio's style controls send on a tap. A look picked there applies with "Now using “X”. Your drawings are kept in
+  Style. [Undo]".
+- Leading with the drawings counts as choosing a look (the recap says "Look: Your drawings"), and they are measured
+  however they came to lead, the Picked card and the Simple start included.
+- The extra references go on the plan quote's one "extra references" line, and the board's page card, Draw selected,
+  the timeline and the page editor name the same price as the gate. A lost drawing is said in a notice once the
+  picture is saved ("Couldn't send 1 of your drawings: Maya's sheet was drawn from the other 2."), and when none can
+  be loaded the job stops before anything is reserved ("Nothing was charged.").
+
+## What I learned from your drawings (STY-2)
+
+Under the same flag, one small paid read turns the drawings into words the person corrects with taps.
+
+- **The read** (`read_style`, `server/src/comic/style/readRun.ts`): one vision call over up to 8 drawings (starred
+  first, 1536 px), priced by the one function `estimateStyleRead` (about $0.010 charged for one drawing, $0.019 for
+  eight; governed people see a share of their usage, never $). It is the first
+  row of the one Approve for a new comic ("Learn the style from your 4 drawings"; a book's What happens starts "I study
+  your drawing"), or a direct ask on the Look card ([Read my drawings · ≈X], which states its cost and starts on the
+  tap). The same drawings again cost nothing; a failed read is not charged; published art is followed as inspiration
+  only. Spend kind `style_read`; the log `comic_style_read` carries counts and enums only.
+- **The Look card** (`components/comicstudio/style/LookCard.tsx`, one card in three variants: the chat card the read
+  posts, inside Your drawings on the Style tab and panel, and the Book bench's "Drawn like the cover"): "What I learned
+  from your drawings", a row per trait with chips (the read's words and alternatives), the crop of the drawing it was
+  seen in, "Say it your way", Not this, and Thinner/Bolder, Softer/Brighter, Simpler/Richer steps; Looks right and See
+  the words. Every correction is a free op with Undo (`style_trait`, `style_tune`, `style_look`). Two styles, a thin
+  set, published art and a photo or writing each get one plain note.
+- **The kids card** (an under-13 account or a young or simple voice): "Your style", "Is this how you draw?", Lines,
+  Colours and Faces as big chips, and [Yes, like that!].
+- **The side panel** lists "Look · Your drawings (3)"; the Book card's Look tile says "Like your drawing".
+- **New comic** (the Full form): the one drawings tray holds up to 8 (the Simple start keeps 6). "We'll learn the style
+  from your 3 drawings and draw every page that way."; the line under the box adds "Studying your 3 drawings first
+  uses …". Draft it for me sends them to the new comic's Style (`styleLead`), and the draft reads them before it plans;
+  Work step by step opens on the Style tab's Look card.
+- **The Director** sees a LOOK line (the look in words once read, with its corrections) and has `read_style` (paid) and
+  `edit_style_trait` (free); the writer and the image prompts read the same corrected words.
+
+The whole feature: [`style-from-drawings.md`](style-from-drawings.md).
+
+## Use what's already yours (STY-4)
+
+Under the same flag, a picture the person already has (from another of their own comics, their Image workspace or this
+comic) becomes the look, a character's picture or a place's picture, free and instant, with Undo.
+
+- **The action** `library_use {itemId, to?, role?}` (`server/src/comic/actions/library.ts` → `style/adopt.ts`): free,
+  software only. `itemId` is `comic:<projectId>:<path>` or `image:<uuid>.webp`; `to` is the look (default), a
+  character or a place; `role` is Sample or Inspiration for the look. It reads only the caller's own comics
+  (`store.load(projectId, caller)`) and workspace folder, copies the bytes into this comic's own ref lane and commits one
+  `ref_add` (with `addedBy:'library'` and a server-only `provenance`; the look's drawings lead). The outcome carries the
+  words of its Undo toast ("Added your dragon from “Sky Lanterns” · free · Undo"); Undo is the `ref_remove` of exactly
+  what was added. A picture a rule keeps out answers `blocked` with one sentence and posts a `source_note` card with the
+  closest looks or one offered step. Flag off: today's "Your library isn't available yet.", before anything runs.
+- **"Use a look from…"** (`components/comicstudio/style/SourceSheet.tsx`), from the Your drawings tile, the Look
+  card's sample strip and the composer's + menu ("From my comics and images"): tabs Camera and Files · My comics · My
+  images · This comic, a listbox of pictures, and per picture Use as the look / Use for a character ▸ / Use for a place ▸.
+  A bottom sheet with 2 columns on a phone (3 on its side), a clamped popover with two panes on tablets and desktops. No
+  request until a tab or a comic is tapped, never on a timer.
+- **The Director** (tool group `style`, `server/src/comic/tools/style.ts`, offered only while the flag admits the
+  person and never on a handmade book): `find_images {query?, from?}` (free) lists at most 12 of the caller's own
+  pictures, numbered (their newest comics' pictures by label, caption, character, place and title; their newest
+  workspace pictures for "my images"); `use_image {n | from, to?, id?, role?}` (free) adopts picture n, or with `from:
+  'member' | 'link'` answers another member's comic or a web link with its reason and the closest looks (a
+  `source_note` card, never the generic refusal redirect). The IMAGES rule is in the prompt only while the group is on.
+- **Picture options.** `ask_user`'s visual `{kind:'image', n, use?, id?}` shows picture n as a tile on the one question
+  card (`OptionsCard`; 4 at most on a phone, 6 elsewhere). Its action is a free `library_use`, so one tap runs
+  `pick_option` (no model call), answers the question with that tile and shows the Undo toast.
+- **When a picture can't be used** (`components/comicstudio/style/BlockedImageNote.tsx`, card `source_note`): another
+  member's comic, a Studio Original not out yet, a rating above this comic's limit, the content check, a photo as a
+  style, too small, mostly writing, or a web link (never fetched), each in one sentence, with up to 3 closest looks (a
+  tap applies `use_preset`, free) or one step ([Use it for a character], [Snap it closer], [Make a comic from a handmade
+  book]).
+- **Privacy.** Where a picture came from stays private: the public snapshot carries no refs, so no provenance or source
+  comic id reaches `pub/`. Logs carry enums only (`comic_source_adopt`, `comic_source_refusal`).
+
+The whole feature: [`style-from-drawings.md` § 23](style-from-drawings.md#23-use-whats-already-yours-reuse-and-refusals-sty-4).

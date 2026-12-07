@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { asset, harbourComic } from '../../../shared/comic/__fixtures__/consistencyBooks';
+import type { RefAsset } from '../../../shared/comic/doc';
 import { estimateJobs } from '../../../shared/comic/models';
+import { EXTRA_REFS_LABEL, quoteRenderPages } from '../../../shared/comic/plan';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
 import {
   byokFromDoc,
@@ -9,6 +12,7 @@ import {
   formatSpend,
   initials,
   jobModel,
+  pageDrawUsd,
   pageProgress,
   pageVisualStatus,
   pagesForIds,
@@ -122,6 +126,32 @@ describe('what a click would draw', () => {
     const unlockedUsd = estimateJobs([{ kind: 'page', count: pages.length }, { kind: 'sheet', count: 1 }], 'standard', { override: 'nano-banana-2.1' }).usd;
     expect(expected.usd).toBeGreaterThan(unlockedUsd);
     expect(estimateOne(locked, 'cover', false).usd).toBe(estimateJobs([{ kind: 'cover', count: 1 }], 'standard', { override: 'nano-banana-2.1', lock }).usd);
+  });
+
+  it('a comic its drawings lead: the page card, Draw selected and the gate name one price, the drawings\' extra references included', () => {
+    const drawing = (path: string, best = false): RefAsset => ({ ...asset(path), source: 'upload', photo: false, ...(best ? { best } : {}) });
+    const withDrawings = (lead: boolean) =>
+      harbourComic((d) => {
+        d.style = { ...d.style, presetId: undefined, refs: [drawing('u/o/s/d1.png'), drawing('u/o/s/d2.png', true), drawing('u/o/s/d3.png')], ...(lead ? { lead: 'samples' as const, strength: 'exact' as const } : {}) };
+      });
+    const led = withDrawings(true);
+    for (const byok of [false, true]) {
+      const gate = quoteRenderPages(led, { byok, tier: led.settings.quality, modelOverride: led.settings.imageModelOverride });
+      expect(gate.samples, `byok ${byok}`).toBeDefined();
+      const board = estimateDraw(led, pagesToDraw(led), byok).estimate;
+      expect(board.usd, `byok ${byok}`).toBe(gate.usd);
+      expect(board.lines, `byok ${byok}`).toEqual(gate.lines);
+      expect(board.lines.filter((l) => l.label === EXTRA_REFS_LABEL), `byok ${byok}`).toHaveLength(1);
+      // One page's card (forced, as its Draw button asks).
+      const one = quoteRenderPages(led, { pageIds: ['pg_2'], force: true, byok, tier: led.settings.quality, modelOverride: led.settings.imageModelOverride });
+      expect(pageDrawUsd(led, 'pg_2', byok), `byok ${byok}`).toBe(one.usd);
+    }
+    // The same drawings, not leading: today's estimate, no extra line.
+    const notLed = withDrawings(false);
+    const today = estimateDraw(notLed, pagesToDraw(notLed), false).estimate;
+    expect(today.lines.some((l) => l.label === EXTRA_REFS_LABEL)).toBe(false);
+    expect(today.usd).toBe(quoteRenderPages(notLed, { byok: false, tier: notLed.settings.quality }).usd);
+    expect(today.usd).toBeLessThan(estimateDraw(led, pagesToDraw(led), false).estimate.usd);
   });
 });
 

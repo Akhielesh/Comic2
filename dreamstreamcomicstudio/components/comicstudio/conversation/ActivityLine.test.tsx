@@ -239,6 +239,12 @@ describe('ActivityLine · plan of work', () => {
     const planning: WorkPlan = { ...running, steps: running.steps.map((s, i) => ({ ...s, status: i === 0 ? 'running' : 'todo' })) };
     expect(planActivityOf(planning, [item('w', 'Writing the page plan', 'text'), item('x', 'Drawing page 1', 'image')])?.id).toBe('w');
     expect(planActivityOf(planning, [item('e', 'Editing dialogue', 'free')])).toBeUndefined();
+    // The read row ("I study your drawings") is the reading model's: a text line, never counted as an extra "+1".
+    const reading: WorkPlan = {
+      ...running,
+      steps: [{ id: 'w_read', kind: 'read', label: 'I study your drawings', usd: 0.01, status: 'running' }, ...running.steps.map((s) => ({ ...s, status: 'todo' as const }))]
+    };
+    expect(planActivityOf(reading, [item('r', 'Looking at your drawings', 'text'), item('x', 'Drawing page 1', 'image')])?.id).toBe('r');
     at(1280, 800, <ActivityLine studio={withPlan(running, { busy: true, activity })} />);
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('Step 3 of 4 · Drawing page 4…');

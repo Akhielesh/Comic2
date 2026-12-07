@@ -8,6 +8,7 @@
 import type { ColorMode, ComicDoc, ComicKind } from './doc.js';
 import { isLittleKidsAudience } from './safety.js';
 import { isSampleLook } from './sampleLooks.js';
+import { HANDMADE_PRESET_ID } from './handmadePreset.js';
 
 // ── Tag taxonomy (styles.md §5: the chips and filters of the "Styles" view) ───────────────────
 
@@ -391,7 +392,7 @@ export const STYLE_PRESETS: StylePreset[] = [
 // writes the spec, palette and linework with the measured stroke), so it is never offered in the picker: STYLE_PRESETS
 // does not list it, and getStylePreset still names it for a comic that carries it. The words describe the medium only.
 
-export const HANDMADE_PRESET_ID = 'handmade';
+export { HANDMADE_PRESET_ID };
 export const HANDMADE_PRESET: StylePreset = {
   id: HANDMADE_PRESET_ID,
   name: 'Drawn like the cover',
@@ -502,6 +503,8 @@ const youngReaders = (doc: Pick<ComicDoc, 'format'>, genre: string, audience: st
   doc.format?.kind === 'storybook' || YOUNG_AUDIENCE_RE.test(audience) || YOUNG_AUDIENCE_RE.test(genre);
 /** Presets whose look is too grim for very young readers (still allowed when asked for by name). */
 const GRIM_FOR_KIDS = new Set(['noir-ink', 'dark-fantasy', 'graphic-novel-painterly', 'woodcut', 'brutalist', 'dieselpunk', 'chalk-pastel', 'cyberpunk']);
+/** A look rankPresets steps down for young readers (closestLooks leaves it out of a G comic's alternatives). */
+export const isGrimForKids = (id: string): boolean => GRIM_FOR_KIDS.has(id);
 
 const lowerText = (...parts: Array<string | undefined>): string =>
   parts

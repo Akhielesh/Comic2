@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { coverSpecHash, createEmptyDoc, pageSpecHash, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { aspectFromSize } from '../../../../shared/comic/models.js';
@@ -16,6 +18,23 @@ import {
 } from '../../../../shared/comic/originals.js';
 export { ORIGINAL_KEYS, type OriginalKey };
 export const IMPRINT = 'DreamStream Studio Originals';
+
+/** Where the container image copies server/assets/originals (Dockerfile.cloudflare). */
+export const CONTAINER_ORIGINALS = '/app/editorial-originals';
+/**
+ * The bundled Originals on this machine, read only: the container's copy when present, else the repository's
+ * server/assets/originals (beside this module under tsx, or from the working directory for a compiled build). The
+ * publisher and the Studio Originals looks (originals/kits.ts) read the same files.
+ */
+export const originalsRoot = (): string => {
+  const candidates = [
+    CONTAINER_ORIGINALS,
+    fileURLToPath(new URL('../../../assets/originals', import.meta.url)),
+    resolve(process.cwd(), 'server/assets/originals'),
+    resolve(process.cwd(), 'assets/originals')
+  ];
+  return candidates.find((dir) => existsSync(dir)) ?? CONTAINER_ORIGINALS;
+};
 
 type SourcePage = { n: number; alt: string; transcript: string };
 export interface OriginalMetadata {

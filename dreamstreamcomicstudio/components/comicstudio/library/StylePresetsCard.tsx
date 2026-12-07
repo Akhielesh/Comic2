@@ -11,6 +11,8 @@ import type { CardProps } from '../extensions';
 import { CardShell } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
 import { LookArt } from './LookArt';
+import { styleSamplesOn } from '../../../shared/comic/capabilities';
+import { samplesLed } from '../../../shared/comic/style/sampleSet';
 
 import { FOCUS_RING, TWO_LINE_TEXT } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
@@ -28,6 +30,8 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
   const chosen = current && presets.some((p) => p.id === current) ? current : card.picked;
   const locked = doc?.style.status === 'locked';
   const drawn = doc ? doc.pages.filter((p) => p.render.status === 'ready').length : 0;
+  // A tap is the person asking to replace the look their drawings lead (style-from-drawings.md): they stay in Style.
+  const switchFrom = doc && samplesLed(doc, styleSamplesOn(studio.caps)) ? { switchFrom: 'samples' as const } : {};
 
   const onGroupKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -81,7 +85,7 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
                 tabIndex={tabStop ? 0 : -1}
                 aria-disabled={anyPending || undefined}
                 onClick={() => {
-                  if (!on && !anyPending) void run(`use:${p.id}`, { type: 'use_preset', presetId: p.id });
+                  if (!on && !anyPending) void run(`use:${p.id}`, { type: 'use_preset', presetId: p.id, ...switchFrom });
                 }}
                 className={cn(
                   `group relative min-w-0 overflow-hidden rounded-xl border bg-[var(--ds-surface-strong)] text-left ${FOCUS_RING} aria-disabled:cursor-wait`,

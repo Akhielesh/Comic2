@@ -52,7 +52,7 @@ const group = (g: Partial<ToolGroup> & Pick<ToolGroup, 'id' | 'priority'>): Tool
 describe('tool registry', () => {
   it('registers every feature group exactly once and never core', () => {
     const ids = toolGroups().map((g) => g.id);
-    expect(ids.sort()).toEqual(['breakdown', 'i18n', 'lettering', 'library', 'models', 'publish', 'reader', 'refs', 'research', 'safety', 'timeline']);
+    expect(ids.sort()).toEqual(['breakdown', 'i18n', 'lettering', 'library', 'models', 'publish', 'reader', 'refs', 'research', 'safety', 'style', 'timeline']);
     expect(TOOL_GROUPS).toBe(toolGroups());
     expect(toolGroupById('core')).toBeUndefined();
     expect(toolGroupById('constructor')).toBeUndefined();
@@ -264,8 +264,9 @@ describe('action registry', () => {
     for (const type of CORE_ACTION_TYPES) expect(all.has(type)).toBe(true);
     // Spend handlers: translate, Ship 2's enrich_pages (a writer pass, quoted and gated like translate), and Handmade
     // Books' handmade_read and handmade_plan (small text steps asked for directly, quoted and gated the same way) and
-    // handmade_redraw (one page drawn again: a direct ask on the core render_pages, which quotes and gates it).
-    const spends = ['translate', 'enrich_pages', 'handmade_read', 'handmade_plan', 'handmade_redraw'];
+    // handmade_redraw (one page drawn again: a direct ask on the core render_pages, which quotes and gates it), and the
+    // style read (read_style: Read my drawings, a direct ask that states its price, gated the same way).
+    const spends = ['translate', 'enrich_pages', 'handmade_read', 'handmade_plan', 'handmade_redraw', 'read_style'];
     for (const type of spends) expect(ACTION_HANDLERS[type].spend, type).toBe(true);
     for (const type of registered.filter((t) => !spends.includes(t))) expect(ACTION_HANDLERS[type].spend, type).toBe(false);
   });

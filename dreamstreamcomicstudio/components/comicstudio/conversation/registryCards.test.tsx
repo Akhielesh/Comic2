@@ -1,5 +1,5 @@
 // The registry cards, verified IN SITU (P2-CONVERSATION): every card type a wave-1 feature
-// registered (breakdown, versions, style_presets, refs, publish, share, translation) renders
+// registered (breakdown, versions, style_presets, refs, publish, share, translation; the Style check) renders
 // inside a real director reply — through AssistantMessage → CardRenderer → features.ts — with
 // the message it rides on, never falls into the error boundary, and keeps the reply from being
 // "silent". The registries are the real ones (no module mocks).
@@ -24,7 +24,8 @@ const REGISTRY_CARDS: Card[] = [
   { type: 'publish', id: 'card_pub', mode: 'publish', status: 'pending' },
   { type: 'share', id: 'card_share' },
   { type: 'translation', id: 'card_tr', languages: ['te'] },
-  { type: 'credit', id: 'card_credit', reason: 'stopped', payer: 'own_key', provider: 'openrouter', drawn: 1, notStarted: 2 }
+  { type: 'credit', id: 'card_credit', reason: 'stopped', payer: 'own_key', provider: 'openrouter', drawn: 1, notStarted: 2 },
+  { type: 'style_check', id: 'card_sc', pageId: 'pg_1', rest: ['pg_2'] }
 ];
 
 const reply = (card: Card): Msg => ({ id: `msg_${card.id}`, role: 'assistant', text: '', at: 1, cards: [card] });

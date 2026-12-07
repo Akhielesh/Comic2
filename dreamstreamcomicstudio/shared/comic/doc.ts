@@ -26,6 +26,7 @@ import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
 import { pageContextHash } from './continuity.js';
+import { drawnLookOf } from './style/drawnLook.js';
 import { CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
 import { normalizeOutageOption, type OutageOption } from './modelHealth.js';
 import { normalizeComicResearch, type ComicResearchResults } from './research.js';
@@ -168,7 +169,60 @@ export interface RefAsset extends AssetRef {
    */
   photo?: boolean;
   addedBy?: 'user' | 'director' | 'import' | 'library';
+  /** Style refs only (style-from-drawings.md): how a sample is sent when the drawings lead. 'sample' (absent) = the
+   *  artist's own drawing, copied exactly under Exactly like mine; 'inspiration' = medium, palette and finish only. */
+  role?: 'sample' | 'inspiration';
+  /** Style refs only: the starred sample, sent first (one per comic). */
+  best?: true;
+  /** Style refs only: kept in Style, never sent. */
+  hidden?: true;
+  /** SERVER-ONLY ($0, server/src/comic/style/measure.ts): the sample's measured fingerprint. */
+  fp?: StyleFingerprint;
+  /** SERVER-ONLY. Where a sample came from (never reaches a publication snapshot). */
+  provenance?: RefProvenance;
+  /** Server-written: a figure from the drawings used exactly as drawn (adopt_figure). The crop's own record. */
+  figure?: RefFigure;
 }
+
+/**
+ * The record a figure's crop carries (adopt_figure): which of the read's figures it was cut from (its sample is the
+ * ref's derivedFrom), so the Look card knows which figure of a drawing became whom, and what Undo puts back.
+ */
+export interface RefFigure {
+  /** The read's box, [x0, y0, x1, y1] per mille of the drawing (StyleFigure.box). */
+  box: [number, number, number, number];
+  /** What the character was before this adoption (adopt_figure_undo puts it back; absent once used). */
+  undo?: FigureUndo;
+}
+
+export interface FigureUndo {
+  /** The adoption made the character ("Someone new"): Undo takes the character away. */
+  isNew?: true;
+  /** The sheet's picture before (it waits in the sheet's history); absent: there was none. */
+  sheet?: string;
+  /** The sheet's state before, when it had no picture. */
+  sheetStatus?: RenderStatus;
+  /** The character's artSource before (absent: none). */
+  artSource?: 'artwork';
+  /** The drawings an earlier adoption gave the character, which this one replaced, where they sat. */
+  refs?: { ref: RefAsset; index: number }[];
+}
+
+/**
+ * Where a reference came from (SERVER-ONLY; never in a publication snapshot). STY-1 files the person's own uploads;
+ * STY-4 adds a picture adopted from one of their comics ('comic': that comic's id, and its title as it was then when it
+ * is another comic; none for this comic's own page or sheet) or from their Image workspace ('image'). `item` is the
+ * library item id it was adopted as (shared/comic/style/sourceRules.ts itemIdOf): the same picture adopted again is
+ * already there, and the Look card says "From: <title>" only when there is a title.
+ */
+export type RefProvenance =
+  | { kind: 'upload' }
+  | { kind: 'comic'; projectId: string; title?: string; item?: string }
+  | { kind: 'image'; item?: string }
+  /** STY-5: a crop of a published Studio Original (shared/comic/originalStyles.ts; `item` is `original:<key>`). */
+  | { kind: 'original'; key: string; title: string; item?: string }
+  /** STY-5: a preset look's sample art (`item` is `preset:<id>`). */
+  | { kind: 'preset'; presetId: string; item?: string };
 
 /** Who owns a reference list. Defined here (not ops.ts) so doc.ts card types can use it without a cycle. */
 export type RefOwner =
@@ -275,6 +329,31 @@ export interface QcReport {
    * it is the same hand (0..1), at most 3 concrete drifts, and whether each named figure matches its drawing.
    */
   handmade?: QcHandmade;
+  /**
+   * Your drawings lead (style-from-drawings.md § Same hand): the page against the person's drawings. `fit` is the free
+   * measure of the stored art against the drawings' bands (style/styleFit.ts); the rest is the page check reading the
+   * best drawing beside it: how sure it is the same hand (0..1), at most 3 concrete drifts, and whether the page borrowed
+   * another artist's look. Older handmade reports are read through style/check.ts qcStyleOf.
+   */
+  style?: QcStyle;
+}
+
+/** What the free style measure can find off on a page (style/styleFit.ts). Flag ids only: words come from driftWords. */
+export type StyleFlag = 'too_polished' | 'thin_lines' | 'thick_lines' | 'shading' | 'off_palette' | 'too_detailed' | 'texture_lost' | 'wrong_colour_mode';
+export const STYLE_FLAGS: readonly StyleFlag[] = ['too_polished', 'thin_lines', 'thick_lines', 'shading', 'off_palette', 'too_detailed', 'texture_lost', 'wrong_colour_mode'];
+
+/** A page's measured fit to the drawings: 0..1 (under 0.7 with any flag) and what drifted. */
+export interface StyleFit {
+  score: number;
+  flags: StyleFlag[];
+}
+
+/** QcReport.style (style/check.ts reads it in words). */
+export interface QcStyle {
+  fit: StyleFit;
+  sameHand?: number;
+  drift?: string[];
+  borrowed?: boolean;
 }
 
 /** QcReport.handmade (shared/comic/handmade/draw.ts reads it in words). */
@@ -430,6 +509,177 @@ export interface StyleBible {
    *  is drawn on white and the paper laid under it. Set with the handmade look; a style patch that picks another preset
    *  clears it (ops.ts). */
   paperGround?: 'ruled';
+  /** The person's drawings lead (style-from-drawings.md; COMIC_STYLE_SAMPLES): every page, sheet, cover and edit is
+   *  drawn from up to 3 of `refs`, never replaced by a preset, a board or the default look. Absent = today. */
+  lead?: 'samples';
+  /** With `lead`: 'exact' (absent) = Exactly like mine; 'inspired' = Inspired by them (medium, palette, finish only). */
+  strength?: 'exact' | 'inspired';
+  /** SERVER-ONLY. What the free measure found across the samples (style/measure.ts), and what the paid read learned
+   *  (style/readRun.ts; the person's trait edits arrive as style_trait / style_look). */
+  profile?: StyleProfile;
+  /** The Look card's Lines, Colour and Detail steps (and shading, texture), each an integer -2..2 (0 or absent: as
+   *  drawn). Shared with Hands On's controls. Absent = today. */
+  tune?: StyleTune;
+  /** SERVER-ONLY. Page 1 first (style/check.ts): how the first page of a run drawn from the drawings measured against them,
+   *  and what the person chose after a miss. Keyed on the profile it was judged against (a new set judges again). */
+  pilot?: StylePilot;
+}
+
+/** The page-1 check of a samples-led run: passed, missed (the run paused in Exactly), or kept by the person. */
+export interface StylePilot {
+  pageId: string;
+  verdict: 'pass' | 'miss' | 'kept';
+  at: number;
+  /** The profile key it was judged against. */
+  key?: string;
+}
+
+/** A figure the read found in a drawing (a person or a creature), for "Characters in your drawings". */
+export interface StyleFigure {
+  /** The sample's path (one of style.refs). */
+  sample: string;
+  /** [x0, y0, x1, y1] per mille of the drawing. */
+  box: [number, number, number, number];
+  kind: 'person' | 'animal' | 'creature';
+}
+
+/** The measured steps the person nudged ("thinner", "brighter", "simpler"): each an integer -2..2. */
+export interface StyleTune {
+  lines?: number;
+  colour?: number;
+  shading?: number;
+  detail?: number;
+  texture?: number;
+}
+
+/** What a trait row is about (shared/comic/style/traits.ts holds the words). */
+export type TraitAxis = 'lines' | 'colour' | 'fill' | 'shapes' | 'faces' | 'bodies' | 'texture' | 'space' | 'backgrounds' | 'borders' | 'detail';
+
+/** One thing the read learned ("Lines: thick black marker, a bit wobbly"), with the person's correction. */
+export interface StyleTrait {
+  id: string;
+  axis: TraitAxis;
+  /** As drawn, in plain words (≤ 60 characters; never a name, an age or a brand). */
+  value: string;
+  /** 1-3 alternatives the read offered (≤ 40 characters each). */
+  alts: string[];
+  /** The alternative the person picked (an index into alts); absent: as drawn. */
+  choice?: number;
+  /** "Say it your way" (≤ 90 characters). */
+  custom?: string;
+  /** "Not this": struck, and kept off the pages. */
+  off?: true;
+  /** Where the read saw it: a sample path and a box in thousandths of its width and height. */
+  evidence?: { sample: string; box: [number, number, number, number] };
+  /** The read's confidence, 0..1. */
+  conf: number;
+  /** STY-5: a Studio Original's look wrote it ('original'); absent: the person's drawings. */
+  from?: 'samples' | 'original';
+}
+
+/** STY-5: which source a trait axis follows when the person's drawings and a Studio Original's look both lead. */
+export type TraitSource = 'samples' | 'original';
+
+/**
+ * STY-5: a Studio Original's look on this comic (SERVER-WRITTEN with the profile, from the kit in
+ * shared/comic/originalStyles.ts; style/mix.ts lookProfileOf merges it with the drawings' read). The person's choice,
+ * custom words and "Not this" on its traits are kept across re-measures; `mix` is their per-axis source choice.
+ */
+export interface StyleOriginalLook {
+  key: string;
+  title: string;
+  medium: StyleReadMedium;
+  finish: StyleReadFinish;
+  colour: 'full' | 'limited' | 'bw';
+  summary: string;
+  never: string[];
+  palette: string[];
+  centre: Record<StyleMeasure, number>;
+  /** The crops' fingerprints (bands per source when mixed). */
+  fps?: StyleFingerprint[];
+  traits: StyleTrait[];
+  /** Per-axis sources the person chose (absent axes follow style/mix.ts MIX_DEFAULT). */
+  mix?: Partial<Record<TraitAxis, TraitSource>>;
+  /** "Mix them" answered (the Look card stops offering it). */
+  mixedAt?: number;
+}
+
+/** A sample's measured hand (shared/comic/style/fingerprint.ts measureStyle; each measure 0..1). */
+export interface StyleFingerprint {
+  strokeW: number;
+  strokeVar: number;
+  lineDark: number;
+  textureHf: number;
+  shadingLf: number;
+  edgeDensity: number;
+  detail: number;
+  chroma: number;
+  satMean: number;
+  whiteSpace: number;
+  screentone: number;
+  palette: string[];
+}
+
+/** The numeric measures of a StyleFingerprint. */
+export type StyleMeasure = Exclude<keyof StyleFingerprint, 'palette'>;
+/** Each measure's tolerance band across the samples (fingerprint.ts bandsOf): [low, high]. */
+export type FingerprintBands = Record<StyleMeasure, [number, number]>;
+
+/** How far the profile got: measured for free; being read; read (for this set); the read failed (not charged when the
+ *  provider failed); stale (read for another set: the drawings changed since). */
+export type StyleProfileStatus = 'measured' | 'reading' | 'read' | 'failed' | 'stale';
+/** The medium the read names (shared/comic/style/samplesSpec.ts SampleMedium). */
+export type StyleReadMedium = 'marker_crayon' | 'ink_pen' | 'pencil' | 'watercolour' | 'paint' | 'digital_flat' | 'digital_painted' | 'screentone' | 'mixed';
+export type StyleReadFinish = 'naive' | 'sketchy' | 'clean' | 'painterly';
+
+/** SERVER-ONLY. The samples' profile, measured for free (STY-1); the paid read (STY-2) adds to it. */
+export interface StyleProfile {
+  v: 1;
+  /** The measured set (sorted sample hashes or paths): unchanged, nothing is measured again. */
+  key: string;
+  /** STY-1's profiles are all 'measured'; read the card's state through traits.ts profileStatus (it also says 'stale'). */
+  status: StyleProfileStatus;
+  /** While 'reading': when the read's lease runs out (a restart marks an expired read failed; nothing is re-run). */
+  leaseUntil?: number;
+  // ── The read (style/readRun.ts). Kept over a re-measure: the same set again reads 'read' at no cost. ──
+  /** The set the read is of (a profile key): equal to `key` → read; else stale. */
+  readKey?: string;
+  /** The drawings that set held (hand sample paths): some of them only (one style picked, a drawing left out) is still read. */
+  readPaths?: string[];
+  readAt?: number;
+  /** The reading model's id (shown to nobody; the card says "a reading model"). */
+  readModel?: string;
+  medium?: StyleReadMedium;
+  finish?: StyleReadFinish;
+  colour?: 'full' | 'limited' | 'bw';
+  /** ≤ 8. */
+  traits?: StyleTrait[];
+  /** What the drawings never do (≤ 8, short): kept off the pages. */
+  never?: string[];
+  /** One line (≤ 80 characters). */
+  summary?: string;
+  /** Two styles or more in the set: sample paths per style (the card asks which should lead). */
+  groups?: string[][];
+  /** Looks like published third-party art: inspired only (owner decision 10). */
+  published?: true;
+  /** Samples the read saw as a photo or writing, not a drawing (the card offers to leave them out). */
+  notDrawings?: string[];
+  /** The figures the read found (≤ 6): the Look card offers each as a character "used exactly as drawn". */
+  figures?: StyleFigure[];
+  /** The Look's name as the person edited it (≤ 40). */
+  name?: string;
+  /** "Looks right" (or "Mix them"). */
+  confirmedAt?: number;
+  at: number;
+  /** The sample paths measured, in set order. */
+  samples: string[];
+  bands: FingerprintBands;
+  /** The samples' mean measures (what the words are written from). */
+  centre: Record<StyleMeasure, number>;
+  /** ≤ 8 measured colours. */
+  palette: string[];
+  /** STY-5: a Studio Original's look adopted on this comic (kept apart from the read; style/mix.ts merges them). */
+  original?: StyleOriginalLook;
 }
 
 export interface CharacterLook {
@@ -1102,7 +1352,7 @@ export interface Settings {
   voice?: VoiceChoice;
 }
 
-export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read';
+export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read';
 // Safety checks are platform-paid (decisions-final #10): they never create a SpendEntry.
 
 export interface SpendEntry {
@@ -1227,14 +1477,30 @@ export type OptionVisual =
   /** A page thumbnail with one cell highlighted: of panel `panelN` (frame 'panel') or of the whole page (frame 'page'). */
   | { kind: 'spot'; pageId: string; panelN?: number; cell: Pos9; frame: 'panel' | 'page' }
   /** A crop of one of this comic's own images (a child's drawing); the server checks the path belongs to the comic. */
-  | { kind: 'drawing'; path: string };
+  | { kind: 'drawing'; path: string }
+  /** A picture the person already has (STY-4): from another of their comics (`projectId` names it, so the studio signs
+   *  it there), their Image workspace, or this comic's uploads. The server checked it is theirs when it made the card. */
+  | { kind: 'image'; path: string; from: OptionImageFrom; projectId?: string }
+  /** A published Studio Original's look (STY-5; shared/comic/originalStyles.ts): its picture and title; a tap adopts it
+   *  for free (library_use original:<key>). */
+  | { kind: 'original'; key: string };
+
+/** Where an 'image' option's picture lives. A Studio Original's look is its own visual ('original'), a preset's is 'preset'. */
+export type OptionImageFrom = 'comic' | 'image' | 'upload';
+export const OPTION_IMAGE_FROM: readonly OptionImageFrom[] = ['comic', 'image', 'upload'];
 
 /** The doc ops a Picked-for-you choice may carry (free edits only: the format, settings, a cast member the card made or
  *  takes away again, the lettering, and filing a drawing as the look or on a character). */
-export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'character_remove', 'letter_style', 'ref_add', 'ref_remove']);
+// style_lead: a drawings card's tile makes the drawings lead the look (style-from-drawings.md; the sanitizer checks the flag).
+export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'character_remove', 'letter_style', 'ref_add', 'ref_remove', 'style_lead']);
 
-/** What tapping a Picked-for-you choice does (pick_option): a style preset, or a small free patch. Never a spend. */
-export type ChoiceAction = { type: 'use_preset'; presetId: string } | { type: 'patch'; ops: import('./ops.js').DocOp[] };
+/** What tapping a Picked-for-you choice does (pick_option): a style preset, or a small free patch. Never a spend.
+ *  'library_use' (STY-4): a picture the person already has, adopted for free into the look, a character or a place
+ *  (an asking card's picture tile runs it with one tap). */
+export type ChoiceAction =
+  | { type: 'use_preset'; presetId: string }
+  | { type: 'patch'; ops: import('./ops.js').DocOp[] }
+  | { type: 'library_use'; itemId: string; to?: RefOwner; role?: 'sample' | 'inspiration' };
 
 export const OPTION_LIMITS = { consequence: 80, about: 24 } as const;
 
@@ -1321,6 +1587,46 @@ export interface DraftOfferCard {
  * shared/comic/finish.ts titleIdeas (at most 3, at most 60 characters each); `blurb`: its suggested back-cover blurb
  * (at most DOC_LIMITS.bookBlurbChars); `skipped`: stamped by the server when the creator taps Skip.
  */
+/**
+ * Why a picture can't be used as a source (STY-4, shared/comic/style/sourceRules.ts decideSource). One plain sentence
+ * per code (SOURCE_WORDS); the medium, never the maker.
+ */
+export type SourceCode = 'other_member' | 'held_original' | 'over_rating' | 'blocked' | 'photo_as_style' | 'too_small' | 'writing' | 'web_link';
+export const SOURCE_CODES: readonly SourceCode[] = ['other_member', 'held_original', 'over_rating', 'blocked', 'photo_as_style', 'too_small', 'writing', 'web_link'];
+/** The one step a refusal offers instead of looks: the photo on a character, a closer snap, a handmade book. */
+export type SourceOffer = 'likeness' | 'snap' | 'handmade';
+export const SOURCE_OFFERS: readonly SourceOffer[] = ['likeness', 'snap', 'handmade'];
+/** How many closest looks a refusal shows (2-3; other_member always 3 when there are 3). */
+export const SOURCE_NOTE_LOOKS = 3;
+
+/**
+ * "Can't use that one" (STY-4 BlockedImageNote): the code's one sentence (the client says it from the code, with the
+ * comic's rating limit for over_rating), then the closest allowed looks as pictures (`looks`: preset ids, and STY-5's
+ * `original:<key>` for a Studio Original's look; a tap applies the look for free), or the one offer. `itemId`: the picture it was about, for "Use it for a character". Never a spend.
+ */
+export interface SourceNoteCard {
+  type: 'source_note';
+  id: string;
+  code: SourceCode;
+  looks?: string[];
+  offer?: SourceOffer;
+  /** over_rating: the comic's limit when the note was made. */
+  limit?: ContentRating;
+  itemId?: string;
+}
+
+/** A stored source_note card, or undefined when malformed (dropped): unknown looks, offers and limits are left off. */
+export const normalizeSourceNoteCard = (v: unknown): SourceNoteCard | undefined => {
+  if (!isObject(v) || v.type !== 'source_note' || typeof v.id !== 'string' || !v.id || v.id.length > 80 || !SOURCE_CODES.includes(v.code as SourceCode)) return undefined;
+  const card: SourceNoteCard = { type: 'source_note', id: v.id, code: v.code as SourceCode };
+  const looks = Array.isArray(v.looks) ? [...new Set(v.looks.filter((l): l is string => typeof l === 'string' && !!l && l.length <= 60))].slice(0, SOURCE_NOTE_LOOKS) : [];
+  if (looks.length) card.looks = looks;
+  if (SOURCE_OFFERS.includes(v.offer as SourceOffer)) card.offer = v.offer as SourceOffer;
+  if (v.limit === 'G' || v.limit === 'PG' || v.limit === 'PG-13') card.limit = v.limit;
+  if (typeof v.itemId === 'string' && v.itemId && v.itemId.length <= 600) card.itemId = v.itemId;
+  return card;
+};
+
 export interface FinishingCard {
   type: 'finishing';
   id: string;
@@ -1335,13 +1641,14 @@ export interface FinishingCard {
  *  picture book (KID-4: write the story, character pictures, pages, cover), offered on the Book card. */
 export type WorkPlanKind = 'run' | 'book';
 export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run', 'book'];
-export type WorkStepKind = 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
-export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['plan', 'sheets', 'pages', 'cover', 'ready'];
+/** 'read': learn the style from the person's drawings (style-from-drawings.md), always the first row. */
+export type WorkStepKind = 'read' | 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
+export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['read', 'plan', 'sheets', 'pages', 'cover', 'ready'];
 export type WorkStepStatus = 'todo' | 'running' | 'done' | 'failed';
 /** 'declined': Not now on the offer, or ended before its last step (its card reads "ended"); nothing more runs. */
 export type WorkPlanStatus = 'proposed' | 'running' | 'paused' | 'done' | 'declined' | 'replaced';
 /** Why a run stopped before its last step (workPlan.ts nextStep, and the run's own outcomes). */
-export type WorkPlanStopReason = 'grew' | 'price' | 'credit' | 'budget' | 'checkpoint' | 'stopped' | 'failed';
+export type WorkPlanStopReason = 'grew' | 'price' | 'credit' | 'budget' | 'checkpoint' | 'stopped' | 'failed' | 'style_check';
 
 /** One row of a plan of work. `usd` is its charged quote when proposed (0 = Free); `maxUsd` its honest upper bound
  *  when that is higher (the writer's repair passes); `checkpoint` stops the run before this step; `spentUsd` what the
@@ -1472,7 +1779,33 @@ export type Card =
   // --- plan of work: one Approve, then the Director carries the run ---
   | WorkPlanCard
   // --- the finish line (fn-premiere): "While it draws", free finishing touches ---
-  | FinishingCard;
+  | FinishingCard
+  // --- your drawings lead (STY-2): what the read learned; renders the live doc.style.profile ---
+  | { type: 'look'; id: string }
+  // --- use what's already yours (STY-4): a picture a rule keeps out, with one sentence and the closest looks ---
+  | SourceNoteCard
+  // --- same hand on every page (STY-3): page 1 missed the drawings in Exactly; the run waits on the person ---
+  | StyleCheckCard;
+
+/**
+ * "Your drawings ↔ Page 1": posted when page 1 of a run missed the drawings in Exactly and the rest paused. `rest`: the
+ * pages of the run that never started (Keep going draws them under the same approval), `cover` whether the cover was
+ * in it, `restUsd` what they were quoted at when the run stopped (a price past it opens the normal Approve).
+ */
+export interface StyleCheckCard {
+  type: 'style_check';
+  id: string;
+  pageId: string;
+  rest?: string[];
+  cover?: boolean;
+  /** The run was a new take of pages already drawn (render_pages force): Keep going draws the rest the same way. */
+  force?: boolean;
+  restUsd?: number;
+  /** When the run stopped: a page of the rest drawn after it is not drawn again by Keep going. */
+  at?: number;
+  /** The plan of work the run was a row of: Keep going is that plan's Resume, and nothing once the plan ended. */
+  planId?: string;
+}
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1480,7 +1813,9 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Ship 2 (pro plan §5.3): a one-panel fix and a page detail pass ---
   'fix_panel', 'enrich_pages',
   // --- Handmade Books: reading the book's words, and its storyboard (small text steps); one page drawn again ---
-  'handmade_read', 'handmade_plan', 'handmade_redraw'
+  'handmade_read', 'handmade_plan', 'handmade_redraw',
+  // --- Your drawings lead: the style read (a small text step) ---
+  'read_style'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1513,7 +1848,10 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Picked for you: another tile on a Picked card (its free action, no model call) ---
   'pick_option',
   // --- the finish line: Skip on the "While it draws" card (stamps it; changes nothing else) ---
-  'skip_finishing'
+  'skip_finishing',
+  // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
+  //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
+  'adopt_figure', 'adopt_figure_undo', 'style_keep'
 ]);
 
 export type RenderTarget =
@@ -2464,7 +2802,7 @@ export const normalizeBalloonShip2 = (b: Balloon): Balloon => {
 
 const hasShip2Meta = (v: unknown): boolean =>
   isObject(v) &&
-  ('cuts' in v || 'parts' in v || 'anchorKeys' in v || 'paperless' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc || 'handmade' in v.qc)));
+  ('cuts' in v || 'parts' in v || 'anchorKeys' in v || 'paperless' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc || 'handmade' in v.qc || 'style' in v.qc)));
 
 /** Normalize the Ship 2 VersionMeta keys of a render or version IN PLACE (the caller passes a fresh copy). */
 const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
@@ -2484,12 +2822,17 @@ const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
     else delete m.anchorKeys;
   }
   if (m.paperless !== undefined && !(typeof m.paperless === 'string' && m.paperless && m.paperless.length <= 512)) delete m.paperless;
-  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc || 'handmade' in m.qc)) {
+  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc || 'handmade' in m.qc || 'style' in m.qc)) {
     const qc: QcReport = { ...m.qc };
     if ('handmade' in qc) {
       const handmade = normalizeQcHandmade(qc.handmade);
       if (handmade) qc.handmade = handmade;
       else delete qc.handmade;
+    }
+    if ('style' in qc) {
+      const style = normalizeQcStyle(qc.style);
+      if (style) qc.style = style;
+      else delete qc.style;
     }
     if ('findings' in qc) {
       const findings = normalizeConsistencyFindings(qc.findings);
@@ -2529,6 +2872,21 @@ export const normalizeQcHandmade = (raw: unknown): QcHandmade | undefined => {
       .map((c) => ({ characterId: c.characterId as string, matches: c.matches as boolean, ...(typeof c.note === 'string' && c.note.trim() ? { note: c.note.trim().slice(0, 160) } : {}) }));
     if (cast.length) out.cast = cast;
   }
+  return out;
+};
+
+/** QcReport.style made valid (a fit is required; the check's readings are optional and bounded; flag ids only). */
+export const normalizeQcStyle = (raw: unknown): QcStyle | undefined => {
+  if (!isObject(raw) || !isObject(raw.fit) || !finite(raw.fit.score)) return undefined;
+  const unit = (v: unknown) => Math.round(Math.max(0, Math.min(1, v as number)) * 1000) / 1000;
+  const flags = Array.isArray(raw.fit.flags) ? [...new Set(raw.fit.flags.filter((f): f is StyleFlag => typeof f === 'string' && (STYLE_FLAGS as readonly string[]).includes(f)))] : [];
+  const out: QcStyle = { fit: { score: unit(raw.fit.score), flags } };
+  if (finite(raw.sameHand)) out.sameHand = unit(raw.sameHand);
+  if (Array.isArray(raw.drift)) {
+    const drift = raw.drift.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim().slice(0, 160)).slice(0, 3);
+    if (drift.length) out.drift = drift;
+  }
+  if (raw.borrowed === true) out.borrowed = true;
   return out;
 };
 
@@ -2789,7 +3147,7 @@ export const normalizeConflictCard = (value: unknown): ConflictCard | undefined 
 export const WORK_PLAN_LIMITS = { steps: 12, labelChars: 80, idChars: 64 } as const;
 const WORK_STEP_STATUSES: readonly WorkStepStatus[] = ['todo', 'running', 'done', 'failed'];
 const WORK_PLAN_STATUSES: readonly WorkPlanStatus[] = ['proposed', 'running', 'paused', 'done', 'declined', 'replaced'];
-const WORK_PLAN_STOPS: readonly WorkPlanStopReason[] = ['grew', 'price', 'credit', 'budget', 'checkpoint', 'stopped', 'failed'];
+const WORK_PLAN_STOPS: readonly WorkPlanStopReason[] = ['grew', 'price', 'credit', 'budget', 'checkpoint', 'stopped', 'failed', 'style_check'];
 const workId = (v: unknown): string | undefined => (typeof v === 'string' && v && v.length <= WORK_PLAN_LIMITS.idChars ? v : undefined);
 const workUsd = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
@@ -2872,15 +3230,32 @@ export const normalizeWorkPlanCard = (v: unknown): WorkPlanCard | undefined => {
   return card;
 };
 
-/** A choice action a Picked card may carry: use_preset, or a patch of CHOICE_PATCH_OPS only. Never a spend. */
+/** The owners a picture may be adopted into (library_use): the look, a character or a place. */
+export const isAdoptOwner = (v: unknown): v is RefOwner =>
+  isObject(v) && (v.kind === 'style' || ((v.kind === 'character' || v.kind === 'place') && typeof v.id === 'string' && !!v.id && v.id.length <= 80));
+
+/** A choice action a Picked card may carry: use_preset, a patch of CHOICE_PATCH_OPS only, or a free library_use. Never a spend. */
 export const isChoiceAction = (v: unknown): v is ChoiceAction => {
   if (!isObject(v) || typeof v.type !== 'string' || SPEND_ACTION_TYPES.has(v.type)) return false;
   if (v.type === 'use_preset') return typeof v.presetId === 'string' && !!v.presetId.trim();
+  if (v.type === 'library_use') {
+    return typeof v.itemId === 'string' && !!v.itemId && v.itemId.length <= 600 && (v.to === undefined || isAdoptOwner(v.to)) && (v.role === undefined || v.role === 'sample' || v.role === 'inspiration');
+  }
   if (v.type !== 'patch' || !Array.isArray(v.ops) || !v.ops.length || v.ops.length > 24) return false;
   return v.ops.every((op) => isObject(op) && typeof op.op === 'string' && CHOICE_PATCH_OPS.has(op.op));
 };
 
 const OPTION_V2_KEYS = ['action', 'consequence', 'recommended'] as const;
+
+/** An 'original' option picture (STY-5): a Studio Original's look by its kit key (the client shows nothing for a key
+ *  it has no kit for). */
+export const isOriginalVisual = (v: unknown): v is Extract<OptionVisual, { kind: 'original' }> =>
+  isObject(v) && v.kind === 'original' && typeof v.key === 'string' && /^[a-z][a-z-]{1,30}$/.test(v.key);
+
+/** An 'image' option picture with a path, a known source, and (from another comic) that comic's id. */
+export const isImageVisual = (v: unknown): v is Extract<OptionVisual, { kind: 'image' }> =>
+  isObject(v) && v.kind === 'image' && typeof v.path === 'string' && !!v.path && v.path.length <= 400 && OPTION_IMAGE_FROM.includes(v.from as OptionImageFrom) &&
+  (v.from !== 'comic' || (typeof v.projectId === 'string' && !!v.projectId && v.projectId.length <= 80));
 
 /**
  * An options card with the KID-2 fields checked: a choice's action is dropped unless it is a free ChoiceAction (a spend
@@ -2890,7 +3265,7 @@ const OPTION_V2_KEYS = ['action', 'consequence', 'recommended'] as const;
 export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): Extract<Card, { type: 'options' }> => {
   const raw = card as unknown as Record<string, unknown>;
   const choices = Array.isArray(card.choices) ? card.choices : [];
-  const touched = raw.blocking !== undefined || raw.picked !== undefined || raw.about !== undefined || choices.some((c) => isObject(c) && OPTION_V2_KEYS.some((k) => (c as unknown as Record<string, unknown>)[k] !== undefined));
+  const touched = raw.blocking !== undefined || raw.picked !== undefined || raw.about !== undefined || choices.some((c) => isObject(c) && (OPTION_V2_KEYS.some((k) => (c as unknown as Record<string, unknown>)[k] !== undefined) || (isObject(c.visual) && (c.visual.kind === 'image' || c.visual.kind === 'original'))));
   if (!touched) return card;
   let recommended = false;
   const nextChoices = choices.map((c) => {
@@ -2907,6 +3282,8 @@ export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): 
       else delete out.recommended;
     }
     if (out.visual && (out.visual as { kind?: unknown }).kind === 'drawing' && !(typeof (out.visual as { path?: unknown }).path === 'string' && (out.visual as { path: string }).path)) delete out.visual;
+    if (out.visual && (out.visual as { kind?: unknown }).kind === 'image' && !isImageVisual(out.visual)) delete out.visual;
+    if (out.visual && (out.visual as { kind?: unknown }).kind === 'original' && !isOriginalVisual(out.visual)) delete out.visual;
     return out;
   });
   const next: Extract<Card, { type: 'options' }> = { ...card, choices: nextChoices };
@@ -2973,6 +3350,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'work_plan') {
       const next = normalizeWorkPlanCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && (card as { type?: unknown }).type === 'source_note') {
+      const next = normalizeSourceNoteCard(card);
       if (!next) {
         changed = true;
         continue;
@@ -3712,7 +4097,7 @@ const pageSpecTuple = (doc: ComicDoc, page: Page): unknown[] => {
     )
     .sort();
   const lettering = doc.format.lettering === 'in_art' ? page.panels.map((p) => p.lines.map(hashableLine)) : [];
-  return [
+  const tuple: unknown[] = [
     page.layout,
     page.panels.map((p) => [p.size, p.shot, p.angle, p.action, p.castIds, p.placeId, p.mood]),
     lettering,
@@ -3723,6 +4108,12 @@ const pageSpecTuple = (doc: ComicDoc, page: Page): unknown[] => {
     doc.format.colorMode,
     doc.format.lettering
   ];
+  // Your drawings lead (style-from-drawings.md § When a page goes out of date): a page drawn before they led (or in the
+  // other strength) reads out of date, never redrawn unasked; so does one drawn in another look: the pictures sent (the
+  // one shared picker), the Library looks in Style and a digest of the look's words (style/drawnLook.ts). Nothing that
+  // measuring or a page save writes is read. Not led ⇒ the old tuple, so no comic's hash moves until its drawings lead.
+  if (doc.style.lead === 'samples') tuple.push(['samples', doc.style.strength ?? 'exact'], ...drawnLookOf(doc));
+  return tuple;
 };
 
 /**

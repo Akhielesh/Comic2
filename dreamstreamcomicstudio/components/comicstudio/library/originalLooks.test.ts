@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { originalLook, pendingOriginalLook, rememberOriginalLook, withLookBrief } from './originalLooks';
+import { LOOK_ACTIONS, createStyleSource, lookActionHrefs, lookStyleSource, originalLook, pendingOriginalLook, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLookBrief } from './originalLooks';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -93,5 +93,66 @@ describe('withLookBrief: "Start a comic like this" writes its lines into the ide
     expect(once).toBe(`My train story.\n\n${plain}`);
     expect(withLookBrief(once, plain)).toBe(once);
     expect(withLookBrief('My train story.', '  ')).toBe('My train story.');
+  });
+});
+
+describe('the look actions an End card links to (STY-5)', () => {
+  it('Start a comic like this opens New comic led by the look; Use this look opens the Library sheet', () => {
+    expect(lookActionHrefs('DSOriginalWest001')).toEqual({ start: '/?view=dashboard&look=DSOriginalWest001', use: '/?view=gallery&uselook=DSOriginalWest001' });
+    expect(lookActionHrefs('a b&c')).toEqual({ start: '/?view=dashboard&look=a%20b%26c', use: '/?view=gallery&uselook=a%20b%26c' });
+    expect(LOOK_ACTIONS.useLabel('West of the Glass Hills')).toBe('Use the look of West of the Glass Hills');
+    expect(LOOK_ACTIONS.startLabel('West of the Glass Hills')).toBe('Start a comic like West of the Glass Hills');
+  });
+
+  it('reads ?uselook once, removes it from the address, and refuses a held or unknown book', () => {
+    try {
+      window.history.replaceState({ keep: 1 }, '', '/?view=gallery&uselook=DSOriginalWest001');
+      expect(pendingUseLook()).toBe('DSOriginalWest001');
+      expect(window.location.search).toBe('?view=gallery');
+      expect(window.history.state).toEqual({ keep: 1 });
+      expect(pendingUseLook()).toBeUndefined();
+      for (const slug of ['DSOriginalTide001', 'DSOriginalBubl001', 'nope']) {
+        window.history.replaceState({}, '', `/?view=gallery&uselook=${slug}`);
+        expect(pendingUseLook(), slug).toBeUndefined();
+        expect(window.location.search).toBe('?view=gallery');
+      }
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+});
+
+describe('lookStyleSource: Start a comic like this carries the real look while the idea still asks for it (STY-5)', () => {
+  const west = originalLook('DSOriginalWest001')!.brief;
+
+  it('names the published Original by its key', () => {
+    expect(publishedOriginalKey('DSOriginalWest001')).toBe('glass-hills');
+    expect(publishedOriginalKey('DSOriginalTide001')).toBeUndefined();
+    expect(publishedOriginalKey('nope')).toBeUndefined();
+    expect(lookStyleSource('DSOriginalWest001', withLookBrief('Two riders cross the hills.', west))).toEqual({ kind: 'original', key: 'glass-hills' });
+  });
+
+  it('is left out when the person removed the look\'s Art direction line, or wrote another', () => {
+    const idea = withLookBrief('Two riders cross the hills.', west);
+    const without = idea.split('\n').filter((line) => !line.startsWith('Art direction:')).join('\n');
+    expect(lookStyleSource('DSOriginalWest001', without)).toBeUndefined();
+    expect(lookStyleSource('DSOriginalWest001', `${without}\nArt direction: watercolour.`)).toBeUndefined();
+    expect(lookStyleSource('DSOriginalWest001', '')).toBeUndefined();
+    expect(lookStyleSource(undefined, idea)).toBeUndefined();
+    // A held edition never travels, whatever the idea says.
+    expect(lookStyleSource('DSOriginalTide001', idea)).toBeUndefined();
+  });
+
+  it('createStyleSource: the Full form and Make my comic both carry it; a handmade book or their own drawings do not', () => {
+    const idea = withLookBrief('Two riders cross the hills.', west);
+    const look = { kind: 'original', key: 'glass-hills' };
+    expect(createStyleSource('DSOriginalWest001', idea)).toEqual(look);
+    expect(createStyleSource('DSOriginalWest001', idea, undefined, 3)).toEqual(look);
+    expect(createStyleSource('DSOriginalWest001', idea, 'simple')).toEqual(look);
+    expect(createStyleSource('DSOriginalWest001', idea, 'simple', 0)).toEqual(look);
+    // Make my comic with drawings of their own: those lead its look ("Like your drawing").
+    expect(createStyleSource('DSOriginalWest001', idea, 'simple', 2)).toBeUndefined();
+    expect(createStyleSource('DSOriginalWest001', idea, 'handmade')).toBeUndefined();
+    expect(createStyleSource(undefined, idea, 'simple')).toBeUndefined();
   });
 });

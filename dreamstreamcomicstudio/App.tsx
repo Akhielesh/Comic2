@@ -1,4 +1,4 @@
-import { originalLook, pendingOriginalLook, rememberOriginalLook } from './components/comicstudio/library/originalLooks';
+import { createStyleSource, originalLook, pendingOriginalLook, publishedOriginalKey, rememberOriginalLook } from './components/comicstudio/library/originalLooks';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { clearReaderUrlParams, readerDeepLinkId, setReaderUrlParams } from './services/readerUrl';
 import { assistantChrome } from './services/assistantChrome';
@@ -322,6 +322,10 @@ const App: React.FC = () => {
       window.history.replaceState(window.history.state, '', url);
     }
   }, []);
+  // "Use this look" in one of the person's comics (STY-5, the Library's sheet): that comic opens and the look is adopted
+  // there once it has loaded, free, with Undo (ComicStudio's initialLook).
+  const [pendingLook, setPendingLook] = useState<{ accountId: string; projectId: string; key: string } | null>(null);
+  const consumePendingLook = useCallback(() => setPendingLook(null), []);
   // A new comic's first words for its composer; `send` (Make my comic, KID-4) sends them on their own once it opens.
   const [firstIdea, setFirstIdea] = useState<{ accountId: string; projectId: string; id: string; text: string; send?: { start?: 'simple'; inboxPaths?: readonly string[]; dropped?: number; fixed?: number } } | null>(null);
   const accountRef = useRef(user?.id);
@@ -1061,15 +1065,44 @@ const App: React.FC = () => {
     if (mode === 'studio') {
       const accountId = user?.id;
       // The Comic Studio API and document normalization are needed only after explicit creation.
-      const { createStudioProject, uploadStudioRef } = await import('./components/comicstudio/studioApi');
+      const { createStudioProject, loadStudioProject, uploadStudioRef } = await import('./components/comicstudio/studioApi');
       const draftStart = directorCreationId ? await import('./components/comicstudio/live/startDirectorDraft') : null;
       if (!accountId || accountRef.current !== accountId) return;
-      const { projectId, doc } = await createStudioProject({
+      // The Full form's drawings (STY-2, style-from-drawings.md § New comic): they go to the new comic's Style and lead
+      // its look (the server keeps `styleLead` only where caps.styleSamples is on, as the form showed the tray).
+      const styleDrawings = start === undefined && drawings?.length ? drawings : undefined;
+      // "Start a comic like this" (STY-5): the new comic starts with that Studio Original's real look, free, while the idea
+      // still holds the look's Art direction line, from the Full form or Make my comic alike (a handmade book, or Make my
+      // comic with drawings of their own, has its own look).
+      const styleSource = createStyleSource(lookSlug, initialIdea, start, drawings?.length ?? 0);
+      const { projectId, doc: created, look } = await createStudioProject({
         title: name.trim() || undefined,
         ...(directorCreationId && initialIdea ? { directorIdea: initialIdea.trim(), creationId: directorCreationId } : {}),
-        ...(start === 'handmade' ? { start } : {})
+        ...(start === 'handmade' ? { start } : {}),
+        ...(styleDrawings ? { styleLead: true as const } : {}),
+        ...(styleSource ? { styleSource } : {})
       }, accountId);
       if (accountRef.current !== accountId) return;
+      // The comic exists either way; a look that could not come along says why, once.
+      if (look && look.ok === false) toast({ title: look.words });
+      let doc = created;
+      if (styleDrawings) {
+        // Uploaded before the studio opens (two at a time, nothing spent); one that cannot come along is left out, and
+        // the Style tab shows the ones that came. Draft it for me then starts on the comic as it is now (the read first);
+        // Work step by step opens on the Style tab.
+        const [{ bringDrawingsToStyle }, { requestTaskTarget }] = await Promise.all([
+          import('./components/comicstudio/start/uploadDrawings'),
+          import('./components/comicstudio/home/workspaceTaskTarget')
+        ]);
+        const next = await bringDrawingsToStyle(projectId, created, styleDrawings, !!draftStart, {
+          upload: uploadStudioRef,
+          load: (id) => loadStudioProject(id),
+          openOnStyle: () => requestTaskTarget(accountId, projectId, 'style'),
+          live: () => accountRef.current === accountId
+        });
+        if (!next) return;
+        doc = next;
+      }
       if (draftStart && doc.directorDraft) {
         setFirstIdea(null);
         // Resume opens an already-running or completed plan without starting a second job.
@@ -1496,6 +1529,13 @@ const App: React.FC = () => {
                 else goToAuth('signup');
                 setNewComicRequested(true);
               }}
+              myComics={user && (projectsLoaded || projects.length > 0) ? projects : null}
+              onUseLookIn={(slug, projectId) => {
+                const key = publishedOriginalKey(slug);
+                if (!key || !user || !projects.some((p) => p.id === projectId)) return;
+                setPendingLook({ accountId: user.id, projectId, key });
+                openComicStudio(projectId);
+              }}
               onReadComic={(id) => {
                 void navigateToReader(id, 'gallery');
               }}
@@ -1580,6 +1620,8 @@ const App: React.FC = () => {
                 <ComicStudio key={`${user?.id}:${activeProjectId}`} projectId={activeProjectId} onBack={leaveComicStudio}
                   initialIdea={firstIdea && firstIdea.accountId === user?.id && firstIdea.projectId === activeProjectId ? firstIdea : undefined}
                   onInitialIdeaConsumed={consumeFirstIdea}
+                  initialLook={pendingLook && pendingLook.accountId === user?.id && pendingLook.projectId === activeProjectId ? pendingLook.key : undefined}
+                  onInitialLookConsumed={consumePendingLook}
                   panel={{ ...comicPanelLinks, onAllComics: leaveComicStudio }} />
               </StudioErrorBoundary>
             </div>

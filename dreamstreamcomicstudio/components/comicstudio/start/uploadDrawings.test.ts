@@ -2,7 +2,8 @@
 // order, and a drawing that cannot come along is counted, never fatal. Synthetic blobs and a fake upload.
 import { describe, expect, it, vi } from 'vitest';
 import type { PreparedImage } from '../refs/downscale';
-import { uploadDrawingsToInbox, type UploadRef } from './uploadDrawings';
+import { createEmptyDoc, type ComicDoc } from '../../../shared/comic/doc';
+import { bringDrawingsToStyle, uploadDrawingsTo, uploadDrawingsToInbox, type DrawingsToStyleDeps, type UploadRef } from './uploadDrawings';
 
 const drawing = (name: string, hash?: string): PreparedImage => ({
   blob: new Blob([name], { type: 'image/webp' }),
@@ -59,5 +60,84 @@ describe('uploadDrawingsToInbox', () => {
     const upload = vi.fn<UploadRef>();
     expect(await uploadDrawingsToInbox('proj_1', [], upload)).toEqual({ inboxPaths: [], dropped: 0 });
     expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe('uploadDrawingsTo: the Full New comic form sends its drawings to Style (STY-2)', () => {
+  it('the same upload with another destination: each drawing to the new comic\'s Style, in the tray\'s order', async () => {
+    const upload = vi.fn<UploadRef>(async (_id, _blob, params) => ({ ref: { path: `u/x/style/${params.name}` } as never, ops: [], urls: {} }));
+    const eight = ['1', '2', '3', '4', '5', '6', '7', '8'].map((n) => drawing(`${n}.webp`, `h${n}`));
+    const out = await uploadDrawingsTo('proj_1', eight, upload, { kind: 'style' });
+    expect(out).toEqual({ paths: eight.map((d) => `u/x/style/${d.name}`), dropped: 0 });
+    expect(upload).toHaveBeenCalledTimes(8);
+    expect(upload.mock.calls.every(([, , params]) => params.to.kind === 'style')).toBe(true);
+    expect(upload.mock.calls[0][2]).toEqual({ to: { kind: 'style' }, name: '1.webp', hash: 'h1' });
+  });
+
+  it('a drawing that cannot come along is counted, never fatal', async () => {
+    const upload = vi.fn<UploadRef>(async (_id, _blob, params) => {
+      if (params.name === 'offline.webp') throw new TypeError('offline');
+      return { ref: { path: `u/x/style/${params.name}` } as never, ops: [], urls: {} };
+    });
+    expect(await uploadDrawingsTo('proj_1', [drawing('a.webp'), drawing('offline.webp')], upload, { kind: 'style' })).toEqual({ paths: ['u/x/style/a.webp'], dropped: 1 });
+  });
+});
+
+describe('bringDrawingsToStyle: the Full form after the comic exists (STY-2)', () => {
+  const created = (drafting: boolean): ComicDoc => {
+    const doc = createEmptyDoc('proj_1', 'Untitled comic', 0);
+    return drafting ? ({ ...doc, rev: 1, directorDraft: { idea: 'A lighthouse keeper', status: 'ready' } } as ComicDoc) : { ...doc, rev: 1 };
+  };
+  const toStyle: UploadRef = async (_id, _blob, params) => ({ ref: { path: `u/x/style/${params.name}` } as never, ops: [], urls: {} });
+  const deps = (over: Partial<DrawingsToStyleDeps> = {}): DrawingsToStyleDeps & { opened: number } => {
+    const out = {
+      opened: 0,
+      upload: vi.fn(toStyle),
+      load: vi.fn(async () => ({ doc: { ...created(true), rev: 3 } })),
+      openOnStyle: () => {
+        out.opened += 1;
+      },
+      live: () => true,
+      ...over
+    };
+    return out;
+  };
+
+  it('Draft it for me: the drawings go to Style, then the draft starts on the comic as it is now (its new revision)', async () => {
+    const d = deps();
+    const doc = await bringDrawingsToStyle('proj_1', created(true), [drawing('a.webp'), drawing('b.webp')], true, d);
+    expect(d.upload).toHaveBeenCalledTimes(2);
+    expect((d.upload as ReturnType<typeof vi.fn>).mock.calls.every(([, , params]) => params.to.kind === 'style')).toBe(true);
+    expect(d.load).toHaveBeenCalledExactlyOnceWith('proj_1');
+    expect(doc?.rev).toBe(3);
+    expect(d.opened).toBe(0);
+  });
+
+  it('a failed read of the comic keeps the created copy (the draft then says it could not start; the idea is saved)', async () => {
+    const d = deps({ load: vi.fn(async () => Promise.reject(new TypeError('offline'))) });
+    const first = created(true);
+    expect(await bringDrawingsToStyle('proj_1', first, [drawing('a.webp')], true, d)).toBe(first);
+  });
+
+  it('Work step by step: the drawings go to Style and the studio opens on the Style tab; nothing is read again', async () => {
+    const d = deps();
+    const first = created(false);
+    expect(await bringDrawingsToStyle('proj_1', first, [drawing('a.webp')], false, d)).toBe(first);
+    expect(d.opened).toBe(1);
+    expect(d.load).not.toHaveBeenCalled();
+  });
+
+  it('none came along: nothing changes (no read, no Style tab)', async () => {
+    const d = deps({ upload: vi.fn(async () => Promise.reject(new TypeError('offline'))) });
+    const first = created(true);
+    expect(await bringDrawingsToStyle('proj_1', first, [drawing('a.webp')], true, d)).toBe(first);
+    expect(d.load).not.toHaveBeenCalled();
+    expect(d.opened).toBe(0);
+  });
+
+  it('the account changed meanwhile: it stops (null)', async () => {
+    const d = deps({ live: () => false });
+    expect(await bringDrawingsToStyle('proj_1', created(false), [drawing('a.webp')], false, d)).toBeNull();
+    expect(d.opened).toBe(0);
   });
 });

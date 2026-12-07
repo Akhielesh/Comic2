@@ -217,6 +217,67 @@ describe('EndCard: "Make comics like this"', () => {
   });
 });
 
+describe('EndCard: a Studio Original’s look actions (STY-5)', () => {
+  const LOOK: NonNullable<EndCardActions['lookActions']> = {
+    title: 'West of the Glass Hills',
+    startHref: '/?view=dashboard&look=DSOriginalWest001',
+    useHref: '/?view=gallery&uselook=DSOriginalWest001'
+  };
+
+  it('"Start a comic like this" and "Use this look" take the place of register interest, outlined, in the filled one’s row', () => {
+    renderCard({ browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER, lookActions: LOOK });
+    expect(screen.queryByRole('link', { name: 'Make comics like this' })).toBeNull();
+    const start = screen.getByRole('link', { name: 'Start a comic like West of the Glass Hills' });
+    const use = screen.getByRole('link', { name: 'Use the look of West of the Glass Hills' });
+    expect(start.textContent).toBe('Start a comic like this');
+    expect(use.textContent).toBe('Use this look');
+    expect(start).toHaveAttribute('href', LOOK.startHref);
+    expect(use).toHaveAttribute('href', LOOK.useHref);
+    // Start first, then Use; neither is filled, both outlined.
+    expect(start.compareDocumentPosition(use) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const el of [start, use]) {
+      const classes = el.className.split(/\s+/);
+      expect(classes).toContain('border-[var(--ds-reader-ink)]');
+      expect(classes).not.toContain(FILLED);
+      expect(classes).toContain('min-h-11');
+      expect(el).not.toHaveAttribute('data-primary');
+    }
+    // One row: the group is display: contents inside the filled link's row.
+    const row = screen.getByRole('link', { name: 'Browse the Library' }).parentElement!;
+    const group = start.closest('[data-look-actions]')!;
+    expect(group.parentElement).toBe(row);
+    expect(group.className.split(/\s+/)).toContain('contents');
+    expect(filled()).toHaveLength(1);
+  });
+
+  it('a link that is not a path or an http(s) address is never rendered, and register interest comes back when both are gone', () => {
+    renderCard({ browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER, lookActions: { ...LOOK, useHref: 'javascript:alert(1)' } });
+    expect(screen.getByRole('link', { name: /Start a comic like/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Use the look of/ })).toBeNull();
+    cleanup();
+    renderCard({ browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER, lookActions: { ...LOOK, startHref: 'data:text/html,hi', useHref: '//evil.example' } });
+    expect(screen.queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Make comics like this' })).toBeInTheDocument();
+  });
+
+  it('the owner’s premiere steps replace them too', () => {
+    renderCard({ browseLibraryHref: LIBRARY, lookActions: LOOK }, { ownerSteps: <button type="button">Owner step</button> });
+    expect(screen.queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+  });
+
+  it('in the reading language, right to left too, in the same order', () => {
+    renderCard({ browseLibraryHref: LIBRARY, lookActions: LOOK }, {}, makeSampleDoc((d) => {
+      d.format = { ...d.format, language: 'ar' };
+    }));
+    expect(card()).toHaveAttribute('dir', 'rtl');
+    const start = within(card()).getByRole('link', { name: 'ابدأ قصة مصوّرة مثل West of the Glass Hills' });
+    const use = within(card()).getByRole('link', { name: 'استخدم أسلوب West of the Glass Hills' });
+    expect(start.textContent).toBe('ابدأ قصة مصوّرة مثل هذه');
+    expect(use.textContent).toBe('استخدم هذا الأسلوب');
+    expect(start.compareDocumentPosition(use) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe('EndCard: type, images, targets and focus', () => {
   it('"The End" is in the display face; no inline style names Bangers', () => {
     renderCard({ upNext: UP_NEXT, browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER });

@@ -118,7 +118,8 @@ import {
   type PanelCuts,
   type PanelFrame,
   type Scene,
-  type ShotType
+  type ShotType,
+  type StyleFlag
 } from './doc.js';
 import { CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, MAX_BALLOON_SNAPSHOT, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
 // --- Ship 2 (K2a): frames carry their lettering and overlays along (pure; space.ts never imports this module) ---
@@ -146,6 +147,10 @@ import { handmadeAssets } from './handmade/book.js';
 import { HANDMADE_PRESET_ID } from './stylePresets.js';
 import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeRefs, type HandmadeOp } from './handmade/ops.js';
 export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch, SharePatch } from './handmade/ops.js';
+// --- Your drawings lead: who leads the look, the sample strip, the measured hand ---
+import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
+import type { LookRestore } from './style/lookRestore.js';
+export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
 /** Keys a ref_patch may touch. `null` clears a key (applyOp deletes it); `path`, `w` and `h` can never be cleared
@@ -318,7 +323,9 @@ export type DocOp =
    *  The clips stay (the `motion` op owns them). */
   | { op: 'page_motion'; pageId: string; patch: PageMotionPatch | null }
   // --- Handmade Books (handmade/ops.ts): client handmade_order / _role / _recipe; server handmade_status / _photo / _flat ---
-  | HandmadeOp;
+  | HandmadeOp
+  // --- Your drawings lead (style/ops.ts): client style_lead / style_sample; server style_profile ---
+  | StyleSampleOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -384,6 +391,9 @@ export type SpendAction =
       anchors?: 'auto' | 'none';
       /** Ship 2 "Redraw with my layout": the page's frames become the layout guide (only while COMIC_LAYOUT_GUIDE is on). */
       followFrames?: boolean;
+      /** Same hand (style-from-drawings.md): "Redraw closer to your drawings" — one page, force, and what its check
+       *  found as flag ids only (never free text); the prompt says "Correct only: …" from them (style/check.ts). */
+      styleNote?: StyleFlag[];
     } & Quoted)
   /** pasteBack (Ship 2): with a region marked, only the region is put back into the page ('region', the default) or the
    *  whole edited image is kept ('page'). */
@@ -405,6 +415,8 @@ export type SpendAction =
    *  text step asked for directly (the tap states its cost); it gates over the big-spend line, a budget or confirm
    *  'always'. Pages already read for their photo, recipe and model cost nothing. */
   | ({ type: 'handmade_read'; photoIds?: string[] } & Quoted)
+  /** Your drawings lead: learn the style from the drawings (a small text step; the same set again is free). */
+  | ({ type: 'read_style' } & Quoted)
   /** Handmade Books: the verbatim storyboard (every one of the child's words, in order, each scene on a new page),
    *  `pages` long (default: the book's balanced length). A small text step asked for directly, like handmade_read. */
   | ({ type: 'handmade_plan'; pages?: number } & Quoted)
@@ -438,7 +450,7 @@ export type StudioAction =
   | SpendAction
   | { type: 'approve_gate'; gateId: string }
   | { type: 'decline_gate'; gateId: string }
-  | { type: 'pick_style'; optionId: string }
+  | { type: 'pick_style'; optionId: string; switchFrom?: 'samples' }
   | { type: 'plan_pages'; instructions?: string }
   | { type: 'approve_plan' }
   /**
@@ -454,7 +466,8 @@ export type StudioAction =
   | { type: 'cancel' }
   | { type: 'fit_render'; target: RenderTarget; mode?: 'pad' | 'crop' | 'auto' }
   | { type: 'show_breakdown'; pageIds?: string[] }
-  | { type: 'use_preset'; presetId: string; withBoard?: boolean }
+  // switchFrom 'samples': the person asked to replace the look their drawings lead (style-from-drawings.md); the drawings stay in Style.
+  | { type: 'use_preset'; presetId: string; withBoard?: boolean; switchFrom?: 'samples' }
   | { type: 'ref_crop'; owner: RefOwner; path: string; box?: Box; aspect?: '1:1' | '3:4' | '4:3'; reset?: boolean }
   // --- Handmade Books: all free, never a model call ---
   /** Clean one photo into its flat with its recipe (idempotent by recipe hash); the cover's flat becomes the cover. */
@@ -463,6 +476,21 @@ export type StudioAction =
   | { type: 'handmade_cover'; photoId: string }
   /** Move composer photos into the book (no upload again); starts the book on a comic with no pages. */
   | { type: 'handmade_take_inbox'; paths: string[] }
+  // --- Same hand on every page (style-from-drawings.md): both free ---
+  /**
+   * A figure the read found in one of the drawings becomes a character "used exactly as drawn": the box (per mille of the
+   * drawing) plus a margin on white is its sheet (artSource 'artwork'), so it is never drawn again. `characterId`: the
+   * cast member it is ("This is… ▸ name"); absent: someone new joins the cast. Undo through the receipt.
+   */
+  | { type: 'adopt_figure'; sample: string; box: [number, number, number, number]; characterId?: string }
+  /**
+   * Undo of adopt_figure (free): the character goes back to what it was before (its picture, its earlier drawing,
+   * artSource), or leaves the cast when the adoption made it. `path`: the crop. One commit; refused when the character
+   * changed since (a new picture, the crop gone), so it is never half undone.
+   */
+  | { type: 'adopt_figure_undo'; characterId: string; path: string }
+  /** "Keep going" on the Style check: page 1 is kept as it is and the paused run carries on under the same approval. */
+  | { type: 'style_keep'; pageId: string }
   /**
    * Free: the family's words become the comic's source (the platform text check runs first). `secondLook` asks for a
    * second opinion on words the check stopped (the appeal's daily cap applies). `noTitle` confirms the words without the
@@ -491,7 +519,12 @@ export type StudioAction =
   | { type: 'swap_source_language'; lang: string }
   | { type: 'accept_translation_issue'; lang: string; lineId: string; useSuggestion: boolean }
   | { type: 'library_save'; target: { kind: 'character' | 'place'; id: string } | { kind: 'style' }; name?: string } // wave 3
-  | { type: 'library_use'; itemId: string } // wave 3
+  /** STY-4: adopt a picture the person already has (another of their comics `comic:<projectId>:<path>`, their Image
+   *  workspace `image:<file>`) into this comic, free: the look (default; `role` 'sample' or 'inspiration'), a character
+   *  or a place (server/src/comic/style/adopt.ts). `restore` (an Undo putting back a Studio Original's or a preset's look
+   *  that another one replaced, style/lookRestore.ts): only its pictures come back, where they were, with the person's
+   *  corrections on a Studio Original's rows; a preset's words, the colour mode and the conversation are left as they are. */
+  | { type: 'library_use'; itemId: string; to?: RefOwner; role?: 'sample' | 'inspiration'; restore?: LookRestore }
   | { type: 'import_classic_cast'; projectId: string; names?: string[] } // wave 3, owner's own data only
   /** models.md §3.4 item 7: the ONLY path that changes doc.imageModel after the lock. `ack: true` is the user's
    *  confirm ("consistency can be affected"); `quotedUsd` is the redraw quote shown (re-gated on drift). Non-spend:
@@ -568,6 +601,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   'edition', 'translation', 'edition_text', 'edition_balloon', 'glossary_term',
   // --- Handmade Books: story order, a photo's role, its cleanup recipe (server/src/comic/sanitize/handmade.ts) ---
   ...HANDMADE_CLIENT_OPS,
+  // --- Your drawings lead: the drawings lead the look, a drawing starred or hidden (server/src/comic/sanitize/style.ts) ---
+  ...STYLE_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -583,7 +618,9 @@ export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
   // --- history ---
   'history_restore',
   // --- Handmade Books: the book's start, what an upload's cleanup found, a stored flat ---
-  ...HANDMADE_SERVER_OPS
+  ...HANDMADE_SERVER_OPS,
+  // --- Your drawings lead: the measured hand ---
+  ...STYLE_SERVER_OPS
 ];
 
 /** Every op name this build applies (patchable ∪ server-only ∪ the Ship 2 ops ∪ the Pro Edit ops). A client that
@@ -2482,6 +2519,16 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'handmade_public_flat':
     case 'handmade_forget':
       return applyHandmadeOp(doc, op);
+    // --- Your drawings lead ---
+    case 'style_lead':
+    case 'style_sample':
+    case 'style_profile':
+    case 'style_pilot':
+    case 'style_trait':
+    case 'style_tune':
+    case 'style_look':
+    case 'style_mix':
+      return applyStyleOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

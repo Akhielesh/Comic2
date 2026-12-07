@@ -1,11 +1,13 @@
 // A creator explicitly requested one private first draft. The action handler owns the
 // durable reservation and takeover state. The creator approves a single itemized drawing run after the plan is ready.
-import { pageSpecHash, planInputHashOf, type ComicDoc, type Format } from '../../../shared/comic/doc.js';
+import { pageSpecHash, planInputHashOf, type ComicDoc, type Format, type StyleBible } from '../../../shared/comic/doc.js';
+import { styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
 import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
-import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch } from './jobs.js';
+import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch, startAction } from './jobs.js';
+import { draftStyleRead, drawingsWouldLead } from './style/readRun.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
 import { StudioError, type StudioContext } from './types.js';
 import { turnVoiceOf } from './voice.js';
@@ -185,6 +187,38 @@ const ART_LINE = /^art direction:[ \t]*(\S[^\r\n]*)/gim;
 const untitled = (title: string | undefined): boolean => !title?.trim() || /^untitled(?: comic)?$/i.test(title.trim());
 
 /**
+ * The look as the writer's plan depends on it: the style without what the studio measures or reads on its own while the
+ * writer runs (the drawings' profile and each drawing's measures), so a measure or a read landing meanwhile never
+ * refuses the draft as "changed".
+ */
+const styleSignature = (style: StyleBible): string =>
+  JSON.stringify({ ...style, profile: undefined, refs: style.refs.map(({ fp: _fp, ...ref }) => ref) });
+
+/**
+ * The draft's read: started as approved with the draft (no gate of its own). 'stopped' when the payer had too little
+ * (the "Not enough credit" card is in the chat). A comic spend budget the read would cross refuses the draft the way a
+ * planning estimate over the budget does (BUDGET_EXCEEDED, said to the person): a draft's step never opens a card of its
+ * own, and the writer never plans without the read the person approved. Either way the idea is kept.
+ */
+async function readBeforeWriter(ctx: StudioContext, idea: string, opts: { fromChat?: boolean }): Promise<'done' | 'stopped'> {
+  const quote = draftStyleRead(ctx, ctx.session.doc);
+  if (!quote) return 'done';
+  const started = await startAction(ctx, { type: 'read_style', quotedUsd: quote.usd }, { confirmed: true, planStep: true, origin: 'director', ...(ctx.caps ? { caps: ctx.caps } : {}) });
+  const credit = started.outcome.status === 'blocked' && started.outcome.code === 'BILLING_DENIED';
+  const gate = started.outcome.status === 'gated' ? started.outcome.gate : null;
+  if (!credit && !gate) await started.done;
+  if (!credit && !gate && !started.stoppedOnCredit?.()) return 'done';
+  if (ctx.session.doc.directorDraft?.status === 'planning') {
+    ctx.session.commit([{ op: 'director_draft', draft: { idea, status: 'interrupted', ...(opts.fromChat ? { fromChat: true as const } : {}) } }], { origin: 'job' });
+  }
+  if (gate?.reason === 'budget') {
+    throw new StudioError('BUDGET_EXCEEDED', 'Studying your drawings first would go over the budget set for this comic. Change the budget to start the draft. Your idea is kept.', { status: 402 });
+  }
+  if (gate) throw new StudioError('CONFLICT', 'The price of studying your drawings changed. Start the draft again to see it. Your idea is kept.', { status: 409 });
+  return 'stopped';
+}
+
+/**
  * `fromChat`: the idea came from a "you decide" in the conversation (the offer card). It is the writer's input, never
  * the comic's source script.
  */
@@ -235,7 +269,9 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     format.pageAspect = layout[2].toLowerCase() === 'landscape' ? '3:2' : '2:3';
     format.readingDirection = layout[3].toLowerCase() === 'right to left' ? 'rtl' : 'ltr';
   }
-  const artDirection = lastLine(idea, ART_LINE)?.[1].trim().slice(0, 1200);
+  // A Studio Original's look on the comic ("Start a comic like this", STY-5) is its look: the brief's "Art direction:" line
+  // never becomes a style spec or a colour mode over it.
+  const artDirection = before.style.profile?.original ? undefined : lastLine(idea, ART_LINE)?.[1].trim().slice(0, 1200);
   if (artDirection && /\bblack[- ]and[- ]white\b/i.test(artDirection)) format.colorMode = 'bw';
   if (Object.keys(format).length) ops.push({ op: 'format', patch: format });
   const storyText = idea.split(/\r?\n/).filter(line => !/^(?:format|art direction):/i.test(line)).join(' ').trim();
@@ -246,6 +282,18 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // The title comes from the writer's plan (below), never from the idea's first words.
   if (!before.brief.premise && storyText && !STUDIO_IDEAS.has(storyText)) ops.push({ op: 'brief', patch: { premise: shortIdea.slice(0, 720) } });
   if (ops.length) session.commit(ops, { origin: 'director', label: 'Capture the draft idea' });
+  // A comic started to be led by its drawings (New comic's styleLead) that has none and no other look (every upload
+  // failed): the empty look comes back, so a look is picked below instead of drafting with none.
+  const led = session.doc.style;
+  if (led.lead === 'samples' && !led.refs.length && !led.spec?.trim() && !led.name?.trim() && !led.presetId && !led.options.length) {
+    session.commit([{ op: 'style_lead', lead: null }, ...(led.status === 'drafted' ? [{ op: 'style', patch: { status: 'empty' } } as DocOp] : [])], { origin: 'director', label: 'No drawings came: choose a look' });
+  }
+  // Your drawings lead (style-from-drawings.md): drawings in Style and no look chosen yet lead the draft's look, so no
+  // preset is picked over them (one undoable step).
+  if (styleSamplesOn(ctx.caps) && drawingsWouldLead(session.doc)) {
+    const now = session.doc.style;
+    session.commit([...(now.status === 'empty' ? [{ op: 'style', patch: { status: 'drafted' } } as DocOp] : []), { op: 'style_lead', lead: 'samples', strength: now.strength ?? 'exact' }], { origin: 'director', label: 'Your drawings lead' });
+  }
   const style = session.doc.style;
   if (style.status === 'empty' && !style.spec && !style.name && !style.refs.length && !style.options.length) {
     if (artDirection) {
@@ -260,13 +308,23 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     }
   }
 
+  // What I learned from your drawings (style-from-drawings.md): a comic the drawings lead is read before the writer (the
+  // draft's planning quote named the read's price, draftPlanQuote), so the plan is written for the look in words. The
+  // balance check runs; a read that fails leaves the measured words (its notice says what it cost), and the draft
+  // carries on. No credit stops the draft, and a spend budget the read would cross refuses it, with its idea kept.
+  if (draftStyleRead(ctx, session.doc)) {
+    const read = await readBeforeWriter(ctx, idea, opts);
+    if (read === 'stopped') return {};
+    assertActive();
+  }
+
   // Check the actual source, brief, format, cast, and visual decisions after each await.
   // Unrelated billing/activity events may advance the document revision while the writer runs.
   const inputHash = planInputHashOf(session.doc);
-  const originalStyle = JSON.stringify(session.doc.style);
+  const originalStyle = styleSignature(session.doc.style);
   const assertPlanUnchanged = () => {
     assertActive();
-    if (session.doc.pages.length || session.doc.planStatus !== 'none' || planInputHashOf(session.doc) !== inputHash || JSON.stringify(session.doc.style) !== originalStyle) {
+    if (session.doc.pages.length || session.doc.planStatus !== 'none' || planInputHashOf(session.doc) !== inputHash || styleSignature(session.doc.style) !== originalStyle) {
       throw new StudioError('CONFLICT', 'The project changed while the draft was being prepared. Your edits were kept.', { status: 409 });
     }
   };

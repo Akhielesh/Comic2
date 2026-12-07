@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, normalizeDoc } from '../../shared/comic/doc';
 import { ARTIFACT_TYPES } from './artifacts/ChatArtifacts';
-import { ComicStudioGallerySection, GALLERY_DEMO_TYPES, buildComicStudioGallerySample } from './ComponentGallery';
+import { ComicStudioGallerySection, GALLERY_DEMO_TYPES, WhenNear, buildComicStudioGallerySample } from './ComponentGallery';
 
 describe('Gallery — Comic Studio showcase', () => {
   it('builds a valid sample doc: a drawn, overlay-lettered page and a planned page', () => {
@@ -32,7 +32,9 @@ describe('Gallery — Comic Studio showcase', () => {
     render(<ComicStudioGallerySection />);
     expect(screen.getByRole('region', { name: 'Comic Studio' })).toBeInTheDocument();
 
-    await waitFor(() => expect(screen.getAllByTestId('comic-page')).toHaveLength(2), { timeout: 5000 });
+    // Every showcase in the section is a lazy chunk loaded cold and in parallel (the style ones included), so the first
+    // page waits on all their transforms under a full run: the budget is for loading, the checks below are unchanged.
+    await waitFor(() => expect(screen.getAllByTestId('comic-page')).toHaveLength(2), { timeout: 15_000 });
     const pageById = (id: string) => {
       const el = screen.getAllByTestId('comic-page').find((p) => p.getAttribute('data-page-id') === id);
       expect(el).toBeDefined();
@@ -89,10 +91,59 @@ describe('Gallery — Comic Studio showcase', () => {
     expect(screen.getByRole('img', { name: 'Page 2 plan sketch' })).toBeInTheDocument();
     expect(within(planned).getByRole('img', { name: 'Page 2 plan sketch' })).toBeInTheDocument();
     expect(within(planned).queryByTestId('balloon-layer')).toBeNull();
-  });
+  }, 20_000);
 
   it('is not an artifact type, so the coverage contract is unchanged', () => {
     expect(GALLERY_DEMO_TYPES).not.toContain('comic_studio');
     expect(ARTIFACT_TYPES).not.toContain('comic_studio');
+  });
+});
+
+describe('Gallery: a heavy showcase loads when it nears the screen', () => {
+  it('mounts once the observer sees its place, never before', () => {
+    let report: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+          report = cb;
+        }
+        observe() {}
+        disconnect = disconnect;
+      }
+    );
+    try {
+      render(
+        <WhenNear label="Show the demos">
+          <p>The demos</p>
+        </WhenNear>
+      );
+      expect(screen.queryByText('The demos')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      act(() => report?.([{ isIntersecting: false }]));
+      expect(screen.queryByText('The demos')).toBeNull();
+      act(() => report?.([{ isIntersecting: true }]));
+      expect(screen.getByText('The demos')).toBeInTheDocument();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('without IntersectionObserver a button shows it', () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    try {
+      render(
+        <WhenNear label="Show the demos">
+          <p>The demos</p>
+        </WhenNear>
+      );
+      expect(screen.queryByText('The demos')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Show the demos' }));
+      expect(screen.getByText('The demos')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

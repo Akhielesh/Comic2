@@ -32,3 +32,21 @@ describe('the shared done event names the moment saved before a restore', () => 
     expect(read({ type: 'done', rev: 1, spentUsd: 0 })).toBeUndefined();
   });
 });
+
+// A one-tap pick or adoption a rule refused (STY-4): the stream closes on done with `refused` (no error event, so no
+// banner); the tap reads it as not done. Calm words only, and a code only in its own shape.
+describe('done.refused: a refused one-tap adoption', () => {
+  it('carries the sentence and its code as sent', () => {
+    const done: SharedDone = { type: 'done', rev: 5, spentUsd: 0, refused: { message: "That's a photo, so it shows who someone is, not a drawing style.", code: 'CONTENT_POLICY' } };
+    expect(parseStudioEvent('done', JSON.stringify(done))).toEqual(done);
+  });
+
+  it('drops a code that is not a code, and never shows raw text', () => {
+    const parsed = parseStudioEvent('done', JSON.stringify({ type: 'done', rev: 5, spentUsd: 0, refused: { message: 'TypeError: cannot read x of undefined', code: 'not a code' } }));
+    expect(parsed).toEqual({ type: 'done', rev: 5, spentUsd: 0, refused: { message: "That couldn't be used." } });
+  });
+
+  it('a refused that is not an object is left out', () => {
+    expect(parseStudioEvent('done', JSON.stringify({ type: 'done', rev: 5, spentUsd: 0, refused: 'nope' }))).toEqual({ type: 'done', rev: 5, spentUsd: 0 });
+  });
+});

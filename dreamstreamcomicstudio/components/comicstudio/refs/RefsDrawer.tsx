@@ -12,6 +12,7 @@ import { Camera, ImagePlus, Lock, Sparkles, Upload } from 'lucide-react';
 import type { RefAsset, RefLabel, RefOwner } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { capFor, refOwnerKey, refsOf } from '../../../shared/comic/refs';
+import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { effectiveRating } from '../../../shared/comic/safety';
 import { studioByok } from '../board/boardModel';
 import { SlideOver } from '../conversation/PopSheet';
@@ -25,6 +26,7 @@ import { UploadQueue } from './UploadQueue';
 import { overCapCopy, useRefUpload, type UploadTransport } from './useRefUpload';
 import { useCostFormat } from '../conversation/cost';
 import { useStudioPrices } from '../usage/useStudioPrices';
+import { YourDrawingsTile } from '../style/YourDrawingsTile';
 
 export interface RefsDrawerProps {
   studio: StudioController;
@@ -120,6 +122,8 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
   const prices = useStudioPrices(studio);
   const hint = sheetHint(doc, owner, byok, cost.approx, prices);
   const character = owner.kind === 'character' ? doc?.cast.find((c) => c.id === owner.id) : undefined;
+  // Your drawings lead (style-from-drawings.md): the tiles say Drawing or Photo, and Style opens on "Your drawings".
+  const samplesOn = styleSamplesOn(studio.caps);
 
   const patch = useCallback(
     async (ops: DocOp[], label: string) => {
@@ -213,6 +217,8 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
       }}
       onDrop={onDrop}
     >
+      {/* Style opens on "Your drawings": whether they lead, how close, which goes first (the drawer's own add below). */}
+      {samplesOn && owner.kind === 'style' && <YourDrawingsTile studio={studio} variant="compact" adds={false} />}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-[var(--ds-muted)]">
           <span className="font-semibold tabular-nums text-[var(--ds-ink)]">
@@ -277,6 +283,7 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
                 onMove={(to) => move(r, refs.indexOf(visible[to] ?? r))}
                 onRemove={() => remove(r)}
                 onDragHandleDown={reorder.start(i)}
+                showKind={samplesOn}
               />
             </li>
           ))}

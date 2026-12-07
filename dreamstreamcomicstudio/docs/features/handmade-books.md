@@ -233,8 +233,8 @@ What the build sets:
 |---|---|
 | The style board | The cleaned cover with the rules (±15° of the rule's hue, near its tone, never ink or a pixel touching ink) and paper turned white, the title and by-line boxes whitened, cropped to the drawing plus 4 %; set like "Set as style board" (`style.board`) |
 | Two style references | A crop of all the figures (`linework`, *how the artist draws people*) and of the things (`color`, *how the artist colours*), replacing the build's last ones |
-| The hand | `fingerprint.ts measureHand`: the marker's width (median shorter ink run, a fraction of the page width), the crayon's texture, slow shading, edge detail, the palette |
-| The look | `style.ts handmadeStyle`: the hidden `handmade` preset (`stylePresets.ts HANDMADE_PRESET`, not in the picker), the spec with the measured stroke (*bold, uneven black outlines about 0.6% of the page width*), the cover's palette, `status: 'locked'`, `paperGround: 'ruled'`. It describes the medium only, never the artist's age |
+| The hand | `fingerprint.ts measureHand` (now in `shared/comic/style/fingerprint.ts`, the one fingerprint module it shares with Your drawings lead; `handmade/fingerprint.ts` re-exports it): the marker's width (median shorter ink run, a fraction of the page width), the crayon's texture, slow shading, edge detail, the palette |
+| The look | `style.ts handmadeStyle` (its spec is `shared/comic/style/samplesSpec.ts markerCrayonSpec`, the marker-and-crayon case of Your drawings lead, word for word as before): the hidden `handmade` preset (`stylePresets.ts HANDMADE_PRESET`, not in the picker), the spec with the measured stroke (*bold, uneven black outlines about 0.6% of the page width*), the cover's palette, `status: 'locked'`, `paperGround: 'ruled'`. It describes the medium only, never the artist's age |
 | Format and lettering | On the first build: pages 3:4, overlay lettering, the free `notebook` lettering with its balloon outline matched to the marker (1.2-3.2; kept in step with the hand while the notebook look is on) |
 
 A family's own pick is never undone by a later build: another look (locked, or any other look picked after the build
@@ -346,8 +346,9 @@ back as a budget stop is its own card, never hidden behind *See what it costs*).
 
 **Page 1 first, then the Style check.** When the run that drew page 1 ends (`offerRestAfterPilot`), the server offers
 the rest on its own card (a quote). The bench shows **"Your cover"** next to **"Page 1"** (side by side on a tablet or
-a desktop; a swipe row on a phone), the automatic check in words (*Thick marker lines and flat crayon fill match the
-cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
+a desktop; on a phone one over the other, a wipe moved by a swipe or a slider whose `aria-valuetext` says how much of
+each shows, a cross-fade under reduced motion), the automatic check in words (*Thick marker lines and flat crayon fill
+match the cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
 
 - **[Looks like the cover: draw the other 14 · ≈7%]**: the family's verdict (`handmade_pilot`, a client op) and the
   rest card's Approve, in that order. When that card is a budget stop, the card's own budget sentence sits beside it and
@@ -361,6 +362,13 @@ cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
 The check says *Checking the style…* (with an hourglass) only while it is on its way for a measured book; a look the
 check never reads (another look, nothing measured, or a check that came back without the style reading) says *Compare
 it with the cover yourself.* (`draw.ts pageCheckWords`).
+
+The pictures, the phone's wipe and slider and the check in words are the one shared Style check card
+(`components/comicstudio/style/StyleCheckCard.tsx`, STY-3, `style-from-drawings.md` § 27); `handmade/StyleCheckCard.tsx`
+is its caller and keeps the book's own buttons, look chips and budget sentence. The pass line is shared too:
+`HANDMADE_PASS` is `STYLE_PASS` (`shared/comic/style/thresholds.ts`), and a book's `QcReport.handmade` and
+`handmade.pilot` read through the same `qcStyleOf` / `stylePilotOf` as a comic the drawings lead. A book never gets
+the generic page-1 pause (its own page 1 first and Style check stand).
 
 **While drawing.** Pages fill the storyboard as they finish. A page that drifts says so (a note in the chat with a
 **Redraw closer to the cover** chip, and the same words under the page on the bench); there is never an automatic paid
@@ -395,6 +403,14 @@ it; the handwriting sits on the same sides as the spread (the book's reading dir
 page first (never out of the reader behind it), returning the focus to the toggle. The Read tab loads the map's module
 only for a handmade book (no other comic's studio download carries it) and passes the map; the shared and public
 readers never do (a test pins `PublicComicReader`), and a book whose photos were removed has no flats, so no button.
+
+## A handmade book and Your drawings lead (STY-1)
+
+A handmade book keeps its own look as above: the build never makes the drawings lead, and its pages, checks and paper
+are unchanged. If the family makes their drawings lead (`style.lead: 'samples'`, behind `COMIC_STYLE_SAMPLES`; the
+Your drawings tile's Draw like these, or "like my drawings" in chat), the book's own cleaned drawing, its style board,
+is always sample 1, then the drawings in Style (the starred one first). The style meter and the page check still
+compare against the cover's hand (`fingerprint.ts styleMeter`). See [`style-from-drawings.md`](style-from-drawings.md).
 
 ## Where the book stands (the stage strip, My comics, Needs you)
 
@@ -799,6 +815,6 @@ nothing ever plans to redraw it.
   `jobs.ts offerHandmadeBook` / `offerRestAfterPilot` / `handmadeDriftNotice` / `paperlessOf`, `vision.ts`
   (`HANDMADE_VISION_ITEM`), `prompts.ts` (`HANDMADE_CRAFT`, `HANDMADE_PAGE_LINES`, `artworkSheetInstruction`),
   `server/scripts/handmadeEval.ts` (dev only); `components/comicstudio/handmade/DrawStep.tsx` (+ DrawBar),
-  `StyleCheckCard.tsx`, `LookChips.tsx`, `ComesAlive.tsx`, `drawModel.ts`; the reader's "Their page"
+  `StyleCheckCard.tsx` (a caller of `style/StyleCheckCard.tsx`), `LookChips.tsx`, `ComesAlive.tsx`, `drawModel.ts`; the reader's "Their page"
   (`handmade/theirPages.ts`, `reader/ComicReaderView.tsx`, `immersive/ImmersiveReader.tsx`, `immersive/ReaderHud.tsx`,
   `board/ReaderTab.tsx`)

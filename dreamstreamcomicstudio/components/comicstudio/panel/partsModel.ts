@@ -1,6 +1,6 @@
 // The comic's parts as a tree (SH-C2), for the side panel's "This comic" section: the board's areas in board order
-// (Story, Cast, Style, Pages, Read and the registry tabs), with the Cover after Pages, each character under Cast and each
-// page under Pages. Pure, so it is tested without a DOM. Every part says where it is edited (`target`): a board tab, a
+// (Story, Cast, Style, Pages, Read and the registry tabs), with the Cover after Pages, each character under Cast, each
+// page under Pages, and the Look under Style while the person's drawings lead it. Pure, so it is tested without a DOM. Every part says where it is edited (`target`): a board tab, a
 // character's card, a page (the page editor) or the cover card; a group of pages only opens and closes.
 //
 // Long books stay cheap: pages group by chapter (`page.chapterTitle`, the rule StoryMap uses), or in blocks of 20 when a
@@ -12,6 +12,7 @@ import type { Character, ComicDoc, Page } from '../../../shared/comic/doc';
 import { pageStanding, pictureStanding, type PictureStanding } from '../../../shared/comic/stage';
 import type { StudioTab } from '../types';
 import { chapterStart, pageGist, readingOrder } from '../breakdown/storyMapIndex';
+import { handSamplesOf } from '../../../shared/comic/style/sampleSet';
 
 /** Where a part is edited. */
 export type PartTarget = { kind: 'area'; tab: StudioTab } | { kind: 'character'; id: string } | { kind: 'page'; id: string } | { kind: 'cover' };
@@ -19,7 +20,7 @@ export type PartTarget = { kind: 'area'; tab: StudioTab } | { kind: 'character';
 /** The part a person is on inside the board (a character, page or cover card), tracked by the shell. */
 export type BoardPart = { kind: 'character'; id: string } | { kind: 'page'; id: string } | { kind: 'cover' };
 
-export type PartKind = 'area' | 'character' | 'group' | 'page' | 'cover';
+export type PartKind = 'area' | 'character' | 'group' | 'page' | 'cover' | 'look';
 
 export interface PartNode {
   key: string;
@@ -140,13 +141,24 @@ export interface PartsInput {
   doc: ComicDoc;
   /** The board's tabs in board order (boardTabsFor): the tree's areas. */
   tabs: ReadonlyArray<{ id: StudioTab; label: string }>;
+  /** COMIC_STYLE_SAMPLES is on (styleSamplesOn): the Style area lists the Look while the drawings lead. */
+  samplesOn?: boolean;
 }
+
+/** The Look row under Style (style-from-drawings.md): "Look · Your drawings (3)", while the drawings lead. */
+export const lookPartOf = (doc: ComicDoc, samplesOn: boolean | undefined): PartNode | null => {
+  if (!samplesOn || doc?.handmade || doc?.style?.lead !== 'samples') return null;
+  const n = handSamplesOf(doc).length;
+  if (!n) return null;
+  const label = `Look · Your drawings (${n})`;
+  return { key: 'look', kind: 'look', label, name: label, target: { kind: 'area', tab: 'style' }, hint: label };
+};
 
 /**
  * The comic's parts. The Cover follows Pages (it leads the Pages grid, where it is edited), once there is a page: before
  * that the Pages tab is its "No pages planned yet" hint and has no cover card to go to.
  */
-export function partsTree({ doc, tabs }: PartsInput): PartNode[] {
+export function partsTree({ doc, tabs, samplesOn }: PartsInput): PartNode[] {
   const out: PartNode[] = [];
   for (const tab of tabs) {
     const area: PartNode = { key: `tab:${tab.id}`, kind: 'area', label: tab.label, name: tab.label, target: { kind: 'area', tab: tab.id }, tab: tab.id, hint: tab.label };
@@ -173,6 +185,9 @@ export function partsTree({ doc, tabs }: PartsInput): PartNode[] {
       const standing = pictureStanding(doc?.cover?.render);
       const word = standing === 'empty' || standing === 'planned' ? 'Not drawn' : STANDING_WORD[standing];
       out.push({ key: 'cover', kind: 'cover', label: 'Cover', name: `Cover, ${word}`, target: { kind: 'cover' }, standing, hint: 'Cover' });
+    } else if (tab.id === 'style') {
+      const look = lookPartOf(doc, samplesOn);
+      out.push(look ? { ...area, children: [look] } : area);
     } else out.push(area);
   }
   return out;

@@ -208,8 +208,15 @@
 .library-technique { display: grid; justify-items: start; gap: .25rem; margin-top: .5rem; color: var(--ds-muted); font-size: .8125rem; }
 .library-chips { display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; max-width: 100%; }
 .library-chip { white-space: normal; text-align: left; overflow-wrap: anywhere; }
-/* "Start a comic like this": one line wherever the card has the room; on a card narrower than the label it breaks
-   once between words, and the arrow stays on the end of "this" (never floating at the card's edge). */
-.library-look-action { display: inline-flex; align-items: center; max-width: 100%; min-height: 44px; color: var(--ds-ink); text-align: left; text-decoration: underline; text-underline-offset: .2em; }
+/* The look actions are buttons and look like them: an outlined ink button (the ds Button's control radius, no fill, no
+   colour, as the End card's outlined actions). "Start a comic like this" is one line wherever the card has the room; on
+   a card narrower than the label it breaks once between words, and the arrow stays on the end of "this" (never
+   floating at the card's edge). */
+.library-look-action { display: inline-flex; align-items: center; max-width: 100%; min-height: 44px; padding: .375rem .875rem; border: 1px solid var(--ds-ink); border-radius: var(--ds-radius-control); background: transparent; color: var(--ds-ink); font-size: .875rem; font-weight: 500; line-height: 1.3; text-align: left; text-decoration: none; }
+.library-look-action:hover { background: var(--ds-hover); }
 .library-look-tail { white-space: nowrap; }
 .library-look-action svg { display: inline-block; width: 1rem; height: 1rem; margin-left: .375rem; vertical-align: -.1875em; }
+/* The book's look actions, one row: side by side where the card has the room, one under the other on a phone's card;
+   every action keeps its 44 px target. */
+.library-look-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; max-width: 100%; }
+.library-look-actions .library-look-action { text-align: start; }

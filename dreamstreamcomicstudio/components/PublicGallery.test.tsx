@@ -824,3 +824,81 @@ describe('Library fixes (fx-library)', { timeout: 20000 }, () => {
     expect(screen.queryByRole('link', { name: /^Continue / })).toBeNull();
   });
 });
+
+describe('Use this look on a Studio Original (STY-5)', { timeout: 20000 }, () => {
+  const west = { slug: 'DSOriginalWest001', title: 'West of the Glass Hills', description: 'Two riders cross the hills.', creator: 'DreamStream Studio Originals',
+    rating: 'PG', pageCount: 20, publishedAt: 1780000000000, updatedAt: 1780000000000, coverPath: `pub/${KEY}/cover-1080.webp` };
+  /** The reader's own Comic Studio comics, as App holds them (synthetic). */
+  const mine = Array.from({ length: 8 }, (_, i) => ({ id: `mine-${i + 1}`, name: `My comic ${i + 1}`, updatedAt: 1000 + i, createdAt: 1, state: { studioVersion: 4 } })) as never[];
+  const westCard = async () => (await screen.findByRole('link', { name: 'Read West of the Glass Hills' })).closest('li')!;
+
+  it('signed out: the card offers Start a comic like this alone', async () => {
+    originalsRpc.mockResolvedValue({ data: [west] });
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} myComics={null} />);
+    const card = await westCard();
+    expect(within(card).getByRole('button', { name: 'Start a comic like West of the Glass Hills' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /Use the look of/ })).toBeNull();
+  });
+
+  it('signed in: Use this look sits in the same row as Start a comic like this, and asks where the look goes', async () => {
+    viewer.id = 'reader';
+    originalsRpc.mockResolvedValue({ data: [west] });
+    const start = vi.fn();
+    const useIn = vi.fn();
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={start} onUseLookIn={useIn} myComics={mine} />);
+    const card = await westCard();
+    const row = card.querySelector('[data-look-actions]')!;
+    const use = within(card).getByRole('button', { name: 'Use the look of West of the Glass Hills' });
+    expect(use).toHaveTextContent('Use this look');
+    expect(use.closest('[data-look-actions]')).toBe(row);
+    expect(within(row as HTMLElement).getByRole('button', { name: 'Start a comic like West of the Glass Hills' })).toBeInTheDocument();
+    expect(use.closest('a')).toBeNull();
+    expect(use).toHaveAttribute('aria-expanded', 'false');
+    use.focus();
+    fireEvent.click(use);
+    const sheet = await screen.findByRole('dialog', { name: 'Use the look of West of the Glass Hills' }, WAIT);
+    expect(use).toHaveAttribute('aria-expanded', 'true');
+    // New comic, the newest 6, then More… for the other 2.
+    const rows = within(sheet).getAllByRole('button').filter((b) => b.hasAttribute('data-use-look-row')).map((b) => b.getAttribute('data-use-look-row'));
+    expect(rows).toEqual(['new', 'mine-8', 'mine-7', 'mine-6', 'mine-5', 'mine-4', 'mine-3', 'more']);
+    fireEvent.click(within(sheet).getByText('My comic 5'));
+    expect(useIn).toHaveBeenCalledWith('DSOriginalWest001', 'mine-5');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // New comic is Start a comic like this.
+    fireEvent.click(use);
+    fireEvent.click(within(await screen.findByRole('dialog', {}, WAIT)).getByRole('button', { name: /New comic/ }));
+    expect(start).toHaveBeenCalledWith('DSOriginalWest001');
+  });
+
+  it('Escape closes the sheet and hands focus back to Use this look', async () => {
+    viewer.id = 'reader';
+    originalsRpc.mockResolvedValue({ data: [west] });
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} myComics={mine} />);
+    const use = within(await westCard()).getByRole('button', { name: 'Use the look of West of the Glass Hills' });
+    use.focus();
+    fireEvent.click(use);
+    await screen.findByRole('dialog', {}, WAIT);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(use);
+  });
+
+  it('an End card link (?uselook=) opens that book\'s sheet once, signed in; the address forgets it', async () => {
+    viewer.id = 'reader';
+    window.history.replaceState({}, '', '/?view=gallery&uselook=DSOriginalWest001');
+    originalsRpc.mockResolvedValue({ data: [west] });
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} myComics={mine} />);
+    expect(await screen.findByRole('dialog', { name: 'Use the look of West of the Glass Hills' }, WAIT)).toBeInTheDocument();
+    expect(window.location.search).toBe('?view=gallery');
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-use-look-row')).toBe('new'));
+  });
+
+  it('signed out, an End card link changes nothing (the card keeps Start a comic like this)', async () => {
+    window.history.replaceState({}, '', '/?view=gallery&uselook=DSOriginalWest001');
+    originalsRpc.mockResolvedValue({ data: [west] });
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} myComics={null} />);
+    await westCard();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.search).toBe('?view=gallery');
+  });
+});

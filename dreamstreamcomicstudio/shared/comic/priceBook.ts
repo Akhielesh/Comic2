@@ -21,14 +21,19 @@ import type { Resolution } from './doc.js';
 import type { CatalogPrice, PriceBasis } from './modelCatalog.js';
 import type { PriceBook } from './modelLock.js';
 import {
+  HANDMADE_READ_PRICES_PER_M,
   PLAN_USD_PER_PAGE,
   PLATFORM_MARKUP,
   QC_USD_PER_PAGE,
+  READING_MODEL_DEFAULT,
   STYLE_DIRECTIONS_USD,
   getImageModel,
+  imageTokensFor,
   type AnyImageJobKind,
-  type ImageModelSpec
+  type ImageModelSpec,
+  type SpendEstimate
 } from './models.js';
+import { STYLE_READ_SAMPLES_MAX } from './style/traits.js';
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 const isFiniteNumber = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -144,6 +149,45 @@ export const recheckQuoteUsd = (byok: boolean, prices?: Pick<PriceBook, 'qcUsd'>
       (isFiniteNumber(extraUsd) && extraUsd > 0 ? extraUsd : 0),
     byok
   );
+
+// ── The style read (docs/features/style-from-drawings.md § What I learned) ──
+
+/** Each drawing is sent at this long edge (never upscaled). */
+export const STYLE_READ_LONG_EDGE = 1536;
+/** The size a drawing with no known size is priced at (a 3:4 sheet at the long edge: never short). */
+export const STYLE_READ_DEFAULT_SIZE = { w: 1152, h: 1536 } as const;
+/** The words around the call: instructions, the schema and the measured numbers (fenced as data). */
+export const STYLE_READ_PROMPT_TOKENS = 1600;
+/** What a read writes on average (medium, finish, up to 8 traits with alternatives and evidence boxes), and its cap. */
+export const STYLE_READ_OUT_TOKENS = 1400;
+export const STYLE_READ_MAX_TOKENS = 3200;
+
+/** A drawing's size as the read sends it: fitted to STYLE_READ_LONG_EDGE, unknown sizes at the default sheet. */
+export const styleReadSizeOf = (w?: number, h?: number): { w: number; h: number } => {
+  if (!(isFiniteNumber(w) && isFiniteNumber(h) && w > 0 && h > 0)) return { ...STYLE_READ_DEFAULT_SIZE };
+  const s = Math.min(1, STYLE_READ_LONG_EDGE / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+};
+
+/**
+ * The one quote of a style read (the Look card's Read button, the plan row, the Draft it for me line, the server's gate
+ * and its re-check): one vision call over up to 8 drawings at the reading model's rates (the dearest model of the vision
+ * role's chain, as for a handmade book's read), × PLATFORM_MARKUP unless BYOK. imageCount is 0: nothing is drawn.
+ * No drawings: $0 and no line.
+ */
+export const estimateStyleRead = (samples: readonly { w?: number; h?: number }[], opts: { byok?: boolean; model?: string } = {}): SpendEstimate => {
+  const sent = samples.slice(0, STYLE_READ_SAMPLES_MAX);
+  if (!sent.length) return { usd: 0, imageCount: 0, model: 'the reading model', lines: [] };
+  const model = opts.model || READING_MODEL_DEFAULT;
+  const inTokens = sent.reduce((sum, s) => {
+    const { w, h } = styleReadSizeOf(s.w, s.h);
+    return sum + imageTokensFor(model, w, h);
+  }, STYLE_READ_PROMPT_TOKENS);
+  const provider = (inTokens * HANDMADE_READ_PRICES_PER_M.input + STYLE_READ_OUT_TOKENS * HANDMADE_READ_PRICES_PER_M.output) / 1_000_000;
+  const usd = charged(provider, !!opts.byok);
+  const label = sent.length === 1 ? 'Learn the style from your drawing' : `Learn the style from your ${sent.length} drawings`;
+  return { usd, imageCount: 0, model: 'the reading model', lines: [{ label, count: 1, usd }] };
+};
 
 // ── PriceBook ────────────────────────────────────────────────────────────────
 

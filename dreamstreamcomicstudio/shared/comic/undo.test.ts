@@ -8,6 +8,7 @@ import { defaultRecipe, recipeHashOf, type RecipePatch } from './handmade/recipe
 import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, type Quad } from './handmade/types';
 import { synthRead, SYNTH_MODEL } from './handmade/__fixtures__/synthBook';
 import { readKeyOf } from './handmade/reading';
+import { ORIGINAL_STYLE_KITS, originalLookOf } from './originalStyles';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -115,7 +116,13 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Handmade Books (NB-3): who a cover figure is and its box, a figure boxed on another page ---
     'handmade_figure', 'handmade_pick',
     // --- Handmade Books (NB-5): hide the artist's name on shared copies, the box over it ---
-    'handmade_share'
+    'handmade_share',
+    // --- Your drawings lead (STY-1): the drawings lead the look, a drawing starred, hidden or only an inspiration ---
+    'style_lead', 'style_sample',
+    // --- What I learned (STY-2): a trait corrected or struck, the Look's steps, its name and "Looks right" ---
+    'style_trait', 'style_tune', 'style_look',
+    // --- Studio Originals as looks (STY-5): which source a trait follows, "Mix them" ---
+    'style_mix'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -342,6 +349,40 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
         patch: pick([{ characterId: doc.cast.length && chance(0.7) ? pick(doc.cast).id : null }, { box: [x, 100, 200 + Math.round(r() * 200), 300] }, { box: [x, 50, 150, 250], characterId: doc.cast.length ? pick(doc.cast).id : null }] as const) as never
       };
     }
+    case 'style_lead':
+      return { op: 'style_lead', lead: chance(0.7) ? 'samples' : null, ...(chance(0.6) ? { strength: pick(['exact', 'inspired', null] as const) } : {}) };
+    case 'style_sample': {
+      const styleRefs = doc.style.refs || [];
+      const path = styleRefs.length ? pick(styleRefs).path : 'ghost.png';
+      return pick([
+        { op: 'style_sample', path, best: chance(0.7) },
+        { op: 'style_sample', path, hidden: chance(0.5) },
+        { op: 'style_sample', path, role: pick(['sample', 'inspiration', null] as const) },
+        { op: 'style_sample', path, best: true, hidden: false, role: 'inspiration' }
+      ] as const) as never;
+    }
+    case 'style_trait': {
+      const traits = doc.style.profile?.traits || [];
+      const id = traits.length ? pick(traits).id : 'ghost';
+      return pick([
+        { op: 'style_trait', id, choice: pick([0, 1, null] as const) },
+        { op: 'style_trait', id, custom: chance(0.6) ? `own words ${step}` : null },
+        { op: 'style_trait', id, off: chance(0.5) },
+        { op: 'style_trait', id, choice: 0, custom: null, off: false }
+      ] as const) as never;
+    }
+    case 'style_tune':
+      return { op: 'style_tune', tune: pick([{ lines: pick([-2, -1, 1, 2, 0, null] as const) }, { colour: pick([-1, 1, null] as const), detail: pick([2, null] as const) }] as const) as never };
+    case 'style_look':
+      return pick([
+        { op: 'style_look', name: chance(0.6) ? `Look ${step}` : null },
+        { op: 'style_look', confirmed: chance(0.6), at: 1000 + step }
+      ] as const) as never;
+    case 'style_mix':
+      return pick([
+        { op: 'style_mix', axis: pick(['colour', 'lines', 'fill'] as const), from: pick(['samples', 'original', null] as const) },
+        { op: 'style_mix', confirmed: chance(0.6), at: 1000 + step }
+      ] as const) as never;
     case 'handmade_share':
       return {
         op: 'handmade_share',
@@ -429,7 +470,23 @@ describe('inverseOps (contract §6)', () => {
       expect(out.handmade!.photos[2].read?.lines.length).toBe(2);
       return out;
     };
-    const fixtures = [withShip2Seed(sampleV5()), withShip2Seed(ownerV4())];
+    // What I learned (STY-2): a read profile with two traits, so trait edits, the name and "Looks right" really change it.
+    const withLookSeed = (doc: ComicDoc): ComicDoc =>
+      applyOps(doc, [{
+        op: 'style_profile',
+        fps: [],
+        profile: {
+          v: 1, key: 'k1', status: 'read', at: 1, samples: ['d1.png'], bands: {} as never, centre: {} as never, palette: ['#d23c3c'],
+          readKey: 'k1', readAt: 2, medium: 'marker_crayon', finish: 'naive',
+          traits: [
+            { id: 't_lines', axis: 'lines', value: 'thick wobbly marker outlines', alts: ['thin neat outlines', 'no outlines'], conf: 0.8 },
+            { id: 't_faces', axis: 'faces', value: 'dot eyes and a curve smile', alts: ['big round eyes'], conf: 0.7 }
+          ],
+          // A Studio Original's look beside the drawings (STY-5), so style_mix has rows to swap.
+          original: originalLookOf(ORIGINAL_STYLE_KITS.harbor)
+        }
+      }], 1);
+    const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4()))];
     let checked = 0;
     let effective = 0;
     const kinds = new Set<string>();

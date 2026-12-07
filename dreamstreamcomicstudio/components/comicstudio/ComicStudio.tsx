@@ -28,6 +28,8 @@ import { consumeTaskTarget, TASK_TARGET_EVENT } from './home/workspaceTaskTarget
 import { useAuth } from '../../contexts/AuthContext';
 import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
 import { DraftOwnerContext } from '../../services/composerDrafts';
+import { SourceProjectsContext } from './style/useAdopt';
+import { PendingLookAdopt } from './style/PendingLookAdopt';
 import { identityKey } from '../../services/sessionIdentity';
 import React, { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
@@ -1071,6 +1073,12 @@ interface WorkspaceProps {
   onInitialIdeaConsumed?: (id: string) => void;
 }
 
+interface LookRequest {
+  /** "Use this look" from the Library (STY-5): a Studio Original's kit key to adopt once this comic has loaded. */
+  initialLook?: string;
+  onInitialLookConsumed?: () => void;
+}
+
 export const ComicStudioShell: React.FC<
   WorkspaceProps & {
     studio: ComicStudioController;
@@ -1598,7 +1606,7 @@ export const ComicStudioShell: React.FC<
   );
 };
 
-export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ projectId, onBack, panel, initialIdea, onInitialIdeaConsumed }) => {
+export const ComicStudio: React.FC<WorkspaceProps & LookRequest & { projectId: string }> = ({ projectId, onBack, panel, initialIdea, onInitialIdeaConsumed, initialLook, onInitialLookConsumed }) => {
   // The shell fills this with the per-message hint source; useStudio reads it when a message or an action starts.
   const hintSource = useRef<StudioHintSource | null>(null);
   const studio = useStudio(projectId, { hint: (input) => hintSource.current?.(input) });
@@ -1612,11 +1620,17 @@ export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ 
     onInitialIdeaConsumed?.(id);
     consumeDirectorNotes(id);
   }, [onInitialIdeaConsumed, consumeDirectorNotes]);
+  // Held from the first render (App forgets its request once the adoption is asked for; the Undo toast stays).
+  const [lookKey] = useState(initialLook);
   // A new project starts with a fresh shell (chat view, closed sheets). Its message boxes open on this comic's draft for
   // this account (services/composerDrafts.ts): empty for a new comic, the words left behind for one opened before.
   return (
     <DraftOwnerContext.Provider value={identityKey(user?.id)}>
-      <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} hintSource={hintSource} />
+      {/* The comic list App already holds, for "Use a look from…" (style/useAdopt.tsx): never fetched again. */}
+      <SourceProjectsContext.Provider value={panel?.projects ?? null}>
+        <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} hintSource={hintSource} />
+        {lookKey && <PendingLookAdopt studio={studio} lookKey={lookKey} onDone={onInitialLookConsumed} />}
+      </SourceProjectsContext.Provider>
     </DraftOwnerContext.Provider>
   );
 };

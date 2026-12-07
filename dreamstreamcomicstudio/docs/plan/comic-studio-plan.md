@@ -4,9 +4,9 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-06, with release 2 of the customization programme: a child's comic in two taps, the right book
-for its reader, Read to me in every reader, a free read-through of the plan before anything is drawn, and a premiere
-when the book is finished.
+Last updated: 2026-12-07, with release 3 of the customization programme: your own drawings lead the look of your
+comic, the studio learns your style once and shows what it learned, every page is checked for the same hand, pictures
+you already have become looks for free, and the Studio Originals' looks can start or mix into a comic.
 
 ## How work ships
 
@@ -46,34 +46,31 @@ when the book is finished.
 | #329 | Fixes B, the second half of the whole-product sweep: a studio composer that fits every screen; a calmer board with 44 px rows and Undo on reference photos; an editor that keeps the page in view on tablets and phones; "You decide" and "Draft it for me" that ask before the writer starts; exact page counts from the writer; monitors, dashboards and Tools that read on Refresh, never on a timer; artwork backups that let go of deleted art; polish across feedback, alerts, invites and sign-in; system Back on Android, iOS and the browser; "Draft it for me" on a handmade book keeps the child's words. SQL waiting to be applied, in order: re-apply `email_lifecycle.sql`, then `email_lifecycle_wake.sql`, then re-apply `comic_artwork_backup_manifest.sql` (all in `server/sql/`). |
 | #330 | Maintenance and hardening: a share link opens only a comic owned by the person who made it; new invite codes are longer (codes already handed out still work); stricter checks on admin search, tokens and outbound fetches (HTTPS only, so three small chat tools with no HTTPS source are retired: number facts, university lookup and people in space); email buttons open only DreamStream's own sites; accurate privacy and baby-monitor wording; the boarding pass draws its QR code on the device; a pinned Node runtime with a build check; crypto hygiene guards in CI. SQL waiting to be applied, in order: `server/sql/comic_shares.sql`, then `server/sql/mcp_servers.sql`. |
 | #332 | Customization release 1, a Director that talks your way and asks less: one "Plan of work" card with one Approve that then runs every step without polling; the true price on every button that spends; four Director voices (young, simple, balanced, detailed); "Picked for you" cards that change a choice free, with Undo; a receipt with Undo under every reply that changed the comic; a studio and My comics that keep their room on narrow screens. No SQL. |
+| #333, #334 | Customization release 2, make my comic in two taps: Read to me in every reader, on the device and free; the right book for its reader (a bedtime story becomes a 4-page picture book on its own); a Simple start that ends on one Book card and one "Make it!"; typing help on the device that never touches names; the whole plan readable in the real reader before anything is drawn; a premiere when the book is finished, with Meet the cast. #334 gave one slow word-list test its own time limit. No SQL. |
 
-## In this release (customization release 2: make my comic in two taps)
+## In this release (customization release 3: your drawings lead)
 
 | Package | What the person sees |
 | --- | --- |
-| Read to me | Every full-screen reader (the studio's, shared links and the public page) can read the book aloud on the device, free, in Guided View order with a steady voice for each character, the page turning by itself. It shows only where the device has a voice. Owners get Table read to flag lines for the Director; Director replies get Listen, and picture choices a speaker. |
-| The right book for the reader | "A bedtime story for my 5-year-old" becomes a 4-page picture book on its own, free, with Undo; kids are never asked how many pages. One ranker picks the look everywhere. Young and simple creators get Shape tiles in Format, a calmer message box and three picture starters in an empty studio. |
-| Make my comic | With the simple voices on, New comic offers a Simple start: say or type the story, add up to six drawings, tap "Make my comic". The studio sets the book up free and ends on one Book card with free Look, Length and Friends tiles and one "Make it!" (the second tap). A young creator who runs short reads "Ask a grown-up for more", shares with a family link by default and checks with a grown-up before the Library. |
-| Say it or type it | Typing help fixes small slips on the device after a pause ("Fixed 3 words · Undo"), free and with no AI call, using an open word list served from DreamStream's own site; it never touches names. Young and simple creators get a larger mic and Listen first under each reply. |
-| Read the plan | Before anything is drawn, the owner can read the whole plan in the real reader: drawn pages show their art, undrawn pages a pencil wireframe with the lines lettered. Changing a panel is free; the last page shows the one Approve, or waits when a plan's card already holds it. Shared and public readers never show it. |
-| The finish line | While the pages draw, a free card offers title ideas, a back-cover blurb and a Meet the cast page (for young creators, a dedication and three title picks). When every page is drawn, "Your comic is ready" plays once, then the cover, then next steps at The End; Replay is in the Read tab. |
+| Your drawings lead | A person's drawings can become the look of their comic: from the message box's offer, by saying "like my drawings", from a drawing sent with no purpose, or with "Draw like these" on the new Your drawings tile. Up to three drawings go with every page, sheet, cover and edit, on every model, and nothing replaces them unless the person asks. "Exactly like mine" or "Inspired by them", star, hide and remove are free, with Undo. Measuring the drawings is free; the extra pictures sit on the plan's existing line. A kill switch can turn it all off. |
+| What I learned from your drawings | One small paid read turns the drawings into words: a row of the one Approve for a new comic, or a direct ask that states its cost; reading the same drawings again is free. The Look card shows the look's name, its colours and one row per trait, each corrected with taps, free, with Undo. Words describe the marks, never the maker. Young creators get a kids' card. New comic now holds 8 drawings (the Simple start keeps 6). |
+| Same hand on every page | Each saved page is measured for free and says "Same hand" or "Drifting", with what moved. A run draws page 1 first and pauses the rest only on a measured miss in "Exactly like mine"; Keep going needs no second Approve, and nothing is redrawn on its own ("Redraw closer" states its cost). Figures in the drawings join the cast exactly as drawn, free. |
+| Use what's already yours | "Use a look from…" opens the person's own comics and images: any picture becomes the look, a character or a place, free, with Undo, and the Director can find one when asked. When a rule keeps a picture out (another member's comic, a rating above this comic, a photo as a style, a web link), one sentence says why and the closest looks are offered. |
+| Studio Originals as looks | Each of the nine published Studio Originals carries its real look (settings, props and textures from its own pages, never faces, figures or lettering). Signed-in readers get "Start a comic like this" and "Use this look" on the Library card and at the end of the reader; "Mix with my drawings" tags each trait with its source. Shared and public readers stay read-only. Six presets with sample art gain "Use this look" for admins first. |
 
 No SQL.
 
 ## Building now
 
-**Customization release 3: your drawings lead** builds next, from production once release 2 merges.
+**Customization release 4: Originals-grade layouts** builds next, from production once release 3 merges.
 
 ## Next
 
 The customization programme ships as eight releases, in this order, each one built from production after the one before
-it merges; release 1 has shipped and release 2 is in this release. Editions needs only releases 1 to 4, so it may build
-alongside 5 and 6. The earlier Wave 2 items (the agent and Approve; the Director sees and finishes; finish and feel) are
-placed inside these releases.
+it merges; releases 1 and 2 have shipped and release 3 is in this release. Editions needs only releases 1 to 4, so it
+may build alongside 5 and 6. The earlier Wave 2 items (the agent and Approve; the Director sees and finishes; finish and
+feel) are placed inside these releases.
 
-3. **Your drawings lead.** Uploaded drawings are read for their style, and "Exactly like mine" holds the comic to it,
-   pausing after page 1 if the style missed. A drawing tray, figures from your drawings, looks from your own earlier
-   comics, and Studio Original looks as a starting point.
 4. **Originals-grade layouts.** Fixing one panel without redrawing the page. Page designs like the Studio Originals
    (splashes, insets, wide and tall frames), chosen per page so no two pages in a row look the same; a Picture book
    design for young makers. Existing comics keep their layout.
@@ -108,6 +105,11 @@ placed inside these releases.
   running (since release 1); Read the plan already holds back there, and the other two follow in a reviewed change.
 - On the shortest phones (320 x 568), the conversation still gets under half the screen while notes are queued or the
   connection banner shows (38 % and 34 %); the composer work in the customization releases takes this up.
+- Release 3: ten of the Studio Original look crops are worth a second look by eye before the looks are promoted (Harbor
+  pages 4 and 14, Table Nine page 4, Orchard page 5, Margin page 20, Glass Hills pages 4 and 17, Fox page 6, Hat Shop
+  page 13, Night Atlas page 8), and the reader's End card strings in 19 languages want a native speaker's review.
+- Release 3: the same-hand style test (`server/scripts/styleEval.ts`) is written and has never been run; running it is
+  the owner's paid step.
 
 ## Rules every release keeps
 
