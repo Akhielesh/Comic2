@@ -179,6 +179,32 @@ export interface RefAsset extends AssetRef {
   fp?: StyleFingerprint;
   /** SERVER-ONLY. Where a sample came from (never reaches a publication snapshot). */
   provenance?: RefProvenance;
+  /** Server-written: a figure from the drawings used exactly as drawn (adopt_figure). The crop's own record. */
+  figure?: RefFigure;
+}
+
+/**
+ * The record a figure's crop carries (adopt_figure): which of the read's figures it was cut from (its sample is the
+ * ref's derivedFrom), so the Look card knows which figure of a drawing became whom, and what Undo puts back.
+ */
+export interface RefFigure {
+  /** The read's box, [x0, y0, x1, y1] per mille of the drawing (StyleFigure.box). */
+  box: [number, number, number, number];
+  /** What the character was before this adoption (adopt_figure_undo puts it back; absent once used). */
+  undo?: FigureUndo;
+}
+
+export interface FigureUndo {
+  /** The adoption made the character ("Someone new"): Undo takes the character away. */
+  isNew?: true;
+  /** The sheet's picture before (it waits in the sheet's history); absent: there was none. */
+  sheet?: string;
+  /** The sheet's state before, when it had no picture. */
+  sheetStatus?: RenderStatus;
+  /** The character's artSource before (absent: none). */
+  artSource?: 'artwork';
+  /** The drawings an earlier adoption gave the character, which this one replaced, where they sat. */
+  refs?: { ref: RefAsset; index: number }[];
 }
 
 /**
@@ -302,6 +328,31 @@ export interface QcReport {
    * it is the same hand (0..1), at most 3 concrete drifts, and whether each named figure matches its drawing.
    */
   handmade?: QcHandmade;
+  /**
+   * Your drawings lead (style-from-drawings.md § Same hand): the page against the person's drawings. `fit` is the free
+   * measure of the stored art against the drawings' bands (style/styleFit.ts); the rest is the page check reading the
+   * best drawing beside it: how sure it is the same hand (0..1), at most 3 concrete drifts, and whether the page borrowed
+   * another artist's look. Older handmade reports are read through style/check.ts qcStyleOf.
+   */
+  style?: QcStyle;
+}
+
+/** What the free style measure can find off on a page (style/styleFit.ts). Flag ids only: words come from driftWords. */
+export type StyleFlag = 'too_polished' | 'thin_lines' | 'thick_lines' | 'shading' | 'off_palette' | 'too_detailed' | 'texture_lost' | 'wrong_colour_mode';
+export const STYLE_FLAGS: readonly StyleFlag[] = ['too_polished', 'thin_lines', 'thick_lines', 'shading', 'off_palette', 'too_detailed', 'texture_lost', 'wrong_colour_mode'];
+
+/** A page's measured fit to the drawings: 0..1 (under 0.7 with any flag) and what drifted. */
+export interface StyleFit {
+  score: number;
+  flags: StyleFlag[];
+}
+
+/** QcReport.style (style/check.ts reads it in words). */
+export interface QcStyle {
+  fit: StyleFit;
+  sameHand?: number;
+  drift?: string[];
+  borrowed?: boolean;
 }
 
 /** QcReport.handmade (shared/comic/handmade/draw.ts reads it in words). */
@@ -468,6 +519,27 @@ export interface StyleBible {
   /** The Look card's Lines, Colour and Detail steps (and shading, texture), each an integer -2..2 (0 or absent: as
    *  drawn). Shared with Hands On's controls. Absent = today. */
   tune?: StyleTune;
+  /** SERVER-ONLY. Page 1 first (style/check.ts): how the first page of a run drawn from the drawings measured against them,
+   *  and what the person chose after a miss. Keyed on the profile it was judged against (a new set judges again). */
+  pilot?: StylePilot;
+}
+
+/** The page-1 check of a samples-led run: passed, missed (the run paused in Exactly), or kept by the person. */
+export interface StylePilot {
+  pageId: string;
+  verdict: 'pass' | 'miss' | 'kept';
+  at: number;
+  /** The profile key it was judged against. */
+  key?: string;
+}
+
+/** A figure the read found in a drawing (a person or a creature), for "Characters in your drawings". */
+export interface StyleFigure {
+  /** The sample's path (one of style.refs). */
+  sample: string;
+  /** [x0, y0, x1, y1] per mille of the drawing. */
+  box: [number, number, number, number];
+  kind: 'person' | 'animal' | 'creature';
 }
 
 /** The measured steps the person nudged ("thinner", "brighter", "simpler"): each an integer -2..2. */
@@ -591,6 +663,8 @@ export interface StyleProfile {
   published?: true;
   /** Samples the read saw as a photo or writing, not a drawing (the card offers to leave them out). */
   notDrawings?: string[];
+  /** The figures the read found (≤ 6): the Look card offers each as a character "used exactly as drawn". */
+  figures?: StyleFigure[];
   /** The Look's name as the person edited it (≤ 40). */
   name?: string;
   /** "Looks right" (or "Mix them"). */
@@ -1573,7 +1647,7 @@ export type WorkStepStatus = 'todo' | 'running' | 'done' | 'failed';
 /** 'declined': Not now on the offer, or ended before its last step (its card reads "ended"); nothing more runs. */
 export type WorkPlanStatus = 'proposed' | 'running' | 'paused' | 'done' | 'declined' | 'replaced';
 /** Why a run stopped before its last step (workPlan.ts nextStep, and the run's own outcomes). */
-export type WorkPlanStopReason = 'grew' | 'price' | 'credit' | 'budget' | 'checkpoint' | 'stopped' | 'failed';
+export type WorkPlanStopReason = 'grew' | 'price' | 'credit' | 'budget' | 'checkpoint' | 'stopped' | 'failed' | 'style_check';
 
 /** One row of a plan of work. `usd` is its charged quote when proposed (0 = Free); `maxUsd` its honest upper bound
  *  when that is higher (the writer's repair passes); `checkpoint` stops the run before this step; `spentUsd` what the
@@ -1708,7 +1782,29 @@ export type Card =
   // --- your drawings lead (STY-2): what the read learned; renders the live doc.style.profile ---
   | { type: 'look'; id: string }
   // --- use what's already yours (STY-4): a picture a rule keeps out, with one sentence and the closest looks ---
-  | SourceNoteCard;
+  | SourceNoteCard
+  // --- same hand on every page (STY-3): page 1 missed the drawings in Exactly; the run waits on the person ---
+  | StyleCheckCard;
+
+/**
+ * "Your drawings ↔ Page 1": posted when page 1 of a run missed the drawings in Exactly and the rest paused. `rest`: the
+ * pages of the run that never started (Keep going draws them under the same approval), `cover` whether the cover was
+ * in it, `restUsd` what they were quoted at when the run stopped (a price past it opens the normal Approve).
+ */
+export interface StyleCheckCard {
+  type: 'style_check';
+  id: string;
+  pageId: string;
+  rest?: string[];
+  cover?: boolean;
+  /** The run was a new take of pages already drawn (render_pages force): Keep going draws the rest the same way. */
+  force?: boolean;
+  restUsd?: number;
+  /** When the run stopped: a page of the rest drawn after it is not drawn again by Keep going. */
+  at?: number;
+  /** The plan of work the run was a row of: Keep going is that plan's Resume, and nothing once the plan ended. */
+  planId?: string;
+}
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1751,7 +1847,10 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Picked for you: another tile on a Picked card (its free action, no model call) ---
   'pick_option',
   // --- the finish line: Skip on the "While it draws" card (stamps it; changes nothing else) ---
-  'skip_finishing'
+  'skip_finishing',
+  // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
+  //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
+  'adopt_figure', 'adopt_figure_undo', 'style_keep'
 ]);
 
 export type RenderTarget =
@@ -2702,7 +2801,7 @@ export const normalizeBalloonShip2 = (b: Balloon): Balloon => {
 
 const hasShip2Meta = (v: unknown): boolean =>
   isObject(v) &&
-  ('cuts' in v || 'parts' in v || 'anchorKeys' in v || 'paperless' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc || 'handmade' in v.qc)));
+  ('cuts' in v || 'parts' in v || 'anchorKeys' in v || 'paperless' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc || 'handmade' in v.qc || 'style' in v.qc)));
 
 /** Normalize the Ship 2 VersionMeta keys of a render or version IN PLACE (the caller passes a fresh copy). */
 const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
@@ -2722,12 +2821,17 @@ const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
     else delete m.anchorKeys;
   }
   if (m.paperless !== undefined && !(typeof m.paperless === 'string' && m.paperless && m.paperless.length <= 512)) delete m.paperless;
-  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc || 'handmade' in m.qc)) {
+  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc || 'handmade' in m.qc || 'style' in m.qc)) {
     const qc: QcReport = { ...m.qc };
     if ('handmade' in qc) {
       const handmade = normalizeQcHandmade(qc.handmade);
       if (handmade) qc.handmade = handmade;
       else delete qc.handmade;
+    }
+    if ('style' in qc) {
+      const style = normalizeQcStyle(qc.style);
+      if (style) qc.style = style;
+      else delete qc.style;
     }
     if ('findings' in qc) {
       const findings = normalizeConsistencyFindings(qc.findings);
@@ -2767,6 +2871,21 @@ export const normalizeQcHandmade = (raw: unknown): QcHandmade | undefined => {
       .map((c) => ({ characterId: c.characterId as string, matches: c.matches as boolean, ...(typeof c.note === 'string' && c.note.trim() ? { note: c.note.trim().slice(0, 160) } : {}) }));
     if (cast.length) out.cast = cast;
   }
+  return out;
+};
+
+/** QcReport.style made valid (a fit is required; the check's readings are optional and bounded; flag ids only). */
+export const normalizeQcStyle = (raw: unknown): QcStyle | undefined => {
+  if (!isObject(raw) || !isObject(raw.fit) || !finite(raw.fit.score)) return undefined;
+  const unit = (v: unknown) => Math.round(Math.max(0, Math.min(1, v as number)) * 1000) / 1000;
+  const flags = Array.isArray(raw.fit.flags) ? [...new Set(raw.fit.flags.filter((f): f is StyleFlag => typeof f === 'string' && (STYLE_FLAGS as readonly string[]).includes(f)))] : [];
+  const out: QcStyle = { fit: { score: unit(raw.fit.score), flags } };
+  if (finite(raw.sameHand)) out.sameHand = unit(raw.sameHand);
+  if (Array.isArray(raw.drift)) {
+    const drift = raw.drift.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim().slice(0, 160)).slice(0, 3);
+    if (drift.length) out.drift = drift;
+  }
+  if (raw.borrowed === true) out.borrowed = true;
   return out;
 };
 
@@ -3027,7 +3146,7 @@ export const normalizeConflictCard = (value: unknown): ConflictCard | undefined 
 export const WORK_PLAN_LIMITS = { steps: 12, labelChars: 80, idChars: 64 } as const;
 const WORK_STEP_STATUSES: readonly WorkStepStatus[] = ['todo', 'running', 'done', 'failed'];
 const WORK_PLAN_STATUSES: readonly WorkPlanStatus[] = ['proposed', 'running', 'paused', 'done', 'declined', 'replaced'];
-const WORK_PLAN_STOPS: readonly WorkPlanStopReason[] = ['grew', 'price', 'credit', 'budget', 'checkpoint', 'stopped', 'failed'];
+const WORK_PLAN_STOPS: readonly WorkPlanStopReason[] = ['grew', 'price', 'credit', 'budget', 'checkpoint', 'stopped', 'failed', 'style_check'];
 const workId = (v: unknown): string | undefined => (typeof v === 'string' && v && v.length <= WORK_PLAN_LIMITS.idChars ? v : undefined);
 const workUsd = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 

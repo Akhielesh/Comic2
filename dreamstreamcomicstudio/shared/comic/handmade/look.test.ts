@@ -83,6 +83,31 @@ describe('the style board', () => {
     expect(crop.w / crop.h).toBeCloseTo(3 / 4, 1);
     expect(Array.from(crop.data.slice(0, 3))).toEqual([255, 255, 255]);
   });
+
+  it('a figure used exactly as drawn keeps every mark, light pencil too, padded with the paper’s own tone', () => {
+    const w = 200;
+    const h = 200;
+    const PAPER = [236, 230, 214];
+    const PENCIL = [196, 196, 196];
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) data.set([...PAPER, 255], i * 4);
+    // A light pencil line beside a dark inked block, inside the figure's box.
+    for (let y = 60; y < 140; y += 1) data.set([...PENCIL, 255], (y * w + 90) * 4);
+    for (let y = 80; y < 120; y += 1) for (let x = 100; x < 120; x += 1) data.set([20, 20, 20, 255], (y * w + x) * 4);
+    const img: Rgba = { w, h, data } as Rgba;
+    const count = (c: Rgba, rgb: number[]) => {
+      let n = 0;
+      for (let i = 0; i < c.w * c.h; i += 1) if (c.data[i * 4] === rgb[0] && c.data[i * 4 + 1] === rgb[1] && c.data[i * 4 + 2] === rgb[2]) n += 1;
+      return n;
+    };
+    const crop = cropFigure(img, [400, 250, 300, 500], { asDrawn: true });
+    expect(crop.w / crop.h).toBeCloseTo(3 / 4, 1);
+    expect(count(crop, PENCIL)).toBe(80);
+    expect(count(crop, [20, 20, 20])).toBe(800);
+    // The margin is the paper, never a white frame around it.
+    expect(Array.from(crop.data.slice(0, 3))).toEqual(PAPER);
+    expect(count(crop, [255, 255, 255])).toBe(0);
+  });
 });
 
 describe('the hand, measured', () => {

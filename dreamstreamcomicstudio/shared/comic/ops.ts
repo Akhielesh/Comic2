@@ -118,7 +118,8 @@ import {
   type PanelCuts,
   type PanelFrame,
   type Scene,
-  type ShotType
+  type ShotType,
+  type StyleFlag
 } from './doc.js';
 import { CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, MAX_BALLOON_SNAPSHOT, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
 // --- Ship 2 (K2a): frames carry their lettering and overlays along (pure; space.ts never imports this module) ---
@@ -389,6 +390,9 @@ export type SpendAction =
       anchors?: 'auto' | 'none';
       /** Ship 2 "Redraw with my layout": the page's frames become the layout guide (only while COMIC_LAYOUT_GUIDE is on). */
       followFrames?: boolean;
+      /** Same hand (style-from-drawings.md): "Redraw closer to your drawings" — one page, force, and what its check
+       *  found as flag ids only (never free text); the prompt says "Correct only: …" from them (style/check.ts). */
+      styleNote?: StyleFlag[];
     } & Quoted)
   /** pasteBack (Ship 2): with a region marked, only the region is put back into the page ('region', the default) or the
    *  whole edited image is kept ('page'). */
@@ -471,6 +475,21 @@ export type StudioAction =
   | { type: 'handmade_cover'; photoId: string }
   /** Move composer photos into the book (no upload again); starts the book on a comic with no pages. */
   | { type: 'handmade_take_inbox'; paths: string[] }
+  // --- Same hand on every page (style-from-drawings.md): both free ---
+  /**
+   * A figure the read found in one of the drawings becomes a character "used exactly as drawn": the box (per mille of the
+   * drawing) plus a margin on white is its sheet (artSource 'artwork'), so it is never drawn again. `characterId`: the
+   * cast member it is ("This is… ▸ name"); absent: someone new joins the cast. Undo through the receipt.
+   */
+  | { type: 'adopt_figure'; sample: string; box: [number, number, number, number]; characterId?: string }
+  /**
+   * Undo of adopt_figure (free): the character goes back to what it was before (its picture, its earlier drawing,
+   * artSource), or leaves the cast when the adoption made it. `path`: the crop. One commit; refused when the character
+   * changed since (a new picture, the crop gone), so it is never half undone.
+   */
+  | { type: 'adopt_figure_undo'; characterId: string; path: string }
+  /** "Keep going" on the Style check: page 1 is kept as it is and the paused run carries on under the same approval. */
+  | { type: 'style_keep'; pageId: string }
   /**
    * Free: the family's words become the comic's source (the platform text check runs first). `secondLook` asks for a
    * second opinion on words the check stopped (the appeal's daily cap applies). `noTitle` confirms the words without the
@@ -2501,6 +2520,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'style_lead':
     case 'style_sample':
     case 'style_profile':
+    case 'style_pilot':
     case 'style_trait':
     case 'style_tune':
     case 'style_look':

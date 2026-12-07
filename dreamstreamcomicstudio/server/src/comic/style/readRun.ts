@@ -167,7 +167,7 @@ export const withReading = (live: StyleProfile, r: StyleReading, o: { key: strin
     const was = old.get(t.axis);
     return { ...t, ...(was?.custom ? { custom: was.custom } : {}), ...(was?.off ? { off: true as const } : {}) };
   });
-  const { leaseUntil: _l, confirmedAt: _c, groups: _g, published: _p, notDrawings: _n, summary: _s, ...rest } = live;
+  const { leaseUntil: _l, confirmedAt: _c, groups: _g, published: _p, notDrawings: _n, summary: _s, figures: _f, ...rest } = live;
   const covered = live.key === o.key || (live.samples.length > 0 && live.samples.every((p) => o.paths.includes(p)) && profileKeyOf(live.samples.map((path) => ({ path }))) === live.key);
   return {
     ...rest,
@@ -184,7 +184,8 @@ export const withReading = (live: StyleProfile, r: StyleReading, o: { key: strin
     ...(r.summary ? { summary: r.summary } : {}),
     ...(r.groups ? { groups: r.groups } : {}),
     ...(r.published ? { published: true as const } : {}),
-    ...(r.notDrawings ? { notDrawings: r.notDrawings } : {})
+    ...(r.notDrawings ? { notDrawings: r.notDrawings } : {}),
+    ...(r.figures?.length ? { figures: r.figures } : {})
   };
 };
 

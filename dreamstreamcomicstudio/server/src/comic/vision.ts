@@ -31,6 +31,7 @@ import { drawnCastIds, pageAspectFor, povViewerOf, stagePanel, upperName } from 
 import { fenced, fenceTag } from './safety/check.js';
 import { prefilterText, verdictFromVision } from './safety/index.js';
 import { completeStructured, type StructuredCheck } from './writer.js';
+import { keepWords } from './style/read.js';
 import type { LlmClient } from './types.js';
 
 // ── Geometry (shared engine) ─────────────────────────────────────────────────
@@ -405,6 +406,48 @@ export const readHandmadeAnswer = (json: unknown, cast: { id: string; name: stri
     out.push({ characterId: id, matches: c.matches, ...(note && !c.matches ? { note } : {}) });
   }
   return { ...(sameHand !== undefined ? { sameHand: Math.round(sameHand * 1000) / 1000 } : {}), drift, cast: out };
+};
+
+// ── Your drawings lead: the page beside the best drawing (STY-3, style-from-drawings.md § Same hand) ──────────────
+//
+// A samples-led comic (not a handmade book: that reads its cover above) sends its best drawing in the same call, small
+// (768 px), labelled THE ARTIST'S OWN DRAWING (or STYLE SOURCE when Inspired), and gets one more answer: how surely the
+// page is the same hand, at most 3 concrete drifts about the medium, and whether the page copied the drawing itself.
+// The free fit (style/styleFit.ts) is the other half; the job merges both into QcReport.style. Its price is NB-4's
+// HANDMADE_QC_EXTRA_USD (plan.ts styleQcExtraUsd), the same image in the same call.
+
+export const STYLE_VISION_ITEM = strict({
+  sameHand: num,
+  drift: { type: 'array', items: { type: 'string' } },
+  borrowed: { type: 'boolean' }
+});
+
+/** The schema with the style answer added (absent for every other comic: the request is byte for byte today's). */
+export const withStyleItem = (schema: Record<string, unknown>): Record<string, unknown> =>
+  strict({ ...(schema as { properties: Record<string, unknown> }).properties, style: STYLE_VISION_ITEM });
+
+/** The style rubric item's number: the same slot as the handmade one (a comic asks one or the other, never both). */
+export const styleItemNumber = handmadeItemNumber;
+
+/** The second image's label: the person's own drawing, or (Inspired) a source the page takes the medium from. */
+export const styleSampleLabel = (inspired: boolean): string => (inspired ? 'STYLE SOURCE' : "THE ARTIST'S OWN DRAWING");
+
+export const styleVisionRubric = (v2: boolean, inspired: boolean): string =>
+  `${styleItemNumber(v2)}. style: compare the page with ${styleSampleLabel(inspired)} (the second image: the style to keep, never part of the page). ` +
+  (inspired
+    ? 'sameHand: 0–1, how surely the page is made in that medium, palette and level of finish (it may draw its own way inside them). '
+    : 'sameHand: 0–1, how surely the page reads as drawn by the same hand in the same medium (line weight and wobble, fill, texture, colour, level of finish, how figures are drawn). ') +
+  'drift: at most 3 short, concrete notes about the medium where the page departs from that drawing ("lines thinner than the drawing", "shading the drawing doesn\'t have"); never about who drew it, never a name, an age, an artist or a brand; [] when none. ' +
+  'borrowed: true only when the page copies a figure, an object or the composition straight out of that drawing instead of drawing new art in its style; else false.';
+
+/** The style answer of a reply: sameHand on 0–1, drift notes about the medium only (≤ 3; nothing naming anyone), borrowed. */
+export const readStyleAnswer = (json: unknown): { sameHand?: number; drift: string[]; borrowed?: true } | undefined => {
+  if (!isObject(json) || !isObject(json.style)) return undefined;
+  const h = json.style;
+  const sameHand = typeof h.sameHand === 'number' && Number.isFinite(h.sameHand) ? Math.max(0, Math.min(1, h.sameHand > 1 && h.sameHand <= 100 ? h.sameHand / 100 : h.sameHand)) : undefined;
+  // The same words rule as the style read (keepWords): plain, bounded, no artist, studio, brand, age, person or name.
+  const drift = (Array.isArray(h.drift) ? h.drift : []).map((d) => keepWords(typeof d === 'string' ? clean(d) : '', 160)).filter(Boolean).slice(0, 3);
+  return { ...(sameHand !== undefined ? { sameHand: Math.round(sameHand * 1000) / 1000 } : {}), drift, ...(h.borrowed === true ? { borrowed: true as const } : {}) };
 };
 
 /** A character drawn on the other side of the panel from the script's left/right (QcReport extra, COMIC_QC_V2). */
@@ -876,6 +919,8 @@ interface VisionReading {
   inscriptions?: { text: string; script: string }[];
   /** Handmade Books: the answer about the artist's own drawing (readHandmadeAnswer). */
   handmade?: ReturnType<typeof readHandmadeAnswer>;
+  /** Your drawings lead: the answer about the best drawing (readStyleAnswer). */
+  style?: ReturnType<typeof readStyleAnswer>;
 }
 
 /** One character's acting as the check read it (v2). */
@@ -1498,9 +1543,16 @@ export async function analyzePageRender(args: {
    * for a handmade book; the check reads the board as THE ARTIST'S OWN DRAWING and answers `handmade`.
    */
   handmade?: { board: string; cast: { id: string; name: string }[] };
-}): Promise<{ qc: CheckedQcReport; balloons: Balloon[]; costUsd?: number; model: string; safety?: SafetyVerdict; handmade?: ReturnType<typeof readHandmadeAnswer> }> {
+  /**
+   * Your drawings lead (STY-3): the best drawing (a data URL, 768 px) and whether it is a source (Inspired). Present only
+   * for a samples-led comic that is not a handmade book (never beside `handmade`); the check answers `style`.
+   */
+  style?: { sample: string; inspired: boolean };
+}): Promise<{ qc: CheckedQcReport; balloons: Balloon[]; costUsd?: number; model: string; safety?: SafetyVerdict; handmade?: ReturnType<typeof readHandmadeAnswer>; style?: ReturnType<typeof readStyleAnswer> }> {
   const { doc, page } = args;
   const v2 = !!args.qcV2;
+  // One second image at most: a handmade book's cover wins (it never leads by samples here).
+  const styleSample = args.handmade ? undefined : args.style;
   const overlay = doc.format.lettering !== 'in_art';
   const opts: LayoutOptions = { doc, readingDirection: doc.format.readingDirection, kind: doc.format.kind, pageAspect: pageAspectForDoc(doc, page) };
   // The fallback boxes (stored as the QC's panelBoxes when the reading is unusable or the panel count differs, and
@@ -1518,7 +1570,12 @@ export async function analyzePageRender(args: {
           { type: 'text', text: `Second image — THE ARTIST'S OWN DRAWING: the style this page must keep (it is not part of the page; judge it in item ${handmadeItemNumber(v2)} only).` },
           { type: 'image_url', image_url: { url: args.handmade.board } }
         ] as MessagePart[])
-      : [])
+      : styleSample
+        ? ([
+            { type: 'text', text: `Second image — ${styleSampleLabel(styleSample.inspired)}: the style this page must keep (it is not part of the page; judge it in item ${styleItemNumber(v2)} only).` },
+            { type: 'image_url', image_url: { url: styleSample.sample } }
+          ] as MessagePart[])
+        : [])
   ];
   // v2: about 100–250 more output tokens (acting per drawn character, inscriptions); ≈ +$0.0004–0.001 a page.
   const drawnCount = page.panels.reduce((n, p) => n + new Set(p.castIds).size, 0);
@@ -1527,19 +1584,30 @@ export async function analyzePageRender(args: {
   const result = await completeStructured<VisionReading | null>({
     llm: args.llm,
     role: 'vision',
-    system: args.handmade ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`) : visionSystemPrompt(doc, tag, v2),
+    system: args.handmade
+      ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`)
+      : styleSample
+        ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${styleVisionRubric(v2, styleSample.inspired)}\n\nReply with JSON only`)
+        : visionSystemPrompt(doc, tag, v2),
     user,
     schemaName: 'comic_page_check',
-    schema: args.handmade ? withHandmadeItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA) : v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA,
+    schema: args.handmade
+      ? withHandmadeItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA)
+      : styleSample
+        ? withStyleItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA)
+        : v2
+          ? VISION_SCHEMA_V2
+          : VISION_SCHEMA,
     validate: (json) => {
       const checked = normalizeVision(json, doc, page, overlay, v2);
       if (args.handmade && checked.value) checked.value.handmade = readHandmadeAnswer(json, args.handmade.cast);
+      if (styleSample && checked.value) checked.value.style = readStyleAnswer(json);
       return checked;
     },
     failure: "The page check didn't return a usable result.",
     fallback: () => null,
     temperature: 0.2,
-    maxTokens: Math.min(8_000, 2_200 + lineCount * 80 + page.panels.length * PANEL_CHECK_TOKENS + (overlay ? page.panels.length * 90 : 0) + v2Tokens + (args.handmade ? 260 : 0)),
+    maxTokens: Math.min(8_000, 2_200 + lineCount * 80 + page.panels.length * PANEL_CHECK_TOKENS + (overlay ? page.panels.length * 90 : 0) + v2Tokens + (args.handmade ? 260 : styleSample ? 200 : 0)),
     signal: args.signal
   });
   const checkedAt = Date.now();
@@ -1667,5 +1735,5 @@ export async function analyzePageRender(args: {
     ...(inscriptionNote ? { inscriptionNote } : {}),
     ...(inscribed.size ? { inscriptions: [...inscribed].slice(0, MAX_TEXT_FOUND) } : {})
   };
-  return { qc, balloons, ...cost, model: result.model, ...(safety ? { safety } : {}), ...(reading.handmade ? { handmade: reading.handmade } : {}) };
+  return { qc, balloons, ...cost, model: result.model, ...(safety ? { safety } : {}), ...(reading.handmade ? { handmade: reading.handmade } : {}), ...(reading.style ? { style: reading.style } : {}) };
 }

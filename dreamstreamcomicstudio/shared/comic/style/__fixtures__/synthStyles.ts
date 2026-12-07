@@ -1,6 +1,10 @@
 // Synthetic drawings in six media for "Your drawings lead" (seeded, deterministic): the same scene as synthArt (two
 // round-headed figures, a sun, a house, the ground) drawn as marker and crayon, ink pen, pencil, watercolour, flat
 // digital colour and screentone. Generated shapes only: never a person's drawing.
+//
+// synthTwin is each drawing's polished twin: the very same scene in the generic studio finish an image model drifts to
+// (thin even outlines, smooth shaded gradients, full colour, a tinted background, extra fine detail). The same-hand
+// meter (styleFit.ts) must tell every drawing from its twin.
 
 import { makeImage, seededRandom, type Rgba } from '../../handmade/image.js';
 import { inside, outlineOf, put, sceneOf, stroke, synthArt, type Shape } from '../../handmade/__fixtures__/synthArt.js';
@@ -98,6 +102,29 @@ export function synthStyle(opts: SynthStyleOptions): Rgba {
       }
       outline(img, scene, Math.max(2, Math.round(w * 0.004)), [8, 8, 8]);
       break;
+    }
+  }
+  return img;
+}
+
+/** The polished twin of synthStyle({medium, seed}): the same scene in the generic studio finish (see the header). */
+export function synthTwin(opts: SynthStyleOptions): Rgba {
+  const w = opts.w ?? 768;
+  const h = opts.h ?? 1024;
+  const seed = opts.seed ?? 1;
+  const img = synthArt({ seed, w, h, style: 'polished' });
+  // Fine studio detail: thin rim lights and folds inside each shape (the samples never draw them).
+  const rnd = seededRandom(seed * 31 + 7);
+  const scene = sceneOf(w, h, seededRandom(seed));
+  const fine = Math.max(1, Math.round(w * 0.0014));
+  for (const s of scene.shapes) {
+    const [x0, y0, x1, y1] = boundsOf(s);
+    for (let k = 0; k < 6; k += 1) {
+      const ax = x0 + (x1 - x0) * (0.15 + rnd() * 0.7);
+      const ay = y0 + (y1 - y0) * (0.15 + rnd() * 0.7);
+      const bx = ax + (x1 - x0) * (rnd() - 0.5) * 0.4;
+      const by = ay + (y1 - y0) * (rnd() - 0.5) * 0.4;
+      if (inside(s, ax, ay) && inside(s, bx, by)) stroke(img, ax, ay, bx, by, fine, [40, 36, 44]);
     }
   }
   return img;

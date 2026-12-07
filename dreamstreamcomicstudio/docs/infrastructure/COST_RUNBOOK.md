@@ -214,6 +214,21 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
   free op. A new comic's read is a row of the one Approve; on
   an existing comic it is a direct ask that states its cost (the balance check still applies). The free measure that
   comes before it is $0 (sharp). No new service, store or timer. See `docs/features/style-from-drawings.md` § 15 and § 21.
+- **Same hand on every page** (STY-3; no new SpendKind): after each page save the page is measured against the
+  drawings ($0, sharp, the shared slot). The page check that already runs on a comic the drawings lead carries the
+  best drawing as one more image (768 px), the QC style item: NB-4's `HANDMADE_QC_EXTRA_USD` (≈ $0.0005 a checked
+  page, `plan.ts styleQcExtraUsd`), in every quote of a checked image (a page's **Check again** included) and in the
+  server's bill, only when the check really reads a drawing; its answer (sameHand, up to three drift notes, borrowed)
+  adds a few dozen output tokens. Every other comic's request and quote are byte for byte unchanged. The read (above) also returns the characters in
+  the drawings: up to about 200 more output tokens in its one call (inside its cap; its quote is unchanged and it
+  settles to actuals). Page 1 is drawn first; a measured miss in Exactly pauses the rest (`COMIC_STYLE_PAUSE`, default
+  `all`), which spends nothing and saves the pages it holds back (their hold is released). **Redraw closer** (on the
+  Style check card or a drifting page in Exactly) is one page render at its own quote, a direct ask that states its
+  cost; it is never automatic. Keep going draws the rest under the approval already given, at the card's price; once
+  the plan of work it belonged to ended (End plan) it starts nothing.
+  Using a figure exactly as drawn is free (a sharp crop) and skips that character's sheet. The dev-only eval
+  (`server/scripts/styleEval.ts --spend`) spends on the owner's own key and never runs in CI. No new service, store or
+  timer. See `docs/features/style-from-drawings.md` § 25-32.
 
 ---
 
@@ -304,6 +319,7 @@ Then run this once a month (or when a bill looks off):
 | 2026-11-26 | Handmade Books Read: a new `read` SpendKind (one spend entry per read, settled to actuals); `billedLlm` holds images with a per-model token estimate instead of the flat 1100. No new service or timer. |
 | 2026-11-27 | Handmade Books drawing: page 1 first, then the rest, each behind an Approve; the cover never drawn; the page check adds the cover image (≈ $0.0005 a page, in every quote); the paper composite and style meter are $0; one paper-free sibling stored per drawn version. No new service or timer. |
 | 2026-12-06 | Your drawings' style read (STY-2): a new `style_read` SpendKind (operation `comic.style.read`, one spend entry per read, reserved with the image-token hint and settled to actuals); about $0.010-$0.019 charged for 1-8 drawings, exactly one call (no repair round), the same set or some of it never read twice, a provider failure not charged and an empty answer's one call said. No new service or timer. |
+| 2026-12-06 | Same hand on every page (STY-3): the QC style item rides the existing page check of a comic the drawings lead (NB-4's ≈ $0.0005 extra image, in every quote and bill), the read's figures add up to about 200 output tokens, page 1 first with a pause on a measured miss in Exactly (spends nothing; kill switch `COMIC_STYLE_PAUSE`), Redraw closer a priced one-page direct ask, figures used as drawn free. No new SpendKind, service or timer. |
 | 2026-11-12 | S2a (CHAT-0): §1 gains the chat sync row. A Chat Studio mount reads a key manifest and fetches only changed bodies (about 10 KB when nothing changed, from 6.3 MB for the heaviest account); one upload per chat in flight, newest only. |
 | 2026-11-26 | fx-ops: chat monitors, dashboards, Settings → Tools and platform balances read on Refresh or a return, never on a clock; lifecycle email drains on requests and boot (no 60 s RPC), and `email_lifecycle_wake.sql` stops the database wake after three wakes that changed nothing. §2.0a added; §6 gains the artwork archive's retention. |
 | 2026-11-26 | fx-sleep: an open Comic Studio tab no longer calls `/api` on a timer (the 45-60 s revision read and the ~4.5 min private-art re-sign are gone); work elsewhere arrives by an attach stream the server closes on settle; the sleepability guard pins the remaining browser timers to `/api`. §2.0 gains "The browser too". |

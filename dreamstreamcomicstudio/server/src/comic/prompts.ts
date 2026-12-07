@@ -44,8 +44,10 @@ import {
   type RefLabel,
   type RenderState,
   type ShotType,
+  type StyleFlag,
   type StyleOption
 } from '../../../shared/comic/doc.js';
+import { styleNoteLine } from '../../../shared/comic/style/check.js';
 import { letteringPresetOf } from '../../../shared/comic/lettering/style.js';
 import { CONSISTENCY_LIMITS } from '../../../shared/comic/limits.js';
 import { visualReferenceQcAllows } from '../../../shared/comic/visualReferenceQc.js';
@@ -1266,6 +1268,13 @@ const artistFigureReferences = (doc: ComicDoc, character: Character, spec: Image
   return out;
 };
 
+/**
+ * The same-hand sheet (STY-3): the drawings lead in Exactly, and this is a person or creature who appears only in the
+ * words (no photo or drawing of their own, not drawn by the artist themself). Props keep their model sheet.
+ */
+export const sameHandSheet = (doc: ComicDoc, character: Character, authorRefs: number, drawings: boolean): boolean =>
+  drawings && doc.style.strength !== 'inspired' && authorRefs === 0 && character.artSource !== 'artwork' && castKindOf(character) !== 'object' && castKindOf(character) !== 'vehicle';
+
 /** Page-render options beyond CompileOptions. */
 export interface PageCompileOptions extends CompileOptions {
   /** Bound to the authenticated project by the job runner. Earlier page art needs positive ownership. */
@@ -1276,6 +1285,11 @@ export interface PageCompileOptions extends CompileOptions {
    * it while COMIC_LAYOUT_GUIDE is on and substitutes LAYOUT_REFERENCE_PATH with the rendered guide.
    */
   layoutGuide?: boolean;
+  /**
+   * Redraw closer to your drawings (STY-3): what the page check found drifted, as flag ids only (style/check.ts
+   * styleNoteOf made them valid). The prompt says what to correct, in the software's own words, and nothing else changes.
+   */
+  styleNote?: readonly StyleFlag[];
 }
 
 const adjacentBefore = (doc: ComicDoc, page: Page): Page | undefined => doc.pages.find((candidate) => candidate.n === page.n - 1);
@@ -2062,12 +2076,15 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
 
   const handoff = storySequence(doc, page, opts);
   const continuity = continuityBlock(doc, page, names, opts, state);
+  // Redraw closer (STY-3): only while the drawings lead; the line names what to correct, from flag ids only.
+  const closer = drawings && opts.styleNote?.length ? `CLOSER TO THE DRAWINGS — ${styleNoteLine(opts.styleNote)}` : '';
   const build = (anchors: boolean, directionDrop = 0): string => {
     const ctx: PanelBlockContext = { names, appearances, props, index, boxes, guide, anchors, colors: !bw, fixes, directionDrop };
     const panelsBlock = ['PANELS:', ...page.panels.map((panel, i) => panelBlock(doc, page, panel, i, ctx, opts))].join('\n');
     return [
       header,
       `${styleHead}\n${styleParagraph(doc, { rating, storyFixes: fixes, drawings })}`,
+      closer,
       handmadeBlock,
       contentParagraph(doc, opts),
       referenceLegend(refs),
@@ -2144,7 +2161,11 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
   // Handmade Books (only people who appear only in the words get a drawn sheet): the artist's own figures show how
   // they draw people, never who this one is.
   const handmade = isHandmadeLook(doc);
-  if (handmade) refs.push(...artistFigureReferences(doc, character, spec, budget));
+  // Your drawings lead, Exactly (STY-3): someone who is only in the words (no photo or drawing of their own) is drawn as
+  // a same-hand sheet: the drawings show how the artist draws people, never who this one is; adopted figures join them.
+  const sameHand = !handmade && sameHandSheet(doc, character, authorPaths.length, drawings);
+  if (handmade || sameHand) refs.push(...artistFigureReferences(doc, character, spec, budget));
+  if (sameHand) for (const r of refs) if (r.kind === 'style' && !r.label.startsWith('HOW THE ARTIST DRAWS PEOPLE')) r.instruction = ARTIST_FIGURE_INSTRUCTION;
 
   const kids = isKidsAudience(doc);
   const expressions = kids ? 'neutral, smiling, surprised' : 'neutral, smiling, angry';
@@ -2183,7 +2204,10 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
   const tone = drawings
     ? `Drawn as in the drawings, at their level of finish${bw ? ', black and white with grey tones only' : ''}.`
     : `Even studio lighting, clean edges${bw ? ', black and white with grey tones only' : ''}.`;
-  const opening = handmade
+  const opening = sameHand
+    ? `Character drawing in the same hand as THE ARTIST'S OWN DRAWINGS, one image on plain white, no text, no labels: ${name}. ` +
+      `One front-facing full figure, standing, and below it three head close-ups (${expressions}). No turnaround, no side or back views. ${tone}`
+    : handmade
     ? propSheet
       ? `Drawing of a thing for a hand-drawn picture book, one image on plain white, no text, no labels: ${name}. ` +
         `One front view, drawn flat like an icon, and below it one close-up of its key detail. No other views. Flat crayon colour, no lighting or shading.`

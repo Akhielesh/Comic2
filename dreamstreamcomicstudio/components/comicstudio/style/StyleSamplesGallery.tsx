@@ -19,12 +19,12 @@ import { YourDrawingsTile } from './YourDrawingsTile';
 import { StyleNudge } from './StyleNudge';
 
 /** A felt-tip doodle as an SVG data URL: a round creature with a crayon fill, on white paper. */
-const doodle = (fill: string, ears: boolean): string =>
+export const doodle = (fill: string, ears: boolean): string =>
   `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><rect width="160" height="160" fill="#fff"/>${ears ? '<path d="M52 52 L44 22 L70 44 M108 52 L116 22 L90 44" fill="none" stroke="#1b1b1b" stroke-width="5" stroke-linejoin="round"/>' : ''}<ellipse cx="80" cy="90" rx="44" ry="40" fill="${fill}" stroke="#1b1b1b" stroke-width="5"/><circle cx="66" cy="82" r="5" fill="#1b1b1b"/><circle cx="94" cy="82" r="5" fill="#1b1b1b"/><path d="M68 102 Q80 112 92 102" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-linecap="round"/><path d="M40 138 q10 -8 20 0 t20 0 t20 0 t20 0" fill="none" stroke="#3b7dd8" stroke-width="4" stroke-linecap="round"/></svg>`
   )}`;
 
-const IMAGES: Record<string, string> = {
+export const IMAGES: Record<string, string> = {
   'gallery/drawing-1.png': doodle('#f6c344', true),
   'gallery/drawing-2.png': doodle('#e94b3c', false),
   'gallery/drawing-3.png': doodle('#4caf50', true),
@@ -33,9 +33,9 @@ const IMAGES: Record<string, string> = {
   'gallery/inbox-2.png': doodle('#f39ac1', false)
 };
 
-const drawing = (path: string, extra: Partial<RefAsset> = {}): RefAsset => ({ path, source: 'upload', at: 1, w: 800, h: 800, photo: false, ...extra });
+export const drawing = (path: string, extra: Partial<RefAsset> = {}): RefAsset => ({ path, source: 'upload', at: 1, w: 800, h: 800, photo: false, ...extra });
 
-const comic = (edit: (doc: ComicDoc) => void): ComicDoc => {
+export const comic = (edit: (doc: ComicDoc) => void): ComicDoc => {
   const doc = createEmptyDoc('gallery-drawings', 'The harbour cat', 1);
   edit(doc);
   return doc;
@@ -59,7 +59,7 @@ const SENT = comic((d) => {
 const trait = (id: string, axis: StyleTrait['axis'], value: string, alts: string[], extra: Partial<StyleTrait> = {}): StyleTrait => ({ id, axis, value, alts, conf: 0.8, ...extra });
 
 /** The profile of the comic's drawings as they are now: measured, or read with made-up words. */
-const profileOf = (doc: ComicDoc, extra: Partial<StyleProfile> = {}, readOf?: readonly RefAsset[]): StyleProfile => {
+export const profileOf = (doc: ComicDoc, extra: Partial<StyleProfile> = {}, readOf?: readonly RefAsset[]): StyleProfile => {
   const hand = handSamplesOf(doc);
   const key = profileKeyOf(hand);
   const centre = Object.fromEntries(STYLE_MEASURES.map((k) => [k, 0.4])) as StyleProfile['centre'];
@@ -78,7 +78,7 @@ const profileOf = (doc: ComicDoc, extra: Partial<StyleProfile> = {}, readOf?: re
   };
 };
 
-const READ: Partial<StyleProfile> = {
+export const READ: Partial<StyleProfile> = {
   status: 'read',
   readAt: 2,
   medium: 'marker_crayon',
@@ -101,7 +101,7 @@ const lookComic = (refs: RefAsset[], profile: (doc: ComicDoc) => StyleProfile | 
     d.style.profile = profile(d);
   });
 
-const THREE_DRAWINGS = [drawing('gallery/drawing-1.png'), drawing('gallery/drawing-2.png'), drawing('gallery/drawing-3.png')];
+export const THREE_DRAWINGS = [drawing('gallery/drawing-1.png'), drawing('gallery/drawing-2.png'), drawing('gallery/drawing-3.png')];
 const withRead = (extra: Partial<StyleProfile> = {}) => (d: ComicDoc) => profileOf(d, { ...READ, ...extra }, handSamplesOf(d));
 
 const LOOK_MEASURED = lookComic(THREE_DRAWINGS, (d) => profileOf(d));
@@ -117,13 +117,19 @@ const LOOK_THIN = lookComic([drawing('gallery/drawing-1.png'), drawing('gallery/
 const LOOK_PUBLISHED = lookComic(THREE_DRAWINGS, withRead({ published: true }));
 const LOOK_BLOCKED = lookComic(THREE_DRAWINGS, withRead({ notDrawings: ['gallery/drawing-3.png'] }));
 
-type Who = 'allowance' | 'own-key';
+export type Who = 'allowance' | 'own-key';
 
 /**
  * A local studio over one synthetic comic: ops apply to the copy here, nothing reaches a server. On the allowance the
- * prices read as a share of the usage; on an own key, in dollars. Read my drawings only shows the studying state.
+ * prices read as a share of the usage; on an own key, in dollars. Read my drawings only shows the studying state; a
+ * caller's `onAct` plays any other action on the copy (the Same hand demos).
  */
-const useGalleryStudio = (initial: ComicDoc, who: Who = 'allowance'): StudioController => {
+export const useGalleryStudio = (
+  initial: ComicDoc,
+  who: Who = 'allowance',
+  onAct?: (doc: ComicDoc, action: StudioAction) => ComicDoc,
+  images: Readonly<Record<string, string>> = IMAGES
+): StudioController => {
   const [doc, setDoc] = React.useState(initial);
   return React.useMemo(() => {
     const caps: StudioCaps =
@@ -134,23 +140,27 @@ const useGalleryStudio = (initial: ComicDoc, who: Who = 'allowance'): StudioCont
       byok: who === 'own-key',
       urlFor: (asset?: { path?: string } | string | null) => {
         const path = typeof asset === 'string' ? asset : asset?.path;
-        return path ? IMAGES[path] : undefined;
+        return path ? images[path] : undefined;
       },
       patch: async (ops: DocOp[]) => setDoc((d) => applyOps(d, ops)),
       act: async (action: StudioAction) => {
         if (action.type === 'read_style') setDoc((d) => (d.style.profile ? { ...d, style: { ...d.style, profile: { ...d.style.profile, status: 'reading' } } } : d));
+        else if (onAct) setDoc((d) => onAct(d, action));
         return undefined;
       },
       refresh: async () => undefined,
+      runClientAction: () => undefined,
+      openPage: () => undefined,
+      setTab: () => undefined,
       uploadRef: async () => ({}),
       undo: () => undefined,
       canUndo: false,
       canRedo: false
     } as unknown as StudioController;
-  }, [doc, who]);
+  }, [doc, who, onAct, images]);
 };
 
-const Demo: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+export const Demo: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <figure className="m-0 min-w-0">
     <figcaption className="mb-1.5 text-[12px] text-[var(--ds-muted)]">{title}</figcaption>
     {children}

@@ -154,6 +154,13 @@ const KINDS: KindCase[] = [
     card: { type: 'source_note', id: 'k_src', code: 'other_member', looks: ['ligne-claire', 'retro-pop', 'indie-risograph'] },
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  // Same hand: page 1 missed the drawings in Exactly; Keep going (the server stamps style.pilot 'kept') settles it.
+  {
+    type: 'style_check',
+    card: { type: 'style_check', id: 'k_sc3', pageId: p1.id, rest: ['p_2'] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], doc: { style: { ...base.style, pilot: { pageId: p1.id, verdict: 'kept', at: 5 } } }, expect: { state: 'settled', outcome: 'picked', picked: ['keep'] } }
   }
 ];
 
@@ -401,7 +408,8 @@ describe('guard: every card type has a settle rule', () => {
     },
     translation: { card: { type: 'translation', id: 'k_tr', languages: ['te'] }, opts: { working: true } },
     model_outage: { card: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never }, opts: { retrying: ['k_out'] } },
-    work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } }
+    work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } },
+    style_check: { card: { type: 'style_check', id: 'k_sc3', pageId: p1.id }, doc: { style: { ...base.style, pilot: { pageId: p1.id, verdict: 'miss', at: 5 } } } }
   };
 
   it('every rule that says it stays live does, and only those', () => {
@@ -534,5 +542,47 @@ describe('finishing', () => {
     expect(at({}, card, [reply('a2', [{ ...card, id: 'k_fin2' } as Card], 30)]).settle).toMatchObject({ state: 'settled', outcome: 'newer' });
     const passed = at({ book: { ...DEFAULT_BOOK, ...base.book, titlePage: false, endPage: false, backCover: 'none' } }, card, [user('u1', 'Make page 2 brighter')]);
     expect(passed.summary).toMatchObject({ text: 'Finishing touches · none yet', tone: 'quiet' });
+  });
+});
+
+// Same hand (STY-3): page 1 drawn again closer and passing leaves Keep going while the rest waits; End plan closes it.
+describe('style_check after Redraw page 1 closer, and after End plan', () => {
+  const p2 = base.pages[1];
+  const card: Card = { type: 'style_check', id: 'k_sc', pageId: p1.id, rest: [p2.id], at: 5 };
+  const docWith = (verdict: 'pass' | 'miss', extra: Partial<ComicDoc> = {}, c: Card = card): ComicDoc => ({
+    ...base,
+    style: { ...base.style, pilot: { pageId: p1.id, verdict, at: 6 } },
+    ...extra,
+    conversation: [user('u0', 'Draw it'), reply('a1', [c]), laterTurn()]
+  });
+  const drawnP2 = (at: number) => base.pages.map((p) => (p.id === p2.id ? { ...p, render: { status: 'ready' as const, history: [], asset: { path: 'u/x/p/p/img/p2.png', source: 'generated' as const, at } } } : p));
+
+  it('page 1 passing with the rest still waiting stays open, whatever the chat says next; once drawn it is done', () => {
+    const waiting = docWith('pass');
+    expect(settleIn(waiting, 'k_sc').state).toBe('open');
+    expect(settleIn(reload(waiting), 'k_sc').state).toBe('open');
+    // A page drawn before the run stopped still waits (a new take stays one take only after the card).
+    expect(settleIn(docWith('pass', { pages: drawnP2(4) }), 'k_sc').state).toBe('open');
+    const drawn = docWith('pass', { pages: drawnP2(9) });
+    const settle = settleIn(drawn, 'k_sc');
+    expect(settle).toMatchObject({ state: 'settled', outcome: 'done' });
+    expect(summaryOf(card, drawn, settle, DOLLARS)).toMatchObject({ text: 'Style check · page 1 now matches your drawings', tone: 'done' });
+    // Nothing waiting from the start: done at once.
+    const none: Card = { type: 'style_check', id: 'k_sc', pageId: p1.id, at: 5 };
+    expect(settleIn(docWith('pass', {}, none), 'k_sc')).toMatchObject({ state: 'settled', outcome: 'done' });
+  });
+
+  it('End plan closes the card of a plan’s paused run; a paused plan keeps it open', () => {
+    const planned: Card = { ...card, planId: 'wp1' } as Card;
+    const ended = docWith('miss', { workPlan: workPlan('declined') }, planned);
+    const settle = settleIn(ended, 'k_sc');
+    expect(settle).toMatchObject({ state: 'settled', outcome: 'closed' });
+    expect(summaryOf(planned, ended, settle, DOLLARS)).toMatchObject({ text: 'Style check · closed when the plan of work ended', tone: 'quiet' });
+    expect(outcomeForModel(planned, ended, settle)).toMatch(/ended the plan of work/);
+    expect(settleIn(docWith('miss', { workPlan: workPlan('paused') }, planned), 'k_sc').state).toBe('open');
+    // A run that was no plan's row is never closed by a plan.
+    expect(settleIn(docWith('miss', { workPlan: workPlan('declined') }), 'k_sc').state).toBe('open');
+    // Page 1 passing once the plan ended: nothing more runs from it.
+    expect(settleIn(docWith('pass', { workPlan: workPlan('declined') }, planned), 'k_sc')).toMatchObject({ state: 'settled', outcome: 'done' });
   });
 });

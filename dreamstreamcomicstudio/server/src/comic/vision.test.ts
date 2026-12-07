@@ -27,7 +27,8 @@ import {
   lastTrustedMarks,
   mergeTrustedMarks,
   scriptOfText,
-  scriptSidesOf
+  scriptSidesOf,
+  readStyleAnswer
 } from './vision.js';
 import { coverageOf, outlineBounds, placeBalloonsDetailed } from '../../../shared/comic/lettering/place.js';
 import { estimateMeasure, letteringAspect, letteringSizer, placementCoverOptions } from '../../../shared/comic/lettering/layout.js';
@@ -1674,5 +1675,75 @@ describe('analyzePageRender: a handmade book', () => {
     expect(String(calls[0].messages[0].content)).not.toMatch(/ARTIST'S OWN DRAWING/);
     expect((calls[0].jsonSchema as unknown as { schema: { required: string[] } }).schema.required).not.toContain('handmade');
     expect(out.handmade).toBeUndefined();
+  });
+});
+
+// ── Your drawings lead: the page beside the best drawing (STY-3) ─────────────
+
+describe('analyzePageRender: a comic its drawings lead', () => {
+  const pg = (): Page => page([panel(1, ['maya'], [])], { layout: 'Row 1: one wide panel.' });
+  const reply = (style?: unknown) => ({
+    panels: [{ n: 1, box: { x: 0.03, y: 0.03, w: 0.94, h: 0.94 }, beat: 1, crosses: false, shape: 'rect' }],
+    issues: [],
+    textFound: [],
+    extraOrMissingCharacters: [],
+    score: 0.9,
+    balloons: [],
+    safety: { rating: 'G', categories: [], notes: [] },
+    keepOut: [],
+    heads: [],
+    ...(style ? { style } : {})
+  });
+
+  it("sends the best drawing as THE ARTIST'S OWN DRAWING (one more image) and reads sameHand, drift and borrowed", async () => {
+    const answer = { sameHand: 0.38, drift: ['Lines thinner than the drawing', 'Shading the drawing does not have', 'Polished finish', 'A fourth note'], borrowed: true };
+    const { llm, calls } = fakeLlm([{ json: reply(answer) }]);
+    const out = await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm, style: { sample: 'data:image/png;base64,SAMPLE', inspired: false } });
+    const content = calls[0].messages[1].content as { type: string; image_url?: { url: string }; text?: string }[];
+    expect(content.filter((c) => c.type === 'image_url')).toHaveLength(2);
+    expect(content.some((c) => c.type === 'text' && /Second image — THE ARTIST'S OWN DRAWING/.test(c.text || ''))).toBe(true);
+    expect(content[content.length - 1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,SAMPLE' } });
+    const system = String(calls[0].messages[0].content);
+    expect(system).toMatch(/8\. keepOut[^\n]*\n9\. style: compare the page with THE ARTIST'S OWN DRAWING[\s\S]*Reply with JSON only/);
+    expect(system).not.toMatch(/handmade: compare/);
+    const schema = (calls[0].jsonSchema as unknown as { schema: { required: string[]; properties: Record<string, { required?: string[] }> } }).schema;
+    expect(schema.required).toContain('style');
+    expect(schema.properties.style.required).toEqual(['sameHand', 'drift', 'borrowed']);
+    expect(out.style).toEqual({ sameHand: 0.38, drift: ['Lines thinner than the drawing', 'Shading the drawing does not have', 'Polished finish'], borrowed: true });
+  });
+
+  it('Inspired: the drawing is a STYLE SOURCE, judged for medium, palette and finish', async () => {
+    const { llm, calls } = fakeLlm([{ json: reply({ sameHand: 0.8, drift: [], borrowed: false }) }]);
+    const out = await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm, style: { sample: 'data:image/png;base64,SAMPLE', inspired: true } });
+    const content = calls[0].messages[1].content as { type: string; text?: string }[];
+    expect(content.some((c) => c.type === 'text' && /Second image — STYLE SOURCE/.test(c.text || ''))).toBe(true);
+    expect(String(calls[0].messages[0].content)).toMatch(/9\. style: compare the page with STYLE SOURCE[^\n]*medium, palette and level of finish/);
+    expect(out.style).toEqual({ sameHand: 0.8, drift: [] });
+  });
+
+  it('a handmade book reads its cover, never the drawing too (one second image)', async () => {
+    const { llm, calls } = fakeLlm([{ json: reply() }]);
+    await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm, handmade: { board: 'data:image/png;base64,BOARD', cast: [] }, style: { sample: 'data:image/png;base64,SAMPLE', inspired: false } });
+    const content = calls[0].messages[1].content as { type: string; image_url?: { url: string } }[];
+    expect(content.filter((c) => c.type === 'image_url').map((c) => c.image_url?.url)).toEqual(['data:image/png;base64,AAAA', 'data:image/png;base64,BOARD']);
+    expect((calls[0].jsonSchema as unknown as { schema: { required: string[] } }).schema.required).not.toContain('style');
+  });
+
+  it('every other comic’s check is as it was: no style item, no second image', async () => {
+    const { llm, calls } = fakeLlm([{ json: reply() }]);
+    const out = await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm });
+    expect((calls[0].jsonSchema as unknown as { schema: { required: string[] } }).schema.required).not.toContain('style');
+    expect(String(calls[0].messages[0].content)).not.toMatch(/style: compare/);
+    expect(out.style).toBeUndefined();
+  });
+
+  it('readStyleAnswer: 0–1 (a percent read as one), drift notes kept plain and bounded, borrowed only when true', () => {
+    expect(readStyleAnswer({ style: { sameHand: 72, drift: [], borrowed: false } })).toEqual({ sameHand: 0.72, drift: [] });
+    expect(readStyleAnswer({ style: { sameHand: -1, drift: ['', 3, 'Thicker outlines', 'Looks like a Pixar film', 'Looks like a 6 year old drew it'], borrowed: 'yes' } })).toEqual({ sameHand: 0, drift: ['Thicker outlines'] });
+    expect(readStyleAnswer({ style: { sameHand: 'high', drift: 'none' } })).toEqual({ drift: [] });
+    expect(readStyleAnswer({ style: null })).toBeUndefined();
+    expect(readStyleAnswer({})).toBeUndefined();
+    const long = readStyleAnswer({ style: { sameHand: 0.5, drift: ['x'.repeat(400)] } });
+    expect((long?.drift[0] ?? '').length).toBeLessThanOrEqual(160);
   });
 });

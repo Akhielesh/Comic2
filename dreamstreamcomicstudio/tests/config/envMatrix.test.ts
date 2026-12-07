@@ -17,11 +17,14 @@ import {
   LIVE_FLAG_DEFAULTS,
   PRESET_BOARD_ENV,
   PRESET_BOARD_FLAG_DEFAULT,
+  STYLE_PAUSE_ENV,
+  STYLE_PAUSE_FLAG_DEFAULT,
   STYLE_SAMPLES_ENV,
   STYLE_SAMPLES_FLAG_DEFAULT,
   liveCapsFromEnv,
   presetBoardCapsFromEnv,
   presetBoardOn,
+  stylePauseCapsFromEnv,
   styleSamplesCapsFromEnv
 } from '../../shared/comic/capabilities';
 
@@ -190,6 +193,33 @@ describe('A preset look\'s preview as an inspiration sample (STY-5): COMIC_LIBRA
     expect(row).toContain('**Production: `admins`**');
     expect(row).toContain('Kill switch');
     expect(row).toContain('never the board');
+    expect(row).toContain('style-from-drawings.md');
+  });
+});
+
+describe('Same hand (STY-3): COMIC_STYLE_PAUSE, the page-1 pause kill switch', () => {
+  const vars = wranglerVars();
+  const rowOf = (name: string) => text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+
+  it('is on by default and in production vars (owner decision 7), and off turns the pause into a note for everyone', () => {
+    expect(STYLE_PAUSE_ENV).toBe('COMIC_STYLE_PAUSE');
+    expect(STYLE_PAUSE_FLAG_DEFAULT).toBe('all');
+    expect(vars.COMIC_STYLE_PAUSE).toBe('all');
+    for (const admin of [true, false]) {
+      expect(stylePauseCapsFromEnv(vars, admin).stylePause).toBe(true);
+      expect(stylePauseCapsFromEnv({}, admin).stylePause).toBe(true);
+      expect(stylePauseCapsFromEnv({ COMIC_STYLE_PAUSE: 'off' }, admin).stylePause).toBe(false);
+    }
+    expect(stylePauseCapsFromEnv({ COMIC_STYLE_PAUSE: 'admins' }, true).stylePause).toBe(true);
+    expect(stylePauseCapsFromEnv({ COMIC_STYLE_PAUSE: 'admins' }, false).stylePause).toBe(false);
+  });
+
+  it('has exactly one matrix row, which states production all, the kill switch and what off does', () => {
+    expect(firstCells.filter((c) => c.split(/[\s/→,`]+/).includes('COMIC_STYLE_PAUSE'))).toHaveLength(1);
+    const row = rowOf('COMIC_STYLE_PAUSE');
+    expect(row).toContain('**Production: `all`**');
+    expect(row).toContain('Kill switch');
+    expect(row).toContain('a note');
     expect(row).toContain('style-from-drawings.md');
   });
 });
