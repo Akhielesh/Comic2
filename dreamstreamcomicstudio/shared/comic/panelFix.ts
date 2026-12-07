@@ -99,7 +99,8 @@ export function quickFixInstruction(id: QuickFixId, opts: { name?: string; detai
     case 'match':
       return name ? `Match ${name} to the character sheet: face, hair, outfit and colours exactly as on the sheet. Keep the pose and everything else.` : null;
     case 'closer':
-      return 'Draw this panel again as a closer shot of the same moment: the same characters, place and action, framed tighter on the main subject.';
+      // A redraw: the server's line already says "again as a new take of the same moment: …", so this is the steer only.
+      return 'A closer shot of the same moment: the same characters, place and action, framed tighter on the main subject.';
     case 'brighter':
       return 'Make this panel brighter and clearer: lift the lighting and colours so the moment reads at a glance. Keep the drawing as it is.';
     case 'expression':
