@@ -92,7 +92,7 @@ import {
 } from '../../../shared/comic/safety.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { DEFAULT_AVOID, samplesSpec } from '../../../shared/comic/style/samplesSpec.js';
-import { kitOnly, lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
+import { kitOnly, lookProfileOf, originalAxesOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import { pickSamples, SAMPLE_LABEL, SOURCE_LABEL, sampleSet, sampleSlots, samplesLed, type SampleItem } from '../../../shared/comic/style/sampleSet.js';
 import { StudioError, type CompiledImageJob } from './types.js';
 
@@ -2077,7 +2077,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
   const handoff = storySequence(doc, page, opts);
   const continuity = continuityBlock(doc, page, names, opts, state);
   // Redraw closer (STY-3): only while the drawings lead; the line names what to correct, from flag ids only.
-  const closer = drawings && opts.styleNote?.length ? `CLOSER TO THE DRAWINGS — ${styleNoteLine(opts.styleNote)}` : '';
+  const closer = drawings && opts.styleNote?.length ? `CLOSER TO THE DRAWINGS — ${styleNoteLine(opts.styleNote, { sources: originalAxesOf(doc.style.profile) })}` : '';
   const build = (anchors: boolean, directionDrop = 0): string => {
     const ctx: PanelBlockContext = { names, appearances, props, index, boxes, guide, anchors, colors: !bw, fixes, directionDrop };
     const panelsBlock = ['PANELS:', ...page.panels.map((panel, i) => panelBlock(doc, page, panel, i, ctx, opts))].join('\n');

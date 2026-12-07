@@ -212,6 +212,16 @@ describe('Redraw closer', () => {
     expect(styleNoteLine([])).toBe('');
   });
 
+  it('a look mixed with a Studio Original: the rows it takes from the Original are asked of the STYLE SOURCES, never the drawings', () => {
+    const line = styleNoteLine(['thin_lines', 'shading', 'off_palette', 'texture_lost'], { sources: ['colour', 'fill', 'texture'] });
+    expect(line).toBe(
+      'Correct only: draw the lines as thick as in the drawings; keep fills as flat as the STYLE SOURCES, with no added shading; use only the STYLE SOURCES’ colours; bring back the STYLE SOURCES’ own texture. Keep everything else as it is.'
+    );
+    // No sources: byte for byte the plain line.
+    expect(styleNoteLine(['thin_lines', 'shading'], { sources: [] })).toBe(styleNoteLine(['thin_lines', 'shading']));
+    for (const f of STYLE_FLAGS) expect(styleNoteLine([f], { sources: ['lines', 'colour', 'fill', 'texture', 'detail'] })).not.toMatch(BANNED);
+  });
+
   it('asks for what the check found, or the generic drift when only the hand read different', () => {
     expect(redrawFlagsOf(qcWith({ fit: { score: 0.6, flags: ['shading'] } }))).toEqual(['shading']);
     expect(redrawFlagsOf(qcWith({ fit: { score: 0.9, flags: [] }, sameHand: 0.2 }))).toEqual(['too_polished']);

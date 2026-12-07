@@ -63,8 +63,8 @@ import { quoteStyleRead } from './style/readRun.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
-import { getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { sourceWords as sourceRuleWords } from '../../../shared/comic/style/sourceWords.js';
+import { lookNameOf } from '../../../shared/comic/style/sourceRules.js';
 import {
   guardModelReply,
   modelAdviceOf,
@@ -464,8 +464,9 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       return `[offered free finishing touches while the pages draw${ideas ? ` with title ideas: ${ideas}` : ''}${closed}${tail}]`;
     }
     case 'source_note': {
-      // A picture a rule blocked (STY-4): the rule's sentence and the looks offered instead, by name. Never a person.
-      const looks = (card.looks ?? []).map((id) => getStylePreset(id)?.name).filter(Boolean).join(' / ');
+      // A picture a rule blocked (STY-4): the rule's sentence and the looks offered instead, by name (a preset's, or a
+      // Studio Original's title). Never a person.
+      const looks = (card.looks ?? []).map(lookNameOf).filter(Boolean).join(' / ');
       return `[couldn't use that picture: ${sourceRuleWords(card.code, card.limit)}${looks ? ` closest looks offered: ${looks}` : ''}]`;
     }
     case 'draft_offer':

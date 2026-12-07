@@ -114,9 +114,8 @@ import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
 import { readSamplesOf } from '../../../shared/comic/style/traits.js';
 import { measureAfter } from './style/measure.js';
-import { measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
+import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
-import { offAxesOf } from '../../../shared/comic/style/styleFit.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
 import { stopHeadline } from '../../../shared/comic/workPlan.js';
 import { hashString } from '../../../shared/comic/hash.js';
@@ -5670,7 +5669,7 @@ export const styleDriftNotice = (ctx: StudioContext, page: Page, qc: QcReport, p
   if (stylePasses(check) !== false || !check) return null;
   const doc = ctx.session.doc;
   const sameHandMiss = check.sameHand !== undefined && check.sameHand < STYLE_PASS.sameHand;
-  const words = driftWords(check.fit.flags, { sameHandMiss: sameHandMiss || !check.fit.flags.length, ...(check.drift?.[0] ? { note: check.drift[0] } : {}), off: offAxesOf(doc.style.profile, doc.style.tune) });
+  const words = driftWords(check.fit.flags, { sameHandMiss: sameHandMiss || !check.fit.flags.length, ...(check.drift?.[0] ? { note: check.drift[0] } : {}), off: lookFitOptions(doc.style).off });
   const text = `Page ${page.n} is drifting from your drawings: ${words[0].toLowerCase()}${words.slice(1)} Nothing was redrawn.`;
   if (doc.style.strength === 'inspired') return { type: 'notice', id: newId('card'), tone: 'info', text };
   return { type: 'notice', id: newId('card'), tone: 'warn', text, fixes: [{ label: 'Redraw closer to your drawings', free: false, action: styleRedrawAction(ctx, page, qc, prices) }] };
@@ -5690,7 +5689,7 @@ const isStyleDriftNotice = (card: Card, pageId: string): boolean => {
 const withStyleFinding = (qc: QcReport, doc: ComicDoc): QcReport => {
   const check = qcStyleOf(qc);
   if (stylePasses(check) !== false || !check || qc.findings?.some((f) => f.kind === 'style')) return qc;
-  const note = driftWords(check.fit.flags, { sameHandMiss: !check.fit.flags.length || (check.sameHand !== undefined && check.sameHand < STYLE_PASS.sameHand), ...(check.drift?.[0] ? { note: check.drift[0] } : {}), off: offAxesOf(doc.style.profile, doc.style.tune) });
+  const note = driftWords(check.fit.flags, { sameHandMiss: !check.fit.flags.length || (check.sameHand !== undefined && check.sameHand < STYLE_PASS.sameHand), ...(check.drift?.[0] ? { note: check.drift[0] } : {}), off: lookFitOptions(doc.style).off });
   return { ...qc, findings: [...(qc.findings ?? []), { id: newId('fd'), kind: 'style', panel: 0, severity: 'minor', note: `Drifting from your drawings: ${note}`, fix: { kind: 'redraw' } }] };
 };
 

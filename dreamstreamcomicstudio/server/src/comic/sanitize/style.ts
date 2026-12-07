@@ -13,12 +13,16 @@
 //                 known axis; null back to the default) and/or "Mix them" answered (its time is the server's, as above).
 //
 // Published art (the read says so) is inspiration only (owner decision 10): style_lead refuses 'exact' while it does.
+// A young creator's own drawings are drawn Exactly (§ Kids: "Exactly only"): their 'inspired' is set to 'exact', unless
+// the art is published (Inspired only) or only a Library look leads (its pictures are STYLE SOURCES, Inspired by default).
 //
 // Each op is rebuilt from known keys only. A client never writes a drawing's measured hand, the set's profile, what the
 // read learned or where a drawing came from: style_profile is a server op (style/measure.ts, style/readRun.ts).
 
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { styleSamplesOn, youngCreatorOf } from '../../../../shared/comic/capabilities.js';
+import type { ComicDoc } from '../../../../shared/comic/doc.js';
+import { isLibraryLook } from '../../../../shared/comic/style/mix.js';
 import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
 import { findTrait, TUNE_KEYS } from '../../../../shared/comic/style/ops.js';
 import { TRAIT_AXES } from '../../../../shared/comic/style/traits.js';
@@ -34,6 +38,12 @@ const bad = (message: string) => new StudioError('BAD_REQUEST', message, { statu
 const onlyKeys = (o: Record<string, unknown>, keys: readonly string[], what: string) => {
   const extra = Object.keys(o).filter((k) => !keys.includes(k));
   if (extra.length) throw bad(`Only ${what} can be changed here.`);
+};
+
+/** Only a Library look's pictures in Style (a Studio Original's crops, a preset's preview), hidden ones too. */
+const libraryOnly = (doc: Pick<ComicDoc, 'style'>): boolean => {
+  const refs = doc.style.refs ?? [];
+  return refs.length > 0 && refs.every(isLibraryLook);
 };
 
 const lead: OpSanitizer<Op<'style_lead'>> = {
@@ -53,6 +63,8 @@ const lead: OpSanitizer<Op<'style_lead'>> = {
       if (strength === 'exact') throw bad('These look like published art, so I can only use them as inspiration.');
       if (op.lead === 'samples' && (strength === undefined ? doc.style.strength : strength) !== 'inspired') strength = 'inspired';
     }
+    // Exactly only for a young creator's own drawings (never published art, never a Library look on its own).
+    if (op.lead === 'samples' && strength === 'inspired' && youngCreatorOf(ctx.caps) && !doc.style.profile?.published && !libraryOnly(doc)) strength = 'exact';
     return { op: 'style_lead', lead: op.lead, ...(strength !== undefined ? { strength } : {}) };
   }
 };

@@ -167,11 +167,33 @@ export const STYLE_NOTE_FIX: Readonly<Record<StyleFlag, string>> = {
   too_polished: 'keep the drawings’ own hand-made finish, not a smooth polished one'
 };
 
-/** The compiled prompt's line for a Redraw closer: "Correct only: …. Keep everything else as it is." */
-export const styleNoteLine = (flags: readonly StyleFlag[]): string => {
+/**
+ * The same asks for a row a look mixed with a Studio Original takes from the Original (mix.ts originalAxesOf): the page
+ * follows the STYLE SOURCES there, so the redraw is pulled back to them, never to the person's drawings.
+ */
+const STYLE_NOTE_FIX_SOURCES: Readonly<Partial<Record<StyleFlag, readonly [TraitAxis, string]>>> = {
+  thin_lines: ['lines', 'draw the lines as thick as in the STYLE SOURCES'],
+  thick_lines: ['lines', 'draw the lines as thin as in the STYLE SOURCES'],
+  shading: ['fill', 'keep fills as flat as the STYLE SOURCES, with no added shading'],
+  off_palette: ['colour', 'use only the STYLE SOURCES’ colours'],
+  wrong_colour_mode: ['colour', 'keep the STYLE SOURCES’ colour mode (colour, or black and white, as they are)'],
+  too_detailed: ['detail', 'keep no more detail than the STYLE SOURCES have'],
+  texture_lost: ['texture', 'bring back the STYLE SOURCES’ own texture']
+};
+
+/**
+ * The compiled prompt's line for a Redraw closer: "Correct only: …. Keep everything else as it is." `sources`: the rows a
+ * mixed look takes from a Studio Original (their asks name the STYLE SOURCES).
+ */
+export const styleNoteLine = (flags: readonly StyleFlag[], opts: { sources?: readonly TraitAxis[] } = {}): string => {
   const known = STYLE_FLAGS.filter((f) => flags.includes(f));
   if (!known.length) return '';
-  return `Correct only: ${known.map((f) => STYLE_NOTE_FIX[f]).join('; ')}. Keep everything else as it is.`;
+  const sources = new Set(opts.sources ?? []);
+  const ask = (f: StyleFlag): string => {
+    const alt = STYLE_NOTE_FIX_SOURCES[f];
+    return alt && sources.has(alt[0]) ? alt[1] : STYLE_NOTE_FIX[f];
+  };
+  return `Correct only: ${known.map(ask).join('; ')}. Keep everything else as it is.`;
 };
 
 // ── Keep going ────────────────────────────────────────────────────────────────

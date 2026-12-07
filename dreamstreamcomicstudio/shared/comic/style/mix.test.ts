@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type ComicDoc, type RefAsset, type StyleFingerprint, type StyleProfile, type StyleTrait } from '../doc';
 import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, SERVER_ONLY_OPS } from '../ops';
-import { inverseOps } from '../undo';
+import { inverseOps, isUndoable } from '../undo';
 import { ORIGINAL_STYLE_KITS, originalLookOf } from '../originalStyles';
 import { STYLE_MEASURES, bandsOf, centreOf } from './fingerprint';
 import { AXIS_MEASURES, MIX_DEFAULT, isLibraryLook, kitFps, kitKeyOf, kitOnly, libraryLookLed, lookProfileOf, mixedOf, originalMeasures, traitSource } from './mix';
@@ -230,5 +230,18 @@ describe('a Library look leads (libraryLookLed)', () => {
     expect(libraryLookLed(led([kitCrop], (d) => (d.style.lead = undefined)))).toBe(false);
     expect(libraryLookLed(led([]))).toBe(false);
     expect(libraryLookLed(led([kitCrop], (d) => (d.handmade = { photos: [], pages: [] } as unknown as ComicDoc['handmade'])))).toBe(false);
+  });
+
+  it('taking a Library look’s picture out of Style is not undone by a plain re-add (it would come back as their own drawing)', () => {
+    const doc = led([kitCrop, presetArt, own]);
+    for (const r of [kitCrop, presetArt]) {
+      const op = { op: 'ref_remove', owner: { kind: 'style' }, path: r.path } as const;
+      expect(isUndoable(doc, [op])).toBe(false);
+      expect(inverseOps(doc, [op])).toEqual([]);
+    }
+    // The person's own drawing comes back exactly, where it was.
+    const mine = { op: 'ref_remove', owner: { kind: 'style' }, path: own.path } as const;
+    expect(isUndoable(doc, [mine])).toBe(true);
+    expect(inverseOps(doc, [mine])).toEqual([{ op: 'ref_add', owner: { kind: 'style' }, ref: own, index: 2 }]);
   });
 });

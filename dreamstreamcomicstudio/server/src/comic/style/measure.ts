@@ -12,12 +12,12 @@
 // Privacy: a fingerprint is numbers and colours only. Logs carry counts, never paths or names.
 
 import { bandsOf, centreOf, MEASURE_LONG, measureStyle } from '../../../../shared/comic/style/fingerprint.js';
-import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../../shared/comic/capabilities.js';
 import type { ComicDoc, RefAsset, StyleFingerprint, StyleOriginalLook, StyleProfile } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { handSamplesOf, profileKeyOf, setPaletteOf } from '../../../../shared/comic/style/sampleSet.js';
 import { carryRead } from '../../../../shared/comic/style/traits.js';
-import { kitFps, kitKeyOfRefs, kitRefsOf, originalMeasures } from '../../../../shared/comic/style/mix.js';
+import { isLibraryLook, kitFps, kitKeyOfRefs, kitRefsOf, originalMeasures } from '../../../../shared/comic/style/mix.js';
 import { ORIGINAL_STYLE_KITS, originalLookOf } from '../../../../shared/comic/originalStyles.js';
 import { decodeRgba } from '../handmade/flatten.js';
 import { logger } from '../../lib/logger.js';
@@ -186,5 +186,23 @@ export const measureInBackground = (ctx: Pick<StudioContext, 'session' | 'assets
  * start and set_style.
  */
 export const measureAfter = (ctx: Pick<StudioContext, 'caps' | 'session' | 'assets' | 'projectId' | 'track'>, ops: readonly DocOp[]): void => {
-  if (styleSamplesOn(ctx.caps) && wantsMeasure(ctx.session.doc, ops)) measureInBackground(ctx);
+  if (!styleSamplesOn(ctx.caps) || !wantsMeasure(ctx.session.doc, ops)) return;
+  const exact = youngExactOps(ctx.session.doc, ctx.caps);
+  if (exact.length) ctx.session.commit(exact, { origin: 'job', label: 'Your drawings lead' });
+  measureInBackground(ctx);
 };
+
+/**
+ * A young creator's own drawings are drawn Exactly (style-from-drawings.md §17: the kids' version has no strength
+ * switch). The sanitizer turns their Inspired into Exactly (sanitize/style.ts); this covers a comic a Studio Original
+ * or a preset led first, at its own Inspired: once one of their own pictures leads with it, the comic turns Exactly.
+ * Never published art (Inspired only, owner decision 10), never a Library look on its own.
+ */
+export const youngExactOps = (doc: ComicDoc, caps: Pick<StudioCaps, 'youngCreator'> | null | undefined): DocOp[] =>
+  youngCreatorOf(caps) &&
+  doc.style.lead === 'samples' &&
+  doc.style.strength === 'inspired' &&
+  !doc.style.profile?.published &&
+  (doc.style.refs ?? []).some((r) => !!r.path && !isLibraryLook(r))
+    ? [{ op: 'style_lead', lead: 'samples', strength: 'exact' }]
+    : [];

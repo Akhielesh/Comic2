@@ -1721,6 +1721,20 @@ describe('analyzePageRender: a comic its drawings lead', () => {
     expect(out.style).toEqual({ sameHand: 0.8, drift: [] });
   });
 
+  it('a look mixed with a Studio Original: the rows it takes from the Original are never weighed or noted against the drawing', async () => {
+    const { llm, calls } = fakeLlm([{ json: reply({ sameHand: 0.82, drift: [], borrowed: false }) }]);
+    await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm, style: { sample: 'data:image/png;base64,SAMPLE', inspired: false, elsewhere: ['colour', 'fill', 'texture'] } });
+    const system = String(calls[0].messages[0].content);
+    expect(system).toContain('same hand in the same medium (line weight and wobble, level of finish, how figures are drawn). ');
+    expect(system).toContain('Its colour, fill and texture follow another look on purpose: never weigh them in sameHand and never note them in drift. ');
+    // Nothing set aside: byte for byte the plain item.
+    const { llm: llm2, calls: calls2 } = fakeLlm([{ json: reply({ sameHand: 0.82, drift: [], borrowed: false }) }]);
+    await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm: llm2, style: { sample: 'data:image/png;base64,SAMPLE', inspired: false, elsewhere: [] } });
+    const plain = String(calls2[0].messages[0].content);
+    expect(plain).toContain('same hand in the same medium (line weight and wobble, fill, texture, colour, level of finish, how figures are drawn). drift:');
+    expect(plain).not.toMatch(/another look/);
+  });
+
   it('a handmade book reads its cover, never the drawing too (one second image)', async () => {
     const { llm, calls } = fakeLlm([{ json: reply() }]);
     await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm, handmade: { board: 'data:image/png;base64,BOARD', cast: [] }, style: { sample: 'data:image/png;base64,SAMPLE', inspired: false } });

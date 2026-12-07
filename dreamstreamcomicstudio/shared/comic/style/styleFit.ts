@@ -15,8 +15,10 @@
 //                    too_polished, and the score never exceeds how far the page stayed from it (relative to the
 //                    drawings' own distance). Drawings that are themselves near that finish skip the check.
 //
-// Inspired (by them, not like them) widens every band by half its width. Trait axes the person struck ("Not this") or
-// nudged on the Look card are not judged. Any flag keeps the score under the pass line (thresholds.ts).
+// Inspired (by them, not like them) widens every band by half its width; `loose` widens only the measures named (a look
+// mixed with a Studio Original: the measures it takes from the Original's crops, which the page follows as STYLE
+// SOURCES whatever the strength). Trait axes the person struck ("Not this") or nudged on the Look card are not judged.
+// Any flag keeps the score under the pass line (thresholds.ts).
 
 import { STYLE_FLAGS, type FingerprintBands, type StyleFingerprint, type StyleFit, type StyleFlag, type StyleMeasure, type TraitAxis } from '../doc.js';
 import { deltaE2000, fromHex, rgbToLab } from '../handmade/image.js';
@@ -110,6 +112,8 @@ export interface StyleFitOptions {
   centre?: Readonly<Record<StyleMeasure, number>>;
   /** The drawings' measured colours (StyleProfile.palette). */
   palette?: readonly string[];
+  /** Measures judged at Inspired width whatever the strength (a mixed look's measures that follow a Studio Original). */
+  loose?: readonly StyleMeasure[];
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -187,6 +191,7 @@ export const polishOf = (fp: Readonly<Record<StyleMeasure, number>>, centre: Rea
 /** A page's measured fit to the drawings: a score 0..1 (under 0.7 with any flag) and what drifted (flag ids, in STYLE_FLAGS order). */
 export function styleFit(fp: StyleFingerprint, bands: FingerprintBands, opts: StyleFitOptions = {}): StyleFit {
   const inspired = opts.strength === 'inspired';
+  const loose = new Set(opts.loose ?? []);
   const offAxes = new Set(opts.off ?? []);
   const skipped = new Set<StyleMeasure | 'palette'>();
   for (const axis of offAxes) for (const m of AXIS_MEASURES[axis] ?? []) skipped.add(m);
@@ -199,7 +204,7 @@ export function styleFit(fp: StyleFingerprint, bands: FingerprintBands, opts: St
   const band: Partial<Record<StyleMeasure, [number, number]>> = {};
   for (const k of STYLE_MEASURES) {
     const w = FIT_WEIGHTS[k];
-    const b = judgedBand(bands[k] ?? [0, 1], inspired);
+    const b = judgedBand(bands[k] ?? [0, 1], inspired || loose.has(k));
     band[k] = b;
     if (!w || skipped.has(k)) continue;
     sum += w * bandScore(fp[k] ?? 0, b[0], b[1]);

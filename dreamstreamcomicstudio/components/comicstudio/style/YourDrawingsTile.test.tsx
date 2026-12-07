@@ -125,6 +125,56 @@ describe('YourDrawingsTile', () => {
     expect(back.some((op) => op.op === 'ref_remove')).toBe(false);
   });
 
+  it('the kids’ version (a young creator): no strength switch, Exactly like mine, and the live line says no strength', () => {
+    const young: StudioCaps = { ...ON, youngCreator: true };
+    const studio = studioFor(comic({ refs: THREE, lead: 'samples', strength: 'exact' }), young);
+    const { container } = render(<YourDrawingsTile studio={studio} />);
+    expect(screen.queryByRole('radiogroup', { name: 'How close to your drawings' })).toBeNull();
+    expect(container.querySelector('[data-slot="drawings-live"]')).toHaveTextContent(/^Led by your drawings \(3\)\.$/);
+    cleanup();
+    // Draw like these: Exactly, whatever the comic held before.
+    const before = studioFor(comic({ refs: THREE, strength: 'inspired' }), young);
+    render(<YourDrawingsTile studio={before} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draw like these' }));
+    expect(opsOf(before)).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'exact' }]);
+  });
+
+  describe('a Library look in Style (a Studio Original’s crops)', () => {
+    const crop = (path: string, alt: string): RefAsset =>
+      drawing(path, { role: 'inspiration', caption: alt, provenance: { kind: 'original', key: 'harbor', title: 'Harbor Lights', item: 'original:harbor' } });
+    const CROPS = [crop('u/style/k1.webp', 'Setting: a quiet harbour'), crop('u/style/k2.webp', 'Texture: wet stone')];
+
+    it('alone it is named, never called your drawings; each picture is named by what it shows', () => {
+      render(<YourDrawingsTile studio={studioFor(comic({ refs: CROPS, lead: 'samples', strength: 'inspired' }))} />);
+      expect(screen.getByRole('heading', { name: 'Led by the look of Harbor Lights' })).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Setting: a quiet harbour' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send picture 1 first' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: "Keep picture 2 but don't send it" })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Remove the look of Harbor Lights' })).toHaveLength(2);
+    });
+
+    it('mixed with their drawings: only theirs are counted', () => {
+      render(<YourDrawingsTile studio={studioFor(comic({ refs: [...THREE, ...CROPS], lead: 'samples' }))} />);
+      expect(screen.getByRole('heading', { name: 'Led by your drawings (3)' })).toBeInTheDocument();
+    });
+
+    it('remove takes the whole look away (off the undo stack), and its Undo adopts the look again, free', () => {
+      const studio = studioFor(comic({ refs: [...THREE, ...CROPS], lead: 'samples' }));
+      render(<YourDrawingsTile studio={studio} />);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Remove the look of Harbor Lights' })[1]);
+      expect(opsOf(studio, 0)).toEqual([
+        { op: 'ref_remove', owner: { kind: 'style' }, path: 'u/style/k1.webp' },
+        { op: 'ref_remove', owner: { kind: 'style' }, path: 'u/style/k2.webp' }
+      ]);
+      expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toMatchObject({ undo: false });
+      expect(screen.getByText('The look of Harbor Lights is off. Your drawings lead.')).toBeInTheDocument();
+      expect(screen.queryByText(/uploads/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(studio.act).toHaveBeenCalledWith({ type: 'library_use', itemId: 'original:harbor' });
+      expect(studio.patch).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('every drawing hidden: says the style words lead for now', () => {
     render(<YourDrawingsTile studio={studioFor(comic({ refs: [drawing('u/style/d1.png', { hidden: true })], lead: 'samples' }))} />);
     expect(screen.getByText(/Every drawing is hidden, so the style words lead for now/)).toBeInTheDocument();

@@ -22,9 +22,8 @@
 
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import type { ComicDoc, RefOwner } from '../../../../shared/comic/doc.js';
-import { getStylePreset } from '../../../../shared/comic/stylePresets.js';
-import { itemIdOf, kitKeyOfLook, sourceItemsOf, type SourceItem } from '../../../../shared/comic/style/sourceRules.js';
-import { HELD_TITLES, KIT_KEYS, ORIGINAL_STYLE_KITS } from '../../../../shared/comic/originalStyles.js';
+import { itemIdOf, lookNameOf, sourceItemsOf, type SourceItem } from '../../../../shared/comic/style/sourceRules.js';
+import { HELD_TITLES, KIT_KEYS } from '../../../../shared/comic/originalStyles.js';
 import { logger } from '../../lib/logger.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { styleTurnRelevant, type DirectorTurn, type FoundImage } from '../tools.js';
@@ -218,7 +217,7 @@ function useImageTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
         if (at >= 0) turn.cards.splice(at, 1, card);
         else turn.cards.push(card);
       }
-      const names = result.looks.map((id) => getStylePreset(id)?.name ?? (kitKeyOfLook(id) ? ORIGINAL_STYLE_KITS[kitKeyOfLook(id)!].title : undefined)).filter(Boolean);
+      const names = result.looks.map(lookNameOf).filter(Boolean);
       return `Not used: ${result.words}${names.length ? ` A card shows the closest looks: ${names.join(', ')}.` : ''} Say the reason in one sentence; don't apologise or refuse in general.`;
     }
   );

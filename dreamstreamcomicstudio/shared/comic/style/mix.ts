@@ -92,6 +92,14 @@ export const traitSource = (profile: Pick<StyleProfile, 'original' | 'samples'> 
   return profile.original.mix?.[axis] ?? MIX_DEFAULT[axis];
 };
 
+/**
+ * The trait axes a look mixed with a Studio Original takes from the Original (MIX_DEFAULT: colour, fill, texture, or the
+ * rows the person swapped). Empty without a kit or with only the kit (nothing then follows the person's drawings): the
+ * page check never judges these rows against the person's drawing, and Redraw closer asks for them from the STYLE SOURCES.
+ */
+export const originalAxesOf = (profile: Pick<StyleProfile, 'original' | 'samples'> | undefined): TraitAxis[] =>
+  mixedOf(profile) ? TRAIT_AXES.filter((axis) => traitSource(profile, axis) === 'original') : [];
+
 /** The measures the Original's crops lead in a mixed look (bandsOf's `bySource.measures`). */
 export const originalMeasures = (profile: Pick<StyleProfile, 'original' | 'samples'> | undefined): StyleMeasure[] =>
   TRAIT_AXES.flatMap((axis) => (traitSource(profile, axis) === 'original' ? [...(AXIS_MEASURES[axis] ?? [])] : []));

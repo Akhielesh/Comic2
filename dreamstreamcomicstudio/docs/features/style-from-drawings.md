@@ -65,7 +65,24 @@ own Add: the drawer has one). Flag off: it renders nothing, and the Style tab ke
   the drawings stay in Style).
 - **Empty:** what drawings do, and [Add drawings].
 - Every change commits a free patch with an Undo toast: "Your drawings lead the look.", "The style words lead again.
-  Your drawings are kept in Style.", "Drawing removed. It stays in your uploads."
+  Your drawings are kept in Style.", "Drawing removed. It stays in your uploads." ("Photo removed. …" for a photo).
+- **A Library look in Style** (a Studio Original's crops or a preset's picture, §24; `drawingsModel.ts libraryLookOf`):
+  the headline counts only the person's own pictures ("Led by your drawings (2)" beside a kit's three crops); a Library
+  look alone reads "Led by the look of The Harbor That Listened" (or "The look of … is in Style" when not leading). Its
+  pictures are named by what they show (the crop's caption, e.g. "Texture: cut paper"), never "Drawing 2", and their
+  trash is "Remove the look of …": it takes every picture of that look out of Style in one change, off the studio's
+  undo stack, and its toast says "The look of … is off. Your drawings lead." (the second sentence only when they do).
+  That toast's Undo adopts the look again with `library_use` (free), so it comes back whole and as that look: where a
+  picture came from is server-only (never taken from a client), and a plain re-add would make a kit's crop read as the
+  person's own drawing. For the same reason the studio's Undo (Ctrl+Z, a receipt's Undo) never re-adds a Library look's
+  picture: `shared/comic/undo.ts` gives its removal no inverse, so that step is not offered. The Pages line's "drawn
+  from n of your drawings" never counts a Library look's pictures (`pageDrawingsCount`).
+- **The kids' version** (an under-13 account or a young or simple voice, as the kids Look card, §17): no
+  Exactly | Inspired switch and no strength in the spoken line. Their own drawings are drawn Exactly: Draw like these
+  leads Exactly, the server sets a young creator's Inspired to Exactly (`sanitize/style.ts`), and a comic a Studio
+  Original or a preset led at its own Inspired turns Exactly once one of their own pictures leads with it
+  (`style/measure.ts youngExactOps`, after the change that adds it). Published art stays Inspired (owner decision 10),
+  and a Library look on its own keeps its Inspired.
 - The tile shows every style image, blocked ones veiled (`SafetyVeil`), so nothing vanishes from Style. In the Style
   tab, "All pictures in Style" opens the References drawer for the rest of Style's tools.
 - Names follow the upload check: "Drawing 2" or "Photo 2", in the image name and every button.
@@ -309,7 +326,7 @@ group, and the studying line is in a polite live region.
 An under-13 account (`caps.youngCreator`, KID-1's young flag) or a young or simple voice gets the kids card
 (`youngCreatorOf`, `kidsFinishFor`): "Your style", "Is this how you draw?" (on the card, above its answers, which form
 a group named by it; also spoken by Read to me), three rows (Lines, Colours, Faces) of big chips (56 px) of at most four
-words, [Yes, like that!] and Read to me. No strength, no words panel, no model names, no
+words, [Yes, like that!] and Read to me. No strength (their own drawings are drawn Exactly, §4), no words panel, no model names, no
 Say it your way, Not this or steps; its read note says "I look at your drawings to learn how you draw." The price
 shows in the person's terms as everywhere (a share for governed people, never $).
 
@@ -537,7 +554,9 @@ off, so the group never takes another group's seat under the 30-tool cap. `GROUP
   match only "image(s)", "picture(s)" or an empty query). At most 12 numbered results, kept on the turn.
 - `use_image {n | from, to?, id?, role?}` (free): adopts picture n into the look, a character or a place. `from:
   'member' | 'link'` answers another member's comic or a web link with its reason and the closest looks. A refusal
-  posts a `source_note` card and tells the Director to say the reason in one sentence.
+  posts a `source_note` card and tells the Director to say the reason in one sentence. On later turns the Director
+  reads that card with the looks it offered by name, a preset's name or a Studio Original's title
+  (`sourceRules.ts lookNameOf`, the same as `find_images`), never an id.
 - `ask_user`'s visual `{kind:'image', n, use?, id?}` turns picture n into an `image` option whose action is `library_use`
   (`pictureChoiceOf`, `server/src/comic/tools.ts`).
 - The IMAGES rule (`IMAGES_RULE`), in the prompt only while the group is on: never say an image from the person's own
@@ -788,6 +807,13 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
   `tools/library.test.ts`; `UseLookSheet.test.tsx`, `PendingLookAdopt.test.tsx`, `PresetLookRow.test.tsx`,
   `LookCard.kit.test.tsx`, `OriginalLooksGallery.test.tsx`, `PublicGallery.test.tsx`, `EndCard.test.tsx`,
   `PublicComicReader.test.tsx`, `library/originalLooks.test.ts`, `tests/config/envMatrix.test.ts`.
+- Release review: `server/src/comic/style/pageCheck.server.test.ts` (a mixed look is judged as that look: no colour
+  miss, page 1 passes in Exactly; the Original's measures loose, the person's hand exact), `vision.test.ts` (rows
+  from another look are not weighed), `style/check.test.ts` (the Redraw closer words for those rows),
+  `style/mix.test.ts` (a Library look's removal has no studio Undo), `YourDrawingsTile.test.tsx` and
+  `drawingsModel.test.ts` (the look named, its whole removal and its Undo by `library_use`, the kids' version without
+  a switch), `styleSamples.server.test.ts` (a young creator's Exactly), `director.test.ts` (kit titles in a refusal
+  note).
 
 ### Left for later
 
@@ -816,6 +842,16 @@ for each thing that moved, out of eight: `thin_lines`, `thick_lines`, `shading`,
 `texture_lost`, `too_polished` (the last is the generic-drift check: nearer a polished house look than the drawings).
 An axis the person turned off on the Look card is not held against the page. Never on a timer: only after a page
 save. A page that cannot be measured has no reading (its tile says nothing; nothing stops on it).
+
+**A look mixed with a Studio Original is judged as that look** (`style/pageCheck.ts lookFitOptions`, used by the fit,
+the drift words and the job): the centre and the palette are the merged look's (`lookProfileOf`), not the drawings'
+alone, so a page in the person's line with the Original's colour is the look working, never a colour-mode or palette
+miss. In Exactly the measures the Original gives (colour, fill and texture by default, `originalMeasures`) are judged at
+Inspired width (`styleFit` `loose`), since the Original's crops are STYLE SOURCES; the person's own hand (lines, detail,
+space) stays exact, and a miss there still pauses page 1. The vision item is told which rows follow another look on
+purpose ("Its colour, fill and texture follow another look on purpose: never weigh them in sameHand and never note them
+in drift.", `styleVisionRubric` `elsewhere`) and does not weigh them. A look with no Original is judged exactly as
+before.
 
 **The page check reads the best drawing beside the page.** The paid page check that already runs gets one more image
 in the same call: the best drawing (the starred one, else Style's first of the person's own), at 768 px, labelled THE ARTIST'S OWN DRAWING
@@ -885,7 +921,9 @@ StyleCheckChatCard.tsx`, its view in `sameHandModel.ts styleCheckChatView`), dra
   includeCover: false, styleNote, quotedUsd}`. It starts at once at the page's own render quote (the board's
   `pageDrawUsd`, the gate's price), the balance check still applies, and a moved price opens the normal Approve. The
   `styleNote` is the flag ids only; the server words them into one line of the page prompt (*CLOSER TO THE DRAWINGS -
-  …*, `style/check.ts styleNoteLine`), and only while the drawings lead. Page 1 is checked afresh when it lands.
+  …*, `style/check.ts styleNoteLine`), and only while the drawings lead. In a mixed look a flag on a row the Original
+  gives points at the STYLE SOURCES, not the drawings (*use only the STYLE SOURCES’ colours*;
+  `styleNoteLine` `sources`). Page 1 is checked afresh when it lands.
 - **[Keep going]**: `style_keep {pageId}`: page 1 is kept as it is (`style.pilot` `kept`, and its drift finding is set
   aside so it serves as the next page's reference like any page; its tile still says Drifting, with Redraw closer); the
   plan its run belonged to resumes while it is paused (nothing once it ended); otherwise the rest the card held (and

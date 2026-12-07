@@ -8,10 +8,11 @@
 // Privacy: a fingerprint is numbers and colours only; logs carry codes, never paths or names.
 
 import { styleSamplesOn, stylePauseOn } from '../../../../shared/comic/capabilities.js';
-import type { ComicDoc, QcStyle, StyleFit } from '../../../../shared/comic/doc.js';
+import type { ComicDoc, QcStyle, StyleFit, TraitAxis } from '../../../../shared/comic/doc.js';
 import { MEASURE_LONG, measureStyle } from '../../../../shared/comic/style/fingerprint.js';
-import { offAxesOf, styleFit } from '../../../../shared/comic/style/styleFit.js';
+import { offAxesOf, styleFit, type StyleFitOptions } from '../../../../shared/comic/style/styleFit.js';
 import { checkSampleOf, styleCheckReadsSample } from '../../../../shared/comic/style/check.js';
+import { lookProfileOf, mixedOf, originalAxesOf, originalMeasures } from '../../../../shared/comic/style/mix.js';
 import { stylePasses } from '../../../../shared/comic/style/thresholds.js';
 import { decodeRgba } from '../handmade/flatten.js';
 import { logger } from '../../lib/logger.js';
@@ -32,8 +33,29 @@ export const styleCheckOn = (ctx: Pick<StudioContext, 'caps'>, doc: Pick<ComicDo
   styleSamplesOn(ctx.caps) && styleCheckReadsSample(doc);
 
 /**
- * The free fit of a saved page to the drawings ($0). `art`: the stored art as a data URL (the paper-free art when a page
- * is laid on paper). Undefined when the comic is not checked or the art cannot be read.
+ * What a saved page is judged against: the look it was drawn from (style/mix.ts lookProfileOf, the one view the prompt,
+ * the writer and the Look card read), never the drawings' own numbers alone. Mixed with a Studio Original, colour, fill
+ * and texture (or the rows the person swapped) follow the Original: their bands already come from its crops (bandsOf per
+ * source), and so do the centre (colour mode, texture, the generic-drift check), the palette and the rows struck or kept.
+ * In Exactly like mine those measures are judged at Inspired width: Exactly is about the person's own drawings, and the
+ * Original's crops ride every page as STYLE SOURCES. No Original: exactly the drawings' profile, as before.
+ */
+export const lookFitOptions = (style: Pick<ComicDoc['style'], 'profile' | 'strength' | 'tune'>): StyleFitOptions => {
+  const look = lookProfileOf(style.profile);
+  const strength = style.strength === 'inspired' ? 'inspired' : 'exact';
+  const loose = strength === 'exact' && mixedOf(style.profile) ? originalMeasures(style.profile) : [];
+  return {
+    strength,
+    off: offAxesOf(look, style.tune),
+    ...(look?.centre ? { centre: look.centre } : {}),
+    ...(look?.palette?.length ? { palette: look.palette } : {}),
+    ...(loose.length ? { loose } : {})
+  };
+};
+
+/**
+ * The free fit of a saved page to the look it was drawn from ($0; lookFitOptions). `art`: the stored art as a data URL
+ * (the paper-free art when a page is laid on paper). Undefined when the comic is not checked or the art cannot be read.
  */
 export async function measurePageFit(ctx: Pick<StudioContext, 'caps' | 'projectId'>, doc: Pick<ComicDoc, 'style' | 'handmade'>, art: string): Promise<StyleFit | undefined> {
   if (!styleCheckOn(ctx, doc)) return undefined;
@@ -45,12 +67,7 @@ export async function measurePageFit(ctx: Pick<StudioContext, 'caps' | 'projectI
     // Decoded at twice the measuring size: measureStyle brings it to MEASURE_LONG itself, by area (as the drawings were).
     const img = await decodeRgba(bytes, MEASURE_LONG * 2);
     const fp = await measureStyle(img, { tick: yieldTick });
-    return styleFit(fp, profile.bands, {
-      strength: doc.style.strength === 'inspired' ? 'inspired' : 'exact',
-      off: offAxesOf(profile, doc.style.tune),
-      ...(profile.centre ? { centre: profile.centre } : {}),
-      ...(profile.palette?.length ? { palette: profile.palette } : {})
-    });
+    return styleFit(fp, profile.bands, lookFitOptions(doc.style));
   } catch (err) {
     logger.warn('comic_style_fit_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     return undefined;
@@ -58,19 +75,22 @@ export async function measurePageFit(ctx: Pick<StudioContext, 'caps' | 'projectI
 }
 
 /**
- * The best drawing for the page check (checkSampleOf: the starred one, else Style's first, of the person's own), small.
- * Undefined when the comic is not checked or the drawing cannot be loaded (the check then runs without it; the fit
- * decides alone).
+ * The best drawing for the page check (checkSampleOf: the starred one, else Style's first, of the person's own), small,
+ * with the trait axes a mixed look takes from a Studio Original (`elsewhere`: the check never judges those against the
+ * drawing). Undefined when the comic is not checked or the drawing cannot be loaded (the check then runs without it; the
+ * fit decides alone).
  */
 export async function styleSampleForCheck(
   ctx: Pick<StudioContext, 'caps' | 'projectId' | 'assets'>,
   doc: Pick<ComicDoc, 'style' | 'handmade'>
-): Promise<{ sample: string; inspired: boolean } | undefined> {
+): Promise<{ sample: string; inspired: boolean; elsewhere?: TraitAxis[] } | undefined> {
   if (!styleCheckOn(ctx, doc)) return undefined;
   const best = checkSampleOf(doc);
   if (!best) return undefined;
+  // Mixed with a Studio Original: the rows the page takes from it are not judged against the drawing (vision.ts).
+  const elsewhere = originalAxesOf(doc.style.profile);
   try {
-    return { sample: await ctx.assets.previewDataUrl(best.path, STYLE_SAMPLE_EDGE), inspired: best.inspiration };
+    return { sample: await ctx.assets.previewDataUrl(best.path, STYLE_SAMPLE_EDGE), inspired: best.inspiration, ...(elsewhere.length ? { elsewhere } : {}) };
   } catch (err) {
     logger.warn('comic_style_sample_load_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     return undefined;

@@ -18,7 +18,7 @@ import { JOB_TIMINGS, nextStepsFor, sanitizePatchOps, startAction } from './jobs
 import { newSession, plannedDoc, scriptedLlm, testContext, type TestContext } from './orchestrator.fakes.js';
 import { drawingsAsk, drawingsPicked } from './refs/carried.js';
 import { applySimpleDefaults } from './simpleStart.js';
-import { handSamplesOf, measureStyleSamples, profileKeyOf, wantsMeasure } from './style/measure.js';
+import { handSamplesOf, measureStyleSamples, profileKeyOf, wantsMeasure, youngExactOps } from './style/measure.js';
 import { buildDirectorTools, createDirectorTurn, type DirectorTool } from './tools.js';
 import { libraryToolGroup } from './tools/library.js';
 import { writerUserMessage } from './writer.js';
@@ -315,6 +315,48 @@ describe('the drawings card', () => {
     // Without the drawing in the same batch there is nothing to lead.
     expect(() => sanitizePatchOps(doc(), [ops[1]], { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 })).toThrow(/Add a drawing to Style first/);
   });
+
+  it('a young creator’s own drawings lead Exactly: Inspired is set to Exactly, but never on published art or a Library look alone', () => {
+    const young = { userId: 'user-1', caps: { ...ON, youngCreator: true as const }, rating: 'PG-13' as const, now: 2 };
+    const inspired: DocOp = { op: 'style_lead', lead: 'samples', strength: 'inspired' };
+    expect(sanitizePatchOps(styleDoc(false), [inspired], young)).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'exact' }]);
+    // Everyone else keeps the strength they chose.
+    expect(sanitizePatchOps(styleDoc(false), [inspired], { ...young, caps: ON })).toEqual([inspired]);
+    // Published art stays Inspired (owner decision 10).
+    const published = styleDoc(false);
+    published.style.profile = { v: 1, key: 'k', status: 'read', readKey: 'k', at: 1, samples: [D1], centre: {}, bands: {}, palette: [], traits: [], published: true } as unknown as NonNullable<ComicDoc['style']['profile']>;
+    expect(sanitizePatchOps(published, [inspired], young)).toEqual([inspired]);
+    // A Studio Original's crops alone are STYLE SOURCES: Inspired stays.
+    const kit = styleDoc(false, [drawing(D1, { role: 'inspiration', provenance: { kind: 'original', key: 'harbor', title: 'Harbor', item: 'original:harbor' } })]);
+    expect(sanitizePatchOps(kit, [inspired], young)).toEqual([inspired]);
+  });
+
+  it('a young creator’s own drawing added to a look a Studio Original led at Inspired turns it Exactly; everyone else keeps Inspired', async () => {
+    const kitLed = (): ComicDoc => {
+      const d = styleDoc(false, [drawing(D1, { role: 'inspiration', provenance: { kind: 'original', key: 'harbor', title: 'Harbor', item: 'original:harbor' } })]);
+      d.style = { ...d.style, lead: 'samples', strength: 'inspired' };
+      return d;
+    };
+    const add: DocOp = { op: 'ref_add', owner: { kind: 'style' }, ref: drawing(D2) };
+    const run = async (caps: typeof ON) => {
+      const session = newSession(kitLed());
+      const ctx = withFiles(testContext(session, { caps }));
+      const started = await startAction(ctx, { type: 'patch', ops: [add] }, { confirmed: true });
+      expect(started.outcome.status).toBe('done');
+      await ctx.settled();
+      return session.doc.style;
+    };
+    expect(youngExactOps(kitLed(), { youngCreator: true })).toEqual([]);
+    const young = await run({ ...ON, youngCreator: true as const });
+    expect(young).toMatchObject({ lead: 'samples', strength: 'exact' });
+    expect((await run(ON)).strength).toBe('inspired');
+    // Published art stays Inspired; the flag off changes nothing.
+    const mixed = kitLed();
+    mixed.style.refs = [...mixed.style.refs, drawing(D2)];
+    expect(youngExactOps(mixed, { youngCreator: true })).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'exact' }]);
+    mixed.style.profile = { published: true } as unknown as NonNullable<ComicDoc['style']['profile']>;
+    expect(youngExactOps(mixed, { youngCreator: true })).toEqual([]);
+  }, 30_000);
 
   it('everyone else (flag on): "What should I do with this drawing?", leading with "This is how I draw"; photos are not asked here', () => {
     const card = drawingsAsk(doc(), [drawing(NEW)])!;

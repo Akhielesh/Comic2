@@ -117,6 +117,23 @@ describe('styleFit: Inspired and the person’s own corrections', () => {
   });
 });
 
+describe('styleFit: measures judged loose (a look mixed with a Studio Original)', () => {
+  it('`loose` widens only the measures it names, as Inspired would; every other band stays as Exactly judges it', async () => {
+    const ink = await setOf('ink_pen');
+    const fp = await pageOf('in', 'ink_pen', 5);
+    const [lo, hi] = ink.bands.shadingLf;
+    // Shading a quarter of a band width past the drawings': out at Exactly's width, in at Inspired's.
+    const shaded = { ...fp, shadingLf: Math.min(1, hi + (hi - lo) * STYLE_FIT.inspiredWiden * 0.5) };
+    expect(styleFit(shaded, ink.bands, ink).flags).toContain('shading');
+    expect(styleFit(shaded, ink.bands, { ...ink, loose: ['shadingLf'] }).flags).not.toContain('shading');
+    // A loose measure never loosens another: thin lines still read as thin.
+    const thin = { ...shaded, strokeW: Math.max(0, ink.bands.strokeW[0] - (ink.bands.strokeW[1] - ink.bands.strokeW[0]) * 0.25) };
+    const fit = styleFit(thin, ink.bands, { ...ink, loose: ['shadingLf'] });
+    expect(fit.flags).toEqual(['thin_lines']);
+    expect(styleFit(thin, ink.bands, { ...ink, loose: [] })).toEqual(styleFit(thin, ink.bands, ink));
+  }, 30_000);
+});
+
 describe('styleFit: the numbers', () => {
   it('the polished centre is what the polished twins measure (the generic drift the check looks for)', async () => {
     const twins = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => measureStyle(synthTwin({ medium: 'digital_flat', seed }))));

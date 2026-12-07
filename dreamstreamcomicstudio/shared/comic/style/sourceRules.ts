@@ -265,6 +265,12 @@ export const kitKeyOfLook = (id: string): PublishableOriginalKey | undefined => 
   return (KIT_KEYS as readonly string[]).includes(key) ? (key as PublishableOriginalKey) : undefined;
 };
 
+/** A look closestLooks offers, by name: a preset's, or a Studio Original's title (`original:<key>`). */
+export const lookNameOf = (id: string): string | undefined => {
+  const key = kitKeyOfLook(id);
+  return getStylePreset(id)?.name ?? (key ? ORIGINAL_STYLE_KITS[key].title : undefined);
+};
+
 /** The Studio Originals are rated PG: offered only where PG is allowed. */
 export const KIT_RATING: ContentRating = 'PG';
 

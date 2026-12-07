@@ -16,7 +16,7 @@
 // corner, w = its width as a fraction of the page width; tailX/tailY = the tail tip.
 // Height is derived from the text by the renderer; estimateBalloonHeight() mirrors it.
 
-import type { AspectRatio, Balloon, Box, ComicDoc, ComicKind, GlossaryTerm, KeepOut, Line, LineKind, Page, Panel, QcMissingSpeaker, QcReport, SpeakerMark } from '../../../shared/comic/doc.js';
+import type { AspectRatio, Balloon, Box, ComicDoc, ComicKind, GlossaryTerm, KeepOut, Line, LineKind, Page, Panel, QcMissingSpeaker, QcReport, SpeakerMark, TraitAxis } from '../../../shared/comic/doc.js';
 import { castKindOf } from '../../../shared/comic/doc.js';
 import { estimateMeasure, letteringAspect, letteringSizer, placementCoverOptions } from '../../../shared/comic/lettering/layout.js';
 import { placeBalloonsWholeWords } from '../../../shared/comic/lettering/place.js';
@@ -32,6 +32,7 @@ import { fenced, fenceTag } from './safety/check.js';
 import { prefilterText, verdictFromVision } from './safety/index.js';
 import { completeStructured, type StructuredCheck } from './writer.js';
 import { keepWords } from './style/read.js';
+import { TRAIT_AXES } from '../../../shared/comic/style/traits.js';
 import type { LlmClient } from './types.js';
 
 // ── Geometry (shared engine) ─────────────────────────────────────────────────
@@ -432,13 +433,41 @@ export const styleItemNumber = handmadeItemNumber;
 /** The second image's label: the person's own drawing, or (Inspired) a source the page takes the medium from. */
 export const styleSampleLabel = (inspired: boolean): string => (inspired ? 'STYLE SOURCE' : "THE ARTIST'S OWN DRAWING");
 
-export const styleVisionRubric = (v2: boolean, inspired: boolean): string =>
-  `${styleItemNumber(v2)}. style: compare the page with ${styleSampleLabel(inspired)} (the second image: the style to keep, never part of the page). ` +
-  (inspired
-    ? 'sameHand: 0–1, how surely the page is made in that medium, palette and level of finish (it may draw its own way inside them). '
-    : 'sameHand: 0–1, how surely the page reads as drawn by the same hand in the same medium (line weight and wobble, fill, texture, colour, level of finish, how figures are drawn). ') +
-  'drift: at most 3 short, concrete notes about the medium where the page departs from that drawing ("lines thinner than the drawing", "shading the drawing doesn\'t have"); never about who drew it, never a name, an age, an artist or a brand; [] when none. ' +
-  'borrowed: true only when the page copies a figure, an object or the composition straight out of that drawing instead of drawing new art in its style; else false.';
+/** The cue each trait row gives the same-hand question (Exactly like mine), in the order the rubric names them. */
+const SAME_HAND_CUES: readonly (readonly [TraitAxis | null, string])[] = [
+  ['lines', 'line weight and wobble'],
+  ['fill', 'fill'],
+  ['texture', 'texture'],
+  ['colour', 'colour'],
+  [null, 'level of finish'],
+  [null, 'how figures are drawn']
+];
+
+/** Plain words for the rows a mixed look takes from a Studio Original ("colour, fill and texture"). */
+const rowWords = (axes: readonly TraitAxis[]): string => {
+  const w = axes.map((a) => (a === 'lines' ? 'line weight' : a === 'space' ? 'empty space' : a));
+  return w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}` : (w[0] ?? '');
+};
+
+/**
+ * The style rubric item. `elsewhere`: the rows a look mixed with a Studio Original takes from the Original (mix.ts
+ * originalAxesOf). The page follows the Original there on purpose, so the check neither weighs nor notes them against
+ * the person's drawing. Without them the item is byte for byte the plain one.
+ */
+export const styleVisionRubric = (v2: boolean, inspired: boolean, elsewhere: readonly TraitAxis[] = []): string => {
+  const away = new Set(elsewhere);
+  const cues = SAME_HAND_CUES.filter(([axis]) => !axis || !away.has(axis)).map(([, cue]) => cue).join(', ');
+  const aside = away.size ? `Its ${rowWords(TRAIT_AXES.filter((a) => away.has(a)))} follow another look on purpose: never weigh them in sameHand and never note them in drift. ` : '';
+  return (
+    `${styleItemNumber(v2)}. style: compare the page with ${styleSampleLabel(inspired)} (the second image: the style to keep, never part of the page). ` +
+    (inspired
+      ? 'sameHand: 0–1, how surely the page is made in that medium, palette and level of finish (it may draw its own way inside them). '
+      : `sameHand: 0–1, how surely the page reads as drawn by the same hand in the same medium (${cues}). `) +
+    aside +
+    'drift: at most 3 short, concrete notes about the medium where the page departs from that drawing ("lines thinner than the drawing", "shading the drawing doesn\'t have"); never about who drew it, never a name, an age, an artist or a brand; [] when none. ' +
+    'borrowed: true only when the page copies a figure, an object or the composition straight out of that drawing instead of drawing new art in its style; else false.'
+  );
+};
 
 /** The style answer of a reply: sameHand on 0–1, drift notes about the medium only (≤ 3; nothing naming anyone), borrowed. */
 export const readStyleAnswer = (json: unknown): { sameHand?: number; drift: string[]; borrowed?: true } | undefined => {
@@ -1547,7 +1576,7 @@ export async function analyzePageRender(args: {
    * Your drawings lead (STY-3): the best drawing (a data URL, 768 px) and whether it is a source (Inspired). Present only
    * for a samples-led comic that is not a handmade book (never beside `handmade`); the check answers `style`.
    */
-  style?: { sample: string; inspired: boolean };
+  style?: { sample: string; inspired: boolean; elsewhere?: readonly TraitAxis[] };
 }): Promise<{ qc: CheckedQcReport; balloons: Balloon[]; costUsd?: number; model: string; safety?: SafetyVerdict; handmade?: ReturnType<typeof readHandmadeAnswer>; style?: ReturnType<typeof readStyleAnswer> }> {
   const { doc, page } = args;
   const v2 = !!args.qcV2;
@@ -1587,7 +1616,7 @@ export async function analyzePageRender(args: {
     system: args.handmade
       ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`)
       : styleSample
-        ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${styleVisionRubric(v2, styleSample.inspired)}\n\nReply with JSON only`)
+        ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${styleVisionRubric(v2, styleSample.inspired, styleSample.elsewhere)}\n\nReply with JSON only`)
         : visionSystemPrompt(doc, tag, v2),
     user,
     schemaName: 'comic_page_check',

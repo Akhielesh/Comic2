@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type ComicDoc, type Page, type RefAsset } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { capFor } from '../../../shared/comic/refs';
-import { DRAWINGS_COPY, STYLE_OWNER, drawingsView, leadOps, nudgeDrawings, pageDrawingsCount, refNoun, takeDrawingsOps } from './drawingsModel';
+import { getStylePreset } from '../../../shared/comic/stylePresets';
+import { DRAWINGS_COPY, STYLE_OWNER, drawingsView, leadOps, libraryLookOf, nudgeDrawings, pageDrawingsCount, refNoun, removeLookOps, takeDrawingsOps } from './drawingsModel';
 
 const ON = { ...DEFAULT_CAPS, styleSamples: true };
 const OFF = { ...DEFAULT_CAPS, styleSamples: false };
@@ -43,6 +44,56 @@ describe('drawingsView', () => {
       x.style.strength = 'inspired';
     });
     expect(drawingsView(d, ON)).toMatchObject({ leads: true, led: false, sent: 0, strength: 'inspired' });
+  });
+});
+
+describe('a Library look in Style (a Studio Original’s crops, a preset’s preview)', () => {
+  const crop = (path: string, extra: Partial<RefAsset> = {}) =>
+    drawing(path, { role: 'inspiration', caption: 'Setting: a quiet harbour', provenance: { kind: 'original', key: 'harbor', title: 'Harbor Lights', item: 'original:harbor' }, ...extra });
+  const preview = drawing('p/1.webp', { role: 'inspiration', provenance: { kind: 'preset', presetId: 'noir-ink', item: 'preset:noir-ink' } });
+
+  it('names its look and the item that adopts it again; the person’s own pictures have none', () => {
+    expect(libraryLookOf(crop('k/1.webp'))).toEqual({ itemId: 'original:harbor', title: 'Harbor Lights' });
+    expect(libraryLookOf(preview)).toEqual({ itemId: 'preset:noir-ink', title: getStylePreset('noir-ink')!.name });
+    expect(libraryLookOf(crop('k/1.webp', { provenance: { kind: 'original', key: 'harbor', title: 'Harbor Lights' } }))?.itemId).toBe('original:harbor');
+    expect(libraryLookOf(drawing('a'))).toBeNull();
+    expect(libraryLookOf(drawing('a', { provenance: { kind: 'upload' } }))).toBeNull();
+    expect(refNoun(crop('k/1.webp'))).toBe('picture');
+  });
+
+  it('only the person’s own pictures are counted as theirs; the look is known', () => {
+    const d = comic((x) => {
+      x.style.refs = [crop('k/1.webp'), crop('k/2.webp'), drawing('mine.png')];
+      x.style.lead = 'samples';
+    });
+    expect(drawingsView(d, ON)).toMatchObject({ sent: 3, ownSent: 1, own: 1, look: { itemId: 'original:harbor', title: 'Harbor Lights' } });
+    const alone = comic((x) => {
+      x.style.refs = [crop('k/1.webp'), crop('k/2.webp', { hidden: true })];
+      x.style.lead = 'samples';
+    });
+    expect(drawingsView(alone, ON)).toMatchObject({ sent: 1, ownSent: 0, own: 0 });
+    expect(drawingsView(comic(), ON).look).toBeNull();
+  });
+
+  it('removing it takes every picture of that look (hidden ones too), never the person’s own or another look’s', () => {
+    const d = comic((x) => {
+      x.style.refs = [crop('k/1.webp'), drawing('mine.png'), crop('k/2.webp', { hidden: true }), preview];
+    });
+    expect(removeLookOps(d, 'original:harbor')).toEqual([
+      { op: 'ref_remove', owner: STYLE_OWNER, path: 'k/1.webp' },
+      { op: 'ref_remove', owner: STYLE_OWNER, path: 'k/2.webp' }
+    ]);
+    expect(removeLookOps(d, 'preset:noir-ink')).toEqual([{ op: 'ref_remove', owner: STYLE_OWNER, path: 'p/1.webp' }]);
+    expect(removeLookOps(d, 'original:fox')).toEqual([]);
+  });
+
+  it('the words: the look by name, its removal never says “uploads”', () => {
+    expect(DRAWINGS_COPY.lookLed('Harbor Lights')).toBe('Led by the look of Harbor Lights');
+    expect(DRAWINGS_COPY.lookInStyle('Harbor Lights')).toBe('The look of Harbor Lights is in Style');
+    expect(DRAWINGS_COPY.removeLook('Harbor Lights')).toBe('Remove the look of Harbor Lights');
+    expect(DRAWINGS_COPY.lookOff('Harbor Lights', true)).toBe('The look of Harbor Lights is off. Your drawings lead.');
+    expect(DRAWINGS_COPY.lookOff('Harbor Lights', false)).toBe('The look of Harbor Lights is off.');
+    expect(DRAWINGS_COPY.star(2, 'picture')).toBe('Send picture 2 first');
   });
 });
 
@@ -101,6 +152,13 @@ describe('pageDrawingsCount', () => {
 
   it('counts the drawings in Style this version actually carried (refPaths); photos and cast refs are not drawings', () => {
     expect(pageDrawingsCount(d, readyPage(['s/1.png', 's/2.png', 's/photo.png', 'cast/face.png']), ON)).toBe(2);
+  });
+
+  it('a Library look’s picture the page carried is not one of their drawings', () => {
+    const mixed = comic((x) => {
+      x.style.refs = [drawing('s/1.png'), drawing('k/1.webp', { role: 'inspiration', provenance: { kind: 'original', key: 'harbor', title: 'Harbor Lights', item: 'original:harbor' } })];
+    });
+    expect(pageDrawingsCount(mixed, readyPage(['s/1.png', 'k/1.webp']), ON)).toBe(1);
   });
 
   it('0 with the flag off, before the page is drawn, or when it carried none', () => {
