@@ -206,12 +206,13 @@ describe('the Undo of a preset look', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use the look of Ligne claire' }));
     await screen.findByText('Added the look of Ligne claire · free');
     fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
-    await waitFor(() => expect(studio.act).toHaveBeenLastCalledWith({ type: 'library_use', itemId: 'original:glass-hills' }));
+    // The put-back carries where the Original's picture was (library_use `restore`).
+    await waitFor(() => expect(studio.act).toHaveBeenLastCalledWith({ type: 'library_use', itemId: 'original:glass-hills', restore: { pictures: [{ at: 0 }] } }));
     const patch = studio.patch as unknown as ReturnType<typeof vi.fn>;
     const [first] = patch.mock.calls[0]!;
     expect(first).toContainEqual({ op: 'ref_remove', owner: { kind: 'style' }, path: art.path });
     expect((first as DocOp[]).some((op) => op.op === 'style_lead')).toBe(false);
-    // The patch went first; the re-added look leads at Inspired on the server, so the person's Exactly goes back after it.
+    // The patch went first; then the lead as it was when Undo was tapped (Exactly) is said again after the put-back.
     expect(patch.mock.invocationCallOrder[0]!).toBeLessThan((studio.act as unknown as ReturnType<typeof vi.fn>).mock.invocationCallOrder[1]!);
     await waitFor(() => expect(patch).toHaveBeenLastCalledWith([{ op: 'style_lead', lead: 'samples', strength: 'exact' }], expect.objectContaining({ undo: false })));
   });

@@ -60,13 +60,16 @@ export const kitProfileOf = (kitRefs: readonly RefAsset[], original: StyleOrigin
   original
 });
 
-/** The kit the comic's crops are of, as the look it carries (what the person did to the same kit kept). */
-export const originalOf = (doc: Pick<ComicDoc, 'style'>): { refs: RefAsset[]; look?: StyleOriginalLook } => {
+/**
+ * The kit the comic's crops are of, as the look it carries (what the person did to the same kit kept: the comic's own, or
+ * `prev` when an Undo carries it back).
+ */
+export const originalOf = (doc: Pick<ComicDoc, 'style'>, prev?: StyleOriginalLook): { refs: RefAsset[]; look?: StyleOriginalLook } => {
   const refs = kitRefsOf(doc);
   const key = kitKeyOfRefs(refs);
   if (!key) return { refs: [] };
   const mine = refs.filter((r) => r.provenance?.kind === 'original' && r.provenance.key === key);
-  return { refs: mine, look: originalLookOf(ORIGINAL_STYLE_KITS[key], doc.style.profile?.original) };
+  return { refs: mine, look: originalLookOf(ORIGINAL_STYLE_KITS[key], prev ?? doc.style.profile?.original) };
 };
 
 /** What a re-measure would change (status and stamps aside): nothing → nothing is committed. */
@@ -100,9 +103,9 @@ const measureOne = async (ctx: Pick<StudioContext, 'assets'>, ref: RefAsset): Pr
  * The profile Style gives with nothing to measure: only a Studio Original's look (its own numbers), every drawing already
  * measured (with the kit mixed in), or nothing at all (null). Undefined: a drawing still has to be measured.
  */
-export const profileNow = (doc: Pick<ComicDoc, 'style'>, at = Date.now()): StyleProfile | null | undefined => {
+export const profileNow = (doc: Pick<ComicDoc, 'style'>, at = Date.now(), prev?: StyleOriginalLook): StyleProfile | null | undefined => {
   const refs = handSamplesOf(doc);
-  const kit = originalOf(doc);
+  const kit = originalOf(doc, prev);
   if (!refs.length) return kit.look ? kitProfileOf(kit.refs, kit.look, at) : null;
   if (!refs.every((r) => r.fp)) return undefined;
   return carryRead({ ...profileOf(refs, refs.map((r) => r.fp!), at, kit.look), key: profileKeyOf(refs) }, doc.style.profile);

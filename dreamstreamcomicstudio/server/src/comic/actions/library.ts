@@ -21,6 +21,9 @@ import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../../shared/co
 import { parseItemId } from '../../../../shared/comic/style/sourceRules.js';
 import { kitKeyOfRefs, kitRefsOf, libraryLookLed } from '../../../../shared/comic/style/mix.js';
 import { kitOf } from '../../../../shared/comic/originalStyles.js';
+import { LOOK_RESTORE_MAX, restorePlacementOps, type LookRestore, type LookRestorePicture, type LookRestoreTrait } from '../../../../shared/comic/style/lookRestore.js';
+import { TRAIT_AXES, TRAIT_CUSTOM_MAX } from '../../../../shared/comic/style/traits.js';
+import { personWords } from '../style/read.js';
 import { logSourceAdopt } from '../counters.js';
 import { planRefAdds } from '../refs/addRefs.js';
 import { measureAfter } from '../style/measure.js';
@@ -223,6 +226,87 @@ const libraryNotYet = <A extends StudioAction>(type: A['type'], fallback: string
 
 type LibraryUseAction = Extract<StudioAction, { type: 'library_use' }>;
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * An Undo's restore (shared/comic/style/lookRestore.ts) as a client sent it, checked field by field: anything else is
+ * dropped, the person's own words pass the same check as a Look card edit (personWords), and a time from the future is
+ * not kept. Undefined when no picture is named (the look is then adopted as any tap adopts it).
+ */
+export const normalizeLookRestore = (raw: unknown, now = Date.now()): LookRestore | undefined => {
+  if (!isRecord(raw) || !Array.isArray(raw.pictures)) return undefined;
+  const pictures: LookRestorePicture[] = [];
+  for (const p of raw.pictures.slice(0, LOOK_RESTORE_MAX.pictures)) {
+    if (!isRecord(p) || typeof p.at !== 'number' || !Number.isInteger(p.at) || p.at < 0 || p.at > 999) continue;
+    pictures.push({
+      ...(typeof p.dhash === 'string' && /^[0-9a-f]{4,64}$/i.test(p.dhash) ? { dhash: p.dhash } : {}),
+      at: p.at,
+      ...(p.best === true ? { best: true as const } : {}),
+      ...(p.hidden === true ? { hidden: true as const } : {})
+    });
+  }
+  if (!pictures.length) return undefined;
+  const traits: LookRestoreTrait[] = [];
+  for (const t of Array.isArray(raw.traits) ? raw.traits.slice(0, LOOK_RESTORE_MAX.traits) : []) {
+    if (!isRecord(t) || !(TRAIT_AXES as readonly unknown[]).includes(t.axis) || traits.some((x) => x.axis === t.axis)) continue;
+    const choice = typeof t.choice === 'number' && Number.isInteger(t.choice) && t.choice >= 0 && t.choice < 3 ? t.choice : undefined;
+    const custom = typeof t.custom === 'string' ? personWords(t.custom, TRAIT_CUSTOM_MAX) : '';
+    const off = t.off === true;
+    if (choice === undefined && !custom && !off) continue;
+    traits.push({ axis: t.axis as LookRestoreTrait['axis'], ...(choice !== undefined ? { choice } : {}), ...(custom ? { custom } : {}), ...(off ? { off: true as const } : {}) });
+  }
+  const mix: NonNullable<LookRestore['mix']> = {};
+  if (isRecord(raw.mix)) for (const axis of TRAIT_AXES) if (raw.mix[axis] === 'samples' || raw.mix[axis] === 'original') mix[axis] = raw.mix[axis] as 'samples' | 'original';
+  const mixedAt = typeof raw.mixedAt === 'number' && Number.isFinite(raw.mixedAt) && raw.mixedAt > 0 && raw.mixedAt <= now ? raw.mixedAt : undefined;
+  return { pictures, ...(traits.length ? { traits } : {}), ...(Object.keys(mix).length ? { mix } : {}), ...(mixedAt !== undefined ? { mixedAt } : {}) };
+};
+
+/**
+ * An Undo putting back a preset's picture that another look replaced (library_use with `restore`): only the picture
+ * comes back, where it was in Style, starred or hidden as it was, and another Library look's pictures make way. The
+ * lead, the words, the colour mode, the board and the conversation are left exactly as they are: the Undo's own patch
+ * put the words and the lead back, and nothing here is said or counted as a new adoption. Free.
+ */
+async function restorePresetLook(ctx: StudioContext, presetId: string, restore: LookRestore, origin: 'user' | 'director'): Promise<StartedAction> {
+  const blocked = (message: string, code: 'BAD_REQUEST' | 'CONFLICT' | 'LIMIT' | 'INTERNAL'): StartedAction => ({ outcome: { status: 'blocked', message, code }, done: Promise.resolve() });
+  const preset = presetId !== HANDMADE_PRESET_ID ? getStylePreset(presetId) : undefined;
+  if (!preset) return blocked("That look isn't one of the presets.", 'BAD_REQUEST');
+  const doc = ctx.session.doc;
+  const name = `the look of ${preset.name}`;
+  // The same rule as a tap: the flag admits the person, the book is not handmade, and a stranger's sample never joins
+  // the person's own drawings.
+  if (!presetBoardOn(ctx.caps) || !styleSamplesOn(ctx.caps) || !isSampleLook(preset.id) || doc.handmade || handSamplesOf(doc).length > 0) {
+    return blocked(`${name[0]!.toUpperCase()}${name.slice(1)} can't be put back here.`, 'CONFLICT');
+  }
+  if (styleSamplesOf(doc).some((r) => r.provenance?.kind === 'preset' && r.provenance.presetId === preset.id)) {
+    return { outcome: { status: 'done', message: `${name[0]!.toUpperCase()}${name.slice(1)} is already there.` }, done: Promise.resolve() };
+  }
+  let preview: AssetRef | null = null;
+  try {
+    preview = await boardLookup(preset.id);
+  } catch (err) {
+    logger.warn('comic_use_preset_board_lookup_failed', { message: (err as Error)?.message });
+  }
+  const art = preview ? await presetArtRef(ctx, preset.id, preview) : null;
+  if (!art) return blocked(`The picture of ${name} couldn't be loaded.`, 'INTERNAL');
+  const live = ctx.session.doc;
+  const away: DocOp[] = styleSamplesOf(live)
+    .filter((r) => r.provenance?.kind === 'preset' || r.provenance?.kind === 'original')
+    .map((r): DocOp => ({ op: 'ref_remove', owner: { kind: 'style' }, path: r.path }));
+  const base = away.length ? applyOps(live, away) : live;
+  const plan = planRefAdds(base, { kind: 'style' }, [art]);
+  if (!plan.added) {
+    void ctx.assets.remove([art.path]).catch(() => undefined);
+    return blocked(plan.message || 'There is no room for its picture in Style.', 'LIMIT');
+  }
+  const placed = restorePlacementOps(applyOps(base, plan.ops), restore, plan.refs);
+  const ops = [...away, ...plan.ops, ...placed];
+  ctx.session.commit(ops, { origin, label: `Put back ${name}` });
+  void ctx.publishUrls([art.path, ...(art.variants || []).map((v) => v.path)]).catch(() => undefined);
+  measureAfter(ctx, ops);
+  return { outcome: { status: 'done', message: `Put back ${name}. ${FREE_NOTE}` }, done: Promise.resolve() };
+}
+
 /**
  * library_use { itemId, to?, role? } (STY-4, style-from-drawings.md § Reuse and refusals) — FREE, software only: a
  * picture from another of the person's own comics or from their Image workspace becomes the look (a sample the drawings
@@ -243,11 +327,18 @@ export async function runLibraryUse(ctx: StudioContext, action: LibraryUseAction
   // book keeps its own look: adoptItem refuses the tap in one sentence.
   const item = parseItemId(action.itemId);
   const doc = ctx.session.doc;
+  // An Undo putting back the Library look another one replaced: its pictures where they were, nothing else touched.
+  const restore = (item?.kind === 'preset' || item?.kind === 'original') && (!action.to || action.to.kind === 'style') ? normalizeLookRestore(action.restore) : undefined;
   if (item?.kind === 'preset' && !doc.handmade) {
+    if (restore) return restorePresetLook(ctx, item.presetId, restore, origin);
     const swap = libraryLookLed(doc) ? { switchFrom: 'samples' as const } : {};
     return runUsePreset(ctx, { type: 'use_preset', presetId: item.presetId, withBoard: true, ...swap }, { confirmed: false, ...(opts ?? {}), origin });
   }
-  const result = await adoptItem(ctx, { itemId: action.itemId, ...(action.to ? { to: action.to } : {}), ...(action.role ? { role: action.role } : {}) }, { origin });
+  const result = await adoptItem(
+    ctx,
+    { itemId: action.itemId, ...(action.to ? { to: action.to } : {}), ...(action.role ? { role: action.role } : {}), ...(restore ? { restore } : {}) },
+    { origin }
+  );
   if (result.ok === true) {
     const message = result.already ? result.message : `${result.message} ${FREE_NOTE}`;
     return { outcome: { status: 'done', message }, done: Promise.resolve() };

@@ -91,8 +91,10 @@ async function runAskedPicture(ctx: StudioContext, found: { msg: Msg; card: Opti
   if (found.card.answered?.length) return refused('That question was already answered.');
   const settle = settleOf(buildSettleIndex(ctx.session.doc), found.msg, found.card);
   if (!settle || settle.state === 'settled') return refused('That question was replaced — ask the Director again.');
-  // No collectCard: a picture a rule blocks posts its own note (one sentence and the closest looks).
-  const started = await startAction(ctx, act as StudioAction, { confirmed: true, origin: 'user' });
+  // No collectCard: a picture a rule blocks posts its own note (one sentence and the closest looks). A card's tile adopts
+  // as a tap does: only an Undo carries a restore.
+  const { restore: _restore, ...use } = act as Extract<StudioAction, { type: 'library_use' }>;
+  const started = await startAction(ctx, use as StudioAction, { confirmed: true, origin: 'user' });
   if (started.outcome.status !== 'done') return started;
   const fresh = findPickedCard(ctx, found.msg.id, found.card.id);
   if (fresh && !fresh.card.answered?.length) {

@@ -276,6 +276,24 @@ describe('the Undo of a look that replaced another (one Library look at a time)'
     expect(adoptUndoLeadAfter(undo)).toEqual([{ op: 'style_lead', lead: null, strength: 'exact' }]);
   });
 
+  it('the Undo carries how A sat in Style, and the lead after it is read as it is when Undo is tapped', () => {
+    const a = crop('harbor', 'The Harbor That Listened');
+    const withA = doc((d) => {
+      d.style = { ...d.style, status: 'drafted', lead: 'samples', strength: 'exact', refs: [mine, { ...a, dhash: 'abcd', best: true }] };
+    });
+    const undo = adoptUndoOf(withA, 'original:fox', STYLE);
+    expect(undo.restore).toEqual({ pictures: [{ dhash: 'abcd', at: 1, best: true }] });
+    const withB = adopted(withA, [crop('fox', 'The Fox Who Borrowed Tomorrow')]);
+    // Still leading: Exactly again (a preset's picture would have made it Inspired; that is the adoption's to give back).
+    expect(adoptUndoLeadAfter(undo, withB)).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'exact' }]);
+    expect(adoptUndoLeadAfter(undo, { ...withB, style: { ...withB.style, strength: 'inspired' } })).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'exact' }]);
+    // Turned off since (in Style, or by the Director): it stays off, at the strength it had before the adoption.
+    const { lead: _lead, ...unled } = withB.style;
+    expect(adoptUndoLeadAfter(undo, { ...withB, style: { ...unled, strength: 'inspired' } })).toEqual([{ op: 'style_lead', lead: null, strength: 'exact' }]);
+    // No Library look replaced: nothing to carry.
+    expect(adoptUndoOf(doc((d) => (d.style = { ...d.style, refs: [mine] })), 'original:fox', STYLE).restore).toBeUndefined();
+  });
+
   it('no Library look before: nothing to adopt again, and the drawings and the lead are exactly as they were', () => {
     const before = doc((d) => {
       d.style = { ...d.style, status: 'drafted', lead: 'samples', strength: 'exact', refs: [mine] };

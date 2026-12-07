@@ -10,6 +10,7 @@ import { refsOf } from '../../../shared/comic/refs';
 import { itemIdOf, kitKeyOfLook, kitLookId, labelMidSentence, parseItemId, sourceItemsOf, type SourceItemKind } from '../../../shared/comic/style/sourceRules';
 import { kitLookWords, kitOf } from '../../../shared/comic/originalStyles';
 import { styleSamplesOf } from '../../../shared/comic/style/sampleSet';
+import { lookRestoreOf, type LookRestore } from '../../../shared/comic/style/lookRestore';
 import { libraryLookOf } from './drawingsModel';
 
 // ── Tabs ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -176,6 +177,9 @@ export interface AdoptUndo {
   replaced?: string;
   /** Its name, for the line when it can't be put back. */
   replacedTitle?: string;
+  /** How it sat in Style (where its pictures were, starred or hidden, a Studio Original's Look card corrections): the
+   *  server puts it back exactly so (library_use `restore`), so the pages drawn in it read current again. */
+  restore?: LookRestore;
 }
 
 /** A Studio Original's or a preset's look (the ones that make way for each other), by its item id. */
@@ -197,6 +201,7 @@ export const replacedLookOf = (doc: Pick<ComicDoc, 'style'>, itemId: string): { 
 
 export const adoptUndoOf = (doc: ComicDoc, itemId: string, owner: RefOwner): AdoptUndo => {
   const replaced = owner.kind === 'style' ? replacedLookOf(doc, itemId) : undefined;
+  const restore = replaced ? lookRestoreOf(doc, replaced.itemId) : undefined;
   return {
     itemId,
     owner,
@@ -204,7 +209,8 @@ export const adoptUndoOf = (doc: ComicDoc, itemId: string, owner: RefOwner): Ado
     ledBefore: doc.style.lead === 'samples',
     statusBefore: doc.style.status,
     ...(doc.style.strength ? { strengthBefore: doc.style.strength } : {}),
-    ...(replaced ? { replaced: replaced.itemId, replacedTitle: replaced.title } : {})
+    ...(replaced ? { replaced: replaced.itemId, replacedTitle: replaced.title } : {}),
+    ...(restore ? { restore } : {})
   };
 };
 
@@ -241,14 +247,20 @@ export const adoptUndoReadopt = (doc: ComicDoc | null | undefined, undo: AdoptUn
 };
 
 /**
- * After the replaced look is back, the lead as it was: adopting it again makes it lead at Inspired (or keeps a lead that
- * is already on), so a look that was in Style without leading has the lead put back off with the strength it had, and a
- * look that led at Exactly leads at Exactly again. Nothing when it led at Inspired.
+ * After the replaced look is back, the lead as it was (`atTap`: the doc when Undo was tapped). A look that was in Style
+ * without leading has the lead put back off with the strength it had; a lead turned off after the adoption (in Style, or
+ * by the Director) stays off; a look that led at Exactly leads at Exactly again. Nothing when it led at Inspired. The
+ * strength is the one chosen since when there is one (Exactly), else the one from before (an adoption only ever sets
+ * Inspired, and that is its to give back). A put-back (library_use `restore`) leaves the lead as it is, so these only
+ * say it again; a plain adoption would make it lead at Inspired.
  */
-export const adoptUndoLeadAfter = (undo: AdoptUndo): DocOp[] => {
+export const adoptUndoLeadAfter = (undo: AdoptUndo, atTap?: Pick<ComicDoc, 'style'> | null): DocOp[] => {
   if (undo.owner.kind !== 'style') return [];
   if (!undo.ledBefore) return [{ op: 'style_lead', lead: null, strength: undo.strengthBefore ?? null }];
-  return undo.strengthBefore && undo.strengthBefore !== 'inspired' ? [{ op: 'style_lead', lead: 'samples', strength: undo.strengthBefore }] : [];
+  const since = atTap?.style.strength;
+  const strength = since && since !== 'inspired' ? since : undo.strengthBefore;
+  if (atTap && atTap.style.lead !== 'samples') return [{ op: 'style_lead', lead: null, strength: strength ?? null }];
+  return strength && strength !== 'inspired' ? [{ op: 'style_lead', lead: 'samples', strength }] : [];
 };
 
 // ── Where a sample came from (the Look card's strip) ──────────────────────────────────────────────────────────

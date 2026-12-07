@@ -149,6 +149,7 @@ import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeR
 export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch, SharePatch } from './handmade/ops.js';
 // --- Your drawings lead: who leads the look, the sample strip, the measured hand ---
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
+import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
@@ -520,8 +521,10 @@ export type StudioAction =
   | { type: 'library_save'; target: { kind: 'character' | 'place'; id: string } | { kind: 'style' }; name?: string } // wave 3
   /** STY-4: adopt a picture the person already has (another of their comics `comic:<projectId>:<path>`, their Image
    *  workspace `image:<file>`) into this comic, free: the look (default; `role` 'sample' or 'inspiration'), a character
-   *  or a place (server/src/comic/style/adopt.ts). */
-  | { type: 'library_use'; itemId: string; to?: RefOwner; role?: 'sample' | 'inspiration' }
+   *  or a place (server/src/comic/style/adopt.ts). `restore` (an Undo putting back a Studio Original's or a preset's look
+   *  that another one replaced, style/lookRestore.ts): only its pictures come back, where they were, with the person's
+   *  corrections on a Studio Original's rows; a preset's words, the colour mode and the conversation are left as they are. */
+  | { type: 'library_use'; itemId: string; to?: RefOwner; role?: 'sample' | 'inspiration'; restore?: LookRestore }
   | { type: 'import_classic_cast'; projectId: string; names?: string[] } // wave 3, owner's own data only
   /** models.md §3.4 item 7: the ONLY path that changes doc.imageModel after the lock. `ack: true` is the user's
    *  confirm ("consistency can be affected"); `quotedUsd` is the redraw quote shown (re-gated on drift). Non-spend:

@@ -3,7 +3,8 @@
 // picture options run pick_option (the server adopts and answers the question in one go). The Undo is read when it is
 // tapped: it removes every copy of that picture the adoption added (ref_remove) and gives the lead back when the
 // adoption took it, so a later edit is never undone by mistake. A Studio Original's or a preset's look that the adoption
-// replaced (one Library look at a time) is adopted again through the server (library_use). The toast is the timeline's
+// replaced (one Library look at a time) is put back through the server (library_use with `restore`): its pictures where
+// they sat, starred and hidden as they were, and a Studio Original's Look card corrections. The toast is the timeline's
 // UndoToast (one app slot). undoAdoption is the one Undo every "Use this look" offers: the sheet's tiles, the Library's
 // and the End card's button (PendingLookAdopt), the chat's picture options, and the Style panel's preset row.
 //
@@ -170,9 +171,10 @@ export const putBackFailedWords = (title: string | undefined): string =>
 
 /**
  * The one Undo of an adoption, read on the doc as it is when tapped (sourceModel adoptUndoOps): the copies it added and
- * the lead it took, with `extra` (a preset's words) in the same patch. Then the Library look it replaced, adopted again
- * through the server (library_use, free: provenance is never written by a client), and, when that look was in Style
- * without leading, the lead put back off. `studio` is read again at each step (the doc moves on between them).
+ * the lead it took, with `extra` (a preset's words) in the same patch. Then the Library look it replaced, put back
+ * through the server (library_use with `restore`, free: provenance is never written by a client) where its pictures
+ * were, with its Look card corrections and nothing else changed, and the lead as it was (adoptUndoLeadAfter). `studio`
+ * is read again at each step (the doc moves on between them).
  */
 export async function undoAdoption(studio: () => Pick<StudioController, 'doc' | 'patch' | 'act'>, undo: AdoptUndo, label: string, extra: readonly DocOp[] = []): Promise<void> {
   const doc = studio().doc;
@@ -188,7 +190,7 @@ export async function undoAdoption(studio: () => Pick<StudioController, 'doc' | 
   if (!readopt) return;
   let out: ReturnType<typeof actOutcomeOf> = null;
   try {
-    out = actOutcomeOf(await studio().act({ type: 'library_use', itemId: readopt }));
+    out = actOutcomeOf(await studio().act({ type: 'library_use', itemId: readopt, ...(undo.restore ? { restore: undo.restore } : {}) }));
   } catch {
     showToast({ title: putBackFailedWords(undo.replacedTitle) });
     return;
@@ -198,7 +200,7 @@ export async function undoAdoption(studio: () => Pick<StudioController, 'doc' | 
     showToast({ title: putBackFailedWords(undo.replacedTitle) });
     return;
   }
-  const leadOff = adoptUndoLeadAfter(undo);
+  const leadOff = adoptUndoLeadAfter(undo, doc);
   if (leadOff.length) await studio().patch(leadOff, { undo: false, label }).catch(() => undefined);
 }
 

@@ -25,7 +25,7 @@
 // look is led by it: lead 'samples' at Inspired (published art stays Inspired, owner decision 10; Exactly stays a tap
 // away), another kit's crops taken out, and the profile carrying the kit (StyleProfile.original). Free, with Undo.
 
-import { newId, SOURCE_CODES, type AssetRef, type ComicDoc, type RefAsset, type RefOwner, type RefProvenance, type SourceCode, type SourceNoteCard, type SourceOffer } from '../../../../shared/comic/doc.js';
+import { newId, SOURCE_CODES, type AssetRef, type ComicDoc, type RefAsset, type RefOwner, type RefProvenance, type SourceCode, type SourceNoteCard, type SourceOffer, type StyleOriginalLook } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
 import { HELD_TITLES, isKitKey, kitLookWords, kitOf, originalLookOf, type OriginalKitCrop, type PublishableOriginalKey } from '../../../../shared/comic/originalStyles.js';
 import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
@@ -34,6 +34,7 @@ import { refsOf } from '../../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../../shared/comic/safety.js';
 import { KIT_RATING, decideSource, heldClosest, isWebLink, itemIdOf, labelMidSentence, looksFor, parseItemId, sourceItemsOf, type LookTarget, type SourceFacts, type SourceItem, type SourceItemId } from '../../../../shared/comic/style/sourceRules.js';
 import { withLeadDrafted } from '../../../../shared/comic/style/ops.js';
+import { restorePlacementOps, type LookRestore } from '../../../../shared/comic/style/lookRestore.js';
 import { COMIC_PRIVATE_BUCKET } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { logSourceAdopt, logSourceRefusal } from '../counters.js';
@@ -187,6 +188,8 @@ export interface AdoptInput {
   itemId: string;
   to?: RefOwner;
   role?: 'sample' | 'inspiration';
+  /** An Undo putting back a Studio Original's look another one replaced (checked: actions/library.ts normalizeLookRestore). */
+  restore?: LookRestore;
 }
 
 export type AdoptResult =
@@ -300,7 +303,7 @@ export async function adoptItem(ctx: StudioContext, input: AdoptInput, opts: { o
   if (busy.has(key)) return { ok: true, added: [], already: true, from: id.kind, label: 'That picture', led: false, to, message: 'That picture is already on its way.' };
   busy.add(key);
   try {
-    if (id.kind === 'original') return await adoptOriginal(ctx, id.key, itemId, opts.origin ?? 'user');
+    if (id.kind === 'original') return await adoptOriginal(ctx, id.key, itemId, opts.origin ?? 'user', input.restore);
     // A preset's art is adopted with its words (actions/library.ts runUsePreset), never alone.
     if (id.kind === 'preset') return miss('not_found');
     return await adoptLocked(ctx, id, itemId, to, input.role, opts.origin ?? 'user');
@@ -473,10 +476,32 @@ const makeWay = (doc: ComicDoc, key: string): RefAsset[] =>
 export { kitLookWords };
 
 /**
- * Adopt a Studio Original's look into this comic's Style (see the file comment). Nothing is read from the network: the
- * pages are this machine's own files, checked against the kit's hashes; a mismatch adds nothing.
+ * The kit's look with the person's corrections an Undo carries back (LookRestore: picks, own words, "Not this", the mix),
+ * for originalLookOf to keep as it keeps them for the same kit measured again. Undefined when the Undo carries none.
  */
-export async function adoptOriginal(ctx: StudioContext, key: string, itemId: string, origin: 'user' | 'director'): Promise<AdoptResult> {
+const restoredLookOf = (kit: NonNullable<ReturnType<typeof kitOf>>, restore: LookRestore | undefined): StyleOriginalLook | undefined => {
+  if (!restore || (!restore.traits?.length && !restore.mix && restore.mixedAt === undefined)) return undefined;
+  const look = originalLookOf(kit);
+  return {
+    ...look,
+    traits: look.traits.map((t) => {
+      const was = restore.traits?.find((x) => x.axis === t.axis);
+      if (!was) return t;
+      return { ...t, ...(typeof was.choice === 'number' && was.choice < t.alts.length ? { choice: was.choice } : {}), ...(was.custom ? { custom: was.custom } : {}), ...(was.off ? { off: true } : {}) };
+    }),
+    ...(restore.mix && Object.keys(restore.mix).length ? { mix: { ...restore.mix } } : {}),
+    ...(restore.mixedAt !== undefined ? { mixedAt: restore.mixedAt } : {})
+  };
+};
+
+/**
+ * Adopt a Studio Original's look into this comic's Style (see the file comment). Nothing is read from the network: the
+ * pages are this machine's own files, checked against the kit's hashes; a mismatch adds nothing. With `restore` (an Undo
+ * putting this look back after another replaced it), its pictures go back where they were, starred or hidden as they
+ * were, with the person's corrections on its Look card; the lead is left as it is, and it is not counted as a new
+ * adoption.
+ */
+export async function adoptOriginal(ctx: StudioContext, key: string, itemId: string, origin: 'user' | 'director', restore?: LookRestore): Promise<AdoptResult> {
   const doc = ctx.session.doc;
   // Every caller (library_use, a new comic's styleSource, a Director pick) meets the same rule as adoptItem's.
   if (doc.handmade) return miss('handmade');
@@ -543,26 +568,34 @@ export async function adoptOriginal(ctx: StudioContext, key: string, itemId: str
     return { ok: true, added: [], already: true, from: 'original', title: kit.title, label: words, led: false, to, message: `${words[0]!.toUpperCase()}${words.slice(1)} is already there.` };
   }
   const removeOps: DocOp[] = makeWay(live, kit.key).map((r) => ({ op: 'ref_remove', owner: to, path: r.path }));
-  const plan = planRefAdds(removeOps.length ? applyOps(live, removeOps) : live, to, saved);
+  const base = removeOps.length ? applyOps(live, removeOps) : live;
+  const plan = planRefAdds(base, to, saved);
   if (plan.added < saved.length) {
     undoSaved();
     return miss('full', plan.message || limitMessage(live, to));
   }
+  // An Undo: the pictures where they were (the same crops cut to the same bytes), starred or hidden as they were.
+  const placed = restore ? restorePlacementOps(applyOps(base, plan.ops), restore, plan.refs) : [];
   // Led by the look at Inspired (published art), unless the person's own drawings already lead (then the two mix, and
-  // the strength they chose stays).
-  const leads = live.style.lead !== 'samples';
+  // the strength they chose stays). An Undo leaves the lead as it is now: its own patch puts it back as it was.
+  const leads = !restore && live.style.lead !== 'samples';
   const leadOps: DocOp[] = leads ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
-  const ops = withLeadDrafted(live, [...removeOps, ...plan.ops, ...leadOps]);
-  ctx.session.commit(ops, { origin, label: `Added ${kitLookWords(kit.title)}` });
-  // The look itself (server-only) at once: the kit's words and numbers, with what the person did to the same kit kept, and
-  // mixed with the drawings when they are measured already (else the measure that follows mixes it in).
-  const now = profileNow(ctx.session.doc);
-  if (now !== undefined && !sameMeasure(ctx.session.doc.style.profile, now)) {
+  const ops = withLeadDrafted(live, [...removeOps, ...plan.ops, ...placed, ...leadOps]);
+  ctx.session.commit(ops, { origin, label: `${restore ? 'Put back' : 'Added'} ${kitLookWords(kit.title)}` });
+  // The look itself (server-only) at once: the kit's words and numbers, with what the person did to the same kit kept (or
+  // what an Undo carries back), and mixed with the drawings when they are measured already (else the measure that follows
+  // mixes it in, keeping what is written here).
+  const restored = restoredLookOf(kit, restore);
+  const doc1 = ctx.session.doc;
+  const now = profileNow(doc1, Date.now(), restored);
+  if (now !== undefined && !sameMeasure(doc1.style.profile, now)) {
     ctx.session.commit([{ op: 'style_profile', fps: [], profile: now }], { origin: 'job', label: 'Measure your drawings' });
+  } else if (now === undefined && restored && doc1.style.profile) {
+    ctx.session.commit([{ op: 'style_profile', fps: [], profile: { ...doc1.style.profile, original: originalLookOf(kit, restored) } }], { origin: 'job', label: 'Measure your drawings' });
   }
   void ctx.publishUrls(saved.flatMap((r) => [r.path, ...(r.variants || []).map((v) => v.path)])).catch(() => undefined);
   measureAfter(ctx, ops);
-  logSourceAdopt('original', 'style');
+  if (!restore) logSourceAdopt('original', 'style');
   return {
     ok: true,
     added: saved.map((r) => r.path),

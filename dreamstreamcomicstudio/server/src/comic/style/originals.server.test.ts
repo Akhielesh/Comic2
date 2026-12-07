@@ -24,7 +24,9 @@ vi.mock('../../lib/logger.js', () => ({
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
 import type { Card, ComicDoc, RefAsset } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { KIT_KEYS, ORIGINAL_STYLE_KITS } from '../../../../shared/comic/originalStyles.js';
+import { KIT_KEYS, ORIGINAL_STYLE_KITS, kitTraitId } from '../../../../shared/comic/originalStyles.js';
+import { drawnLookOf } from '../../../../shared/comic/style/drawnLook.js';
+import { lookRestoreOf } from '../../../../shared/comic/style/lookRestore.js';
 import { bandsOf, STYLE_MEASURES } from '../../../../shared/comic/style/fingerprint.js';
 import { kitFps, kitOnly, lookProfileOf, mixedOf, originalMeasures, presetArtLed } from '../../../../shared/comic/style/mix.js';
 import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
@@ -339,6 +341,76 @@ describe('mixing with the person’s own drawings (the measure)', () => {
     expect(doc().style.profile?.samples).toEqual([D1]);
     expect(doc().style.lead).toBe('samples');
   });
+
+  it('the Undo’s put-back (library_use with restore): the crops where they were, starred and hidden as they were, with the Look card’s corrections and mix; the pages drawn in it read current again; the lead stays; not counted', async () => {
+    const { ctx, doc } = mixedSetup();
+    await measureStyleSamples(ctx);
+    await adoptItem(ctx, { itemId: 'original:harbor' });
+    await ctx.settled();
+    const crops = kitRefs(doc()).map((r) => r.path);
+    expect(crops.length).toBeGreaterThanOrEqual(2);
+    const first = HARBOR.profile.traits.find((t) => t.alts.length >= 2)!.axis;
+    const second = HARBOR.profile.traits.find((t) => t.axis !== first)!.axis;
+    const fixes: DocOp[] = [
+      { op: 'ref_move', owner: { kind: 'style' }, path: crops[1]!, to: 0 },
+      { op: 'style_sample', path: crops[1]!, best: true },
+      { op: 'style_sample', path: crops[0]!, hidden: true },
+      { op: 'style_trait', id: kitTraitId('harbor', first), choice: 1 },
+      { op: 'style_trait', id: kitTraitId('harbor', second), custom: 'soft grey washes' },
+      { op: 'style_mix', axis: 'colour', from: 'samples' }
+    ];
+    expect((await startAction(ctx, { type: 'patch', ops: fixes }, { confirmed: false, origin: 'user' })).outcome.status).toBe('done');
+    await ctx.settled();
+    const was = doc();
+    const restore = lookRestoreOf(was, 'original:harbor')!;
+    expect(restore.pictures).toHaveLength(crops.length);
+    expect(restore.traits).toHaveLength(2);
+    expect(restore.mix).toEqual({ colour: 'samples' });
+    const look = drawnLookOf(was);
+    // Another Studio Original's look replaces it; the Undo takes those crops away (its patch), then puts this one back.
+    await startAction(ctx, { type: 'library_use', itemId: 'original:fox' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    expect(drawnLookOf(doc())).not.toEqual(look);
+    const away: DocOp[] = kitRefs(doc()).map((r) => ({ op: 'ref_remove', owner: { kind: 'style' }, path: r.path }));
+    await startAction(ctx, { type: 'patch', ops: away }, { confirmed: false, origin: 'user' });
+    logged.lines.length = 0;
+    const back = await startAction(ctx, { type: 'library_use', itemId: 'original:harbor', restore }, { confirmed: true, origin: 'user' });
+    expect(back.outcome.status).toBe('done');
+    await ctx.settled();
+    const now = doc();
+    const shape = (d: ComicDoc) => d.style.refs.map((r) => [r.provenance?.kind ?? 'own', r.dhash ?? r.path, !!r.best, !!r.hidden]);
+    expect(shape(now)).toEqual(shape(was));
+    const traits = now.style.profile?.original?.traits ?? [];
+    expect(traits.find((t) => t.axis === first)?.choice).toBe(1);
+    expect(traits.find((t) => t.axis === second)?.custom).toBe('soft grey washes');
+    expect(now.style.profile?.original?.mix).toEqual({ colour: 'samples' });
+    expect(drawnLookOf(now)).toEqual(look);
+    expect(now.style).toMatchObject({ lead: 'samples', strength: 'exact' });
+    expect(logged.lines.filter(([e]) => e === 'comic_source_adopt')).toEqual([]);
+    expect(ctx.billingFake.reserves).toEqual([]);
+  });
+
+  it('a restore a client made up is checked field by field: the person’s words as a Look card edit, no other axis, no time from the future', async () => {
+    const { ctx, doc } = mixedSetup();
+    await measureStyleSamples(ctx);
+    const axis = HARBOR.profile.traits[0]!.axis;
+    const restore = {
+      pictures: [{ at: 0, dhash: 'not hex!', best: true, extra: 'x' }, { at: -4 }, 'nope'],
+      traits: [{ axis, custom: `  ${'w'.repeat(400)}  ` }, { axis: 'smell', choice: 1 }, { axis, choice: 2 }],
+      mix: { colour: 'samples', lines: 'everything' },
+      mixedAt: Date.now() + 86_400_000
+    };
+    const out = await startAction(ctx, { type: 'library_use', itemId: 'original:harbor', restore } as never, { confirmed: true, origin: 'user' });
+    expect(out.outcome.status).toBe('done');
+    await ctx.settled();
+    const original = doc().style.profile?.original;
+    const custom = original?.traits.find((t) => t.axis === axis)?.custom ?? '';
+    expect(custom.length).toBeGreaterThan(0);
+    expect(custom.length).toBeLessThanOrEqual(90);
+    expect(original?.mix).toEqual({ colour: 'samples' });
+    expect(original?.mixedAt).toBeUndefined();
+    expect(doc().style.refs.some((r) => (r as unknown as Record<string, unknown>).extra !== undefined)).toBe(false);
+  });
 });
 
 describe('the title exemption (one rule; LAY-5 reuses it)', () => {
@@ -572,6 +644,41 @@ describe('a preset’s sample picture (COMIC_LIBRARY_PRESET_BOARD)', () => {
     expect(presetArtLed(doc())).toBe(true);
     expect(ctx.billingFake.reserves).toEqual([]);
     await ctx.settled();
+  });
+
+  it('the Undo’s put-back of a preset’s picture (library_use with restore): its picture only, where it was; the words, the colour mode, the lead and the conversation stay as the Undo left them; not counted', async () => {
+    const { ctx, doc } = setup(hereDoc(), { ...ON, presetBoard: true });
+    await allPreviews(ctx);
+    // Noir's picture in Style, then Watercolour's words from the grid (the picture stays, not leading).
+    await startAction(ctx, { type: 'library_use', itemId: 'preset:noir-ink' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    await startAction(ctx, { type: 'use_preset', presetId: 'watercolor-storybook', switchFrom: 'samples' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    const was = doc();
+    expect(presetOf(was)).toEqual(['noir-ink']);
+    expect(was.style.presetId).toBe('watercolor-storybook');
+    expect(was.style.lead).toBeUndefined();
+    const restore = lookRestoreOf(was, 'preset:noir-ink')!;
+    const words = (d: ComicDoc) => ({ presetId: d.style.presetId, name: d.style.name, spec: d.style.spec, palette: d.style.palette, linework: d.style.linework, avoid: d.style.avoid, colorMode: d.format.colorMode });
+    // A Studio Original's look replaces it; its Undo takes those crops and the lead away (its patch), then puts Noir's back.
+    await startAction(ctx, { type: 'library_use', itemId: 'original:fox' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    const away: DocOp[] = [...kitRefs(doc()).map((r): DocOp => ({ op: 'ref_remove', owner: { kind: 'style' }, path: r.path })), { op: 'style_lead', lead: null, strength: was.style.strength ?? null }];
+    await startAction(ctx, { type: 'patch', ops: away }, { confirmed: false, origin: 'user' });
+    await ctx.settled();
+    const said = doc().conversation.length;
+    logged.lines.length = 0;
+    const back = await startAction(ctx, { type: 'library_use', itemId: 'preset:noir-ink', restore }, { confirmed: true, origin: 'user' });
+    expect(back.outcome).toMatchObject({ status: 'done' });
+    expect(back.outcome.message).not.toMatch(/Style set to|out of date/);
+    await ctx.settled();
+    expect(presetOf(doc())).toEqual(['noir-ink']);
+    expect(kitRefs(doc())).toEqual([]);
+    expect(words(doc())).toEqual(words(was));
+    expect(doc().style.lead).toBeUndefined();
+    expect(doc().conversation.length).toBe(said);
+    expect(logged.lines.filter(([e]) => e === 'comic_source_adopt')).toEqual([]);
+    expect(ctx.billingFake.reserves).toEqual([]);
   });
 
   it('a Studio Original’s look, then a preset with no picture to show: its words lead, the Original’s crops stay in Style', async () => {

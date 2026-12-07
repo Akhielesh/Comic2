@@ -815,13 +815,21 @@ the chat, and the Style panel's preset row. It is worked out when Undo is tapped
 
 1. One change takes back what this adoption added (its pictures, the lead it took, a look nobody had chosen yet back to
    empty, and on the preset row the words and the colour mode).
-2. If it replaced another look (`AdoptUndo.replaced`, read from Style before the tap), that look is adopted again with
-   `library_use`, free. Where its pictures come from is written by the server, never by the client. The server also
-   takes away any other Library look's pictures still there (`makeWay`, `runUsePreset`).
-3. The lead as it was: a look that was in Style without leading has the lead put back off, and a look that led at
-   Exactly leads at Exactly again (adopting it again leads at Inspired).
+2. If it replaced another look (`AdoptUndo.replaced`, read from Style before the tap), that look is put back with
+   `library_use` and a `restore`, free (`shared/comic/style/lookRestore.ts`: read before the tap by `lookRestoreOf`).
+   The restore says where each of its pictures sat in Style, which was starred or hidden, and for a Studio Original
+   the person's corrections on its Look card rows (a pick, their own words, Not this) and which rows followed it. The
+   server checks every field again (`actions/library.ts` `normalizeLookRestore`: own words pass the same check as a
+   Look card edit), adds the look's pictures as new files, puts each one where it was (matched by its bytes,
+   `restorePlacementOps`), and keeps the corrections and the mix. Nothing else changes: a preset's words and colour
+   mode stay the ones the Undo put back, no line is posted in the conversation, the lead is left as it is, and the
+   put-back is not counted as a new adoption. Where its pictures come from is written by the server, never by the
+   client. The server also takes away any other Library look's pictures still there (`makeWay`).
+3. The lead as it was: a look that was in Style without leading has the lead put back off, a lead turned off after the
+   adoption (in Style, or by the Director) stays off, and a look that led at Exactly leads at Exactly again.
 
-So A, then B, then Undo gives A, and the pages drawn in A are current again (§2 When a page goes out of date). With no
+So A, then B, then Undo gives A exactly as it was, and the pages drawn in A are current again (§2 When a page goes out
+of date). With no
 Library look before, Undo only takes B away: the person's own drawings and the lead are exactly as they were. Nothing
 is adopted again once the person has moved on (B's pictures already gone, or A back some other way). If A can't be
 added again, one line says so: "The look of The Harbor That Listened couldn't be put back. Use this look to add it
@@ -868,11 +876,15 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
   from another look are not weighed), `style/check.test.ts` (the Redraw closer words for those rows),
   `style/mix.test.ts` (a Library look's removal has no studio Undo), `style/sourceModel.test.ts` and
   `style/undoAdoption.test.tsx` (A then B then Undo gives A, a preset then an Original then Undo gives the preset with
-  its Exactly, no Library look before leaves the drawings and the lead as they were, one line when it can't be put
+  its Exactly, no Library look before leaves the drawings and the lead as they were, A's pictures back where they
+  were, starred and hidden, a preset's words kept, a lead turned off after B stays off, one line when it can't be put
   back, the End card's button), `PresetLookRow.test.tsx` (the preset row runs the same Undo),
+  `shared/comic/style/lookRestore.test.ts` (what the restore carries and where the pictures go),
   `style/originals.server.test.ts` (library_use of the first look while the second is there takes the second's
-  pictures away), `shared/comic/style/samples.test.ts` and `server/src/comic/session.test.ts` (when a page goes out of
-  date, a save and a reload keep it current, the other hashes unchanged), `YourDrawingsTile.test.tsx` and
+  pictures away; the put-back of a Studio Original keeps its places, star, hide, Look card corrections and mix, and
+  its pages' look; the put-back of a preset's picture keeps the words, the colour mode, the lead and the conversation;
+  a made-up restore is checked field by field), `shared/comic/style/samples.test.ts` and `server/src/comic/session.test.ts`
+  (when a page goes out of date, a save and a reload keep it current, the other hashes unchanged), `YourDrawingsTile.test.tsx` and
   `drawingsModel.test.ts` (the look named, its whole removal and its Undo by `library_use`, the kids' version without
   a switch), `styleSamples.server.test.ts` (a young creator's Exactly), `director.test.ts` (kit titles in a refusal
   note).
@@ -881,8 +893,7 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
 
 - A member's opt-in to let others borrow their look (owner decision 9).
 - Tide and Bubble as sources (held, owner decision 11).
-- An Undo that adopts a Studio Original's look again does not bring back the picks made on its Look card before it
-  was replaced; "Only my drawings" does not keep the mix choices for its Undo.
+- "Only my drawings" does not keep the mix choices for its Undo.
 - Kit crops are cut from a fixed set of boxes; a person cannot pick their own crop of an Original.
 - The End card's Use this look opens the Library's sheet on that book (the reader stays read-only and never reads the
   reader's comics).

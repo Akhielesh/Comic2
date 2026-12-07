@@ -8,8 +8,8 @@
 // is on, and only while the person's own drawings are not in Style (the server never mixes a stranger's sample with
 // them; the preset tiles above still apply the words as before). A separate row, because a button cannot sit inside
 // a radio. The Undo is read when it is tapped: it removes the picture this tap added, puts the words, the colour mode
-// and the lead back, and re-adds a Studio Original's look or another preset's picture the tap replaced (library_use,
-// as "Only my drawings" does: provenance is never taken from a client). It is the same Undo as every other "Use this
+// and the lead back, and puts back a Studio Original's look or another preset's picture the tap replaced (library_use
+// with `restore`: provenance is never taken from a client). It is the same Undo as every other "Use this
 // look" (useAdopt.tsx undoAdoption), with the preset's words in its patch. Nothing here is fetched or repeats.
 
 import React, { useEffect, useRef, useState } from 'react';
