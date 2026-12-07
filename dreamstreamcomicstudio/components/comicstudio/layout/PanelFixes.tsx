@@ -190,7 +190,9 @@ export const PanelFixes: React.FC<PanelFixesProps> = ({ studio, pageId, panelId,
                 : '';
 
   return (
-    <section aria-labelledby={headingId} data-testid="panel-fixes" data-view={view.kind} className={cn('min-w-0', className)}>
+    // Under reduced motion no button here eases (its focus ring or the sheet's reveal would otherwise transition when
+    // the first chip takes focus as the sheet opens).
+    <section aria-labelledby={headingId} data-testid="panel-fixes" data-view={view.kind} className={cn('min-w-0 motion-reduce:[&_button]:transition-none', className)}>
       <h3 id={headingId} className={cn('m-0', OVERLINE)}>
         {copy.heading}
       </h3>

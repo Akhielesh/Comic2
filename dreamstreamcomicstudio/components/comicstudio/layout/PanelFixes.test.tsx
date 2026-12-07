@@ -101,6 +101,11 @@ describe('PanelFixes: chips and the one price line', () => {
     for (const el of [section(), ...Array.from(section().querySelectorAll('*'))]) expect(String(el.getAttribute('class') ?? '')).not.toMatch(COLOUR);
   });
 
+  it('under reduced motion no button eases (the first chip takes focus as a sheet opens)', () => {
+    mount(makeStudio(drawnDoc(), { caps: BYOK_CAPS }));
+    expect(section().className.split(/\s+/)).toContain('motion-reduce:[&_button]:transition-none');
+  });
+
   it('kid words: plain chips, no jargon, the same price', () => {
     const doc = drawnDoc();
     mount(makeStudio(doc, { caps: { ...BYOK_CAPS, simple: true, youngCreator: true } as StudioCaps }));
