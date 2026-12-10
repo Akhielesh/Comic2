@@ -1738,6 +1738,8 @@ const OriginalLooksShowcase = React.lazy(() => import('../comicstudio/style/Orig
 const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandGallery'));
 /** Page layouts: the Layout sheet (undrawn, drawn with Redraw's price, kids), the page family sheet and the layout card in chat (synthetic comic only). */
 const LayoutShowcase = React.lazy(() => import('../comicstudio/layout/LayoutGallery'));
+/** Effects and sound words (fn-effects): every tile of the Effects drawer, previewed on a synthetic drawn page (synthetic comic only). */
+const EffectsShowcase = React.lazy(() => import('../comicstudio/editor/assets/EffectsGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1917,6 +1919,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the page layout demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the page layouts showcase" />}>
           <LayoutShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Effects and sound words: rain, snow, petals and sparkles; speed lines, focus lines, a burst and shock rings; sweat, hearts and anger marks; a torn-paper edge; and BOOM, WHOOSH, KRAK or your own word in the sound-effect looks. Each tile is the page’s own drawing with the effect on it; a tap puts it in the panel, free, with one Undo.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the effects demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the effects showcase" />}>
+          <EffectsShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

@@ -67,6 +67,8 @@ rollout criteria: `docs/infrastructure/ENV_MATRIX.md`, "Comic Studio: Pro Edit".
 
 `PRO_EDIT_OPS_PATCHABLE` (`shared/comic/ops.ts`) is a code constant, `false`: the package that flips it does so after
 the PE-SERVER deploy (never in S2b; D1).
+`FX_LAYERS_PATCHABLE` (`shared/comic/ops.ts`, `true` since fn-effects) opens effect overlays and `blend` to every client
+ahead of the rest (§13).
 
 ## 2. The object model (`shared/comic/doc.ts`, all optional, never hashed)
 
@@ -628,3 +630,85 @@ release slot, not by this package).
 **Left out on purpose:** dragging a panel's body to move it (arrows move it; a drag on a panel picks it, so a finger
 never shifts a panel by accident); free polygons beyond slants (catalog shapes stay catalog-only); a separate pinch zoom
 (the editor's stage zoom serves).
+
+## 13. Effects for everyone (fn-effects, release 5)
+
+Rain, snow, petals and sparkles; speed lines, focus lines, a burst and shock rings; sweat, hearts and anger marks; a
+torn-paper edge; and sound words (BOOM!, WHOOSH, KRAK!, or your own) — for everyone, Easy or Pro, by tap or by asking.
+Every one is a free software edit: nothing spends, nothing is redrawn, and a drawn page's spec hash does not move
+(overlays are never hashed; sound words are refused where the lettering is painted into the art, the one case lettering
+is hashed). One Undo each.
+
+**What is writable.** `FX_LAYERS_PATCHABLE` (`shared/comic/ops.ts`, `true`) opens two things the server refused before
+without `PRO_EDIT_OPS_PATCHABLE`: an effect overlay (`layer` kind `'effect'` + `fx`, every parameter inside its
+generator's schema, exactly as §5 checks it) and any known overlay's `blend` (VIS-2's light filters ride it). `opacity`
+0..1 was writable already. New limit `FX_LIMITS.effectsPerPage` (12): a new effect overlay, or a shape turned into one,
+past it is refused (409 LIMIT, "A page holds up to 12 effects — remove one first."); a page that already holds more keeps
+them and they still move, change and go. Library stickers and motion stay behind `PRO_EDIT_OPS_PATCHABLE` (and
+`COMIC_PRO_STICKERS` and the licence gate). Tests: `server/src/comic/sanitize/panels.effects.test.ts` (real switches),
+`panels.pro.test.ts` (holds the new switch off, so "off" still means the refusals from before PE-SERVER).
+
+**One catalogue** (`shared/comic/assets/effects.ts`, metadata only, read by the drawer and the Director): `EFFECT_TILES`
+(12 tiles in four rows: Weather, Action, Feelings, Border; each a registered generator, a seed and only the parameters it
+changes) and `SOUND_WORDS` (3, each in a base SFX face; `SOUND_FACES` = the SfxStylePicker's six). `effectTileOps` places a
+tile as ONE `layer` op: kind effect, the tile's name, a box in the panel (`fill` the panel, a `centre` box, a `mark` near
+its top; the box every renderer clips it to, `panelBoxesFor`), `clip` = the panel (kept in it); "Whole page" puts it over
+the page with no clip. The same tile again in the same place takes another seed. `soundWordOps` writes a `line` (kind
+sfx, the word, `sfxStylePatch(face)`) and its pinned `balloon` in the panel's upper middle. `tileOfLayer` / `effectNameOf`
+name a stored effect; `EFFECT_HINT_RE` is the Director's word list. It is not re-exported from `assets/index.ts` (doc.ts
+imports that barrel).
+
+**The Effects drawer** (`components/comicstudio/editor/assets/`): `EffectsDrawer` (lazy; an AdaptiveSheet with `panel`:
+a bottom sheet on phones, a side sheet on touch tablets, a popover under its button on desktops; it closes on a phone once
+something lands, so the page and the new effect's handles are in view) around `EffectsPicker`:
+- **Where**: Panel 1…N and Whole page (radios). It opens on the panel asked for (VIS-1's "Add weather" passes
+  `panelId`), else the selected balloon's, else panel 1.
+- **Tiles**: 3 columns on phones, 4 wider, each a 44 px+ button whose picture is the page's own drawing cropped to the
+  place with the effect composed on it (`previewDocFor` → `composeScene` → `ComposeLayer`, the tree every renderer
+  draws; the effect drawings load once through compose's loader). Previews are still pictures, as effects print.
+- **Sound words**: BOOM!, WHOOSH, KRAK! in the comic's SFX font, the SfxStylePicker faces ("Sound word look": a face
+  picked applies to every word), and "Your own" (≤ 24 characters). Off, with the reason, where lettering is painted
+  into the art, in a translated edition (new lines start in the original) and on Whole page.
+- **On panel N**: the effects there by name, Select (its handles show) and Remove.
+- A tap: `studio.patch(ops, {undo: true, label: 'Add rain'})`, the new effect selected, a polite status line; the
+  footer reads `PRO_FREE_FOOTER`. No price, no colour beside anything.
+
+**Where it opens**: the page editor's page actions, "Effects · Free" beside Layout and Page design, on a drawn page whose
+art the owner may see (`board/EffectsEntry.tsx`, thin; the drawer loads when it opens), on the editor's "Where" panel.
+In Pro (`COMIC_PRO_EDITOR_V2`), the assets part is ready: its panel (`AssetsPanel`, the same picker) is the dock's
+Assets tab and the 768 tablet's Assets drawer, and the "Effects & assets" coach tip shows.
+
+**Handles** (`editor/stage/OverlayHandles.tsx`, the first piece of PE-STAGE; lazy, so the transform engine stays out of
+the editor's first load): the selected overlay (`studio.selection.layerIds`) shows its box, a move area and four corner
+handles (44 px targets on touch) and a small bar (its name, Remove, Done). A drag previews live (the stage draws the
+preview doc) and lands as one `layer` op on release (`setBoxEdit`: clamped, a locked overlay refused); Shift keeps the
+shape; arrows nudge (the editor's overlay nudge); Delete removes; Escape lets go. The stage part itself stays not ready
+(no smart guides, carry or clipboard yet). Effects have no tap target of their own on the page (they fill panels and
+would swallow balloon taps): they are selected from the drawer's list or the Pro Layers panel.
+
+**The Director** (`server/src/comic/tools/effects.ts`, group `effects`, all FREE): `add_effect {pages, effect, panel?,
+whole_page?}` (weather without a panel goes in every panel of the page; the others take the panel named, a one-panel page
+needs none; undrawn pages are named and left alone; an effect already there is kept), `remove_effects {pages, panel?,
+effect?}`, `add_sound_word {page, panel?, word, look?}` (overlay lettering only; painted-in lettering needs a paid redraw,
+which is not this tool). Offered on a turn about effects or sound words (`EFFECT_HINT_RE`, also `GROUP_HINTS.effects`)
+when the book has a drawn page; the rule `EFFECTS_RULE` keeps them free and never a redraw. Each commits through the
+conflict guard with origin director, so the work receipt words it ("Added rain", `shared/comic/receipt.ts`) with its own
+Undo. Summary line: "Effects: p1 panel 2 Rain, …".
+
+**Every renderer draws them already** (verified): the editor, board and owner reader (`ComicPageView` → `ComposedArt`),
+the immersive reader (`ReaderSlot`), print (`export/printView.ts`) and PNG / PDF / ZIP (`export/rasterize.ts`) compose
+overlays through `compose/pageNodes.ts` and wait for the lazy effect drawings; published snapshots keep `fx`, `clip`
+and `blend` (`publication/snapshot.ts publicLayers`).
+
+**Gallery and QA**: the Effects showcase in the component gallery (`EffectsGallery.tsx`: every tile and sound word on a
+synthetic drawn page, beside the page with what was added); the QA scene `effects` (`qa/app/scenes/effects.tsx`: the
+drawer open on panel 2, `state=selected` for the handles).
+
+**Tests**: `server/src/comic/sanitize/panels.effects.test.ts` (tiles, limits, round trips with the spec hash unchanged,
+sound words), `server/src/comic/tools/effects.test.ts` (the group golden: free, no spend or gate, words, receipt),
+`editor/assets/EffectsDrawer.test.tsx` (360 and 1024 px, the gallery holds every tile), `editor/stage/OverlayHandles.test.tsx`,
+`board/PageEditor.effects.test.tsx`, `qa/app/scenes/effects.test.tsx`.
+
+**Left out on purpose**: stickers (no catalogue yet; licence gate); per-effect sliders and rotation in the easy path (the
+Pro inspector owns parameters); a page tap target for unselected effects (above); animated previews (effects are still
+pictures in print).
