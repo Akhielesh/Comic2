@@ -3,8 +3,13 @@
 --   * a request hides the account's live publications, listed projects, active share links and active ventures in
 --     one step, records exactly what it hid, and a second request changes nothing;
 --   * a cancel restores exactly that (never a comic moderation suspended or forced private), then forgets the request;
---   * the purge claim takes only due rows, leases them, and takes a row back once its lease runs out;
+--   * with the classic publish gate applied, a cancel still succeeds: a listed classic comic stays private (it is never
+--     made public again), and a listing any other guard refuses stays unlisted without rolling the cancel back;
+--   * the purge claim takes only due rows, leases them, and takes a row back once its lease runs out; fewest attempts
+--     first, so accounts whose purge keeps failing never take every slot, and a backed-off lease is waited out;
 --   * a cancel is refused once purging began; purge_rows runs only for a purging row and clears the account's rows;
+--   * safety records keep nothing of the account: its quarantine map goes, a report it made about someone else's comic
+--     stays without its note, and cases about its own comics go with them;
 --   * deleting the auth user removes the request row; a table this database lacks is skipped;
 --   * neither the table nor any function is reachable by anon or authenticated.
 \set ON_ERROR_STOP 1
@@ -19,6 +24,11 @@ create table public.projects (
   name text,
   is_public boolean default false,
   is_forced_private boolean default false
+);
+-- Comic Studio comics have a comic_docs row; a classic comic has none.
+create table public.comic_docs (
+  project_id uuid primary key references public.projects(id) on delete cascade,
+  user_id uuid not null
 );
 create table public.comic_publications (
   id uuid primary key default gen_random_uuid(),
@@ -40,6 +50,18 @@ create table public.ventures (
   pause_reason text,
   updated_at timestamptz not null default now()
 );
+create table public.comic_safety_cases (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  reporter_id uuid references auth.users(id) on delete set null,
+  reason text not null default 'other',
+  note text
+);
+create table public.comic_quarantine (
+  path text primary key,
+  quarantine_path text not null,
+  user_id uuid references auth.users(id) on delete set null
+);
 create table public.user_feedback (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete set null, comment text);
 create table public.waitlist_signups (id uuid primary key default gen_random_uuid(), email text not null);
 -- Tables the app writes that predate any SQL file (no foreign key at all here).
@@ -52,16 +74,29 @@ create table public.coupon_definitions (id uuid primary key default gen_random_u
 insert into auth.users (id, email) values
   ('00000000-0000-4000-8000-0000000000a1', 'ada@example.test'),
   ('00000000-0000-4000-8000-0000000000b2', 'ben@example.test'),
-  ('00000000-0000-4000-8000-0000000000c3', 'cy@example.test');
+  ('00000000-0000-4000-8000-0000000000c3', 'cy@example.test'),
+  ('00000000-0000-4000-8000-0000000000d4', 'dee@example.test'),
+  ('00000000-0000-4000-8000-0000000000e5', 'eve@example.test'),
+  ('00000000-0000-4000-8000-0000000000f6', 'fay@example.test');
 
--- Ada: two public comics (one moderation later forces private), one private, one already suspended by moderation,
--- two active links (one already revoked), an active and a draft venture. Ben is another account.
+-- Ada: two public Comic Studio comics (one moderation later forces private), one private, one already suspended by
+-- moderation, an older public classic comic, a public Comic Studio comic a guard below refuses to list again, two
+-- active links (one already revoked), an active and a draft venture. Ben is another account.
 insert into public.projects (id, user_id, name, is_public, is_forced_private) values
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000a1', 'Harbor', true, false),
   ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-0000000000a1', 'Tram', true, false),
   ('00000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-0000000000a1', 'Draft', false, false),
   ('00000000-0000-4000-8000-000000000104', '00000000-0000-4000-8000-0000000000a1', 'Held', false, true),
+  ('00000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-0000000000a1', 'Old classic', true, false),
+  ('00000000-0000-4000-8000-000000000106', '00000000-0000-4000-8000-0000000000a1', 'Guarded', true, false),
   ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000b2', 'Bens', true, false);
+insert into public.comic_docs (project_id, user_id) values
+  ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000a1'),
+  ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-0000000000a1'),
+  ('00000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-0000000000a1'),
+  ('00000000-0000-4000-8000-000000000104', '00000000-0000-4000-8000-0000000000a1'),
+  ('00000000-0000-4000-8000-000000000106', '00000000-0000-4000-8000-0000000000a1'),
+  ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000b2');
 insert into public.comic_publications (id, project_id, user_id, status) values
   ('00000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000a1', 'live'),
   ('00000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-0000000000a1', 'live'),
@@ -74,6 +109,18 @@ insert into public.comic_shares (id, project_id, owner_id, revoked_at) values
 insert into public.ventures (id, user_id, status) values
   ('00000000-0000-4000-8000-000000000501', '00000000-0000-4000-8000-0000000000a1', 'active'),
   ('00000000-0000-4000-8000-000000000502', '00000000-0000-4000-8000-0000000000a1', 'draft');
+
+-- The production guards on listing: the classic publish gate (written before it, like production rows), and a stand-in
+-- for any other guard that refuses to list one comic again (every projects guard raises 42501).
+\ir ../classic_publish_gate_2026_11.sql
+create function pg_temp.refuse_guarded() returns trigger language plpgsql as $$
+begin
+  if new.id = '00000000-0000-4000-8000-000000000106' and new.is_public and not coalesce(old.is_public, false) then
+    raise exception 'refused by a guard' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+create trigger zz_refuse_guarded before update on public.projects for each row execute function pg_temp.refuse_guarded();
 
 do $$
 declare
@@ -93,7 +140,11 @@ begin
   assert (select revoked_at from public.comic_shares where id = '00000000-0000-4000-8000-000000000403') is null, 'another link is untouched';
   assert (select status from public.ventures where id = '00000000-0000-4000-8000-000000000501') = 'paused', 'active venture paused';
   assert (select status from public.ventures where id = '00000000-0000-4000-8000-000000000502') = 'draft', 'a draft venture is left alone';
+  assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000105'), 'the classic listing is hidden too';
   assert (select jsonb_array_length(hidden->'publications') from public.account_deletions where user_id = ada) = 2, 'two publications recorded';
+  assert (select hidden->'projects' from public.account_deletions where user_id = ada) @> '["00000000-0000-4000-8000-000000000101", "00000000-0000-4000-8000-000000000106"]'::jsonb
+    and (select jsonb_array_length(hidden->'projects') from public.account_deletions where user_id = ada) = 3, 'the Comic Studio listings recorded';
+  assert (select hidden->'classic' from public.account_deletions where user_id = ada) = '["00000000-0000-4000-8000-000000000105"]'::jsonb, 'the classic listing recorded apart';
   assert (select jsonb_array_length(hidden->'shares') from public.account_deletions where user_id = ada) = 1, 'only the active link recorded';
 
   -- A second request changes nothing and says so.
@@ -105,7 +156,9 @@ begin
   update public.projects set is_forced_private = true where id = '00000000-0000-4000-8000-000000000102';
 
   select * into r from public.account_deletion_cancel(ada);
-  assert r.cancelled and not r.renewal_stopped, 'the cancel is accepted';
+  assert r.cancelled and not r.renewal_stopped, 'the cancel is accepted, with the classic gate and a refusing guard in place';
+  assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000105'), 'a classic comic is never made public again';
+  assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000106'), 'a listing a guard refuses stays unlisted';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'live', 'Harbor is back';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000302') = 'suspended', 'a forced-private comic stays hidden';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000303') = 'suspended', 'a moderation suspension is never lifted';
@@ -143,6 +196,13 @@ begin
   end;
 end $$;
 
+-- Safety records: Ada reported Ben's comic (with a note); Ben reported Ada's; both had images held.
+insert into public.comic_safety_cases (project_id, reporter_id, note) values
+  ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000a1', 'synthetic report note'),
+  ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000b2', 'another synthetic note');
+insert into public.comic_quarantine (path, quarantine_path, user_id) values
+  ('u/00000000-0000-4000-8000-0000000000a1/p/x/img/1.webp', 'q/00000000-0000-4000-8000-0000000000a1/x/1.webp', '00000000-0000-4000-8000-0000000000a1'),
+  ('u/00000000-0000-4000-8000-0000000000b2/p/y/img/2.webp', 'q/00000000-0000-4000-8000-0000000000b2/y/2.webp', '00000000-0000-4000-8000-0000000000b2');
 insert into public.user_feedback (user_id, comment) values ('00000000-0000-4000-8000-0000000000a1', 'synthetic note');
 insert into public.chat_sync (key, user_id) values ('session:1', '00000000-0000-4000-8000-0000000000a1'), ('session:2', '00000000-0000-4000-8000-0000000000b2');
 insert into public.waitlist_signups (email) values ('ADA@example.test'), ('ben@example.test');
@@ -166,6 +226,10 @@ begin
   assert (select first_redeemed_by from public.coupon_definitions where code = 'SYNTH') is null, 'Ada leaves the coupon record';
   assert (select last_redeemed_by from public.coupon_definitions where code = 'SYNTH') is not null, 'Ben stays on it';
   assert exists (select 1 from public.projects where user_id = '00000000-0000-4000-8000-0000000000b2'), 'Ben keeps his comic';
+  assert (select note from public.comic_safety_cases where reporter_id = ada) is null, 'Ada''s report on Ben''s comic stays, without her note';
+  assert (select count(*) from public.comic_safety_cases) = 1, 'the case about Ada''s own comic went with it';
+  assert not exists (select 1 from public.comic_quarantine where user_id = ada), 'Ada''s quarantine map goes with her held images';
+  assert exists (select 1 from public.comic_quarantine where user_id = '00000000-0000-4000-8000-0000000000b2'), 'Ben''s stays';
   assert (select purge_step from public.account_deletions where user_id = ada) = 'rows', 'progress recorded';
   -- Running it again is harmless (a crash after the rows, before the auth user).
   perform public.account_deletion_purge_rows(ada);
@@ -173,6 +237,28 @@ begin
   -- The auth user goes last and takes the request row with it.
   delete from auth.users where id = ada;
   assert not exists (select 1 from public.account_deletions where user_id = ada), 'the request row went with the account';
+end $$;
+
+-- Fairness: two accounts whose purge keeps failing never hold every slot, and a backed-off lease is waited out.
+do $$
+declare
+  dee constant uuid := '00000000-0000-4000-8000-0000000000d4';
+  eve constant uuid := '00000000-0000-4000-8000-0000000000e5';
+  fay constant uuid := '00000000-0000-4000-8000-0000000000f6';
+  r record;
+  n integer;
+begin
+  insert into public.account_deletions (user_id, status, requested_at, purge_after, attempts, lease_until) values
+    (dee, 'purging', now() - interval '70 days', now() - interval '40 days', 9, now() - interval '1 second'),
+    (eve, 'purging', now() - interval '70 days', now() - interval '40 days', 9, now() - interval '1 second'),
+    (fay, 'scheduled', now() - interval '31 days', now() - interval '1 day', 0, null);
+  select * into r from public.account_deletion_claim(1, 900);
+  assert r.user_id = fay, 'an account not yet tried goes before two that keep failing';
+  -- Dee's last failure backed off for hours: only Eve's lease has run out.
+  update public.account_deletions set lease_until = now() + interval '4 hours' where user_id = dee;
+  select count(*) into n from public.account_deletion_claim(2, 900);
+  assert n = 1 and (select lease_until > now() from public.account_deletions where user_id = eve), 'a backed-off row waits out its lease';
+  delete from public.account_deletions where user_id in (dee, eve, fay);
 end $$;
 
 -- A database without the ventures table still takes requests.

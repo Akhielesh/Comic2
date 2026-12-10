@@ -23,7 +23,7 @@ const deps: DeletionDeps = {
       if (unavailable) throw new DeletionUnavailable();
       calls.push(`request ${userId}`);
       const created = !current;
-      current ??= { user_id: userId, status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 0 };
+      current ??= { user_id: userId, status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 0, kept_private: 0 };
       return { row: current, created };
     },
     cancel: async () => {
@@ -37,11 +37,12 @@ const deps: DeletionDeps = {
     purgeRows: async () => 0,
     forget: async () => undefined,
     publicationKeys: async () => [],
-    details: async () => ({ paidPlan: false, nurseries: 2 })
+    details: async () => ({ paidPlan: false, nurseries: 2, classicPublic: 1 })
   },
   storage: { list: async () => [], remove: async () => undefined },
   buckets: [],
   publicBucket: 'comic-assets',
+  privateBucket: 'comic-private',
   auth: {
     signOutEverywhere: async (jwt) => {
       calls.push(`signout ${jwt}`);
@@ -53,7 +54,7 @@ const deps: DeletionDeps = {
     calls.push(`email ${to}`);
   },
   stopWork: () => 0,
-  renewal: { stop: async () => false, resume: async () => undefined },
+  renewal: { stop: async () => false, resume: async () => 'resumed', cancelAll: async () => 0 },
   connectors: { revokeAll: async () => 0 },
   now: () => Date.parse('2026-12-10T12:00:00.000Z')
 };
@@ -100,7 +101,7 @@ describe('/api/account/deletion', () => {
   it('reports the status, never cached, with details on request', async () => {
     const res = await fetch(`${base}/api/account/deletion?details=1`);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await res.json()).toEqual({ available: true, state: 'none', details: { paidPlan: false, nurseries: 2 } });
+    expect(await res.json()).toEqual({ available: true, state: 'none', details: { paidPlan: false, nurseries: 2, classicPublic: 1 } });
   });
 
   it('stays hidden until the SQL is applied', async () => {
@@ -129,7 +130,7 @@ describe('/api/account/deletion', () => {
     const kept = await post('/cancel', {});
     expect(await kept.json()).toEqual({ available: true, state: 'none' });
 
-    current = { user_id: ADA, status: 'purging', requested_at: '2026-11-01T00:00:00.000Z', purge_after: '2026-12-01T00:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 1 };
+    current = { user_id: ADA, status: 'purging', requested_at: '2026-11-01T00:00:00.000Z', purge_after: '2026-12-01T00:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 1, kept_private: 0 };
     const late = await post('/cancel', {});
     expect(late.status).toBe(409);
     expect((await late.json()).error.code).toBe('PURGING');

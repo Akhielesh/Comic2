@@ -20,6 +20,11 @@ export interface DeletionDetails {
   paidPlan: boolean;
   /** Stream Studio nurseries the person owns: they close for everyone in them. */
   nurseries: number;
+  /**
+   * Classic comics (made before Comic Studio) anyone with the link can read today. Deleting makes them private, and
+   * Keep my account can't list them again (classic comics are never made public again), so the sheet says so first.
+   */
+  classicPublic: number;
 }
 
 /** GET /api/account/deletion. `available` is false until the server's SQL is applied (the row stays hidden). */
@@ -29,8 +34,15 @@ export interface DeletionStatus {
   requestedAt?: string;
   /** When the permanent deletion becomes due (ISO). */
   purgeAfter?: string;
+  /** Scheduled only: classic comics the request made private, which Keep my account leaves private. */
+  keptPrivate?: number;
+  /** Keep my account's answer only: the plan's period ran out during the 30 days, so it ended (it is not back). */
+  planEnded?: true;
   details?: DeletionDetails;
 }
+
+const count = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 
 const isIso = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
@@ -45,13 +57,13 @@ export function parseDeletionStatus(raw: unknown): DeletionStatus | null {
     if (!isIso(v.purgeAfter)) return { available: v.available, state: 'none' };
     out.purgeAfter = v.purgeAfter;
     if (isIso(v.requestedAt)) out.requestedAt = v.requestedAt;
+    if (state === 'scheduled' && count(v.keptPrivate)) out.keptPrivate = count(v.keptPrivate);
+  } else if (v.planEnded === true) {
+    out.planEnded = true;
   }
   const d = v.details as Record<string, unknown> | undefined;
   if (d && typeof d === 'object') {
-    out.details = {
-      paidPlan: d.paidPlan === true,
-      nurseries: typeof d.nurseries === 'number' && Number.isFinite(d.nurseries) && d.nurseries > 0 ? Math.floor(d.nurseries) : 0
-    };
+    out.details = { paidPlan: d.paidPlan === true, nurseries: count(d.nurseries), classicPublic: count(d.classicPublic) };
   }
   return out;
 }
@@ -101,6 +113,18 @@ export function deletionCopy(opts: { young: boolean; purgeDate: string; details?
       ? 'The Stream Studio nursery you own closes for everyone in it.'
       : `The ${details.nurseries} Stream Studio nurseries you own close for everyone in them.`);
   }
+  const classic = details?.classicPublic ?? 0;
+  if (classic) {
+    if (young) {
+      also.push(classic === 1
+        ? 'Your old comic that anyone could read stays private, even if you keep your account.'
+        : `Your ${classic} old comics that anyone could read stay private, even if you keep your account.`);
+    } else {
+      also.push(classic === 1
+        ? 'Your classic comic that anyone with the link can read becomes private for good, even if you keep your account.'
+        : `Your ${classic} classic comics that anyone with the link can read become private for good, even if you keep your account.`);
+    }
+  }
   if (young) {
     return {
       title: 'Delete your account?',
@@ -131,7 +155,7 @@ export function deletionCopy(opts: { young: boolean; purgeDate: string; details?
       'Your usage history and whatever is left of your allowance or credit'
     ],
     also,
-    kept: 'We keep only what the law or payments require: receipts held by our payment processor and records of safety reports. Neither holds your comics or anything you wrote.',
+    kept: 'We keep only what the law or payments require: receipts held by our payment processor, and safety records that no longer name you. Neither holds your comics or anything you wrote.',
     atOnce: 'You’ll be signed out everywhere, and your public comics and share links stop working right away.',
     grace: `Sign back in within ${DELETION_GRACE_DAYS} days to cancel. On ${purgeDate} the account is deleted for good and can’t be brought back.`,
     confirmLabel: `Type ${DELETION_CONFIRM_WORD} to confirm`,
@@ -140,16 +164,36 @@ export function deletionCopy(opts: { young: boolean; purgeDate: string; details?
   };
 }
 
-/** The welcome-back screen after signing in during the grace. */
-export function welcomeBackCopy(purgeDate: string, state: DeletionState): { title: string; body: string } {
+/**
+ * The welcome-back screen after signing in during the grace. It promises only what Keep my account restores: the
+ * comics, share links and Library listings (a classic comic it made private stays so, and says so; a plan that ended
+ * meanwhile is told after the Keep, keepAccountCopy).
+ */
+export function welcomeBackCopy(purgeDate: string, state: DeletionState, opts: { keptPrivate?: number } = {}): { title: string; body: string } {
   if (state === 'purging') {
     return {
       title: 'Your account is being deleted',
       body: `The ${DELETION_GRACE_DAYS} days have passed and the permanent deletion has begun, so it can’t be stopped now.`
     };
   }
+  const kept = opts.keptPrivate ?? 0;
+  const classic = !kept
+    ? ''
+    : kept === 1
+      ? ' Your classic comic that anyone with the link could read stays private.'
+      : ` Your ${kept} classic comics that anyone with the link could read stay private.`;
   return {
     title: `Your account is set to be deleted on ${purgeDate}`,
-    body: 'Keep it and everything comes back as it was, your public comics and share links included. Or continue, and it’s deleted for good on that day.'
+    body: `Keep it and your comics, share links and Library listings come back as they were.${classic} Or continue, and it’s deleted for good on that day.`
+  };
+}
+
+/** The toast after Keep my account. A plan that ended during the 30 days is said plainly, with no amounts. */
+export function keepAccountCopy(status: Pick<DeletionStatus, 'planEnded'>): { title: string; message: string } {
+  return {
+    title: 'Your account is staying',
+    message: status.planEnded
+      ? 'Your comics, share links and Library listings are back as they were. Your plan ended while your account was set to be deleted; you can choose a plan again any time.'
+      : 'Your comics, share links and Library listings are back as they were.'
   };
 }

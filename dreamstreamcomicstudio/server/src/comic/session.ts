@@ -508,6 +508,22 @@ export const openSteerOf = (session: StudioSessionApi): (() => SteerNote[]) =>
 
 // ── Session ──────────────────────────────────────────────────────────────────
 
+/**
+ * Which abort controllers a Stop can reach, per session (routes/comic.ts opens and closes it per stream request; see
+ * StopScope there). A queued render, a plan run and a translation capture the controller they started under, so every
+ * message request swaps in a fresh one: `turns` are the controllers of director turns still in flight, `earlier` the
+ * ones a later turn swapped out while work started under them may still run. Kept on the session so that stopping a
+ * whole account (stopStudioWorkFor) reaches every one of them, not only the newest.
+ */
+export interface StopScope {
+  /** Controllers of message requests whose director turn has not ended. */
+  turns: Set<AbortController>;
+  /** Controllers a later turn swapped out while work started under them may still run. */
+  earlier: Set<AbortController>;
+  /** Open stream requests. Each stays open until the work it started has settled, so at 0 nothing uses `earlier`. */
+  open: number;
+}
+
 export interface StudioSessionOptions {
   projectId: string;
   userId: string;
@@ -536,6 +552,8 @@ export class StudioSession implements StudioSessionApi {
   readonly userId: string;
   /** Comic History seam (versions plan §4.1). */
   readonly history: HistoryHooks;
+  /** Every controller a Stop can reach (StopScope; routes/comic.ts keeps it, stopStudioWorkFor reads all of it). */
+  readonly stopScope: StopScope = { turns: new Set(), earlier: new Set(), open: 0 };
 
   private current: ComicDoc;
   private readonly store: DocStore;
@@ -1335,18 +1353,29 @@ export function scheduleVariantBackfill(
 export const peekStudioSession = (projectId: string): StudioSession | undefined => sessions.get(projectId);
 
 /**
- * Delete my account (docs/features/account-deletion.md): stop everything running for one account, exactly as Stop
- * does for one comic (the `cancel` action): each of its sessions' runs is aborted and a Director draft it is running
- * is stopped. A picture already being drawn finishes and is kept (it was paid for once it started); steps not yet
- * started never start, so they are never charged. Returns how many comics had something stopped.
+ * Delete my account (docs/features/account-deletion.md): stop everything running for one account, on each of its
+ * comics: the director turns in flight, the work earlier requests started under the controllers they swapped out (a
+ * plan approved before the latest message keeps drawing under its own), the current controller, and a Director draft.
+ * That is Stop the director and Stop drawing at once. A picture already being drawn finishes and is kept (it was paid
+ * for once it started); steps not yet started never start, so they are never charged. Returns how many comics had
+ * something stopped.
+ *
+ * The aborted controller stays in place, as after Stop: a director turn still reading `session.abort` must see it
+ * aborted. The next stream request starts under a fresh one (routes/comic.ts), so a comic opened after Keep my
+ * account starts clean. An idle comic is not touched at all.
  */
 export function stopStudioWorkFor(userId: string): number {
   let stopped = 0;
   for (const session of sessions.values()) {
     if (session.userId !== userId) continue;
-    const running = session.busy || session.turnRunning;
-    // An idle comic keeps its controller: the next run (after Keep my account) starts clean.
-    if (running) session.abort.abort();
+    const scope = session.stopScope;
+    const running = session.busy || session.turnRunning || scope.turns.size > 0 || scope.earlier.size > 0;
+    if (running) {
+      for (const c of scope.turns) c.abort();
+      for (const c of scope.earlier) c.abort();
+      scope.earlier.clear();
+      session.abort.abort();
+    }
     const draft = session.stopDirectorDraft();
     if (running || draft) stopped += 1;
   }

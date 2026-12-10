@@ -358,7 +358,7 @@ const accountDeletion: Renderer = (params, brand) => {
   const on = /^in /.test(date) ? date : `on ${date}`;
   const intro = `You asked us to delete your ${brand.productName} account. You were signed out everywhere, and your public comics and share links stopped working.`;
   const when = `Your account and everything in it will be permanently deleted ${on}. After that it can’t be brought back.`;
-  const cancel = 'Changed your mind? Sign back in before then and choose Keep my account: everything comes back as it was.';
+  const cancel = 'Changed your mind? Sign back in before then and choose Keep my account: your comics, share links and Library listings come back as they were.';
   const url = params.signInUrl && safeUrl(params.signInUrl) !== '#' ? params.signInUrl : brand.appUrl;
   const notYou = `If you didn’t ask for this, sign in now and choose Keep my account, then change your password. You can also contact ${brand.supportEmail}.`;
   return {

@@ -42,6 +42,13 @@ describe('account deletion client', () => {
     expect(api.get).toHaveBeenCalledTimes(1);
   });
 
+  it('hands back Keep’s plan note but never caches it', async () => {
+    api.post.mockResolvedValueOnce({ available: true, state: 'none', planEnded: true });
+    expect(await keepAccount('a')).toEqual({ available: true, state: 'none', planEnded: true });
+    expect(await fetchDeletionStatus('a')).toEqual({ available: true, state: 'none' });
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
   it('refuses an answer that is not a status', async () => {
     api.post.mockResolvedValueOnce({ ok: true });
     await expect(requestAccountDeletion('a', 'DELETE')).rejects.toThrow();

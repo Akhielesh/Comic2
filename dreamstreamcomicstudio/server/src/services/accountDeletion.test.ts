@@ -12,8 +12,11 @@ import {
   deletionStatus,
   drainFolder,
   PURGE_OBJECTS_PER_PASS,
+  PURGE_STUCK_ATTEMPTS,
   purgeAccount,
+  purgeRetryDelayMs,
   requestDeletion,
+  revokeAccountConnectors,
   runDuePurges,
   wakeAccountPurge,
   type DeletionDeps,
@@ -58,6 +61,7 @@ const row = (over: Partial<DeletionRow> = {}): DeletionRow => ({
   renewal_stopped: false,
   purge_step: null,
   attempts: 1,
+  kept_private: 0,
   ...over
 });
 
@@ -97,11 +101,12 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
         log.push('forget');
       }),
       publicationKeys: vi.fn(async () => [KEY, '../nope']),
-      details: vi.fn(async () => ({ paidPlan: true, nurseries: 1 }))
+      details: vi.fn(async () => ({ paidPlan: true, nurseries: 1, classicPublic: 0 }))
     },
     storage,
     buckets: ['comic-assets', 'comic-private'],
     publicBucket: 'comic-assets',
+    privateBucket: 'comic-private',
     auth: {
       signOutEverywhere: vi.fn(async () => {
         log.push('signout');
@@ -126,6 +131,11 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
       }),
       resume: vi.fn(async () => {
         log.push('resume');
+        return 'resumed' as const;
+      }),
+      cancelAll: vi.fn(async () => {
+        log.push('billing');
+        return 1;
       })
     },
     connectors: {
@@ -160,7 +170,15 @@ describe('status', () => {
     const plain = await deletionStatus(ADA, {}, deps);
     expect(plain).toEqual({ available: true, state: 'scheduled', requestedAt: '2026-11-01T10:00:00.000Z', purgeAfter: '2026-12-01T10:00:00.000Z' });
     expect(deps.store.details).not.toHaveBeenCalled();
-    expect((await deletionStatus(ADA, { details: true }, deps)).details).toEqual({ paidPlan: true, nurseries: 1 });
+    expect((await deletionStatus(ADA, { details: true }, deps)).details).toEqual({ paidPlan: true, nurseries: 1, classicPublic: 0 });
+  });
+
+  it('says how many classic comics the request made private (Keep my account leaves them so)', async () => {
+    const { deps, setRow } = makeDeps();
+    setRow(row({ status: 'scheduled', kept_private: 2 }));
+    expect((await deletionStatus(ADA, {}, deps)).keptPrivate).toBe(2);
+    setRow(row({ status: 'purging', kept_private: 2 }));
+    expect((await deletionStatus(ADA, {}, deps)).keptPrivate).toBeUndefined();
   });
 });
 
@@ -190,7 +208,7 @@ describe('request', () => {
   it('keeps the request when what follows it fails, and links the main studio for a main-app account', async () => {
     const { deps } = makeDeps({
       stopWork: () => { throw new Error('boom'); },
-      renewal: { stop: async () => { throw new Error('stripe down'); }, resume: async () => undefined },
+      renewal: { stop: async () => { throw new Error('stripe down'); }, resume: async () => 'resumed', cancelAll: async () => 0 },
       auth: {
         signOutEverywhere: async () => { throw new Error('auth down'); },
         deleteUser: async () => 'deleted',
@@ -201,6 +219,22 @@ describe('request', () => {
     expect(status.state).toBe('scheduled');
     expect(deps.store.markRenewalStopped).not.toHaveBeenCalled();
     expect(vi.mocked(deps.sendNotice).mock.calls[0][0]).toMatchObject({ to: 'ada@example.test', signInUrl: 'https://dreamstreamstudio.ai/', comic: false });
+  });
+
+  it('tries to stop the renewal again on a repeat request when the first try failed', async () => {
+    const { deps, log } = makeDeps();
+    vi.mocked(deps.renewal.stop).mockRejectedValueOnce(new Error('stripe timeout'));
+    await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-1' }, deps);
+    expect(deps.store.markRenewalStopped).not.toHaveBeenCalled();
+    log.length = 0;
+    await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-2' }, deps);
+    expect(log).toEqual(['request', 'stop', 'renewal', 'signout']);
+    expect(deps.store.markRenewalStopped).toHaveBeenCalledTimes(1);
+    expect(deps.sendNotice).toHaveBeenCalledTimes(1);
+    // Once stopped, a third request leaves the plan alone.
+    log.length = 0;
+    await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-3' }, deps);
+    expect(log).toEqual(['request', 'stop', 'signout']);
   });
 
   it('says so when the SQL is not applied', async () => {
@@ -224,6 +258,20 @@ describe('Keep my account', () => {
     expect(deps.renewal.resume).toHaveBeenCalledTimes(1);
   });
 
+  it('says when the plan ended during the 30 days, instead of promising it is back', async () => {
+    const { deps } = makeDeps();
+    await requestDeletion({ userId: ADA, email: 'a@example.test', jwt: 'j' }, deps);
+    vi.mocked(deps.renewal.resume).mockResolvedValueOnce('ended');
+    expect(await cancelDeletion(ADA, deps)).toEqual({ available: true, state: 'none', planEnded: true });
+  });
+
+  it('a resume that fails is logged, and the account is still kept', async () => {
+    const { deps } = makeDeps();
+    await requestDeletion({ userId: ADA, email: 'a@example.test', jwt: 'j' }, deps);
+    vi.mocked(deps.renewal.resume).mockRejectedValueOnce(new Error('stripe down'));
+    expect(await cancelDeletion(ADA, deps)).toEqual({ available: true, state: 'none' });
+  });
+
   it('is refused once the permanent deletion has begun', async () => {
     const { deps, setRow } = makeDeps();
     setRow(row({ status: 'purging' }));
@@ -232,40 +280,65 @@ describe('Keep my account', () => {
 });
 
 describe('purge', () => {
+  const OTHER = '7c1d2e3f-4a5b-4c6d-8e7f-901234567890';
   const seed = () => ({
     'comic-assets': [
       `pub/${KEY}/p1.webp`, `pub/${KEY}/og.png`,
       `u/${ADA}/p/proj/img/p1.webp`, `u/${ADA}/p/proj/img/p1-w480.webp`, `u/${ADA}/standalone/x.webp`, `u/${ADA}/tmp/avatar.webp`,
-      'u/someone-else/p/x/img/a.webp', 'pub/OtherKeyOtherKeyOther1/a.webp', `q/${ADA}/proj/held.webp`
+      // The classic lane the browser writes: uploads and the avatar (services/db.ts clientUploadPath).
+      `${ADA}/avatar-x.png`, `${ADA}/2b9c.webp`,
+      `u/${OTHER}/p/x/img/a.webp`, `${OTHER}/avatar-y.png`, 'pub/OtherKeyOtherKeyOther1/a.webp'
     ],
-    'comic-private': [`u/${ADA}/p/proj/ref/photo.webp`, `u/${ADA}/p/proj/img/draft-v1-1.webp`]
+    'comic-private': [
+      `u/${ADA}/p/proj/ref/photo.webp`, `u/${ADA}/p/proj/img/draft-v1-1.webp`,
+      // Ada's images held for a safety review, and someone else's.
+      `q/${ADA}/proj/held.webp`, `q/${OTHER}/proj/held.webp`
+    ]
   });
 
-  it('goes storage, connectors, rows, then the auth user, and leaves others’ files and the safety hold alone', async () => {
+  it('goes billing, storage, connectors, rows, then the auth user, and leaves others’ files alone', async () => {
     const { deps, log, buckets } = makeDeps({}, seed());
     expect(await purgeAccount(row(), deps)).toBe('purged');
     expect(log).toEqual([
+      'billing',
+      'progress {"purge_step":"billing"}',
       'progress {"purge_step":"storage"}',
       'connectors',
       'progress {"purge_step":"connectors"}',
       'rows',
       'auth'
     ]);
-    expect([...buckets.get('comic-assets')!].sort()).toEqual(['pub/OtherKeyOtherKeyOther1/a.webp', `q/${ADA}/proj/held.webp`, 'u/someone-else/p/x/img/a.webp']);
-    expect([...buckets.get('comic-private')!]).toEqual([]);
+    // The avatar photo and the browser's uploads go too; nothing of Ada's is left at any public URL.
+    expect([...buckets.get('comic-assets')!].sort()).toEqual([`${OTHER}/avatar-y.png`, 'pub/OtherKeyOtherKeyOther1/a.webp', `u/${OTHER}/p/x/img/a.webp`]);
+    expect([...buckets.get('comic-private')!]).toEqual([`q/${OTHER}/proj/held.webp`]);
+  });
+
+  it('ends a subscription the request could not stop, before the rows that link it go; a failure is retried, never skipped', async () => {
+    const { deps, log } = makeDeps({}, seed());
+    vi.mocked(deps.renewal.cancelAll).mockRejectedValueOnce(new Error('stripe down'));
+    expect(await purgeAccount(row(), deps)).toBe('failed');
+    expect(deps.store.purgeRows).not.toHaveBeenCalled();
+    expect(deps.auth.deleteUser).not.toHaveBeenCalled();
+    expect(log.some((l) => l.includes('"purge_step"'))).toBe(false);
+    // The next pass starts over at billing, and goes on.
+    log.length = 0;
+    expect(await purgeAccount(row({ attempts: 2 }), deps)).toBe('purged');
+    expect(log[0]).toBe('billing');
+    expect(deps.renewal.cancelAll).toHaveBeenCalledTimes(2);
   });
 
   it('resumes where it stopped: a pass that ran out of budget gives the lease back, the next one finishes', async () => {
     const many = Array.from({ length: PURGE_OBJECTS_PER_PASS + 40 }, (_, i) => `u/${ADA}/p/proj/img/p${String(i).padStart(4, '0')}.webp`);
     const { deps, log, buckets } = makeDeps({}, { 'comic-assets': many, 'comic-private': [] });
     expect(await purgeAccount(row(), deps)).toBe('paused');
-    expect(log).toEqual(['progress {"lease_until":null,"last_error":null}']);
+    expect(log).toEqual(['billing', 'progress {"purge_step":"billing"}', 'progress {"lease_until":null,"last_error":null}']);
     expect(buckets.get('comic-assets')!.size).toBe(40);
     expect(deps.auth.deleteUser).not.toHaveBeenCalled();
     log.length = 0;
-    expect(await purgeAccount(row({ attempts: 2 }), deps)).toBe('purged');
+    expect(await purgeAccount(row({ attempts: 2, purge_step: 'billing' }), deps)).toBe('purged');
     expect(buckets.get('comic-assets')!.size).toBe(0);
     expect(log.at(-1)).toBe('auth');
+    expect(deps.renewal.cancelAll).toHaveBeenCalledTimes(1);
   });
 
   it('skips the steps an earlier pass finished, and forgets a request whose account is already gone', async () => {
@@ -273,16 +346,39 @@ describe('purge', () => {
     vi.mocked(deps.auth.deleteUser).mockResolvedValueOnce('gone');
     expect(await purgeAccount(row({ purge_step: 'rows' }), deps)).toBe('purged');
     expect(log).toEqual(['forget']);
+    expect(deps.renewal.cancelAll).not.toHaveBeenCalled();
     expect(deps.connectors.revokeAll).not.toHaveBeenCalled();
     expect(deps.store.purgeRows).not.toHaveBeenCalled();
   });
 
-  it('records a failure and keeps the account (and its lease) for a later try', async () => {
+  it('revokes a grant two connectors share once, with the last of them', async () => {
+    const conns = [
+      { id: 'c-gmail', group: 'google', account: 'ada@example.test' },
+      { id: 'c-drive', group: 'google', account: 'ada@example.test' },
+      { id: 'c-slack', group: 'slack', account: 'ada' }
+    ];
+    const seen: string[][] = [];
+    // disconnectAccountConnector's rule: revoke upstream only when no other live connection shares the grant.
+    const disconnect = vi.fn(async (conn: (typeof conns)[number], list: readonly (typeof conns)[number][]) => {
+      seen.push(list.map((c) => c.id));
+      return !list.some((o) => o.id !== conn.id && o.group === conn.group && o.account === conn.account);
+    });
+    const revoked = await revokeAccountConnectors(ADA, { list: async () => conns as never, disconnect: disconnect as never });
+    expect(revoked).toBe(2);
+    expect(seen).toEqual([['c-gmail', 'c-drive', 'c-slack'], ['c-drive', 'c-slack'], ['c-slack']]);
+  });
+
+  it('records a failure and backs the account off for longer each time, so it never holds every slot', async () => {
     const { deps, log } = makeDeps({}, seed());
     vi.mocked(deps.store.purgeRows).mockRejectedValueOnce(new Error('violates foreign key constraint'));
     expect(await purgeAccount(row(), deps)).toBe('failed');
     expect(deps.auth.deleteUser).not.toHaveBeenCalled();
-    expect(log.at(-1)).toBe('progress {"last_error":"violates foreign key constraint"}');
+    // now() is 2026-12-10T12:00Z; the first failure waits an hour.
+    expect(log.at(-1)).toBe('progress {"last_error":"violates foreign key constraint","lease_until":"2026-12-10T13:00:00.000Z"}');
+    expect(purgeRetryDelayMs(1)).toBe(60 * 60_000);
+    expect(purgeRetryDelayMs(3)).toBe(4 * 60 * 60_000);
+    expect(purgeRetryDelayMs(PURGE_STUCK_ATTEMPTS)).toBe(24 * 60 * 60_000);
+    expect(purgeRetryDelayMs(40)).toBe(24 * 60 * 60_000);
   });
 
   it('carries on when revoking connectors at the provider fails', async () => {

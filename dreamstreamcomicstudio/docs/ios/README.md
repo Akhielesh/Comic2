@@ -39,16 +39,20 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Delete my account** (owner decision 29; [docs/features/account-deletion.md](../features/account-deletion.md)). The
   app uses the web's three routes and the web's words (`shared/accountDeletion.ts`: `deletionCopy`,
   `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date):
-  - `GET /api/account/deletion` → `{ available, state: 'none' | 'scheduled' | 'purging', requestedAt?, purgeAfter? }`
-    (`?details=1` adds `{ paidPlan, nurseries }` for the sheet's extra lines). Show the Settings row only while
-    `available` is true (false until the server's SQL is applied).
+  - `GET /api/account/deletion` → `{ available, state: 'none' | 'scheduled' | 'purging', requestedAt?, purgeAfter?,
+    keptPrivate? }` (`?details=1` adds `{ paidPlan, nurseries, classicPublic }` for the sheet's extra lines;
+    `keptPrivate`, scheduled only, feeds `welcomeBackCopy`). Show the Settings row only while `available` is true (false
+    until the server's SQL is applied).
   - `POST /api/account/deletion` with `{ "confirm": "DELETE" }`, sent only after the person typed DELETE (any case) on
     the sheet. The answer is the status (`scheduled`). The server has already revoked every session, the app's
     included: sign out locally and return to the signed-out start. 400 `CONFIRM_REQUIRED`, 503 `NOT_AVAILABLE`.
-  - After every sign-in, read the status before showing anything else. While `state` is `scheduled`, show
+  - After every sign-in, read the status fresh (never a copy kept from before the sign-in: the account may have been
+    deleted on the web meanwhile) before showing anything else. While `state` is `scheduled`, show
     "Your account is set to be deleted on <date>" with **Keep my account** (`POST /api/account/deletion/cancel`; the
-    answer is `{ state: 'none' }` and everything is back as it was) and **Continue deleting** (sign out, nothing else).
-    It cannot be dismissed. `purging` (or 409 `PURGING` from the cancel) offers Sign out only.
+    answer is `{ state: 'none', planEnded? }`: the comics, share links and Library listings are back, and
+    `keepAccountCopy` words the confirmation, including a plan that ended meanwhile) and **Continue deleting** (sign
+    out, nothing else). Signing in alone changes nothing: only Keep my account cancels. It cannot be dismissed.
+    `purging` (or 409 `PURGING` from the cancel) offers Sign out only.
   - Read the status on sign-in and when Settings opens, never on a timer. A failed read shows nothing.
 - **Where the routes are defined:** `server/src/index.ts` mounts every route group; the comic studio lives in
   `server/src/routes/comic.ts` (projects, the per-comic stream `POST /api/comic/projects/:id/stream` that carries
@@ -75,7 +79,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
 | --- | --- | --- |
 | Buying usage or top-ups | Launch in the US App Store first with a "Buy on the web" link to the existing web checkout (no Apple fee). Add In-App Purchase before launching in any other country. Governed people never see a way to buy. | iOS: the link and the return to the app. Web: nothing new for the US launch. |
 | Sign in with Apple | Approved. Apple joins email and Google as a sign-in option on the web and in the app; existing sign-ins are unchanged. Hidden until the owner configures the Apple keys. | Web/backend: the provider, plus an exchange for the identity token the native Sign in with Apple sheet returns. iOS: the native sheet. |
-| Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: built (the routes in § 2, the grace period and the purge; shown once its SQL is applied). iOS: the Settings row, the sheet and the welcome-back screen that call them. |
+| Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days shows Keep my account / Continue deleting, and Keep my account cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: built (the routes in § 2, the grace period and the purge; shown once its SQL is applied). iOS: the Settings row, the sheet and the welcome-back screen that call them. |
 | App shape | Native Library, reading, My comics, notifications and sign-in; the Comic Studio as the web studio inside the app at first. | iOS: native screens and the web view bridge. Web: whatever the bridge needs (agreed in the coordination log). |
 | User-generated comics | The public Library needs report and block. Report exists on the web; blocking is still to plan. | To plan. |
 | Age rating and the Kids category | Stay out of the Kids category; the young-creator mode stays as on the web. | Proposed. |

@@ -15,7 +15,7 @@ vi.mock('../../services/apiClient', async (importOriginal) => ({
 }));
 
 import { ApiError } from '../../services/apiClient';
-import { __resetDeletionStatusForTests } from '../../services/accountDeletion';
+import { __resetDeletionStatusForTests, fetchDeletionStatus } from '../../services/accountDeletion';
 import { DeleteAccountDialog, DeleteAccountRow } from './DeleteAccount';
 import AccountDeletionGate from './AccountDeletionGate';
 
@@ -73,6 +73,13 @@ describe('the sheet', () => {
     expect(dialog.textContent).toMatch(/what the law or payments require/);
     expect(await screen.findByText(/stops renewing today/)).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/\$|cents/);
+  });
+
+  it('says first when classic comics will stay private even if the account is kept', async () => {
+    api.get.mockResolvedValue({ available: true, state: 'none', details: { paidPlan: false, nurseries: 0, classicPublic: 1 } });
+    render(<DeleteAccountDialog open onOpenChange={vi.fn()} young={false} />);
+    expect(await screen.findByText(/Your classic comic that anyone with the link can read becomes private for good/)).toBeTruthy();
+    expect(screen.getByText(/safety records that no longer name you/)).toBeTruthy();
   });
 
   it('young creators are asked to fetch a grown-up first', async () => {
@@ -136,6 +143,22 @@ describe('welcome back during the 30 days', () => {
     expect(api.post).toHaveBeenCalledWith('/api/account/deletion/cancel', {}, { expectedAccountId: 'acct-1' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(auth.signOutAll).not.toHaveBeenCalled();
+  });
+
+  it('reads the status fresh at each sign-in: an account deleted elsewhere while this page had it cached still gets the choice', async () => {
+    // This page read 'none' earlier (before the account was deleted in another tab, the iOS app or another device) …
+    api.get.mockResolvedValueOnce({ available: true, state: 'none' });
+    expect(await fetchDeletionStatus('acct-1')).toEqual({ available: true, state: 'none' });
+    // … and the person signs back in here: App mounts the gate afresh, and the server now says scheduled.
+    api.get.mockResolvedValue(SCHEDULED);
+    render(<AccountDeletionGate />);
+    expect(await screen.findByRole('dialog', { name: 'Your account is set to be deleted on January 9, 2027' })).toBeTruthy();
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when a classic comic stays private after Keep my account', async () => {
+    render(<AccountDeletionGate initialStatus={{ ...SCHEDULED, keptPrivate: 1 } as never} />);
+    expect((await screen.findByRole('dialog')).textContent).toMatch(/Your classic comic that anyone with the link could read stays private/);
   });
 
   it('continues deleting by signing out again', async () => {

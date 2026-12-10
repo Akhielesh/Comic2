@@ -4,6 +4,7 @@ import {
   deletionCopy,
   deletionDateLabel,
   isDeletionConfirmed,
+  keepAccountCopy,
   parseDeletionStatus,
   purgeAfterFor,
   welcomeBackCopy
@@ -42,11 +43,18 @@ describe('account deletion, shared', () => {
     expect(parseDeletionStatus({ available: true, state: 'scheduled' })).toEqual({ available: true, state: 'none' });
     expect(parseDeletionStatus({ available: true, state: 'odd' })?.state).toBe('none');
     expect(parseDeletionStatus({ available: true, state: 'none', details: { paidPlan: 'yes', nurseries: 2.7 } })?.details)
-      .toEqual({ paidPlan: false, nurseries: 2 });
+      .toEqual({ paidPlan: false, nurseries: 2, classicPublic: 0 });
+    expect(parseDeletionStatus({ available: true, state: 'none', details: { paidPlan: true, nurseries: 0, classicPublic: 3 } })?.details)
+      .toEqual({ paidPlan: true, nurseries: 0, classicPublic: 3 });
+    // The classic comics a request made private ride on a scheduled status only; the plan note on Keep's answer only.
+    expect(parseDeletionStatus({ available: true, state: 'scheduled', purgeAfter: '2027-01-09T12:00:00.000Z', keptPrivate: 2 })?.keptPrivate).toBe(2);
+    expect(parseDeletionStatus({ available: true, state: 'none', keptPrivate: 2 })?.keptPrivate).toBeUndefined();
+    expect(parseDeletionStatus({ available: true, state: 'none', planEnded: true })?.planEnded).toBe(true);
+    expect(parseDeletionStatus({ available: true, state: 'none', planEnded: 'yes' })?.planEnded).toBeUndefined();
   });
 
   it('tells adults and young creators the same truths, without money', () => {
-    const details = { paidPlan: true, nurseries: 1 };
+    const details = { paidPlan: true, nurseries: 1, classicPublic: 0 };
     const adult = deletionCopy({ young: false, purgeDate: 'January 9, 2027', details });
     const young = deletionCopy({ young: true, purgeDate: 'January 9, 2027', details });
     for (const copy of [adult, young]) {
@@ -62,11 +70,39 @@ describe('account deletion, shared', () => {
     expect(young.askFirst).toMatch(/grown-up/);
     expect(adult.askFirst).toBeUndefined();
     expect(deletionCopy({ young: false, purgeDate: 'x' }).also).toEqual([]);
-    expect(deletionCopy({ young: false, purgeDate: 'x', details: { paidPlan: false, nurseries: 3 } }).also[0]).toMatch(/3 Stream Studio nurseries/);
+    expect(deletionCopy({ young: false, purgeDate: 'x', details: { paidPlan: false, nurseries: 3, classicPublic: 0 } }).also[0]).toMatch(/3 Stream Studio nurseries/);
   });
 
-  it('words the welcome-back screen for each state', () => {
-    expect(welcomeBackCopy('January 9, 2027', 'scheduled').title).toBe('Your account is set to be deleted on January 9, 2027');
+  it('says what is kept exactly as the purge keeps it', () => {
+    const adult = deletionCopy({ young: false, purgeDate: 'x' });
+    expect(adult.kept).toBe('We keep only what the law or payments require: receipts held by our payment processor, and safety records that no longer name you. Neither holds your comics or anything you wrote.');
+    expect(adult.kept).not.toMatch(/records of safety reports/);
+  });
+
+  it('says first that classic comics stay private even if the account is kept', () => {
+    const one = { paidPlan: false, nurseries: 0, classicPublic: 1 };
+    const two = { paidPlan: false, nurseries: 0, classicPublic: 2 };
+    expect(deletionCopy({ young: false, purgeDate: 'x', details: one }).also).toEqual([
+      'Your classic comic that anyone with the link can read becomes private for good, even if you keep your account.'
+    ]);
+    expect(deletionCopy({ young: false, purgeDate: 'x', details: two }).also[0]).toMatch(/^Your 2 classic comics .* become private for good/);
+    expect(deletionCopy({ young: true, purgeDate: 'x', details: one }).also[0]).toBe('Your old comic that anyone could read stays private, even if you keep your account.');
+  });
+
+  it('words the welcome-back screen for each state, promising only what Keep my account restores', () => {
+    const scheduled = welcomeBackCopy('January 9, 2027', 'scheduled');
+    expect(scheduled.title).toBe('Your account is set to be deleted on January 9, 2027');
+    expect(scheduled.body).toBe('Keep it and your comics, share links and Library listings come back as they were. Or continue, and it’s deleted for good on that day.');
+    expect(scheduled.body).not.toMatch(/everything/);
+    expect(welcomeBackCopy('January 9, 2027', 'scheduled', { keptPrivate: 1 }).body).toMatch(/Your classic comic that anyone with the link could read stays private\./);
+    expect(welcomeBackCopy('January 9, 2027', 'scheduled', { keptPrivate: 3 }).body).toMatch(/Your 3 classic comics .* stay private\./);
     expect(welcomeBackCopy('January 9, 2027', 'purging').body).toMatch(/can’t be stopped/);
+  });
+
+  it('after Keep my account, says plainly when the plan ended, without money', () => {
+    expect(keepAccountCopy({}).message).toBe('Your comics, share links and Library listings are back as they were.');
+    const ended = keepAccountCopy({ planEnded: true });
+    expect(ended.message).toMatch(/Your plan ended while your account was set to be deleted/);
+    expect(ended.message).not.toMatch(/\$|¢|cents?\b|dollars?|Billing/i);
   });
 });

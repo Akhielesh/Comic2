@@ -388,6 +388,9 @@ describe('account-deletion email', () => {
       expect(body).toContain('https://comics.dreamstreamstudio.ai/?view=dashboard');
     }
     expect(out.text).toContain('You were signed out everywhere');
+    // It promises only what Keep my account restores (a plan may have ended; a classic comic stays private).
+    expect(out.text).toContain('your comics, share links and Library listings come back as they were');
+    expect(out.text).not.toMatch(/everything comes back/);
     // Nothing to sell and nothing tracked.
     expect(out.html).not.toMatch(/unsubscribe/i);
     expect(out.html).not.toContain('/api/email/o/');
