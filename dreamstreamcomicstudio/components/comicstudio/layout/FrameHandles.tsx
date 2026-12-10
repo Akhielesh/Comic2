@@ -91,6 +91,9 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   const zoom = useZoom().scale;
   const zs = zoom > 0 ? zoom : 1;
   const unzoom: React.CSSProperties | undefined = zs !== 1 ? { transform: `scale(${1 / zs})` } : undefined;
+  // A panel's button sits just inside its top-left corner, clear of the corner handles (they reach `half` px past a
+  // corner on screen) and of the line pills on its top and left edges, so a tap on the button never grabs a corner.
+  const frameInset = (half + 2) / zs;
   const opts = { compose };
   const ids = page.panels.map((p) => p.id);
   const selIndex = selectedId ? ids.indexOf(selectedId) : -1;
@@ -420,7 +423,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
               sel ? 'border-[var(--ds-accent)] bg-[var(--ds-raised)] text-[var(--ds-ink)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)]',
               FOCUS_RING
             )}
-            style={{ left: `calc(${pct(b.x)} + ${4 / zs}px)`, top: `calc(${pct(b.y)} + ${4 / zs}px)`, width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
+            style={{ left: `calc(${pct(b.x)} + ${frameInset}px)`, top: `calc(${pct(b.y)} + ${frameInset}px)`, width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               onSelect(id);

@@ -574,7 +574,7 @@ export const RenderOverlay: React.FC<RenderOverlayProps> = ({
             <span className="min-w-0 truncate">Queued{model ? ` · ${model}` : ''}</span>
           ) : stuck ? (
             <>
-              <span className="min-w-0">{status === 'queued' ? 'Still queued' : 'Still drawing'} · much longer than usual</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{status === 'queued' ? 'Still queued' : 'Still drawing'} · much longer than usual</span>
               {recheck && (
                 <button
                   type="button"
@@ -591,7 +591,8 @@ export const RenderOverlay: React.FC<RenderOverlayProps> = ({
               )}
             </>
           ) : (
-            <span className="min-w-0">
+            // A long model name wraps inside the pill instead of running past it.
+            <span className="min-w-0 [overflow-wrap:anywhere]">
               Drawing{since ? ` · ${formatElapsed(elapsed)}` : '…'}
               {model ? ` · ${model}` : ''}
               {!compact && typicalSec && !slow ? <span className="text-[var(--ds-muted)]"> (usually ~{typicalSec}s)</span> : null}

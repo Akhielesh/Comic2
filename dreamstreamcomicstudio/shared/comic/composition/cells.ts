@@ -304,7 +304,7 @@ export const faceSafeCuts = (page: Page, path: string, at: number): DocOp | null
     const box = { x: r4(cut.x + dx), y: r4(cut.y + dy), w: cut.w, h: cut.h };
     if (box.x < 0 || box.y < 0 || box.x + box.w > 1 + 1e-6 || box.y + box.h > 1 + 1e-6) return c;
     // A shaped cell keeps the face inside its shape once moved (or the move is not worth it).
-    const shape = shapes[c.panelId];
+    const shape = shapes[page.panels[i]!.id];
     if (shape) {
       const corners: [number, number][] = [[f.x, f.y], [f.x + f.w, f.y], [f.x, f.y + f.h], [f.x + f.w, f.y + f.h]];
       if (!corners.every(([x, y]) => pointInCell(box, shape, x, y))) return c;

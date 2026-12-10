@@ -279,7 +279,8 @@ export const PageCard: React.FC<{
   const canPick = drawn && !blocked && !waiting && !scriptView && page.panels.length > 0;
   // Open pick mode stays through a fix's drawing (its sheet says "Fixing panel 2"); it never starts on a busy page.
   const pickOn = picking && canPick;
-  const pickToggleId = `${pageCardId(page.id)}-fix-a-panel`;
+  // Its own prefix: an id that starts with the card's would read as another page card (`[id^="board-page-card-"]`).
+  const pickToggleId = `fix-a-panel-${page.id}`;
   // Escape on a target: focus goes back to the toggle (still there: open pick mode keeps it) before the layer unmounts.
   const closePick = () => {
     document.getElementById(pickToggleId)?.focus({ preventScroll: true });

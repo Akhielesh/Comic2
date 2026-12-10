@@ -1,6 +1,7 @@
 import { collectionEdition, isPublishableOriginal, originalKeyForSlug, originalStoryPages, shortTitle, type OriginalKey } from '../../../shared/comic/originals';
 import type { AspectRatio, LayoutFamilyId } from '../../../shared/comic/doc';
-import { designBriefLines, isLibraryDesign, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
+// The brief lines only (ids, families, page shapes): the app's first load reads this file, never the designs' rows.
+import { designBriefLines, isLibraryDesign } from '../../../shared/comic/composition/originalDesignBriefs';
 
 const techniques: Partial<Record<OriginalKey, [string, string]>> = {
   orchard: ['Ligne claire', 'Fine, unbroken ink contours, flat turquoise and ochre colours, three cinematic tiers per page.'],
@@ -55,13 +56,14 @@ export function originalLook(slug: string) {
  * its page design (`Design: <key>`), its layouts and the page shape its design leaves for the pictures. Catalog ids and
  * page shapes only: the draft reads the lines (draftLines.ts) and never echoes them. The same replace rule as the look's
  * brief (withLookBrief), so "Start a comic like this" then "Use this page design" keeps one Format, Layout and Page shape.
+ * The design itself (its rows, its "As in <title>" label) is in originalDesigns.ts, loaded with the design surfaces.
  */
-export function originalDesign(slug: string): { title: string; brief: string } | undefined {
+export function originalDesign(slug: string): { brief: string } | undefined {
   const key = originalKeyForSlug(slug);
   const look = originalLook(slug);
   if (!key || !look || !isLibraryDesign(key)) return;
   const format = look.brief.split('\n')[0];
-  return { title: ORIGINAL_DESIGNS[key].title, brief: `${format}\n${designBriefLines(key)}` };
+  return { brief: `${format}\n${designBriefLines(key)}` };
 }
 
 /** A generated line's label: "Format", "Art direction", "Page shape"… (a short run of words, then a colon and a space). */

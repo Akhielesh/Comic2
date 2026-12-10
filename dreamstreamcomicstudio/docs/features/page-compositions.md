@@ -119,7 +119,9 @@ it loads on first use.
 - A preview of the chosen layout with its name, why line and fit ("Fits", "Tight" or "Too full").
 - A radiogroup of cards: **The Director's pick** first, then the layout on the page now, then the rest of the book's
   family for the page's panel count, each a small picture of its frames (`CompositionThumb`, ink only). A card that
-  would repeat the page before or after it says **Same as page N** and is dimmed; it stays choosable.
+  would repeat the page before or after it says **Same as page N** and its picture is dimmed (the words keep full
+  strength, so they stay readable); it stays choosable. A card's name and its note wrap on a narrow card; none is cut
+  with an ellipsis.
 - **More layouts (k)** adds every other drawable layout for the page's panel count. The layout on the page now and the
   Director's pick are always among the cards, even when they came from More layouts.
 - **Shuffle** asks the chooser for the next best layout. **Mirror** and **Star picture** (which panel is the big one)
@@ -285,7 +287,8 @@ import at first paint; no file outside `layout/` imports that folder statically,
   check and a stale price still stop it at Approve ("Waiting for your Approve in the chat.").
 - The notice (`CellsNotice`, loaded lazily) is ink only: no colour on its words, its price or its buttons, and people on
   DreamStream's allowance read a share of their usage, never $ or cents. On a phone it is a full-width card with 44 px
-  buttons; wider, one quiet row. It is a `role="status"` and every button is reachable by keyboard.
+  buttons; wider, one quiet row. It is a `role="status"` and every button is reachable by keyboard. A button's words
+  (and the redraw's price) wrap rather than being cut, and each button's spoken name starts with the words it shows.
 
 ### Make panels editable
 
@@ -709,8 +712,12 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
   check` exits 1 when the fixture differs from a fresh measure. Only tests read the fixture; it is never in a bundle the
   app loads.
 - **Kept small.** `originalDesigns.ts` holds one hand-written row per book (the medians from the fixture; words, type and
-  frame look assigned from the books themselves), so the first load carries nine short rows, not the measurements.
+  frame look assigned from the books themselves), so the design surfaces carry nine short rows, not the measurements.
   Margins and the words band are fractions of the plate's width, like every design.
+- **Out of the first load.** What "Use this page design" writes (each book's design id, layout family and page shape)
+  lives on its own in `originalDesignBriefs.ts`, which `originalDesigns.ts` builds from. The app's first load reads only
+  those lines (App → `library/originalLooks.ts`), never the rows; `tests/config/layoutLazyGuard.test.ts` holds that, and
+  `tests/config/platformChunks.test.ts` the first-load ceiling.
 - **One catalog.** The rows join `designs.ts` under the Original's key (`ORIGINAL_DESIGN_IDS` in `doc.ts`, part of
   `PAGE_DESIGN_IDS`), so they store, normalize, sanitize, publish, print and Undo exactly like the seven Studio designs:
   the stored design is the id plus the person's tweaks. Their paper keeps the book's own tone until the person picks a

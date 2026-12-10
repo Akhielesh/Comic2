@@ -95,6 +95,12 @@ describe('CellsNotice', () => {
     render(<CellsNotice studio={studio} pageId="pg_2" byok />);
     const redraw = screen.getByTestId('cells-redraw');
     expect(redraw.textContent).toMatch(/Redraw to the layout · ≈ \$\d/);
+    // Its spoken name holds the words on the button (axe label-content-name-mismatch), then the page.
+    expect(redraw.getAttribute('aria-label')).toMatch(/^Redraw to the layout · ≈ \$[\d.]+: page 2$/);
+    expect(redraw.getAttribute('aria-label')!.startsWith((redraw.textContent ?? '').replace(/\s+/g, ' ').trim())).toBe(true);
+    // On a narrow card the words wrap instead of being cut.
+    expect(redraw.className).toMatch(/whitespace-normal/);
+    for (const span of Array.from(redraw.querySelectorAll('span'))) expect(span.className).not.toMatch(/\btruncate\b/);
     expect(screen.getByTestId('cells-notice').innerHTML).not.toMatch(COLOUR);
     await act(async () => {
       fireEvent.click(redraw);

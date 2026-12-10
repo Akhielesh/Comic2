@@ -36,6 +36,8 @@ describe('PageDesignPicker', () => {
     expect(card('story_under').getAttribute('aria-label')).toBe('Story text under, cream paper, book type, story text under the art, on the pages now');
     expect(within(card('poster')).getByTestId('design-mini').getAttribute('data-design')).toBe('poster');
     expect(screen.getByTestId('page-design-picker').textContent).not.toMatch(/\$\s?\d|cents?\b/i);
+    // Under reduced motion no card or button eases (the popover reveal and the first focus start no transition).
+    expect(screen.getByTestId('page-design-picker').className.split(/\s+/)).toContain('motion-reduce:[&_button]:transition-none');
   });
 
   it('a tap dresses every page at once: one patch with Undo, the lettering in the same change', () => {

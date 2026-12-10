@@ -94,12 +94,17 @@ export const CellsNotice: React.FC<CellsNoticeProps> = ({ studio, pageId, byok, 
           size={size}
           busy={busyKey === 'redraw'}
           onClick={redraw}
-          aria-label={`${view.redraw}: page ${page.n}, ${cost.quote(usd)}`}
+          // The name starts with the words on the button, price included, so a voice command that reads them reaches it.
+          aria-label={`${view.redraw} · ${cost.quote(usd)}: page ${page.n}`}
           aria-describedby={priceId}
-          className={compact ? 'w-full' : 'max-w-full'}
+          // The words wrap rather than cut: on a narrow card the whole name and its price stay readable.
+          className={cn(
+            '!h-auto whitespace-normal py-1 text-left leading-snug',
+            compact ? 'w-full min-h-8 coarse:min-h-11' : 'max-w-full min-h-7 coarse:min-h-10'
+          )}
           data-testid="cells-redraw"
         >
-          <RotateCcw className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{view.redraw}</span>{' '}
+          <RotateCcw className="h-3 w-3 shrink-0" aria-hidden /> <span className="min-w-0 [overflow-wrap:anywhere]">{view.redraw}</span>{' '}
           <span id={priceId} className="font-normal tabular-nums text-[var(--ds-muted)]">
             · {cost.quote(usd)}
           </span>

@@ -328,6 +328,8 @@ describe('PanelPickLayer and the thin host', () => {
     expect(targets.map((t) => t.getAttribute('aria-label'))).toEqual(['Fix panel 1', 'Fix panel 2', 'Fix panel 3']);
     expect(document.activeElement).toBe(targets[0]);
     expect(screen.getByTestId('panel-pick-hint').textContent).toBe('Tap a panel to fix it.');
+    // A long hint wraps inside its box.
+    expect(screen.getByTestId('panel-pick-hint').className).toMatch(/\[overflow-wrap:anywhere\]/);
     fireEvent.click(targets[1]);
     expect(outer).not.toHaveBeenCalled();
     expect(targets[1].getAttribute('aria-expanded')).toBe('true');
@@ -382,6 +384,8 @@ describe('Pages board: Fix a panel', () => {
     expect(within(screen.getByRole('article', { name: 'Page 2' })).queryByTestId('fix-a-panel')).toBeNull();
     const toggle = within(page1).getByTestId('fix-a-panel');
     expect(toggle.getAttribute('aria-label')).toBe('Fix a panel on page 1');
+    // Only the page cards carry the card id prefix (the breadcrumb and the parts tree find a card by it).
+    expect(Array.from(document.querySelectorAll('[id^="board-page-card-"]')).every((el) => el.getAttribute('role') === 'article' || el.tagName === 'ARTICLE')).toBe(true);
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(toggle);
     const layer = await within(page1).findByTestId('panel-pick');

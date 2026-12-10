@@ -144,6 +144,14 @@ describe('LayoutPicker: an undrawn page', () => {
     expect(screen.getByTestId('layout-picker').textContent).not.toMatch(/\$|usage/);
   });
 
+  it('under reduced motion no card or button eases (the popover reveal and the first focus start no transition)', () => {
+    render(<LayoutPicker studio={studioFor(bookOf())} pageId="pg_2" byok={false} />);
+    expect(screen.getByTestId('layout-picker').className.split(/\s+/)).toContain('motion-reduce:[&_button]:transition-none');
+    cleanup();
+    render(<FamilyPicker studio={studioFor(bookOf())} />);
+    expect(screen.getByTestId('family-picker').className.split(/\s+/)).toContain('motion-reduce:[&_button]:transition-none');
+  });
+
   it('shows "Same as page 1" on a card that repeats page 1, dimmed', () => {
     const base = bookOf();
     const other = layoutSheetView(base, base.pages[1]).options.find((o) => !o.pick && !o.current && o.sameAs === null)!;
@@ -152,8 +160,15 @@ describe('LayoutPicker: an undrawn page', () => {
     const escaped = other.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const card = screen.getByRole('radio', { name: new RegExp(`^${escaped}\\..*Same as page 1`) });
     expect(card.getAttribute('data-same')).toBe('1');
-    expect(card.className).toMatch(/opacity-60/);
+    // The picture recedes; the words keep their full ink so "Same as page 1" stays readable (4.5:1).
+    expect(card.querySelector('svg')?.getAttribute('class')).toMatch(/opacity-60/);
+    expect(card.className).not.toMatch(/opacity-/);
     expect(card.textContent).toContain('Same as page 1');
+    // A card's name and note wrap; no card cuts its words with an ellipsis.
+    for (const span of Array.from(card.querySelectorAll(':scope > span'))) {
+      expect(span.className).not.toMatch(/\btruncate\b/);
+      expect(span.className).toMatch(/\[overflow-wrap:anywhere\]/);
+    }
   });
 
   it('kids: three big cards, "Try another", plain words, no fit jargon and no "child", age or name', () => {

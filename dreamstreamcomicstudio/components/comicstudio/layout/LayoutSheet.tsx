@@ -243,7 +243,9 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
 
   return (
     <div
-      className={cn('flex min-w-0 flex-col gap-3', className)}
+      // Under reduced motion no button here eases: the popover's measure-then-show reveal and the focus ring on the
+      // first card would otherwise start a transition (as in PanelFixes).
+      className={cn('flex min-w-0 flex-col gap-3 motion-reduce:[&_button]:transition-none', className)}
       data-testid="layout-picker"
       data-kids={kids || undefined}
       // [ and ] step through the layouts from anywhere in the sheet (the cards handle their own keys first).
@@ -311,13 +313,15 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
                   TRANSITION,
                   FOCUS_RING,
                   on ? 'border-[var(--ds-ink)] bg-[var(--ds-surface-strong)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-surface)] hover:bg-[var(--ds-hover)]',
-                  o.sameAs !== null && !on && 'opacity-60',
                   kids && 'p-2.5'
                 )}
               >
-                <CompositionThumb boxes={o.boxes} aspect={aspect} />
-                <span className={cn('truncate font-medium text-[var(--ds-ink)]', kids ? 'text-[13px]' : 'text-[11.5px]')}>{o.name}</span>
-                <span className={cn('truncate text-[10.5px]', MUTED)} aria-hidden>
+                {/* A repeat of the page before recedes by its picture only: dimming the whole card would take its
+                    words under the 4.5:1 contrast floor. */}
+                <CompositionThumb boxes={o.boxes} aspect={aspect} className={cn(o.sameAs !== null && !on && 'opacity-60')} />
+                {/* The name and its note wrap: a card never cuts the words that tell two layouts apart. */}
+                <span className={cn('min-w-0 font-medium leading-tight text-[var(--ds-ink)] [overflow-wrap:anywhere]', kids ? 'text-[13px]' : 'text-[11.5px]')}>{o.name}</span>
+                <span className={cn('min-w-0 text-[10.5px] leading-tight [overflow-wrap:anywhere]', MUTED)} aria-hidden>
                   {o.drawing && o.drawing.word !== 'Fits the drawing'
                     ? 'Needs a redraw'
                     : o.pick

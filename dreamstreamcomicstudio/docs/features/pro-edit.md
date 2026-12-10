@@ -588,7 +588,8 @@ The Pro rail's **Frames** tool (key **F**, `editor/keys.ts`, `shortcuts.ts`, `To
 
 **Keyboard and screen readers.** Tab reaches the lines first, then the panels (DOM order). Each line is a `slider`
 ("Line between pictures 1 and 2, 48% from the top", ", slanted" once tilted); each panel is a named button ("Panel 2,
-tall, right side"). Arrows move 1% of the page, Shift + arrow 5%, Page Up / Page Down 5% on a line. Enter cycles a
+tall, right side") just inside its top-left corner, set in by half a handle so the chosen panel's corner handles and the
+line pills on its edges never cover it (a tap on the button never grabs a corner). Arrows move 1% of the page, Shift + arrow 5%, Page Up / Page Down 5% on a line. Enter cycles a
 line's tilt handle, or a panel's corners (". bottom right corner" …); Esc steps back (a tilt, a corner, an open More)
 and then leaves the mode, never the editor. Nothing in Layout mode animates, so reduced motion changes nothing: every
 change is instant.

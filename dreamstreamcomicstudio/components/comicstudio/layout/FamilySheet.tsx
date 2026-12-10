@@ -59,7 +59,9 @@ export const FamilyPicker: React.FC<FamilyPickerProps> = ({ studio, onDone, clas
   };
 
   return (
-    <div className={cn('flex min-w-0 flex-col gap-3', className)} data-testid="family-picker">
+    // Under reduced motion no button here eases: the popover's measure-then-show reveal and the focus ring on the first
+    // card would otherwise start a transition (the PanelFixes rule).
+    <div className={cn('flex min-w-0 flex-col gap-3 motion-reduce:[&_button]:transition-none', className)} data-testid="family-picker">
       <div
         role="radiogroup"
         aria-label={kids ? 'How the pages look' : 'Page family'}

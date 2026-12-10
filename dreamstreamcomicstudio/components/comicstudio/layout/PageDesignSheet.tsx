@@ -128,7 +128,9 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
   const designed = currentDesignId(doc) !== 'classic';
 
   return (
-    <div ref={rootRef} className={cn('flex min-w-0 flex-col gap-3', className)} data-testid="page-design-picker" data-kids={kids || undefined}>
+    // Under reduced motion no button here eases: the popover's measure-then-show reveal and the focus ring on the first
+    // card would otherwise start a transition (the PanelFixes rule).
+    <div ref={rootRef} className={cn('flex min-w-0 flex-col gap-3 motion-reduce:[&_button]:transition-none', className)} data-testid="page-design-picker" data-kids={kids || undefined}>
       <p id={leadId} className={cn('m-0 text-[12.5px] leading-snug', MUTED)}>
         {copy.lead}
       </p>

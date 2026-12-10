@@ -202,6 +202,17 @@ describe('handles under a pinch, and the phone dock', () => {
     expect(gutters()[0].style.transform).toBe('');
   });
 
+  it("a panel's button sits clear of its corner handles (they reach half a handle past the corner), at any zoom", () => {
+    mount(tiers());
+    pick('p1');
+    // 44 px handles reach 22 px past a corner on screen; the button starts 24 px in, so a tap on it never grabs a corner.
+    expect(frameButton('p1').style.left).toMatch(/\+ 24px\)$/);
+    expect(frameButton('p1').style.top).toMatch(/\+ 24px\)$/);
+    cleanup();
+    mount(tiers(), { zoom: 2 });
+    expect(frameButton('p1').style.left).toMatch(/\+ 12px\)$/);
+  });
+
   it('docked on a phone, the bar scrolls inside its cap instead of growing over the page', () => {
     mount(tiers(), { presentation: 'dock' });
     pick('p1');

@@ -107,7 +107,8 @@ const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, byok, pri
         role="status"
         data-testid="panel-pick-hint"
         className={cn(
-          'pointer-events-none absolute m-0 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-strong)] text-center leading-snug text-[var(--ds-ink)]',
+          // A long hint wraps inside its own box (it grows up from the page's foot) instead of running past it.
+          'pointer-events-none absolute m-0 min-w-0 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-strong)] text-center leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]',
           compact ? 'inset-x-1 bottom-1 px-1.5 py-0.5 text-[11px]' : 'inset-x-2 bottom-2 px-2 py-1 text-[11.5px]'
         )}
       >

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOOK_ACTIONS, createStyleSource, libraryPicksFrom, lookActionHrefs, lookBriefOf, lookStyleSource, originalDesign, originalLook, pendingOriginalLook, pendingOriginalPick, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLibraryPick, withLookBrief } from './originalLooks';
 import { draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines';
+import { ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -161,7 +162,9 @@ describe('lookStyleSource: Start a comic like this carries the real look while t
 describe('Use this page design (LAY-5)', () => {
   it('writes the format line and the Design, Layout and Page shape lines: ids and page shapes only', () => {
     const west = originalDesign('DSOriginalWest001')!;
-    expect(west.title).toBe('West of the Glass Hills');
+    // The lines name the book's own design: its title, family and page shape in the one catalog (originalDesigns.ts).
+    expect(ORIGINAL_DESIGNS['glass-hills'].title).toBe('West of the Glass Hills');
+    expect(ORIGINAL_DESIGNS['glass-hills']).toMatchObject({ family: 'cinematic', aspect: '16:9' });
     expect(west.brief.split('\n')).toEqual([originalLook('DSOriginalWest001')!.brief.split('\n')[0], 'Design: glass-hills', 'Layout: cinematic', 'Page shape: 16:9']);
     expect(draftDesignOf(west.brief)).toBe('glass-hills');
     expect(draftLayoutOf(west.brief)).toEqual({ layoutFamily: 'cinematic', pageAspect: '16:9' });

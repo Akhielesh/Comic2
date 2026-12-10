@@ -8,6 +8,10 @@
  *
  * What a board, the editor or the timeline needs from the cells work at first paint lives in
  * components/comicstudio/board/cellsModel.ts and board/CellsSweep.tsx, outside the lazy folder.
+ *
+ * The same holds for the Originals' page designs (LAY-5): App imports components/comicstudio/library/originalLooks.ts,
+ * so that file reads only the brief lines (shared/comic/composition/originalDesignBriefs.ts: ids, families, page
+ * shapes), never the designs' rows in originalDesigns.ts.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -60,6 +64,17 @@ describe('layout lazy guard', () => {
     },
     REAL_TREE_TIMEOUT
   );
+
+  it("the Originals' design rows stay out of the first load: originalLooks.ts reads only the brief lines (LAY-5)", () => {
+    const looks = 'components/comicstudio/library/originalLooks.ts';
+    const briefs = 'shared/comic/composition/originalDesignBriefs';
+    expect(read('App.tsx')).toContain("from './components/comicstudio/library/originalLooks'");
+    const imports = staticImportsOf(looks, read(looks));
+    expect(imports).toContain(briefs);
+    expect(imports).not.toContain('shared/comic/composition/originalDesigns');
+    // The brief lines carry types only from the rest of the catalog.
+    expect(staticImportsOf(`${briefs}.ts`, read(`${briefs}.ts`))).toEqual([]);
+  });
 
   it('the allowed door is still there (the rule above never goes vacuous)', () => {
     const [[file, mod]] = ALLOWED;
