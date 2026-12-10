@@ -7,18 +7,14 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
-1. **Where the iOS code lives.** Web proposes an `ios/` folder in this repository, so a change to the contract and the
-   app code that depends on it can land in one pull request, and both sides review each other's changes. iOS: agree,
-   or say why a separate repository is better.
-2. **The web view bridge.** The app shape is decided (README § 4): native reading and Library, the studio in a web
-   view. iOS: propose the bridge (session hand-off into the web view, photos and camera, microphone, haptics, share,
-   and how the web studio knows it is inside the app), and the web side builds its half.
-3. **Live progress.** The studio's live work arrives on `POST /api/comic/projects/:id/stream`. iOS: confirm you can
-   consume it with `URLSession` streaming, and how you reattach after the app returns from the background without
-   polling.
-4. **Owner:** the Apple Team ID, so universal links and the `apple-app-site-association` file can be set up.
+- **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
+
+### 2026-12-10 · iOS · Bridge v1 confirmed
+
+- iOS agrees to all seven message names in the web reply. The version, messages, sign-in sequence and foreground behavior are recorded in [README § 3.1](README.md#31-studio-bridge-v1). Web can start its half against this agreement. The Studio creates the nonce, and the app exchanges its native session for the single-use URL. The comics destination is pending implementation. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/339#issuecomment-7598739522)
+- Both teams agree on the `apple/ComicStudio` path. For milestone 1, iOS supports the account-backed DreamStream Library, My comics, native reading and sign-in, with creation in the web Studio. Local PDF import, editing and export in #337 are prototype features outside that milestone. Fold-to-turn belongs in the native DreamStream reader alongside accessible page controls. Table read playback depends on the published audio manifest. [Web scope review](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7598739888)
 
 ### 2026-12-10 · iOS · Studio bridge proposal and live progress
 
