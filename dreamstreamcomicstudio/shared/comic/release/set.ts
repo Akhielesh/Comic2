@@ -107,6 +107,23 @@ export const normalizePreviously = (raw: unknown): PreviouslyPlate | null => {
   return { on: raw.on, ...(text ? { text } : {}) };
 };
 
+/** The "Previously…" plate's words when it is in the book (on, with text), else ''. */
+export const previouslyText = (doc: { book?: { previously?: PreviouslyPlate } } | null | undefined): string => {
+  const p = doc?.book?.previously;
+  return p?.on && typeof p.text === 'string' ? p.text.trim() : '';
+};
+
+/**
+ * The series line a title page prints: "Issue 2 of Moon Pirates". Readers read the public pointer (issueOf); the studio
+ * reads the owner's own (memberOf). '' when the comic is in no series.
+ */
+export const titlePlateSeriesLine = (doc: { issueOf?: unknown; memberOf?: SeriesPointer[] } | null | undefined): string => {
+  const pub = readPublicPointer(doc?.issueOf);
+  if (pub) return `Issue ${pub.n} of ${pub.title}`;
+  const own = seriesOf(doc);
+  return own && own.title ? `Issue ${own.n} of ${own.title}` : '';
+};
+
 /** Whether a doc is a series project (its own page in the studio, never drawn, never planned). */
 export const isSetDoc = (doc: { set?: unknown } | null | undefined): boolean => !!doc && isObj(doc.set) && (doc.set as { kind?: unknown }).kind === 'series';
 

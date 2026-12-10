@@ -401,7 +401,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
       case 'plate_edit':
         return setDialog({ kind: 'plate', plate: clip.kind as PlateKind });
       case 'plate_hide':
-        edit.commit([{ op: 'book', patch: plateOffPatch(clip.kind as PlateKind) }], `${clip.label} hidden`, { label: 'Change book pages' });
+        edit.commit([{ op: 'book', patch: plateOffPatch(clip.kind as PlateKind, doc.book) }], `${clip.label} hidden`, { label: 'Change book pages' });
         return;
       default:
         return;

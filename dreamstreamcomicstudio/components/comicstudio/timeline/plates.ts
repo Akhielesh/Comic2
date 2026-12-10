@@ -1,12 +1,13 @@
-// Deterministic book furniture (timeline.md §4.1 "PlateView, plates.ts"): the title page, Meet the cast (fn-premiere),
-// "The End" with credits, and the auto back cover. Laid out by software, never billed.
+// Deterministic book furniture (timeline.md §4.1 "PlateView, plates.ts"): the title page, Previously… (PUB-2: an
+// issue's recap), Meet the cast (fn-premiere), "The End" with credits, and the auto back cover. Laid out by software,
+// never billed.
 //
 // Pure layout in PLATE UNITS — the plate is 1000 wide × 1000/aspect tall — so the same numbers drive
 // the React SVG (PlateView), the print view and canvas exports (scale by targetWidth / 1000). Text is
 // pre-wrapped with the shared script-aware wrapper (shared/comic/textLayout.ts) and shrunk until it
 // fits its box; when even the minimum size can't hold it, the last line ends in "…" — a plate never
-// overflows. Colours are CONTENT colours (a printed page), not studio chrome, so they are fixed here
-// and identical in light/dark themes, on screen and in exports.
+// overflows. Colours are CONTENT colours (a printed page), not studio chrome: the comic's page design's paper and ink
+// (shared/comic/release/plateTheme.ts), else the plates' own, identical in light/dark themes, on screen and in exports.
 
 import { bookOf, type Box, type ComicDoc } from '../../../shared/comic/doc';
 import { scriptOf, dirOf } from '../../../shared/comic/languages';
@@ -14,12 +15,14 @@ import { graphemes, wrapLines } from '../../../shared/comic/textLayout';
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { aspectRatioOf } from '../../../shared/comic/models';
 import { CAST_FIGURE_ASPECT, castPlateMembers } from '../../../shared/comic/finish';
+import { DEFAULT_PLATE_COLORS, plateThemeOf, type PlateColors } from '../../../shared/comic/release/plateTheme';
+import { previouslyText, titlePlateSeriesLine } from '../../../shared/comic/release/set';
 
-export type PlateKind = 'title' | 'cast' | 'end' | 'back_cover';
+export type PlateKind = 'title' | 'previously' | 'cast' | 'end' | 'back_cover';
 
 export const PLATE_WIDTH = 1000;
-/** Content colours of the printed plates (paper, ink, accent). */
-export const PLATE_COLORS = { paper: '#f6f1e7', ink: '#221e19', muted: '#6a6157', faint: '#9a9084', accent: '#D97757' } as const;
+/** Content colours of the printed plates (paper, ink, accent) for a comic without a page design. */
+export const PLATE_COLORS: Readonly<PlateColors> = DEFAULT_PLATE_COLORS;
 export const PLATE_FONTS = {
   display: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
   body: 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif'
@@ -79,6 +82,8 @@ export interface PlateLayout {
   art?: PlateArt;
   /** Meet the cast: the figures (empty or absent on every other plate). */
   figures?: PlateFigure[];
+  /** The colours this plate prints in (plateThemeOf: the page design's paper and ink, else PLATE_COLORS). */
+  colors: PlateColors;
   /** Short description for screen readers and alt text. */
   alt: string;
 }
@@ -171,16 +176,29 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
   const rules: PlateRule[] = [];
   let art: PlateArt | undefined;
   const title = titleOf(doc);
+  const colors = plateThemeOf(doc);
 
   if (kind === 'title') {
+    // PUB-2: an issue prints its series line over the title ("Issue 2 of Moon Pirates", English like "The End").
+    const series = titlePlateSeriesLine(doc);
+    if (series) texts.push(fitPlateText({ id: 'series', text: series, box: box(0.12, 0.2, 0.76, 0.07), maxSize: 30, minSize: 18, lineHeight: 1.2, font: 'body', weight: 600, tone: 'muted', lang: 'en' }));
     texts.push(fitPlateText({ id: 'title', text: title, box: box(0.1, 0.3, 0.8, 0.24), maxSize: 92, minSize: 40, lineHeight: 1.12, font: 'display', weight: 700, tone: 'ink', lang }));
     rules.push({ x1: W * 0.44, y1: H * 0.57, x2: W * 0.56, y2: H * 0.57 });
     const sub = clean(doc.cover.tagline) || clean(doc.brief.logline);
     texts.push(fitPlateText({ id: 'subtitle', text: sub, box: box(0.14, 0.6, 0.72, 0.18), maxSize: 34, minSize: 22, lineHeight: 1.35, font: 'display', weight: 400, italic: true, tone: 'muted', lang, valign: 'top' }));
-    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, alt: `Title page: ${title}` };
+    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt: `Title page: ${series ? `${series}. ` : ''}${title}` };
   }
 
-  if (kind === 'cast') return castLayout(doc, W, H, aspect, lang);
+  if (kind === 'previously') {
+    // PUB-2: an issue's recap of the story so far (issue 1's blurb at first; the person's own words once edited).
+    const recap = clean(previouslyText(doc));
+    texts.push(fitPlateText({ id: 'heading', text: 'Previously…', box: box(0.1, 0.18, 0.8, 0.12), maxSize: 72, minSize: 36, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
+    rules.push({ x1: W * 0.44, y1: H * 0.33, x2: W * 0.56, y2: H * 0.33 });
+    texts.push(fitPlateText({ id: 'recap', text: recap, box: box(0.14, 0.38, 0.72, 0.46), maxSize: 38, minSize: 20, lineHeight: 1.45, font: 'display', weight: 400, italic: true, tone: 'muted', lang, valign: 'top' }));
+    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt: `Previously${recap ? `: ${recap}` : ''}` };
+  }
+
+  if (kind === 'cast') return { ...castLayout(doc, W, H, aspect, lang), colors };
 
   if (kind === 'end') {
     texts.push(fitPlateText({ id: 'end', text: 'The End', box: box(0.1, 0.26, 0.8, 0.16), maxSize: 96, minSize: 48, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
@@ -191,7 +209,7 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
       texts.push(fitPlateText({ id: `credit-${i}`, text: c, box: box(0.12, 0.5 + i * per, 0.76, per), maxSize: 30, minSize: 18, lineHeight: 1.3, font: 'body', weight: 400, tone: 'muted', lang }))
     );
     texts.push(fitPlateText({ id: 'made-with', text: MADE_WITH, box: box(0.1, 0.9, 0.8, 0.05), maxSize: 20, minSize: 14, lineHeight: 1.2, font: 'body', weight: 400, tone: 'faint', lang: 'en' }));
-    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, alt: `The End${credits.length ? `. ${credits.join('. ')}` : ''}` };
+    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt: `The End${credits.length ? `. ${credits.join('. ')}` : ''}` };
   }
 
   // Back cover: a framed vignette of the cover art (when drawn and allowed), the title, the blurb.
@@ -221,6 +239,7 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
     texts: texts.filter((t): t is PlateText => !!t),
     rules,
     ...(art ? { art } : {}),
+    colors,
     alt: `Back cover: ${title}${blurb ? `. ${blurb}` : ''}`
   };
 }
@@ -233,7 +252,7 @@ const castColumns = (n: number, landscape: boolean): number => (n <= 3 || (lands
  * the name and a role word under it. Who and which crop come from shared/comic/finish.ts (castPlateMembers), so the
  * studio, the exports and the public reader (whose sheets are the published crops) show the same page.
  */
-function castLayout(doc: ComicDoc, W: number, H: number, aspect: number, lang: string): PlateLayout {
+function castLayout(doc: ComicDoc, W: number, H: number, aspect: number, lang: string): Omit<PlateLayout, 'colors'> {
   const members = castPlateMembers(doc);
   const box = (x: number, y: number, w: number, h: number): Box => ({ x: x * W, y: y * H, w: w * W, h: h * H });
   const texts: (PlateText | null)[] = [];
@@ -294,4 +313,4 @@ function castLayout(doc: ComicDoc, W: number, H: number, aspect: number, lang: s
   };
 }
 
-export const PLATE_LABEL: Record<PlateKind, string> = { title: 'Title page', cast: 'Meet the cast', end: 'The End', back_cover: 'Back cover' };
+export const PLATE_LABEL: Record<PlateKind, string> = { title: 'Title page', previously: 'Previously…', cast: 'Meet the cast', end: 'The End', back_cover: 'Back cover' };

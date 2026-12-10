@@ -25,7 +25,7 @@ export const hasFinishedPageArt = (page: Pick<Page, 'render'>): boolean =>
   (page.render.status === 'ready' || page.render.status === 'stale') && !!page.render.asset?.path && canServeToOwner(page.render.asset);
 
 export interface ExportSlot {
-  /** 'cover' | 'title' | 'cast' | page.id | 'end' | 'back_cover' */
+  /** 'cover' | 'title' | 'previously' | 'cast' | page.id | 'end' | 'back_cover' */
   key: string;
   kind: BookSlotKind;
   label: string;
@@ -62,7 +62,7 @@ export const trimAspectOf = (doc: Pick<ComicDoc, 'format'>): number => {
 const assetAspect = (doc: ComicDoc, asset?: AssetRef): number =>
   asset?.w && asset?.h && asset.w > 0 && asset.h > 0 ? asset.w / asset.h : trimAspectOf(doc);
 
-const plateFile: Record<PlateKind, string> = { title: 'title', cast: 'meet-the-cast', end: 'end', back_cover: 'back-cover' };
+const plateFile: Record<PlateKind, string> = { title: 'title', previously: 'previously', cast: 'meet-the-cast', end: 'end', back_cover: 'back-cover' };
 
 /** Cover, plates and drawn pages in reading order, plus what was left out and why. */
 export function collectExportSlots(doc: ComicDoc, urlFor: UrlFor, opts: CollectOptions = {}): { slots: ExportSlot[]; skipped: string[] } {
@@ -71,7 +71,7 @@ export function collectExportSlots(doc: ComicDoc, urlFor: UrlFor, opts: CollectO
   const skipped: string[] = [];
   for (const s of bookSequence(doc, { audience: 'studio' })) {
     if (opts.finishedPagesOnly && s.kind !== 'page') continue;
-    if (s.kind === 'title' || s.kind === 'cast' || s.kind === 'end' || s.kind === 'back_cover') {
+    if (s.kind === 'title' || s.kind === 'previously' || s.kind === 'cast' || s.kind === 'end' || s.kind === 'back_cover') {
       if (!withPlates) continue;
       const figureUrls: Record<string, string> = {};
       if (s.kind === 'cast') {

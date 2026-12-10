@@ -1,4 +1,4 @@
-// A software page (title, Meet the cast, "The End", back cover) drawn from plates.ts as an SVG: crisp at any size,
+// A software page (title, Previously…, Meet the cast, "The End", back cover) drawn from plates.ts as an SVG: crisp at any size,
 // no layout shift, no overflow, React-escaped text. Used by the timeline clips, the plate editor and
 // the studio reader (P2-READER-PUBLIC renders plate slots with it); exports use the same layout.
 
@@ -6,6 +6,7 @@ import React, { useId, useMemo } from 'react';
 import { DEFAULT_BOOK, type ComicDoc } from '../../../shared/comic/doc';
 import { FOCUS_RING, TONE_TEXT } from '../../chat/studioDesign';
 import { PLATE_COLORS, PLATE_FONTS, plateLayout, type PlateKind, type PlateLayout } from './plates';
+import { SET_LIMITS, type PreviouslyPlate } from '../../../shared/comic/release/set';
 
 export interface PlateViewProps {
   doc: ComicDoc;
@@ -33,7 +34,7 @@ export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, classNa
       aria-label={decorative ? undefined : layout.alt}
       focusable="false"
     >
-      <rect x={0} y={0} width={layout.width} height={layout.height} fill={PLATE_COLORS.paper} />
+      <rect x={0} y={0} width={layout.width} height={layout.height} fill={(layout.colors ?? PLATE_COLORS).paper} />
       {layout.art && (
         <g>
           <clipPath id={`plate-art-${clipId}`}>
@@ -68,7 +69,7 @@ export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, classNa
         );
       })}
       {layout.rules.map((r, i) => (
-        <line key={i} x1={r.x1} y1={r.y1} x2={r.x2} y2={r.y2} stroke={PLATE_COLORS.accent} strokeWidth={3} strokeLinecap="round" />
+        <line key={i} x1={r.x1} y1={r.y1} x2={r.x2} y2={r.y2} stroke={(layout.colors ?? PLATE_COLORS).accent} strokeWidth={3} strokeLinecap="round" />
       ))}
       {layout.texts.map((t) => (
         <text
@@ -81,7 +82,7 @@ export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, classNa
           fontSize={t.fontSize}
           fontWeight={t.weight}
           fontStyle={t.italic ? 'italic' : undefined}
-          fill={PLATE_COLORS[t.tone]}
+          fill={(layout.colors ?? PLATE_COLORS)[t.tone]}
         >
           {t.lines.map((line, i) => (
             <tspan key={i} x={t.x} dy={i === 0 ? 0 : t.lineGap}>
@@ -104,21 +105,25 @@ export const PlateEditor: React.FC<{
   doc: ComicDoc;
   kind: PlateKind;
   urlFor?: (path: string) => string | undefined;
-  onSave(patch: { credits?: string[]; blurb?: string | null }): void;
+  onSave(patch: { credits?: string[]; blurb?: string | null; previously?: PreviouslyPlate }): void;
   onEditCover(): void;
   onClose(): void;
 }> = ({ doc, kind, urlFor, onSave, onEditCover, onClose }) => {
   const book = doc.book;
   const [credits, setCredits] = React.useState((book?.credits || []).join('\n'));
   const [blurb, setBlurb] = React.useState(book?.blurb ?? '');
+  const [recap, setRecap] = React.useState(book?.previously?.text ?? '');
   const creditLines = credits
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
   const tooMany = creditLines.length > 8 || creditLines.some((l) => l.length > 120);
-  const tooLong = blurb.length > 600;
+  const tooLong = kind === 'previously' ? recap.length > SET_LIMITS.previouslyChars || !recap.trim() : blurb.length > 600;
   const field = 'mt-1 w-full rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-3 py-2 text-[16px] text-[var(--ds-ink)] focus:border-[var(--ds-focus)] focus:outline-none sm:text-[13px]';
-  const preview = { ...doc, book: { ...(doc.book ?? DEFAULT_BOOK), credits: creditLines.slice(0, 8), blurb } };
+  const preview = {
+    ...doc,
+    book: { ...(doc.book ?? DEFAULT_BOOK), credits: creditLines.slice(0, 8), blurb, ...(kind === 'previously' ? { previously: { on: true, text: recap } } : {}) }
+  };
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
       <div className="mx-auto w-full max-w-[180px] overflow-hidden rounded-lg border border-[var(--ds-hairline)]">
@@ -158,13 +163,24 @@ export const PlateEditor: React.FC<{
             <textarea rows={5} value={blurb} onChange={(e) => setBlurb(e.target.value)} className={field} aria-invalid={tooLong || undefined} />
           </label>
         )}
-        {(kind === 'end' || kind === 'back_cover') && (
+        {kind === 'previously' && (
+          <label className="block">
+            <span className="font-medium">Previously…</span>
+            <span className="block text-[12px] text-[var(--ds-muted)]">
+              What happened in the last issue, in a sentence or two. Up to {SET_LIMITS.previouslyChars} characters ({recap.length}/{SET_LIMITS.previouslyChars}).
+            </span>
+            <textarea rows={4} value={recap} onChange={(e) => setRecap(e.target.value)} className={field} aria-invalid={tooLong || undefined} />
+          </label>
+        )}
+        {(kind === 'end' || kind === 'back_cover' || kind === 'previously') && (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={kind === 'end' ? tooMany : tooLong}
               onClick={() => {
-                onSave(kind === 'end' ? { credits: creditLines } : { blurb: blurb.trim() ? blurb.trim() : null });
+                onSave(
+                  kind === 'end' ? { credits: creditLines } : kind === 'previously' ? { previously: { on: true, text: recap.trim() } } : { blurb: blurb.trim() ? blurb.trim() : null }
+                );
                 onClose();
               }}
               className={`tap-target h-9 rounded-xl bg-[var(--ds-accent-fill)] px-4 font-semibold text-[var(--ds-on-accent)] hover:bg-[var(--ds-accent-fill-hover)] ${FOCUS_RING} disabled:opacity-45`}

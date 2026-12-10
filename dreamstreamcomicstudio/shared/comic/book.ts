@@ -24,10 +24,11 @@ import {
 import { aspectFromSize, aspectMatches } from './models.js';
 import { isPanelSourceArchive } from './history/apply.js';
 import { castPageShown } from './finish.js';
+import { previouslyText } from './release/set.js';
 
-export type BookSlotKind = 'cover' | 'title' | 'cast' | 'page' | 'end' | 'back_cover';
+export type BookSlotKind = 'cover' | 'title' | 'previously' | 'cast' | 'page' | 'end' | 'back_cover';
 export interface BookSlot {
-  key: string; // 'cover' | 'title' | 'cast' | page.id | 'end' | 'back_cover'
+  key: string; // 'cover' | 'title' | 'previously' | 'cast' | page.id | 'end' | 'back_cover'
   kind: BookSlotKind;
   label: string;
   page?: Page;
@@ -79,8 +80,8 @@ export function aspectMismatch(doc: ComicDoc, asset?: AssetRef): { want: AspectR
 }
 
 /**
- * studio: includes undrawn pages; public: drawn pages + enabled plates only. Order: cover → title → Meet the cast →
- * pages by n → end → back cover. Meet the cast (fn-premiere) shows only while switched on with at least one sheet to
+ * studio: includes undrawn pages; public: drawn pages + enabled plates only. Order: cover → title → Previously… (PUB-2:
+ * an issue's recap, while on with words) → Meet the cast → pages by n → end → back cover. Meet the cast (fn-premiere) shows only while switched on with at least one sheet to
  * show (shared/comic/finish.ts castPageShown); in a public snapshot those are the published crops.
  */
 export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'public' } = {}): BookSlot[] {
@@ -93,6 +94,7 @@ export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'publi
     slots.push({ key: 'cover', kind: 'cover', label: 'Cover', asset: cover.asset, drawn: coverDrawn, status: coverStatus(doc) });
   }
   if (book.titlePage) slots.push({ key: 'title', kind: 'title', label: 'Title page', plate: true, drawn: true, status: 'ready' });
+  if (previouslyText(doc)) slots.push({ key: 'previously', kind: 'previously', label: 'Previously…', plate: true, drawn: true, status: 'ready' });
   if (castPageShown(doc)) slots.push({ key: 'cast', kind: 'cast', label: 'Meet the cast', plate: true, drawn: true, status: 'ready' });
   for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
     const drawn = page.render.status === 'ready' && !!page.render.asset;

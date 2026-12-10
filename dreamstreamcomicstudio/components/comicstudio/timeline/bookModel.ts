@@ -274,7 +274,7 @@ export function bookClips(doc: ComicDoc): ClipVM[] {
   });
 }
 
-export type PlateKind = 'title' | 'cast' | 'end' | 'back_cover';
+export type PlateKind = 'title' | 'previously' | 'cast' | 'end' | 'back_cover';
 export interface GhostPlate { kind: PlateKind; label: string; patch: Partial<BookSettings> }
 
 /** Disabled software pages, offered as "+ Title page" chips (free toggles). */
@@ -283,6 +283,8 @@ export function ghostPlates(doc: ComicDoc): GhostPlate[] {
   const b = bookOf(doc);
   const out: GhostPlate[] = [];
   if (!b.titlePage) out.push({ kind: 'title', label: 'Title page', patch: { titlePage: true } });
+  // PUB-2: an issue's Previously… plate, switched off with its words kept, comes back on with them.
+  if (b.previously && !b.previously.on && b.previously.text) out.push({ kind: 'previously', label: 'Previously…', patch: { previously: { on: true, text: b.previously.text } } });
   // Meet the cast is offered once a cast member has a sheet to show (shared/comic/finish.ts).
   if (!b.castPage && castPlateMembers(doc).length) out.push({ kind: 'cast', label: 'Meet the cast', patch: { castPage: true } });
   if (!b.endPage) out.push({ kind: 'end', label: '“The End”', patch: { endPage: true } });
@@ -290,8 +292,10 @@ export function ghostPlates(doc: ComicDoc): GhostPlate[] {
   return out;
 }
 
-export const plateOffPatch = (kind: PlateKind): Partial<BookSettings> =>
-  kind === 'title' ? { titlePage: false } : kind === 'cast' ? { castPage: false } : kind === 'end' ? { endPage: false } : { backCover: 'none' };
+export const plateOffPatch = (kind: PlateKind, book?: BookSettings): Partial<BookSettings> =>
+  kind === 'previously'
+    ? { previously: { on: false, ...(book?.previously?.text ? { text: book.previously.text } : {}) } }
+    : kind === 'title' ? { titlePage: false } : kind === 'cast' ? { castPage: false } : kind === 'end' ? { endPage: false } : { backCover: 'none' };
 
 export const STATUS_TEXT: Record<BookSlot['status'], string> = {
   planned: 'Planned',

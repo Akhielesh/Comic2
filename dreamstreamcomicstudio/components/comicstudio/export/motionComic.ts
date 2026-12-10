@@ -166,7 +166,8 @@ export function buildMotionTimeline(doc: ComicDoc, opts: TimelineOptions = {}): 
     }
     // Meet the cast is a page of the book, not a title card: the motion comic goes from the title card to page 1.
     if (slot.kind === 'cast') continue;
-    if (slot.kind === 'title' || slot.kind === 'end' || slot.kind === 'back_cover') {
+    // An issue's Previously… recap (PUB-2) is a title card of its own, right after the title.
+    if (slot.kind === 'title' || slot.kind === 'previously' || slot.kind === 'end' || slot.kind === 'back_cover') {
       if (opts.plates !== false) push({ kind: 'plate', plate: slot.kind, box: FULL, durationMs: opts.plateMs ?? 2400, reveals: [], carried: [] });
       continue;
     }
