@@ -16,9 +16,10 @@
 //   • one price per spend: while a page-render approval is open, the header's draw-all and selection and every card
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
-import { bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
+import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
+import { isComposed } from '../../../shared/comic/composition/family';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
@@ -55,12 +56,15 @@ import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilitie
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
+import { BookLayoutRow } from './BookLayoutRow';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the pick layer and its quick fixes load on first use. */
 const PanelPickLayer = React.lazy(() => import('../layout/PanelPickLayer'));
+// The Layout sheet (LAY-1, page-compositions.md): every layout this page can take, free; loads on first open.
+const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 
 /** '1' = large cards, '2' = compact cards (two columns on a phone). mobile.md §3.1. */
 export type PagesDensity = '1' | '2';
@@ -274,6 +278,11 @@ export const PageCard: React.FC<{
     document.getElementById(pickToggleId)?.focus({ preventScroll: true });
     setPicking(false);
   };
+  // "Layout" (composed books): the Layout sheet for this page. A drawn page previews and redraws to a new layout; a page
+  // whose frames were placed by hand keeps them (no button).
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const layoutAnchor = useRef<HTMLSpanElement>(null);
+  const canLayout = isComposed(doc) && page.panels.length > 0 && artModeOf(page) !== 'panels' && !waiting && !busy && !blocked;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
   const press = cardPress(useLongPress({ onLongPress: (info) => onMenu?.(cardOf(info.target)), disabled: !onMenu }));
@@ -501,6 +510,13 @@ export const PageCard: React.FC<{
             {pickOn ? 'Done' : 'Fix a panel'}
           </GhostButton>
         )}
+        {canLayout && (
+          <span ref={layoutAnchor} className="inline-flex">
+            <GhostButton size="xs" aria-haspopup="dialog" aria-expanded={layoutOpen} aria-label={`Layout for page ${page.n}`} onClick={() => setLayoutOpen(true)} data-testid="page-layout">
+              Layout
+            </GhostButton>
+          </span>
+        )}
         <GhostButton size="xs" aria-haspopup="dialog" aria-label={`Review continuity on page ${page.n}`} onClick={() => setReviewContinuity(true)}>Continuity</GhostButton>
         {letteringEntry && (
           <GhostButton size="xs" onClick={openLettering} aria-label={`Edit lettering on page ${page.n}`} className="ml-auto" data-testid="edit-lettering">
@@ -512,6 +528,11 @@ export const PageCard: React.FC<{
         </GhostButton>
       </footer>
       {reviewContinuity && <ContinuityReview key={`${doc.id}/${page.id}`} studio={studio} doc={doc} page={page} onClose={() => setReviewContinuity(false)} />}
+      {layoutOpen && canLayout && (
+        <Suspense fallback={null}>
+          <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={page.id} byok={byok} {...(prices ? { prices } : {})} />
+        </Suspense>
+      )}
     </Surface>
   );
 };
@@ -1122,6 +1143,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         density={density}
         onDensity={setDensity}
       />
+      <BookLayoutRow studio={studio} doc={doc} />
       {notice && (
         <p role="status" className="rounded-xl bg-[var(--ds-well)] px-3 py-2 text-[12px] text-[var(--ds-ink)]">
           {notice}
