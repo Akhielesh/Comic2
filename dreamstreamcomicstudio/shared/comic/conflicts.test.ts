@@ -77,6 +77,17 @@ describe('entityKeys: motion (S2 integration, PE-0 wave note 7)', () => {
   });
 });
 
+describe('entityKeys: page layouts (LAY-1)', () => {
+  it("a composition and a layout sentence are the page's layout; other page fields are not", () => {
+    const composed = { op: 'page_composition', pageId: 'pg_1', composition: { id: 'grid-2x2', v: 1, by: 'person' } } as unknown as DocOp;
+    expect(entityKeys(composed)).toEqual(['layout:pg_1']);
+    expect(entityKeys({ op: 'page', id: 'pg_1', patch: { layout: 'one wide panel' } })).toEqual(['layout:pg_1']);
+    expect(entityKeys({ op: 'page', id: 'pg_1', patch: { summary: 'A storm' } })).toEqual([]);
+    expect(collidingKeys([composed], [{ op: 'page', id: 'pg_1', patch: { layout: 'two rows' } }])).toEqual(['layout:pg_1']);
+    expect(collidingKeys([composed], [{ op: 'page', id: 'pg_2', patch: { layout: 'two rows' } }])).toEqual([]);
+  });
+});
+
 describe('collidingKeys', () => {
   it('two different balloons on one page never collide; the same balloon does', () => {
     expect(collidingKeys([move('ln_a', 0.1)], [move('ln_b', 0.4)])).toEqual([]);
