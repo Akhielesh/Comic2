@@ -127,7 +127,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Composed pages (LAY-1): a page's composition, sentence and sizes together ---
     'page_composition',
     // --- Page designs (LAY-4): the book's paper, margins, words outside the art, type and furniture ---
-    'page_design'
+    'page_design',
+    // --- Releases (PUB-1): the link card's design ---
+    'release'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -162,7 +164,18 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     case 'style':
       return { op: 'style', patch: { name: `Style ${step}`, ...(chance(0.5) ? { spec: `spec ${step}` } : {}) } };
     case 'cover':
-      return { op: 'cover', patch: chance(0.5) ? { title: `C${step}` } : { lettering: 'overlay', tagline: `tag ${step}` } };
+      return {
+        op: 'cover',
+        patch: chance(0.4)
+          ? { title: `C${step}` }
+          : chance(0.5)
+            ? { lettering: 'overlay', tagline: `tag ${step}` }
+            : { kicker: `K${step}`, badge: { kind: 'text', text: `No. ${step % 9}` }, titleStyle: { preset: pick(['poster', 'minimal'] as const) } }
+      };
+    case 'release':
+      return chance(0.25)
+        ? { op: 'release', card: null }
+        : { op: 'release', card: { template: pick(['poster', 'panel', 'quote', 'peek'] as const), line: `L${step}`, tone: pick(['paper', 'ink'] as const) } };
     case 'plan_status':
       return { op: 'plan_status', status: pick(['none', 'draft', 'approved'] as const) };
     case 'character':

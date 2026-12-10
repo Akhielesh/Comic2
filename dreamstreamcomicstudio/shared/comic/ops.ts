@@ -151,6 +151,7 @@ export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch,
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
+import { normalizeReleaseCard, type ReleaseCard } from './release/card.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
@@ -205,6 +206,8 @@ export type DocOp =
   /** Patch a render state. Setting a NEW `asset` snapshots the outgoing one into history (§5.3.1). */
   | { op: 'render'; target: RenderTarget; patch: Partial<RenderState> }
   | { op: 'cover'; patch: Partial<Omit<Cover, 'render'>> }
+  /** PUB-1: the link card's design (release/card.ts); null clears it (back to today's Cover card). Free. */
+  | { op: 'release'; card: ReleaseCard | null }
   | { op: 'plan_status'; status: ComicDoc['planStatus'] }
   /** Append a message (or replace it when the id already exists). */
   | { op: 'message'; msg: Msg }
@@ -600,6 +603,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   // existing 17
   'brief', 'note_add', 'format', 'settings', 'source', 'style', 'character', 'character_remove', 'place',
   'place_remove', 'page', 'panel', 'line', 'balloons', 'balloon', 'cover', 'plan_status',
+  // --- PUB-1: the link card's design (server/src/comic/sanitize/release.ts) ---
+  'release',
   // v5
   'letter_style', 'line_style', 'line_move',
   'pages_reorder', 'page_insert', 'page_duplicate', 'page_delete', 'page_restore', 'book', 'reader',
@@ -2347,8 +2352,22 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       };
     case 'render':
       return applyRenderPatch(doc, op.target, op.patch);
-    case 'cover':
-      return { ...doc, cover: { ...doc.cover, ...op.patch, render: doc.cover.render } };
+    case 'cover': {
+      const cover: Cover = { ...doc.cover, ...op.patch, render: doc.cover.render };
+      // PUB-1's extras clear to ABSENT (an Undo of a first kicker sends null), never to a stored null.
+      for (const k of ['kicker', 'badge', 'source'] as const) if (cover[k] === null) delete cover[k];
+      return { ...doc, cover };
+    }
+    case 'release': {
+      if (op.card === null) {
+        if (!doc.release) return doc;
+        const next = { ...doc };
+        delete next.release;
+        return next;
+      }
+      const card = normalizeReleaseCard(op.card);
+      return card ? { ...doc, release: { v: 1, card } } : doc;
+    }
     case 'plan_status':
       return { ...doc, planStatus: op.status };
     case 'message': {

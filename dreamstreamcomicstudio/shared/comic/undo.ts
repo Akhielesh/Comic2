@@ -246,6 +246,8 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       return [{ op: 'style', patch: prevValues(doc.style, op.patch, ['options']) }];
     case 'cover':
       return [{ op: 'cover', patch: prevValues(doc.cover, op.patch, ['render']) }];
+    case 'release':
+      return [{ op: 'release', card: doc.release?.card ?? null }];
     case 'note_add':
       return [{ op: 'brief', patch: { notes: doc.brief.notes } }];
     case 'plan_status':
@@ -575,6 +577,7 @@ const LABELS: Partial<Record<DocOp['op'], [string, string?]>> = {
   balloons: ['rearrange balloons'],
   balloon: ['move a balloon', 'move {n} balloons'],
   cover: ['edit the cover'],
+  release: ['change the link card'],
   plan_status: ['change the plan status'],
   letter_style: ['change the lettering style'],
   pages_reorder: ['reorder pages'],

@@ -90,6 +90,8 @@ describe('every top-level key is assigned or excluded', () => {
       // A page design (LAY-4): book metadata, like the lettering style.
       pageDesign: { id: 'story_under', paper: 'kraft' },
       consistency: { maxRefs: 9 },
+      // The link card's design (PUB-1): book metadata.
+      release: { v: 1, card: { template: 'poster', line: 'Mira looks up' } },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
       // A plan of work (excluded: a forward-only record of approved spending).
       workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 }

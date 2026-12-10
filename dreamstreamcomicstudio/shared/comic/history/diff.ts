@@ -240,7 +240,8 @@ export const diffBooks = (a: ComicDoc, b: ComicDoc): BookDiff => {
   const { options: _ob, ...styleB } = b.style;
   const style = sig(styleA) !== sig(styleB);
   const script = sig(a.source) !== sig(b.source);
-  const coverText = (c: ComicDoc['cover']) => sig([c.title ?? null, c.tagline ?? null, c.direction ?? null, c.titleStyle ?? null]);
+  // PUB-1's kicker and badge count only when set, so a cover without them signs exactly as before.
+  const coverText = (c: ComicDoc['cover']) => sig([c.title ?? null, c.tagline ?? null, c.direction ?? null, c.titleStyle ?? null, ...(c.kicker || c.badge ? [c.kicker ?? null, c.badge ?? null] : [])]);
   const cover = {
     text: coverText(a.cover) !== coverText(b.cover),
     art: (a.cover.render.asset?.path ?? null) !== (b.cover.render.asset?.path ?? null) || (a.cover.lettering ?? 'in_art') !== (b.cover.lettering ?? 'in_art')

@@ -1,126 +1,27 @@
-// Overlay cover title (contract §13.3; decisions-final #2). Renders only when `cover.lettering ===
-// 'overlay'` (a textless cover): the title and tagline are set by software over the art — free to edit
-// and per-language (the doc passed in is the localized one). Painted (in-art) covers render nothing.
-// `planCoverTitle` is pure and shared with the exporter, so the PNG/PDF cover matches the screen.
+// The cover's software lettering (contract §13.3; decisions-final #2; PUB-1). On a textless cover (`cover.lettering ===
+// 'overlay'`) the title and tagline are set by software over the art in the chosen masthead look — free to edit and
+// per-language (the doc passed in is the localized one). Any cover, painted too, also gets its kicker line and badge here.
+// A painted cover with neither renders nothing. The plan is shared/comic/lettering/coverTitle.ts (`planCoverTitle`, re-
+// exported here), the one plan the board, the readers, the exports and the Publish sheet draw.
 
 import React, { useMemo } from 'react';
-import { DEFAULT_COVER_TITLE_BOX, type Box, type ComicDoc } from '../../../shared/comic/doc';
-import type { Measure } from '../../../shared/comic/lettering/layout';
-import { fontString, resolveLetteringFont } from '../../../shared/comic/lettering/fonts';
-import { applyTextCase } from '../../../shared/comic/lettering/layout';
-import { mergeStylePatch, sanitizeLetterStylePatch, type LetterStyle, type LetterStylePatch } from '../../../shared/comic/lettering/style';
-import { scriptOf } from '../../../shared/comic/languages';
-import { normalizeLetteringText, wrapBalancedLines } from '../../../shared/comic/textLayout';
+import type { ComicDoc } from '../../../shared/comic/doc';
+import { resolveLetteringFont } from '../../../shared/comic/lettering/fonts';
+import { coverBlocks, planCoverTitle, type CoverShape, type CoverTextBlock, type CoverTitlePlan } from '../../../shared/comic/lettering/coverTitle';
+import { mastheadFaces } from '../../../shared/comic/lettering/masthead';
+import type { AnyFontId } from '../../../shared/comic/lettering/proFonts';
+import type { FontId } from '../../../shared/comic/lettering/style';
 import { paintOf, type SvgNode } from './svgMarkup';
 import { svgNodeToReact } from './LetteringSvg';
 import { useLetteringFontsReady } from './useLetteringFontsReady';
+
+// The plan moved to shared/comic/lettering/coverTitle.ts (PUB-1): the exports, the board and the server share it.
+export { planCoverTitle, type CoverShape, type CoverTextBlock, type CoverTitlePlan };
 
 export interface CoverTitleLayerProps {
   /** The (localized) doc. */
   doc: ComicDoc;
   aspect: number;
-}
-
-type TitleStyle = Pick<LetterStyle, 'font' | 'weight' | 'italic' | 'textCase' | 'textColor' | 'textStroke' | 'shadow' | 'align' | 'lineHeight' | 'sizeScale'>;
-
-const TITLE_DEFAULT: TitleStyle = {
-  font: 'bangers',
-  weight: 400,
-  italic: false,
-  textCase: 'upper',
-  textColor: '#ffffff',
-  textStroke: { color: '#111111', width: 0.14 },
-  shadow: { color: '#111111', dx: 0.04, dy: 0.05 },
-  align: 'center',
-  lineHeight: 1.05,
-  sizeScale: 1
-};
-const TAGLINE_DEFAULT: TitleStyle = {
-  font: 'comic-neue',
-  weight: 700,
-  italic: false,
-  textCase: 'as_typed',
-  textColor: '#ffffff',
-  textStroke: { color: '#111111', width: 0.16 },
-  shadow: null,
-  align: 'center',
-  lineHeight: 1.2,
-  sizeScale: 1
-};
-
-export interface CoverTextBlock {
-  text: string;
-  lines: string[];
-  font: string;
-  fontSize: number;
-  lineHeight: number;
-  /** Baselines (plan units, page width 1000). */
-  x: number;
-  ys: number[];
-  anchor: 'start' | 'middle' | 'end';
-  style: TitleStyle;
-  lang: string;
-  dir: 'ltr' | 'rtl';
-}
-
-const resolveStyle = (base: TitleStyle, patch: LetterStylePatch | undefined): TitleStyle => {
-  const clean = sanitizeLetterStylePatch(patch);
-  const merged = mergeStylePatch(base as LetterStylePatch, clean) as TitleStyle | undefined;
-  return { ...base, ...(merged || {}) };
-};
-
-/** Fit `text` into a box (plan units): the largest size (≤ maxSize) whose balanced wrap fits. */
-const fitBlock = (text: string, style: TitleStyle, lang: string, box: { x: number; y: number; w: number; h: number }, maxSize: number, measure: Measure): CoverTextBlock | null => {
-  const spec = scriptOf(lang);
-  const t = applyTextCase(normalizeLetteringText(text), style.textCase, lang);
-  if (!t) return null;
-  const rf = resolveLetteringFont(style.font, 'caption', lang, { weight: style.weight, italic: style.italic && spec.allowItalic });
-  const lh = style.lineHeight * (spec.lineHeight / 1.3);
-  let size = Math.max(12, maxSize * style.sizeScale);
-  let lines: string[] = [t];
-  for (let i = 0; i < 40; i += 1) {
-    const font = fontString(rf.fontId, size, rf.weight, rf.italic);
-    const m = (s: string) => measure(s, font);
-    lines = wrapBalancedLines(t, lang, box.w, m);
-    const widest = Math.max(0, ...lines.map(m));
-    if (widest <= box.w && lines.length * size * lh <= box.h) break;
-    if (size <= 12) break;
-    size = Math.max(12, size * 0.92);
-  }
-  size = Math.round(size * 100) / 100;
-  const total = lines.length * size * lh;
-  const top = box.y + Math.max(0, (box.h - total) / 2);
-  const anchor = style.align === 'center' ? 'middle' : style.align === 'left' ? (spec.dir === 'rtl' ? 'end' : 'start') : spec.dir === 'rtl' ? 'start' : 'end';
-  const x = style.align === 'center' ? box.x + box.w / 2 : style.align === 'left' ? box.x : box.x + box.w;
-  return {
-    text: t,
-    lines,
-    font: fontString(rf.fontId, size, rf.weight, rf.italic),
-    fontSize: size,
-    lineHeight: lh,
-    x,
-    ys: lines.map((_l, i) => Math.round((top + i * size * lh + size * lh / 2 + 0.35 * size) * 100) / 100),
-    anchor,
-    style: { ...style, font: rf.fontId },
-    lang,
-    dir: spec.dir
-  };
-};
-
-/** Title + tagline blocks for an overlay cover (pure; plan units, page width 1000). */
-export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure): { title: CoverTextBlock | null; tagline: CoverTextBlock | null } {
-  const cover = doc.cover;
-  if (!cover || cover.lettering !== 'overlay') return { title: null, tagline: null };
-  const H = 1000 / (aspect > 0 ? aspect : 2 / 3);
-  const lang = doc.format?.language || 'en';
-  const raw: Box = cover.titleStyle?.box ?? DEFAULT_COVER_TITLE_BOX;
-  const b = { x: raw.x * 1000, y: raw.y * H, w: raw.w * 1000, h: raw.h * H };
-  const title = fitBlock(cover.title || doc.brief?.title || '', resolveStyle(TITLE_DEFAULT, cover.titleStyle?.title), lang, b, Math.min(b.h * 0.8, 150), measure);
-  const tagY = typeof cover.titleStyle?.taglineY === 'number' ? cover.titleStyle.taglineY * H : b.y + b.h + 0.01 * H;
-  const tagline = cover.tagline
-    ? fitBlock(cover.tagline, resolveStyle(TAGLINE_DEFAULT, cover.titleStyle?.tagline), lang, { x: b.x, y: tagY, w: b.w, h: 0.08 * H }, Math.min(46, (title?.fontSize ?? 60) * 0.42), measure)
-    : null;
-  return { title, tagline };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -167,24 +68,42 @@ export const blockNodes = (blk: CoverTextBlock): SvgNode[] => {
   return out;
 };
 
+/** A shape under the words (the Minimal band, the kicker strip, the badge disc), in plan units. */
+export const shapeNodes = (shape: CoverShape): SvgNode => {
+  const fill = paintOf(shape.fill) ?? { color: '#000000', opacity: 1 };
+  const opacity = r2(fill.opacity * shape.opacity);
+  const paint = { fill: fill.color, 'fill-opacity': opacity < 1 ? opacity : undefined };
+  return shape.kind === 'disc'
+    ? { tag: 'circle', attrs: { cx: r2(shape.x + shape.w / 2), cy: r2(shape.y + shape.h / 2), r: r2(shape.w / 2), ...paint } }
+    : { tag: 'rect', attrs: { x: shape.x, y: shape.y, width: shape.w, height: shape.h, rx: r2(Math.min(shape.h / 2, 10)), ...paint } };
+};
+
+/** Everything a cover plan draws, in order: the shapes, then each block (shadow, fill and outline). */
+export const coverPlanNodes = (plan: CoverTitlePlan): SvgNode[] => [...plan.shapes.map(shapeNodes), ...coverBlocks(plan).flatMap(blockNodes)];
+
+/** The faces a cover's software lettering may draw (its preset's faces and any face its style names), per language. */
+export const coverFaceIds = (doc: ComicDoc): AnyFontId[] => {
+  const lang = doc.format?.language || 'en';
+  const t = doc.cover?.titleStyle;
+  const ids: AnyFontId[] = [...mastheadFaces(t?.preset), ...[t?.title?.font, t?.tagline?.font].filter((f): f is NonNullable<typeof f> => !!f)];
+  return [...new Set(ids.map((id) => resolveLetteringFont(id, 'caption', lang).fontId))];
+};
+
 export const CoverTitleLayer: React.FC<CoverTitleLayerProps> = ({ doc, aspect }) => {
-  const overlay = doc.cover?.lettering === 'overlay';
+  const cover = doc.cover;
+  // A textless cover's typed title, and (any cover) the kicker line and the badge.
+  const drawn = cover?.lettering === 'overlay' || !!cover?.kicker || !!cover?.badge;
   // The faces actually drawn: a Telugu or Hindi cover letters in the language's script face, so load
   // that one (a Latin-only face would leave the title in a system fallback).
-  const lang = doc.format?.language || 'en';
-  const fonts = useMemo(() => {
-    const t = doc.cover?.titleStyle;
-    const ids = [t?.title?.font ?? TITLE_DEFAULT.font, t?.tagline?.font ?? TAGLINE_DEFAULT.font].map((id) => resolveLetteringFont(id, 'caption', lang).fontId);
-    return [...new Set(ids)];
-  }, [doc.cover?.titleStyle, lang]);
-  const sample = `${doc.cover?.title || doc.brief?.title || ''} ${doc.cover?.tagline || ''}`.slice(0, 160);
-  const { measure } = useLetteringFontsReady(overlay ? fonts : [], { weights: [400, 700], sample });
+  const fonts = useMemo(() => coverFaceIds(doc), [doc]);
+  const sample = `${cover?.title || doc.brief?.title || ''} ${cover?.tagline || ''} ${cover?.kicker || ''} ${cover?.badge?.text || ''}`.slice(0, 200);
+  const { measure } = useLetteringFontsReady((drawn ? fonts : []) as FontId[], { weights: [400, 600, 700], sample });
   const asp = Number.isFinite(aspect) && aspect > 0 ? aspect : 2 / 3;
-  const plan = useMemo(() => (overlay ? planCoverTitle(doc, asp, measure) : { title: null, tagline: null }), [overlay, doc, asp, measure]);
-  if (!overlay || (!plan.title && !plan.tagline)) return null;
+  const plan = useMemo(() => (drawn ? planCoverTitle(doc, asp, measure) : null), [drawn, doc, asp, measure]);
+  if (!plan || !coverBlocks(plan).length) return null;
   const H = Math.round((1000 / asp) * 100) / 100;
-  const label = [plan.title?.text, plan.tagline?.text].filter(Boolean).join(' — ');
-  const nodes = [...(plan.title ? blockNodes(plan.title) : []), ...(plan.tagline ? blockNodes(plan.tagline) : [])];
+  const label = [plan.kicker?.text, plan.title?.text, plan.tagline?.text, plan.badge?.text].filter(Boolean).join(' — ');
+  const nodes = coverPlanNodes(plan);
   return (
     <svg
       data-testid="cover-title"

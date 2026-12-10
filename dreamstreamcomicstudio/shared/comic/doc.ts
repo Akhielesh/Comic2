@@ -41,6 +41,8 @@ import { FX_GEN_RE, FX_PARAM_KEY_RE, type FxParamValue, type LayerFx } from './f
 import { normalizeAssetLibRef } from './assets/index.js';
 import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
 import type { HandmadeBook } from './handmade/types.js';
+import { normalizeCoverBadge, normalizeCoverSource, normalizeKicker, normalizeRelease, type CoverBadge, type CoverSource, type ReleaseState } from './release/card.js';
+import { isMastheadPreset, type MastheadPresetId } from './lettering/masthead.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -1215,6 +1217,8 @@ export interface CoverTitleStyle {
   box?: Box;
   /** Tagline top (0..1). Default: just under the title block. */
   taglineY?: number;
+  /** PUB-1: the masthead look (lettering/masthead.ts). Absent = Classic, the title every cover had before. */
+  preset?: MastheadPresetId;
 }
 export const DEFAULT_COVER_TITLE_BOX: Box = { x: 0.06, y: 0.04, w: 0.88, h: 0.2 };
 
@@ -1231,6 +1235,13 @@ export interface Cover {
    *  before the first cover render the author may pick it for free (a `cover` patch). */
   lettering?: LetteringMode;
   titleStyle?: CoverTitleStyle;
+  // ── PUB-1 (release/card.ts): software extras, drawn over any cover (CoverTitleLayer); never in a spec hash ──
+  /** The small line above the title (≤ 40). */
+  kicker?: string;
+  /** "No. 2", "Vol. 1" on a disc in a corner (≤ 12). */
+  badge?: CoverBadge;
+  /** Where a cover cut from the book came from ("From a picture in the book"). Private: never in a snapshot. */
+  source?: CoverSource;
 }
 
 /** Deterministic book furniture — laid out by software, never billed. */
@@ -2100,6 +2111,8 @@ export interface ComicDoc {
   /** A photographed handmade book (handmade/types.ts). Private: never in a public snapshot, never rewound by History.
    *  Absent on every other comic. */
   handmade?: HandmadeBook;
+  /** PUB-1: how the comic is released (the link card's design). Owner-only; the server draws the card from it. */
+  release?: ReleaseState;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -3788,7 +3801,7 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     sheet: asRender(p.sheet)
   }));
   doc.pages = renumberPages(asArray<Page>(input.pages).map(normalizePage));
-  doc.cover = { ...(input.cover || {}), render: asRender(input.cover?.render) }; // lettering ABSENT stays absent (= in_art)
+  doc.cover = normalizeCoverExtras({ ...(input.cover || {}), render: asRender(input.cover?.render) }); // lettering ABSENT stays absent (= in_art)
   doc.planStatus = input.planStatus || (doc.pages.length ? 'draft' : 'none');
   doc.settings = { ...DEFAULT_SETTINGS, ...(input.settings || {}) }; // old docs get reviewFirstRender: true (intended)
   if (doc.settings.rating !== undefined && !CONTENT_RATING_SET.has(doc.settings.rating)) delete doc.settings.rating;
@@ -3847,8 +3860,40 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     if (book) doc.handmade = book;
     else delete doc.handmade;
   }
+  // --- PUB-1: the release design; absent stays absent, malformed is dropped ---
+  if (input.release !== undefined) {
+    const release = normalizeRelease(input.release);
+    if (release) doc.release = release;
+    else delete doc.release;
+  }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);
+};
+
+/**
+ * PUB-1's cover extras, cleaned where present (kicker, badge, source, the masthead preset); a cover without them is
+ * returned as it is, so older covers normalize byte-identical.
+ */
+export const normalizeCoverExtras = (cover: Cover): Cover => {
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(cover, k);
+  const preset = cover.titleStyle && typeof cover.titleStyle === 'object' && has('titleStyle') && 'preset' in cover.titleStyle;
+  if (!has('kicker') && !has('badge') && !has('source') && !preset) return cover;
+  const out: Cover = { ...cover };
+  const kicker = normalizeKicker(cover.kicker);
+  if (kicker) out.kicker = kicker;
+  else delete out.kicker;
+  const badge = normalizeCoverBadge(cover.badge);
+  if (badge) out.badge = badge;
+  else delete out.badge;
+  const source = normalizeCoverSource(cover.source);
+  if (source) out.source = source;
+  else delete out.source;
+  if (preset && out.titleStyle) {
+    const ts = { ...out.titleStyle };
+    if (!isMastheadPreset(ts.preset)) delete ts.preset;
+    out.titleStyle = ts;
+  }
+  return out;
 };
 
 // ── Accessors (R9) ───────────────────────────────────────────────────────────

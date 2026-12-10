@@ -198,6 +198,9 @@ export const publishableText = (doc: ComicDoc, langs?: string[]): string => {
   parts.push(str(doc.book?.blurb));
   for (const c of Array.isArray(doc.book?.credits) ? doc.book!.credits : []) parts.push(str(c));
   parts.push(str(doc.reader?.credits), str(doc.reader?.dedication), str(doc.style?.name));
+  // PUB-1: the cover's kicker and badge (drawn on the published cover) and the link card's line (drawn on its preview
+  // image). Empty when absent, so a doc without them keeps its exact text (and its cached check).
+  parts.push(str(doc.cover.kicker), doc.cover.badge?.kind === 'text' ? str(doc.cover.badge.text) : '', str(doc.release?.card?.line));
   const editions = i18nOf(doc).editions;
   for (const lang of [...(langs || [])].sort()) {
     const e = editions[lang];
