@@ -2026,6 +2026,10 @@ describe('Ship 2 contract (K2a)', () => {
       pageDesign: { id: 'story_under' },
       // The link card's design (PUB-1): book metadata.
       release: { v: 1, card: { template: 'quote' } },
+      set: { v: 1, kind: 'series', members: [{ projectId: 'issue-1', n: 1 }] },
+      memberOf: [{ setId: 'set-1', kind: 'series', n: 1, title: 'Moon Pirates' }],
+      series: { kind: 'series', count: 0, members: [] },
+      issueOf: { slug: 'AAAAAAAAAAAAAAAAA', title: 'Moon Pirates', n: 1, count: 1 },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
       // A plan of work (excluded: a forward-only record of approved spending).
       workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 }

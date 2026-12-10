@@ -1,0 +1,410 @@
+// Series (PUB-2): Start issue 2 (seed, copies, cleanup, ownership), membership, the series guard, the visibility
+// matrix of the series page and its refresh, and the mirror's series keys. Synthetic owners, docs and slugs only.
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createEmptyDoc, normalizeDoc, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc.js';
+import { applyOps } from '../../../../shared/comic/ops.js';
+import { issueHudLine, nextMemberAfter, readPublicPointer, readPublicSeries, seriesSoFar, visibilityAtLeast } from '../../../../shared/comic/release/set.js';
+import { summarizeComicWork } from '../../../../shared/comic/workspaceActivity.js';
+import { copyIntoComicPath, createMemoryAssetStore } from '../assets.js';
+import { sanitizePatchOps } from '../jobs.js';
+import type { PublicationRow } from '../publication/index.js';
+import { configurePublication } from '../publication/publication.js';
+import { createMemoryPublicationStore, mirrorState, type MemoryPublicationStore } from '../publication/store.js';
+import { __resetSessionsForTests, getStudioSession } from '../session.js';
+import { createMemoryDocStore, type MemoryDocStore } from '../store.js';
+import type { AssetStore } from '../types.js';
+import { refuseSetDoc, SET_DOC_REFUSAL } from './guard.js';
+import { copyIssueAssets, ISSUE_COPY_LIMIT, seedNextIssue } from './nextIssue.js';
+import { configureSeriesRefresh, refreshSet } from './refresh.js';
+import { changeMembers, leaveSeries, startNextIssue, type SetsDeps } from './service.js';
+
+const OWNER = 'owner-a';
+const INTRUDER = 'owner-b';
+const DATA = 'data:image/webp;base64,UklGRg==';
+
+const art = (project: string, name: string, extra: Partial<AssetRef> = {}): AssetRef => ({
+  path: `u/${OWNER}/p/${project}/img/draft-v1-${name}.webp`,
+  w: 800,
+  h: 1200,
+  source: 'generated',
+  at: 1,
+  safety: { assessed: 'G', at: 1, by: 'qc' },
+  ...extra
+});
+
+/** Issue 1: a drawn comic with a cast sheet, a look drawing (an upload), a board, pages and private history. */
+function issueOne(id = 'issue-1'): ComicDoc {
+  const doc = createEmptyDoc(id, 'Moon Pirates', 1);
+  return normalizeDoc({
+    ...doc,
+    brief: { title: 'Moon Pirates', logline: 'Tilly finds a map on the moon.', premise: 'PRIVATE premise', genre: 'adventure', tone: 'warm', notes: ['private note'] },
+    style: {
+      status: 'locked',
+      name: 'Ink wash',
+      spec: 'soft ink',
+      refs: [{ ...art(id, 'look'), path: `u/${OWNER}/p/${id}/ref/look.webp`, source: 'upload', safety: { assessed: 'G', at: 2, by: 'upload' } }],
+      board: art(id, 'board'),
+      options: [{ id: 'opt-1', label: 'Old test', render: { status: 'ready', asset: art(id, 'opt'), history: [] } } as never]
+    },
+    cast: [{ id: 'c1', name: 'Tilly', tier: 'lead', look: { summary: 'red scarf' }, refs: [], sheet: { status: 'ready', asset: art(id, 'tilly'), history: [art(id, 'tilly-old')] } } as never],
+    pages: [
+      { id: 'p1', n: 1, summary: 'Tilly climbs the rocket', panels: [], balloons: [], render: { status: 'ready', asset: art(id, 'page1'), history: [] } } as never,
+      { id: 'p2', n: 2, summary: 'Tilly lands on the moon and sees a door', panels: [], balloons: [], render: { status: 'ready', asset: art(id, 'page2'), history: [] } } as never
+    ],
+    cover: { title: 'Moon Pirates', lettering: 'in_art', kicker: 'A Tilly story', titleStyle: { preset: 'storybook' } as never, render: { status: 'ready', asset: art(id, 'cover'), history: [] } },
+    conversation: [{ id: 'm1', role: 'user', text: 'PRIVATE conversation', at: 1 }],
+    memory: 'PRIVATE memory',
+    spend: { totalUsd: 3, byKind: { page: 3 }, entries: [] },
+    book: { titlePage: true, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, blurb: 'Tilly sets off for the moon.', premieredAt: 99 },
+    publication: { visibility: 'unlisted', status: 'live', slug: 'AAAAAAAAAAAAAAAAA', publishedRev: 1, publishedAt: 1, languages: ['en'] },
+    pageDesign: { id: 'picturebook' } as never,
+    imageModel: { modelId: 'synthetic-model', lockedAt: 1 } as never
+  });
+}
+
+const seedFiles = (assets: ReturnType<typeof createMemoryAssetStore>, doc: ComicDoc) => {
+  for (const p of [doc.style.board?.path, ...doc.style.refs.map((r) => r.path), ...doc.cast.map((c) => c.sheet.asset?.path)]) if (p) assets.put(p, DATA);
+};
+
+describe('copyIntoComicPath (the new storage power)', () => {
+  const scope = { userId: OWNER, from: 'issue-1', to: 'issue-2' };
+  it('keeps the lane and the private-bucket name prefix, under the new comic', () => {
+    expect(copyIntoComicPath(`u/${OWNER}/p/issue-1/img/draft-v1-x.webp`, scope, 'n1')).toBe(`u/${OWNER}/p/issue-2/img/draft-v1-n1.webp`);
+    expect(copyIntoComicPath(`u/${OWNER}/p/issue-1/ref/x.webp`, scope, 'n1')).toBe(`u/${OWNER}/p/issue-2/ref/n1.webp`);
+  });
+  it('refuses another person, another comic, tmp, q/, pub/, variants and traversal', () => {
+    for (const bad of [
+      `u/${INTRUDER}/p/issue-1/img/x.webp`,
+      `u/${OWNER}/p/other/img/x.webp`,
+      `u/${OWNER}/tmp/x.webp`,
+      `q/${OWNER}/issue-1/x.webp`,
+      'pub/AAAAAAAAAAAAAAAAAAAAAA/x.webp',
+      `u/${OWNER}/p/issue-1/img/x_w480.webp`,
+      `u/${OWNER}/p/issue-1/img/../x.webp`
+    ]) expect(copyIntoComicPath(bad, scope, 'n1'), bad).toBeNull();
+    expect(copyIntoComicPath(`u/${OWNER}/p/issue-1/img/x.webp`, { ...scope, to: 'issue-1' }, 'n1')).toBeNull();
+  });
+  it('copies the bytes and keeps every field (an upload stays an upload, its safety verdict travels)', async () => {
+    const assets = createMemoryAssetStore();
+    const ref = { ...art('issue-1', 'look'), path: `u/${OWNER}/p/issue-1/ref/look.webp`, source: 'upload' as const };
+    assets.put(ref.path, DATA);
+    const out = await assets.copyIntoComic!(ref, scope);
+    expect(out.path).toMatch(new RegExp(`^u/${OWNER}/p/issue-2/ref/`));
+    expect(out.source).toBe('upload');
+    expect(out.safety).toEqual(ref.safety);
+    expect(assets.files.get(out.path)).toBe(DATA);
+    await expect(assets.copyIntoComic!({ ...ref, path: `u/${INTRUDER}/p/issue-1/ref/look.webp` }, scope)).rejects.toThrow(/can’t be copied/);
+  });
+});
+
+describe('seedNextIssue', () => {
+  it('carries the look, cast, lettering, page design and book; never pages, conversation, spend or the publication', () => {
+    const prev = issueOne();
+    const seed = seedNextIssue(prev, { id: 'issue-2', n: 2, seriesTitle: 'Moon Pirates', now: 5 });
+    expect(seed.brief.title).toBe('Moon Pirates · Issue 2');
+    expect(seed.brief.premise).toBeUndefined();
+    expect(seed.brief.logline).toBeUndefined();
+    expect(seed.brief.notes).toEqual([]);
+    expect(seed.brief.genre).toBe('adventure');
+    expect(seed.pages).toEqual([]);
+    expect(seed.conversation).toHaveLength(1);
+    expect(seed.conversation[0].text).toContain('Issue 2 of Moon Pirates. Tilly is here');
+    expect(seed.conversation[0].suggestions).toHaveLength(3);
+    expect(seed.memory).toBeUndefined();
+    expect(seed.spend.totalUsd).toBe(0);
+    expect(seed.publication).toBeUndefined();
+    expect(seed.style.options).toEqual([]);
+    expect(seed.style.spec).toBe('soft ink');
+    expect(seed.cast[0].sheet.history).toEqual([]);
+    expect(seed.cast[0].sheet.asset?.path).toBe(prev.cast[0].sheet.asset?.path);
+    expect(seed.cover.lettering).toBe('overlay');
+    expect(seed.cover.badge).toEqual({ kind: 'text', text: 'No. 2' });
+    expect(seed.cover.kicker).toBe('A Tilly story');
+    expect(seed.cover.render.status).toBe('none');
+    expect(seed.pageDesign).toEqual(prev.pageDesign);
+    expect(seed.book?.previously).toEqual({ on: true, text: 'Tilly sets off for the moon.' });
+    expect(seed.book?.premieredAt).toBeUndefined();
+    expect(seed.imageModel).toEqual(prev.imageModel);
+  });
+
+  it('the series-so-far line names the issue, how it ended and the cast, newest kept when long', () => {
+    const line = seriesSoFar(issueOne(), 1);
+    expect(line).toContain('Issue 1: "Moon Pirates" — Tilly finds a map on the moon.');
+    expect(line).toContain('It ended: Tilly lands on the moon and sees a door.');
+    expect(line).toContain('Cast: Tilly.');
+    const long = seriesSoFar({ ...issueOne(), memberOf: [{ setId: 's', kind: 'series', n: 1, title: 'x', soFar: 'x'.repeat(700) }] }, 2);
+    expect(long.length).toBeLessThanOrEqual(600);
+    expect(long.endsWith('Cast: Tilly.')).toBe(true);
+  });
+
+  it('copies at most the cap and drops what may not be copied; removes its copies when one fails', async () => {
+    const assets = createMemoryAssetStore();
+    const prev = issueOne();
+    seedFiles(assets, prev);
+    const seed = seedNextIssue(prev, { id: 'issue-2', n: 2, seriesTitle: 'Moon Pirates', now: 5 });
+    const foreign = { ...seed, style: { ...seed.style, refs: [...seed.style.refs, { ...seed.style.refs[0], path: `u/${INTRUDER}/p/x/ref/stolen.webp` }] } };
+    const { doc, copied } = await copyIssueAssets(assets, foreign, { userId: OWNER, from: 'issue-1' });
+    expect(doc.style.refs.map((r) => r.path).every((p) => p.startsWith(`u/${OWNER}/p/issue-2/`))).toBe(true);
+    expect(doc.style.refs).toHaveLength(1);
+    expect(doc.style.refs[0].source).toBe('upload');
+    expect(doc.cast[0].sheet.asset?.path.startsWith(`u/${OWNER}/p/issue-2/img/`)).toBe(true);
+    expect(copied.length).toBeGreaterThanOrEqual(3);
+    expect(ISSUE_COPY_LIMIT).toBe(60);
+
+    const failing: Pick<AssetStore, 'copyIntoComic' | 'remove'> & { removed: string[] } = {
+      removed: [],
+      async copyIntoComic(asset, scope) {
+        if (asset.path.includes('/ref/')) throw new Error('storage down');
+        return assets.copyIntoComic!(asset, scope);
+      },
+      async remove(paths) {
+        failing.removed.push(...paths);
+      }
+    };
+    await expect(copyIssueAssets(failing, seed, { userId: OWNER, from: 'issue-1' })).rejects.toThrow(/couldn’t be copied/);
+    expect(failing.removed.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Start issue 2 and membership', () => {
+  let docs: MemoryDocStore;
+  let assets: ReturnType<typeof createMemoryAssetStore>;
+  let deps: SetsDeps;
+  beforeEach(async () => {
+    __resetSessionsForTests();
+    docs = createMemoryDocStore();
+    assets = createMemoryAssetStore();
+    deps = { store: docs, assets, refresh: async () => undefined };
+    const one = issueOne();
+    seedFiles(assets, one);
+    await docs.create({ projectId: 'issue-1', userId: OWNER, doc: one });
+  });
+
+  it('one tap: a series around issue 1, issue 2 seeded and numbered, both pointers written', async () => {
+    const started = await startNextIssue(deps, { userId: OWNER, projectId: 'issue-1' });
+    expect(started.n).toBe(2);
+    const set = (await getStudioSession(started.setId, OWNER, docs)).doc;
+    expect(set.set?.members).toEqual([{ projectId: 'issue-1', n: 1 }, { projectId: started.projectId, n: 2 }]);
+    expect(set.pages).toEqual([]);
+    expect(set.brief.title).toBe('Moon Pirates');
+    const one = (await getStudioSession('issue-1', OWNER, docs)).doc;
+    expect(one.memberOf).toEqual([{ setId: started.setId, kind: 'series', n: 1, title: 'Moon Pirates' }]);
+    const two = (await getStudioSession(started.projectId, OWNER, docs)).doc;
+    expect(two.memberOf?.[0]).toMatchObject({ setId: started.setId, n: 2, title: 'Moon Pirates' });
+    expect(two.memberOf?.[0].soFar).toContain('Issue 1');
+    expect(two.cast[0].sheet.asset?.path.startsWith(`u/${OWNER}/p/${started.projectId}/img/`)).toBe(true);
+    // My comics groups without loading docs: the summaries carry the series facts.
+    expect(summarizeComicWork(set).set).toEqual({ kind: 'series', count: 2 });
+    expect(summarizeComicWork(set).stage).toBeUndefined();
+    expect(summarizeComicWork(two).series).toEqual({ setId: started.setId, n: 2 });
+
+    // Issue 3 from issue 1 still joins the same series, seeded from the latest issue.
+    const third = await startNextIssue(deps, { userId: OWNER, projectId: 'issue-1' });
+    expect(third.n).toBe(3);
+    expect(third.setId).toBe(started.setId);
+  });
+
+  it("another person's comic is a 404 like a missing one", async () => {
+    await expect(startNextIssue(deps, { userId: INTRUDER, projectId: 'issue-1' })).rejects.toMatchObject({ status: 404 });
+    const started = await startNextIssue(deps, { userId: OWNER, projectId: 'issue-1' });
+    await expect(changeMembers(deps, { userId: INTRUDER, setId: started.setId, change: { remove: 'issue-1' } })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('when the new comic cannot be created, its copies are removed', async () => {
+    const failing: SetsDeps = { ...deps, store: { ...docs, create: async () => { throw new Error('db down'); } } as never };
+    // The series already exists (made by a first start), so only the issue create fails.
+    await startNextIssue(deps, { userId: OWNER, projectId: 'issue-1' });
+    const before = new Set(assets.files.keys());
+    await expect(startNextIssue(failing, { userId: OWNER, projectId: 'issue-1' })).rejects.toThrow('db down');
+    expect([...assets.files.keys()].filter((k) => !before.has(k))).toEqual([]);
+  });
+
+  it('reorder renumbers pointers, titles and the series badge; remove and leave close up the series', async () => {
+    const two = await startNextIssue(deps, { userId: OWNER, projectId: 'issue-1' });
+    const three = await startNextIssue(deps, { userId: OWNER, projectId: 'issue-1' });
+    await changeMembers(deps, { userId: OWNER, setId: two.setId, change: { order: [three.projectId, 'issue-1', two.projectId] } });
+    const moved = (await getStudioSession(three.projectId, OWNER, docs)).doc;
+    expect(moved.memberOf?.[0].n).toBe(1);
+    expect(moved.brief.title).toBe('Moon Pirates · Issue 1');
+    expect(moved.cover.badge).toEqual({ kind: 'text', text: 'No. 1' });
+    await expect(changeMembers(deps, { userId: OWNER, setId: two.setId, change: { order: ['issue-1'] } })).rejects.toMatchObject({ status: 409 });
+
+    await leaveSeries(deps, { userId: OWNER, projectId: 'issue-1' });
+    const left = (await getStudioSession('issue-1', OWNER, docs)).doc;
+    expect(left.memberOf).toBeUndefined();
+    const set = (await getStudioSession(two.setId, OWNER, docs)).doc;
+    expect(set.set?.members.map((m) => m.projectId)).toEqual([three.projectId, two.projectId]);
+    expect((await getStudioSession(two.projectId, OWNER, docs)).doc.memberOf?.[0].n).toBe(2);
+
+    // Deleting the series lets every issue go (each stays in My comics).
+    await leaveSeries(deps, { userId: OWNER, projectId: two.setId });
+    expect((await getStudioSession(two.projectId, OWNER, docs)).doc.memberOf).toBeUndefined();
+  });
+});
+
+describe('the series guard (every entry point)', () => {
+  const setDoc = normalizeDoc({ ...createEmptyDoc('set-1', 'Moon Pirates', 1), set: { v: 1, kind: 'series', members: [{ projectId: 'issue-1', n: 1 }] } });
+  it('refuses Director turns and actions (routes/comic.ts stream, jobs.ts startAction), allows the series words', () => {
+    expect(() => refuseSetDoc(setDoc)).toThrow(SET_DOC_REFUSAL);
+    expect(() => refuseSetDoc(setDoc, 'brief')).not.toThrow();
+    expect(() => refuseSetDoc(issueOne())).not.toThrow();
+  });
+  it('the edit sanitizer takes only words and settings on a series', () => {
+    expect(() => sanitizePatchOps(setDoc, [{ op: 'page_insert', id: 'p1', after: 0 }])).toThrow(SET_DOC_REFUSAL);
+    expect(() => sanitizePatchOps(setDoc, [{ op: 'brief', patch: { logline: 'Tilly sails the stars.' } }])).not.toThrow();
+  });
+  it('the entry points call the guard (a new one must be added here)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const read = (p: string) => readFileSync(`${process.cwd()}/server/src/${p}`, 'utf8');
+    expect(read('routes/comic.ts')).toMatch(/refuseSetDoc\(session\.doc\)/);
+    expect(read('comic/jobs.ts').match(/refuseSetDoc\(/g)?.length).toBe(2);
+  });
+  it('a series has no stages and clients can never write membership', () => {
+    expect(summarizeComicWork(setDoc).stage).toBeUndefined();
+    expect(() => sanitizePatchOps(setDoc, [{ op: 'set', value: null }])).toThrow();
+    expect(() => sanitizePatchOps(issueOne(), [{ op: 'member_of', value: null }])).toThrow();
+  });
+});
+
+describe('the series page: visibility matrix, refresh, rating, pointers', () => {
+  let pubs: MemoryPublicationStore;
+  let docs: MemoryDocStore;
+  let assets: ReturnType<typeof createMemoryAssetStore>;
+  let restore: (() => void)[] = [];
+  const SET = 'set-1';
+  const KEY = (c: string) => c.repeat(22);
+  const SLUG = (c: string) => c.repeat(17);
+
+  const live = (projectId: string, c: string, visibility: 'public' | 'unlisted', rating = 'G'): PublicationRow => ({
+    id: `pub-${projectId}`,
+    projectId,
+    userId: OWNER,
+    status: 'live',
+    visibility,
+    slug: SLUG(c),
+    assetKey: KEY(c),
+    languages: ['en'],
+    allowDownload: true,
+    allowEmbed: true,
+    showCreator: false,
+    snapshot: normalizeDoc({ ...createEmptyDoc(`pub-${projectId}`, `Issue ${c}`, 1), pages: [{ id: 'p', n: 1, panels: [], balloons: [], render: { status: 'ready', asset: { path: `pub/${KEY(c)}/p1.webp`, source: 'generated', at: 1 }, history: [] } } as never], cover: { render: { status: 'ready', asset: { path: `pub/${KEY(c)}/cover.webp`, source: 'generated', at: 1, variants: [{ path: `pub/${KEY(c)}/cover_w480.webp`, w: 480, h: 720 }] }, history: [] } } }),
+    card: { v: 1, title: `Issue ${c}`, description: `About ${c}`, kindLabel: 'Comic', pageCount: 1, aspect: '2:3', og: {}, i18n: {} },
+    publishedRev: 1,
+    safety: { rating },
+    publishedAt: 1,
+    updatedAt: 1
+  });
+
+  beforeEach(async () => {
+    __resetSessionsForTests();
+    pubs = createMemoryPublicationStore();
+    docs = createMemoryDocStore();
+    assets = createMemoryAssetStore();
+    restore = [configurePublication({ store: pubs }), configureSeriesRefresh({ docs, assets })];
+    const set = normalizeDoc({ ...createEmptyDoc(SET, 'Moon Pirates', 1), set: { v: 1, kind: 'series', members: [1, 2, 3].map((n) => ({ projectId: `issue-${n}`, n })) } });
+    await docs.create({ projectId: SET, userId: OWNER, doc: set });
+    for (const id of [SET, 'issue-1', 'issue-2', 'issue-3']) pubs.seedProject(id, OWNER);
+    for (const c of ['a', 'b', 'c']) for (const f of ['cover.webp', 'cover_w480.webp']) assets.put(`pub/${KEY(c)}/${f}`, DATA);
+  });
+  afterEach(() => {
+    restore.forEach((r) => r());
+  });
+
+  const seriesRow = (visibility: 'public' | 'unlisted'): PublicationRow => ({ ...live(SET, 's', visibility), snapshot: normalizeDoc({ ...createEmptyDoc('pub-set', 'Moon Pirates', 1) }) });
+
+  it('a public series lists public issues only; an unlisted one lists unlisted and public; held and unrated never', async () => {
+    pubs.rows.set('issue-1', live('issue-1', 'a', 'public', 'G'));
+    pubs.rows.set('issue-2', live('issue-2', 'b', 'unlisted', 'PG'));
+    pubs.rows.set('issue-3', live('issue-3', 'c', 'public', 'PG-13'));
+    pubs.forcePrivate('issue-3');
+    pubs.rows.set('issue-3', live('issue-3', 'c', 'public', 'PG-13')); // still "live" in the row, but the project is held
+
+    pubs.rows.set(SET, seriesRow('public'));
+    await refreshSet(SET, OWNER);
+    let page = readPublicSeries(pubs.rows.get(SET)!.snapshot!.series)!;
+    expect(page.members.map((m) => m.slug)).toEqual([SLUG('a')]);
+    expect(pubs.rows.get(SET)!.safety.rating).toBe('G');
+    expect(JSON.stringify(pubs.rows.get(SET)!.snapshot)).not.toMatch(/issue-\d/); // never a project id
+    expect(page.members[0].cover?.path.startsWith(`pub/${KEY('s')}/m/`)).toBe(true);
+
+    pubs.rows.set(SET, { ...pubs.rows.get(SET)!, visibility: 'unlisted' });
+    await refreshSet(SET, OWNER);
+    page = readPublicSeries(pubs.rows.get(SET)!.snapshot!.series)!;
+    expect(page.members.map((m) => m.n)).toEqual([1, 2]);
+    expect(pubs.rows.get(SET)!.safety.rating).toBe('PG'); // the most grown-up listed issue
+  });
+
+  it('an issue links to its series only when the series is at least as public', async () => {
+    pubs.rows.set('issue-1', live('issue-1', 'a', 'public'));
+    pubs.rows.set('issue-2', live('issue-2', 'b', 'unlisted'));
+    pubs.rows.set(SET, seriesRow('unlisted'));
+    await refreshSet(SET, OWNER);
+    expect(readPublicPointer(pubs.rows.get('issue-1')!.snapshot!.issueOf)).toBeNull(); // public issue, unlisted series
+    expect(readPublicPointer(pubs.rows.get('issue-2')!.snapshot!.issueOf)).toEqual({ slug: SLUG('s'), title: 'Moon Pirates', n: 2, count: 2 });
+    pubs.rows.set(SET, { ...pubs.rows.get(SET)!, visibility: 'public' });
+    await refreshSet(SET, OWNER);
+    expect(readPublicPointer(pubs.rows.get('issue-1')!.snapshot!.issueOf)).toMatchObject({ n: 1, count: 1 });
+    // An unlisted issue may link to its public series (never the other way round), though the page doesn't list it.
+    expect(readPublicPointer(pubs.rows.get('issue-2')!.snapshot!.issueOf)).toMatchObject({ n: 2 });
+    expect(readPublicSeries(pubs.rows.get(SET)!.snapshot!.series)!.members.map((m) => m.n)).toEqual([1]);
+  });
+
+  it('a takedown removes the copied cover first, and every trigger refreshes', async () => {
+    pubs.rows.set('issue-1', live('issue-1', 'a', 'public'));
+    pubs.rows.set('issue-2', live('issue-2', 'b', 'public'));
+    pubs.rows.set(SET, seriesRow('public'));
+    await refreshSet(SET, OWNER);
+    const copied = readPublicSeries(pubs.rows.get(SET)!.snapshot!.series)!.members.map((m) => m.cover!.path);
+    expect(copied.every((p) => assets.files.has(p))).toBe(true);
+    pubs.rows.set('issue-2', { ...pubs.rows.get('issue-2')!, status: 'suspended' });
+    await refreshSet(SET, OWNER);
+    expect(assets.files.has(copied[1])).toBe(false);
+    expect(readPublicSeries(pubs.rows.get(SET)!.snapshot!.series)!.members).toHaveLength(1);
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(`${process.cwd()}/server/src/comic/publication/publication.ts`, 'utf8');
+    // publish, update, new link, unpublish and the takedown each refresh the issue's series.
+    expect(src.match(/await refreshSeriesOf\(/g)?.length).toBe(5);
+  });
+
+  it('a refresh never overwrites a newer publish of the series', async () => {
+    pubs.rows.set('issue-1', live('issue-1', 'a', 'public'));
+    pubs.rows.set(SET, seriesRow('public'));
+    const stale = pubs.rows.get(SET)!;
+    const ok = await pubs.patchIf!(SET, OWNER, { slug: stale.slug!, assetKey: stale.assetKey!, publishedRev: stale.publishedRev + 1 }, { snapshot: stale.snapshot! });
+    expect(ok).toBe(false);
+  });
+});
+
+describe('the shared rules', () => {
+  it('visibilityAtLeast', () => {
+    expect(visibilityAtLeast('public', 'unlisted')).toBe(true);
+    expect(visibilityAtLeast('public', 'public')).toBe(true);
+    expect(visibilityAtLeast('unlisted', 'public')).toBe(false);
+    expect(visibilityAtLeast(undefined, 'unlisted')).toBe(false);
+  });
+  it('the HUD line and the next issue', () => {
+    const p = { slug: 'AAAAAAAAAAAAAAAAA', title: 'Moon Pirates', n: 2, count: 4 };
+    expect(issueHudLine(p)).toBe('Moon Pirates · Issue 2 of 4');
+    expect(issueHudLine(p, true)).toBe('2/4');
+    const series = readPublicSeries({ kind: 'series', members: [{ slug: 'BBBBBBBBBBBBBBBBB', n: 3, title: 'Three', pageCount: 4 }, { slug: 'AAAAAAAAAAAAAAAAA', n: 2, title: 'Two', pageCount: 4 }] });
+    expect(nextMemberAfter(series, 2)?.n).toBe(3);
+    expect(nextMemberAfter(series, 3)).toBeNull();
+  });
+  it('forged series keys on a listing row never survive a mirror', () => {
+    const state = mirrorState({ setKind: 'series', setCount: 99, seriesSlug: 'ZZZZZZZZZZZZZZZZZ', issueN: 7, keep: 1 }, { isPublic: false, shareSlug: null, publicCover: null, publishedAt: null });
+    expect(state).toEqual({ keep: 1 });
+    expect(mirrorState({}, { isPublic: true, shareSlug: null, publicCover: null, publishedAt: null, series: { setKind: 'series', setCount: 3 } })).toMatchObject({ setKind: 'series', setCount: 3 });
+  });
+  it('older docs are unchanged; malformed series data is dropped', () => {
+    const old = normalizeDoc(createEmptyDoc('old', 'Old comic', 1));
+    expect(old.set).toBeUndefined();
+    expect(old.memberOf).toBeUndefined();
+    expect(old.book?.previously).toBeUndefined();
+    const bad = normalizeDoc({ ...createEmptyDoc('bad', 'x', 1), set: { kind: 'magazine' } as never, memberOf: [{ setId: '../x', n: 0 }] as never });
+    expect(bad.set).toBeUndefined();
+    expect(bad.memberOf).toBeUndefined();
+    const applied = applyOps(old, [{ op: 'member_of', value: [{ setId: 'set-1', kind: 'series', n: 2, title: 'Moon' }] }]);
+    expect(applied.memberOf?.[0].n).toBe(2);
+  });
+});

@@ -169,6 +169,13 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // A series card (PUB-2): one free tap (Start issue 2); the next turn settles it.
+  {
+    type: 'next_issue',
+    card: { type: 'next_issue', id: 'k_next', mode: 'start', n: 2 },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
   // Same hand: page 1 missed the drawings in Exactly; Keep going (the server stamps style.pilot 'kept') settles it.
   {
     type: 'style_check',
