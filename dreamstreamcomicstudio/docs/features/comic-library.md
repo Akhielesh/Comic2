@@ -44,6 +44,17 @@ masked in the wrong place. Listing a live family link in the Library ("List it i
 check as publishing: a box over the name, and an explicit "Share with the name in it" when the name is in the words or
 in the title drawn on the cover.
 
+## The Studio Originals' page designs (LAY-5)
+
+The nine "As in <title>" page designs ([page-compositions.md](page-compositions.md) § 16) are not library images and
+spend nothing: `scripts/ops/measureOriginalLayouts.ts` measures the published Originals' own pages locally with `sharp`
+($0, no model and no key), reading `server/assets/originals/` and never writing there. It writes numbers only (paper
+tone, margins, word rows, furniture and page number positions; no pixels and no words) to
+`shared/comic/composition/__fixtures__/originalDesigns.json`, which only tests read. The catalog rows in
+`shared/comic/composition/originalDesigns.ts` are hand-written from those medians and carry each book's public title,
+for the published books only (never Tide or Bubble). They have no provenance record, cost or run id, because nothing
+was generated.
+
 ## S2a lead decisions
 
 - Model Lab calls are recorded as `lab_<kind>` (`lab_page`, `lab_sheet`) instead of `page` / `sheet`. The model-stats
