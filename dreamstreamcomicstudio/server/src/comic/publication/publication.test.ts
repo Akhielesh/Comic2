@@ -259,6 +259,62 @@ describe('buildPublicSnapshot (allow-list, exact key sets)', () => {
   });
 });
 
+describe('PUB-1: the release look in the published comic', () => {
+  const designed = () => {
+    const doc = richDoc();
+    doc.cover = {
+      ...doc.cover,
+      kicker: 'Book one',
+      badge: { kind: 'text', text: 'No. 2' },
+      titleStyle: { preset: 'poster' },
+      source: { kind: 'page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 0.6 }, prev: { readerAlt: 'PRIVATE-PREV-ALT' } }
+    };
+    doc.release = { v: 1, card: { template: 'poster', line: 'Maya and the market', crop: { pageId: 'pg_2', box: { x: 0, y: 0, w: 1, h: 0.5 } } } };
+    return doc;
+  };
+
+  it('the kicker and badge are published with the cover; where a cut cover came from and the card design never are', () => {
+    const doc = designed();
+    const plan = { ...planSnapshot(doc, { assetKey: 'K'.repeat(22), pageIds: doc.pages.map((p) => p.id), includeCover: true, languages: ['en'] }), publicationId: 'pub-uuid', publishedAt: 77, rev: 9 };
+    const snapshot = buildPublicSnapshot(doc, plan);
+    expect(keys(snapshot.cover)).toEqual(['badge', 'kicker', 'render', 'tagline', 'title', 'titleStyle']);
+    expect([snapshot.cover.kicker, snapshot.cover.badge]).toEqual(['Book one', { kind: 'text', text: 'No. 2' }]);
+    const json = JSON.stringify(snapshot);
+    expect(json).not.toContain('PRIVATE-PREV-ALT');
+    expect(json).not.toContain('"source":{"kind":"page"');
+    expect(snapshot).not.toHaveProperty('release');
+    expect(json).not.toContain('Maya and the market');
+  });
+
+  it('a kicker, a badge or a card change is a change since publishing; a comic without them keeps its fingerprint', () => {
+    const plain = richDoc();
+    const base = contentFingerprint(plain, ['en']);
+    expect(contentFingerprint(normalizeDoc(JSON.parse(JSON.stringify(plain))), ['en'])).toBe(base);
+    expect(contentFingerprint({ ...plain, cover: { ...plain.cover, kicker: 'Book one' } }, ['en'])).not.toBe(base);
+    expect(contentFingerprint({ ...plain, cover: { ...plain.cover, badge: { kind: 'text', text: 'No. 2' } } }, ['en'])).not.toBe(base);
+    expect(contentFingerprint({ ...plain, release: { v: 1, card: { template: 'quote' } } }, ['en'])).not.toBe(base);
+    // Where a cut cover came from is not something readers see.
+    expect(contentFingerprint({ ...plain, cover: { ...plain.cover, source: { kind: 'page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 1 } } } }, ['en'])).toBe(base);
+  });
+
+  it('a designed card is drawn by software from the published art (a real JPEG, not the Cover card), and the gate reads its words', async () => {
+    setup(designed());
+    const art = await sharp({ create: { width: 64, height: 96, channels: 3, background: '#335577' } }).png().toBuffer();
+    const dataUrl = `data:image/png;base64,${art.toString('base64')}`;
+    for (const p of ctx.session.doc.pages) assets.files.set(p.render.asset!.path, dataUrl);
+    assets.files.set(ctx.session.doc.cover.render.asset!.path, dataUrl);
+    const view = await publish(ctx, { visibility: 'unlisted' });
+    expect(view.status).toBe('live');
+    const og = assets.puts.find((p) => p.contentType === 'image/jpeg')!;
+    // fakeOg (the Cover card in this suite) writes the 9 bytes 'fake-jpeg'.
+    expect(og.bytes).toBeGreaterThan(1000);
+    const card = store.rows.get('proj-1')!.card as ShareCard;
+    expect(card.og.en.alt).toMatch(/^A picture from Spice Run/);
+    expect(publishableText(ctx.session.doc)).toContain('Book one');
+    expect(publishableText(ctx.session.doc)).toContain('Maya and the market');
+  });
+});
+
 describe('publish', () => {
   it('publishes an unlisted comic: copies, snapshot, card, OG, mirror, doc op', async () => {
     const view = await publish(ctx, { visibility: 'unlisted' });

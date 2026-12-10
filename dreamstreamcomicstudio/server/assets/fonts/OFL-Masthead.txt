@@ -1,0 +1,11 @@
+Copyright notices of the OFL masthead faces (SIL Open Font License 1.1, full text in OFL.txt):
+
+Lilita One: Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), with Reserved Font Names "Lilita One".
+Fredoka: Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One).
+Kalam: Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com).
+Cinzel: Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel).
+Atkinson Hyperlegible: Copyright 2020 Braille Institute of America, Inc.
+Bowlby One SC: Copyright (c) 2011, vernon adams (vern@newtypography.co.uk), with Reserved Font Names "Bowlby".
+Bungee: Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee).
+
+The files here are the unmodified font tables of the @fontsource latin WOFF files, unwrapped to TrueType (format only).

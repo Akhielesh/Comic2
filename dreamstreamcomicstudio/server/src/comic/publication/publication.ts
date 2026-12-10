@@ -23,7 +23,7 @@
 import crypto from 'node:crypto';
 import { mapAssetRefs, newId, pageSourcePaths, versionsOf, type AssetRef, type Card, type ComicDoc, type Msg, type Page, type RenderState, type SafetyBlocker } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { editionReadiness } from '../../../../shared/comic/i18n.js';
+import { editionReadiness, localizeDoc } from '../../../../shared/comic/i18n.js';
 import { languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
 import {
   ASSET_KEY_RE,
@@ -50,7 +50,12 @@ import { StudioError, type AssetStore, type StudioContext, type StudioErrorCode 
 import type { CastCropPlan, PublicationRow, SnapshotPlan, StatsRow } from './index.js';
 import { cropToWebp, decodeImageDataUrl } from '../assets.js';
 import { newAssetKey, newSlug } from './ids.js';
-import { ogHash, renderOgCard, dominantColor, type OgRenderInput } from './ogImage.js';
+import { ogHash, renderOgCard, dominantColor, ratingMeta, scriptsCovered, type OgRenderInput } from './ogImage.js';
+import { renderTemplateCard, sourceKey, templateOgHash } from './ogTemplates.js';
+import { releaseCardOf } from '../../../../shared/comic/release/card.js';
+import { cardLayout, type CardSource } from '../../../../shared/comic/release/cardLayout.js';
+import { cardInputOf, cardMeta, cardTemplateReady } from '../../../../shared/comic/release/cardInput.js';
+import { estimateMeasure } from '../../../../shared/comic/lettering/layout.js';
 import {
   buildShareCard,
   buildSnapshot,
@@ -763,7 +768,26 @@ async function buildOg(
   const source = localizedText(doc, doc.format.language, pageCount);
   let coverBuf: Buffer | null | undefined;
   let themeColor = previous?.themeColor;
+  // PUB-1: the person's card design. 'cover' (and every comic that never designed one) is today's card, untouched below.
+  const design = releaseCardOf(doc);
+  // The card pictures only published pages (never one left out of this publication).
+  const published = new Set(plan.pageIds);
+  const pubDoc: ComicDoc = { ...doc, pages: doc.pages.filter((p) => published.has(p.id)) };
+  const useTemplate = design.template !== 'cover' && cardTemplateReady(pubDoc, design.template).ok;
   for (const lang of languages) {
+    if (useTemplate) {
+      try {
+        if (coverBuf === undefined) coverBuf = await bufferOf(ctx, coverPath);
+        if (!themeColor) themeColor = await dominantColor(coverBuf);
+        const entry = await buildTemplateOg(ctx, { doc: pubDoc, lang, source, pageCount, rating, themeColor, hasCover: !!coverAsset, coverPath, coverBuf, assetKey: plan.assetKey, previous: previous?.og?.[lang]?.path, kind });
+        if (entry.written) written.push(entry.path);
+        og[lang] = { path: entry.path, w: 1200, h: 630, alt: entry.alt };
+        continue;
+      } catch (err) {
+        // The designed card is a nicety too: fall back to the Cover card for this language.
+        logger.warn('comic_og_template_failed', { projectId: ctx.projectId, lang, template: design.template, message: (err as Error)?.message });
+      }
+    }
     const text = localizedText(doc, lang, pageCount);
     const base = { title: text.title, subtitle: text.description, kindLabel: kind, pageCount, lang, showMark: true as const, languagesLabel: langsLabel, fallbackTitle: source.title, ...(rating ? { rating } : {}) };
     const hash = ogHash({ ...base, coverPath });
@@ -787,6 +811,66 @@ async function buildOg(
     }
   }
   return { og, ...(themeColor ? { themeColor } : {}), written };
+}
+
+/**
+ * PUB-1: one language's designed card (Poster, Panel, Quote, Issue, Peek inside). The plan is the shared cardLayout the
+ * Publish sheet previews; its pictures are the published cover and parts of published pages, read before the render
+ * takes its sharp slot. The file name hashes the plan and the picture paths, so an unchanged card is reused.
+ */
+async function buildTemplateOg(
+  ctx: StudioContext,
+  a: {
+    doc: ComicDoc;
+    lang: string;
+    source: { title: string };
+    pageCount: number;
+    rating?: ContentRating;
+    themeColor?: string;
+    hasCover: boolean;
+    coverPath?: string;
+    coverBuf: Buffer | null;
+    assetKey: string;
+    previous?: string;
+    kind: string;
+  }
+): Promise<{ path: string; alt: string; written: boolean }> {
+  const text = localizedText(a.doc, a.lang, a.pageCount);
+  // A script the vendored faces cannot draw (CJK) is drawn in the source language, as on the Cover card.
+  const drawable = scriptsCovered(text.title);
+  const title = drawable ? text.title : a.source.title;
+  const lang = drawable ? a.lang : a.doc.format.language;
+  const chip = ratingMeta(a.rating);
+  const words = { title, meta: cardMeta(a.doc, a.pageCount), ...(chip ? { chip } : {}), lang, ...(a.themeColor ? { themeColor: a.themeColor } : {}), hasCover: a.hasCover };
+  // The Quote design quotes the edition's own words; a line the vendored faces cannot draw falls back to the original's.
+  const localized = cardInputOf(lang === a.doc.format.language ? a.doc : localizeDoc(a.doc, lang), words);
+  const input = localized.quote && !scriptsCovered(localized.quote.text) ? cardInputOf(a.doc, words) : localized;
+  const plan = cardLayout(input, estimateMeasure);
+  const sources = new Map<string, CardSource>();
+  for (const img of plan.images) sources.set(sourceKey(img.src), img.src);
+  const paths: Record<string, string> = {};
+  for (const [key, src] of sources) {
+    const path = src.kind === 'cover' ? a.coverPath : previewPathOf(a.doc.pages.find((p) => p.id === src.pageId)?.render.asset);
+    if (path) paths[key] = path;
+  }
+  const path = ogPath(a.assetKey, a.lang, templateOgHash(plan, paths));
+  const of = `${text.title}, a ${a.kind.toLowerCase()}`;
+  const alt = cleanText(
+    input.template === 'quote' && input.quote
+      ? `“${input.quote.text}”, a line from ${of}`
+      : input.template === 'peek'
+        ? `Three pictures from ${of}`
+        : input.hero?.kind === 'page'
+          ? `A picture from ${of}`
+          : `Cover of ${of}`,
+    200
+  );
+  if (a.previous === path) return { path, alt, written: false };
+  const pictures = new Map<string, Buffer | null>();
+  for (const [key, p] of Object.entries(paths)) pictures.set(key, key === 'cover' && p === a.coverPath ? a.coverBuf : await bufferOf(ctx, p));
+  const out = await renderTemplateCard(plan, pictures);
+  await ctx.assets.putObject(path, out.jpeg, 'image/jpeg', '31536000');
+  return { path, alt, written: true };
 }
 
 const HELD_MESSAGE = 'This comic is paused by DreamStream moderation, so it can’t be published right now. You can still read and edit it.';
