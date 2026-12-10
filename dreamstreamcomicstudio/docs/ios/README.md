@@ -35,7 +35,21 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Accounts:** the same Supabase project as the web app. Sign in with the Supabase Swift SDK and send
   `Authorization: Bearer <access token>` on every request; the SDK refreshes the token. No service keys or provider
   keys ever ship in the app. The backend's auth, session and sign-up code is not changed for iOS without the owner's
-  explicit approval (see the open questions on Sign in with Apple).
+  explicit approval; Sign in with Apple (below) is the one approved change.
+- **Sign in with Apple** (owner decision 28; [the full contract](../features/sign-in-with-apple.md#the-ios-app)). Show
+  the Apple button only when `GET /api/auth/apple/status` answers `native: true`. Before the native sheet, make `nonce`
+  (32 random bytes, base64url without padding, 43 characters) and set the request's nonce to its SHA-256 in lowercase
+  hex; ask for `.fullName` and `.email`. Then `POST /api/auth/apple/native` with
+  `{ identityToken, authorizationCode, nonce, givenName?, familyName? }` (no session header). A returning person gets
+  `{ tokenHash }`: finish with the Supabase Swift SDK's `verifyOTP(tokenHash:type: .magiclink)`, the same session the
+  web gets. A new person gets `{ needsProfile: true, firstName, lastName, email, privateEmail, grant }`: show the
+  profile step (first and last name filled from Apple, username, date of birth, terms; the young-creator and money
+  rules follow from the account as everywhere), then `POST /api/auth/apple/native/complete` with
+  `{ grant, nonce, profile: { username, firstName, lastName?, dob, acceptedTerms: true } }` for `{ tokenHash }`, or a 422
+  with a fresh `grant` to correct the profile. `409 email-conflict`: the address already has an account; offer its
+  sign-in, never a link. `400`: not verified, or an address Apple does not host (show the message; offer email sign-up).
+  `503`: Apple or the backend is unavailable. Apple's authorization code works once, so every retry starts again at the
+  native sheet, never by resending the same request.
 - **Where the routes are defined:** `server/src/index.ts` mounts every route group; the comic studio lives in
   `server/src/routes/comic.ts` (projects, the per-comic stream `POST /api/comic/projects/:id/stream` that carries
   messages and actions and streams the Director's work back, references and uploads), with `comicLibrary.ts`,

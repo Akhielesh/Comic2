@@ -1,0 +1,161 @@
+# Sign in with Apple
+
+Apple joins email and Google as a way to sign in and sign up, on the web and in the iOS app (owner decision 28,
+2026-12-10). It mirrors Google sign-in: the same verification challenge, the same new-account rules, the same
+session and landing. Email sign-in, Google sign-in, sessions, sign-up rules, captcha, referrals and invites are
+unchanged. It stays hidden until the owner sets the Apple keys below and applies the SQL.
+
+## What people see
+
+- **Continue with Apple** sits above Continue with Google on the sign-in and sign-up card (`components/AuthPage.tsx`,
+  `components/AppleSignInButton.tsx`), full width and as tall as Google's (44 px on touch), with Apple's logo and
+  wording. It follows Apple's colours: black with a white mark on a light page, white with a black mark on a dark
+  one (the ink fill with the canvas for the label, so every theme gets the right one). "Or continue with email"
+  follows the provider buttons. The button exists only when `GET /api/auth/apple/status` says `enabled`.
+- Pressing it asks for the verification challenge first when Turnstile is on (as Google does), then goes to Apple.
+  "Connecting to Apple…" shows meanwhile, and Google's button and the email form wait.
+- **A returning person** (their Apple account already made a DreamStream account) is signed in and lands where Google
+  lands: the page they came from (Chat, voice, Images) or the studio.
+- **A new person** sees "Finish your Apple signup": first name (Apple's, filled in), last name (optional, Apple's),
+  username, date of birth and the terms, exactly the fields and rules of email and Google sign-up. Apple sends the
+  name only on the very first sign-in; it fills the form and becomes the account's name (`first_name` / `last_name`,
+  which the existing sign-up trigger copies into the display name).
+- **Hide My Email**: the account's address is the relay address (`…@privaterelay.appleid.com`), and the profile step
+  says so in one line: "Apple is hiding your email. We will write to you through Apple's private address, …". Our
+  mail reaches it once the owner registers the sending domain with Apple (setup step 6).
+- **An address that already has an account** (made with email or Google) is not linked: "This email already has an
+  account. Use your existing sign-in method." with a **Sign in with my existing account** button. This is Google's
+  rule; nothing links by email alone.
+- **An address Apple does not host.** When the person shares their own address (say a Gmail one) instead of hiding
+  it, a new account is refused with "Please use email signup so we can verify this address directly." This is
+  Google's rule, never weaker: a new account comes only from an address the provider itself vouches for. Apple
+  vouches for its relay and its own domains (`privaterelay.appleid.com`, `icloud.com`, `me.com`, `mac.com`).
+- **An account with two-step sign-in** is not signed in through Apple ("Use your existing two-step sign-in to access
+  this account."), as with Google.
+- **A cancel or an expired attempt** lands back on the card with "Apple sign-in was cancelled or expired. Try again
+  or use email."
+
+Young creators and people on DreamStream's allowance are handled after sign-in exactly as for any other account:
+their date of birth and account settings decide it, not how they signed in.
+
+## How it works (web)
+
+`server/src/routes/appleLogin.ts`, `server/src/services/appleLoginFlow.ts`, `appleLoginAccounts.ts`, `appleIdentity.ts`;
+the client half is `services/appleSignIn.ts`. Each step is Google's (`googleLogin.ts`, `googleSignIn.ts`), which is
+unchanged.
+
+1. The tab makes a secret, keeps it in sessionStorage and sends only its SHA-256 (`browserChallenge`) with the
+   Turnstile token to `POST /api/auth/apple/start`. The Origin must be one of the exact sign-in origins
+   (`LINK_ORIGIN_ALLOWLIST`). The backend saves an encrypted `authorize` row (origin, nonce; 10 minutes) and returns
+   Apple's authorize URL: Services ID, `response_type=code`, `response_mode=form_post`, `scope=name email`, state, nonce.
+2. Apple's page posts the result to `POST /api/auth/apple/callback` (the Return URL). That route is mounted before
+   CORS with its own small form parser, because the post comes from `https://appleid.apple.com`, an origin CORS
+   refuses; its only credential is the one-time state row, consumed on use. The code is redeemed with Apple
+   (`/auth/token`, client secret below), the ID token is checked, and an encrypted `complete` row bound to the same
+   challenge is saved. The browser is sent (303) to `<origin>/?view=auth#apple_finish=<grant>`; a cancel or any
+   failure sends `#apple_error=1`.
+3. The same tab takes the grant out of the address at once and posts it with its secret to
+   `POST /api/auth/apple/complete`. A bound subject gets `{ tokenHash }`; a new person gets the profile prompt, then
+   posts again with the profile; a rejected username or profile returns a fresh grant (422) so they can correct it.
+   The grant is consumed atomically before the session is made, so two racing posts never make two sessions.
+4. The session is the same as Google's: `generateLink(magiclink).hashed_token`, which the tab redeems with
+   `supabase.auth.verifyOtp`.
+
+**The ID token check** (`verifyAppleIdToken`, node:crypto only, no JWT library): RS256 signature against Apple's
+published keys (`/auth/keys`, kept for an hour and fetched again for an unknown key id at most once a minute; no
+timer), issuer `https://appleid.apple.com`, audience (the Services ID on the web, the bundle ID in the app), not
+expired, not issued in the future, a subject, the nonce, and `email_verified`.
+
+**The client secret** Apple asks for is a JWT the backend signs for each call (ES256 with the owner's key; Team ID as
+issuer, the Services ID or the bundle ID as subject; five minutes).
+
+**Accounts** (`appleLoginAccounts.ts`) follow `googleLoginAccounts.ts` line for line with Apple's subject: the account
+is created with `app_metadata.dreamstream_apple_sub` (and the referral code, if any); a database trigger binds the
+subject to the account in a private table in the same insert and records the referral as an Apple sign-up; the
+account is checked again (subject, address, confirmed, not banned, no two-step) before the session is made.
+
+## The iOS app
+
+The app uses the native Sign in with Apple sheet and the same accounts. It is written into the iOS contract,
+[docs/ios/README.md](../ios/README.md) § 2:
+
+1. Before showing the sheet, make `nonce` = 32 random bytes, base64url without padding (43 characters), and set the
+   request's nonce to its SHA-256 in lowercase hex. Request the `.fullName` and `.email` scopes.
+2. `POST /api/auth/apple/native` with `{ identityToken, authorizationCode, nonce, givenName?, familyName? }` (the
+   tokens as UTF-8 strings; the names from `fullName`, which Apple gives only the first time). No session header.
+3. The backend checks the identity token (audience = `APPLE_BUNDLE_ID`, nonce = SHA-256 of `nonce`), then redeems the
+   authorization code with Apple. Apple accepts a code once, so a replayed request fails, and the redeemed ID token
+   must name the same person.
+4. Replies: `200 { tokenHash }` (sign in: `supabase.auth.verifyOTP(tokenHash:type: .magiclink)` in the Supabase Swift
+   SDK); `200 { needsProfile: true, firstName, lastName, email, privateEmail, grant }` (show the profile step, then
+   `POST /api/auth/apple/native/complete` with `{ grant, nonce, profile: { username, firstName, lastName?, dob,
+   acceptedTerms: true, referralCode? } }`, which answers `{ tokenHash }`, a 422 with a fresh `grant` to correct the
+   profile, or an error); `409 { code: 'email-conflict' }`; `400 { message }` (could not be verified, or an address
+   Apple does not host); `503` (Apple or the backend is unavailable: try again from the sheet, since a code works once).
+5. `GET /api/auth/apple/status` answers `{ enabled, native }`; the app shows its Apple button only when `native` is
+   true.
+
+The native exchange has no Turnstile step (there is no native widget). It stands on an identity token Apple signed for
+our bundle ID on a signed-in Apple device, the one-time code and the route's limit (60 requests per 10 minutes per
+address, the same as Google's routes).
+
+## Revoking when an account is deleted
+
+Apple requires an app to revoke a person's Sign in with Apple authorization when their account is deleted. Every
+sign-in keeps the newest refresh token Apple returned, per client (web or app), encrypted with the backend's secure
+store (`apple_login_private.tokens`). `revokeAppleSignIn(userId)` in `server/src/services/appleLoginAccounts.ts`
+revokes each kept token with Apple (`/auth/revoke`) and answers `'revoked'`, `'none'` (never signed in with Apple, or
+the Apple tables were never applied) or `'failed'` (try again on the next pass). The account-deletion purge calls it
+**before** it deletes the auth user, because the token rows go with the user. Calling it twice is harmless.
+
+## Setup for the owner
+
+1. **Apple Developer → Certificates, Identifiers & Profiles → Identifiers.** Open the iOS app's App ID (its bundle ID)
+   and tick **Sign in with Apple** (as a primary App ID).
+2. **Identifiers → Services IDs → +.** Make a Services ID for the website (for example `ai.dreamstreamstudio.signin`),
+   tick **Sign in with Apple**, press **Configure**: choose the app's App ID as the primary App ID; add the domain
+   `dreamstreamstudio.ai`; add the Return URL `https://dreamstreamstudio.ai/api/auth/apple/callback`. Save.
+3. **Keys → +.** Make a key with **Sign in with Apple** ticked and configured for the same primary App ID. Download the
+   `.p8` file (Apple lets you download it once) and note its **Key ID**. Note the **Team ID** (Membership).
+4. **Backend settings** (names only here, never the values; see `docs/infrastructure/ENV_MATRIX.md`):
+   `APPLE_TEAM_ID`, `APPLE_SERVICES_ID`, `APPLE_BUNDLE_ID`, `APPLE_KEY_ID` as D1 `backend_env` rows (or `vars`), and the
+   `.p8` file's text as `APPLE_PRIVATE_KEY` in D1 `backend_env` or as a Worker secret on `dreamstream-api`, never in
+   `api-proxy/wrangler.jsonc`. One-line storage may write the line breaks as `\n`. `APPLE_LOGIN_REDIRECT_URL` is only
+   needed if the Return URL differs from the one above. The backend reads them when it next starts.
+5. **Database.** Apply `server/sql/apple_login.sql` (after `member_referrals.sql`).
+6. **Hide My Email.** Apple Developer → Services → **Sign in with Apple for Email Communication**: register the domain
+   `dreamstreamstudio.ai` and the addresses that write to members (`no-reply@dreamstreamstudio.ai`, and `support@dreamstreamstudio.ai` for answers).
+   Apple forwards only mail that passes SPF from registered senders; without this, mail to relay addresses bounces.
+7. **Check.** `GET https://dreamstreamstudio.ai/api/auth/apple/status` answers `{"enabled":true,"native":true}`. The web
+   button appears with `enabled`; the app's with `native`. Without `APPLE_BUNDLE_ID` only the web is on, and without
+   `APPLE_SERVICES_ID` only the app.
+
+## Data and privacy
+
+- `public.apple_login_flows`: the short-lived encrypted sign-in state (10 minutes; expired rows are removed by the
+  next attempt). Service role only.
+- `apple_login_private.subjects`: Apple's stable user id and the account it made. `apple_login_private.tokens`: the
+  encrypted refresh token per client. Both go with the account. Reached only through service-role functions
+  (`lookup_apple_login`, `save_apple_login_token`, `apple_login_tokens`).
+- `member_referral_signups` accepts the method `apple` (with the account as its proof, like Google's).
+- Logs carry no ids, addresses, names or tokens.
+- Apple's name is used only to fill the profile; nothing else from Apple is stored beyond the address, the subject
+  and the token.
+
+## Tests
+
+`server/src/services/appleIdentity.test.ts` (the token check: good, wrong audience, expired, wrong nonce, wrong issuer,
+unknown or rotated key, tampered; the client secret; the code exchange; revocation), `appleLoginFlow.test.ts` (hidden
+until configured, the authorize URL, the web and native exchanges), `appleLoginAccounts.test.ts` (relay address,
+first-sign-in name, no linking by email, two-step accounts, referrals, the kept token, `revokeAppleSignIn`),
+`server/src/routes/appleLogin.test.ts` (status, the challenge and origin rules, the form post once, complete, the
+native exchange and its completion, web and app grants never crossing), `server/sql/tests/apple_login.test.sql`,
+`services/appleSignIn.test.ts`, `components/AuthPage.apple.test.tsx`. Google's and email's tests are untouched.
+
+## Left for later
+
+- Linking an existing email or Google account to Apple: Google does not link either; it would need the owner's
+  approval as a change to sign-in.
+- Apple's server-to-server notifications (consent withdrawn, relay forwarding turned off): not needed to sign in.
+- A QA scene: Apple's black or white fill counts as a second primary in the declutter rubric, whose baselines may
+  not grow; the component tests cover the button.
