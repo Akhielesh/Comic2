@@ -563,3 +563,41 @@ describe('page_composition (LAY-1)', () => {
     expect(() => sanitize(doc, [restore])).not.toThrow();
   });
 });
+
+describe('page_composition (LAY-2: who may pick, cells, Undo frames)', () => {
+  const ON = { ...DEFAULT_CAPS, composedPages: true };
+  /** Page 1 cut to two panels, lettering over the art (a book that can take the cells guide). */
+  const twoPanels = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.format = { ...doc.format, layoutFamily: 'quiet', lettering: 'overlay' };
+    doc.pages[0] = { ...doc.pages[0], panels: doc.pages[0].panels.slice(0, 2) };
+    return doc;
+  };
+  const opFor = (doc: ComicDoc, id: string, extra: Record<string, unknown> = {}) => ({ op: 'page_composition', pageId: doc.pages[0].id, composition: { id, v: 1, by: 'person' }, ...extra });
+  const rowSafeTwo = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 2 && e.kinds.includes('comic'))!;
+
+  it('a new pick needs composed pages on for this person (403 with the switch off)', () => {
+    const doc = twoPanels();
+    const err = rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id)]), 403, 'FORBIDDEN');
+    expect(err.message).toBe('Page layouts are not on for this account yet.');
+    expect(() => sanitize(doc, [opFor(doc, rowSafeTwo.id)], sctx({ caps: ON }))).not.toThrow();
+  });
+
+  it('a layout drawn into cells needs a book that takes the guide: lettering over the art', () => {
+    const doc = twoPanels();
+    expect(() => sanitize(doc, [opFor(doc, 'round-window')], sctx({ caps: ON }))).not.toThrow();
+    const baked = { ...doc, format: { ...doc.format, lettering: 'in_art' as const } };
+    rejects(() => sanitize(baked, [opFor(baked, 'round-window')], sctx({ caps: ON })), 400);
+    // An Undo puts back the cells layout the page had, whatever the switch says now, with its frames.
+    const frames = [{ x: 0.04, y: 0.03, w: 0.92, h: 0.5 }, null];
+    const [out] = sanitize(baked, [opFor(baked, 'round-window', { restore: { layout: baked.pages[0].layout, sizes: baked.pages[0].panels.map((p) => p.size), frames } })]) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', composition: { id: 'round-window' }, restore: { frames } });
+  });
+
+  it('Undo frames are one per panel and inside the page', () => {
+    const doc = twoPanels();
+    const base = { layout: doc.pages[0].layout, sizes: doc.pages[0].panels.map((p) => p.size) };
+    rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id, { restore: { ...base, frames: [null] } })]), 409);
+    rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id, { restore: { ...base, frames: [{ x: 2, y: 0, w: 1, h: 1 }, null] } })]), 400);
+  });
+});
