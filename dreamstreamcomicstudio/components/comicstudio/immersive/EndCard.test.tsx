@@ -115,7 +115,7 @@ describe('EndCard: one filled button, in order of preference', () => {
     const onShare = vi.fn();
     const onDownload = vi.fn();
     renderCard({ browseLibraryHref: LIBRARY }, { onShare, onDownload });
-    for (const name of [/Read again/, /Share/, /Read in हिन्दी/, /Download/]) {
+    for (const name of [/Read again/, /Share/, /Read in Hindi/, /Download/]) {
       const ghost = screen.getByRole('button', { name });
       expect(ghost).not.toHaveAttribute('data-primary');
       expect(ghost.className.split(/\s+/)).not.toContain(FILLED);
@@ -265,15 +265,15 @@ describe('EndCard: a Studio Original’s look actions (STY-5)', () => {
     expect(screen.queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
   });
 
-  it('in the reading language, right to left too, in the same order', () => {
+  it('in English in an Arabic edition too (owner decision 24), in the same order', () => {
     renderCard({ browseLibraryHref: LIBRARY, lookActions: LOOK }, {}, makeSampleDoc((d) => {
       d.format = { ...d.format, language: 'ar' };
     }));
-    expect(card()).toHaveAttribute('dir', 'rtl');
-    const start = within(card()).getByRole('link', { name: 'ابدأ قصة مصوّرة مثل West of the Glass Hills' });
-    const use = within(card()).getByRole('link', { name: 'استخدم أسلوب West of the Glass Hills' });
-    expect(start.textContent).toBe('ابدأ قصة مصوّرة مثل هذه');
-    expect(use.textContent).toBe('استخدم هذا الأسلوب');
+    expect(card()).toHaveAttribute('dir', 'ltr');
+    const start = within(card()).getByRole('link', { name: 'Start a comic like West of the Glass Hills' });
+    const use = within(card()).getByRole('link', { name: 'Use the look of West of the Glass Hills' });
+    expect(start.textContent).toBe('Start a comic like this');
+    expect(use.textContent).toBe('Use this look');
     expect(start.compareDocumentPosition(use) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
@@ -311,12 +311,12 @@ describe('EndCard: "Use this page design" on a Studio Original (LAY-5)', () => {
     expect(screen.queryByRole('link', { name: /page design/ })).toBeNull();
   });
 
-  it('in the reading language', () => {
+  it('in English in a Spanish edition too', () => {
     renderCard({ browseLibraryHref: LIBRARY, lookActions: LOOK }, {}, makeSampleDoc((d) => {
       d.format = { ...d.format, language: 'es' };
     }));
-    const design = within(card()).getByRole('link', { name: 'Usa el diseño de página de Harbor That Listened' });
-    expect(design.textContent).toBe('Usa este diseño de página');
+    const design = within(card()).getByRole('link', { name: "Use Harbor That Listened's page design" });
+    expect(design.textContent).toBe('Use this page design');
   });
 });
 
@@ -377,44 +377,45 @@ describe('EndCard: type, images, targets and focus', () => {
   });
 });
 
-// fx-readerchrome: the End card speaks the edition being read and declares it.
-describe('EndCard in the reading language', () => {
-  it('a Hindi edition: the heading, the actions and the credits in Hindi; the card says hi', () => {
+// Owner decision 24: the End card's words are the app's (English) in every edition; only the comic's own words on it
+// (its title, chapter names) say their language.
+describe('EndCard stays English in every edition', () => {
+  it('a Hindi edition: the heading, the actions and the credits in English; the card says en', () => {
     const doc = makeSampleDoc((d) => {
       d.format = { ...d.format, language: 'hi' };
     });
     renderCard({ browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER, authorName: 'mira' }, {}, doc);
-    expect(card()).toHaveAttribute('lang', 'hi');
+    expect(card()).toHaveAttribute('lang', 'en');
     expect(card()).toHaveAttribute('dir', 'ltr');
-    expect(within(card()).getByRole('heading', { name: 'समाप्त' })).toBeInTheDocument();
-    expect(within(card()).getByRole('link', { name: 'लाइब्रेरी देखें' })).toHaveAttribute('data-primary');
-    expect(within(card()).getByRole('link', { name: 'ऐसी कॉमिक बनाएँ' })).toBeInTheDocument();
-    for (const name of [/फिर से पढ़ें/, /शेयर करें/, /डाउनलोड/]) expect(within(card()).getByRole('button', { name })).toBeInTheDocument();
-    expect(within(card()).getByText('DreamStream से बनाया गया')).toBeInTheDocument();
+    expect(within(card()).getByRole('heading', { name: 'The End' })).toBeInTheDocument();
+    expect(within(card()).getByRole('link', { name: 'Browse the Library' })).toHaveAttribute('data-primary');
+    expect(within(card()).getByRole('link', { name: 'Make comics like this' })).toBeInTheDocument();
+    for (const name of [/Read again/, /Share/, /Download/, /Read in Hindi/]) expect(within(card()).getByRole('button', { name })).toBeInTheDocument();
+    expect(within(card()).getByText('Made with DreamStream')).toBeInTheDocument();
+    expect(card().textContent).not.toMatch(/\p{Script=Devanagari}/u);
   });
 
-  it('an Urdu edition reads right to left', () => {
+  it('an Urdu edition keeps the card left to right, in English', () => {
     renderCard(undefined, {}, makeSampleDoc((d) => {
       d.format = { ...d.format, language: 'ur' };
     }));
-    expect(card()).toHaveAttribute('dir', 'rtl');
-    expect(within(card()).getByRole('heading', { name: 'ختم' })).toBeInTheDocument();
+    expect(card()).toHaveAttribute('dir', 'ltr');
+    expect(within(card()).getByRole('heading', { name: 'The End' })).toBeInTheDocument();
   });
 
-  it('the title says the language it is written in; "Read next" points the way the card reads', () => {
-    // An Arabic edition that kept the English title: the title says en; the arrow after "اقرأ التالي" points left.
+  it('the title and chapter names say the language they are written in; "Read next" points the way the words read', () => {
     const ar = makeSampleDoc((d) => {
       d.format = { ...d.format, language: 'ar' };
+      d.cover.title = 'الجسر';
     });
-    renderCard({ upNext: UP_NEXT }, { titleLang: 'en' }, ar);
-    expect(within(card()).getByText('The Saffron Thief')).toHaveAttribute('lang', 'en');
-    expect(within(card()).getByText('The Saffron Thief')).toHaveAttribute('dir', 'ltr');
-    const readNext = within(card()).getByRole('link', { name: 'اقرأ التالي' });
-    expect(readNext.querySelector('svg.lucide-arrow-left')).not.toBeNull();
-    expect(readNext.querySelector('svg.lucide-arrow-right')).toBeNull();
-    cleanup();
-    renderCard({ upNext: UP_NEXT });
-    expect(within(card()).getByRole('link', { name: 'Read next' }).querySelector('svg.lucide-arrow-right')).not.toBeNull();
+    renderCard({ upNext: UP_NEXT }, { titleLang: 'ar', chapters: [{ n: 1, title: 'البداية' }, { n: 4, title: 'النهاية' }], chapterLang: 'ar' }, ar);
+    expect(within(card()).getByText('الجسر')).toHaveAttribute('lang', 'ar');
+    expect(within(card()).getByText('الجسر')).toHaveAttribute('dir', 'rtl');
+    expect(within(card()).getByText('البداية')).toHaveAttribute('lang', 'ar');
+    expect(within(card()).getByText('البداية')).toHaveAttribute('dir', 'rtl');
+    const readNext = within(card()).getByRole('link', { name: 'Read next' });
+    expect(readNext.querySelector('svg.lucide-arrow-right')).not.toBeNull();
+    expect(readNext.querySelector('svg.lucide-arrow-left')).toBeNull();
   });
 });
 

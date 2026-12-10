@@ -1,15 +1,16 @@
 // Reader HUD (reader.md §2.2): glass chips follow the room lighting. Top: close, title and position,
 // then language, layout, Read to me, settings and fullscreen. Bottom: the page scrubber (the Read to me bar takes its
 // place while it reads or waits paused; ready, a small Read to me pill sits beside it).
-// Auto-hides; padding follows safe areas; every control is ≥ 44 px. Every label speaks the reading language (`t`,
-// readerStrings; English when the host passes none).
+// Auto-hides; padding follows safe areas; every control is ≥ 44 px. Every label is in the app's language (readerStrings
+// `appT`: English, owner decision 24), whatever edition is on screen; the title and a chapter's name are the comic's
+// own words and say which language they are in.
 
 import React from 'react';
 import { AudioLines, Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { dirOf } from '../../../shared/comic/languages';
-import { englishT, type ReaderT } from '../i18n/readerStrings';
+import { appT } from '../i18n/readerStrings';
 import type { LayoutPref } from './readerLayout';
 
 export const glass = 'bg-[var(--ds-reader-glass)] text-[var(--ds-reader-hud-ink)] backdrop-blur-md';
@@ -42,6 +43,8 @@ export interface ReaderHudProps {
   titleLang?: string;
   counter: string;
   chapter?: string;
+  /** The language the chapter's name is written in (the comic's own: chapter names are never translated). */
+  chapterLang?: string;
   /**
    * Storyboard mode (dr-storyboard, the owner's studio only): "Storyboard: not drawn yet" after the counter (the page
    * number stays first, so a phone's truncated line keeps it), in the HUD's own ink (never a colour). English, like the
@@ -50,8 +53,6 @@ export interface ReaderHudProps {
   note?: string;
   compact: boolean;
   language?: ReaderLanguageSlot;
-  /** The reading language's strings (readerT); English by default. */
-  t?: ReaderT;
   layout: { effective: 'single' | 'spread' | 'scroll' | 'strip'; allowSpread: boolean; show: boolean };
   onLayout(pref: LayoutPref): void;
   onSettings(): void;
@@ -91,7 +92,7 @@ export const HUD_ROW_MOTION = 'transition-[opacity,transform] duration-[var(--ds
 
 export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
   const hidden = !p.visible;
-  const t = p.t ?? englishT;
+  const t = appT;
   const bar = `${hidden ? 'pointer-events-none' : 'pointer-events-auto'} flex items-center gap-1 rounded-full p-1 shadow-[0_8px_30px_rgba(0,0,0,0.35)]`;
   return (
     <div
@@ -127,7 +128,14 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
                   </span>
                 </>
               ) : null}
-              {p.chapter ? ` · ${p.chapter}` : ''}
+              {p.chapter ? (
+                <>
+                  {' · '}
+                  <span lang={p.chapterLang} dir={p.chapterLang ? dirOf(p.chapterLang) : undefined} data-testid="reader-hud-chapter">
+                    {p.chapter}
+                  </span>
+                </>
+              ) : null}
             </p>
           </div>
         </div>

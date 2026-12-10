@@ -4,7 +4,9 @@
 // (a comic to read next, with its cover), Browse the Library; Read again only when the host gives none of them.
 // Beside it, an outlined "Make comics like this" (register interest; the host leaves it out for the owner and in
 // embeds). Everything else (Read again, Share, another language, Download) is a ghost row. Focus lands on the
-// heading when the reader arrives here. The End card is a page: its focus ring is the paper's
+// heading when the reader arrives here. Its words are the app's (English, owner decision 24) in every edition: only the
+// comic's own words on it (the title, chapter names) are in the comic's language, and say so. The End card is a page:
+// its focus ring is the paper's
 // (--ds-reader-focus, ≥ 4.5:1 on the paper in both themes), never the app accent, and it takes no colour.
 //
 // The Up next / next-issue card is drawn here, not with components/ds/ComicCard (variant "end"), on purpose:
@@ -19,11 +21,12 @@ import React from 'react';
 import { ArrowLeft, ArrowRight, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { readerOf } from '../../../shared/comic/doc';
+import { appDir, appLanguage } from '../../../shared/appLanguage';
 import { dirOf } from '../../../shared/comic/languages';
 import { shortTitle } from '../../../shared/comic/originals';
 import { FONT_DISPLAY, RADIUS_PANEL, RADIUS_ROUND } from '../../chat/studioDesign';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
-import { readerLangTag, readerT, withoutFullStop, type ReaderT } from '../i18n/readerStrings';
+import { appT, withoutFullStop, type ReaderT } from '../i18n/readerStrings';
 
 /**
  * What the host offers after the last page (ImmersiveReaderEndCard is this type). Every address is optional:
@@ -57,6 +60,8 @@ export interface EndCardProps {
   endCard?: EndCardActions;
   active: boolean;
   chapters: { n: number; title: string }[];
+  /** The language chapter names are written in (the comic's own: they are never translated). */
+  chapterLang?: string;
   language?: ReaderLanguageSlot;
   onReadAgain(): void;
   onShare?: () => void;
@@ -72,7 +77,7 @@ export interface EndCardProps {
   ownerSteps?: React.ReactNode;
 }
 
-/** The card's words in one place, in the language of the book on screen (i18n/readerStrings; English fills a gap). */
+/** The card's words in one place, in the app's language (i18n/readerStrings), whatever edition is on screen. */
 const copyFor = (t: ReaderT) => ({
   theEnd: withoutFullStop(t('theEnd')),
   createdBy: (name: string) => t('createdBy', { name }),
@@ -150,14 +155,12 @@ const GHOST = `${BTN} px-4 text-[13px] bg-transparent text-[var(--ds-reader-ink)
 /** The card's recipes, for another page of the book drawn the same way (the Storyboard's last page: ink on paper). */
 export const END_CARD_RECIPES = { focus: PAPER_FOCUS, filled: FILLED, outlined: OUTLINED, ghost: GHOST } as const;
 
-export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, active, chapters, language, onReadAgain, onShare: shareProp, onDownload, downloadBusy, dense, ownerSteps }) => {
+export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, active, chapters, chapterLang, language, onReadAgain, onShare: shareProp, onDownload, downloadBusy, dense, ownerSteps }) => {
   // The owner's premiere steps carry their own Share (the private link) and Read again.
   const onShare = ownerSteps ? undefined : shareProp;
-  // The doc on screen is the edition being read: the card speaks its language and declares it (lang, dir).
-  const lang = doc.format.language || 'en';
-  const copy = React.useMemo(() => copyFor(readerT(lang)), [lang]);
-  // "Read next" points the way the card reads (to the left in Arabic and Urdu).
-  const Forward = dirOf(lang) === 'rtl' ? ArrowLeft : ArrowRight;
+  const copy = React.useMemo(() => copyFor(appT), []);
+  // "Read next" points the way the card's words read (the app's direction, whatever the edition).
+  const Forward = appDir() === 'rtl' ? ArrowLeft : ArrowRight;
   const heading = React.useRef<HTMLHeadingElement>(null);
   const nextTitleId = React.useId();
   const nextLoglineId = React.useId();
@@ -189,8 +192,9 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
       className="absolute inset-0 overflow-y-auto overscroll-contain text-[var(--ds-reader-ink)]"
       style={{ containerType: 'inline-size' }}
       data-testid="end-card"
-      lang={readerLangTag(lang)}
-      dir={dirOf(lang)}
+      // A page of the book that holds the app's words: it says their language, whatever the edition around it.
+      lang={appLanguage()}
+      dir={appDir()}
     >
       <div className={`flex min-h-full flex-col items-center justify-center ${dense ? 'gap-2' : 'gap-3'} px-[8%] py-[8%] text-center`}>
         <h2
@@ -206,13 +210,17 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             {title}
           </p>
         )}
-        {credits && <p className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{credits}</p>}
+        {/* The comic's own credits line is the creator's words (any script): it orders itself. */}
+        {credits && <p dir="auto" className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{credits}</p>}
         {stars.length > 0 && <p className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{copy.starring(stars.slice(0, 6).join(', '))}</p>}
         {chapters.length > 1 && !dense && (
           <ol className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)]">
             {chapters.slice(0, 8).map((c) => (
               <li key={c.n} className="truncate">
-                p{c.n} · {c.title}
+                p{c.n} ·{' '}
+                <span lang={chapterLang} dir={chapterLang ? dirOf(chapterLang) : undefined}>
+                  {c.title}
+                </span>
               </li>
             ))}
           </ol>
@@ -296,7 +304,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             )}
             {otherLang && (
               <button type="button" onClick={() => language!.onChange(otherLang.code)} className={GHOST}>
-                <Languages className="h-4 w-4" aria-hidden /> {copy.readIn(otherLang.native || otherLang.label)}
+                <Languages className="h-4 w-4" aria-hidden /> {copy.readIn(otherLang.label)}
               </button>
             )}
             {onDownload && (

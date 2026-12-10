@@ -63,8 +63,8 @@ export interface ReportDialogProps {
   /** Positioning anchor for the popover presentation. */
   anchorRef?: React.RefObject<HTMLElement | null>;
   /**
-   * The sheet's title in the reader's language (the words of the menu item that opened it); default "Report this
-   * comic". The form itself is written in English and says so (lang, dir), whatever language the page is in.
+   * The sheet's title (the words of the menu item that opened it); default "Report this comic". Like every reader's
+   * words it is English; the form says so (lang, dir) wherever it is mounted.
    */
   title?: string;
 }

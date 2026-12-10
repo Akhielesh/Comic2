@@ -11,7 +11,7 @@ const options = [
 ];
 
 describe('ReaderLanguagePicker', () => {
-  it('a draft edition in the owner preview shows how much is translated, in the reader language', () => {
+  it('a draft edition in the owner preview shows how much is translated, in English', () => {
     render(<ReaderLanguagePicker current="en" options={[options[0], { code: 'hi', label: 'Hindi', native: 'हिन्दी', percent: 92 }]} onChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /English/ }));
     expect(screen.getAllByRole('option')[1].textContent).toContain('92% translated');
@@ -48,24 +48,31 @@ describe('ReaderLanguagePicker', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('shows the current endonym; the list has endonyms, English names and "Original" on the source', () => {
+  it('is English whatever the edition: the trigger and the list name languages in English, own names second', () => {
     render(<ReaderLanguagePicker current="te" options={options} onChange={vi.fn()} />);
-    const button = screen.getByRole('button', { name: /Telugu/ });
-    expect(button).toHaveTextContent('తెలుగు');
+    const button = screen.getByRole('button', { name: 'Read in: Telugu' });
+    expect(button).toHaveTextContent('Telugu');
+    expect(button).not.toHaveTextContent('తెలుగు');
+    expect(button.getAttribute('title')).toBe('Choose a language');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(button);
     const list = screen.getByRole('listbox');
+    expect(list.getAttribute('aria-label')).toBe('Choose a language');
     const items = screen.getAllByRole('option');
-    expect(items.map((i) => i.textContent)).toEqual([expect.stringContaining('English'), expect.stringContaining('తెలుగు'), expect.stringContaining('اردو')]);
-    expect(items[0].textContent).toContain('అసలు'); // "Original" in the reader's current language
+    expect(items.map((i) => i.firstElementChild?.firstElementChild?.textContent)).toEqual(['English', 'Telugu', 'Urdu']);
+    expect(items[0].textContent).toContain('Original'); // English, not అసలు
     expect(items[1].getAttribute('aria-selected')).toBe('true');
+    // The own name is secondary text in its own language and direction; the English name carries no edition lang.
+    const own = list.querySelector('[lang="te"]');
+    expect(own?.textContent).toBe('తెలుగు');
     expect(list.querySelector('[lang="ur"]')?.getAttribute('dir')).toBe('rtl');
+    expect(items[0].querySelectorAll('[lang]')).toHaveLength(0); // English needs no second name
   });
 
   it('keyboard: arrows move, Enter picks, Esc closes and returns focus', () => {
     const onChange = vi.fn();
     render(<ReaderLanguagePicker current="en" options={options} onChange={onChange} />);
-    const button = screen.getByRole('button', { name: /Language/ });
+    const button = screen.getByRole('button', { name: /Read in/ });
     fireEvent.keyDown(button, { key: 'ArrowDown' });
     const list = screen.getByRole('listbox');
     fireEvent.keyDown(list, { key: 'ArrowDown' });
@@ -101,9 +108,9 @@ describe('LanguageSwitch', () => {
   it('a radiogroup of editions; arrows move and select; hidden with one option', () => {
     const onChange = vi.fn();
     const opts = [
-      { code: 'en', label: 'EN', title: 'English (original)' },
-      { code: 'te', label: 'తెలుగు', title: 'Telugu' },
-      { code: 'hi', label: 'हिन्दी', title: 'Hindi — draft', draft: true }
+      { code: 'en', label: 'English', title: 'English (original)' },
+      { code: 'te', label: 'Telugu', title: 'Telugu' },
+      { code: 'hi', label: 'Hindi', title: 'Hindi — draft', draft: true }
     ];
     const { rerender, container } = render(<LanguageSwitch options={opts} value="en" onChange={onChange} />);
     const radios = screen.getAllByRole('radio');

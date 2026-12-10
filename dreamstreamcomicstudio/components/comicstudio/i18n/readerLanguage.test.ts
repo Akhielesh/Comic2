@@ -4,8 +4,6 @@ import { lineSourceHash } from '../../../shared/comic/i18n';
 import { applyOps } from '../../../shared/comic/ops';
 import { makeSampleDoc } from '../conversation/testing/fixtures';
 import { nextLanguage, pickReaderLanguage, useReaderLanguage, readerLanguageOptions, readStoredReaderLang, readUrlLang, READER_LANG_KEY, storeReaderLang, syncLangToUrl, translatedPercent, urlWithLang } from './readerLanguage';
-import { readerString, readerStrings, READER_STRINGS, type ReaderStringKey } from './readerStrings';
-import { LANGUAGES } from '../../../shared/comic/languages';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -84,26 +82,6 @@ describe('reader options', () => {
     expect(translatedPercent(doc, 'hi')).toBe(0);
     expect(nextLanguage(readerLanguageOptions(doc), 'te')).toBe('en');
     expect(nextLanguage([{ code: 'en', label: 'English' }], 'en')).toBeUndefined();
-  });
-});
-
-describe('readerStrings', () => {
-  it('every supported language has every key (no gaps), interpolation works, English fallback', () => {
-    const keys = Object.keys(READER_STRINGS.en) as ReaderStringKey[];
-    expect(keys.length).toBeGreaterThanOrEqual(20);
-    for (const l of LANGUAGES) {
-      const table = READER_STRINGS[l.code];
-      expect(table, l.code).toBeDefined();
-      for (const k of keys) expect(table[k], `${l.code}.${k}`).toBeTruthy();
-      // placeholders survive translation
-      expect(table.pageOf).toContain('{n}');
-      expect(table.pageOf).toContain('{total}');
-      expect(table.translatedPercent).toContain('{n}');
-    }
-    expect(readerString('te', 'pageOf', { n: 2, total: 6 })).toBe('పేజీ 2 / 6');
-    expect(readerString('zh-CN', 'theEnd')).toBe('完。');
-    expect(readerString('xx', 'close')).toBe('Close');
-    expect(readerStrings('fr').untranslatedLines).toContain(' :');
   });
 });
 

@@ -26,7 +26,7 @@ import { BookOpen, ChevronLeft, ChevronRight, Columns2, Download, Expand, Flag, 
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { bookOf, readerOf } from '../../../shared/comic/doc';
 import { fallbackLineIds, localizeDoc } from '../../../shared/comic/i18n';
-import { dirOf, sameLanguage } from '../../../shared/comic/languages';
+import { sameLanguage } from '../../../shared/comic/languages';
 import { PLATFORM_CEILING, canServeToOwner, type ContentRating } from '../../../shared/comic/safety';
 import { ComicPageView } from '../board/ComicPageView';
 import { itemAspect } from '../board/PagePlate';
@@ -35,7 +35,7 @@ import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
 import { aspectNumber, pageAspectOf } from '../board/balloonGeometry';
 import { EmptyHint, IconButton, Segmented, cx, edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
-import { readerLangTag, readerString, withoutFullStop } from '../i18n/readerStrings';
+import { appT, readerLangTag, withoutFullStop } from '../i18n/readerStrings';
 import { EndCard } from '../immersive/EndCard';
 import { ImmersiveReader, pdfDownloadFailedNote, pdfDownloadNote, readerExportOptions, trimAspect, type ImmersiveReaderEndCard } from '../immersive/ImmersiveReader';
 import { availableCachedPath, connectionHints, pageImageCache } from '../immersive/pageImageCache';
@@ -61,7 +61,7 @@ import {
   shouldShowIosFullscreenNote
 } from '../../../services/fullscreen';
 import { PaperTurnSurface, type PaperTurnHandle, type PaperTurnDirection } from './PaperTurnSurface';
-import { bookPageTotal, chapterStarts, clampIndex, coverAltOf, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
+import { bookPageTotal, chapterStarts, clampIndex, coverAltOf, fieldLanguage, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
 import { FOCUS_ITEM, FOCUS_RING, Z } from '../../chat/studioDesign';
@@ -342,9 +342,8 @@ export const ReaderMenu: React.FC<{ label: string; items: ReaderMenuItem[]; icon
             >
               {it.icon}
               {/* Long labels wrap instead of hiding their end: at 320 px "Download page images (.zip) (Telugu)"
-                  still names the edition it downloads. A label in the reader's language orders itself (dir="auto": an
-                  Arabic "تنزيل ملف PDF" reads right to left beside its icon). */}
-              <span data-menu-label="" dir="auto" className="min-w-0 flex-1 whitespace-normal leading-snug [overflow-wrap:anywhere]">
+                  still names the edition it downloads. */}
+              <span data-menu-label="" className="min-w-0 flex-1 whitespace-normal leading-snug [overflow-wrap:anywhere]">
                 {it.label}
               </span>
             </button>
@@ -394,13 +393,14 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const lang = language?.current;
   const localized = useMemo(() => (lang ? localizeDoc(doc, lang) : doc), [doc, lang]);
   const items = useMemo(() => readerItems(localized), [localized]);
-  const chromeLang = lang || localized.format.language || 'en';
-  const t = useCallback((key: Parameters<typeof readerString>[1], vars?: Record<string, string | number>) => readerString(chromeLang, key, vars), [chromeLang]);
+  // The reader's own words are the app's (English, owner decision 24), whatever edition is on screen: only the comic's
+  // lettering, title and logline change language.
+  const t = appT;
   const fallback = useMemo(() => (localized !== doc ? fallbackLineIds(localized) : []), [localized, doc]);
   const drawnPages = items.filter(item => item.kind === 'page').length;
   // "Page N of M" names the book's page count (drawn or not), never the number drawn so far.
   const totalPages = bookPageTotal(localized);
-  // The cover's name when it has no description of its own, in the reading language like the rest of the reader.
+  // The cover's name when it has no description of its own, in the app's words like the rest of the reader.
   const coverAlt = t('coverOf', { title: localized.cover.title || localized.brief.title || 'Untitled comic' });
   const rtl = localized.format.readingDirection === 'rtl';
   const kind = localized.format.kind;
@@ -1073,9 +1073,11 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     <div className="absolute inset-0" style={READER_INK}>
       <EndCard
         doc={localized}
+        titleLang={readerLangTag(fieldLanguage(doc, localized, (d) => d.cover.title || d.brief.title))}
         endCard={endCard}
         active={atEnd}
         chapters={chapterStarts(items).map((c) => ({ n: c.n, title: c.title }))}
+        chapterLang={readerLangTag(doc.format.language || 'en')}
         language={language}
         onReadAgain={() => {
           // Read again opens the first page at its top, however short the book.
@@ -1588,9 +1590,6 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
           id="reader-their-page-sheet"
           role="dialog"
           aria-label={t('theirPageSheet')}
-          // Its words are the reading language's, like the reader's labels: a screen reader says them in that voice.
-          lang={readerLangTag(chromeLang)}
-          dir={dirOf(chromeLang)}
           data-testid="reader-their-page-sheet"
           className={`ds-rise-in absolute inset-x-0 bottom-0 ${Z.chrome} flex flex-col gap-2 overflow-y-auto overscroll-contain bg-[var(--ds-surface-strong)] p-3`}
           style={{ top: autoHide ? 0 : toolbarSize.height }}

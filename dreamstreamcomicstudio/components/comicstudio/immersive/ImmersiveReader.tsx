@@ -26,7 +26,8 @@ import type { PdfExportResult } from '../export/pdfExport';
 import type { StudioController } from '../types';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { ensureFontsFor } from '../i18n/scriptFonts';
-import { fullStop, readerLangTag, readerT, withoutFullStop } from '../i18n/readerStrings';
+import { appT, readerLangTag, withoutFullStop } from '../i18n/readerStrings';
+import { appDir, appLanguage } from '../../../shared/appLanguage';
 import { aspectNumber } from '../board/balloonGeometry';
 import { itemAspect } from '../board/PagePlate';
 import { useFontGeneration } from '../lettering/useLetterPlans';
@@ -282,12 +283,15 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const storyboard = props.storyboard;
   const storyboardOn = !!storyboard;
   const items = useMemo(() => (storyboardOn ? storyboardItems(localized) : readerItems(localized)), [localized, storyboardOn]);
-  // The reading language: the edition on screen, else the comic's own. The chrome speaks it (readerStrings; English
-  // fills a gap), and the root, the transcript and the cover intro declare it (lang, dir) for screen readers.
+  // The reading language: the edition on screen, else the comic's own. Only the comic's own words speak it (the
+  // transcript and Read to me; the title and logline say theirs, fieldLanguage); every control, label, toast and
+  // announcement is in the app's language (appT: English, owner decision 24), and the root says so.
   const readLang = localized.format.language || 'en';
-  const t = useMemo(() => readerT(readLang), [readLang]);
+  const t = appT;
   const langTag = readerLangTag(readLang);
   const langDir = dirOf(readLang);
+  // Chapter names are the comic's own words and are never translated: they are in the comic's own language.
+  const chapterLang = readerLangTag(doc.format.language || 'en');
   // "Page N of M": M is the book's page count (drawn or not), never the number drawn so far.
   const totalPages = bookPageTotal(localized);
   const rtl = localized.format.readingDirection === 'rtl';
@@ -767,7 +771,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
 
-  const [announce, setAnnounce] = useState('');
+  // What a screen reader hears after a turn: the app's words, then a chapter's name in its own language.
+  const [announce, setAnnounce] = useState<{ text: string; chapter?: string }>({ text: '' });
   const urlSync = useMemo(() => createUrlSync(300), []);
   const syncUrlRef = useRef(props.syncUrl);
   syncUrlRef.current = props.syncUrl;
@@ -793,9 +798,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   useEffect(() => {
     if (state.motion.kind !== 'idle' || state.phase === 'intro') return;
     const chap = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
-    const stop = fullStop(readLang);
-    const chapterStart = chap && firstItem === chap.startIndex ? ` ${t('chapterTitle', { title: chap.title })}${stop}` : '';
-    setAnnounce(isEnd && !current?.items.length ? t('theEnd') : `${counter}${stop}${chapterStart}`);
+    const chapterStart = chap && firstItem === chap.startIndex ? chap.title : undefined;
+    setAnnounce(isEnd && !current?.items.length ? { text: t('theEnd') } : { text: `${counter}.`, chapter: chapterStart });
     const n = pageNOfView(views, items, view);
     props.onPageChange?.(n);
     // The book's bookmark ("Continue from page N") is the finished book's: reading the plan never moves it (a planned
@@ -986,6 +990,19 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     ) : (
       <React.Fragment key={i}>{r.text}</React.Fragment>
     );
+  // "Chapter: {title}" with the name in its own language (split on the placeholder, so any word order holds).
+  const chapterWords = (name: string) => {
+    const [before, after = ''] = t('chapterTitle').split('{title}');
+    return (
+      <>
+        {before}
+        <span lang={chapterLang} dir={dirOf(chapterLang)}>
+          {name}
+        </span>
+        {after}
+      </>
+    );
+  };
   const titleLang = readerLangTag(fieldLanguage(doc, localized, (d) => d.cover.title || d.brief.title));
   const logline = localized.cover.tagline || localized.brief.logline;
   const loglineLang = readerLangTag(fieldLanguage(doc, localized, (d) => d.cover.tagline || d.brief.logline));
@@ -1002,6 +1019,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       endCard={endCard}
       active={endActive}
       chapters={chapterStarts(items).map((c) => ({ n: c.n, title: c.title }))}
+      chapterLang={chapterLang}
       language={language}
       dense={ff.widthClass === 'compact'}
       onReadAgain={() => dispatch({ type: 'GOTO', view: 0 })}
@@ -1020,9 +1038,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       role="dialog"
       aria-modal="true"
       aria-label={t('readingTitle', { title })}
-      // The reading language and its direction (the chrome mirrors for Arabic and Urdu); the stage below keeps its own.
-      lang={langTag}
-      dir={langDir}
+      // The chrome's language and direction: the app's, whatever the edition (the comic's own words say theirs below).
+      lang={appLanguage()}
+      dir={appDir()}
       tabIndex={-1}
       data-testid="immersive-reader"
       data-layout={state.layout}
@@ -1062,7 +1080,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         <SpokenLineContext.Provider value={spokenLineId}>
         <StoryboardContext.Provider value={storyboardSlot}>
         {items.length === 0 ? (
-          <div className="grid h-full place-items-center p-6 text-center" dir={langDir}>
+          <div className="grid h-full place-items-center p-6 text-center">
             <div className="max-w-sm space-y-3">
               <p className="text-[15px] font-semibold">{t('nothingToRead')}</p>
               <p className="text-[13px] text-[var(--ds-reader-hud-muted)]">{t('nothingToReadHint')}</p>
@@ -1139,14 +1157,12 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           <CoverIntro
             title={title}
             titleLang={titleLang}
-            lang={langTag}
             logline={logline}
             loglineLang={loglineLang}
             author={endCard?.authorName}
             reduced={reduced}
             rtl={rtl}
             bookEl={bookEl}
-            labels={{ open: t('openTitle', { title }), hint: t('swipeToOpen'), by: endCard?.authorName ? t('byCreator', { name: endCard.authorName }) : undefined }}
             onOpen={() => dispatch({ type: 'STEP', delta: 1 })}
           />
         )}
@@ -1198,10 +1214,10 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           titleLang={titleLang}
           counter={counter}
           chapter={chapter?.title}
+          chapterLang={chapterLang}
           note={storyboard ? storyboardViewNote(items, current?.items ?? []) : undefined}
           compact={ff.widthClass === 'compact'}
           language={language}
-          t={t}
           layout={{ effective: state.layout, allowSpread: decision.allowSpread, show: kind !== 'webtoon' && kind !== 'strip' }}
           onLayout={onLayout}
           onSettings={() => setSettingsOpen((o) => !o)}
@@ -1219,7 +1235,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
             // The Read to me bar takes the scrubber's place while it reads or waits paused; ready, it is a pill beside it.
             narrActive ? null : narrReady ? (
               <div className="flex w-[min(700px,100%)] items-center justify-center gap-2">
-                <NarrationReady t={t} compact={ff.widthClass === 'compact'} onPlay={openReadAloud} />
+                <NarrationReady compact={ff.widthClass === 'compact'} onPlay={openReadAloud} />
                 {state.layout !== 'scroll' && (
                   <div className="flex min-w-0 flex-1 justify-center">
                     <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} sliderLabel={t('page')} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
@@ -1235,7 +1251,6 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
 
       {narrActive && (
         <NarrationBar
-          t={t}
           status={narration.status}
           rtl={rtl}
           speed={readSpeed}
@@ -1273,9 +1288,6 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       {/* Storyboard mode: the host's panel sheet (owner only). */}
       {storyboard?.overlay}
 
-      {/* The settings sheet and the shortcuts list are written in English: they say so (lang, dir), so a screen reader
-          never reads them in the edition's voice. */}
-      <div lang="en" dir="ltr" className="contents">
       <ReaderSettingsSheet
         pageNumber={pageNOfView(views, items, view)}
         onCopyPageLink={props.onCopyPageLink && (async (n) => {
@@ -1302,7 +1314,6 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         readAloud={canReadAloud}
       />
       <ReaderShortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-      </div>
 
       {toast && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--sa-bottom)+76px)] z-[90] flex justify-center px-4">
@@ -1312,18 +1323,27 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         </div>
       )}
 
-      {/* Screen readers: the page's words in reading order (each run in its own language), and what changed. */}
-      <section className="sr-only" aria-label={t('transcript')} data-testid="reader-transcript" lang={langTag} dir={langDir}>
-        {transcript.map((page) => (
-          <div key={page.key}>
-            {page.paras.map((runs, i) => (
-              <p key={i}>{runs.map(transcriptRun)}</p>
-            ))}
-          </div>
-        ))}
+      {/* Screen readers: the page's words in reading order (in the edition's language, each run in another one tagged),
+          and what changed (the app's words; a chapter's name in its own language). */}
+      <section className="sr-only" aria-label={t('transcript')}>
+        <div lang={langTag} dir={langDir} data-testid="reader-transcript">
+          {transcript.map((page) => (
+            <div key={page.key}>
+              {page.paras.map((runs, i) => (
+                <p key={i}>{runs.map(transcriptRun)}</p>
+              ))}
+            </div>
+          ))}
+        </div>
       </section>
       <p className="sr-only" aria-live="polite" data-testid="reader-live">
-        {announce}
+        {announce.text}
+        {announce.chapter !== undefined ? (
+          <>
+            {' '}
+            {chapterWords(announce.chapter)}.
+          </>
+        ) : null}
       </p>
     </div>
   );

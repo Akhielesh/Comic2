@@ -1,15 +1,17 @@
 // Reader language picker (contract §13.3, i18n.md §11.2). Owner: P1-I18N.
 //
-// A globe button showing the current language in its own script (తెలుగు) opens a listbox:
-// endonym, English name, "Original" on the source. Arrow keys / Home / End move, Enter or Space
-// picks, Esc closes and returns focus. The trigger inherits its colour, so it reads on the dark
-// reader HUD and on the light studio alike; the list is a calm-glass surface. 44 px touch targets,
-// fits from 320 px, respects reduced motion. Renders nothing with fewer than two languages.
+// Which edition to read, in the app's own words (owner decision 24: the picker is English like every other control).
+// A globe button with the current language's English name ("Read in: Telugu") opens a listbox: each language by its
+// English name, its own name (తెలుగు) as secondary text tagged with its lang and dir, "Original" on the source.
+// Arrow keys / Home / End move, Enter or Space picks, Esc closes and returns focus. The trigger inherits its colour,
+// so it reads on the dark reader HUD and on the light studio alike; the list is a calm-glass surface. 44 px touch
+// targets, fits from 320 px, respects reduced motion. Renders nothing with fewer than two languages.
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Globe } from 'lucide-react';
+import { languageName } from '../../../shared/appLanguage';
 import { dirOf, sameLanguage } from '../../../shared/comic/languages';
-import { readerString } from './readerStrings';
+import { appT } from './readerStrings';
 
 import { Z } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
@@ -26,7 +28,10 @@ const TRIGGER_FOCUS_RING =
 /** What a reader surface needs to offer a language switch (also ImmersiveReader's `language`). */
 export interface ReaderLanguageSlot {
   current: string;
-  /** `percent` (0–100) marks a draft edition in the owner preview: "92% translated". */
+  /**
+   * `label` is the language's name in the app's language ("Telugu"), `native` its own name (తెలుగු).
+   * `percent` (0–100) marks a draft edition in the owner preview: "92% translated".
+   */
   options: { code: string; label: string; native?: string; status?: 'ready'; percent?: number }[];
   onChange(code: string): void;
 }
@@ -34,7 +39,7 @@ export interface ReaderLanguageSlot {
 export type ReaderLanguagePickerProps = ReaderLanguageSlot & {
   /** The comic's own language (shows the "Original" tag). Default: the first option. */
   source?: string;
-  /** Hide the endonym next to the globe (icon-only trigger for very tight bars). */
+  /** Hide the language's name next to the globe (icon-only trigger for very tight bars). */
   compact?: boolean;
   className?: string;
 };
@@ -52,8 +57,8 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
   const original = source ?? options[0]?.code;
   const currentIndex = Math.max(0, options.findIndex((o) => sameLanguage(o.code, current)));
   const currentOpt = options[currentIndex];
-  const strings = useMemo(() => ({ language: readerString(current, 'language'), original: readerString(current, 'original'), choose: readerString(current, 'chooseLanguage') }), [current]);
-  const percentLabel = (n: number) => readerString(current, 'translatedPercent', { n });
+  // The picker's own words are the app's (English), whichever edition is on screen.
+  const percentLabel = (n: number) => appT('translatedPercent', { n });
 
   const close = useCallback((refocus = true) => {
     setOpen(false);
@@ -148,7 +153,7 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
     }
   };
 
-  const shown = currentOpt?.native || currentOpt?.label || current;
+  const shown = currentOpt?.label || languageName(current);
   return (
     <div ref={rootRef} className={cn('relative inline-flex min-w-0', className)} data-no-turn>
       <button
@@ -157,18 +162,14 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-label={`${strings.language}: ${currentOpt?.label || current}`}
-        title={strings.choose}
+        aria-label={appT('readInLanguage', { name: shown })}
+        title={appT('chooseLanguage')}
         onClick={() => (open ? close(false) : openList())}
         onKeyDown={onButtonKey}
         className={`inline-flex min-h-[44px] min-w-[44px] max-w-[12rem] items-center justify-center gap-1.5 rounded-xl px-2.5 text-[13px] font-medium text-inherit transition-colors duration-[var(--ds-motion-medium)] hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)] ${TRIGGER_FOCUS_RING} motion-reduce:transition-none`}
       >
         <Globe className="h-[18px] w-[18px] shrink-0" aria-hidden />
-        {!compact && (
-          <span lang={currentOpt?.code} dir={dirOf(currentOpt?.code)} className="min-w-0 truncate">
-            {shown}
-          </span>
-        )}
+        {!compact && <span className="min-w-0 truncate">{shown}</span>}
         <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 opacity-70 transition-transform duration-[var(--ds-motion-medium)] motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
       </button>
       {open && (
@@ -177,7 +178,7 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
           id={listId}
           role="listbox"
           tabIndex={-1}
-          aria-label={strings.choose}
+          aria-label={appT('chooseLanguage')}
           aria-activedescendant={`${listId}-${active}`}
           onKeyDown={onListKey}
           style={offset === null ? undefined : { left: offset }}
@@ -202,16 +203,18 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
                 )}
               >
                 <span className="min-w-0 flex-1">
-                  <span lang={o.code} dir={dirOf(o.code)} className="block break-words text-[15px] leading-snug">
-                    {o.native || o.label}
-                  </span>
-                  {o.native && o.native !== o.label && <span className="block text-[11.5px] text-[var(--ds-muted)]">{o.label}</span>}
+                  <span className="block break-words text-[15px] leading-snug">{o.label}</span>
+                  {o.native && o.native !== o.label && (
+                    <span lang={o.code} dir={dirOf(o.code)} className="block break-words text-[11.5px] text-[var(--ds-muted)]">
+                      {o.native}
+                    </span>
+                  )}
                   {o.status !== 'ready' && typeof o.percent === 'number' && o.percent < 100 && (
                     <span className="block text-[11.5px] tabular-nums text-[var(--ds-muted)]">{percentLabel(Math.max(0, Math.round(o.percent)))}</span>
                   )}
                 </span>
                 {isOriginal && (
-                  <span className="shrink-0 rounded-full border border-[var(--ds-hairline)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--ds-muted)]">{strings.original}</span>
+                  <span className="shrink-0 rounded-full border border-[var(--ds-hairline)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--ds-muted)]">{appT('original')}</span>
                 )}
                 <Check className={cn('h-4 w-4 shrink-0 text-[var(--ds-accent)]', !selected && 'invisible')} aria-hidden />
               </li>
