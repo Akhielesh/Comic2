@@ -228,9 +228,15 @@ describe("an Original's design (LAY-5)", () => {
     const doc = harbor();
     doc.format = { ...doc.format, layoutFamily: o.family };
     delete doc.format.layoutVariety;
-    expect(libraryLayoutsOffer(doc, false)).toMatchObject({ id: 'harbor', family: o.family, variety: 'steady' });
+    expect(libraryLayoutsOffer(doc, false, true)).toMatchObject({ id: 'harbor', family: o.family, variety: 'steady' });
     doc.format = { ...doc.format, layoutVariety: 'steady' };
-    expect(libraryLayoutsOffer(doc, false)).toBeUndefined();
+    expect(libraryLayoutsOffer(doc, false, true)).toBeUndefined();
+  });
+
+  it('"Use its layouts too" is never offered with composed pages off (the server refuses every new layout then)', () => {
+    const doc = harbor();
+    expect(libraryLayoutsOffer(doc, false, true)).toMatchObject({ id: 'harbor' });
+    expect(libraryLayoutsOffer(doc, false, false)).toBeUndefined();
   });
 });
 

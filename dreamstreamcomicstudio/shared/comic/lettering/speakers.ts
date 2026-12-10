@@ -1,7 +1,8 @@
 // Speaker tones and names for name-tagged lines (LAY-4, page-compositions.md § Page designs): a page design that sets
 // dialogue under the art names each speaker in a content colour. The tone comes from the speaker's place in the cast
 // (so it stays the same on every page), and the name from the line's speakerId, never from its words. Every tone reads
-// at ≥ 4.5:1 on each of the five papers (composition/designs.ts PAPER_TONES); speakers.test.ts holds it.
+// at ≥ 4.5:1 on each of the five papers (composition/designs.ts PAPER_TONES); composition/designs.test.ts (§ speaker tones)
+// holds it, and composition/originalDesigns.test.ts holds it on the Originals' own papers.
 
 import type { ComicDoc } from '../doc.js';
 

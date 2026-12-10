@@ -66,8 +66,10 @@ describe('when set_page_design is offered', () => {
     expect(set.summaryLines.some((l) => l.startsWith('Page design: '))).toBe(true);
   });
 
-  it("the chat's context names the page design only on a turn that offers set_page_design", () => {
-    // Composed pages off: a layout turn that also says "page design" gets the layout tools and no design line.
+  it("the chat's context names the page design and the page family only on a turn that offers their tools", () => {
+    // Composed pages off: a layout turn that also says "page design" gets neither the layout tools nor set_page_design,
+    // and the context names neither (the release review: a family set in chat left a book its Change button could not
+    // change).
     const lines = (caps: StudioCaps) => {
       const ctx = testContext(newSession(bookDoc()), { caps });
       const turn = createDirectorTurn({ userText: 'shuffle page 2 and change the page design' });
@@ -75,13 +77,15 @@ describe('when set_page_design is offered', () => {
       return { names: set.tools.map((t) => t.spec.function.name), lines: set.summaryLines };
     };
     const off = lines(DEFAULT_CAPS);
-    expect(off.names).toContain('shuffle_layout');
+    expect(off.names).not.toContain('shuffle_layout');
     expect(off.names).not.toContain('set_page_design');
     expect(off.lines.some((l) => l.startsWith('Page design: '))).toBe(false);
-    expect(off.lines.some((l) => l.startsWith('Page family: '))).toBe(true);
+    expect(off.lines.some((l) => l.startsWith('Page family: '))).toBe(false);
     const on = lines(CAPS_ON);
+    expect(on.names).toContain('shuffle_layout');
     expect(on.names).toContain('set_page_design');
     expect(on.lines.some((l) => l.startsWith('Page design: '))).toBe(true);
+    expect(on.lines.some((l) => l.startsWith('Page family: '))).toBe(true);
   });
 
   it('is free', () => {

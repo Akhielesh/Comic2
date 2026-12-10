@@ -12,8 +12,9 @@
 //   fixPanelMeta      the new version's meta (the parent's cuts and shape, parts with this panel's current, and the
 //                     parent's check scoped to this panel and marked pending — shared pendingPanelCheck — so the frames
 //                     hold while the page check runs once, scoped to this panel, for the price the quote already holds)
-// A panel is fixed only inside a verified rectangle (shared panelEditBounds: user-confirmed cuts or a measured
-// rectangle); anything else is refused here with the editor's own reason, before any spend.
+// A panel is fixed only inside a verified rectangle (shared panelEditBounds: user-confirmed cuts, the layout guide's
+// cuts on a rectangular cell, or a measured rectangle); anything else is refused here with the editor's own reason,
+// before any spend.
 // "Redraw panel N to fit" (mode 'extend', LAY-3; page-compositions.md § Shape it by hand): a panel whose frame was
 // reshaped by hand past its drawing is drawn again into its cut grown to the frame's shape (shared extendBox: inside
 // the drawing, clear of every other panel's cut). The paste goes into exactly that rectangle and the new version's cut
