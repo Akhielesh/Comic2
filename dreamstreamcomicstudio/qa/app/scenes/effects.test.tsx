@@ -42,11 +42,13 @@ describe('QA scene: effects', () => {
     expect(scene.id).toBe('effects');
   });
 
-  it('opens the drawer on panel 2 at phone width; a tap records one layer op kept in the panel and shows its handles', () => {
+  it('opens the drawer on panel 2 at phone width; a tap records one layer op kept in the panel and shows its handles', async () => {
     at('');
     render(<scene.Scene />);
     expect(screen.getAllByRole('main')).toHaveLength(1);
-    const drawer = screen.getByTestId('effects-drawer');
+    // The editor's own button, named by the words on it.
+    expect(screen.getByRole('button', { name: 'Effects · Free' }).getAttribute('aria-expanded')).toBe('true');
+    const drawer = await screen.findByTestId('effects-drawer', undefined, { timeout: 4000 });
     expect(drawer.getAttribute('data-presentation')).toBe('bottom');
     expect(within(drawer).getAllByTestId('effect-preview')).toHaveLength(EFFECT_TILES.length);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add sparkles to panel 2' }));

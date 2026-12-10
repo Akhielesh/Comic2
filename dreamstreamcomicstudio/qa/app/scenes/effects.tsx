@@ -11,15 +11,13 @@
 // Over the browser-safe QA controller (components/comicstudio/testing/qaController.ts): nothing reaches the network and
 // nothing spends. Synthetic comic only.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { cn } from '../../../lib/utils';
 import { CANVAS_BG, HEADING, INK, MUTED, OVERLINE } from '../../../components/chat/studioDesign';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { ComicPageView } from '../../../components/comicstudio/board/ComicPageView';
-import { GhostButton } from '../../../components/comicstudio/board/ui';
+import { EffectsButton } from '../../../components/comicstudio/board/EffectsEntry';
 import { EFFECTS_DEMO_ART, effectsDemoDoc } from '../../../components/comicstudio/editor/assets/EffectsGallery';
-import { EffectsDrawer } from '../../../components/comicstudio/editor/assets/EffectsDrawer';
 import { OverlayHandles } from '../../../components/comicstudio/editor/stage/OverlayHandles';
 import { useQaController, type QaSceneInit } from '../../../components/comicstudio/testing/qaController';
 import type { StudioController } from '../../../components/comicstudio/types';
@@ -42,9 +40,7 @@ function EffectsScene() {
     () => ({ ...base, urlFor: (asset, opts) => ((typeof asset === 'string' ? asset : asset?.path) === 'gallery/effects-page.svg' ? EFFECTS_DEMO_ART : base.urlFor(asset, opts)) }),
     [base]
   );
-  const [open, setOpen] = useState(state === 'open');
   const [preview, setPreview] = useState<ComicDoc | null>(null);
-  const anchor = useRef<HTMLSpanElement>(null);
   const doc = studio.doc;
   const page = doc?.pages[0];
   // `state=selected`: panel 1's rain selected once, its handles on the page.
@@ -93,15 +89,11 @@ function EffectsScene() {
             </ComicPageView>
             <figcaption className="flex min-w-0 items-center justify-between gap-2">
               <span className={cn('text-[12px]', MUTED)}>Page {page.n}</span>
-              <span ref={anchor} className="inline-flex min-w-0">
-                <GhostButton size="sm" aria-haspopup="dialog" aria-expanded={open} aria-label={`Effects for page ${page.n}, free`} onClick={() => setOpen((o) => !o)} data-testid="editor-effects">
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden /> Effects <span className={MUTED}>Free</span>
-                </GhostButton>
-              </span>
+              {/* The editor's own Effects button (it opens the drawer on panel 2 here). */}
+              <EffectsButton studio={studio} page={page} panelId="pn_fx_2" defaultOpen={state === 'open'} />
             </figcaption>
           </figure>
         )}
-        {open && page && <EffectsDrawer open studio={studio} pageId={page.id} panelId="pn_fx_2" anchorRef={anchor} onClose={() => setOpen(false)} />}
       </div>
     </main>
   );

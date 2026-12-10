@@ -25,10 +25,12 @@ export interface EffectsButtonProps {
   sourceName?: string;
   onSelectLayer?: (id: string) => void;
   disabled?: boolean;
+  /** Opens with the drawer showing (the QA scene and gallery); the editor starts it shut. */
+  defaultOpen?: boolean;
 }
 
-export const EffectsButton: React.FC<EffectsButtonProps> = ({ studio, page, panelId, editionLang, sourceName, onSelectLayer, disabled }) => {
-  const [open, setOpen] = useState(false);
+export const EffectsButton: React.FC<EffectsButtonProps> = ({ studio, page, panelId, editionLang, sourceName, onSelectLayer, disabled, defaultOpen = false }) => {
+  const [open, setOpen] = useState(defaultOpen);
   const anchor = useRef<HTMLSpanElement>(null);
   if (!effectsButtonShown(page)) return null;
   return (
@@ -38,14 +40,14 @@ export const EffectsButton: React.FC<EffectsButtonProps> = ({ studio, page, pane
           size="sm"
           aria-haspopup="dialog"
           aria-expanded={open}
-          aria-label={`Effects for page ${page.n}, free`}
           disabled={disabled}
           onClick={() => setOpen((o) => !o)}
           className="min-w-0"
           data-testid="editor-effects"
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">Effects</span>
-          <span className="shrink-0 text-[var(--ds-muted)]">Free</span>
+          {/* The name is the words on it ("Effects · Free"): the page is the one in the editor. */}
+          <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">Effects</span>{' '}
+          <span className="shrink-0 font-normal text-[var(--ds-muted)]">· Free</span>
         </GhostButton>
       </span>
       {open && (

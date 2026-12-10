@@ -98,6 +98,9 @@ const tileClass = cn(
   'motion-reduce:transition-none',
   FOCUS_RING
 );
+/** The drawer's buttons hold still under reduced motion: the popover shows its content by flipping `visibility`, which
+ *  the controls' transition-all would otherwise animate. */
+const STILL = 'motion-reduce:transition-none';
 
 export const EffectsPicker: React.FC<EffectsPickerProps> = ({ studio, doc, page, panelId, editionLang, sourceName, onSelectLayer, onPlaced, className, testId = 'effects-picker' }) => {
   const uid = useId();
@@ -251,7 +254,7 @@ export const EffectsPicker: React.FC<EffectsPickerProps> = ({ studio, doc, page,
                 className={cn('min-h-9 min-w-0 flex-1 border border-[var(--ds-control-border)] bg-[var(--ds-canvas)] px-2.5 text-[13px] coarse:min-h-11 coarse:text-[16px]', RADIUS_CONTROL, FOCUS_RING)}
                 data-testid="effects-own-word"
               />
-              <GhostButton size="sm" type="submit" disabled={!own.trim()}>
+              <GhostButton size="sm" type="submit" disabled={!own.trim()} className={STILL}>
                 Add
               </GhostButton>
             </form>
@@ -270,10 +273,10 @@ export const EffectsPicker: React.FC<EffectsPickerProps> = ({ studio, doc, page,
               <li key={layer.id} className="flex min-w-0 items-center gap-2" data-layer={layer.id}>
                 <Wand2 className={cn('h-3.5 w-3.5 shrink-0', MUTED)} aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>
-                <GhostButton size="xs" onClick={() => select(layer.id)} aria-label={`Select ${name.toLowerCase()} to move it`}>
+                <GhostButton size="xs" className={STILL} onClick={() => select(layer.id)} aria-label={`Select ${name.toLowerCase()} to move it`}>
                   Select
                 </GhostButton>
-                <GhostButton size="xs" disabled={!!layer.locked} onClick={() => removeOne(layer.id, name)} aria-label={`Remove ${name.toLowerCase()}`}>
+                <GhostButton size="xs" className={STILL} disabled={!!layer.locked} onClick={() => removeOne(layer.id, name)} aria-label={`Remove ${name.toLowerCase()}`}>
                   <Trash2 className="h-3.5 w-3.5" aria-hidden /> Remove
                 </GhostButton>
               </li>

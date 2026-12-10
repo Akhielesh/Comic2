@@ -42,7 +42,9 @@ describe('the Effects button', () => {
     const studio = makeStudio(doc, { focusedPageId: 'pg_1' });
     render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
     const button = screen.getAllByTestId('editor-effects')[0];
-    expect(button.textContent).toContain('Free');
+    // Named by the words on it (axe: label-content-name-mismatch), no price, nothing that spends.
+    expect(button.textContent).toBe(' Effects · Free');
+    expect(button.getAttribute('aria-label')).toBeNull();
     fireEvent.click(button);
     expect(await screen.findByTestId('effects-drawer', undefined, { timeout: 4000 })).toBeTruthy();
     cleanup();
