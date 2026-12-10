@@ -12,12 +12,19 @@
 // — then lettered on top. Every other page takes exactly the old path (compose/legacyGolden.test.tsx). Its effect
 // drawings are loaded first (ensureFxDrawings); its other pictures load a few at a time, overlays at the size they are
 // drawn, and the all-languages ZIP keeps them for every language of the page (RasterOptions.pictures).
+//
+// A page design (LAY-4, page-compositions.md § Page designs) draws the page on its plate: the canvas takes the plate's
+// shape, the paper goes first, the page (picture or frames, then its balloons) is drawn in the plate's live rect exactly
+// as above, then the running head, page number and words band — the nodes the reader and the print document draw
+// (shared/comic/composition/plate.ts). A comic without a design takes exactly the old path.
 
 import type { ComicDoc, LineKind, Page } from '../../../shared/comic/doc';
 import { letteringAspect, planLettering, type Measure } from '../../../shared/comic/lettering/layout';
 import { fontString, resolveLetteringFont } from '../../../shared/comic/lettering/fonts';
 import { dirOf } from '../../../shared/comic/languages';
 import { composePage, pageComposes, type ComposePiece } from '../../../shared/comic/panelize/compose';
+import { designOf } from '../../../shared/comic/composition/designs';
+import { drawPlateNodes, platePage, PLATE_W, withoutBandLines, type Plate, type PlateCanvas, type PlateNode } from '../../../shared/comic/composition/plate';
 import { drawComposeScene, type ComposeImage } from '../compose/composeCanvas';
 import { composeScene, ensureFxDrawings, fxDrawingsPending } from '../compose/pageNodes';
 import { plateLayout, type PlateKind } from '../timeline/plates';
@@ -241,6 +248,46 @@ export async function letterPage(ctx: CanvasRenderingContext2D, doc: ComicDoc, p
   drawLetteringOnPage(ctx, plans, { x: 0, y: 0, width, height }, { makePath: opts.makePath, createLayer: opts.createLayer });
 }
 
+// ── Page designs: the plate ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** Lettering for a page drawn over the box (on a plate: its live rect), without the lines the plate's band sets. */
+const letterPageIn = async (ctx: CanvasRenderingContext2D, doc: ComicDoc, page: Page, box: { x: number; y: number; width: number; height: number }, opts: RasterOptions): Promise<void> => {
+  if (doc.format.lettering !== 'overlay') return;
+  const measure = await measureFor(doc, opts);
+  const plans = planLettering(doc, page, pageAspectFor(doc, page, box.width, box.height), measure);
+  drawLetteringOnPage(ctx, plans, box, { makePath: opts.makePath, createLayer: opts.createLayer });
+};
+
+/** The plate's nodes of these parts on a canvas `width` px wide. */
+const drawPlateParts = (ctx: CanvasRenderingContext2D, plate: Plate, parts: readonly PlateNode['part'][], width: number, opts: RasterOptions) =>
+  drawPlateNodes(ctx as unknown as PlateCanvas, plate, parts, width / PLATE_W, (d) => (opts.makePath ? opts.makePath(d) : new Path2D(d)));
+
+/**
+ * The canvas for a page on its plate, given the page as drawn at `artW` × `artH` px: the plate around it at the same
+ * resolution (capped as every export is), the paper drawn, and where the page goes.
+ */
+const platedCanvas = (plate: Plate, artW: number, opts: RasterOptions, lang?: string) => {
+  const full = artW / plate.live.w;
+  const { width, height } = rasterSize(full, full / plate.aspect, opts.longEdge, opts.maxEdge);
+  const { canvas, ctx } = makeCanvas(width, height, lang);
+  drawPlateParts(ctx, plate, ['paper'], width, opts);
+  const live = { x: plate.live.x * width, y: plate.live.y * height, width: plate.live.w * width, height: plate.live.h * height };
+  return { canvas, ctx, width, live };
+};
+
+/** A page that does not compose, on its plate: paper, the picture in the live rect, its balloons, furniture, words. */
+async function rasterizePlatedImage(doc: ComicDoc, page: Page, image: Raster, opts: RasterOptions, lang?: string): Promise<Blob> {
+  const measure = await measureFor(doc, opts);
+  const plate = platePage(doc, page, pageAspectFor(doc, page, image.width, image.height), { measure });
+  if (!plate) return rasterizeImage(image, opts, (ctx, w, h) => letterPage(ctx, doc, page, w, h, opts), lang);
+  const { canvas, ctx, width, live } = platedCanvas(plate, image.width, opts, lang);
+  ctx.drawImage(image.source, live.x, live.y, live.width, live.height);
+  await letterPageIn(ctx, doc, withoutBandLines(page, plate.routed), live, { ...opts, measure });
+  drawPlateParts(ctx, plate, ['furniture', 'words'], width, opts);
+  if (opts.signal?.aborted) throw new ExportError(CANCELLED);
+  return encode(canvas, opts.mime, opts.quality);
+}
+
 /** The overlay cover title over (0,0,width,height) — textless covers only. */
 export async function letterCover(ctx: CanvasRenderingContext2D, doc: ComicDoc, width: number, height: number, opts: RasterOptions = {}): Promise<void> {
   if (doc.cover?.lettering !== 'overlay') return;
@@ -339,10 +386,27 @@ async function rasterizeComposedPage(doc: ComicDoc, page: Page, raster: { url?: 
       }
       ({ width, height } = rasterSize(base || COMPOSED_FALLBACK_WIDTH, (base || COMPOSED_FALLBACK_WIDTH) / aspect, opts.longEdge, opts.maxEdge));
     }
+    // A page design: the page is drawn in its plate's live rect (the plate sized to the same resolution, capped).
+    const measure = designOf(doc) ? await measureFor(doc, opts) : undefined;
+    const plate = measure ? platePage(doc, page, width / height, { measure }) : null;
+    const plated = plate ? platedCanvas(plate, width, opts, lang) : null;
+    if (plated) ({ width, height } = plated.live);
     // Overlay pictures are asked for at the size they are drawn on this canvas.
-    const scene = composeScene(doc, page, { composition, resolve: { rasterUrl: raster.url, urlForPath: opts.urlForPath, widthPx: width } });
+    const scene = composeScene(doc, page, { composition, resolve: { rasterUrl: raster.url, urlForPath: opts.urlForPath, widthPx: Math.round(width) } });
     if (scene.missing.length) throw new ExportError(pictureNotReady(page.n));
     await loadPictures(scene.urls, images, owned, opts.pictures, opts.signal);
+    if (plate && plated) {
+      const { ctx, live } = plated;
+      ctx.save();
+      ctx.translate(live.x, live.y);
+      if (scene.mode === 'page') ctx.drawImage(drawing!.source, 0, 0, width, height);
+      drawComposeScene(ctx, scene, width, height, { images, makePath: opts.makePath, createLayer: opts.createLayer });
+      ctx.restore();
+      await letterPageIn(ctx, doc, withoutBandLines(page, plate.routed), live, { ...opts, measure });
+      drawPlateParts(ctx, plate, ['furniture', 'words'], plated.width, opts);
+      if (opts.signal?.aborted) throw new ExportError(CANCELLED);
+      return await encode(plated.canvas, opts.mime, opts.quality);
+    }
     const { canvas, ctx } = makeCanvas(width, height, lang);
     if (scene.mode === 'page') ctx.drawImage(drawing!.source, 0, 0, width, height);
     drawComposeScene(ctx, scene, width, height, { images, makePath: opts.makePath, createLayer: opts.createLayer });
@@ -370,7 +434,9 @@ export const pathUrlFor =
 export const renderPageToBlob = (doc: ComicDoc, page: Page, imageUrl: string, opts: RasterOptions = {}): Promise<Blob> =>
   pageComposes(page)
     ? rasterizeComposedPage(doc, page, { url: imageUrl }, opts, doc.format.language)
-    : withImage(imageUrl, opts.signal, (image) => rasterizeImage(image, opts, (ctx, w, h) => letterPage(ctx, doc, page, w, h, opts), doc.format.language));
+    : designOf(doc)
+      ? withImage(imageUrl, opts.signal, (image) => rasterizePlatedImage(doc, page, image, opts, doc.format.language))
+      : withImage(imageUrl, opts.signal, (image) => rasterizeImage(image, opts, (ctx, w, h) => letterPage(ctx, doc, page, w, h, opts), doc.format.language));
 
 /** The cover art; a textless cover gets its overlay title (localized doc ⇒ that language's title). */
 export const renderCoverToBlob = (doc: ComicDoc, imageUrl: string, opts: RasterOptions = {}): Promise<Blob> =>

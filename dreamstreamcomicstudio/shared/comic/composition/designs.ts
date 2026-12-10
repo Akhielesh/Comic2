@@ -268,10 +268,13 @@ export const bordersFromTraits = (traits: readonly StyleTrait[] | undefined): De
 /** Whether a comic can wear a page design at all: handmade books keep their own pages; webtoon scrolls, no pages. */
 export const designable = (doc: Pick<ComicDoc, 'handmade' | 'format'>): boolean => !doc.handmade && doc.format?.kind !== 'webtoon';
 
+/** Whether a comic's words can leave the art for a band: only overlay lettering (words drawn into the picture stay). */
+export const wordsCanMove = (doc: Pick<ComicDoc, 'format'>): boolean => doc.format?.lettering !== 'in_art';
+
 /**
  * The design a comic's pages are drawn with, or null for the page as drawn (no design, Classic, a handmade book, a
  * webtoon). Tweaks override the entry; when the drawings lead and the person picked no frame look, the Panel
- * borders trait chooses it.
+ * borders trait chooses it. A book whose words are drawn into the picture keeps them there (words = balloons).
  */
 export function designOf(doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format' | 'style'>): ResolvedDesign | null {
   const stored = doc.pageDesign;
@@ -283,7 +286,7 @@ export function designOf(doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format
     ...base,
     paper: stored.paper ?? base.paper,
     grain: stored.grain ?? base.grain,
-    words: stored.words ?? base.words,
+    words: wordsCanMove(doc) ? (stored.words ?? base.words) : 'balloons',
     type: stored.type ?? base.type,
     frames: stored.frames ?? led ?? base.frames,
     folio: stored.folio ?? base.folio,

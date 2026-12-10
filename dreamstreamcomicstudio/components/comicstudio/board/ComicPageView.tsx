@@ -23,6 +23,11 @@
 //   - Each other picture is judged on its own safety verdict: one the owner may not be served (blocked) is left out,
 //     and with `safety` the veil takes the strictest verdict among the drawing and the pictures drawn.
 //   - Effects re-draw once their drawings have loaded (compose/pageNodes.ts ensureFxDrawings).
+//
+// Page designs (LAY-4, page-compositions.md § Page designs; PagePlate.tsx): a comic with a design reads on its plate —
+// paper, margins, running head, page number and, for the word designs, a band under the art where the lines it sets are
+// lettered as text instead of balloons. The page itself is drawn as above inside the plate's live rect. The editor (and
+// its guides) and `plain` hosts draw the page as drawn; a comic without a design renders exactly as before.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EyeOff } from 'lucide-react';
@@ -35,8 +40,10 @@ import type { PatchOptions } from '../types';
 import { ImageDevelop } from '../../studio/kit/streamMotion';
 import { SafetyVeil } from '../safety/SafetyVeil';
 import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
+import { withoutBandLines } from '../../../shared/comic/composition/plate';
 import { BalloonLayer } from './BalloonLayer';
 import { ComposedArt } from './ComposedArt';
+import { fitPlate, PlateLayer, usePagePlate } from './PagePlate';
 import { pageAspectOf } from './balloonGeometry';
 import { SHOT_LABEL, isFreshRender } from './boardModel';
 import { panelBoxesFor } from './pageLayout';
@@ -119,6 +126,8 @@ export interface ComicPageViewProps {
    * this view — neither drawn nor hit-tested here. Readers and exports never pass it; nothing is saved.
    */
   viewHidden?: ReadonlySet<string>;
+  /** Draw the page as drawn, without the comic's page design (its paper, margins, page number and words band). */
+  plain?: boolean;
 }
 
 /** SafetyVeil wiring for a page or cover (the host decides which actions it can offer). */
@@ -301,7 +310,8 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   safety,
   urlForPath,
   guides,
-  viewHidden
+  viewHidden,
+  plain
 }) => {
   const [measureRef, size] = useElementSize<HTMLDivElement>();
   const elRef = useRef<HTMLDivElement | null>(null);
@@ -365,14 +375,19 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   // its frames has the book's aspect, whatever shape the drawing came back in.
   const naturalAspect = !framed && natural && natural.path === assetPath && natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
   const aspect = naturalAspect || pageAspectOf(doc, page);
-  const width = size.width || FALLBACK_WIDTH;
-  const height = size.height || width / aspect;
+  // The page design's plate (null: the page as drawn). The art and its balloons fill the plate's live rect.
+  const plate = usePagePlate(doc, page, aspect, !editable && !guides && !plain);
+  const fit = plate ? fitPlate(plate, size.width || FALLBACK_WIDTH, size.height || (size.width || FALLBACK_WIDTH) / plate.aspect) : null;
+  const width = fit ? fit.liveW : size.width || FALLBACK_WIDTH;
+  const height = fit ? fit.liveH : size.height || width / aspect;
+  const artBoxWidth = size.width > 0 ? (fit ? fit.liveW : size.width) : 0;
+  const letterPage = useMemo(() => (plate ? withoutBandLines(page, plate.routed) : page), [plate, page]);
   // In frames the drawing is shown enlarged: pick the variant for the most zoomed frame (at most 4×).
   const zoom = framed ? Math.min(4, Math.max(1, ...composition!.pieces.filter((p) => p.raster && p.src).map((p) => p.dst.w / p.src!.w))) : 1;
   // Variant pick from the real box width (only once measured; the plain URL until then).
   // A variant that fails to load falls back to the original image (never to the sketch while the
   // original is fine).
-  const pickedUrl = srcWidth && size.width > 0 ? srcWidth(framed ? Math.round(size.width * zoom) : size.width) : undefined;
+  const pickedUrl = srcWidth && artBoxWidth > 0 ? srcWidth(framed ? Math.round(artBoxWidth * zoom) : artBoxWidth) : undefined;
   const src = pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl;
   // Frames that show only other pictures need no drawing.
   const needsDrawing = !framed || composition!.pieces.some((p) => p.raster && !p.empty);
@@ -381,7 +396,7 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   const lettering = doc.format.lettering === 'overlay' && showImage && !hideLettering;
   // Where the pictures come from: nothing until the page is near (lazy); a picture the owner may not be served is
   // never asked for (its frame shows empty, its overlay is left out).
-  const overlayWidth = size.width > 0 ? Math.round(size.width) : undefined;
+  const overlayWidth = artBoxWidth > 0 ? Math.round(artBoxWidth) : undefined;
   const resolve = useMemo<ComposeResolve>(
     () =>
       picturesNow
@@ -445,7 +460,7 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
         data-page-id={page.id}
         data-withheld={withheld ? page.render.withheld : 'blocked'}
         className={cx('relative w-full overflow-hidden bg-white', className)}
-        style={{ aspectRatio: String(aspect), ...style }}
+        style={{ aspectRatio: String(plate?.aspect ?? aspect), ...style }}
       >
         <WithheldArt
           label={withheld ? `Page ${page.n} isn’t available right now` : 'Image withheld'}
@@ -491,7 +506,7 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
       {lettering && (
         <BalloonLayer
           doc={doc}
-          page={page}
+          page={letterPage}
           pageWidth={width}
           pageHeight={height}
           aspect={aspect}
@@ -518,25 +533,46 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
     </>
   );
 
+  // On a plate: paper under the page, the page in the live rect, the furniture and the words band over the paper.
+  const body =
+    plate && fit ? (
+      <div className="absolute" data-testid="page-plate" data-design={plate.design.id} style={{ left: fit.x, top: fit.y, width: fit.w, height: fit.h }}>
+        <PlateLayer plate={plate} part="paper" />
+        <div
+          className="absolute"
+          data-testid="page-live"
+          style={{ left: `${plate.live.x * 100}%`, top: `${plate.live.y * 100}%`, width: `${plate.live.w * 100}%`, height: `${plate.live.h * 100}%` }}
+        >
+          {art}
+          {children}
+        </div>
+        <PlateLayer plate={plate} part="furniture" />
+        {showImage && !hideLettering && <PlateLayer plate={plate} part="words" ariaHidden={letteringAriaHidden} visibleLineIds={visibleLineIds} />}
+      </div>
+    ) : (
+      art
+    );
+
   return (
     <div
       ref={boxRef}
       data-testid="comic-page"
       data-page-id={page.id}
       className={cx('relative w-full overflow-hidden bg-white', className)}
-      style={{ aspectRatio: String(aspect), ...style }}
+      style={{ aspectRatio: String(plate?.aspect ?? aspect), ...style }}
     >
       {safety ? (
         // The veil wraps the art AND its lettering (a blurred page must not keep crisp balloons on top).
         <div className="absolute inset-0" data-testid="page-veil">
           <SafetyVeil asset={veilAsset} rating={safety.rating} onRedrawSafer={safety.onRedrawSafer} redrawPrice={safety.redrawPrice} onCheckAgain={safety.onCheckAgain} onChangeRating={safety.onChangeRating}>
-            {art}
+            {body}
           </SafetyVeil>
         </div>
       ) : (
-        art
+        body
       )}
-      {children}
+      {/* Extra layers are in the page's own coordinates: on a plate they sit in its live rect (above). */}
+      {!plate && children}
       {overlay}
     </div>
   );

@@ -28,6 +28,8 @@ import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { ensureFontsFor } from '../i18n/scriptFonts';
 import { fullStop, readerLangTag, readerT, withoutFullStop } from '../i18n/readerStrings';
 import { aspectNumber } from '../board/balloonGeometry';
+import { screenPlate } from '../board/PagePlate';
+import { useFontGeneration } from '../lettering/useLetterPlans';
 import { cx, useElementSize } from '../board/ui';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
@@ -291,10 +293,15 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const rtl = localized.format.readingDirection === 'rtl';
   const kind = localized.format.kind;
   const trim = useMemo(() => trimAspect(items, aspectNumber(localized.format.pageAspect)), [items, localized.format.pageAspect]);
+  // A page with a page design (LAY-4) reads on its plate: the box it gets is the plate's shape (fonts re-measure it).
+  const plateFonts = useFontGeneration();
   const aspectOf = useCallback((i: number) => {
-    const a = items[i]?.asset;
-    return a?.w && a?.h ? a.w / a.h : trim;
-  }, [items, trim]);
+    const it = items[i];
+    const a = it?.asset;
+    const inner = a?.w && a?.h ? a.w / a.h : trim;
+    return it?.kind === 'page' && it.page && !it.storyboard ? (screenPlate(localized, it.page, inner)?.aspect ?? inner) : inner;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, trim, localized, plateFonts]);
   const creator = readerOf(localized);
   const firstPageRight = bookOf(localized).firstPageRight;
 

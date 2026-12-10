@@ -14,6 +14,7 @@ import { cubicBezier, decideRelease } from './flipPhysics';
 import { bookToLeaf, leafFrame, type Vec } from './flipGeometry';
 import { cameraDuration, cameraFor, IDENTITY_CAMERA, spotlightRect, type Camera } from './guidedModel';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
+import { screenPlate } from '../board/PagePlate';
 import { durationFor, recordBlankTurn, recordTurnPerf, TurnEngine, type EngineEls, type LeafPart } from './leafEngine';
 import { emptyLeafRefs, PageLeaf, type LeafExtraRefs } from './PageLeaf';
 import { playPageTurn } from './paperSound';
@@ -284,9 +285,13 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
     const box = panelBoxesFor(doc, item.page)[focus.panelIndex];
     if (!box) return null;
     const lb = letterbox(slot.w, slot.h, slot.contentAspect);
-    return { box, page: { x: geom1.book.x + slot.x + lb.x, y: geom1.book.y + slot.y + lb.y, w: lb.w, h: lb.h } };
+    // On a page design's plate (LAY-4) the page as drawn is the plate's live rect.
+    const a = item.asset;
+    const live = item.storyboard ? null : screenPlate(doc, item.page, a?.w && a?.h ? a.w / a.h : trim)?.live;
+    const at = live ? { x: lb.x + live.x * lb.w, y: lb.y + live.y * lb.h, w: live.w * lb.w, h: live.h * lb.h } : lb;
+    return { box, page: { x: geom1.book.x + slot.x + at.x, y: geom1.book.y + slot.y + at.y, w: at.w, h: at.h } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusKey, fit, items, geom1, doc]);
+  }, [focusKey, fit, items, geom1, doc, trim]);
 
   // An explicit turn or Escape clears manual zoom. Settle back at fit before moving the leaf. While Read to me speaks,
   // the camera rests on the spoken panel instead (and goes home for a turn: the motion is no longer idle).

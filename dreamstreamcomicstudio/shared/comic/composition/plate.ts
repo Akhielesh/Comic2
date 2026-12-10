@@ -401,6 +401,9 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 export const svgAnchor = (align: Align, dir: 'ltr' | 'rtl'): 'start' | 'middle' | 'end' =>
   align === 'center' ? 'middle' : (align === 'left') === (dir === 'ltr') ? 'start' : 'end';
 
+/** The family stack of a CSS font shorthand (what an SVG font-family takes). */
+export const fontFamilyOf = (font: string): string => font.replace(/^.*?\d+(?:\.\d+)?px\s+/, '');
+
 /** One node as SVG markup (print and the studio draw the same). */
 export const plateNodeMarkup = (n: PlateNode): string => {
   if (n.kind === 'rect') return `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="${n.fill}"/>`;
@@ -413,7 +416,7 @@ export const plateNodeMarkup = (n: PlateNode): string => {
   const attrs = [
     `x="${n.x}"`,
     `y="${n.y}"`,
-    `font-family="${esc(n.font.replace(/^.*?\d+(?:\.\d+)?px\s+/, ''))}"`,
+    `font-family="${esc(fontFamilyOf(n.font))}"`,
     `font-size="${n.px}"`,
     `font-weight="${n.weight}"`,
     ...(n.italic ? ['font-style="italic"'] : []),
@@ -430,11 +433,14 @@ export const plateNodeMarkup = (n: PlateNode): string => {
  * The plate as one SVG group of markup in plate px: paper and furniture hidden from assistive tech, the band's words
  * kept readable. `inner` (the page as drawn, already in plate px at the live rect) goes between paper and furniture.
  */
-export const plateSvgMarkup = (plate: Plate, inner = ''): string => {
-  const paper = plate.nodes.filter((n) => n.part === 'paper').map(plateNodeMarkup).join('');
-  const furniture = plate.nodes.filter((n) => n.part === 'furniture').map(plateNodeMarkup).join('');
-  const words = plate.nodes.filter((n) => n.part === 'words').map(plateNodeMarkup).join('');
-  return `<g aria-hidden="true">${paper}</g>${inner}<g aria-hidden="true">${furniture}</g>${words ? `<g>${words}</g>` : ''}`;
+export const plateSvgMarkup = (plate: Plate, inner = ''): string => `${plateLayerMarkup(plate, 'under')}${inner}${plateLayerMarkup(plate, 'over')}`;
+
+/** What the plate draws under the page (its paper) or over it (furniture, hidden from assistive tech, then the words). */
+export const plateLayerMarkup = (plate: Plate, layer: 'under' | 'over'): string => {
+  const of = (part: PlateNode['part']) => plate.nodes.filter((n) => n.part === part).map(plateNodeMarkup).join('');
+  if (layer === 'under') return `<g aria-hidden="true">${of('paper')}</g>`;
+  const words = of('words');
+  return `<g aria-hidden="true">${of('furniture')}</g>${words ? `<g>${words}</g>` : ''}`;
 };
 
 // ── Canvas ─────────────────────────────────────────────────────────────────────────────────────────────────────────

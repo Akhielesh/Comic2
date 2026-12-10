@@ -99,6 +99,17 @@ describe('designOf', () => {
     expect(d.type).toBe('book');
   });
 
+  it('keeps words drawn into the picture in the picture (no band, nothing routed)', () => {
+    const inArt = withDesign({ id: 'picturebook' }, (d) => (d.format.lettering = 'in_art'));
+    expect(designOf(inArt)!.words).toBe('balloons');
+    const plate = platePage(inArt, inArt.pages[0], 2 / 3)!;
+    expect(plate.routed).toEqual([]);
+    expect(plate.band).toBeUndefined();
+    expect(plate.nodes.some((n) => n.part === 'words')).toBe(false);
+    // Paper, margins and the page number still apply.
+    expect(plate.live.x).toBeGreaterThan(0);
+  });
+
   it('follows the Panel borders trait while the drawings lead and no frame look was picked', () => {
     const trait = (value: string, off?: true): StyleTrait => ({ id: 't1', axis: 'borders', value, alts: [], conf: 0.9, ...(off ? { off } : {}) }) as StyleTrait;
     const led = (traits: StyleTrait[], frames?: PageDesign['frames']) =>
