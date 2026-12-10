@@ -37,7 +37,10 @@ describe('Page layouts gallery demo', () => {
     const root = screen.getByTestId('layout-gallery');
     expect(within(root).getAllByTestId('layout-picker')).toHaveLength(4);
     expect(within(root).getByRole('radiogroup', { name: 'Page family' })).toBeTruthy();
-    expect(within(root).getByTestId('layout-change-card')).toBeTruthy();
+    // The layout card twice: a family change (LAY-1) and the Director's set_page_design (LAY-5, a page design row).
+    const [familyCard, designCard] = within(root).getAllByTestId('layout-change-card');
+    expect(within(familyCard).queryByTestId('layout-change-design')).toBeNull();
+    expect(within(designCard).getByTestId('layout-change-design').getAttribute('aria-label')).toBe('Page design: As in Four Letters and a Hat Shop, was Studio');
     expect(within(within(root).getAllByTestId('layout-picker')[0]).getAllByText(/Same as page 1/).length).toBeGreaterThan(0);
     expect(within(within(root).getAllByTestId('layout-picker')[3]).getByTestId('layout-shuffle').textContent).toContain('Try another');
 
@@ -53,9 +56,9 @@ describe('Page layouts gallery demo', () => {
 
     // Undo on the card puts the demo's pages back, and the card then says so.
     await act(async () => {
-      fireEvent.click(within(root).getByTestId('layout-change-undo'));
+      fireEvent.click(within(familyCard).getByTestId('layout-change-undo'));
     });
-    expect(within(root).queryByTestId('layout-change-undo')).toBeNull();
+    expect(within(familyCard).queryByTestId('layout-change-undo')).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -77,6 +80,24 @@ describe('Page layouts gallery demo', () => {
     expect(usage.textContent).not.toContain('$');
     expect(within(dollars).getByTestId('cells-redraw').textContent).toMatch(/\$\d/);
     for (const notice of [loose, usage, dollars]) expect(notice.innerHTML).not.toMatch(COLOUR);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('From the Library: the sheet with an Original on the pages offers its layouts; the design card undoes to Studio', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    render(<LayoutGallery />);
+    const root = screen.getByTestId('layout-gallery');
+    const rows = within(root).getAllByTestId('library-designs');
+    // Every Page design demo carries the Library row; the Hat Shop one offers its layouts.
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect(rows.every((r) => within(r).getAllByRole('radio').length === 9)).toBe(true);
+    expect(within(root).getAllByTestId('library-layouts-too')).toHaveLength(1);
+    const designCard = within(root).getAllByTestId('layout-change-card')[1];
+    await act(async () => {
+      fireEvent.click(within(designCard).getByTestId('layout-change-undo'));
+    });
+    expect(within(designCard).queryByTestId('layout-change-undo')).toBeNull();
+    expect(designCard.textContent).toContain('Put back as it was.');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

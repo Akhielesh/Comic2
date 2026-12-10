@@ -6,7 +6,9 @@
 // Redraw to the layout, priced in usage on the allowance and in dollars on an own key). Taps change the demo's own copy
 // of the comic; nothing is sent and nothing spends. Page designs (LAY-4): the Page design sheet over a drawn page 1, each
 // card a mini-page of it in that design, with the Fine-tune rows; the four big cards young voices see; and a book
-// lettered into its pictures, where the words stay put (no Words row).
+// lettered into its pictures, where the words stay put (no Words row). From the Library (LAY-5): the sheet with an
+// Original's design on the pages ("As in Hat Shop", then "Use its layouts too"), and the layout card in chat after the
+// Director's set_page_design (page 1 before and after on its paper, Undo).
 
 import React from 'react';
 import type { ComicDoc, Page, Panel } from '../../../shared/comic/doc';
@@ -27,6 +29,8 @@ import { CellsSweep } from '../board/CellsSweep';
 import { layoutSheetView } from './layoutModel';
 import { PageDesignPicker } from './PageDesignSheet';
 import { DESIGN_DEMO_IMAGES, designGalleryDoc } from './designGalleryDoc';
+import { designChangeOf, designPickOps } from '../../../shared/comic/composition/designPick';
+import type { PageDesign } from '../../../shared/comic/doc';
 
 const ACTIONS = ['Mara reads the map.', 'The boat leans into the wind.', 'A light on the far shore.', 'Everyone looks up.'];
 
@@ -174,8 +178,8 @@ const CardDemo: React.FC = () => {
 };
 
 /** The Page design sheet over the demo's drawn page 1 (composed pages on; young voices: four big cards). */
-const DesignDemo: React.FC<{ kids?: boolean; inArt?: boolean }> = ({ kids, inArt }) => {
-  const doc = React.useMemo(() => designGalleryDoc({ design: kids ? null : { id: 'story_under' }, inArt }), [kids, inArt]);
+const DesignDemo: React.FC<{ kids?: boolean; inArt?: boolean; design?: PageDesign }> = ({ kids, inArt, design }) => {
+  const doc = React.useMemo(() => designGalleryDoc({ design: design ?? (kids ? null : { id: 'story_under' }), inArt }), [kids, inArt, design]);
   const base = useGalleryStudio(doc, 'allowance', undefined, DESIGN_DEMO_IMAGES);
   const studio = React.useMemo(() => ({ ...base, caps: { ...base.caps, composedPages: true, ...(kids ? { youngCreator: true as const } : {}) } }), [base, kids]);
   return (
@@ -183,6 +187,23 @@ const DesignDemo: React.FC<{ kids?: boolean; inArt?: boolean }> = ({ kids, inArt
       <PageDesignPicker studio={studio} />
     </Frame>
   );
+};
+
+const HAT_SHOP: PageDesign = { id: 'hat-shop' };
+
+/** The layout card after the Director's set_page_design: Studio → As in Hat Shop on page 1, with Undo. */
+const DesignChangeDemo: React.FC = () => {
+  const { after, card } = React.useMemo(() => {
+    const was = designGalleryDoc({ design: { id: 'studio' } });
+    const now = applyOps(was, designPickOps(was, 'hat-shop'));
+    return { after: now, card: layoutChangeCardFor('lc_gallery_design', was, now, [], undefined, designChangeOf(was, now)) };
+  }, []);
+  const studio = useGalleryStudio(after, 'allowance', undefined, DESIGN_DEMO_IMAGES);
+  return card ? (
+    <div className="max-w-[30rem]">
+      <LayoutChangeChatCard card={card} studio={studio} />
+    </div>
+  ) : null;
 };
 
 export function LayoutGallery() {
@@ -226,6 +247,12 @@ export function LayoutGallery() {
       </Demo>
       <Demo title="Words lettered into the pictures stay there: the designs dress the paper and margins, and there is no Words row.">
         <DesignDemo inArt />
+      </Demo>
+      <Demo title="From the Library: the nine Studio Originals' own pages, each card As in its title. Hat Shop's design is on the pages, so Use its layouts too gives the book Hat Shop's page family; free, with Undo.">
+        <DesignDemo design={HAT_SHOP} />
+      </Demo>
+      <Demo title="The layout card after the Director's set_page_design: page 1 before and after on its paper, and Undo.">
+        <DesignChangeDemo />
       </Demo>
     </div>
   );
