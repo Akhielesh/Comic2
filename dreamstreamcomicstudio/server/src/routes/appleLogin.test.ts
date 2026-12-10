@@ -157,9 +157,11 @@ describe("the iOS app's exchange", () => {
     expect(f.save).toHaveBeenCalledWith('complete', native, browserChallenge(nonce));
     expect(f.issue).not.toHaveBeenCalled();
     f.read.mockResolvedValue({ ...stored, data: native });
-    expect(await (await post('native/complete', { grant, nonce, profile }, null)).json()).toEqual({ tokenHash: 'hash' });
+    // The iOS contract's profile (docs/ios/README.md § 2) carries the invite link's referral code, as the web's does.
+    const appProfile = { ...profile, lastName: 'Lovelace', referralCode: 'a'.repeat(32) };
+    expect(await (await post('native/complete', { grant, nonce, profile: appProfile }, null)).json()).toEqual({ tokenHash: 'hash' });
     expect(f.read).toHaveBeenCalledWith('complete', grant, true, browserChallenge(nonce));
-    expect(f.issue).toHaveBeenCalledWith(identity, { ...profile, signupSource: undefined }, { client: 'app', refreshToken: 'refresh-2' });
+    expect(f.issue).toHaveBeenCalledWith(identity, { ...appProfile, signupSource: undefined }, { client: 'app', refreshToken: 'refresh-2' });
   });
   it('never finishes a web grant from the app', async () => {
     expect((await post('native/complete', { grant, nonce, profile }, null)).status).toBe(410);

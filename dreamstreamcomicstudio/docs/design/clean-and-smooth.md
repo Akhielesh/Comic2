@@ -420,6 +420,22 @@ Only those ten entries (`app-ds-content@*`, `app-shell@*`) came from the verify 
 35 new entries are scenes that already meet the targets and stay unlisted, and none of the 105 existing entries
 changed.
 
+### Sign in with Apple (SIWA-1, 2026-12-10)
+
+The sign-in card with Apple configured is the `auth-apple` scene (Continue with Apple, Continue with Google, the
+password step and "Enter Studio"). Apple's guidelines allow three button styles: black, white, and white with an
+outline.
+
+- **Light: fixed, no entry.** Continue with Apple is Apple's "white with outline", the Button `outline` variant,
+  the same look as Continue with Google. "Enter Studio" stays the one primary, so `app-auth-apple@*-light` meets the
+  targets and stays unlisted.
+- `app-auth-apple@phone-dark` and `@desk-dark` C1 primaries 2: **reviewed exception, to be listed by the
+  integration owner** (a reset of those two views, §5). On a dark background Apple's guidelines allow only the
+  white style, and the Atlas dark ink is that white, so Continue with Apple resolves to the accent fill. It is a
+  third party's brand-required sign-in button, it sits at the top of the card with Google's outlined button and the
+  email fields between it and "Enter Studio", and it appears only once the owner has configured Apple. The other
+  auth scenes (`auth`, `auth-signin`, `auth-access`) pass no Apple check and do not change.
+
 ## 7. Limits (what the probe does not see)
 
 - A primary drawn without the primary tokens (a hand-rolled fill) is not counted. Build controls from the

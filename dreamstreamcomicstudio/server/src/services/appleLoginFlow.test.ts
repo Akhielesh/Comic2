@@ -33,6 +33,8 @@ beforeEach(() => {
 describe('Apple sign-in readiness', () => {
   it('is hidden until the keys, the secure store and the SQL are all there, and reports each way in', async () => {
     expect(await appleLoginReadiness()).toEqual({ web: true, native: true });
+    // Only indexed reads on the hot path: never lookup_apple_login, whose email check reads every auth user.
+    expect(h.rpc.mock.calls).toEqual([['apple_login_tokens', { p_user: '00000000-0000-0000-0000-000000000000' }]]);
     h.configured.mockImplementation((client: string) => client === 'web');
     expect(await appleLoginReadiness()).toEqual({ web: true, native: false });
     h.configured.mockReturnValue(true);

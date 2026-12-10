@@ -45,11 +45,13 @@ These are product rules, not web details. An iOS build that breaks one does not 
   web gets. A new person gets `{ needsProfile: true, firstName, lastName, email, privateEmail, grant }`: show the
   profile step (first and last name filled from Apple, username, date of birth, terms; the young-creator and money
   rules follow from the account as everywhere), then `POST /api/auth/apple/native/complete` with
-  `{ grant, nonce, profile: { username, firstName, lastName?, dob, acceptedTerms: true } }` for `{ tokenHash }`, or a 422
-  with a fresh `grant` to correct the profile. `409 email-conflict`: the address already has an account; offer its
-  sign-in, never a link. `400`: not verified, or an address Apple does not host (show the message; offer email sign-up).
-  `503`: Apple or the backend is unavailable. Apple's authorization code works once, so every retry starts again at the
-  native sheet, never by resending the same request.
+  `{ grant, nonce, profile: { username, firstName, lastName?, dob, acceptedTerms: true, referralCode? } }` for
+  `{ tokenHash }` (`referralCode`: the 32 lowercase hex characters of the member referral link the app was opened
+  from, credited as on the web; anything else is ignored), or a 422 with a fresh `grant` to correct the profile.
+  `409 email-conflict`: the address already has an account; offer its sign-in, never a link. `400`: not verified, or
+  an address Apple does not host (show the message; offer email sign-up). `503`: Apple or the backend is unavailable.
+  Apple's authorization code works once, so every retry starts again at the native sheet, never by resending the same
+  request.
 - **Where the routes are defined:** `server/src/index.ts` mounts every route group; the comic studio lives in
   `server/src/routes/comic.ts` (projects, the per-comic stream `POST /api/comic/projects/:id/stream` that carries
   messages and actions and streams the Director's work back, references and uploads), with `comicLibrary.ts`,

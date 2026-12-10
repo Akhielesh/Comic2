@@ -135,7 +135,7 @@ describe('revoking Sign in with Apple when an account is deleted', () => {
     await expect(revokeAppleSignIn('member')).resolves.toBe('none');
     expect(h.revoke).not.toHaveBeenCalled();
   });
-  it('asks to be tried again when Apple, the database, the keys or the sealed token fail', async () => {
+  it('asks to be tried again only when Apple, the network or the database fail for now', async () => {
     h.tokens.mockResolvedValueOnce({ data: null, error: { code: '57014' } });
     await expect(revokeAppleSignIn('member')).resolves.toBe('failed');
     const rows = { data: [{ client: 'web', ciphertext: 'sealed:r-web', iv: 'iv' }], error: null };
@@ -144,9 +144,33 @@ describe('revoking Sign in with Apple when an account is deleted', () => {
     await expect(revokeAppleSignIn('member')).resolves.toBe('failed');
     h.revoke.mockRejectedValueOnce(new Error('offline'));
     await expect(revokeAppleSignIn('member')).resolves.toBe('failed');
-    h.configured.mockReturnValueOnce(false);
+  });
+  it('lets the purge delete the account when a kept token can never be revoked: keys removed, store key changed, unknown client', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    h.tokens.mockResolvedValue({ data: [{ client: 'app', ciphertext: 'sealed:r-app', iv: 'iv' }, { client: 'web', ciphertext: 'sealed:r-web', iv: 'iv' }], error: null });
+    // The owner removed APPLE_PRIVATE_KEY or APPLE_SERVICES_ID after people signed up with Apple: every later pass is the same.
+    h.configured.mockReturnValue(false);
+    await expect(revokeAppleSignIn('member')).resolves.toBe('unrevocable');
+    await expect(revokeAppleSignIn('member')).resolves.toBe('unrevocable');
+    expect(h.revoke).not.toHaveBeenCalled();
+    h.configured.mockReturnValue(true);
+    h.revoke.mockResolvedValue(true);
+    h.tokens.mockResolvedValueOnce({ data: [{ client: 'web', ciphertext: 'unreadable', iv: 'iv' }, { client: 'app', ciphertext: 'sealed:r-app', iv: 'iv' }], error: null });
+    await expect(revokeAppleSignIn('member')).resolves.toBe('unrevocable');
+    expect(h.revoke.mock.calls).toEqual([['app', 'r-app']]);
+    h.tokens.mockResolvedValueOnce({ data: [{ client: 'tv', ciphertext: 'sealed:r-tv', iv: 'iv' }], error: null });
+    await expect(revokeAppleSignIn('member')).resolves.toBe('unrevocable');
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[apple-login\] \d Apple authorization\(s\) could not be revoked/));
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/member|r-app|r-web|sealed/);
+    warn.mockRestore();
+  });
+  it('still asks for another pass when a passing failure meets a token that can never be revoked', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    h.tokens.mockResolvedValue({ data: [{ client: 'app', ciphertext: 'unreadable', iv: 'iv' }, { client: 'web', ciphertext: 'sealed:r-web', iv: 'iv' }], error: null });
+    h.revoke.mockRejectedValueOnce(new Error('offline'));
     await expect(revokeAppleSignIn('member')).resolves.toBe('failed');
-    h.tokens.mockResolvedValueOnce({ data: [{ client: 'web', ciphertext: 'unreadable', iv: 'iv' }], error: null });
-    await expect(revokeAppleSignIn('member')).resolves.toBe('failed');
+    h.revoke.mockResolvedValueOnce(true);
+    await expect(revokeAppleSignIn('member')).resolves.toBe('unrevocable');
+    warn.mockRestore();
   });
 });

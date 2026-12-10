@@ -1,6 +1,9 @@
 // Sign in with Apple accounts: the same rules as googleLoginAccounts.ts, never weaker. An Apple subject signs in only
 // to the account it created; an address already in use is a conflict (no linking by email); a new account needs
 // the same profile; an account with two-step sign-in is refused; the session is the same one-time magic-link hash.
+// TWIN: lookup, validatedProfile and issueAppleSession are googleLoginAccounts.ts's with Apple's subject key and lookup
+// function. A new session check (ban, confirmation, two-step, assurance level, the creation race) added to either
+// file belongs in both.
 import { lookupHandles } from './usernames.js';
 import { getSupabaseAdmin } from './supabase.js';
 import { dobProblem, USERNAME_REGEX } from './signupValidation.js';
@@ -119,24 +122,39 @@ export async function issueAppleSession(identity: AppleLoginIdentity, profile?: 
 }
 
 /**
- * Revoke an account's Sign in with Apple authorization, as Apple requires when an account is deleted. For the
- * account-deletion purge: call it BEFORE deleting the auth user (the token rows go with the user). Idempotent:
- * revoking twice is accepted by Apple.
- * - 'none': nothing to revoke (never signed in with Apple, or Apple sign-in was never set up).
+ * What revoking an account's Sign in with Apple authorization came to. Only 'failed' asks for another pass; every
+ * other outcome lets the account-deletion purge carry on and delete the account.
  * - 'revoked': every kept token was revoked.
- * - 'failed': try again on the purge's next pass (Apple or the database could not be reached, or the keys are gone).
+ * - 'none': nothing to revoke (never signed in with Apple, or the Apple SQL was never applied).
+ * - 'unrevocable': a kept token can never be revoked from here, whatever a later pass does: the owner removed the
+ *   Apple keys, the secure store's key changed so the token no longer opens, or the row names an unknown client.
+ * - 'failed': Apple, the network or the database failed for now: try again on the purge's next pass.
  */
-export async function revokeAppleSignIn(userId: string): Promise<'revoked' | 'none' | 'failed'> {
+export type AppleRevocation = 'revoked' | 'none' | 'unrevocable' | 'failed';
+
+/**
+ * Revoke an account's Sign in with Apple authorization, as Apple requires when an account is deleted. For the
+ * account-deletion purge: call it BEFORE deleting the auth user (the token rows go with the user), retry the pass
+ * only on 'failed', and delete the account on any other outcome (AppleRevocation). Idempotent: Apple accepts a
+ * token revoked twice. A passing failure on one token wins over a permanent one on another, so the next pass still
+ * revokes what it can.
+ */
+export async function revokeAppleSignIn(userId: string): Promise<AppleRevocation> {
   const { data, error } = await getSupabaseAdmin().rpc('apple_login_tokens', { p_user: userId });
   if (error) return (error as { code?: string }).code === 'PGRST202' ? 'none' : 'failed';
   const rows = (Array.isArray(data) ? data : []) as Array<{ client: string; ciphertext: string; iv: string }>;
   if (!rows.length) return 'none';
-  let ok = true;
+  let failed = false;
+  let unrevocable = 0;
   for (const row of rows) {
     const client: AppleClient | null = row.client === 'web' || row.client === 'app' ? row.client : null;
     const refreshToken = client ? decryptSecret(row.ciphertext, row.iv) : null;
-    if (!client || !refreshToken || !appleConfigured(client)) { ok = false; continue; }
-    try { if (!await revokeAppleToken(client, refreshToken)) ok = false; } catch { ok = false; }
+    if (!client || !refreshToken || !appleConfigured(client)) { unrevocable += 1; continue; }
+    try { if (!await revokeAppleToken(client, refreshToken)) failed = true; } catch { failed = true; }
   }
-  return ok ? 'revoked' : 'failed';
+  if (failed) return 'failed';
+  if (!unrevocable) return 'revoked';
+  // A count only: no ids, addresses or tokens in logs.
+  console.warn(`[apple-login] ${unrevocable} Apple authorization(s) could not be revoked: the Apple keys or the secure store's key changed, or the client is unknown`);
+  return 'unrevocable';
 }

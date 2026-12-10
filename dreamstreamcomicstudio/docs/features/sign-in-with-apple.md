@@ -9,9 +9,11 @@ unchanged. It stays hidden until the owner sets the Apple keys below and applies
 
 - **Continue with Apple** sits above Continue with Google on the sign-in and sign-up card (`components/AuthPage.tsx`,
   `components/AppleSignInButton.tsx`), full width and as tall as Google's (44 px on touch), with Apple's logo and
-  wording. It follows Apple's colours: black with a white mark on a light page, white with a black mark on a dark
-  one (the ink fill with the canvas for the label, so every theme gets the right one). "Or continue with email"
-  follows the provider buttons. The button exists only when `GET /api/auth/apple/status` says `enabled`.
+  wording. It uses the styles Apple's guidelines allow: on a light page "white with outline" (the Button `outline`
+  variant, the same look as Google's, an ink mark and label), so "Enter Studio" stays the card's one primary; on a
+  dark page "white", the only style Apple allows there (the ink fill with the canvas for the mark and label), a
+  named exception to "one primary per view" (`docs/design/clean-and-smooth.md` §6). "Or continue with email" follows
+  the provider buttons. The button exists only when `GET /api/auth/apple/status` says `enabled`.
 - Pressing it asks for the verification challenge first when Turnstile is on (as Google does), then goes to Apple.
   "Connecting to Apple…" shows meanwhile, and Google's button and the email form wait.
 - **A returning person** (their Apple account already made a DreamStream account) is signed in and lands where Google
@@ -89,8 +91,9 @@ The app uses the native Sign in with Apple sheet and the same accounts. It is wr
 4. Replies: `200 { tokenHash }` (sign in: `supabase.auth.verifyOTP(tokenHash:type: .magiclink)` in the Supabase Swift
    SDK); `200 { needsProfile: true, firstName, lastName, email, privateEmail, grant }` (show the profile step, then
    `POST /api/auth/apple/native/complete` with `{ grant, nonce, profile: { username, firstName, lastName?, dob,
-   acceptedTerms: true, referralCode? } }`, which answers `{ tokenHash }`, a 422 with a fresh `grant` to correct the
-   profile, or an error); `409 { code: 'email-conflict' }`; `400 { message }` (could not be verified, or an address
+   acceptedTerms: true, referralCode? } }` (`referralCode`: the 32 lowercase hex characters of the member referral
+   link the app was opened from, credited as on the web; anything else is ignored), which answers `{ tokenHash }`, a
+   422 with a fresh `grant` to correct the profile, or an error); `409 { code: 'email-conflict' }`; `400 { message }` (could not be verified, or an address
    Apple does not host); `503` (Apple or the backend is unavailable: try again from the sheet, since a code works once).
 5. `GET /api/auth/apple/status` answers `{ enabled, native }`; the app shows its Apple button only when `native` is
    true.
@@ -104,9 +107,18 @@ address, the same as Google's routes).
 Apple requires an app to revoke a person's Sign in with Apple authorization when their account is deleted. Every
 sign-in keeps the newest refresh token Apple returned, per client (web or app), encrypted with the backend's secure
 store (`apple_login_private.tokens`). `revokeAppleSignIn(userId)` in `server/src/services/appleLoginAccounts.ts`
-revokes each kept token with Apple (`/auth/revoke`) and answers `'revoked'`, `'none'` (never signed in with Apple, or
-the Apple tables were never applied) or `'failed'` (try again on the next pass). The account-deletion purge calls it
-**before** it deletes the auth user, because the token rows go with the user. Calling it twice is harmless.
+revokes each kept token with Apple (`/auth/revoke`) and answers one of four outcomes (`AppleRevocation`):
+
+| Outcome | When | The purge |
+| --- | --- | --- |
+| `'revoked'` | every kept token was revoked | deletes the account |
+| `'none'` | never signed in with Apple, or the Apple SQL was never applied | deletes the account |
+| `'unrevocable'` | a kept token can never be revoked from here: the owner removed the Apple keys after people signed up, the secure store's key changed so the token no longer opens, or a row names an unknown client. A later pass would find the same, so waiting would only keep the account past its 30 days (owner decision 29). One warning with a count, no ids. | deletes the account |
+| `'failed'` | Apple, the network or the database failed for now | retries the account on its next pass |
+
+Only `'failed'` is retried. When one token fails for now and another can never be revoked, the answer is `'failed'`,
+so the next pass still revokes what it can. The account-deletion purge calls it **before** it deletes the auth user,
+because the token rows go with the user. Calling it twice is harmless: Apple accepts a token revoked twice.
 
 ## Setup for the owner
 
@@ -150,12 +162,16 @@ until configured, the authorize URL, the web and native exchanges), `appleLoginA
 first-sign-in name, no linking by email, two-step accounts, referrals, the kept token, `revokeAppleSignIn`),
 `server/src/routes/appleLogin.test.ts` (status, the challenge and origin rules, the form post once, complete, the
 native exchange and its completion, web and app grants never crossing), `server/sql/tests/apple_login.test.sql`,
-`services/appleSignIn.test.ts`, `components/AuthPage.apple.test.tsx`. Google's and email's tests are untouched.
+`services/appleSignIn.test.ts`, `components/AuthPage.apple.test.tsx`, and the QA scene `qa/app/scenes/auth-apple.tsx` (the
+sign-in card with Apple and Google offered, for the layout smoke, overflow and declutter loops). Google's and email's
+tests are untouched.
 
 ## Left for later
 
 - Linking an existing email or Google account to Apple: Google does not link either; it would need the owner's
   approval as a change to sign-in.
 - Apple's server-to-server notifications (consent withdrawn, relay forwarding turned off): not needed to sign in.
-- A QA scene: Apple's black or white fill counts as a second primary in the declutter rubric, whose baselines may
-  not grow; the component tests cover the button.
+- One provider-parameterized flow store, account issuer and client attempt for Google and Apple. The Apple files are
+  Google's with Apple's table, subject key and paths, because sharing them means editing Google's sign-in files, which
+  this change left byte for byte as they were; that refactor needs the owner's approval. Until then each Apple file
+  names its Google twin at the top (TWIN), so a fix to one provider's session checks lands in both.

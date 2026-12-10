@@ -1,6 +1,7 @@
 // Continue with Apple on the web (docs/features/sign-in-with-apple.md): googleSignIn.ts's flow for Apple. The tab keeps
 // a secret; the backend gets only its hash, Apple posts back to the backend, and the tab finishes with a one-time
 // grant from the URL fragment, so only the tab that started can finish. The session is the same magic-link hash.
+// TWIN: googleSignIn.ts with Apple's storage key and paths; a fix to the attempt or its finish belongs in both.
 import { AUTH_WORKSPACE_PATHS, authWorkspace, type AuthWorkspace } from '../shared/authWorkspace';
 import { FRAMED_LINK_MESSAGE, inFrame } from './authLink';
 import { buildApiUrl } from './clientConfig';

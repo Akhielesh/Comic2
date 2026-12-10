@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Continue with Apple on the sign-in card (docs/features/sign-in-with-apple.md): hidden until the backend says the
-// owner configured it, Apple's black-or-white button above Google's, the same verification challenge, the profile
-// step for a new account (Apple's first-time name, the Hide My Email words) and the existing-account way out.
+// owner configured it, Apple's white-with-outline (light) or white (dark) button above Google's, the same verification
+// challenge, the profile step for a new account (Apple's first-time name, the Hide My Email words) and the
+// existing-account way out.
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +22,8 @@ vi.mock('../services/clientConfig', () => ({ turnstileEnabled: () => apple.captc
 
 import { AuthPage } from './AuthPage';
 import { googleSignInAvailable } from '../services/googleSignIn';
-import { APPLE_BUTTON } from './AppleSignInButton';
+import { APPLE_BUTTON_DARK } from './AppleSignInButton';
+import { BUTTON_VARIANT } from './ds/Button';
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const available = async () => true;
@@ -47,13 +49,19 @@ describe('Continue with Apple', () => {
     expect(screen.queryByText('Or continue with email')).toBeNull();
   });
 
-  it("sits above Google in Apple's ink-on-paper colours and starts with the requested workspace", async () => {
+  it("sits above Google, outlined like it in light and white in dark, and starts with the requested workspace", async () => {
     vi.mocked(googleSignInAvailable).mockResolvedValueOnce(true);
     page({ initialMode: 'signup', returnToWorkspace: 'voice', checkAppleAvailability: available });
     const button = await screen.findByRole('button', { name: 'Continue with Apple' });
     const google = screen.getByRole('button', { name: 'Continue with Google' });
     expect(button.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const cls of APPLE_BUTTON.split(' ')) expect(button.className.split(/\s+/)).toContain(cls);
+    const classes = button.className.split(/\s+/);
+    // Light: Apple's "white with outline", Google's outline look, so the form's submit stays the card's one primary.
+    for (const cls of BUTTON_VARIANT.outline.split(' ')) expect(classes).toContain(cls);
+    expect(google.className.split(/\s+/)).toEqual(expect.arrayContaining(BUTTON_VARIANT.outline.split(' ')));
+    expect(classes.filter(cls => !cls.startsWith('dark:') && /--ds-(?:ink|accent)/.test(cls) && cls.startsWith('bg-'))).toEqual([]);
+    // Dark: Apple's "white", the only style Apple allows on a dark background.
+    for (const cls of APPLE_BUTTON_DARK.split(' ')) expect(classes).toContain(cls);
     expect(button.className).not.toContain('--ds-on-accent');
     expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByText('Or continue with email')).toBeInTheDocument();

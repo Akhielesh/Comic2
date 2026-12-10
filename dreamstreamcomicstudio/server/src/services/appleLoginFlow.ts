@@ -1,6 +1,9 @@
 // Sign in with Apple's short-lived state and the two ways in (docs/features/sign-in-with-apple.md): the web's
 // authorization code flow (form_post to our callback) and the iOS app's identity token exchange. The state store is
 // googleLoginFlow.ts's, on its own table, so a Google grant is never an Apple one.
+// TWIN: saveAppleFlow and readAppleFlow are saveGoogleFlow and readGoogleFlow (googleLoginFlow.ts) on another table. A
+// fix to either pair belongs in both, until one provider-parameterized store replaces them (an owner-approved change,
+// since it edits Google's sign-in files).
 import { createHash, randomBytes } from 'node:crypto';
 import { APPLE_BUNDLE_ID, APPLE_LOGIN_REDIRECT_URL, APPLE_SERVICES_ID } from '../config.js';
 import { decryptSecret, encryptSecret, isSecureStoreAvailable } from '../lib/secureStore.js';
@@ -21,17 +24,26 @@ interface AuthorizeData { origin: string; nonce: string }
 export interface AppleCompletion { identity: AppleLoginIdentity; authoritativeEmail: boolean; origin: string; client: AppleClient; refreshToken: string | null }
 interface Stages { authorize: AuthorizeData; complete: AppleCompletion }
 
-/** Hidden until configured: each way in only with the owner's keys, the secure store and the SQL applied. */
+/** A user id no account has: the readiness probe's primary-key read of apple_login_private.tokens finds nothing. */
+const NO_USER = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * Hidden until configured: each way in only with the owner's keys, the secure store and the SQL applied. It runs on
+ * every sign-in card (`/status`) and every start, so it only touches indexes: a head read of the flows table and
+ * apple_login_tokens for no user (a primary-key read). apple_login.sql is one transaction, so that function answering
+ * means lookup_apple_login and the rest are there too. (lookup_apple_login itself would read every auth user for its
+ * email check.)
+ */
 export async function appleLoginReadiness(): Promise<{ web: boolean; native: boolean }> {
   const web = appleConfigured('web') && APPLE_LOGIN_REDIRECT_URL.startsWith('https://');
   const native = appleConfigured('app');
   if ((!web && !native) || !isSecureStoreAvailable()) return { web: false, native: false };
   const db = getSupabaseAdmin();
-  const [flows, bindings] = await Promise.all([
+  const [flows, tokens] = await Promise.all([
     db.from(TABLE).select('id_hash', { head: true }).limit(1),
-    db.rpc('lookup_apple_login', { p_subject: '', p_email: '' }),
+    db.rpc('apple_login_tokens', { p_user: NO_USER }),
   ]);
-  const ready = !flows.error && !bindings.error;
+  const ready = !flows.error && !tokens.error;
   return { web: ready && web, native: ready && native };
 }
 
