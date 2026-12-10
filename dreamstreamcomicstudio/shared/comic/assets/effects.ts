@@ -17,8 +17,8 @@ import { panelBoxesFor } from '../pageGeometry.js';
 import { fxDefaultsOf, latestFxGenerator } from '../fx/registry.js';
 import { fxName } from '../fx/names.js';
 import type { FxParamValue, LayerFx } from '../fx/types.js';
-import { sfxStyleIds, sfxStylePatch, type DrawnSfxEffect } from '../lettering/sfxCatalog.js';
-import type { SfxEffect } from '../lettering/style.js';
+import { sfxStylePatch } from '../lettering/sfxCatalog.js';
+import { SFX_EFFECTS, type SfxEffect } from '../lettering/style.js';
 import { IN_ART_LETTERING_NOTE } from '../pro/types.js';
 
 // ── The tiles ────────────────────────────────────────────────────────────────
@@ -135,7 +135,8 @@ export const removeEffectOps = (page: Pick<Page, 'id' | 'layers'>, ids: readonly
     .filter((l) => ids.includes(l.id))
     .map((l): DocOp => ({ op: 'layer', pageId: page.id, id: l.id, patch: null }));
 
-export type EffectEdit = { ok: true; ops: DocOp[]; label: string; id: string } | { ok: false; reason: string };
+/** A tile or sound word placed (its ops, Undo label and new id), or refused in words. `reason` reads on both (undefined when placed). */
+export type EffectEdit = { ok: true; ops: DocOp[]; label: string; id: string; reason?: undefined } | { ok: false; reason: string };
 
 /** Lower-cased first letter ("Add speed lines"). */
 const lowerFirst = (s: string) => (s ? s[0].toLowerCase() + s.slice(1) : s);
@@ -189,7 +190,7 @@ export const SOUND_WORDS: readonly SoundWord[] = Object.freeze([
 /** The longest sound word a tile or the Director writes. */
 export const SOUND_WORD_MAX = 24;
 /** The faces a sound word may take here: the base SFX faces every comic draws. */
-export const SOUND_FACES: readonly DrawnSfxEffect[] = sfxStyleIds();
+export const SOUND_FACES: readonly SfxEffect[] = SFX_EFFECTS;
 export const isSoundFace = (v: unknown): v is SfxEffect => typeof v === 'string' && (SOUND_FACES as readonly string[]).includes(v);
 
 /** A sound word as typed: spaces folded, at most SOUND_WORD_MAX characters; '' when nothing is left. */

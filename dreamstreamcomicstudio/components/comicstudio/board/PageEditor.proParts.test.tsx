@@ -54,12 +54,13 @@ const stub = (id: ProEditPartId, extra: Partial<ProPartModule> = {}): ProPartMod
 });
 const SAMPLE: ProSample = { id: 'action-hit', kind: 'recipe', name: 'Action hit', label: "Apply 'Action hit' · Free", ops: [] };
 
-/** A part a test leaves out: not ready. The real inspector and layers parts are ready since PE-INSPECT merged. */
+/** A part a test leaves out: not ready. The real inspector and layers parts are ready since PE-INSPECT merged, and the
+ *  real assets part (the Effects picker) since fn-effects. */
 const absent = (id: ProEditPartId): ProPartModule => ({ part: { id, ready: false } });
 const reader =
   (parts: Partial<Record<ProEditPartId, ProPartModule>>) =>
   (id: ProEditPartId): ProPartModule =>
-    parts[id] ?? (id === 'inspector' || id === 'layers' ? absent(id) : partModule(id));
+    parts[id] ?? (id === 'inspector' || id === 'layers' || id === 'assets' ? absent(id) : partModule(id));
 
 const DESKTOP = formFactorFor({ w: 1280, h: 800 });
 const WIDE = formFactorFor({ w: 1440, h: 900 });
@@ -90,11 +91,12 @@ const open = (o: {
 const ALL = { inspector: stub('inspector'), layers: stub('layers'), assets: stub('assets') };
 
 describe('the real parts: the merged packages mount theirs, the stubs mount nothing', () => {
-  it('inspector and layers (PE-INSPECT) mount lazily, compose (PE-COMPOSE) unlocks Shapes; assets and animate stay stubs, no samples (flag on, Pro)', () => {
+  it('inspector and layers (PE-INSPECT) and assets (fn-effects) mount lazily, compose (PE-COMPOSE) unlocks Shapes; animate stays a stub, no samples (flag on, Pro)', () => {
     const parts = mountedParts(true, true);
     expect(parts.inspector).toBeTruthy();
     expect(parts.layers).toBeTruthy();
-    expect({ ...parts, inspector: undefined, layers: undefined }).toEqual({ inspector: undefined, layers: undefined, assets: undefined, animate: undefined, compose: true, samples: [] });
+    expect(parts.assets).toBeTruthy();
+    expect({ ...parts, inspector: undefined, layers: undefined, assets: undefined }).toEqual({ inspector: undefined, layers: undefined, assets: undefined, animate: undefined, compose: true, samples: [] });
   });
   it('the flag gates every part on its own: all parts ready, flag off, nothing mounts', () => {
     const allReady = reader({ ...ALL, animate: stub('animate'), compose: { part: { id: 'compose', ready: true } }, assets: stub('assets', { samples: [SAMPLE] }) });
