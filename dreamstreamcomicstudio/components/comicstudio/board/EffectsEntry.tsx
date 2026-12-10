@@ -1,0 +1,68 @@
+// The way into the Effects drawer from the page editor (fn-effects; docs/features/pro-edit.md § Effects for everyone):
+// "Effects · Free" beside Layout and Page design in the page actions, on a drawn page whose art the owner may see. Thin:
+// the drawer and its catalogue load when it first opens (editor/assets/EffectsDrawer), so the editor's first load never
+// carries them.
+
+import React, { Suspense, useRef, useState } from 'react';
+import { Sparkles } from 'lucide-react';
+import type { Page } from '../../../shared/comic/doc';
+import { canServeToOwner } from '../../../shared/comic/safety';
+import type { StudioController } from '../types';
+import { GhostButton } from './ui';
+
+const EffectsDrawer = React.lazy(() => import('../editor/assets/EffectsDrawer'));
+
+/** The page carries a drawing the owner may see, with panels to put effects in. */
+export const effectsButtonShown = (page: Page | null | undefined): boolean =>
+  !!page && page.render.status === 'ready' && !!page.render.asset?.path && canServeToOwner(page.render.asset) && page.panels.length > 0;
+
+export interface EffectsButtonProps {
+  studio: StudioController;
+  page: Page;
+  /** The panel it opens on (the editor's "Where" panel). */
+  panelId?: string;
+  editionLang?: string;
+  sourceName?: string;
+  onSelectLayer?: (id: string) => void;
+  disabled?: boolean;
+}
+
+export const EffectsButton: React.FC<EffectsButtonProps> = ({ studio, page, panelId, editionLang, sourceName, onSelectLayer, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  if (!effectsButtonShown(page)) return null;
+  return (
+    <>
+      <span ref={anchor} className="inline-flex min-w-0">
+        <GhostButton
+          size="sm"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Effects for page ${page.n}, free`}
+          disabled={disabled}
+          onClick={() => setOpen((o) => !o)}
+          className="min-w-0"
+          data-testid="editor-effects"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">Effects</span>
+          <span className="shrink-0 text-[var(--ds-muted)]">Free</span>
+        </GhostButton>
+      </span>
+      {open && (
+        <Suspense fallback={null}>
+          <EffectsDrawer
+            open
+            onClose={() => setOpen(false)}
+            anchorRef={anchor}
+            studio={studio}
+            pageId={page.id}
+            {...(panelId ? { panelId } : {})}
+            {...(editionLang ? { editionLang } : {})}
+            {...(sourceName ? { sourceName } : {})}
+            {...(onSelectLayer ? { onSelectLayer } : {})}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+};

@@ -59,7 +59,7 @@ import {
   WandSparkles,
   X
 } from 'lucide-react';
-import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
+import { artModeOf, findPage, knownLayersOf, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
@@ -173,6 +173,7 @@ import {
   type ToolsDetent
 } from '../mobile/editor/editorModel';
 import { PageDesignButton } from './PageDesignEntry';
+import { EffectsButton } from './EffectsEntry';
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
 const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
@@ -182,6 +183,8 @@ const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
 /** Layout mode (LAY-3; docs/features/pro-edit.md § Layout mode): the page's frames by hand, loaded when the mode opens. */
 const LayoutModeLazy = React.lazy(() => import('../layout/LayoutMode'));
+// fn-effects: the selected overlay's handles (the transform engine loads with them, never in the first load).
+const OverlayHandlesLazy = React.lazy(() => import('../editor/stage/OverlayHandles'));
 
 type Mode = EditorMode;
 
@@ -894,6 +897,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const layoutView = useMemo(() => layoutModeOf(doc, sourcePage, studio.caps), [doc, sourcePage, studio.caps]);
   /** The doc as a Layout gesture leaves it (the page re-crops under the finger); null between gestures. */
   const [layoutPreview, setLayoutPreview] = useState<ComicDoc | null>(null);
+  /** The doc as an overlay drag leaves it (fn-effects: the effect follows the finger); null between gestures. */
+  const [overlayPreview, setOverlayPreview] = useState<ComicDoc | null>(null);
   /** Where Layout mode's panel bar goes (a dock, a rail or the popover's layer, in the stage, outside the zoom). */
   const [layoutBarHost, setLayoutBarHost] = useState<HTMLDivElement | null>(null);
   const [layoutDockRef, layoutDock] = useElementSize<HTMLDivElement>();
@@ -935,8 +940,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     () => (mode === 'layout' && layoutPreview ? (lang ? editionViewDoc(layoutPreview, lang) : layoutPreview) : null),
     [mode, layoutPreview, lang]
   );
-  const stageDoc = layoutLive ?? vDoc;
-  const stagePage = layoutLive?.pages.find((p) => p.id === sourcePage.id) ?? page;
+  const overlayLive = useMemo(
+    () => (!layoutLive && overlayPreview ? (lang ? editionViewDoc(overlayPreview, lang) : overlayPreview) : null),
+    [layoutLive, overlayPreview, lang]
+  );
+  const stageDoc = layoutLive ?? overlayLive ?? vDoc;
+  const stagePage = (layoutLive ?? overlayLive)?.pages.find((p) => p.id === sourcePage.id) ?? page;
   const sourceName = languageLabel(doc.format.language);
   const switchOptions = useMemo(() => languageSwitchOptions(doc), [doc]);
   const editionTexts = useMemo(() => {
@@ -1081,6 +1090,16 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const selectLayers = (ids: readonly string[]) => {
     selection.clear();
     studio.setSelection?.(ids.length ? { pageId: sourcePage.id, lineIds: [], layerIds: [...new Set(ids)], surface: 'page_editor' } : null);
+  };
+  // fn-effects: the selected overlay whose handles show on the page (the first one this build draws), and its removal
+  // (overlays are the same in every language, so it goes to the stored page even while an edition is shown).
+  const handleLayerId =
+    studio.selection?.pageId === sourcePage.id ? studio.selection.layerIds?.find((id) => knownLayersOf(sourcePage).some((l) => l.id === id)) : undefined;
+  /** The Effects drawer opens on the editor's "Where" panel. */
+  const effectsPanelId = panelN ? sourcePage.panels.find((p) => p.n === panelN)?.id : undefined;
+  const removeOverlay = (id: string, name: string) => {
+    void studio.patch([{ op: 'layer', pageId: sourcePage.id, id, patch: null }], { undo: true, label: `Remove ${name.toLowerCase()}` });
+    selectLayers([]);
   };
   const requestedKey = requestedLineIds?.join('|') ?? '';
   const lastRequestedRef = useRef(requestedKey);
@@ -2165,6 +2184,20 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                     <ShapePlaceLayerLazy doc={doc} page={sourcePage} onPlace={placeShape} onRefused={setNotice} />
                   </Suspense>
                 )}
+                {handleLayerId && mode !== 'markup' && !layoutOn && !(pro.pro && tool === 'shapes') && (
+                  <Suspense fallback={null}>
+                    <OverlayHandlesLazy
+                      doc={doc}
+                      page={sourcePage}
+                      layerId={handleLayerId}
+                      onPreview={setOverlayPreview}
+                      onCommit={(ops, label) => void studio.patch(ops, { undo: true, label })}
+                      onRemove={removeOverlay}
+                      onDone={() => selectLayers([])}
+                      onNotice={setNotice}
+                    />
+                  </Suspense>
+                )}
                 {layoutOn && layoutView.on && (
                   <Suspense fallback={null}>
                     <LayoutModeLazy
@@ -2390,6 +2423,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             </Suspense>
           )}
           <PageDesignButton studio={studio} doc={doc} pageId={sourcePage.id} />
+          <EffectsButton
+            studio={studio}
+            page={sourcePage}
+            disabled={busy || artBlocked}
+            {...(effectsPanelId ? { panelId: effectsPanelId } : {})}
+            {...(lang ? { editionLang: lang, sourceName } : {})}
+            onSelectLayer={(id) => selectLayers([id])}
+          />
           {editable && (
             <GhostButton
               size="sm"
