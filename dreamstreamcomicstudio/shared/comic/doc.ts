@@ -500,7 +500,12 @@ export interface CompositionParams {
   mirror?: true;
   /** 1-based panel that is the star (the hero slot). */
   hero?: number;
+  /** LAY-3 Breathing room: the extra white between pictures (page units, 0–COMPOSE_LIMITS.spaceMax). */
+  space?: number;
 }
+
+/** LAY-3: the composition id of a page laid out by hand (no catalog entry; its frames are its layout). */
+export const CUSTOM_COMPOSITION = 'custom';
 
 /** A composed cell's shape (LAY-2): a convex polygon in its frame's units (x0,y0,x1,y1,…; 3–8 points), or an ellipse. */
 export type CellShape = { kind: 'poly'; pts: number[] } | { kind: 'ellipse' };
@@ -3097,6 +3102,7 @@ export const normalizePageComposition = (raw: unknown, panels: number, panelIds?
     if (typeof p.split === 'number' && Number.isFinite(p.split)) next.split = Math.round(Math.min(0.7, Math.max(0.3, p.split)) * 100) / 100;
     if (p.mirror === true) next.mirror = true;
     if (typeof p.hero === 'number' && Number.isInteger(p.hero) && p.hero >= 1 && p.hero <= Math.max(1, panels)) next.hero = p.hero;
+    if (typeof p.space === 'number' && Number.isFinite(p.space) && p.space > 0) next.space = Math.round(Math.min(COMPOSE_LIMITS.spaceMax, p.space) * 1000) / 1000;
     if (Object.keys(next).length) out.params = next;
   }
   // LAY-2: a cells composition's shapes, edges and shadow (numbers, known words and panel ids only).

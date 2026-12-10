@@ -10,7 +10,7 @@
 // page's panel count is a re-crop: only the frames and the composition change; the sentence, the sizes, the cuts and
 // the drawing stay (free, never out of date: frames are not hashed).
 
-import { artModeOf, normalizePageComposition, type Box, type CellEdge, type CellShape, type ComicDoc, type Page, type PageComposition, type PanelSize } from '../doc.js';
+import { artModeOf, CUSTOM_COMPOSITION, normalizePageComposition, type Box, type CellEdge, type CellShape, type ComicDoc, type Page, type PageComposition, type PanelSize } from '../doc.js';
 import type { DocOp } from '../ops.js';
 import { aspectValue } from './family.js';
 import { compositionById, drawableFor, isCellsEntry, suitsAspect, suitsKind, type CompositionEntry } from './catalog.js';
@@ -27,6 +27,11 @@ export type CompositionOp = {
    * panel's frame box back (null: the panel had no frame).
    */
   restore?: { layout: string; sizes: PanelSize[]; frames?: (Box | null)[] };
+  /**
+   * LAY-3 (a hand edit): set the composition only; the sentence, sizes and frames stay as they are (the edit's own
+   * page_frames op shapes them). Always the person's; the inverse is the restore form above.
+   */
+  keep?: true;
 };
 
 export const COMPOSITION_CLIENT_OPS = ['page_composition'] as const;
@@ -116,6 +121,12 @@ export const applyCompositionOp = (doc: ComicDoc, op: CompositionOp): ComicDoc =
   const panelIds = page.panels.map((p) => p.id);
   let composition = raw ? normalizePageComposition(raw, page.panels.length, panelIds) : undefined;
   if (raw && !composition) return doc;
+  if (op.keep && !op.restore) {
+    // A hand edit's composition: nothing but the composition changes (normalized against the page's panels now).
+    if (!composition || composition.by !== 'person') return doc;
+    const kept = composition;
+    return withPage(doc, page.id, (p) => ({ ...p, composition: kept }));
+  }
   const framesMode = artModeOf(page) === 'panels';
   let layout = page.layout;
   let sizes: PanelSize[] | undefined;
@@ -167,7 +178,9 @@ export const applyCompositionOp = (doc: ComicDoc, op: CompositionOp): ComicDoc =
 /** The page carries a cells plan that a new pick replaces (its planned frames go with it, outside frames mode). */
 const leavesCells = (page: Page): boolean => {
   const entry = page.composition ? compositionById(page.composition.id) : undefined;
-  return !!entry && isCellsEntry(entry) && page.panels.some((p) => !!p.frame);
+  // LAY-3: a page laid out by hand plans its frames the way a cells entry does.
+  const planned = (!!entry && isCellsEntry(entry)) || page.composition?.id === CUSTOM_COMPOSITION;
+  return planned && page.panels.some((p) => !!p.frame);
 };
 
 /** The composition with the entry's shapes, edges and shadow (planned), or without any (a row-safe entry). */

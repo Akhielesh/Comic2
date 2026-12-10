@@ -4,7 +4,8 @@
 // (server panelize/cells.ts measures how well the drawing followed). Pure.
 //
 // cellsMode(doc, page, caps) holds when all of these hold:
-//   • the page has a composition (row-safe: its cells are the layout as drawn; a cells entry: every panel is framed);
+//   • the page has a composition (row-safe: its cells are the layout as drawn; a cells entry or a page laid out by hand
+//     ('custom', LAY-3): every panel is framed);
 //   • the book's lettering is overlay (balloons sit on the cut panels, never painted into the art);
 //   • the book is not handmade;
 //   • the locked model has an object reference slot left for the guide (never its only one, so a style sample or a
@@ -12,7 +13,7 @@
 //   • COMIC_COMPOSED_PAGES lets this person have composed pages (composedPagesOn).
 
 import type { Box, CellEdge, CellShape, ComicDoc, Page } from '../doc.js';
-import { artModeOf } from '../doc.js';
+import { artModeOf, CUSTOM_COMPOSITION } from '../doc.js';
 import { COMPOSE_LIMITS } from '../limits.js';
 import { lockOf } from '../modelLock.js';
 import { resolveImageJob, type ImageModelSpec } from '../models.js';
@@ -53,6 +54,8 @@ const everyFramed = (page: Pick<Page, 'panels'>): boolean => page.panels.length 
  * runner read one rule.
  */
 export const cellsComposition = (page: Pick<Page, 'composition' | 'panels'>): boolean => {
+  // LAY-3: a page laid out by hand ('custom') draws into its own frames once every panel has one.
+  if (page.composition?.id === CUSTOM_COMPOSITION) return everyFramed(page);
   const entry = page.composition ? compositionById(page.composition.id) : undefined;
   if (!entry || entry.panels !== page.panels.length) return false;
   if (entry.rowSafe) return true;
@@ -80,7 +83,8 @@ export interface Cell {
  */
 export const cellsOf = (doc: Pick<ComicDoc, 'format'>, page: Page): Cell[] => {
   const entry = page.composition ? compositionById(page.composition.id) : undefined;
-  const framed = everyFramed(page) && (artModeOf(page) === 'panels' || (!!entry && !entry.rowSafe));
+  const custom = page.composition?.id === CUSTOM_COMPOSITION;
+  const framed = everyFramed(page) && (artModeOf(page) === 'panels' || custom || (!!entry && !entry.rowSafe));
   const boxes = framed ? page.panels.map((p) => ({ ...p.frame!.box })) : drawnLayoutBoxes(doc, page);
   const shapes = page.composition?.shapes ?? {};
   const edges = page.composition?.edges ?? {};

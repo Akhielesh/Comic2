@@ -272,5 +272,10 @@ export const COMPOSE_LIMITS = {
   /** measureCells: at least this is composed with slack ("cropped tight"); below it, the page is shown as drawn. */
   cellsLoose: 0.6,
   /** measureCells: the drawing may sit this far off its cells (a share of the page) and still be found. */
-  cellsShift: 0.03
+  cellsShift: 0.03,
+  // ── Shape it by hand (LAY-3) ──
+  /** A slanted line between pictures rises at most this much across its length (page units). */
+  slantMax: 0.12,
+  /** Breathing room: at most this much extra white between pictures (page units). */
+  spaceMax: 0.03
 } as const;

@@ -42,7 +42,7 @@ export const composeAspect = (doc: Pick<ComicDoc, 'format'>, page?: ComposePageS
 };
 
 /** Width / height of the page's drawing: its pixel size, else the aspect it was requested at. */
-const rasterAspectOf = (render: RenderState | undefined): number | undefined => {
+export const rasterAspectOf = (render: RenderState | undefined): number | undefined => {
   const a = render?.asset;
   if (a?.w && a?.h && a.w > 0 && a.h > 0) return a.w / a.h;
   const [w, h] = String(render?.aspect || '').split(':').map(Number);

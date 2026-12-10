@@ -601,3 +601,35 @@ describe('page_composition (LAY-2: who may pick, cells, Undo frames)', () => {
     rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id, { restore: { ...base, frames: [{ x: 2, y: 0, w: 1, h: 1 }, null] } })]), 400);
   });
 });
+
+describe('page_composition (LAY-3: a page laid out by hand)', () => {
+  const ON = { ...DEFAULT_CAPS, composedPages: true };
+  const twoPanels = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.format = { ...doc.format, layoutFamily: 'quiet', lettering: 'overlay' };
+    doc.pages[0] = { ...doc.pages[0], panels: doc.pages[0].panels.slice(0, 2) };
+    return doc;
+  };
+  const keepOp = (doc: ComicDoc, composition: Record<string, unknown> | null, extra: Record<string, unknown> = {}) =>
+    ({ op: 'page_composition', pageId: doc.pages[0].id, composition, keep: true, ...extra });
+  const custom = { id: 'custom', v: 1, by: 'person' };
+
+  it('a hand edit keeps the person’s own layout: only with composed pages on, and only as the person’s', () => {
+    const doc = twoPanels();
+    const [out] = sanitize(doc, [keepOp(doc, custom)], sctx({ caps: ON })) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', keep: true, composition: { id: 'custom', by: 'person' } });
+    expect(rejects(() => sanitize(doc, [keepOp(doc, custom)]), 403, 'FORBIDDEN').message).toBe('Page layouts are not on for this account yet.');
+    expect(rejects(() => sanitize(doc, [keepOp(doc, { ...custom, by: 'director' })], sctx({ caps: ON })), 400).message).toBe('Invalid layout.');
+    expect(rejects(() => sanitize(doc, [keepOp(doc, null)], sctx({ caps: ON })), 400).message).toBe('Nothing to change in the layout.');
+  });
+
+  it('nobody picks the hand layout from the catalog; an Undo may put it back', () => {
+    const doc = twoPanels();
+    const pick = { op: 'page_composition', pageId: doc.pages[0].id, composition: custom };
+    expect(rejects(() => sanitize(doc, [pick], sctx({ caps: ON })), 400).message).toBe('That layout is not in the studio.');
+    const undo = { ...pick, restore: { layout: doc.pages[0].layout, sizes: doc.pages[0].panels.map((p) => p.size) } };
+    const [out] = sanitize(doc, [undo]) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', composition: { id: 'custom' } });
+    expect((out as { keep?: true }).keep).toBeUndefined();
+  });
+});
