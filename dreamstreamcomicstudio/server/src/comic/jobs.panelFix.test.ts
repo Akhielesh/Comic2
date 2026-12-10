@@ -14,6 +14,7 @@ import { aspectRatioOf } from '../../../shared/comic/models.js';
 import type { PriceBook } from '../../../shared/comic/modelLock.js';
 import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
 import { panelCheckPendingLine, panelFixJobs } from '../../../shared/comic/panelFix.js';
+import { cropReach, extendBox } from '../../../shared/comic/panelize/reach.js';
 import { estimateDocJobs } from '../../../shared/comic/plan.js';
 import { decodeImageDataUrl } from './assets.js';
 import { runDirectorTurn } from './director.js';
@@ -291,6 +292,67 @@ describe('a tapped fix: starts at once, states its price, redraws only that pane
     expect(page.render.error).toMatch(/couldn't be put into the page\. Nothing on the page changed/);
     expect(session.doc.spend.entries.some((e) => /not placed/.test(e.label))).toBe(true);
     expect(page.balloons).toEqual(BALLOONS);
+  });
+});
+
+describe('Redraw panel N to fit (LAY-3: a frame reshaped by hand past its drawing)', () => {
+  /** Page 1 shown in frames, panel 2's frame narrowed by hand: its picture no longer fits it. */
+  const reshapedDoc = (): ComicDoc => {
+    const doc = fixableDoc();
+    const page = doc.pages[0];
+    doc.pages[0] = { ...page, artMode: 'panels', panels: page.panels.map((p, i) => ({ ...p, frame: { box: i === 1 ? { x: 0, y: 0.5, w: 0.3, h: 0.5 } : { ...BOXES[i] } } })) };
+    return doc;
+  };
+  const fit = { type: 'fix_panel' as const, pageId: 'pg_1', panelId: 'pn_1_2', mode: 'extend' as const };
+
+  it('a tap starts at once and states its price; the panel is drawn into its cut grown to the frame, which becomes its cut', async () => {
+    const { session, ctx } = await setup(reshapedDoc());
+    const before = findPage(session.doc, 'pg_1')!;
+    expect(cropReach(session.doc, before, 'pn_1_2')!.fits).toBe(false);
+    const want = extendBox(session.doc, before, 'pn_1_2');
+    if (want.ok === false) throw new Error(want.reason);
+    const started = await startAction(ctx, fit, { confirmed: true });
+    expect(started.outcome.status).toBe('started');
+    expect(started.outcome.message).toMatch(/^Started drawing panel 2 on page 1 redrawn to its new shape \(≈ \$\d+\.\d{2,4} on /);
+    await started.done;
+    expect(ctx.imagesFake.calls).toHaveLength(1);
+    expect(ctx.imagesFake.calls[0].prompt).toMatch(/^Panel 2 in Image 1, a bounded comic panel crop, has a new shape: draw it again to fill the whole marked box/);
+    const page = findPage(session.doc, 'pg_1')!;
+    expect(page.render).toMatchObject({ status: 'ready', origin: 'edit', parentPath: own('p1') });
+    const cuts = page.render.cuts!.cuts;
+    expect(cuts.find((c) => c.panelId === 'pn_1_2')!.box).toEqual(want.box);
+    expect(cuts.find((c) => c.panelId === 'pn_1_1')!.box).toEqual(BOXES[0]);
+    expect(cuts.find((c) => c.panelId === 'pn_1_3')!.box).toEqual(BOXES[2]);
+    // The frame shows its whole picture again.
+    expect(cropReach(session.doc, page, 'pn_1_2')!.keep).toBeGreaterThan(0.97);
+    expect(page.balloons).toEqual(BALLOONS);
+  });
+
+  it('refuses before any spend, in plain words: a frame that already fits, a page not in frames, a marked area', async () => {
+    const { session, ctx } = await setup(reshapedDoc());
+    const fits = await startAction(ctx, { ...fit, panelId: 'pn_1_1' }, { confirmed: true });
+    expect(fits.outcome).toMatchObject({ status: 'blocked', message: 'Panel 1 already fits its drawing. Nothing was drawn or charged.' });
+    const region = await startAction(ctx, { ...fit, region: { x: 0.05, y: 0.6, w: 0.1, h: 0.1 } }, { confirmed: true });
+    expect(region.outcome.message).toBe('Redrawing panel 2 to fit takes the whole panel. Nothing was drawn or charged.');
+    const flat = await setup(fixableDoc());
+    const asDrawn = await startAction(flat.ctx, fit, { confirmed: true });
+    expect(asDrawn.outcome.message).toBe('Page 1 is not shown in frames. Make its panels editable first (free).');
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(flat.ctx.imagesFake.calls).toHaveLength(0);
+    expect(ctx.billingFake.reserves.filter((r) => r.operation.startsWith('comic.image'))).toHaveLength(0);
+    expect(findPage(session.doc, 'pg_1')!.render.asset!.path).toBe(own('p1'));
+  });
+
+  it('Director-started ("make panel 2 fit its new frame") waits for Approve, with no image call', async () => {
+    const llm = scriptedLlm({ director: [{ text: '', toolCalls: [{ id: 'c1', name: 'fix_panel', arguments: JSON.stringify({ page: 1, panel: 2, mode: 'fit' }) }] }, { text: 'Ready for your Approve.' }] });
+    const doc = reshapedDoc();
+    doc.settings = { ...doc.settings, confirm: 'never' };
+    const { session, ctx } = await setup(doc, { llm });
+    await runDirectorTurn(ctx, { text: 'redraw panel 2 on page 1 to fit its new frame', attachments: [] });
+    const gate = session.doc.gate!;
+    expect(gate).toMatchObject({ reason: 'redraw', title: 'Redraw panel 2 on page 1 to its new shape?' });
+    expect(gate.action).toMatchObject({ type: 'fix_panel', panelId: 'pn_1_2', mode: 'extend' });
+    expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 });
 

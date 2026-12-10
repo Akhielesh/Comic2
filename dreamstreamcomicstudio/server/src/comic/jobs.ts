@@ -204,7 +204,7 @@ import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
-import { compileFixPanel, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem } from './actions/panelFix.js';
+import { compileFixPanel, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
 import { enrichPagesQuote } from './actions/consistency.js';
 import { boardForCheck, boardImage } from './consistency/contactSheet.js';
 import { withFindings } from './consistency/findings.js';
@@ -3575,18 +3575,20 @@ class RenderRun {
     const page = findPage(this.session.doc, action.pageId)!;
     const panel = page.panels.find((p) => p.id === action.panelId)!;
     const where = `panel ${panel.n} on page ${page.n}`;
-    // The one box rule (shared panelEditBounds): the crop, the paste and every recheck use this rectangle.
-    const bounds = panelEditBounds(page, panel.n);
+    // The one box rule (actions/panelFix.ts panelFixBounds: shared panelEditBounds, or a redraw to fit's grown cut):
+    // the crop, the paste and every recheck use this rectangle.
+    const bounds = panelFixBounds(this.session.doc, page, action);
     if (bounds.ok === false) throw badRequest(bounds.reason);
     const panelBox = bounds.box;
     const panelCrop = panelContextBox(panelBox, PANEL_CROP_CONTEXT);
     const parentPath = page.render.asset?.path;
-    const unchanged = (p: Page | undefined): boolean => {
-      const live = p ? panelEditBounds(p, panel.n) : undefined;
+    const unchanged = (doc: ComicDoc): boolean => {
+      const p = findPage(doc, page.id);
+      const live = p ? panelFixBounds(doc, p, action) : undefined;
       return !!p && p.render.asset?.path === parentPath && !!live?.ok && JSON.stringify(live.box) === JSON.stringify(panelBox);
     };
     const assertCurrent = () => {
-      if (!unchanged(findPage(this.session.doc, page.id))) throw badRequest('The panel changed before this fix could be placed. Choose it again.');
+      if (!unchanged(this.session.doc)) throw badRequest('The panel changed before this fix could be placed. Choose it again.');
     };
     const region = sanitizeBox(action.region);
     const instruction = clean(action.instruction, 2000);
@@ -3595,9 +3597,9 @@ class RenderRun {
       kind: 'panel',
       spend: 'edit',
       label: `Panel ${panel.n} on page ${page.n}`,
-      activityLabel: action.mode === 'redraw' ? `Drawing ${where} again` : `Fixing ${where}`,
+      activityLabel: action.mode === 'redraw' ? `Drawing ${where} again` : action.mode === 'extend' ? `Redrawing ${where} to fit` : `Fixing ${where}`,
       compile: (doc, opts) => {
-        if (!unchanged(findPage(doc, page.id))) throw badRequest('The panel changed before this fix started. Choose it again; nothing was charged.');
+        if (!unchanged(doc)) throw badRequest('The panel changed before this fix started. Choose it again; nothing was charged.');
         return compileFixPanel(doc, action, { ...this.compileOpts(opts), panelBox, panelCrop, hasRegion: !!region });
       },
       prev: this.prevOf({ kind: 'page', id: page.id }),
@@ -3619,9 +3621,9 @@ class RenderRun {
         return finishFixPanel({ doc, action, drawn, base, box: panelBox, context: PANEL_CROP_CONTEXT, aspect });
       },
       finishRequired: true,
-      extraMeta: (doc) => fixPanelMeta(doc, action)
+      extraMeta: (doc) => fixPanelMeta(doc, action, panelBox)
     };
-    await this.run([job], action.mode === 'redraw' ? `Drawing ${where} again` : `Fixing ${where}`, async () => {
+    await this.run([job], action.mode === 'redraw' ? `Drawing ${where} again` : action.mode === 'extend' ? `Redrawing ${where} to fit` : `Fixing ${where}`, async () => {
       await this.runJob(job);
     });
   }
@@ -5051,10 +5053,11 @@ class RenderRun {
     const classicGuide = job.kind === 'page' && job.target.kind === 'page' && guideFlag;
     // Drawn to the layout (LAY-2; page-compositions.md § Drawn to the layout): a page this person draws into cells sends
     // the cells guide (grey cells on white, no borders) whatever COMIC_LAYOUT_GUIDE says, and its prompt asks for cells.
-    // A page with a cells plan drawn any other way (composed pages off for this person, a frames redraw, no slot for the
+    // A page with a cells plan drawn any other way (composed pages off for this person, no slot for the
     // guide, a guide that could not be made) compiles from its fallback row sentence (withoutCellsPlan): never a failure.
     const cellsPage = job.kind === 'page' && job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
-    let cells: Cell[] | null = cellsPage && !job.followFrames && cellsMode(docAtCompile, cellsPage, this.ctx.caps) ? cellsOf(docAtCompile, cellsPage) : null;
+    // LAY-3: "Redraw page N to fit" (followFrames) on a page drawn into cells draws its cells, which are its frames.
+    let cells: Cell[] | null = cellsPage && cellsMode(docAtCompile, cellsPage, this.ctx.caps) ? cellsOf(docAtCompile, cellsPage) : null;
     const rowsDoc = cellsPage ? withoutCellsPlan(docAtCompile, cellsPage.id) : docAtCompile;
     const sourceDoc = () => (cells ? docAtCompile : rowsDoc);
     let guideOn = classicGuide || !!cells;

@@ -2474,7 +2474,7 @@ export const compileEdit = (
   doc: ComicDoc,
   page: Page,
   /** `fix`: a panel fix (compilePanelFix) — the 'panel' job, its crop and page made by the runner (`__panel__`, `__page__`). */
-  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' } & CompileOptions
+  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' | 'extend' } & CompileOptions
 ): CompiledRenderJob => {
   // Handmade Books: an edit starts from the drawing without the notebook paper (it is laid under the result again),
   // so the lines never double.
@@ -2558,7 +2558,9 @@ export const compileEdit = (
   const keepAppearance = appearances.size ? "characters' identities and the current appearance in the edited area" : "characters' identities and outfits";
   const keepColor = appearances.size ? 'unchanged colors and art style' : 'colors and art style';
   const prompt = [
-    fix === 'redraw'
+    fix === 'extend'
+      ? `Panel ${args.panelN} in Image 1, a bounded comic panel crop, has a new shape: draw it again to fill the whole marked box, the same moment with the same characters and place, composed for the new shape. Continue the picture past its old border; any gutter, border or neighbouring art inside the box becomes part of this panel: ${instruction}`
+      : fix === 'redraw'
       ? `Draw panel ${args.panelN} in Image 1, a bounded comic panel crop, again as a new take of the same moment: ${instruction}`
       : args.panelCrop ? `Edit Image 1, a bounded comic panel crop. Change only this: ${instruction}` : `Edit Image 1, a finished comic page. Change only this: ${instruction}`,
     bounded,
@@ -2587,17 +2589,18 @@ export const compileEdit = (
  * 'panel' job (the comic's model one resolution step down). Image 1 is the panel's crop with a little context
  * (`__panel__`), Image 2 the whole page for continuity (`__page__`), a marked area outlined on the page next, then the
  * panel's cast sheets and — when the person's drawings lead — the best drawing (sampleSet), exactly as an edit carries
- * them. `fix` changes what the words say; `redraw` draws the panel again as a new take (the words, when given, steer it).
+ * them. `fix` changes what the words say; `redraw` draws the panel again as a new take (the words, when given, steer it);
+ * `extend` ("Redraw panel N to fit", LAY-3) draws it again to fill its cut grown to the frame's new shape.
  */
 export const compilePanelFix = (
   doc: ComicDoc,
   page: Page,
-  args: { panelN: number; mode: 'fix' | 'redraw'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean } & CompileOptions
+  args: { panelN: number; mode: 'fix' | 'redraw' | 'extend'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean } & CompileOptions
 ): CompiledRenderJob => {
   const { panelN, mode, panelBox, panelCrop, hasRegion, instruction: asked, ...opts } = args;
   const said = sentence(asked ?? '');
   if (mode === 'fix' && !said) throw new StudioError('BAD_REQUEST', `Say what to fix in panel ${panelN}.`, { status: 400 });
-  const instruction = said || 'the same characters, place and action, drawn better and true to their sheets.';
+  const instruction = said || (mode === 'extend' ? 'the same characters, place and action, composed to fill the new shape.' : 'the same characters, place and action, drawn better and true to their sheets.');
   return compileEdit(doc, page, { ...opts, instruction, panelN, hasRegion: !!hasRegion, panelCrop, panelBox, fix: mode });
 };
 
