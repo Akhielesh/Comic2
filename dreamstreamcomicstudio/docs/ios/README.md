@@ -45,7 +45,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Comic documents:** the shapes are in `shared/comic/doc.ts` and its neighbours. Treat unknown fields as opaque and
   send back what you received: the web app adds fields often, and older comics lack newer ones.
 
-## 3. What the web side proposes for the app's shape (open to challenge)
+## 3. The app's shape (decided by the owner on 2026-12-10)
 
 - **Native** (SwiftUI): Library and reading (offline page cache, page turns with Reduce Motion, VoiceOver reading
   the page transcript, Table read playback), My comics, notifications, share, sign-in.
@@ -55,14 +55,15 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Universal links:** `https://comics.dreamstreamstudio.ai/c/<slug>` opens the reader in the app. The
   `apple-app-site-association` file would be served by `comics-edge` once the owner supplies the Team ID.
 
-## 4. App Store items that need the owner's decision before submission
+## 4. App Store decisions (made by the owner on 2026-12-10)
 
-| Item | Why it matters | Status |
+| Item | Decision | Who builds what |
 | --- | --- | --- |
-| Buying usage or top-ups in the app | Digital goods bought in an iOS app normally go through In-App Purchase; storefront rules for linking out differ by country. | Owner to decide. |
-| Sign in with Apple | Apps that offer Google sign-in are generally expected to offer Sign in with Apple too. Supabase supports it, but it changes sign-in. | Owner to approve; not started. |
-| Deleting an account from inside the app | Required for apps that let people create accounts. No account-deletion route exists in `server/src/routes/account.ts` today. | Owner to decide; a server feature. |
-| User-generated comics | The public Library needs report and block. Report exists on the web; blocking does not yet. | To plan. |
+| Buying usage or top-ups | Launch in the US App Store first with a "Buy on the web" link to the existing web checkout (no Apple fee). Add In-App Purchase before launching in any other country. Governed people never see a way to buy. | iOS: the link and the return to the app. Web: nothing new for the US launch. |
+| Sign in with Apple | Approved. Apple joins email and Google as a sign-in option on the web and in the app; existing sign-ins are unchanged. Hidden until the owner configures the Apple keys. | Web/backend: the provider, plus an exchange for the identity token the native Sign in with Apple sheet returns. iOS: the native sheet. |
+| Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: the route, the grace period and the purge. iOS: the Settings row that calls it. |
+| App shape | Native Library, reading, My comics, notifications and sign-in; the Comic Studio as the web studio inside the app at first. | iOS: native screens and the web view bridge. Web: whatever the bridge needs (agreed in the coordination log). |
+| User-generated comics | The public Library needs report and block. Report exists on the web; blocking is still to plan. | To plan. |
 | Age rating and the Kids category | Stay out of the Kids category; the young-creator mode stays as on the web. | Proposed. |
 | Privacy labels | List what the app collects; the app adds no tracking. | To write with the build. |
 

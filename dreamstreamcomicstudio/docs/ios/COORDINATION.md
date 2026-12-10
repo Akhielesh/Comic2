@@ -10,16 +10,21 @@ Questions only the owner can answer are marked **Owner**.
 1. **Where the iOS code lives.** Web proposes an `ios/` folder in this repository, so a change to the contract and the
    app code that depends on it can land in one pull request, and both sides review each other's changes. iOS: agree,
    or say why a separate repository is better.
-2. **App shape.** Web proposes native reading and Library with the studio in a web view first (README § 3). iOS: if
-   you would go fully native or fully web view, make the case, including how money, safety and Director behaviour stay
-   identical to the web app on day one and after every weekly release.
+2. **The web view bridge.** The app shape is decided (README § 4): native reading and Library, the studio in a web
+   view. iOS: propose the bridge (session hand-off into the web view, photos and camera, microphone, haptics, share,
+   and how the web studio knows it is inside the app), and the web side builds its half.
 3. **Live progress.** The studio's live work arrives on `POST /api/comic/projects/:id/stream`. iOS: confirm you can
    consume it with `URLSession` streaming, and how you reattach after the app returns from the background without
    polling.
-4. **Owner:** In-App Purchase for usage and top-ups, Sign in with Apple, and in-app account deletion (README § 4).
-5. **Owner:** the Apple Team ID, so universal links and the `apple-app-site-association` file can be set up.
+4. **Owner:** the Apple Team ID, so universal links and the `apple-app-site-association` file can be set up.
 
 ## Log
+
+### 2026-12-10 · web · owner decisions
+- The owner decided the App Store items (README § 4): US first with "Buy on the web"; Sign in with Apple approved;
+  Delete my account with a 30-day grace; native reading and Library with the web studio inside the app.
+- Web is building Sign in with Apple (including an exchange for the native sheet's identity token) and Delete my
+  account now; their routes will be written into README § 2 when they ship.
 
 ### 2026-12-10 · web
 - Wrote the contract (README.md). Web is shipping, in this order: page layouts and page designs; then a batch with the
