@@ -3,7 +3,6 @@
 // the Director's free tools read too). Every edit here is free software: no price, no spend, no redraw.
 
 import { applyOps } from '../../../../shared/comic/ops';
-import { canServeToOwner } from '../../../../shared/comic/safety';
 import type { Box, ComicDoc, Page, PageLayer } from '../../../../shared/comic/doc';
 import {
   EFFECT_GROUPS,
@@ -24,10 +23,6 @@ export type EffectWhere = { panelId: string } | 'page';
 
 /** The id a preview's effect wears (never sent anywhere). */
 export const PREVIEW_LAYER_ID = 'ly_preview';
-
-/** The page carries a drawing the owner may see (the drawer and the Effects button need art to put effects over). */
-export const effectsOffered = (page: Page | null | undefined): boolean =>
-  !!page && page.render.status === 'ready' && !!page.render.asset?.path && canServeToOwner(page.render.asset) && page.panels.length > 0;
 
 /** The panel the drawer starts on: the one asked for, else the selected balloon's, else panel 1. */
 export const startPanelOf = (page: Page, opts: { panelId?: string; lineIds?: readonly string[] } = {}): string | undefined => {

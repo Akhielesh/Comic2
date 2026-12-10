@@ -109,7 +109,8 @@ export function addEffectTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
       const ops: DocOp[] = [];
       const added = new Map<number, number[] | 'page'>();
       const already: string[] = [];
-      const refused: string[] = [];
+      /** Each refusal once, with where it applied ("A page holds up to 12 effects — remove one first. (page 2 panels 3 and 4)"). */
+      const refused = new Map<string, string[]>();
       let working = doc;
       for (const page of pages.filter(drawn)) {
         for (const target of targetsOf(page, tile, args)) {
@@ -122,7 +123,7 @@ export function addEffectTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
           }
           const r = effectTileOps(working, now, tile.id, target === 'page' ? 'page' : { panelId: target.panelId });
           if (!r.ok) {
-            refused.push(`${where}: ${r.reason}`);
+            refused.set(r.reason, [...(refused.get(r.reason) ?? []), where]);
             continue;
           }
           ops.push(...r.ops);
@@ -134,7 +135,7 @@ export function addEffectTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
       const notes = [
         undrawn.length ? `${undrawn.length === 1 ? `Page ${undrawn[0]} isn't` : `Pages ${list(undrawn.map(String))} aren't`} drawn yet, so ${undrawn.length === 1 ? 'it was' : 'they were'} left alone (effects go over drawn art).` : '',
         already.length ? `${cap(list(already))} already ${already.length === 1 ? 'has' : 'have'} ${lower(tile.name)}.` : '',
-        ...refused
+        ...[...refused].map(([reason, wheres]) => `${reason} (${list(wheres)})`)
       ].filter(Boolean);
       if (!ops.length) return notes.join(' ') || 'Nothing to add.';
       const g = commitGuarded(ctx, turn, ops, `Add ${lower(tile.name)}`);
