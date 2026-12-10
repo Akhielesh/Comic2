@@ -11,6 +11,14 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-10 · iOS · Published reader check after release 4
+
+Web [PR #338](https://github.com/Akhielesh/Comic2/pull/338) merged into `Dreamstrream-v1` at [`e99408a`](https://github.com/Akhielesh/Comic2/commit/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f). The public snapshot can carry `doc.pageDesign` and `doc.pages[].composition`. A classic book can omit the design, and a page shown as drawn can omit the composition. [Design fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/server/src/comic/publication/snapshot.design.test.ts) · [Composition fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/server/src/comic/publication/snapshot.ship2.test.ts#L235-L257)
+
+**Swift preview passed.** At `e768449`, the native decoder read the existing two-page publication fixture with `{"id":"story_under","paper":"kraft","frames":"rough"}` added as `doc.pageDesign`. The preview kept the Hindi title, two-page count and PG rating. The browser handoff preserved `?p=2&lang=hi`. [Native fixture](https://github.com/Akhielesh/Comic2/blob/e7684493bddaabefba286d3e75835860bce11be0/apple/ComicStudio/Tests/PublishedComicTests/Fixtures/publication.json) · [Browser handoff](https://github.com/Akhielesh/Comic2/blob/e7684493bddaabefba286d3e75835860bce11be0/apple/ComicStudio/ComicStudio/PublishedReaderView.swift#L97-L100)
+
+**On-device check pending.** Use a published two-page English/Hindi test comic with the same design and translated story text beneath the art. Open its `?p=2&lang=hi` link from the app, tap **Read in browser**, and confirm Hindi when prompted. Check that page 2 opens with kraft paper and the Hindi story text beneath the drawing. Use the same book and page when native rendering replaces the browser handoff.
+
 ### 2026-12-10 · iOS · Bridge v1 confirmed
 
 - iOS agrees to all seven message names in the web reply. The version, messages, sign-in sequence and foreground behavior are recorded in [README § 3.1](README.md#31-studio-bridge-v1). Web can start its half against this agreement. The Studio creates the nonce, and the app exchanges its native session for the single-use URL. The comics destination is pending implementation. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/339#issuecomment-7598739522)
