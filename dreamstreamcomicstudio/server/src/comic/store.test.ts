@@ -200,10 +200,13 @@ describe('sanitizePublicDoc', () => {
       settings: { quality: 'pro', confirm: 'big', bigSpendUsd: 1, budgetUsd: 20, imageModelOverride: 'x' },
       style: { status: 'locked', refs: [ref], options: [], board: { path: 'u/a/board.webp', source: 'generated', at: 1 } },
       cast: [{ id: 'c1', name: 'Maya', tier: 'lead', look: { summary: 's' }, refs: [ref], sheet: { status: 'ready', history: [] } }],
-      places: [{ id: 'pl1', name: 'Market', look: 'busy', refs: [ref], sheet: { status: 'none', history: [] } }]
+      places: [{ id: 'pl1', name: 'Market', look: 'busy', refs: [ref], sheet: { status: 'none', history: [] } }],
+      // The Director's turn record holds the person's own words (RES-1).
+      lastTurn: { status: 'failed', text: 'my secret', msgId: 'm1', at: 1 }
     });
     const clean = sanitizePublicDoc(doc);
     expect(clean.conversation).toEqual([]);
+    expect(clean).not.toHaveProperty('lastTurn');
     expect(clean.memory).toBeUndefined();
     expect(clean.source).toEqual({});
     expect(clean.spend.totalUsd).toBe(0);

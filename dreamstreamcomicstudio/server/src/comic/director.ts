@@ -10,7 +10,8 @@
 
 import { compositionOf } from '../../../shared/comic/composition/choose.js';
 import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
-import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type PageDesignId, type RefAsset } from '../../../shared/comic/doc.js';
+import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type LastTurn, type Msg, type NextStep, type PageDesignId, type RefAsset, type RenderTarget } from '../../../shared/comic/doc.js';
+import type { DocOp } from '../../../shared/comic/ops.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
 import { cardSettle, finishingPicks, isPassed, matchChoices, normalizeAnswer, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
 import { STEER_LIMITS, type StudioFocus } from '../../../shared/comic/events.js';
@@ -67,6 +68,7 @@ import { compositionById } from '../../../shared/comic/composition/catalog.js';
 import { LAYOUT_FAMILIES } from '../../../shared/comic/composition/family.js';
 import { designEntry } from '../../../shared/comic/composition/designs.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
+import { docBeforeTurn, doneLinesOf, failedTurn, resumableTurn, resumeLines, resumeStep } from './resumeTurn.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import { sourceWords as sourceRuleWords } from '../../../shared/comic/style/sourceWords.js';
 import { lookNameOf } from '../../../shared/comic/style/sourceRules.js';
@@ -777,6 +779,11 @@ export interface DirectorTurnInput {
   /** The route sent a young or simple voice's "make me a comic" here as a Simple start (KID-4), instead of the draft
    *  offer: the Book card is the offer. */
   simpleStart?: boolean;
+  /**
+   * Try again on the turn that stopped part-way on these words (RES-1, resumeTurn.ts): when the comic's lastTurn failed
+   * on them, the DOC SUMMARY carries the RESUME line and the turn finishes only what is left.
+   */
+  resume?: boolean;
 }
 
 /**
@@ -802,9 +809,12 @@ export async function runDirectorTurn(ctx: StudioContext, input: DirectorTurnInp
   } catch (err) {
     logger.warn('comic_director_answer_record_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
   }
-  session.commit([{ op: 'message', msg: userMsg }]);
+  // The turn that stopped part-way on these words, when this is its Try again (read before the new record replaces it).
+  const resumeFrom = input.resume ? resumableTurn(session.doc, userText) : undefined;
+  // The turn is under way (RES-1): a restart before its reply lands finds it 'running' and offers Try again.
+  session.commit([{ op: 'message', msg: userMsg }, { op: 'last_turn', turn: { status: 'running', text: userText, msgId: userMsg.id, at: startedAt } }]);
   const msgId = newId('msg');
-  const body: TurnBody = { userMsg, msgId, startedAt, userText, attachments, unread: [] };
+  const body: TurnBody = { userMsg, msgId, startedAt, userText, attachments, unread: [], ...(resumeFrom ? { resumeFrom } : {}) };
   try {
     await directorTurnBody(ctx, input, body);
   } catch (err) {
@@ -816,13 +826,24 @@ export async function runDirectorTurn(ctx: StudioContext, input: DirectorTurnInp
     if (session.doc.conversation.some((m) => m.id === msgId)) return;
     const unread = unreadSteerReply(body.unread, ctx.signal.aborted ? 'stopped' : 'ended');
     if (ctx.signal.aborted) {
+      // A Stop ends the turn: nothing is left to continue.
       if (unread.line) {
-        session.commit([{ op: 'message', msg: { id: msgId, role: 'assistant', text: `Stopped.\n\n${unread.line}`, at: Date.now(), nextSteps: unread.steps } }]);
-      }
+        session.commit([
+          { op: 'message', msg: { id: msgId, role: 'assistant', text: `Stopped.\n\n${unread.line}`, at: Date.now(), nextSteps: unread.steps } },
+          { op: 'last_turn', turn: null }
+        ]);
+      } else if (session.doc.lastTurn) session.commit([{ op: 'last_turn', turn: null }]);
       return;
     }
     logger.error('comic_director_turn_crashed', { projectId: ctx.projectId, message: (err as Error)?.message });
-    const steps = [...unread.steps, ...(userText ? [{ label: 'Try again', say: userText }] : [])];
+    // Try again continues it (RES-1): what it queued is recorded (the rest is in the comic, which the summary shows).
+    let done: string[] = [];
+    try {
+      done = doneLinesOf({ steps: [], runs: body.runs, doc: session.doc, gateBefore: body.gateBefore });
+    } catch {
+      // The record is a courtesy; the reply below is the promise.
+    }
+    const steps = [...unread.steps, ...(userText ? [resumeStep(userText)] : [])];
     session.commit([
       {
         op: 'message',
@@ -834,7 +855,8 @@ export async function runDirectorTurn(ctx: StudioContext, input: DirectorTurnInp
           cards: [noticeCard('error', 'The studio assistant hit a snag. Please try again.')],
           ...(steps.length ? { nextSteps: steps } : {})
         }
-      }
+      },
+      { op: 'last_turn', turn: failedTurn({ text: userText, msgId: userMsg.id, at: startedAt }, done, body.runs) }
     ]);
   }
 }
@@ -849,7 +871,16 @@ interface TurnBody {
   unread: SteerNote[];
   /** Stops the turn's commit watch (set once it starts; the crash path calls it). */
   stopWatch?: () => void;
+  /** The failed turn this Try again continues (RES-1): its RESUME line goes in the DOC SUMMARY. */
+  resumeFrom?: LastTurn;
+  /** What the crash path records of a turn that broke (RES-1): the drawings it queued and the approval open before it. */
+  runs?: RenderTarget[];
+  gateBefore?: string;
 }
+
+/** A continued turn's draw intent (RES-1): once the failed turn queued a drawing, "another take" is not asked again. */
+const resumedIntent = (intent: DirectorTurn['drawIntent'], from?: LastTurn): DirectorTurn['drawIntent'] =>
+  from?.drew && intent === 'redraw' ? 'explicit' : intent;
 
 async function directorTurnBody(
   ctx: StudioContext,
@@ -875,8 +906,9 @@ async function directorTurnBody(
     userText,
     sourceSaved: !!input.sourceSaved,
     rating,
-    // "yes" to the studio's own "Ready to draw?" counts as asking (director.md §3.4; gates still apply).
-    drawIntent: drawIntentInContext(before, userText),
+    // "yes" to the studio's own "Ready to draw?" counts as asking (director.md §3.4; gates still apply). A Try again that
+    // continues a turn (RES-1) reads the words as that turn did, and never starts another take once that turn drew.
+    drawIntent: resumedIntent(drawIntentInContext(t.resumeFrom ? docBeforeTurn(before, t.resumeFrom) : before, userText), t.resumeFrom),
     images,
     ...(input.focus ? { focus: input.focus } : {}),
     ...(input.safetyNote ? { safetyNote: input.safetyNote } : {}),
@@ -887,6 +919,8 @@ async function directorTurnBody(
     // The creator's commits after this rev win over the director's (agent-editor plan §3 A3, conflictGuard.ts).
     startRev: before.rev
   });
+  t.runs = turn.runs;
+  t.gateBefore = before.gate?.id;
   // How this person is talked to this turn (simple-creation.md): the voice, its lengths on this surface, the line seed.
   // ask_user and offer_choices read it from the turn (how many options, what young and simple are asked).
   const tv = turnVoiceOf(ctx, before, { text: userText, seed: msgId });
@@ -951,7 +985,7 @@ async function directorTurnBody(
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : []), ...(t.resumeFrom ? resumeLines(t.resumeFrom) : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
@@ -1339,15 +1373,17 @@ async function directorTurnBody(
   }
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
   // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.
+  const doneSteps = turnSteps(turn.log, (tool) => (toolByName.has(tool) ? TOOL_ACTIVITY[tool] ?? toolset.activity[tool] ?? (side ? 'Looking that up' : undefined) : undefined));
   const receipt = turnReceipt(receiptWatch, {
     doc: ctx.session.doc,
-    steps: turnSteps(turn.log, (tool) => (toolByName.has(tool) ? TOOL_ACTIVITY[tool] ?? toolset.activity[tool] ?? (side ? 'Looking that up' : undefined) : undefined)),
+    steps: doneSteps,
     voice: tv.voice,
     ...(cost.governed ? { words: (s: string) => governDollars(s, cost.view) } : {}),
     projectId: ctx.projectId
   });
-  // A Stop that changed nothing still posts nothing (an aborted step alone is not news).
+  // A Stop that changed nothing still posts nothing (an aborted step alone is not news); the turn is over all the same.
   if (cancelled && !text && !cards.length && !unread.length && !receiptCount(receipt)) {
+    if (ctx.session.doc.lastTurn) ctx.session.commit([{ op: 'last_turn', turn: null }]);
     recordTextSpend(ctx, tracker, 'chat', 'Director');
     return;
   }
@@ -1384,8 +1420,9 @@ async function directorTurnBody(
   // Honest retry chips for renders this turn started that already failed.
   const run = runOutcome(after, turn);
   if (!cancelled && run.failed.length && !run.busy.length) pushNextSteps(turn, retryNextSteps(after, run.failed, byok));
-  // A Try-again chip only when trying again can work; a used-up allowance would fail the same way.
-  if (failure && userText && !notTransient) pushNextSteps(turn, [{ label: 'Try again', say: userText }]);
+  // A Try-again chip only when trying again can work; a used-up allowance would fail the same way. It continues this turn
+  // (RES-1): the next turn hears what is already done and finishes the rest.
+  if (failure && userText && !notTransient) pushNextSteps(turn, [resumeStep(userText)]);
   // Notes the turn never read: one honest line, and their chips first (they never fall off the chip cap). On an
   // outage or R5 turn the retry/wait chip leads on purpose (models.md §3.6 G; a note sent now would meet the same
   // outage), so the note chips follow the first outage chip instead.
@@ -1416,7 +1453,12 @@ async function directorTurnBody(
     ...(nextSteps.length ? { nextSteps } : {}),
     ...(receipt ? { receipt } : {})
   };
-  const ops = [{ op: 'message' as const, msg: final }];
+  // The turn's record (RES-1): a failure keeps what it already did for Try again; anything else ends it.
+  const lastTurn: DocOp =
+    failure && userText && !notTransient && !cancelled
+      ? { op: 'last_turn', turn: failedTurn({ text: userText, msgId: userMsg.id, at: startedAt }, doneLinesOf({ steps: doneSteps, runs: turn.runs, doc: after, gateBefore: before.gate?.id }), turn.runs) }
+      : { op: 'last_turn', turn: null };
+  const ops: DocOp[] = [{ op: 'message', msg: final }, lastTurn];
   session.commit(ops);
   // Say the IP note once per name (doc.safety.ipNoted, server-only) — only once a real reply carried it.
   if (!cancelled && !failure && !refused && ipNames.length) {

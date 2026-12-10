@@ -34,6 +34,7 @@ import {
   mapAssetRefs,
   normalizeErrorDetail,
   normalizeImageModelLock,
+  normalizeLastTurn,
   pickBook,
   pickReader,
   readerOf,
@@ -54,6 +55,7 @@ import {
   type Cover,
   type DirectorDraft,
   type WorkPlan,
+  type LastTurn,
   type DocSafety,
   type EditionTextField,
   type Format,
@@ -174,6 +176,8 @@ export type DocOp =
   | { op: 'director_draft'; draft: DirectorDraft }
   /** The comic's plan of work (server only): proposed, its run's progress, a stop, or null to clear it. */
   | { op: 'work_plan'; plan: WorkPlan | null }
+  /** The Director turn under way or the last that stopped part-way (server only; RES-1), or null to clear it. */
+  | { op: 'last_turn'; turn: LastTurn | null }
   | { op: 'brief'; patch: Partial<Brief> }
   | { op: 'note_add'; text: string }
   | { op: 'format'; patch: Partial<Format> }
@@ -624,7 +628,7 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
 export const INVERTIBLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([...CLIENT_PATCHABLE_OPS, ...PRO_PAGE_PATCH_OPS, ...PRO_EDIT_OPS]);
 /** Server-only (contract test asserts none of these is patchable). */
 export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
-  'director_draft', 'work_plan', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
+  'director_draft', 'work_plan', 'last_turn', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
   'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
   // --- history ---
   'history_restore',
@@ -2214,6 +2218,13 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'work_plan': {
       if (op.plan) return { ...doc, workPlan: op.plan };
       const { workPlan: _gone, ...rest } = doc;
+      return rest as ComicDoc;
+    }
+    case 'last_turn': {
+      const turn = op.turn ? normalizeLastTurn(op.turn) : undefined;
+      if (turn) return { ...doc, lastTurn: turn };
+      if (!doc.lastTurn) return doc;
+      const { lastTurn: _gone, ...rest } = doc;
       return rest as ComicDoc;
     }
     case 'brief':

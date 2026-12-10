@@ -34,6 +34,7 @@ import {
   SCOPE_PAGES_COVER,
   SWITCH_FAILED,
   SWITCH_IN_FLIGHT,
+  SWITCH_LOST,
   SWITCH_STOPPED,
   WARN,
   alreadyDrawn,
@@ -262,6 +263,11 @@ export const ModelChangeConfirm: React.FC<ModelChangeConfirmProps> = ({
       // happened (it may also have landed just before the stop, so neither outcome is claimed).
       if (outcome && outcome.aborted) {
         setError(SWITCH_STOPPED);
+        return;
+      }
+      // The connection dropped after the studio took it: unknown, never "nothing was changed".
+      if (outcome && outcome.lost) {
+        setError(SWITCH_LOST);
         return;
       }
       if (outcome && outcome.ok === false) {

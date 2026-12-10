@@ -17,6 +17,7 @@ import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { storyboardBlock } from '../../../shared/comic/handmade/planBlock.js';
 import { HANDMADE_DRAFT_WAIT } from '../../../shared/comic/handmade/step.js';
+import { resumableTurn } from '../comic/resumeTurn.js';
 import { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 export { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 import { randomUUID } from 'node:crypto';
@@ -676,7 +677,10 @@ export function parseStreamRequest(body: unknown): StreamRequest {
       ...(attachmentTargets ? { attachmentTargets } : {}),
       ...(focus ? { focus } : {}),
       ...(tz ? { tz } : {}),
-      ...(hint ? { hint } : {})
+      ...(hint ? { hint } : {}),
+      // Try again on a reply that stopped part-way (RES-1): honoured only when the comic's last turn failed on these
+      // same words (resumableTurn); anything else is an ordinary message.
+      ...(body.resume === true ? { resume: true as const } : {})
     };
   }
   if (body.kind === 'action') {
@@ -743,6 +747,8 @@ interface PreparedMessage {
   sourceText?: string;
   /** The option card this message answers, when the client names it (parseOptionAnswer). */
   answer?: OptionAnswerRef;
+  /** Try again on a reply that stopped part-way (RES-1): the Director continues that turn when it matches. */
+  resume?: true;
 }
 
 /**
@@ -830,7 +836,8 @@ async function prepareMessage(req: MessageRequest, ctx: OrchestratorContext): Pr
     inboxOps,
     ...(req.attachmentTargets ? { targets: req.attachmentTargets } : {}),
     ...(req.focus ? { focus: req.focus } : {}),
-    ...(sourceText ? { sourceText } : {})
+    ...(sourceText ? { sourceText } : {}),
+    ...(req.resume ? { resume: true as const } : {})
   };
 }
 
@@ -1443,7 +1450,18 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     '/projects/:id',
     owned(async (req, res) => {
       const session = await sessionFor(req);
+      // A studio catching up after the person came back (RES-1) asks `since` the revision it shows: when nothing moved,
+      // the answer is one small line (no doc, no signing) with what runs now and the caps (a key added or an allowance
+      // used while away still shows), so a return that finds nothing new costs almost nothing. Any other revision (newer,
+      // or older after a restart) gets the whole comic as always.
+      const since = typeof req.query.since === 'string' && /^\d{1,12}$/.test(req.query.since) ? Number(req.query.since) : undefined;
       const { byok } = keysFor(req);
+      if (since !== undefined && since === session.doc.rev) {
+        const caps = await capsFor(req, byok);
+        res.set('Cache-Control', 'private, no-store');
+        res.json({ unchanged: true, rev: session.doc.rev, caps, live: session.live });
+        return;
+      }
       const [caps, urls] = await Promise.all([capsFor(req, byok), signDisplay(session.doc, session.userId)]);
       // Older images get their 480w/1080w variants in the background (≤ 40, one at a time; once per session).
       if (backfill) {
@@ -2040,7 +2058,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // creator presses), and with pages it offers the drawing estimate (an approval). A young or simple voice's "make me a
     // comic" on a new comic is a Simple start instead (KID-4): the Director sets the book up, free, and the Book card is
     // the offer (its Make it! is the one Approve).
-    const delegated = !prepared.focus && !prepared.answer && !attachments.length && delegatesComic(prepared.text);
+    // Try again on a turn that stopped part-way (RES-1) goes straight back to the Director, who continues it: never a
+    // free route, a draft offer or a fast edit in its place (they would start over, or answer something else).
+    const resuming = prepared.resume === true && !!resumableTurn(session.doc, prepared.text);
+    const delegated = !resuming && !prepared.focus && !prepared.answer && !attachments.length && delegatesComic(prepared.text);
     let simpleAsk = false;
     try {
       simpleAsk = delegated && simpleDelegationOf(ctx, session.doc, text);
@@ -2068,7 +2089,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
 
     // A typed yes to the offer just above ("yes please", "go ahead"): only the offer's button starts the writer, so instead
     // of a paid Director reply (which cannot start a draft) the studio points at the button again, free, with a fresh card.
-    if (!simpleAsk && !prepared.focus && !prepared.answer && !attachments.length && acceptsDraftOffer(prepared.text)) {
+    if (!resuming && !simpleAsk && !prepared.focus && !prepared.answer && !attachments.length && acceptsDraftOffer(prepared.text)) {
       const offered = pendingDraftOffer(session);
       if (offered) {
         if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
@@ -2079,7 +2100,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
 
     // Free, read-only answers ("show me the pages", "what's left?") — no model call, $0.
     // Skipped when the screen left a note for the director (adapt / IP steering).
-    if (!simpleAsk && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
+    if (!resuming && !simpleAsk && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
       const cost = costFormatterFor(ctx);
       let routed: ReturnType<typeof routeIntent> = null;
       try {
@@ -2144,7 +2165,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       ...(prepared.focus ? { focus: prepared.focus } : {}),
       ...(screened.note ? { safetyNote: screened.note } : {}),
       optionAnswerHandled: true,
-      ...(simpleAsk ? { simpleStart: true } : {})
+      ...(simpleAsk ? { simpleStart: true } : {}),
+      ...(resuming ? { resume: true } : {})
     });
   }
 

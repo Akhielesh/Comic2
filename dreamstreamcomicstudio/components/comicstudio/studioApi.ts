@@ -17,6 +17,7 @@ import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, type SteerR
 import { getImageModel, type ImageModelSpec, type TierPreset } from '../../shared/comic/models';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { StudioActOutcome } from './types';
+import { onPageHidden, onPageShown, pageAway } from '../../services/resume';
 import { DEFAULT_CAPS, sanitizeStudioUsage, type StudioCaps } from '../../shared/comic/capabilities';
 import { anchorKindsOf } from '../../shared/comic/anchors';
 import { MAX_ALTERNATIVES } from '../../shared/comic/limits';
@@ -359,6 +360,11 @@ export interface StudioProjectResponse {
   caps?: StudioCaps;
   /** What runs on the comic on the server right now (GET only; fx-sleep). Absent from an older server. */
   live?: StudioLive;
+  /**
+   * A conditional read (`since`) found the comic at the revision the studio already holds: `doc` is the studio's own
+   * copy handed back and `urls` is empty (nothing was signed); caps and live still come (RES-1, the catch-up on return).
+   */
+  unchanged?: true;
 }
 
 // ── Projects ─────────────────────────────────────────────────────────────────
@@ -404,11 +410,27 @@ export async function createStudioProject(input: {
   }
 }
 
-export async function loadStudioProject(id: string, opts: { signal?: AbortSignal } = {}): Promise<StudioProjectResponse> {
+/**
+ * GET /projects/:id. With `since` (the revision and doc the studio already holds) it is a conditional read (RES-1):
+ * `?since=<rev>`, and a server whose comic is still at that revision answers `{ unchanged: true, rev, caps, live }` without
+ * signing a single link, so a return that finds nothing new costs one small request. The studio's own doc comes back
+ * then, marked `unchanged`. An older server ignores `since` and sends the comic as always.
+ */
+export async function loadStudioProject(
+  id: string,
+  opts: { signal?: AbortSignal; since?: { rev: number; doc: ComicDoc } } = {}
+): Promise<StudioProjectResponse> {
+  const since = opts.since && Number.isInteger(opts.since.rev) && opts.since.rev >= 0 && opts.since.doc?.id === id ? opts.since : undefined;
   try {
-    const res = await get<{ doc?: unknown; urls?: unknown; caps?: unknown; live?: unknown }>(projectPath(id), { signal: opts.signal });
-    const caps = asCaps(res?.caps);
+    const res = await get<{ doc?: unknown; urls?: unknown; caps?: unknown; live?: unknown; unchanged?: unknown; rev?: unknown }>(
+      since ? `${projectPath(id)}?since=${since.rev}` : projectPath(id),
+      { signal: opts.signal }
+    );
     const live = liveWorkOf(res?.live);
+    const caps = asCaps(res?.caps);
+    if (since && res?.unchanged === true && res.rev === since.rev) {
+      return { doc: since.doc, urls: {}, unchanged: true, ...(caps ? { caps } : {}), ...(live ? { live } : {}) };
+    }
     return { doc: asDoc(res?.doc), urls: asUrls(res?.urls), ...(caps ? { caps } : {}), ...(live ? { live } : {}) };
   } catch (err) {
     throw toStudioApiError(err, 'project');
@@ -792,13 +814,23 @@ export async function streamStudio(
   let responded = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const arm = () => {
+  // The idle watchdog counts silence only while someone is looking: a hidden or frozen page's timers are throttled or
+  // stopped, so one that fired the moment the phone woke used to call a healthy stream dead (RES-1). Hidden, it rests;
+  // shown again, it starts a fresh 45 s.
+  const disarm = () => {
     if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const arm = () => {
+    disarm();
+    if (pageAway()) return;
     timer = setTimeout(() => {
       idleFired = true;
       ctrl.abort(connectionLost());
     }, STREAM_IDLE_TIMEOUT_MS);
   };
+  const offHidden = onPageHidden(disarm);
+  const offShown = onPageShown(arm);
   const onCallerAbort = () => ctrl.abort(abortError());
   signal?.addEventListener('abort', onCallerAbort, { once: true });
   arm();
@@ -833,7 +865,9 @@ export async function streamStudio(
     if (responded) throw connectionLost();
     throw toStudioApiError(err, 'project');
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    disarm();
+    offHidden();
+    offShown();
     signal?.removeEventListener('abort', onCallerAbort);
   }
 }
