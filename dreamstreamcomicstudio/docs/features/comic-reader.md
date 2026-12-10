@@ -584,3 +584,25 @@ Deferred (carried to later packages):
 - A second reader.turns e2e on pages with no variants (the QA flag is ready): RD-B (S3).
 - Keeping the drawn count, the `scaleX` bar and `readerTokens` when the inline reader is reworked, and a per-owner
   `pageImageCache.retain(owner, paths)`: PE-READER-MOTION / DS-6 (S4).
+
+## Page designs: paper, margins and words under the art (LAY-4)
+
+A comic can wear a page design (Studio, Picture book, Editorial strips, Story text under, Manga margin, Poster
+panorama; Classic is the page as drawn). Every reading view draws it the same way: the studio reader, the immersive
+reader and Book stage, the board's pages and the public reader (`ComicPageView` with `board/PagePlate.tsx`).
+
+- **On screen.** The page box takes the plate's shape: paper, margins, a running head and a page number around the
+  page, and for the word designs a band under the art where captions (and, with name-tagged lines, dialogue with each
+  speaker named) are set as text instead of balloons. The page itself sits in the plate's live rect exactly as it
+  would without a design. Paper and furniture are hidden from assistive tech; the band's words are the page's own words
+  and are read unless the host gives its own transcript. Guided View and Read to me follow the page inside the plate.
+  Page turns, the paper texture and reader tokens are unchanged.
+- **Public copies** carry the design allow-listed to ids and known words; a comic without one publishes and
+  fingerprints exactly as before.
+- **Downloads.** Print and PDF (`export/printView.ts`) and PNG and ZIP (`export/rasterize.ts`) draw the same plate
+  nodes around each page, so a download looks like the reader. A comic without a design prints and exports byte for
+  byte as before. Motion comic and GIF exports draw the page without the plate.
+- **Where the page is drawn plain.** The page editor and Comic History's compare view draw the page as drawn (`plain`),
+  so editing and change outlines stay in page coordinates.
+
+The whole feature: [`page-compositions.md` § 15](page-compositions.md#15-page-designs-lay-4).

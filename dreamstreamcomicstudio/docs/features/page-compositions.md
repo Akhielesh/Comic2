@@ -391,3 +391,140 @@ to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses withou
 - The phone editor's own toolbar has no separate Layout entry: the Page actions (which a phone shows in its Tools sheet)
   carry it.
 - A page laid out from chat is marked as the person's (`by: 'person'`), so the chooser keeps it.
+
+## 15. Page designs (LAY-4)
+
+A **page design** is how every page of a comic looks around its picture: the paper, the margins, a running head, the
+page number and, for the word designs, a band of text under the art. It is chosen from real mini-pages of the
+person's own page 1, changes every page at once, is free, and has an exact Undo. Comics without one read, letter,
+print, export, publish and hash exactly as before.
+
+Code: `shared/comic/composition/designs.ts` (the one catalog and how a stored design resolves), `plate.ts` (the
+geometry and its drawing nodes), `designOps.ts` (the op); `components/comicstudio/board/PagePlate.tsx` (the plate on
+screen) and `PageDesignEntry.tsx` (the ways in); `components/comicstudio/layout/PageDesignSheet.tsx`, `DesignCard.tsx`,
+`DesignTweaks.tsx` and `designModel.ts` (the sheet, lazy).
+
+### What a design is
+
+The plate is drawn **around** the page at render time from `doc.pageDesign`. It never rewrites a page's frames,
+balloons or drawing, so switching designs costs nothing, is never stale and is never part of a spec hash.
+
+| Design | Paper | Words | Type | Page number | Running head |
+| --- | --- | --- | --- | --- | --- |
+| Studio | White | Balloons | Comic | Outer corner, bottom | None |
+| Classic | (none) | Balloons | Comic | (none) | (none): the page as drawn, edge to edge |
+| Picture book | Cream, grain | Story text under | Book | Centred, bottom | None |
+| Editorial strips | White | Name-tagged lines | Editorial | Outer corner, bottom | Book title |
+| Story text under | Cream | Story text under | Book | Outer corner, bottom | Title and chapter |
+| Manga margin | White, wide margins | Balloons | Comic | Outer corner, top | None |
+| Poster panorama | Newsprint, grain | Captions under | Editorial | None | None |
+
+The stored design is a catalog id plus the person's tweaks, ids and enums only (`PageDesign` in `doc.ts`,
+`normalizePageDesign`): `paper` (white, cream, newsprint, mist, kraft), `grain`, `words` (balloons, tagged_strips,
+prose_under, captions_under), `type` (comic, book, editorial, handwritten), `frames` (clean, brush, rough, none, soft,
+shadow), `folio` (outer, center, none) and `head` (title, title_chapter, none). A tweak equal to the design's own value
+is not stored (`designWith`).
+
+- **Where the words go.** Story text under and Captions under move captions into the band; Name-tagged lines also move
+  dialogue (speech, thought, whisper, shout), each line set with its speaker's name. Sound effects always stay in the
+  art, and vertical scripts keep their balloons. The band keeps the design's minimum height on every page so a book's
+  pages stay one size, grows to fit, then shrinks its type to 85 % before it says it is crowded. A band line is set
+  once, never again as a balloon.
+- **Speaker tags** take the speaker's name from the line's `speakerId` (the cast name, never the text) and a tone by cast
+  order (`shared/comic/lettering/speakers.ts`); every tone reads at 4.5:1 or better on all five papers.
+- **Type** pairs a face for the plate with one balloon lettering look from the one `LETTERING_PRESETS` list: Comic with
+  Classic, Book with Storybook, Editorial with Minimal, Handwritten with Handwritten. Book is the Atkinson body with
+  Cinzel heads (no book serif was added).
+- **Frames.** A page's own stored frame style still wins; otherwise the design's frame look draws the gutters and
+  borders. When the comic's drawings lead (STY-1), the frame look follows the Panel borders trait (`bordersTrait`), unless
+  the person picked one in Fine-tune.
+- **Words drawn into the picture** (`lettering: 'in_art'`) stay there: the design dresses the paper and margins, the
+  band stays empty, and the sheet offers no Words choices.
+- **No design at all** for a handmade book (it keeps its own pages) or a webtoon (it scrolls without pages).
+
+### Choosing one: the Page design sheet
+
+- **Ways in** (`board/PageDesignEntry.tsx`, eager and thin; the sheet loads on demand): "Page design: Studio ·
+  Change" in the Style tab and under the Pages tab's book layout line, and a **Page design** button beside Layout in
+  the page editor's page actions. Offered where the comic can wear a design and composed pages are on for the person,
+  or where it already wears one (so it can always be changed or taken off).
+- **The cards.** A radiogroup of the seven designs in catalog order. Each card is a mini-page of the person's own page 1
+  in that design (`DesignMiniPage`: the plate's paper, the page as drawn in its live rect, the furniture and the band
+  drawn by the same nodes as the reader), with its name and a one-line summary. A screen reader hears the design in
+  words ("Story text under, cream paper, book type, story text under the art, on the pages now").
+- **A tap** (or Enter / Space) dresses every page at once: one `page_design` op through `studio.patch`, toast "Undo page
+  design". When the new design's Type differs and the words are lettered over the art, its balloon lettering look comes
+  in the same batch (`letter_style` with `keepOverrides: true`), so one Undo puts both back and the person's own
+  lettering tweaks are kept. Classic sends `design: null` and the comic is exactly as it was before designs. Arrows,
+  Home and End move between the cards (mirrored right to left) without picking.
+- **Fine-tune** (shown while a design other than Classic is on the pages): Paper (five swatches and Paper grain),
+  Words, Type, Frames, Page numbers and Running head, each a small Segmented row that changes the design at once. A run
+  of changes on one row within 600 ms is one Undo (`coalesce: page-design-<row>`). Under 460 px the longer rows stand
+  up, one choice a line, so nothing scrolls sideways at 320 px.
+- **Young voices** (`layoutAudienceOf`): four big cards, Picture book first (Picture book, Studio, Classic, Poster), kind
+  words ("How your pages look", "Your pages look like Picture book now."), and no Fine-tune.
+- A status line says what changed, or "That design didn't save. Try again." when the save fails.
+- Free and ink only: no price, no spend control, no hue except the paper swatches (the comic's own colour, `ART_SCOPE`).
+  No timers and no requests of its own.
+
+### Data, op and server
+
+- **Op** `{ op: 'page_design', design: PageDesign | null }` with an exact inverse (the previous design, or none).
+  Client-patchable through `server/src/comic/sanitize/panels.ts`: catalog ids and known words only; a first design is
+  refused unless composed pages are on; taking one off is always allowed; a handmade book is refused.
+- **New comics** with composed pages on start on Studio, or Picture book for storybooks and young voices; a strip and a
+  handmade book start with none (`defaultDesignFor`, `server/src/routes/comic.ts`). Existing comics stay Classic.
+- **Published copies** carry the design allow-listed to ids and words, its frame look resolved (a public copy has no
+  style read: `publicPageDesign`); the snapshot fingerprint appends it only when present, so every comic without one
+  keeps its fingerprint.
+- **The writer** (`server/src/comic/writer.ts`, `bandRule`): a design that sets captions (or name-tagged dialogue)
+  under the art says so, and those lines do not count against the panel budget (`density.ts`); for Latin-script books
+  it states the band's room in words (`bandWordBudget`). A comic without a design gets the prompt it always had.
+
+### Readers, print and downloads
+
+- `ComicPageView` draws the plate on every reading view (the board's pages, the studio reader, the immersive reader
+  and Book stage, the public reader): the box takes the plate's shape, the paper and furniture are hidden from
+  assistive tech, and the page is drawn in the live rect exactly as without a design. Guided View and Read to me
+  follow the page inside the plate.
+- The page editor, Comic History's compare view and every editing surface draw the page as drawn (`plain`), so their
+  hit geometry and change outlines stay in page coordinates.
+- Print and PDF (`export/printView.ts`) and PNG / ZIP downloads (`export/rasterize.ts`) draw the same plate nodes
+  (`plateSvgMarkup`, `drawPlateNodes`) around the page; a comic without a design prints and exports byte for byte as
+  before. Motion comic and GIF exports draw the page without the plate.
+
+### Gallery and QA
+
+- Gallery: Settings → Gallery → Comic Studio, "Page layouts" (`layout/LayoutGallery.tsx`, `designGalleryDoc`): the
+  sheet over a drawn page 1 in Story text under with Fine-tune, the four big cards young voices see, and a book lettered
+  into its pictures (no Words choices).
+- QA scene `page-design` (`qa/app/scenes/page-design.tsx`): `?surface=app&scene=page-design` with `design=<id>`,
+  `kids=1`, `inart=1` and `open=0`; page 1 is shown below the row as the reader draws it. Taps and tweaks are recorded
+  in `window.__qaOps`; nothing reaches the network.
+
+### Tests
+
+`shared/comic/composition/designs.test.ts` (the catalog, `normalizePageDesign` bounds, `designOf`, the op and its exact
+inverse, plate geometry for three designs at three aspects, the right-to-left page number, band growth, the shrink
+floor and crowded, SVG and canvas node parity, speaker tones on every paper, tags from `speakerId`, comics without a
+design plating to nothing), `undo.test.ts`, `comic.contract.test.ts`, `history/sections.test.ts`;
+`server/src/comic/sanitize/panels.test.ts`, `publication/snapshot.design.test.ts`, `writer.test.ts`,
+`routes/comic.routes.test.ts`; `components/comicstudio/board/pagePlate.test.tsx` (the plate on screen, plain views,
+the reader's box) and `pageDesignEntry.test.tsx`; `components/comicstudio/layout/designModel.test.ts` (the cards, the
+spoken words, the pick and tweak ops, the paired lettering, Undo round trips) and `PageDesignSheet.test.tsx` (the
+radiogroup, a tap's one patch, keys, Fine-tune and its coalescing, kids, words in the art, a handmade book, a failed
+save); `qa/app/scenes/page-design.test.tsx`. The legacy goldens are unchanged.
+
+### Left out, and why
+
+- **A book serif.** Only a large variable font was at hand and nothing here subsets one, so Book is Atkinson with
+  Cinzel heads.
+- **Balloons over the frame edge and captions in the side margins.** They need the placement engine to move balloons
+  across frames, which LAY-3 is changing in parallel. The Words row offers the four modes above.
+- **New lettering presets.** The band's words are set by the plate in the design's type; balloons keep the one preset
+  list, paired by Type.
+- **Zones between panel tiers, and editorial zone layouts drawn into cells.** They would change every caller of the
+  cells layouts, which LAY-3 is editing.
+- **The page editor shows the page as drawn,** not on its plate, so its hit geometry is untouched; print re-plans the
+  balloons only for pages without a plate.
+- **No cross-fade on a card tap:** the pages change at once.
