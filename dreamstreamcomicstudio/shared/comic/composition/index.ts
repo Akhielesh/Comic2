@@ -12,3 +12,4 @@ export * from './why.js';
 export * from './fit.js';
 export * from './ops.js';
 export * from './choose.js';
+export * from './draftLines.js';

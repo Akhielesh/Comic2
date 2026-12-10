@@ -1,4 +1,5 @@
 import { collectionEdition, isPublishableOriginal, originalKeyForSlug, originalStoryPages, type OriginalKey } from '../../../shared/comic/originals';
+import type { AspectRatio, LayoutFamilyId } from '../../../shared/comic/doc';
 
 const techniques: Partial<Record<OriginalKey, [string, string]>> = {
   orchard: ['Ligne claire', 'Fine, unbroken ink contours, flat turquoise and ochre colours, three cinematic tiers per page.'],
@@ -12,6 +13,23 @@ const techniques: Partial<Record<OriginalKey, [string, string]>> = {
   'night-atlas': ['Botanical cut paper', 'Layered hand-cut silhouettes and cyanotype botanical prints, using indigo, black and ivory.']
 };
 
+/**
+ * Each Original's page layouts (LAY-1; page-compositions.md): its layout family and its exact page shape, as measured
+ * from its pages (shared/comic/composition/__fixtures__/originals.json). The draft reads both lines
+ * (shared/comic/composition/draftLines.ts).
+ */
+const layouts: Partial<Record<OriginalKey, { family: LayoutFamilyId; shape: AspectRatio }>> = {
+  orchard: { family: 'editorial', shape: '2:3' },
+  fox: { family: 'quiet', shape: '2:3' },
+  'table-nine': { family: 'classic', shape: '2:3' },
+  harbor: { family: 'cinematic', shape: '4:5' },
+  margin: { family: 'manga', shape: '3:4' },
+  parrots: { family: 'picturebook', shape: '2:3' },
+  'hat-shop': { family: 'classic', shape: '3:4' },
+  'glass-hills': { family: 'cinematic', shape: '3:2' },
+  'night-atlas': { family: 'quiet', shape: '3:2' }
+};
+
 export function originalLook(slug: string) {
   const key = originalKeyForSlug(slug);
   if (!key || !isPublishableOriginal(key)) return;
@@ -21,9 +39,13 @@ export function originalLook(slug: string) {
   const orientation = edition?.orientation ?? 'portrait';
   const rtl = edition?.readingDirection === 'rtl';
   const format = rtl ? 'Portrait · Right to left' : orientation === 'landscape' ? 'Landscape' : 'Portrait';
+  const layout = layouts[key];
   return {
     label: technique[0], format, landscape: orientation === 'landscape', rtl,
-    brief: `Format: ${originalStoryPages(key)}-page ${rtl ? 'manga' : 'comic'}, ${orientation}, ${rtl ? 'right to left' : 'left to right'}.\nArt direction: ${technique[0]}. ${technique[1]}`
+    brief:
+      `Format: ${originalStoryPages(key)}-page ${rtl ? 'manga' : 'comic'}, ${orientation}, ${rtl ? 'right to left' : 'left to right'}.\n` +
+      `Art direction: ${technique[0]}. ${technique[1]}` +
+      (layout ? `\nLayout: ${layout.family}\nPage shape: ${layout.shape}` : '')
   };
 }
 

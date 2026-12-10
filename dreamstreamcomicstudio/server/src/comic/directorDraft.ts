@@ -5,6 +5,9 @@ import { styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
 import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
+import { LAYOUT_LINE_LABEL, draftLayoutOf } from '../../../shared/comic/composition/draftLines.js';
+import { defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch, startAction } from './jobs.js';
 import { draftStyleRead, drawingsWouldLead } from './style/readRun.js';
@@ -91,7 +94,7 @@ const storyOf = (message: string): string => {
   const kept: string[] = [];
   for (const line of lines) {
     // A look line from a gallery Original stays whole (runDirectorDraft reads it).
-    if (/^(?:format|art direction):/i.test(line)) { kept.push(line); continue; }
+    if (/^(?:format|art direction|layout|page shape):/i.test(line)) { kept.push(line); continue; }
     const sentences = line.match(/[^.!?]+(?:[.!?]+|$)/g) || [];
     let joined = sentences.map(storySentence).filter((s): s is string => !!s).join(' ').trim();
     // "A space cat comic, you decide the rest." keeps "A space cat comic".
@@ -269,12 +272,26 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     format.pageAspect = layout[2].toLowerCase() === 'landscape' ? '3:2' : '2:3';
     format.readingDirection = layout[3].toLowerCase() === 'right to left' ? 'rtl' : 'ltr';
   }
+  // "Start a comic like this" (LAY-1): the Original's layout family and its exact page shape, while the idea still has
+  // those lines. Only a known family and a known shape count (shared/comic/composition/draftLines.ts).
+  Object.assign(format, draftLayoutOf(idea));
+  // A kind or a kids book the draft just chose re-picks the layout family the comic was created with (a picture book
+  // lays out like one); a family the person or a layout line chose stays.
+  const fam = before.format;
+  const createdWith = (kids: boolean) => {
+    const d = defaultLayoutFormat(fam.kind, kids);
+    return fam.layoutFamily === d.layoutFamily && (fam.layoutVariety ?? 'varied') === d.layoutVariety;
+  };
+  if (!format.layoutFamily && fam.layoutFamily && (format.kind || shape) && (createdWith(false) || createdWith(true))) {
+    const next = defaultLayoutFormat(format.kind ?? fam.kind, !!shape || layoutAudienceOf(before, ctx.caps));
+    if (next.layoutFamily !== fam.layoutFamily || next.layoutVariety !== fam.layoutVariety) Object.assign(format, next);
+  }
   // A Studio Original's look on the comic ("Start a comic like this", STY-5) is its look: the brief's "Art direction:" line
   // never becomes a style spec or a colour mode over it.
   const artDirection = before.style.profile?.original ? undefined : lastLine(idea, ART_LINE)?.[1].trim().slice(0, 1200);
   if (artDirection && /\bblack[- ]and[- ]white\b/i.test(artDirection)) format.colorMode = 'bw';
   if (Object.keys(format).length) ops.push({ op: 'format', patch: format });
-  const storyText = idea.split(/\r?\n/).filter(line => !/^(?:format|art direction):/i.test(line)).join(' ').trim();
+  const storyText = idea.split(/\r?\n/).filter(line => !/^(?:format|art direction):/i.test(line) && !LAYOUT_LINE_LABEL.test(line)).join(' ').trim();
   const shortIdea = (storyText || idea.trim()).replace(/\s+/g, ' ');
   // A typed idea or script fills an empty source; words from the chat, and the studio's own directions, never become it.
   const savesIdea = !opts.fromChat && !STUDIO_IDEAS.has(idea.trim()) && !before.source.script?.trim();
