@@ -56,7 +56,7 @@ the story not settled) shows in one calm line, and nothing is spent.
   the cast recorded, at most 40). A small direct ask that states its cost and starts at once; the balance check still
   stops it.
 - `table_read_voice {id, voice}`: free.
-- The run stores the cast with a 2-minute lease, holds the quote as spend under way, checks once per process that
+- The run stores the cast with a 5-minute lease, holds the quote as spend under way, checks once per process that
   storage takes a recording (a tenth of a second of silence; storage that refuses stops the run before any paid call),
   then voices up to 3 lines at a time: reserve, voice (retried twice with back-off on 429, 5xx, a dropped connection or
   a time-out), settle to what the line used, store its WAV, and land its clip on the doc (four at a time, renewing the

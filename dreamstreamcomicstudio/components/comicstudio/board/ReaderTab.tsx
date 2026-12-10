@@ -565,6 +565,20 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     set(ok ? { kind: 'done', tone: 'success', text: 'Link copied — anyone with it can read (never edit) this comic.' } : { kind: 'error', text: `Couldn’t copy the link. Here it is: ${shareUrl}` });
   };
 
+  // `label` as readPlanButton's: the toolbar folds it to its icon on a phone; the empty reader shows its words.
+  const tableReadButton = (label: 'dense' | 'wide' | 'always') => (
+        <span ref={tableReadAnchor} className="inline-flex shrink-0">
+          <GhostButton
+            size="sm"
+            onClick={openTableRead}
+            aria-label="Table read"
+            title={castTableRead ? 'Hear a cast of voices perform the script' : 'Hear it read aloud on this device and flag lines to fix'}
+            data-action="table-read"
+          >
+            <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={label === 'dense' ? 'sr-only' : label === 'wide' ? 'hidden md:inline' : undefined}>Table read</span>
+          </GhostButton>
+        </span>
+  );
   // The actions: their own row at regular heights; icon-only inside the reader's toolbar at a compact height.
   const actions = (dense: boolean) => (
     <>
@@ -578,19 +592,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <Expand className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read full screen</span>
       </PrimaryButton>
       {planOffered && readPlanButton(dense ? 'dense' : 'wide')}
-      {canTableRead && (
-        <span ref={tableReadAnchor} className="inline-flex shrink-0">
-          <GhostButton
-            size="sm"
-            onClick={openTableRead}
-            aria-label="Table read"
-            title={castTableRead ? 'Hear a cast of voices perform the script' : 'Hear it read aloud on this device and flag lines to fix'}
-            data-action="table-read"
-          >
-            <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Table read</span>
-          </GhostButton>
-        </span>
-      )}
+      {canTableRead && tableReadButton(dense ? 'dense' : 'wide')}
       {premiered && (
         <GhostButton size="sm" onClick={() => setReplay(true)} aria-label="Replay premiere" title="See “Your comic is ready” again" data-action="replay-premiere">
           <PartyPopper className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden lg:inline'}>Replay premiere</span>
@@ -747,7 +749,19 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           autoFocus={false}
           toolbarExtra={drawn && compactH ? actions(true) : undefined}
           // Nothing drawn yet but the pages are planned: the empty reader offers the plan (the owner's Read tab only).
-          emptyAction={!drawn && planOffered ? readPlanButton('always') : undefined}
+          // The cast Table read is offered from the plan too (the story is settled before a page is drawn).
+          emptyAction={
+            !drawn && planOffered ? (
+              castTableRead ? (
+                <span className="inline-flex flex-wrap items-center justify-center gap-2">
+                  {readPlanButton('always')}
+                  {tableReadButton('always')}
+                </span>
+              ) : (
+                readPlanButton('always')
+              )
+            ) : undefined
+          }
           // One full-screen entry (declutter F1): "Read full screen" above (or folded into this toolbar at a compact
           // height) opens the immersive reader; the inline reader's own browser full-screen icon stays off.
           fullscreenControl={false}

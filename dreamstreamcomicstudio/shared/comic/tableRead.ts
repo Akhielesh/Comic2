@@ -20,6 +20,7 @@ import type { ComicDoc, Line, LineKind, Page } from './doc.js';
 import { castPageShown, castPlateMembers } from './finish.js';
 import { hashString, stableStringify } from './hash.js';
 import { localizeDoc } from './i18n.js';
+import { sameLanguage } from './languages.js';
 import { panelBoxesFor } from './pageGeometry.js';
 import { panelReadingOrder } from './readingOrder.js';
 
@@ -102,7 +103,8 @@ export const lineDirection = (kind: TableReadKind, mood?: string, manner?: strin
 /** The whole table read of an edition (the source language when `lang` is the comic's own or absent). */
 export const tableReadScript = (doc: ComicDoc, lang?: string): TableReadLine[] => {
   const source = doc.format.language || 'en';
-  const edition = lang && lang !== source ? lang : source;
+  // The comic's own language however it is written ("en" / "en-US"): its script is the source's, as the server reads it.
+  const edition = lang && !sameLanguage(lang, source) ? lang : source;
   const d = edition === source ? doc : localizeDoc(doc, edition);
   const out: TableReadLine[] = [];
   const title = clean(d.cover.title) || clean(d.brief.title);
@@ -249,7 +251,8 @@ export const voiceOfLine = (line: TableReadLine, cast: readonly TableReadCastMem
   cast.find((m) => m.id === line.reader)?.voice ?? cast[0]?.voice ?? NARRATOR_VOICE;
 
 export const tableReadStatus = (doc: ComicDoc, lang?: string): TableReadStatus => {
-  const editionLang = lang || doc.format.language || 'en';
+  const source = doc.format.language || 'en';
+  const editionLang = lang && !sameLanguage(lang, source) ? lang : source;
   const script = tableReadScript(doc, editionLang);
   const cast = tableReadCast(doc, script);
   const edition = doc.tableRead?.editions[editionLang];

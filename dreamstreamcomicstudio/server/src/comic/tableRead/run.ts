@@ -52,8 +52,8 @@ import { silentWav, toWav } from './wav.js';
 type TableReadAction = Extract<StudioAction, { type: 'table_read' }>;
 type TableReadRedoAction = Extract<StudioAction, { type: 'table_read_redo' }>;
 
-/** How long a recording holds its edition before a restart may call it over (renewed as lines land). */
-export const TABLE_READ_LEASE_MS = 2 * 60_000;
+/** How long a recording holds its edition before a restart may call it over (renewed as lines land; longer than one line's three tries). */
+export const TABLE_READ_LEASE_MS = 5 * 60_000;
 /** Lines voiced at once (the provider's per-key rate stays comfortable; a long book still moves). */
 export const TABLE_READ_CONCURRENCY = 3;
 /** Tries again after a transient error, with back-off. */
