@@ -49,6 +49,7 @@ import {
   isKnownLayerKind,
   isOpaqueLayer,
   normalizeLayerFx,
+  normalizePageComposition,
   normalizePageLayer,
   normalizePanelCuts,
   normalizePanelFrame,
@@ -68,10 +69,11 @@ import { normalizeAssetLibRef, sameLibRef } from '../../../../shared/comic/asset
 import { FX_GEN_RE, FX_PARAM_KEY_RE, fxGeneratorFor, fxParamsOf, fxWithinBudget, type FxParamValue, type LayerFx } from '../../../../shared/comic/fx/index.js';
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
 import { sanitizeLetterStylePatch } from '../../../../shared/comic/lettering/style.js';
-import { DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, PRO_PAGE_LIMITS } from '../../../../shared/comic/limits.js';
+import { COMPOSE_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, PRO_PAGE_LIMITS } from '../../../../shared/comic/limits.js';
 import { PRO_EDIT_OPS_PATCHABLE, SAFE_ID_RE, type DocOp, type LayerPatch, type PanelLineHome } from '../../../../shared/comic/ops.js';
 import type { OpSanitizer, SanitizeCtx } from '../extensions.js';
 import { isServerArt } from '../publication/snapshot.js';
+import { compositionById, drawableFor } from '../../../../shared/comic/composition/catalog.js';
 import { StudioError } from '../types.js';
 import { pageOf, safeIdOf, safeText, sanitizeDirection } from './consistency.js';
 import { lineStyleIdOf } from './lettering.js';
@@ -770,4 +772,38 @@ const layer: OpSanitizer<Op<'layer'>> = {
   }
 };
 
-export const PANELS_SANITIZERS: OpSanitizer[] = [pageFrames, pageCuts, panelsOrder, panelAdd, panelRemove, layer] as OpSanitizer[];
+// ── Composed pages (LAY-1) ─────────────────────────────────────────────────────
+
+/**
+ * A page's composition: a catalog id the studio can draw with this page's panel count, who chose it, a known beat and
+ * bounded parameters (normalizePageComposition). `restore` (an Undo puts the page's earlier layout back) carries the
+ * page's own sentence, bounded exactly like the `page` op's layout, and one known size per panel. Nothing else.
+ */
+const pageComposition: OpSanitizer<Op<'page_composition'>> = {
+  op: 'page_composition',
+  sanitize(doc, op) {
+    const page = pageOf(doc, op.pageId);
+    if (doc.handmade) throw bad('A handmade book keeps the pages as they were drawn.');
+    let composition: Op<'page_composition'>['composition'] = null;
+    if (op.composition !== null && op.composition !== undefined) {
+      if (!isObject(op.composition)) throw bad('Invalid layout.');
+      const entry = compositionById(op.composition.id);
+      if (!entry || !drawableFor(entry)) throw bad('That layout is not in the studio.');
+      if (entry.panels !== page.panels.length) throw conflict('That layout is for a different number of panels.');
+      const normal = normalizePageComposition(op.composition, page.panels.length);
+      if (!normal) throw bad('Invalid layout.');
+      composition = normal;
+    }
+    const out: Op<'page_composition'> = { op: 'page_composition', pageId: page.id, composition };
+    if (op.restore !== undefined && op.restore !== null) {
+      if (!isObject(op.restore)) throw bad('Invalid layout.');
+      const { layout, sizes } = op.restore as Record<string, unknown>;
+      if (typeof layout !== 'string' || layout.length > COMPOSE_LIMITS.restoreLayoutChars) throw bad('Invalid layout.');
+      if (!Array.isArray(sizes) || sizes.length !== page.panels.length || !sizes.every((s) => PANEL_SIZES.includes(s as PanelSize))) throw conflict('The page changed: its panels are not the ones that layout had.');
+      out.restore = { layout: clipText(storableText(layout), COMPOSE_LIMITS.restoreLayoutChars), sizes: sizes as PanelSize[] };
+    } else if (!composition) throw bad('Nothing to change in the layout.');
+    return out;
+  }
+};
+
+export const PANELS_SANITIZERS: OpSanitizer[] = [pageFrames, pageCuts, panelsOrder, panelAdd, panelRemove, layer, pageComposition] as OpSanitizer[];

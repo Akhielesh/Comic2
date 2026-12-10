@@ -31,6 +31,8 @@ import type { HandmadeFit } from '../../../shared/comic/handmade/types.js';
 import { finishOnPaper, paperOfDoc } from './handmade/paper.js';
 import {
   CAST_KINDS,
+  LAYOUT_FAMILY_IDS,
+  LAYOUT_VARIETIES,
   archiveOf,
   collectAssetPaths,
   cutFor,
@@ -6278,7 +6280,10 @@ export const sanitizeFormatPatch = (raw: unknown): Partial<Format> =>
       readingDirection: (v) => oneOf(v, ['ltr', 'rtl'] as const),
       lettering: (v) => oneOf(v, LETTERING_MODES),
       colorMode: (v) => oneOf(v, COLOR_MODES),
-      language: (v) => (typeof v === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(v.trim()) ? v.trim() : undefined)
+      language: (v) => (typeof v === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(v.trim()) ? v.trim() : undefined),
+      // Composed pages (page-compositions.md): the family the Director lays pages out in and how much it varies them.
+      layoutFamily: (v) => oneOf(v, LAYOUT_FAMILY_IDS),
+      layoutVariety: (v) => oneOf(v, LAYOUT_VARIETIES)
     },
     'format'
   ) as Partial<Format>;
