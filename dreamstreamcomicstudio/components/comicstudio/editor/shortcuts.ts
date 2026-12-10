@@ -51,6 +51,7 @@ export const PRO_TOOLS: readonly ProToolSpec[] = [
   { id: 'sfx', key: PRO_TOOL_KEYS.sfx, label: 'Sound effect', hint: 'Click the page to add a sound effect', letters: true },
   { id: 'shapes', key: PRO_TOOL_KEYS.shapes, label: 'Shapes', hint: 'Click the page to add a rectangle' },
   { id: 'markup', key: PRO_TOOL_KEYS.markup, label: 'Mark up', hint: 'Drag a box on the art to show the AI what to change' },
+  { id: 'frames', key: PRO_TOOL_KEYS.frames, label: 'Frames', hint: 'Layout mode: drag the lines between panels and their corners' },
   { id: 'hand', key: PRO_TOOL_KEYS.hand, label: 'Hand', hint: 'Drag to pan the page' },
   { id: 'zoom', key: PRO_TOOL_KEYS.zoom, label: 'Zoom', hint: 'Zoom controls; pinch or Ctrl + scroll also zoom' }
 ];

@@ -48,7 +48,12 @@ describe('shellShortcut', () => {
   });
   it('the sheet lists every rail tool with its key', () => {
     const tools = SHORTCUT_SHEET.find((g) => g.title === 'Tools')!.rows;
-    expect(tools.map((r) => r.keys)).toEqual(['V', 'T', 'B', 'S', 'U', 'M', 'H', 'Z']);
+    expect(tools.map((r) => r.keys)).toEqual(['V', 'T', 'B', 'S', 'U', 'M', 'F', 'H', 'Z']);
+  });
+  it('F is Frames (Layout mode, LAY-3), and only where the rail offers it', () => {
+    expect(shellShortcut({ key: 'f' }, { flag: true, pro: true, tools: ALL_TOOLS })).toEqual({ kind: 'tool', tool: 'frames' });
+    expect(shellShortcut({ key: 'F' }, { flag: true, pro: true, tools: new Set<ProTool>(['select', 'markup']) })).toBeNull();
+    expect(shellShortcut({ key: 'f' }, { flag: true, pro: false, tools: ALL_TOOLS })).toBeNull();
   });
 });
 
@@ -196,7 +201,7 @@ describe('the pieces', () => {
     render(<ToolRail tool="select" onTool={onTool} tools={PRO_TOOLS.map((t) => t.id)} disabled={{ text: IN_ART_LETTERING_NOTE }} />);
     const rail = screen.getByRole('toolbar', { name: 'Tools' });
     const buttons = within(rail).getAllByRole('button');
-    expect(buttons).toHaveLength(8);
+    expect(buttons).toHaveLength(9);
     expect(buttons.filter((b) => b.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
     for (const b of buttons) expect(b.className).toMatch(/coarse:min-h-\[var\(--ds-density-touch\)\] coarse:min-w-\[var\(--ds-density-touch\)\]/);
     const text = within(rail).getByRole('button', { name: 'Text' });
