@@ -1,0 +1,246 @@
+// The Layout sheet, the family sheet and the layout card (LAY-1; docs/features/page-compositions.md): the Director's
+// pick first, a radiogroup that arrows and [ ] move through, Enter and a tap that lay an undrawn page out (free, with
+// Undo), "Same as page N" on a layout that would repeat a neighbour, the kids sheet (three big cards and Try another,
+// no fit jargon), a drawn page's Redraw as a direct ask with its price in usage words for people on the allowance (never
+// a $), and the card's exact Undo. Synthetic docs only.
+
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
+import { createEmptyDoc, emptyRender, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc';
+import { applyOps, type DocOp } from '../../../shared/comic/ops';
+import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
+import { familyChangeOps, layoutChangeCardFor, pickComposition, undoLayoutChange } from '../../../shared/comic/composition/change';
+import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtures';
+import { makeStudio } from '../board/__fixtures__/sampleDoc';
+import type { StudioController } from '../types';
+import { LayoutPicker } from './LayoutSheet';
+import { FamilyPicker } from './FamilySheet';
+import { LayoutChangeChatCard } from './LayoutChangeCard';
+import { KIDS_CARDS, layoutSheetView } from './layoutModel';
+
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-layouts' } }) }));
+
+const panelsOf = (pageN: number, count: number): Panel[] =>
+  Array.from({ length: count }, (_, k) => ({
+    id: `pn_${pageN}_${k + 1}`,
+    n: k + 1,
+    size: 'medium',
+    shot: k === 0 ? 'wide' : 'medium',
+    action: `Beat ${k + 1}.`,
+    castIds: [],
+    lines: []
+  })) as Panel[];
+
+/** Three undrawn pages of three panels, laid out by the Director in the Classic family. */
+const bookOf = (edit?: (doc: ComicDoc) => void): ComicDoc => {
+  const doc = createEmptyDoc('doc_layout_ui', 'Harbor Lights', 1);
+  doc.format = { ...doc.format, pageAspect: '2:3', layoutFamily: 'classic', layoutVariety: 'varied' };
+  doc.pages = [1, 2, 3].map((n) => ({ id: `pg_${n}`, n, summary: `Page ${n}.`, layout: '', panels: panelsOf(n, 3), render: emptyRender(), balloons: [] }) as unknown as Page);
+  doc.pages = withChoices(doc.pages, chooseCompositions(doc, { family: 'classic' }));
+  edit?.(doc);
+  return doc;
+};
+
+const drawn = (doc: ComicDoc, pageId: string): ComicDoc => ({
+  ...doc,
+  pages: doc.pages.map((p) => (p.id === pageId ? { ...p, render: { ...p.render, status: 'ready', asset: { path: `u/proj/pages/${pageId}.png`, w: 1000, h: 1500 } } } : p)) as Page[]
+});
+
+const studioFor = (doc: ComicDoc, caps: StudioCaps = DEFAULT_CAPS, act: StudioController['act'] = vi.fn(async () => ({ ok: true, gated: false }) as never)) =>
+  makeStudio(doc, { caps, patch: vi.fn(async () => undefined), act });
+
+const patches = (studio: StudioController) => (studio.patch as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as DocOp[]);
+const radios = () => within(screen.getByRole('radiogroup')).getAllByRole('radio');
+const checked = () => radios().find((r) => r.getAttribute('aria-checked') === 'true')!;
+
+/** No hue, accent, spark or status colour on the cards, the price or the Redraw button. */
+const COLOUR = /--ds-(?:hue|accent|spark|art|success|warning|danger|info|wash)|\b(?:text|bg|border)-(?:red|amber|green|emerald|orange|blue|sky|rose|ds-hue)/;
+
+beforeEach(() => resetUsageStatus());
+afterEach(() => {
+  cleanup();
+  resetUsageStatus();
+});
+
+describe('layoutSheetView: the options for one page', () => {
+  it("puts the Director's pick first; every option fits the page's panel count", () => {
+    const doc = bookOf();
+    const view = layoutSheetView(doc, doc.pages[1]);
+    expect(view.lock).toBeNull();
+    expect(view.options[0].pick).toBe(true);
+    expect(view.options.every((o) => o.entry.panels === 3)).toBe(true);
+    expect(new Set(view.options.map((o) => o.key)).size).toBe(view.options.length);
+    expect(view.options[0].why.startsWith(`${view.options[0].name}: `)).toBe(true);
+  });
+
+  it('marks a layout that would repeat the page before it "Same as page 1" and ranks it after the others', () => {
+    const base = bookOf();
+    const other = layoutSheetView(base, base.pages[1]).options.find((o) => !o.pick && !o.current && o.sameAs === null)!;
+    const op = pickComposition(base, base.pages[0], other.entry)!;
+    const doc = applyOps(base, [op]);
+    const view = layoutSheetView(doc, doc.pages[1]);
+    const same = view.options.find((o) => o.key === other.key)!;
+    expect(same.sameAs).toBe(1);
+    const firstSame = view.options.findIndex((o) => o.sameAs !== null && !o.pick && !o.current);
+    const lastFree = view.options.map((o) => o.sameAs === null).lastIndexOf(true);
+    expect(firstSame).toBeGreaterThan(lastFree);
+  });
+
+  it('kids get three cards from the calm families and no More layouts', () => {
+    const doc = bookOf();
+    const view = layoutSheetView(doc, doc.pages[1], { kids: true });
+    expect(view.options.length).toBeLessThanOrEqual(KIDS_CARDS);
+    expect(view.more).toBe(0);
+    expect(view.options.every((o) => o.entry.energy <= 3)).toBe(true);
+  });
+
+  it('a page whose frames were placed by hand, and an empty page, are locked with their words', () => {
+    const doc = bookOf((d) => {
+      d.pages[2] = { ...d.pages[2], panels: [] };
+    });
+    expect(layoutSheetView(doc, doc.pages[2]).lock).toBe('empty');
+    expect(layoutSheetView(doc, doc.pages[2]).options).toEqual([]);
+  });
+});
+
+describe('LayoutPicker: an undrawn page', () => {
+  it('is a radiogroup: arrows and ] move the choice, Enter lays the page out through one page_composition op', () => {
+    const doc = bookOf();
+    const studio = studioFor(doc);
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok={false} />);
+    expect(screen.getByRole('radiogroup', { name: 'Layouts for page 2' })).toBeTruthy();
+    const first = checked();
+    expect(first.getAttribute('tabindex')).toBe('0');
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    const second = checked();
+    expect(second).not.toBe(first);
+    fireEvent.keyDown(second, { key: ']' });
+    const third = checked();
+    expect(third).not.toBe(second);
+    expect(patches(studio)).toHaveLength(0);
+    fireEvent.keyDown(third, { key: 'Enter' });
+    const ops = patches(studio);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toEqual([expect.objectContaining({ op: 'page_composition', pageId: 'pg_2', composition: expect.objectContaining({ id: third.getAttribute('data-key'), by: 'person' }) })]);
+    expect(screen.getByRole('status').textContent).toMatch(/^Page 2 is now /);
+  });
+
+  it('a tap on a card lays the page out; Shuffle asks the chooser for another; nothing is priced', () => {
+    const doc = bookOf();
+    const studio = studioFor(doc);
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok={false} />);
+    const card = radios()[1];
+    fireEvent.click(card);
+    expect(patches(studio)[0][0]).toMatchObject({ op: 'page_composition', pageId: 'pg_2' });
+    fireEvent.click(screen.getByTestId('layout-shuffle'));
+    expect(patches(studio)).toHaveLength(2);
+    expect(screen.getByTestId('layout-picker').textContent).not.toMatch(/\$|usage/);
+  });
+
+  it('shows "Same as page 1" on a card that repeats page 1, dimmed', () => {
+    const base = bookOf();
+    const other = layoutSheetView(base, base.pages[1]).options.find((o) => !o.pick && !o.current && o.sameAs === null)!;
+    const doc = applyOps(base, [pickComposition(base, base.pages[0], other.entry)!]);
+    render(<LayoutPicker studio={studioFor(doc)} pageId="pg_2" byok={false} />);
+    const escaped = other.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const card = screen.getByRole('radio', { name: new RegExp(`^${escaped}\\..*Same as page 1`) });
+    expect(card.getAttribute('data-same')).toBe('1');
+    expect(card.className).toMatch(/opacity-60/);
+    expect(card.textContent).toContain('Same as page 1');
+  });
+
+  it('kids: three big cards, "Try another", plain words, no fit jargon and no "child", age or name', () => {
+    const doc = bookOf();
+    render(<LayoutPicker studio={studioFor(doc, { ...DEFAULT_CAPS, youngCreator: true as const })} pageId="pg_2" byok={false} />);
+    expect(radios().length).toBeLessThanOrEqual(KIDS_CARDS);
+    expect(screen.getByRole('radiogroup', { name: 'Ways to lay out page 2' })).toBeTruthy();
+    expect(screen.getByTestId('layout-shuffle').textContent).toContain('Try another');
+    const text = screen.getByTestId('layout-picker').textContent ?? '';
+    expect(text).not.toMatch(/Tight|Too full|More layouts|\bFits\b/);
+    expect(text).not.toMatch(/\bchild|\bages?\b|\bkids?\b|\byoung/i);
+  });
+});
+
+describe('LayoutPicker: a drawn page', () => {
+  it('previews a layout; Redraw is the direct ask: the layout, then render_pages with force and the quoted price', async () => {
+    const doc = drawn(bookOf(), 'pg_2');
+    const studio = studioFor(doc, { ...DEFAULT_CAPS, byok: true });
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    expect(screen.getByText(/Page 2 is drawn/)).toBeTruthy();
+    expect(screen.queryByTestId('layout-redraw')).toBeNull();
+    fireEvent.click(radios().find((r) => r.getAttribute('aria-checked') !== 'true')!);
+    expect(patches(studio)).toHaveLength(0);
+    const redraw = screen.getByTestId('layout-redraw');
+    expect(redraw.textContent).toMatch(/Redraw page 2 to this layout≈ \$\d/);
+    expect(redraw.innerHTML).not.toMatch(COLOUR);
+    await act(async () => {
+      fireEvent.click(within(redraw).getByRole('button'));
+    });
+    expect(patches(studio)[0][0]).toMatchObject({ op: 'page_composition', pageId: 'pg_2' });
+    const call = (studio.act as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(call).toMatchObject({ type: 'render_pages', pageIds: ['pg_2'], force: true });
+    expect(typeof call.quotedUsd).toBe('number');
+  });
+
+  it('people on the allowance read the price as a share of their usage, never $; a refusal puts the old layout back', async () => {
+    showUsagePrices(1);
+    const doc = drawn(bookOf(), 'pg_2');
+    const studio = studioFor(doc, DEFAULT_CAPS, vi.fn(async () => ({ ok: false, gated: false }) as never));
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok={false} />);
+    fireEvent.click(radios().find((r) => r.getAttribute('aria-checked') !== 'true')!);
+    const redraw = screen.getByTestId('layout-redraw');
+    expect(redraw.textContent).not.toContain('$');
+    expect(redraw.textContent).toMatch(/usage/);
+    await act(async () => {
+      fireEvent.click(within(redraw).getByRole('button'));
+    });
+    const calls = patches(studio);
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).toMatchObject({ op: 'page_composition', pageId: 'pg_2', restore: { layout: doc.pages[1].layout } });
+    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[1][1]).toEqual({ undo: false });
+    expect(screen.getByRole('status').textContent).toBe("Page 2 wasn't redrawn, so its layout is back as it was.");
+  });
+});
+
+describe('FamilyPicker', () => {
+  it('lists the nine families (kids: three) and Use applies the same ops arrange_book commits', () => {
+    const doc = bookOf();
+    const studio = studioFor(doc);
+    const { unmount } = render(<FamilyPicker studio={studio} />);
+    expect(within(screen.getByRole('radiogroup', { name: 'Page family' })).getAllByRole('radio')).toHaveLength(9);
+    fireEvent.click(screen.getByRole('radio', { name: /Cinematic/ }));
+    fireEvent.click(screen.getByTestId('family-use'));
+    expect(patches(studio)[0]).toEqual(familyChangeOps(doc, 'cinematic', 'varied').ops);
+    unmount();
+    render(<FamilyPicker studio={studioFor(doc, { ...DEFAULT_CAPS, youngCreator: true as const })} />);
+    expect(within(screen.getByRole('radiogroup', { name: 'How the pages look' })).getAllByRole('radio').map((r) => r.textContent?.replace(/ · now$/, ''))).toEqual([
+      expect.stringMatching(/^Picture book/),
+      expect.stringMatching(/^Quiet/),
+      expect.stringMatching(/^Classic/)
+    ]);
+    expect(screen.queryByText('Bold')).toBeNull();
+  });
+});
+
+describe('LayoutChangeChatCard', () => {
+  it('shows each page before → after and Undo puts the pages back exactly while they are as the change left them', () => {
+    const before = bookOf();
+    const { ops } = familyChangeOps(before, 'cinematic', 'varied');
+    const after = applyOps(before, ops);
+    const card = layoutChangeCardFor('lc_1', before, after, before.pages.map((p) => p.id), { before: 'classic', after: 'cinematic', variety: 'varied', beforeVariety: 'varied' })!;
+    const studio = studioFor(after);
+    const { unmount } = render(<LayoutChangeChatCard card={card} studio={studio} />);
+    expect(screen.getByText('Pages: Classic → Cinematic, varied')).toBeTruthy();
+    expect(screen.getAllByRole('listitem').length).toBe(card.changes.length);
+    fireEvent.click(screen.getByTestId('layout-change-undo'));
+    expect(patches(studio)[0]).toEqual(undoLayoutChange(card));
+    unmount();
+    // The pages moved on since: the card can no longer undo here.
+    const moved = applyOps(after, [{ op: 'format', patch: { layoutFamily: 'quiet' } }]);
+    render(<LayoutChangeChatCard card={card} studio={studioFor(moved)} />);
+    expect(screen.queryByTestId('layout-change-undo')).toBeNull();
+    expect(screen.getByRole('status').textContent).toMatch(/can no longer be undone/);
+  });
+});

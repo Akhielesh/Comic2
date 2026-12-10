@@ -6,9 +6,10 @@ import type { ComicDoc, LayoutBeat, LayoutChangeCard, LayoutFamilyId, LayoutSnap
 import { artModeOf, LAYOUT_BEATS } from '../doc.js';
 import type { DocOp } from '../ops.js';
 import { compositionById, drawableFor, type CompositionEntry } from './catalog.js';
-import { chooseCompositions, isStickyPage, type CompositionChoice } from './choose.js';
+import { chooseCompositions, compositionOf, isStickyPage, type CompositionChoice } from './choose.js';
 import { KIDS_FAMILIES } from './family.js';
 import { solvedFor } from './ops.js';
+import { whyLine } from './why.js';
 
 /** Why a page's layout can't change here (null: it can). Drawn pages change only through a redraw; hand-cut frames in
  *  the editor. */
@@ -157,4 +158,11 @@ export const entryByWords = (words: unknown, entries: readonly CompositionEntry[
   const key = words.trim().toLowerCase().replace(/[\s_]+/g, '-');
   if (!key) return undefined;
   return compositionById(key) ?? entries.find((e) => e.name.toLowerCase().replace(/\s+/g, '-') === key || (e.kidName ?? '').toLowerCase().replace(/\s+/g, '-') === key);
+};
+
+/** A page's layout in words for its tile, wireframe or plan row: "Big reveal: one big picture, two small reactions, for
+ *  the reveal" (null: no catalog layout on the page now, e.g. re-laid out by hand). Kids read the plain name and why. */
+export const layoutCaptionOf = (doc: Pick<ComicDoc, 'format'>, page: Page, kids = false): string | null => {
+  const entry = compositionOf(doc, page);
+  return entry ? whyLine(entry, page.composition?.beat, kids) : null;
 };

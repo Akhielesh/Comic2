@@ -51,6 +51,8 @@ import { feature as guide } from './guide/index';
 import { feature as handmade } from './handmade/index';
 // --- Your drawings lead (style-from-drawings.md): the Look card in the conversation ---
 import { feature as style } from './style/index';
+// --- Page layouts (LAY-1, page-compositions.md): the layout card in the conversation; the folder loads lazily ---
+import { feature as layout } from './layout/index';
 
 export type {
   AdminSectionRegistration,
@@ -115,6 +117,8 @@ export const featureModules = (): readonly FeatureModule[] =>
     handmade,
     // Your drawings lead: the Look card the read posts (after Handmade Books, the newest folder).
     style,
+    // Page layouts: the layout card the Director's layout tools post (after Your drawings lead, the newest folder).
+    layout,
     // The pro editor and its companions (pro plan §10 Wave 3), before History. Each is listed once it registers
     // something: the K2b stubs register nothing, so the registries are exactly what they were without them.
     ...[editor, confidence, consistency, save, guide].filter(hasRegistrations),
