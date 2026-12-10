@@ -18,6 +18,7 @@
 // and by the sweeper; a user/director edit that would grow the doc past DOC_LIMITS.docBytesMax
 // is refused with 409 LIMIT (server work — renders, spend, messages — always lands).
 
+import { respectUserSet, type UserSetTurn } from './direct/userSet.js';
 import { randomUUID } from 'node:crypto';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { HELLO_DRAFTS_MAX, STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../../shared/comic/events.js';
@@ -684,7 +685,7 @@ export class StudioSession implements StudioSessionApi {
    */
   commit(rawOps: DocOp[], opts?: { origin?: OpsOrigin; label?: string }): ComicDoc {
     if (!Array.isArray(rawOps) || !rawOps.length) return this.current;
-    const ops = enforceDocLimits(this.current, rawOps);
+    const ops = enforceDocLimits(this.current, opts?.origin === 'director' ? this.keepUserSet(rawOps) : rawOps);
     if (!ops.length) return this.current;
     const at = this.now();
     const before = this.current;
@@ -713,6 +714,15 @@ export class StudioSession implements StudioSessionApi {
       this.commit([archiveEvictionNotice(evicted.length, at, { history: this.history.recording })], { origin: 'job' });
     }
     return this.current;
+  }
+
+  /** VIS-1 USER-SET: a Director commit keeps the person's picks on panels its turn did not name. */
+  directing?: UserSetTurn;
+
+  private keepUserSet(ops: DocOp[]): DocOp[] {
+    const { ops: kept, kept: n } = respectUserSet(ops, this.current, this.directing);
+    if (n) logger.info('comic_userset_kept', { projectId: this.projectId, n });
+    return kept;
   }
 
   /** Doc size guard (DOC_LIMITS.docBytesWarn / docBytesMax), cheap between periodic re-measures. `opsBytes`: the

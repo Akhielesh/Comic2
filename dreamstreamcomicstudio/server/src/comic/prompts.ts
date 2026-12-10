@@ -54,6 +54,7 @@ import { visualReferenceQcAllows } from '../../../shared/comic/visualReferenceQc
 import { conflictsWithPageChange, earlierArtwork, mentionsProp, skippedPageSubjects } from './consistency/earlierArtwork.js';
 import { crossesPageScene, itemMatches, resolveContinuity, sceneIndex, type ContinuityState } from '../../../shared/comic/continuity.js';
 import { DIRECTION_DROP_ORDER, directionPhrases } from '../../../shared/comic/directions.js';
+import { angleIdOfValue, angleOf, moodIdOfValue, moodOf, shotOf } from '../../../shared/comic/direct/vocab.js';
 import {
   aspectRatioOf,
   nearestAspect,
@@ -1752,7 +1753,10 @@ const panelBlock = (doc: ComicDoc, page: Page, panel: Panel, i: number, ctx: Pan
 
   const angle = clean(panel.angle);
   const place = findPlace(doc, panel.placeId);
-  const camera = `Camera: ${SHOT_TEXT[panel.shot] || SHOT_TEXT.medium}${angle ? `, ${stripEnd(angle)}` : ''}.${place ? ` Place: ${upperName(place.name)}.` : ''}`;
+  // VIS-1: a camera the person set in the Panel sheet is said in the vocabulary's checkable words (what must be visible
+  // for it to count); every other panel keeps today's words byte for byte.
+  const cameraText = panel.userSet?.camera ? directedCamera(panel) : `${SHOT_TEXT[panel.shot] || SHOT_TEXT.medium}${angle ? `, ${stripEnd(angle)}` : ''}`;
+  const camera = `Camera: ${cameraText}.${place ? ` Place: ${upperName(place.name)}.` : ''}`;
 
   const action = clean(safeText(panel.action, opts));
   const { first, rest } = splitAction(action);
@@ -1785,10 +1789,26 @@ const panelBlock = (doc: ComicDoc, page: Page, panel: Panel, i: number, ctx: Pan
   const drawn = new Set(staged.map((s) => s.id)); // a talking prop listed under Props is drawn too
   const speaks = speaksLine(doc, panel, drawn, ctx);
 
-  const detail = detailLine(rest, clean(panel.mood) ? safeText(panel.mood!, opts) : '');
+  // VIS-1: a light the person picked is its own checkable line, so the mood leaves the detail.
+  const light = panel.userSet?.mood ? directedLight(panel) : '';
+  const detail = detailLine(rest, !light && clean(panel.mood) ? safeText(panel.mood!, opts) : '');
   const directionText = [direction.camera, ...direction.detail].filter((text): text is string => !!text).map((text) => safeText(text, opts));
 
-  return [head, camera, mustShow, who, speaks, detail, directionText.length ? `Direction: ${sentence(directionText.join('; '))}` : ''].filter(Boolean).join('\n');
+  return [head, camera, mustShow, who, speaks, detail, light, directionText.length ? `Direction: ${sentence(directionText.join('; '))}` : ''].filter(Boolean).join('\n');
+};
+
+/** The camera of a panel the person directed: "CLOSE-UP: head and shoulders fill the panel. FROM BELOW: …" (VIS-1). */
+const directedCamera = (panel: Pick<Panel, 'shot' | 'angle'>): string => {
+  const shot = shotOf(panel.shot)?.check ?? SHOT_TEXT.medium;
+  const angleId = angleIdOfValue(panel.angle);
+  const angle = angleId ? angleOf(angleId)!.check : clean(panel.angle) ? stripEnd(clean(panel.angle)) : '';
+  return [shot, angle].filter(Boolean).join('. ');
+};
+
+/** The light of a panel the person picked a light tile for: "Light: NIGHT: …." (VIS-1); '' for words of the writer's own. */
+const directedLight = (panel: Pick<Panel, 'mood'>): string => {
+  const id = moodIdOfValue(panel.mood);
+  return id ? `Light: ${moodOf(id)!.check}.` : '';
 };
 
 const speakerLabel = (doc: ComicDoc, line: Line): string => {

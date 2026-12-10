@@ -9,8 +9,9 @@
 //   compileFixPanel   the image job (prompts.compilePanelFix: Image 1 `__panel__` crop, Image 2 `__page__`, then the
 //                     panel's sheets and, when drawings lead, the best drawing)
 //   finishFixPanel    the model's panel → the page raster to store (raster.pasteIntoCut into a COPY of the page)
-//   fixPanelMeta      the new version's meta (the parent's cuts and shape, parts with this panel's current, and the
-//                     parent's check scoped to this panel and marked pending — shared pendingPanelCheck — so the frames
+//   fixPanelMeta      the new version's meta (the parent's cuts and shape; parts with this panel's current when the
+//                     redraw drew its plan — VIS-1's redrawMeta — and today's spec hash once nothing is left out of
+//                     date; the parent's check scoped to this panel and marked pending — shared pendingPanelCheck — so the frames
 //                     hold while the page check runs once, scoped to this panel, for the price the quote already holds)
 // A panel is fixed only inside a verified rectangle (shared panelEditBounds: user-confirmed cuts or a measured
 // rectangle); anything else is refused here with the editor's own reason, before any spend.
@@ -26,13 +27,20 @@ import { panelEditBounds, type PanelEditBounds } from '../../../../shared/comic/
 import { extendBox } from '../../../../shared/comic/panelize/reach.js';
 import { nameCutsOp } from '../../../../shared/comic/editor/scene.js';
 import { PANEL_FIX_SAYS, panelFixJobs, pendingPanelCheck } from '../../../../shared/comic/panelFix.js';
-import { partsOf } from '../../../../shared/comic/parts.js';
+import { panelRedrawMeta } from '../../../../shared/comic/direct/redrawMeta.js';
+import { sanitizePicks } from '../../../../shared/comic/direct/vocab.js';
 import { canServeToOwner } from '../../../../shared/comic/safety.js';
 import type { ActionHandler } from '../extensions.js';
 import type { FixPanelAction } from '../jobs.js';
 import { pasteIntoCut } from '../panelize/raster.js';
 import { compilePanelFix, type CompileOptions } from '../prompts.js';
 import { StudioError, type CompiledImageJob } from '../types.js';
+
+/**
+ * The redraw drew the panel's plan: the Panel sheet's "Redraw panel N" (mode 'redraw', its instruction compiled from
+ * what changed, and the vocabulary picks that name those changes). Any other fix repairs the drawing as it is.
+ */
+export const coversPlan = (action: Pick<FixPanelAction, 'mode' | 'picks'>): boolean => action.mode === 'redraw' && sanitizePicks(action.picks).length > 0;
 
 /** fix_panel is a core spend (jobs.ts), so no registry handler: the registry list stays empty. */
 export const PANEL_FIX_ACTIONS: ActionHandler[] = [];
@@ -142,8 +150,9 @@ export async function finishFixPanel(input: FixPanelFinishInput): Promise<string
 /**
  * The new version's extra meta: the parent's cuts and page shape (the frames did not move; the crop's shape is never
  * the page's, so a parent without a stored shape leaves the version without one too), parts that certify only this
- * panel — the parent's parts with this panel's current fingerprint (a parent without parts stays without: one panel
- * never certifies the others) — and the parent's check scoped to this panel and marked pending (pendingPanelCheck):
+ * panel and only when the redraw drew its plan (coversPlan; a parent without parts stays without: one panel never
+ * certifies the others), today's spec hash once nothing is left out of date — and the parent's check scoped to this
+ * panel and marked pending (pendingPanelCheck):
  * the frames it measured stay, so the panel's checked edges hold from the moment the fix lands. The page check that
  * runs next (letterPage `panel`) replaces that report with its scoped reading.
  */
@@ -153,15 +162,17 @@ export function fixPanelMeta(doc: ComicDoc, action: FixPanelAction, box?: Box): 
   if (!page || !panel) return {};
   const parent = page.render;
   const cuts = action.mode === 'extend' && box ? extendedCuts(page, panel.id, box) : parent.cuts;
-  const mine = partsOf(doc, page).panels?.[panel.id];
-  const parts = parent.parts
-    ? { ...parent.parts, panels: { ...(parent.parts.panels ?? {}), ...(mine ? { [panel.id]: mine } : {}) } }
-    : undefined;
+  // VIS-1 (shared/comic/direct/redrawMeta.ts): only this panel's entry can change, and only when the redraw drew the
+  // panel's plan (the Panel sheet's redraw: mode 'redraw' with its picks). A fix that repairs the drawing keeps the
+  // parent's entry, so the panel keeps what is still out of date. The page takes today's spec hash only when nothing is
+  // left out of date; else it keeps the parent's, and with it exactly the remaining reasons.
+  const { parts, specHash } = panelRedrawMeta(doc, page, parent, [panel.id], coversPlan(action));
   return {
     ...(cuts ? { cuts } : {}),
     // Always set (undefined clears it): the compiled job's shape is the crop's, which versionMeta wrote first.
     aspect: parent.aspect,
     parts,
+    ...(specHash ? { specHash } : {}),
     qc: pendingPanelCheck(parent.qc, panel.n)
   };
 }

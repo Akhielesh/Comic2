@@ -8,6 +8,7 @@
 // The director never sees or writes image prompts; the job runner compiles those from
 // the doc. See docs/features/comic-studio-v4.md §6.8.
 
+import { userSetLine } from './direct/userSet.js';
 import { compositionOf } from '../../../shared/comic/composition/choose.js';
 import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
 import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type PageDesignId, type RefAsset } from '../../../shared/comic/doc.js';
@@ -305,6 +306,9 @@ export function summarizeDocForDirector(
   for (const extra of extraLines) if (extra) tail.push(clip(extra, 400));
   const focus = focusLine(doc, opts.focus);
   if (focus) tail.push(focus);
+  // VIS-1: the panels whose camera, light or people the person chose in the Panel sheet (only when there are any).
+  const userSet = userSetLine(doc);
+  if (userSet) tail.push(userSet);
   const set = doc.settings;
   // The comic's model (models.md §3.4 #1): with a lock every tier draws on it; the tier only picks the resolution.
   const lock = deriveLock(doc);
@@ -887,6 +891,8 @@ async function directorTurnBody(
     // The creator's commits after this rev win over the director's (agent-editor plan §3 A3, conflictGuard.ts).
     startRev: before.rev
   });
+  // VIS-1 USER-SET: this turn's words and focus, so a Director commit keeps the picks on panels it did not name.
+  session.directing = { text: userText, ...(input.focus ? { focus: input.focus } : {}) };
   // How this person is talked to this turn (simple-creation.md): the voice, its lengths on this surface, the line seed.
   // ask_user and offer_choices read it from the turn (how many options, what young and simple are asked).
   const tv = turnVoiceOf(ctx, before, { text: userText, seed: msgId });

@@ -5,6 +5,7 @@
 // persistence can be tested in isolation with in-memory fakes. See
 // docs/features/comic-studio-v4.md §4 for how they fit together.
 
+import type { UserSetTurn } from './direct/userSet.js';
 import type {
   AspectRatio,
   AssetRef,
@@ -357,6 +358,11 @@ export interface StudioSessionApi {
   /** Abort controller for the currently running turn/jobs. */
   readonly abort: AbortController;
   resetAbort(): AbortController;
+  /**
+   * VIS-1 USER-SET (server/src/comic/direct/userSet.ts): the Director turn now running (the person's words and focus),
+   * so a Director commit keeps the picks on panels that turn did not name. Set when a turn starts.
+   */
+  directing?: UserSetTurn;
 }
 
 export interface StudioContext {

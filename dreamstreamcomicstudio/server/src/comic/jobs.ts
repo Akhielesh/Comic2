@@ -55,6 +55,7 @@ import {
   specHashFor,
   trashOf,
   versionsOf,
+  panelUserSetOf,
   type AspectRatio,
   type AssetRef,
   type Balloon,
@@ -205,6 +206,8 @@ import { joinList } from './replies.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
 import { compileFixPanel, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
+import { sanitizePicks } from '../../../shared/comic/direct/vocab.js';
+import { targetedPanelIds } from './direct/userSet.js';
 import { enrichPagesQuote } from './actions/consistency.js';
 import { boardForCheck, boardImage } from './consistency/contactSheet.js';
 import { withFindings } from './consistency/findings.js';
@@ -3592,6 +3595,9 @@ class RenderRun {
     };
     const region = sanitizeBox(action.region);
     const instruction = clean(action.instruction, 2000);
+    // VIS-1: a redraw from the Panel sheet names its picks (vocabulary ids only; counts, no words).
+    const picks = sanitizePicks(action.picks);
+    if (picks.length) logger.info('comic_direct_redraw', { projectId: this.ctx.projectId, picks: picks.join(','), n: picks.length, mode: action.mode });
     const job: ImageJob = {
       target: { kind: 'page', id: page.id },
       kind: 'panel',
@@ -6073,6 +6079,9 @@ export async function planPages(
       ...(layoutAudienceOf(ctx.session.doc, ctx.caps) ? { layoutKids: true } : {}),
       // Drawn to the layout (LAY-2): the menu offers layouts drawn into cells where this book can take the guide.
       ...(cellsOn(ctx.session.doc, ctx.caps) ? { layoutCells: true } : {}),
+      // USER-SET (VIS-1): a Director rewrite keeps the person's picks except on the panels its turn names; a plan the
+      // person starts themselves keeps every pick.
+      userSetTargets: originOf(opts) === 'director' ? [...targetedPanelIds(ctx.session.doc, ctx.session.directing)] : [],
       // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
       ...(opts.draft?.written ? { title: true } : {}),
       signal
@@ -6739,7 +6748,10 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             // Ship 2 (pro plan §5.3): the panel's direction (lens, staging, off-panel voices), normalized; text through
             // safeText (softened in safe mode); null — or nothing valid left — clears it (null travels on the wire, so
             // client and server clear it alike). A frame never moves through `panel` (page_frames carries its lettering).
-            direction: (v) => (v === null ? null : sanitizeDirection(v, { cast: [...castIds].map((cid) => ({ id: cid }) as Character) }, sanitizeCtx ?? defaultSanitizeCtx(doc)) ?? null)
+            direction: (v) => (v === null ? null : sanitizeDirection(v, { cast: [...castIds].map((cid) => ({ id: cid }) as Character) }, sanitizeCtx ?? defaultSanitizeCtx(doc)) ?? null),
+            // VIS-1: what the person set by hand in the Panel sheet (only camera / mood / people, only true); null or an
+            // empty set clears it. Never hashed, never published (docs/features/direct.md).
+            userSet: clearable((v) => panelUserSetOf(v) ?? CLEAR)
           },
           'panel'
         );
