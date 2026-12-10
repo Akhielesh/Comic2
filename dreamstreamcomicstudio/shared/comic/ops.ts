@@ -149,6 +149,7 @@ import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeR
 export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch, SharePatch } from './handmade/ops.js';
 // --- Your drawings lead: who leads the look, the sample strip, the measured hand ---
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
+import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
@@ -325,7 +326,9 @@ export type DocOp =
   // --- Handmade Books (handmade/ops.ts): client handmade_order / _role / _recipe; server handmade_status / _photo / _flat ---
   | HandmadeOp
   // --- Your drawings lead (style/ops.ts): client style_lead / style_sample; server style_profile ---
-  | StyleSampleOp;
+  | StyleSampleOp
+  // --- Composed pages (composition/ops.ts): a page's composition, layout sentence and sizes together ---
+  | CompositionOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -604,6 +607,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   ...HANDMADE_CLIENT_OPS,
   // --- Your drawings lead: the drawings lead the look, a drawing starred or hidden (server/src/comic/sanitize/style.ts) ---
   ...STYLE_CLIENT_OPS,
+  // --- Composed pages: a page's composition, catalog ids and bounded numbers only (server/src/comic/sanitize/panels.ts) ---
+  ...COMPOSITION_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -1654,7 +1659,7 @@ const LINE_KINDS: readonly LineKind[] = ['speech', 'thought', 'caption', 'sfx', 
 
 /** Page keys only their own ops change (page_frames, layer, continuity, motion / page_motion): the generic `page` op
  *  leaves them alone. */
-const PAGE_OBJECT_KEYS = ['artMode', 'frameStyle', 'layers', 'continuity', 'motion'] as const;
+const PAGE_OBJECT_KEYS = ['artMode', 'frameStyle', 'layers', 'continuity', 'motion', 'composition'] as const;
 
 /** Extra picture sources a page's frames show besides its own drawing (EDITOR_LIMITS.sourcesPerPage). */
 const extraSourceCount = (page: Page): number =>
@@ -2530,6 +2535,8 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'style_look':
     case 'style_mix':
       return applyStyleOp(doc, op);
+    case 'page_composition':
+      return applyCompositionOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

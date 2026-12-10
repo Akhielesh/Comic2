@@ -475,6 +475,45 @@ export interface Format {
   colorMode: ColorMode;
   /** BCP-47 language for dialogue (default 'en'). The SOURCE language of every translation. */
   language: string;
+  /** Composed pages (docs/features/page-compositions.md): the family the Director lays pages out in. Absent on older
+   *  comics (today's row layouts, untouched). Normalized, never hashed. */
+  layoutFamily?: LayoutFamilyId;
+  /** How much the Director varies the pages: one family (steady), its family plus Classic (varied), any family (bold). */
+  layoutVariety?: LayoutVariety;
+}
+
+// ── Composed pages (LAY-1; docs/features/page-compositions.md) ──────────────────────────────────────────────────
+
+/** The page's moment: what the Director lays it out for. */
+export const LAYOUT_BEATS = ['open', 'establish', 'talk', 'build', 'action', 'reveal', 'quiet', 'montage', 'turn', 'climax', 'close'] as const;
+export type LayoutBeat = (typeof LAYOUT_BEATS)[number];
+/** The nine composition families (shared/comic/composition/catalog.ts). */
+export const LAYOUT_FAMILY_IDS = ['classic', 'editorial', 'manga', 'cinematic', 'action', 'quiet', 'picturebook', 'webtoon', 'strip'] as const;
+export type LayoutFamilyId = (typeof LAYOUT_FAMILY_IDS)[number];
+export const LAYOUT_VARIETIES = ['steady', 'varied', 'bold'] as const;
+export type LayoutVariety = (typeof LAYOUT_VARIETIES)[number];
+
+/** A composition's free parameters (bounded; COMPOSE_LIMITS): the split between tiers, mirror, the star picture. */
+export interface CompositionParams {
+  /** 0.3–0.7: where the main split sits (a tier's share of the page). */
+  split?: number;
+  mirror?: true;
+  /** 1-based panel that is the star (the hero slot). */
+  hero?: number;
+}
+
+/**
+ * A page's composition: a catalog id, who chose it (the Director or the person) and the beat it serves. Its "why" line
+ * is written from the catalog and the beat (composition/why.ts), never stored. Absent on older pages. Not hashed: the
+ * page's layout sentence and panel sizes (which are) carry the drawing. Shapes, edges, zones and shadow are LAY-2's
+ * and are not written yet.
+ */
+export interface PageComposition {
+  id: string;
+  v: 1;
+  by: 'director' | 'person';
+  beat?: LayoutBeat;
+  params?: CompositionParams;
 }
 
 /** Raw material the user supplied (a pasted script, story, or notes). */
@@ -862,6 +901,8 @@ export interface Page {
   /** The page's animation: clips (≤ MOTION_LIMITS.clipsPerPage), a camera move per panel, a hold. Only the `motion` and
    *  `page_motion` ops change it (the generic `page` op strips it). A clip whose target is gone is inert. */
   motion?: PageMotion;
+  /** Composed pages (LAY-1): the composition the page is laid out in (layout and sizes agree with it). */
+  composition?: PageComposition;
 }
 
 // ── Ship 2 (K2a; pro plan §5.2): panels as objects, consistency, staleness parts ─────────────────────────────
@@ -1785,7 +1826,25 @@ export type Card =
   // --- use what's already yours (STY-4): a picture a rule keeps out, with one sentence and the closest looks ---
   | SourceNoteCard
   // --- same hand on every page (STY-3): page 1 missed the drawings in Exactly; the run waits on the person ---
-  | StyleCheckCard;
+  | StyleCheckCard
+  // Composed pages (LAY-1): what a layout tool changed, before and after, with Undo while the pages are unchanged.
+  | LayoutChangeCard;
+
+/** One page's layout as a layout change left it (numbers, catalog ids and the page's own row sentence). */
+export interface LayoutSnapshot {
+  layout: string;
+  sizes: PanelSize[];
+  composition?: PageComposition;
+}
+
+/** The layout tools' card (set_page_layout, shuffle_layout, arrange_book): before/after mini pages and one Undo. */
+export interface LayoutChangeCard {
+  type: 'layout_change';
+  id: string;
+  changes: { pageId: string; n: number; before: LayoutSnapshot; after: LayoutSnapshot }[];
+  /** arrange_book: the family and variety the book changed to (and from). */
+  family?: { before?: LayoutFamilyId; after: LayoutFamilyId; variety?: LayoutVariety; beforeVariety?: LayoutVariety };
+}
 
 /**
  * "Your drawings ↔ Page 1": posted when page 1 of a run missed the drawings in Exactly and the rest paused. `rest`: the
@@ -2937,7 +2996,47 @@ const normalizePageShip2 = (page: Page): Page => {
     else delete page.motion;
   }
   if (page.balloons.some((b) => isObject(b) && ('rot' in b || 'minH' in b))) page.balloons = page.balloons.map(normalizeBalloonShip2);
+  // Composed pages (LAY-1): only when present (old pages unchanged).
+  if (page.composition !== undefined) {
+    const composition = normalizePageComposition(page.composition, page.panels.length);
+    if (composition) page.composition = composition;
+    else delete page.composition;
+  }
   return page;
+};
+
+/** A catalog id's shape (the catalog itself is checked where ids arrive: the sanitizer, the tools, the draft). */
+const COMPOSITION_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
+
+/**
+ * A page's composition kept or dropped whole: a well-formed id, v 1, by director or person; a known beat; params
+ * clamped (split 0.3–0.7, hero a panel of this page, mirror only true). Idempotent; unknown keys go.
+ */
+export const normalizePageComposition = (raw: unknown, panels: number): PageComposition | undefined => {
+  if (!isObject(raw)) return undefined;
+  const { id, by, beat, params } = raw as Record<string, unknown>;
+  if (typeof id !== 'string' || !COMPOSITION_ID_RE.test(id) || (by !== 'director' && by !== 'person')) return undefined;
+  const out: PageComposition = { id, v: 1, by };
+  if (isOneOf(LAYOUT_BEATS, beat)) out.beat = beat;
+  if (isObject(params)) {
+    const p = params as Record<string, unknown>;
+    const next: CompositionParams = {};
+    if (typeof p.split === 'number' && Number.isFinite(p.split)) next.split = Math.round(Math.min(0.7, Math.max(0.3, p.split)) * 100) / 100;
+    if (p.mirror === true) next.mirror = true;
+    if (typeof p.hero === 'number' && Number.isInteger(p.hero) && p.hero >= 1 && p.hero <= Math.max(1, panels)) next.hero = p.hero;
+    if (Object.keys(next).length) out.params = next;
+  }
+  return out;
+};
+
+/** The format's layout family and variety kept only when known (absent stays absent: older comics are unchanged). */
+const normalizeFormatLayout = (format: Format): Format => {
+  if (format.layoutFamily === undefined && format.layoutVariety === undefined) return format;
+  const next: Format = { ...format };
+  if (!isOneOf(LAYOUT_FAMILY_IDS, next.layoutFamily)) delete next.layoutFamily;
+  if (!isOneOf(LAYOUT_VARIETIES, next.layoutVariety)) delete next.layoutVariety;
+  return next;
 };
 
 const normalizeLine = (l: Line): Line => {
@@ -3508,7 +3607,7 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   doc.v = COMIC_DOC_VERSION;
   doc.rev = typeof input.rev === 'number' ? input.rev : 0;
   doc.brief = { ...base.brief, ...(input.brief || {}), notes: asArray<string>(input.brief?.notes) };
-  doc.format = { ...DEFAULT_FORMAT, ...(input.format || {}) };
+  doc.format = normalizeFormatLayout({ ...DEFAULT_FORMAT, ...(input.format || {}) });
   doc.source = { ...(input.source || {}) };
   const style = (input.style || {}) as Partial<StyleBible>;
   doc.style = {

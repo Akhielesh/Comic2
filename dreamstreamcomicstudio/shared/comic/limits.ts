@@ -237,3 +237,22 @@ export const PRO_LETTER_LIMITS = {
   namedNameChars: 40
 } as const;
 export type ProLetterLimitKey = keyof typeof PRO_LETTER_LIMITS;
+
+/** Composed pages (LAY-1; docs/features/page-compositions.md): the catalog's bounds and the rules the Director keeps. */
+export const COMPOSE_LIMITS = {
+  /** Owner decision 14: two pages differ when the arrangement differs or any frame edge moves at least this much. */
+  signatureEdge: 0.08,
+  /** A rare composition (a splash, a montage burst) at most once in this many pages (the splash rule, generalized). */
+  rareEvery: 4,
+  /** The writer's MENU of composition ids per plan. */
+  menuIds: 10,
+  /** A page_composition restore carries the page's own sentence back (the `page` op's layout bound). */
+  restoreLayoutChars: 1000,
+  /** Kids books stay at or below this energy (1 calm … 5 explosive). */
+  kidsEnergy: 3,
+  /** The Layout sheet: big cards for kids. */
+  kidsCards: 3,
+  /** A composition's split between tiers. */
+  splitMin: 0.3,
+  splitMax: 0.7
+} as const;

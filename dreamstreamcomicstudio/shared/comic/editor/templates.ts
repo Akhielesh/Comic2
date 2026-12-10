@@ -1,11 +1,13 @@
 // Page layout templates (Ship 2, B9; pro plan §4.5, design §4.4): twelve curated layouts led by two to four large
 // panels (D-OWN-2), each with frames and a layout sentence parseLayout reads, so the writer, the image prompt and the
 // editor describe the same page. The picker shows fit dots for this page's own words (density.ts, read-only reuse)
-// and marks the best fit. Webtoon pages get stacked variants. Pure.
+// and marks the best fit. Webtoon pages get stacked variants. Since LAY-1 they are the composition catalog's Classic
+// family (composition/catalog.ts), the same ids and sentences. Pure.
 
 import { artModeOf, frameStyleOf, type Box, type ComicDoc, type Page, type PanelFrame, type PanelSize } from '../doc.js';
 import { fitState, hardFitLimit, needMeter, panelFit, type FitState, type NeedMeter } from '../density.js';
 import { EDITOR_LIMITS } from '../limits.js';
+import { COMPOSITIONS, type LayoutSpec } from '../composition/catalog.js';
 import { applyOp, type DocOp } from '../ops.js';
 import { PANEL_LIMITS } from '../panelRules.js';
 import { upscaleOf } from '../panelize/space.js';
@@ -47,94 +49,22 @@ export interface PageTemplate {
 /** The template for a new scene (design §4.4), one constant so the default is a one-line change. */
 export const DEFAULT_TEMPLATE_ID: TemplateId = 'big-top-two';
 
-const W = 'Row 1: one wide panel across the full width (panel 1).';
-/** The twelve curated templates, then the webtoon stacks. */
-export const PAGE_TEMPLATES: readonly PageTemplate[] = [
-  { id: 'splash', name: 'Splash', panels: 1, sentence: 'One full-page splash panel (panel 1).', sizes: ['splash'], note: 'Use a splash at most once every 4 pages.' },
-  {
-    id: 'two-tiers',
-    name: 'Two tiers',
-    panels: 2,
-    sentence: `${W} Row 2: one wide panel across the full width (panel 2).`,
-    sizes: ['wide', 'wide']
-  },
-  {
-    id: 'hero-inset',
-    name: 'Hero + inset',
-    panels: 2,
-    sentence: 'Row 1: one dominant splash panel across the full page (panel 1) with a small inset panel in its lower right corner (panel 2).',
-    sizes: ['wide', 'small'],
-    note: 'The inset is for a silent reaction.'
-  },
-  {
-    id: 'big-top-two',
-    name: 'Big top + two',
-    panels: 3,
-    sentence: `${W} Row 2: two equal panels side by side (panels 2–3).`,
-    sizes: ['wide', 'medium', 'medium']
-  },
-  {
-    id: 'two-big-bottom',
-    name: 'Two + big bottom',
-    panels: 3,
-    sentence: 'Row 1: two equal panels side by side (panels 1–2). Row 2: one wide panel across the full width (panel 3).',
-    sizes: ['medium', 'medium', 'wide']
-  },
-  {
-    id: 'tall-left-two',
-    name: 'Tall left + two',
-    panels: 3,
-    sentence: 'Rows 1–2: one tall panel on the left (panel 1) beside two stacked panels on the right (panels 2–3).',
-    sizes: ['tall', 'medium', 'medium']
-  },
-  {
-    id: 'tall-right-two',
-    name: 'Tall right + two',
-    panels: 3,
-    sentence: 'Rows 1–2: one tall panel on the right (panel 2) beside two stacked panels on the left (panels 1 and 3).',
-    sizes: ['medium', 'tall', 'medium']
-  },
-  {
-    id: 'three-tiers',
-    name: 'Three tiers',
-    panels: 3,
-    sentence: `${W} Row 2: one wide panel across the full width (panel 2). Row 3: one wide panel across the full width (panel 3).`,
-    sizes: ['wide', 'wide', 'wide']
-  },
-  {
-    id: 'four-grid',
-    name: 'Four grid',
-    panels: 4,
-    sentence: 'Row 1: two equal panels side by side (panels 1–2). Row 2: two equal panels side by side (panels 3–4).',
-    sizes: ['medium', 'medium', 'medium', 'medium']
-  },
-  {
-    id: 'wide-tall-left-two',
-    name: 'Wide + tall left + two',
-    panels: 4,
-    sentence: `${W} Rows 2–3: one tall panel on the left (panel 2) beside two stacked panels on the right (panels 3–4).`,
-    sizes: ['wide', 'tall', 'medium', 'medium']
-  },
-  {
-    id: 'wide-two-wide',
-    name: 'Wide / two / wide',
-    panels: 4,
-    sentence: `${W} Row 2: two equal panels side by side (panels 2–3). Row 3: one wide panel across the full width (panel 4).`,
-    sizes: ['wide', 'medium', 'medium', 'wide'],
-    note: 'Two small panels: keep them nearly silent.'
-  },
-  {
-    id: 'fast-five',
-    name: 'Fast five',
-    panels: 5,
-    sentence: `${W} Row 2: two equal panels side by side (panels 2–3). Row 3: two equal panels side by side (panels 4–5).`,
-    sizes: ['wide', 'medium', 'medium', 'medium', 'medium'],
-    note: 'For fast action with few words.'
-  },
-  { id: 'stack-2', name: 'Two stacked', panels: 2, sentence: 'Stacked vertically: 2 full-width panels (panels 1–2), top to bottom.', sizes: ['wide', 'wide'], webtoon: true },
-  { id: 'stack-3', name: 'Three stacked', panels: 3, sentence: 'Stacked vertically: 3 full-width panels (panels 1–3), top to bottom.', sizes: ['wide', 'wide', 'wide'], webtoon: true },
-  { id: 'stack-4', name: 'Four stacked', panels: 4, sentence: 'Stacked vertically: 4 full-width panels (panels 1–4), top to bottom.', sizes: ['wide', 'wide', 'wide', 'wide'], webtoon: true }
-];
+/**
+ * The twelve curated templates, then the webtoon stacks: the composition catalog's Classic family (composition/catalog.ts
+ * holds their sentences and sizes, unchanged), in the same order with the same ids.
+ */
+export const PAGE_TEMPLATES: readonly PageTemplate[] = COMPOSITIONS.filter((c) => c.families[0] === 'classic' && c.layout?.mode === 'sentence').map((c) => {
+  const spec = c.layout as Extract<LayoutSpec, { mode: 'sentence' }>;
+  return {
+    id: c.id as TemplateId,
+    name: c.name,
+    panels: c.panels,
+    sentence: spec.sentence,
+    sizes: [...spec.sizes],
+    ...(c.note ? { note: c.note } : {}),
+    ...(spec.webtoon ? { webtoon: true as const } : {})
+  };
+});
 
 export const templateById = (id: string): PageTemplate | undefined => PAGE_TEMPLATES.find((t) => t.id === id);
 

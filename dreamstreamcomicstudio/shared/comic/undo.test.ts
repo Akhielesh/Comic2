@@ -9,6 +9,7 @@ import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, type Quad } from './handmade/typ
 import { synthRead, SYNTH_MODEL } from './handmade/__fixtures__/synthBook';
 import { readKeyOf } from './handmade/reading';
 import { ORIGINAL_STYLE_KITS, originalLookOf } from './originalStyles';
+import { COMPOSITIONS, drawableFor } from './composition/catalog';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -122,7 +123,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- What I learned (STY-2): a trait corrected or struck, the Look's steps, its name and "Looks right" ---
     'style_trait', 'style_tune', 'style_look',
     // --- Studio Originals as looks (STY-5): which source a trait follows, "Mix them" ---
-    'style_mix'
+    'style_mix',
+    // --- Composed pages (LAY-1): a page's composition, sentence and sizes together ---
+    'page_composition'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -142,7 +145,14 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     case 'note_add':
       return { op: 'note_add', text: `note ${step % 3}` };
     case 'format':
-      return { op: 'format', patch: chance(0.5) ? { pageAspect: pick(['2:3', '4:5', '1:1'] as const) } : { lettering: pick(['overlay', 'in_art'] as const) } };
+      return {
+        op: 'format',
+        patch: chance(0.5)
+          ? { pageAspect: pick(['2:3', '4:5', '1:1'] as const) }
+          : chance(0.6)
+            ? { lettering: pick(['overlay', 'in_art'] as const) }
+            : { layoutFamily: pick(['cinematic', 'manga', 'picturebook'] as const), layoutVariety: pick(['steady', 'varied', 'bold'] as const) }
+      };
     case 'settings':
       return { op: 'settings', patch: chance(0.5) ? { rating: pick(['G', 'PG', 'PG-13'] as const) } : { bigSpendUsd: Math.round(r() * 100) / 100 } };
     case 'source':
@@ -378,6 +388,14 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
         { op: 'style_look', name: chance(0.6) ? `Look ${step}` : null },
         { op: 'style_look', confirmed: chance(0.6), at: 1000 + step }
       ] as const) as never;
+    case 'page_composition': {
+      if (!page) return { op: 'page_composition', pageId: 'pg_ghost', composition: null };
+      const fits = COMPOSITIONS.filter((c) => drawableFor(c) && c.panels === page.panels.length);
+      if (!fits.length || chance(0.2)) return { op: 'page_composition', pageId: page.id, composition: null };
+      const entry = pick(fits);
+      const params = entry.params.mirror && chance(0.4) ? { mirror: true as const } : entry.params.hero && chance(0.4) ? { hero: 1 + Math.floor(r() * entry.panels) } : undefined;
+      return { op: 'page_composition', pageId: page.id, composition: { id: entry.id, v: 1, by: pick(['director', 'person'] as const), ...(params ? { params } : {}) } };
+    }
     case 'style_mix':
       return pick([
         { op: 'style_mix', axis: pick(['colour', 'lines', 'fill'] as const), from: pick(['samples', 'original', null] as const) },
