@@ -58,8 +58,10 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     # The suite has grown to about 420 browser tests and takes about 36 minutes on a hosted runner (build included);
-    # at 35 the job was cut off at test 410 of 422. 50 leaves room for the scenes still to come.
-    timeout-minutes: 50
+    # at 35 the job was cut off at test 410 of 422. Hosted runners also vary: on 2026-12-10 the same 422 tests ran
+    # about 1.5 times slower across every project (untouched ones included) and finished 40 s past a 50-minute limit,
+    # all green. 75 leaves room for that variance and for the scenes still to come.
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: dreamstreamcomicstudio
