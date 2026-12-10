@@ -18,7 +18,7 @@
 //     the read that matters. With no urgent read under way (no studio open) there is nothing to space them from, and
 //     they run at once, in order. Hiding again cancels any lane not yet run. Each handler runs at most once per return.
 //   - The quiet window (`isQuiet`): while the page is hidden, until the urgent lane has settled after a return, and for
-//     QUIET_TAIL_MS after the page was last hidden. A request that fails, a stream that drops or an image that will not
+//     QUIET_TAIL_MS after the page was shown again. A request that fails, a stream that drops or an image that will not
 //     load in it is the browser waking up, never an error to show (apiClient, appStatus and the studio's streams ask).
 //   - `quietRetry`: a bounded backoff for a backend that is waking (WAKE_DELAYS_MS: 1, 2, 4, 8 and 15 s, then give up).
 //     It ends on success, on an error that is not a wake, when its signal aborts (the page hid or the view went), or at
@@ -49,7 +49,7 @@ export const FOCUS_RETURN_MIN_MS = 10_000;
 export const LATER_GAP_MS = 1200;
 /** The longest the `soon` lane waits for the urgent handlers (their bounded retries end well before). */
 export const SOON_MAX_WAIT_MS = 35_000;
-/** After the page was last hidden, failures this soon are still the browser waking up. */
+/** After the page is shown again, failures this soon are still the browser waking up. */
 export const QUIET_TAIL_MS = 10_000;
 /** The waits between tries while a backend wakes: six tries over about 30 seconds, then a real error. */
 export const WAKE_DELAYS_MS: readonly number[] = [1000, 2000, 4000, 8000, 15_000];
@@ -278,7 +278,7 @@ export function onPageShown(fn: () => void): () => void {
 
 /**
  * The browser is (or just was) waking up: hidden, frozen, settling the catch-up after a return, or within QUIET_TAIL_MS
- * of being hidden. A request that fails, a stream that drops or an image that will not load now is not an error to show.
+ * of being shown again. A request that fails, a stream that drops or an image that will not load now is not an error to show.
  */
 export function isQuiet(at = now()): boolean {
   install();

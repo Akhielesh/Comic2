@@ -57,7 +57,7 @@ OS had not reconnected), each failure its own error.
 ## 3. Quiet, never an error
 
 - **The quiet window** (`isQuiet()`): while the page is hidden, until the urgent lane settled after a return, and for
-  10 s after the page was last hidden (`QUIET_TAIL_MS`). In it:
+  10 s after the page was shown again (`QUIET_TAIL_MS`). In it:
   - `services/apiClient.ts` does not report "Couldn't reach the server" (nor while the device is offline);
   - `services/appStatus.ts` reports no failed image or script load;
   - a studio stream that drops (or meets a waking backend) ends as `lost`, with no error line: its message waits for
