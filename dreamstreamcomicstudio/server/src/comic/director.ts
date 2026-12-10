@@ -8,6 +8,7 @@
 // The director never sees or writes image prompts; the job runner compiles those from
 // the doc. See docs/features/comic-studio-v4.md §6.8.
 
+import { normalizeReleaseLook, releaseLookWords } from '../../../shared/comic/release/look.js';
 import { compositionOf } from '../../../shared/comic/composition/choose.js';
 import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
 import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type PageDesignId, type RefAsset } from '../../../shared/comic/doc.js';
@@ -478,6 +479,12 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       // Studio Original's title). Never a person.
       const looks = (card.looks ?? []).map(lookNameOf).filter(Boolean).join(' / ');
       return `[couldn't use that picture: ${sourceRuleWords(card.code, card.limit)}${looks ? ` closest looks offered: ${looks}` : ''}]`;
+    }
+    case 'release_look': {
+      // PUB-1: a free release-look change (design_release), in catalog words and the person's own short lines.
+      const before = releaseLookWords(normalizeReleaseLook(card.before)) || 'the default look';
+      const after = releaseLookWords(normalizeReleaseLook(card.after)) || 'the default look';
+      return `[changed the release look (free): ${before} → ${after}${tail}]`;
     }
     case 'layout_change': {
       // A free layout change (LAY-1): which pages took which composition, by catalog name; the book's family when it moved.
