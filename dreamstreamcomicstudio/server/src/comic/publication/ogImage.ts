@@ -47,7 +47,7 @@ export interface OgRenderInput {
   fallbackPageBuf: Buffer | null;
   themeColor?: string;
   showMark: true;
-  /** Endonyms of every published edition ("English / हिन्दी"), for the meta row. */
+  /** Every published edition by its English name ("English / Hindi"), for the meta row. */
   languagesLabel?: string;
   /** Title to draw when `title` uses a script the vendored fonts do not cover. */
   fallbackTitle?: string;

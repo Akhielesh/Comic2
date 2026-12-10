@@ -92,12 +92,16 @@ describe('buildPrintHtml', () => {
     expect(dom.querySelectorAll('[data-testid="balloon"]')).toHaveLength(0);
   });
 
-  it('prints an edition: html lang, its lettering, its self-hosted script face, the overlay cover title', async () => {
+  it('prints an edition: an English page, its lettering in its own language, its self-hosted script face, the overlay cover title', async () => {
     const te = localizedFor(makeBook(undefined, { overlayCover: true }), 'te');
     await preloadFontFiles([languageSpec('te')!.fonts.dialogue]);
     const html = buildPrintHtml(te, collectPrintSheets(te, fakeUrlFor).sheets, { origin: ORIGIN, urlFor: fakeUrlFor });
     const dom = parse(html);
-    expect(dom.documentElement.getAttribute('lang')).toBe('te');
+    // The app stays English (owner decision 24): the page and its bar are lang="en"; the lettering says its language.
+    expect(dom.documentElement.getAttribute('lang')).toBe('en');
+    expect(dom.documentElement.getAttribute('dir')).toBe('ltr');
+    expect(dom.querySelector('.bar button')!.textContent).toBe('Print / Save as PDF');
+    expect(dom.querySelector('.sheet[data-label="Page 1"] [data-testid="balloon"]')!.getAttribute('lang')).toBe('te');
     const family = FONT_REGISTRY[languageSpec('te')!.fonts.dialogue].family;
     expect(html).toContain(`@font-face{font-family:"${family}"`);
     expect(html).toMatch(/src:url\("https:\/\/[^"]*noto-sans-telugu-telugu-700-normal/);
@@ -165,7 +169,12 @@ describe('openPrintView', () => {
   it('prints a chosen edition', async () => {
     const win = fakeWindow();
     await openPrintView(makeBook(), fakeUrlFor, { win, timeoutMs: 5, lang: 'te' });
-    expect(win.document.documentElement.getAttribute('lang')).toBe('te');
+    expect(win.document.documentElement.getAttribute('lang')).toBe('en');
+    // The bar's title is the edition's (it translated it) and says so.
+    const title = win.document.querySelector('.bar strong')!;
+    expect(title.textContent).toBe('కుంకుమపువ్వు దొంగ');
+    expect(title.getAttribute('lang')).toBe('te');
+    expect(win.document.querySelector('.bar button')!.textContent).toBe('Print / Save as PDF');
   });
 
   it("loads the edition's lazy face tables itself, so the print CSS declares its script face (PE-FONTS #2)", async () => {

@@ -12,6 +12,7 @@
  * slug/asset key — never echoed from the request. The data itself comes from the anon RPC
  * `comic_share_card` and is shape-validated here (validateShareCardRpc) before use.
  */
+import { languageName } from '../../shared/appLanguage';
 import { isOriginalSlug } from '../../shared/comic/originals';
 import type { AspectRatio } from '../../shared/comic/doc';
 import { SLUG_RE, ratedDescription, type ShareCard } from '../../shared/comic/publication';
@@ -174,11 +175,6 @@ const LOCALES: Record<string, string> = {
 };
 export const ogLocale = (lang: string): string => LOCALES[lang] || lang.replace(/-/g, '_');
 
-const ENDONYMS: Record<string, string> = {
-  en: 'English', hi: 'हिन्दी', te: 'తెలుగు', ta: 'தமிழ்', kn: 'ಕನ್ನಡ', ml: 'മലയാളം', mr: 'मराठी', bn: 'বাংলা', gu: 'ગુજરાતી', pa: 'ਪੰਜਾਬੀ',
-  ur: 'اردو', es: 'Español', fr: 'Français', pt: 'Português', de: 'Deutsch', id: 'Bahasa Indonesia', ja: '日本語', ko: '한국어', 'zh-Hans': '中文（简体）', ar: 'العربية'
-};
-
 /** Front doors that proxy to the Pages origin and say so with X-Forwarded-Host (comics-edge). */
 export const PROXIED_HOSTS: ReadonlySet<string> = new Set(['comics.dreamstreamstudio.ai', 'comic.dreamstreamstudio.ai']);
 
@@ -231,7 +227,8 @@ export function renderShareHead(rpc: ShareCardRpc, ctx: ShareHeadContext): strin
   const image = ogImageUrl(rpc, lang, ctx.origin);
   const isPublic = rpc.visibility === 'public';
   const pages = rpc.card.pageCount;
-  const languageNames = rpc.languages.map((l) => ENDONYMS[l] || l).join(', ');
+  // The preview's own words are the app's (English, owner decision 24): "Language: English, Hindi".
+  const languageNames = rpc.languages.map((l) => languageName(l)).join(', ');
   const out: string[] = [];
   const meta = (attr: 'name' | 'property', key: string, value: string) => out.push(`<meta ${attr}="${key}" content="${escAttr(value)}">`);
 

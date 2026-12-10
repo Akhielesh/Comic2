@@ -49,7 +49,8 @@ import { publicPageDesign } from '../../../../shared/comic/composition/designs.j
 import { PRO_FLAG_ENV, readerMotionStage } from '../../../../shared/comic/capabilities.js';
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
 import { i18nOf, lineSourceHash, localizeDoc, publicI18n } from '../../../../shared/comic/i18n.js';
-import { languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
+import { languageName } from '../../../../shared/appLanguage.js';
+import { sameLanguage } from '../../../../shared/comic/languages.js';
 import { PUBLIC_KIDS_AUDIENCE, PUBLIC_QC_CHECKED_AT, type ShareCard } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isKidsAudience, type ContentRating } from '../../../../shared/comic/safety.js';
 import { isSafeStoragePath, variantPathFor } from '../assets.js';
@@ -826,9 +827,9 @@ export function buildShareCard(input: CardInputs): ShareCard {
   return card;
 }
 
-/** "English / हिन्दी" for the OG meta row. */
+/** "English / Hindi" for the OG meta row: the card's own words, in the app's language (owner decision 24). */
 export const languagesLabel = (languages: string[]): string =>
-  languages.map((l) => languageSpec(l)?.endonym || l).slice(0, 4).join(' / ');
+  languages.map((l) => languageName(l)).slice(0, 4).join(' / ');
 
 /** File-name-safe language slot: 'zh-Hans' → 'zhhans'. */
 export const langSlot = (lang: string): string => (String(lang || '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'src').slice(0, 12);

@@ -29,7 +29,7 @@ import {
   publishWithOutcome,
   sweepOrphanPublications
 } from './publication.js';
-import { contentFingerprint, fingerprintMatches, legacyContentFingerprint, planSnapshot, snapshotPaths } from './snapshot.js';
+import { contentFingerprint, fingerprintMatches, languagesLabel, legacyContentFingerprint, planSnapshot, snapshotPaths } from './snapshot.js';
 import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 import { createMemoryPublicationStore, type MemoryPublicationStore } from './store.js';
 
@@ -1468,6 +1468,12 @@ describe('OG image (sharp + Pango, $0)', () => {
     expect(escPango('<span foreground="red">x</span>&')).toBe('&lt;span foreground=&quot;red&quot;&gt;x&lt;/span&gt;&amp;');
     expect(scriptsCovered('Hello नमस्ते తెలుగు')).toBe(true);
     expect(scriptsCovered('日本語')).toBe(false);
+  });
+
+  it('the meta row names the editions in English, whatever they are (owner decision 24), so it always draws', () => {
+    expect(languagesLabel(['en', 'hi', 'ja'])).toBe('English / Hindi / Japanese');
+    expect(languagesLabel(['te', 'ar', 'zh-Hans', 'ko', 'es'])).toBe('Telugu / Arabic / Chinese (Simplified) / Korean');
+    expect(scriptsCovered(languagesLabel(['ja', 'ko', 'zh-Hans']))).toBe(true);
   });
 
   it('hash is stable and changes with title, cover, language and template', () => {
