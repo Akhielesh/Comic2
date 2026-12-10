@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import { Undo2 } from 'lucide-react';
 import type { Card } from '../../../shared/comic/doc';
-import { normalizeReleaseLook, releaseLookOf, releaseLookOps, releaseLookWords, sameReleaseLook } from '../../../shared/comic/release/look';
+import { normalizeReleaseLook, releaseLookOf, releaseLookUndoOps, releaseLookWords, sameReleaseLook } from '../../../shared/comic/release/look';
 import { estimateMeasure } from '../../../shared/comic/lettering/layout';
 import { cn } from '../../../lib/utils';
 import { MUTED, RADIUS_PANEL } from '../../chat/studioDesign';
@@ -27,7 +27,8 @@ export const ReleaseLookChatCard: React.FC<Pick<CardProps<ReleaseLookData>, 'car
   const current = !undone && sameReleaseLook(releaseLookOf(doc), after);
   const undo = () => {
     setUndone(true);
-    void studio.patch(releaseLookOps(doc, before), { label: 'Redo release look', onFailed: () => setUndone(false) });
+    // The look before, with the cover's title style exactly as it was (its place too), as one free patch.
+    void studio.patch(releaseLookUndoOps(doc, { before, beforeTitleStyle: card.beforeTitleStyle }), { label: 'Put the earlier look back', onFailed: () => setUndone(false) });
   };
   const now = releaseLookWords(after) || 'As drawn · Cover card';
   const was = releaseLookWords(before) || 'as drawn';

@@ -198,9 +198,10 @@ describe('the share sheet for a handmade book', () => {
   it('opens on the family link, read-only with downloads on, the name hidden, and asks before sharing a name in the words', async () => {
     const studio = makeFakeStudio({ doc: masked(handmadeDoc({ title: `Ottilie's Moon Picnic` })), publication: null });
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
-    const family = await screen.findByRole('radio', { name: 'Family link' });
+    const family = await screen.findByRole('radio', { name: 'Family & friends' });
     await waitFor(() => expect(family).toHaveAttribute('aria-checked', 'true'));
     expect(screen.getByText(/A family link: anyone you send it to can read it and download it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
     expect(screen.getByRole('checkbox', { name: /Readers can download/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Show my username/ })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: /Hide the artist’s name on the cover/ })).toHaveAttribute('aria-checked', 'true');
@@ -209,7 +210,7 @@ describe('the share sheet for a handmade book', () => {
     expect(within(names).getByText('The title:')).toBeInTheDocument();
     expect(screen.getByText(/Real friends’ names will be visible to anyone with the link/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Names in the story' })).toHaveTextContent('Pip');
-    const publish = screen.getByRole('button', { name: 'Publish' });
+    const publish = screen.getByRole('button', { name: 'Send to family' });
     expect(publish).toBeDisabled();
     expect(screen.getByText('The artist’s name is in the words. Change them, or share with the name in it.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Share with the name in it' }));
@@ -223,13 +224,13 @@ describe('the share sheet for a handmade book', () => {
     // The comic's typed title is clean; the lettering on the cover (as the reading found it) carries the invented name.
     const drawn = { ...doc, handmade: { ...doc.handmade!, cover: { ...cover, title: { ...cover.title!, text: `Ottilie's Moon Picnic` } } } };
     render(<ShareSheet studio={makeFakeStudio({ doc: drawn, publication: null })} open onClose={vi.fn()} />);
-    await screen.findByRole('radio', { name: 'Family link' });
+    await screen.findByRole('radio', { name: 'Family & friends' });
     const names = screen.getByRole('group', { name: 'Where the artist’s name appears' });
     expect(within(names).getByText('The artist’s name is on the cover anyone with the link will see:')).toBeInTheDocument();
     expect(within(names).getByText('The title drawn on the cover:')).toBeInTheDocument();
     expect(within(names).getByText(/changing the comic’s title doesn’t change it/)).toBeInTheDocument();
     expect(within(names).queryByText(/Change those words in the studio/)).toBeNull();
-    const publish = screen.getByRole('button', { name: 'Publish' });
+    const publish = screen.getByRole('button', { name: 'Send to family' });
     expect(publish).toBeDisabled();
     expect(screen.getByText('The artist’s name is in the title drawn on the cover. Make the box cover it, or share with the name in it.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Share with the name in it' }));
@@ -238,8 +239,8 @@ describe('the share sheet for a handmade book', () => {
   it('waits for a box over the name (or the name shown) before publishing', async () => {
     const studio = makeFakeStudio({ doc: handmadeDoc({ byline: false }), publication: null });
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
-    await screen.findByRole('radio', { name: 'Family link' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled());
+    await screen.findByRole('radio', { name: 'Family & friends' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send to family' })).toBeDisabled());
     expect(screen.getByText('Draw a box over the artist’s name to hide it, or choose to show the name.')).toBeInTheDocument();
     // No name was read from the cover: nothing to match, so never a green "isn't in the words".
     expect(screen.getByText('We couldn’t read the artist’s name from the cover. Look for it in the title and the words yourself.')).toBeInTheDocument();
@@ -249,6 +250,7 @@ describe('the share sheet for a handmade book', () => {
     const studio = makeFakeStudio({ doc: masked(handmadeDoc()), publication: null });
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
     await screen.findByText(/A family link: anyone you send it to can read it and download it/);
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Readers can download/ }));
     expect(screen.getByText(/A family link: anyone you send it to can read it\. It isn’t listed/)).toBeInTheDocument();
   });
@@ -290,7 +292,7 @@ describe('the share sheet for a handmade book', () => {
   it('says the Library is a choice anyone can find', async () => {
     const studio = makeFakeStudio({ doc: masked(handmadeDoc()), publication: null });
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('radio', { name: 'Library + link' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Everyone' }));
     expect(screen.getAllByText(/Anyone can find it in the Library/).length).toBeGreaterThan(0);
   });
 });

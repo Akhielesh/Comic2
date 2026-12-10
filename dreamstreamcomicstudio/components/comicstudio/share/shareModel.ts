@@ -131,6 +131,22 @@ export function languageNames(langs: readonly string[]): string {
 export const LIBRARY_HREF = '/?view=gallery';
 
 /** The two ways to publish, in words (Link only / Library + link): every published comic has a read-only link. */
+/** Who the Publish sheet is for: a kid (simple or young creator) gets big picture choices and no "More options". */
+export type PublishAudience = 'kid' | 'adult';
+export const audienceOf = (caps: { simple?: boolean; youngCreator?: boolean } | null | undefined): PublishAudience => (caps?.simple || caps?.youngCreator ? 'kid' : 'adult');
+
+/**
+ * The Publish sheet's one readiness line (PUB-1): the first readiness row that is not ready, with the fix it points to
+ * ('cover' opens the cover picker, 'pages' the Pages tab), or "Ready to publish".
+ */
+export const readinessLine = (rows: ReadonlyArray<{ ok: boolean | 'warn'; text: string }>): { text: string; ready: boolean; fix?: 'cover' | 'pages' } => {
+  // A row that stops the publish comes before one that only needs attention.
+  const row = rows.find((r) => r.ok === false) ?? rows.find((r) => r.ok !== true);
+  if (!row) return { text: 'Ready to publish', ready: true };
+  const fix = /cover/i.test(row.text) ? 'cover' : /\bpages?\b/i.test(row.text) ? 'pages' : undefined;
+  return { text: row.text, ready: false, ...(fix ? { fix } : {}) };
+};
+
 export const VISIBILITY_HINT: Record<'unlisted' | 'public', string> = {
   unlisted: 'Anyone with the link can read it; it isn’t listed',
   public: 'Listed in the Library, and you get a link to share'

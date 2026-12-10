@@ -64,7 +64,7 @@ export const PublishedMoment: React.FC<PublishedMomentProps> = ({ view, title, c
           <img
             src={coverUrl}
             alt=""
-            className="absolute inset-x-0 bottom-[34px] mx-auto h-[150px] w-auto rounded-[var(--ds-radius-sm)] shadow-[var(--ds-shadow-lift)] ds-rise-in"
+            className="absolute inset-x-0 bottom-[34px] mx-auto h-[150px] w-auto rounded-[var(--ds-radius-sm)] shadow-[shadow:var(--ds-shadow-lift)] ds-rise-in"
           />
         )}
       </div>

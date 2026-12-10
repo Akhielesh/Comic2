@@ -2,7 +2,8 @@
 // the Lantern Market, drawn as flat shapes) and its release look. The six link-card designs as the server will paint
 // them; "Make it look great" open (the cover with its masthead, kicker and badge, the messenger mock with the square
 // guide, the cover and card designers) on the allowance (prices as a share of the usage) and on an own key (dollars);
-// the kids' "Pick your favourite picture"; the published moment; and the Director's release look card with its Undo.
+// "Who can read it?" as an adult, a family link and a kid see it; the kids' "Pick your favourite picture"; the published
+// moment; and the Director's release look card with its Undo.
 // Taps change the demo's own copy; nothing is sent and nothing spends.
 
 import React from 'react';
@@ -18,6 +19,7 @@ import { LookDesigner } from './LookDesigner';
 import { PublishedMoment } from './PublishedMoment';
 import { ReleaseLookChatCard } from './ReleaseLookCard';
 import { cardPlanFor } from './publishFlowModel';
+import { WhoTiles, type Who as Reader } from './WhoTiles';
 
 const COLOURS: Array<[string, string]> = [
   ['#1d3557', '#e63946'],
@@ -71,6 +73,10 @@ const Cards: React.FC = () => {
     </div>
   );
 };
+const WhoDemo: React.FC<{ family: boolean; kid: boolean; grownUpFirst: boolean; start: Reader | null }> = ({ family, kid, grownUpFirst, start }) => {
+  const [value, setValue] = React.useState<Reader | null>(start);
+  return <WhoTiles value={value} onChange={setValue} family={family} kid={kid} grownUpFirst={grownUpFirst} />;
+};
 const LookCard: React.FC = () => {
   const studio = useGalleryStudio(docOf(), 'allowance', undefined, IMAGES);
   const card = { type: 'release_look' as const, id: 'k_rel', before: {}, after: { preset: 'storybook' as const, kicker: 'Book one', badge: { kind: 'text' as const, text: 'No. 2' }, card: { template: 'poster' as const, line: 'Mira and the Lantern Market' } } };
@@ -80,6 +86,15 @@ const LookCard: React.FC = () => {
 export const PublishGallery: React.FC = () => (
   <div className="min-w-0 space-y-6">
     <Cards />
+    <Demo title="Who can read it? (an adult: nothing chosen until the first tap)">
+      <WhoDemo family={false} kid={false} grownUpFirst={false} start={null} />
+    </Demo>
+    <Demo title="Who can read it? (a handmade book: Family & friends, already chosen)">
+      <WhoDemo family kid={false} grownUpFirst={false} start="unlisted" />
+    </Demo>
+    <Demo title="Who can read it? (a young creator: a grown-up checks before the Library)">
+      <WhoDemo family kid grownUpFirst start="unlisted" />
+    </Demo>
     <Demo title="Make it look great: on the allowance (prices as a share of your usage)">
       <Designer who="allowance" />
     </Demo>

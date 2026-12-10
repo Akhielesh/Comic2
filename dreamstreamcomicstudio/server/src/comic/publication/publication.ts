@@ -774,12 +774,14 @@ async function buildOg(
   const published = new Set(plan.pageIds);
   const pubDoc: ComicDoc = { ...doc, pages: doc.pages.filter((p) => published.has(p.id)) };
   const useTemplate = design.template !== 'cover' && cardTemplateReady(pubDoc, design.template).ok;
+  // Each picture a designed card uses is read once for the whole publish, however many languages it is drawn in.
+  const pictureReads = new Map<string, Promise<Buffer | null>>();
   for (const lang of languages) {
     if (useTemplate) {
       try {
         if (coverBuf === undefined) coverBuf = await bufferOf(ctx, coverPath);
         if (!themeColor) themeColor = await dominantColor(coverBuf);
-        const entry = await buildTemplateOg(ctx, { doc: pubDoc, lang, source, pageCount, rating, themeColor, hasCover: !!coverAsset, coverPath, coverBuf, assetKey: plan.assetKey, previous: previous?.og?.[lang]?.path, kind });
+        const entry = await buildTemplateOg(ctx, { doc: pubDoc, lang, source, pageCount, rating, themeColor, hasCover: !!coverAsset, coverPath, coverBuf, assetKey: plan.assetKey, previous: previous?.og?.[lang]?.path, kind, pictureReads });
         if (entry.written) written.push(entry.path);
         og[lang] = { path: entry.path, w: 1200, h: 630, alt: entry.alt };
         continue;
@@ -833,6 +835,8 @@ async function buildTemplateOg(
     assetKey: string;
     previous?: string;
     kind: string;
+    /** The publish's picture reads by path, shared by every language's card. */
+    pictureReads: Map<string, Promise<Buffer | null>>;
   }
 ): Promise<{ path: string; alt: string; written: boolean }> {
   const text = localizedText(a.doc, a.lang, a.pageCount);
@@ -867,7 +871,15 @@ async function buildTemplateOg(
   );
   if (a.previous === path) return { path, alt, written: false };
   const pictures = new Map<string, Buffer | null>();
-  for (const [key, p] of Object.entries(paths)) pictures.set(key, key === 'cover' && p === a.coverPath ? a.coverBuf : await bufferOf(ctx, p));
+  for (const [key, p] of Object.entries(paths)) {
+    if (key === 'cover' && p === a.coverPath) {
+      pictures.set(key, a.coverBuf);
+      continue;
+    }
+    let read = a.pictureReads.get(p);
+    if (!read) a.pictureReads.set(p, (read = bufferOf(ctx, p)));
+    pictures.set(key, await read);
+  }
   const out = await renderTemplateCard(plan, pictures);
   await ctx.assets.putObject(path, out.jpeg, 'image/jpeg', '31536000');
   return { path, alt, written: true };

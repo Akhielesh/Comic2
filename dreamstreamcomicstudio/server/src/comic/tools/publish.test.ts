@@ -12,6 +12,8 @@ import { lineSourceHash } from '../../../../shared/comic/i18n.js';
 import { leftOutLine, MAX_CARD_LANGUAGES, publicationSummary, publishCardFor, publishPromptRules, publishToolGroup, releaseSummaryLine } from './publish.js';
 import { configureSafety } from '../safety/deps.js';
 import { installSafetyFakes, resetSafety } from '../safety/testkit.js';
+import { applyOps } from '../../../../shared/comic/ops.js';
+import { releaseLookUndoOps, type ReleaseLookCard } from '../../../../shared/comic/release/look.js';
 
 const drawn = (): ComicDoc => {
   const doc = plannedDoc('proj-1');
@@ -509,6 +511,31 @@ describe('release look tools (PUB-1): free, applied at once, with Undo on the ca
     expect(text).toContain('Places: Spice Market');
     expect(text).toMatch(/Copy rules:/);
     expect(turn.cards).toHaveLength(0);
+  });
+
+  it('the card keeps the cover’s exact title style from before, so its Undo puts the title back where it was', async () => {
+    const { ctx, turn, tools } = toolsFor(lettered());
+    expect(ctx.session.doc.cover.titleStyle).toBeUndefined();
+    await tools.design_release.execute({ title_look: 'poster' });
+    expect(turn.cards[0]).toMatchObject({ type: 'release_look', beforeTitleStyle: null });
+    const undo = releaseLookUndoOps(ctx.session.doc, turn.cards[0] as ReleaseLookCard);
+    const back = applyOps(ctx.session.doc, undo);
+    expect(back.cover).not.toHaveProperty('titleStyle');
+  });
+
+  it('the Quote card takes one of the book’s own lines, word for word; the Cover card takes no line, tone or quote', async () => {
+    const { ctx, tools } = toolsFor(lettered());
+    const facts = await tools.propose_release_copy.execute({});
+    const quoted = /Lines from the book[^\n]*\n- "([^"]+)"/.exec(facts)?.[1];
+    expect(quoted).toBeTruthy();
+    expect(await tools.design_release.execute({ quote: `“${quoted}”` })).toMatch(/Quote card/);
+    expect(ctx.session.doc.release?.card).toMatchObject({ template: 'quote', quoteLineId: expect.any(String) });
+    expect(await tools.design_release.execute({ quote: 'Words nobody in this book ever said' })).toMatch(/^Error: quote/);
+    expect(await tools.design_release.execute({ card: 'cover', card_line: 'Maya races the market' })).toMatch(/Cover card shows the comic's own title/);
+    // Going back to the Cover card drops the design's choices (nothing stored that nobody can see).
+    await tools.design_release.execute({ card: 'poster', card_line: 'Maya races the market' });
+    await tools.design_release.execute({ card: 'cover' });
+    expect(ctx.session.doc.release).toBeUndefined();
   });
 
   it('the summary names the release look only when there is one, and the rules forbid asking', () => {

@@ -3,15 +3,20 @@
 // primary "Publish" / "Update published version". Honest: blockers are listed in plain words,
 // safety-blocked pages need an explicit "Publish without page N" tap, and nothing about the
 // comic changes until the server confirms.
+//
+// A first publish (PUB-1, the Publish sheet; `first`): the readiness is ONE line, the first thing not ready with its fix
+// ("Pick a picture" for the cover, "See pages" for the pages), and the full rows, the languages and the switches fold
+// under "More options" (none for a kid: the defaults hold). The button can carry the sheet's words ("Send to family").
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, CircleDashed, Globe2, Link2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Globe2, Link2 } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { languageSpec } from '../../../shared/comic/languages';
 import type { PublicationOwnerView, PublishReadiness, PublishRequest } from '../../../shared/comic/publication';
 import { CONTROL_BTN, FOCUS_RING, OVERLINE, RADIUS_CONTROL, STATUS_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx, plural } from '../conversation/ui';
-import { MAX_LINK_LANGUAGES, pageIdsFor } from './shareModel';
+import { MAX_LINK_LANGUAGES, pageIdsFor, readinessLine } from './shareModel';
+import { Collapse } from '../../ds/Collapse';
 
 export interface PublishPanelProps {
   doc: ComicDoc;
@@ -43,6 +48,13 @@ export interface PublishPanelProps {
   handmade?: React.ReactNode;
   /** Why Publish waits for the family, in words (a handmade book's box over the name, or the name in the words). */
   hold?: string | null;
+  /**
+   * PUB-1 first publish: the readiness as one line with its fix, the rest (every row, languages, the switches) under
+   * "More options"; a kid's sheet has no "More options" (the defaults hold).
+   */
+  first?: { kid: boolean; onFix?(fix: 'cover' | 'pages'): void };
+  /** The button's words on a first publish ("Send to family"); default "Publish". */
+  publishLabel?: string;
 }
 
 const Row: React.FC<{ ok: boolean | 'warn'; children: React.ReactNode }> = ({ ok, children }) => (
@@ -117,7 +129,11 @@ export function readinessRows(r: PublishReadiness | undefined, doc: ComicDoc): A
   return rows;
 }
 
-export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel, handmade, hold, bylineOff }) => {
+const FIX_WORDS: Record<'cover' | 'pages', string> = { cover: 'Pick a picture', pages: 'See pages' };
+
+export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel, handmade, hold, bylineOff, first, publishLabel }) => {
+  const [more, setMore] = useState(false);
+  const moreId = useId();
   const source = doc.format?.language || 'en';
   const editions = useMemo(() => Object.keys(doc.i18n?.editions || {}), [doc.i18n]);
   const readiness = view?.readiness;
@@ -173,31 +189,30 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
     ...(exclude?.length ? { excludePageIds: pageIdsFor(doc, exclude) } : {})
   });
 
-  return (
-    <div className="min-w-0 space-y-4">
-      <p className="flex items-start gap-2 text-[13px] text-[var(--ds-muted)]">
-        {visibility === 'public' ? <Globe2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <Link2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
-        <span>
-          {visibility === 'public'
-            ? handmade
-              ? 'Anyone can find it in the Library, and anyone with the link can read it.'
-              : 'It’s listed in the Library, and anyone with the link can read it.'
-            : handmade
-              ? allowDownload
-                ? 'A family link: anyone you send it to can read it and download it. It isn’t listed or searchable.'
-                : 'A family link: anyone you send it to can read it. It isn’t listed or searchable.'
-              : 'Anyone with the link can read it. It isn’t listed or searchable.'}{' '}
-          Readers can never edit. Later changes stay private until you update.
-        </span>
-      </p>
-      {handmade}
-      <ul className="m-0 list-none space-y-1.5 p-0" aria-label="Readiness">
-        {readinessRows(readiness, doc).map((r, i) => (
-          <Row key={i} ok={r.ok}>
-            {r.text}
-          </Row>
-        ))}
-      </ul>
+  const rows = readinessRows(readiness, doc);
+  const line = readinessLine(rows);
+  const lineOk: boolean | 'warn' = line.ready ? true : (rows.find((r) => r.text === line.text)?.ok ?? 'warn');
+  const rowsList = (
+    <ul className="m-0 list-none space-y-1.5 p-0" aria-label={first ? 'Everything about this publish' : 'Readiness'}>
+      {rows.map((r, i) => (
+        <Row key={i} ok={r.ok}>
+          {r.text}
+        </Row>
+      ))}
+    </ul>
+  );
+  // What "More options" holds, folded: the languages that go out and the switches ("English, हिन्दी · downloads on").
+  const moreSummary = [
+    sent.length > 1 ? sent.map((l) => languageSpec(l)?.endonym || l).join(', ') : '',
+    allowDownload ? 'downloads on' : 'downloads off',
+    allowEmbed ? 'embedding on' : 'embedding off',
+    !bylineOff && showCreator ? 'your username shown' : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  // The languages and the switches (under "More options" on a first publish).
+  const options = (
+    <>
       {(editions.length > 0 || languages.length > 1) && (
         <fieldset className="m-0 min-w-0 border-0 p-0">
           <legend className={cx('mb-1.5', OVERLINE)}>Languages</legend>
@@ -270,6 +285,74 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
         <Toggle label="Allow embedding" hint="Lets websites show it in a frame" checked={allowEmbed} onChange={setAllowEmbed} />
         {!bylineOff && <Toggle label="Show my username" hint="Off keeps you anonymous to readers" checked={showCreator} onChange={setShowCreator} />}
       </div>
+    </>
+  );
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <p className="flex items-start gap-2 text-[13px] text-[var(--ds-muted)]">
+        {visibility === 'public' ? <Globe2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <Link2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+        <span>
+          {visibility === 'public'
+            ? handmade
+              ? 'Anyone can find it in the Library, and anyone with the link can read it.'
+              : 'It’s listed in the Library, and anyone with the link can read it.'
+            : handmade
+              ? allowDownload
+                ? 'A family link: anyone you send it to can read it and download it. It isn’t listed or searchable.'
+                : 'A family link: anyone you send it to can read it. It isn’t listed or searchable.'
+              : 'Anyone with the link can read it. It isn’t listed or searchable.'}{' '}
+          Readers can never edit. Later changes stay private until you update.
+        </span>
+      </p>
+      {handmade}
+      {first ? (
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1" data-testid="readiness-line">
+          <ul className="m-0 min-w-0 flex-1 list-none p-0" aria-label="Readiness">
+            {check === 'loading' ? <Row ok="warn">Checking your comic…</Row> : <Row ok={lineOk}>{line.text}</Row>}
+          </ul>
+          {check !== 'loading' && line.fix && first.onFix && (
+            <button
+              type="button"
+              onClick={() => line.fix && first.onFix?.(line.fix)}
+              className={cx('-my-3 min-h-[44px] shrink-0 px-1 text-[13px] font-medium text-[var(--ds-ink)] underline underline-offset-4 touch-manipulation', RADIUS_CONTROL, FOCUS_RING)}
+            >
+              {FIX_WORDS[line.fix]}
+            </button>
+          )}
+        </div>
+      ) : (
+        rowsList
+      )}
+      {first && !first.kid && (
+        <div className="min-w-0">
+          <button
+            type="button"
+            aria-label="More options"
+            aria-describedby={`${moreId}-sum`}
+            aria-expanded={more}
+            aria-controls={moreId}
+            onClick={() => setMore((v) => !v)}
+            className={cx('flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2 px-1 text-left text-[13px] text-[var(--ds-ink)] touch-manipulation', RADIUS_CONTROL, FOCUS_RING)}
+          >
+            <span className="min-w-0">
+              <span className="font-medium">More options</span>
+              <span id={`${moreId}-sum`} className="text-[var(--ds-muted)]">
+                {' '}
+                · {moreSummary}
+              </span>
+            </span>
+            <ChevronDown aria-hidden className={cx('h-4 w-4 shrink-0 motion-safe:transition-transform', more && 'rotate-180')} />
+          </button>
+          <Collapse open={more} id={moreId}>
+            <div className="min-w-0 space-y-4 pt-2">
+              {rowsList}
+              {options}
+            </div>
+          </Collapse>
+        </div>
+      )}
+      {!first && options}
       {error && (
         <p role="alert" className={`rounded-xl border ${STATUS_SURFACE.error} px-3 py-2 text-[13px] text-[var(--ds-ink)]`}>
           {error}
@@ -300,7 +383,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
           onClick={() => onPublish(request())}
           className="min-h-[44px] rounded-xl bg-[var(--ds-accent-fill)] px-5 text-[14px] font-semibold text-[var(--ds-on-accent)] hover:bg-[var(--ds-accent-fill-hover)] disabled:cursor-not-allowed disabled:opacity-45"
         >
-          {busy ? 'Publishing…' : check === 'loading' ? 'Checking your comic…' : live ? 'Update published version' : 'Publish'}
+          {busy ? 'Publishing…' : check === 'loading' ? 'Checking your comic…' : live ? 'Update published version' : publishLabel || 'Publish'}
         </button>
       </div>
       {hold && (

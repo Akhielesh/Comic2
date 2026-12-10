@@ -24,11 +24,16 @@
 // preselected on a comic never published, the creator's name kept off (no "Show my username"), and one more step before
 // the Library, on a first publish too: "Everyone can read this. Check with a grown-up first."
 //
-// The release look (PUB-1, docs/features/publishing-releases.md): before a first publish, "Make it look great" designs the
-// cover title and the link card from this comic's own art (free; folded to one "Look · …" row); a kid's sheet instead
-// offers "Pick your favourite picture" (three parts of their pages). A live comic keeps the same row ("Change" reopens
-// it; readers see a change after Update). The first publish ends on the published moment: the cover on a shelf in its
-// art's colour, WhatsApp and Email beside the link card. The publish folder loads on first use (no first-load weight).
+// The Publish sheet (PUB-1, docs/features/publishing-releases.md): a comic never published opens on "Who can read it?",
+// two picture tiles over the same visibility values ("Anyone with the link" / "Family & friends", and "Everyone",
+// checked for PG-13 before it's listed; a kid's say "Share with my family" and "Put it in the Library"), then "Make it look
+// great", which designs the cover title and the link card from this comic's own art (free; folded to one "Look · …" row;
+// a kid's sheet offers "Pick your favourite picture" instead), the readiness as ONE line with its fix, "More options"
+// (adults: every readiness row, languages, the switches) and one ink button ("Send to family" on a family link, else
+// "Publish"). A kid reaches a family link in two taps (Share, Send to family); anyone else in three. A live comic keeps
+// the three-way choice and the "Look · …" row ("Change" reopens it; readers see a change after Update). The first publish
+// ends on the published moment: the cover on a shelf in its art's colour, WhatsApp and Email beside the link card. The
+// publish folder's designers load on first use (no first-load weight).
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -50,11 +55,11 @@ import { ShareLinkCard } from './ShareLinkCard';
 import { ShareStats } from './ShareStats';
 import { ReleaseKit } from './ReleaseKit';
 import { withVia } from './shareTargets';
-import { comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageEndonyms, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
+import { audienceOf, comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageEndonyms, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
 import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 import { useFormFactor } from '../mobile/useFormFactor';
-import { audienceOf } from '../publish/publishFlowModel';
+import { WhoTiles } from '../publish/WhoTiles';
 
 const LookDesigner = React.lazy(() => import('../publish/LookDesigner'));
 const KidsPicturePick = React.lazy(() => import('../publish/KidsPicturePick'));
@@ -224,6 +229,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const [nameOk, setNameOk] = useState(false);
   // PUB-1: the first publish just landed (the published moment shows until Done or the sheet closes).
   const [moment, setMoment] = useState(false);
+  // PUB-1: the readiness line's "Pick a picture" opens the cover picker (a count, so every tap opens it again).
+  const [lookReveal, setLookReveal] = useState(0);
   const preselected = useRef(false);
   const ff = useFormFactor();
   const checkSeq = useRef(0);
@@ -475,20 +482,35 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   libraryStart.current = () => {
     if (current !== 'public') choose('public');
   };
+  // Publishing reads the comic as the server has it: an edit still on its way (a kicker or a card line typed a moment
+  // ago, saved when its field was left) is sent first, so it goes out with this publish.
+  const publishSaved = (request: PublishRequest) =>
+    run(async () => {
+      await studio.whenSaved?.();
+      return publishComic(doc.id, request);
+    });
   // A first publish (never live before) ends on the published moment.
   const publish = (request: PublishRequest) => {
     const first = !published && !view?.slug;
-    void run(() => publishComic(doc.id, request)).then((ok) => ok && first && setMoment(true));
+    void publishSaved(request).then((ok) => ok && first && setMoment(true));
   };
   const kid = audienceOf(studio.caps) === 'kid';
+  // Never published (no link, live or paused, and no mirror saying so): the Publish sheet's first-publish form.
+  const firstPublish = !published && !suspended && !mirror && !view?.slug;
   // A kid's sheet keeps its picture pick before and after publishing (no templates, no prices); everyone else gets the
   // folded "Make it look great" row.
   const lookPart = () =>
     suspended ? null : (
       <React.Suspense fallback={null}>
-        {kid ? <KidsPicturePick studio={studio} doc={doc} view={view} disabled={busy} /> : <LookDesigner studio={studio} doc={doc} view={view} disabled={busy} />}
+        {kid ? <KidsPicturePick studio={studio} doc={doc} view={view} disabled={busy} reveal={lookReveal} /> : <LookDesigner studio={studio} doc={doc} view={view} disabled={busy} reveal={lookReveal} />}
       </React.Suspense>
     );
+  // The readiness line's fix: the cover picker opens in the sheet; the pages are on the Pages tab (the sheet closes).
+  const onFix = (fix: 'cover' | 'pages') => {
+    if (fix === 'cover') return setLookReveal((n) => n + 1);
+    studio.setTab('pages');
+    onClose();
+  };
   // Pages the owner already left out (consented exclusions) stay out of an Update while publishing would
   // still refuse them (blocked, or listed as not publishable): the gate keeps a blocked verdict. A page
   // redrawn since (clean or not checked yet) goes back in, and the gate decides on the redraw.
@@ -511,15 +533,15 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     const request = updateRequest([], readyLangs);
     if (!request) return;
     setAdding(true);
-    void run(() => publishComic(doc.id, request)).finally(() => setAdding(false));
+    void publishSaved(request).finally(() => setAdding(false));
   };
   const updateNow = () => {
     const request = updateRequest();
-    if (request) void run(() => publishComic(doc.id, request));
+    if (request) void publishSaved(request);
   };
   const updateWithout = () => {
     const request = updateRequest(newlyBlockedIds);
-    if (request) void run(() => publishComic(doc.id, request));
+    if (request) void publishSaved(request);
   };
 
   const frame =
@@ -706,13 +728,19 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
         </React.Suspense>
       )}
       {linkFirst}
-      {visibilityControl}
-      {visibilityHints}
+      {firstPublish ? (
+        <WhoTiles value={publishAs} onChange={choose} family={defaults.familyLink} kid={kid} grownUpFirst={defaults.grownUpFirst} disabled={busy} />
+      ) : (
+        <>
+          {visibilityControl}
+          {visibilityHints}
+        </>
+      )}
       {suspended && view?.suspendedReason && (
         <p className={`m-0 rounded-xl border px-3 py-2 text-[13px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>{view.suspendedReason}</p>
       )}
       {(confirm === 'unpublish' || confirm === 'public' || confirm === 'grownup') && confirmBox}
-      {publishAs && !live && lookPart()}
+      {(firstPublish || (publishAs && !live)) && lookPart()}
       {publishAs ? (
         <PublishPanel
           doc={doc}
@@ -728,6 +756,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
           handmade={handmadePart(false)}
           hold={hold}
           bylineOff={defaults.bylineOff}
+          {...(firstPublish ? { first: { kid, onFix }, ...(publishAs === 'unlisted' && defaults.familyLink ? { publishLabel: 'Send to family' } : {}) } : {})}
         />
       ) : (
         <>
@@ -827,7 +856,10 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
             </section>
           )}
           {!live && !suspended && !mirror && (
-            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose {defaults.familyLink ? '“Family link”' : '“Link only”'} for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
+            <p className="m-0 text-[13px] text-[var(--ds-muted)]">
+              Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}
+              {kid ? 'Pick who gets to read it.' : 'Pick who can read it: a read-only link people can open on any device, or the Library too.'}
+            </p>
           )}
           {checking && (
             <p role="status" tabIndex={-1} data-check-status className="m-0 text-[13px] text-[var(--ds-muted)] focus:outline-none">

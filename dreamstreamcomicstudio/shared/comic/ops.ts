@@ -2362,8 +2362,9 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return applyRenderPatch(doc, op.target, op.patch);
     case 'cover': {
       const cover: Cover = { ...doc.cover, ...op.patch, render: doc.cover.render };
-      // PUB-1's extras clear to ABSENT (an Undo of a first kicker sends null), never to a stored null.
-      for (const k of ['kicker', 'badge', 'source'] as const) if (cover[k] === null || (k in cover && cover[k] === undefined)) delete cover[k];
+      // PUB-1's extras and the title style clear to ABSENT (an Undo of a first kicker, or of a first title look, sends
+      // null), never to a stored null.
+      for (const k of ['kicker', 'badge', 'source', 'titleStyle'] as const) if (cover[k] === null || (k in cover && cover[k] === undefined)) delete cover[k];
       return { ...doc, cover };
     }
     case 'release': {

@@ -110,7 +110,7 @@ export const nameMatcher = (names: readonly string[]): ((text: string) => NameHi
 };
 
 /** Where in the shared copy a word is ('cover_art': the title the child drew on the cover, part of the picture). */
-export type MentionPlace = 'cover_art' | 'title' | 'logline' | 'tagline' | 'cast' | 'blurb' | 'credits' | 'dedication' | 'style' | 'alt' | 'chapter' | 'lettering';
+export type MentionPlace = 'cover_art' | 'title' | 'logline' | 'tagline' | 'kicker' | 'badge' | 'card_line' | 'cast' | 'blurb' | 'credits' | 'dedication' | 'style' | 'alt' | 'chapter' | 'lettering';
 
 export interface BylineMention {
   place: MentionPlace;
@@ -124,7 +124,7 @@ export interface BylineMention {
   word: string;
 }
 
-type SharedDoc = Pick<ComicDoc, 'brief' | 'cover' | 'book' | 'reader' | 'pages' | 'cast' | 'style' | 'i18n'>;
+type SharedDoc = Pick<ComicDoc, 'brief' | 'cover' | 'book' | 'reader' | 'pages' | 'cast' | 'style' | 'i18n'> & Partial<Pick<ComicDoc, 'release'>>;
 type SharedText = { place: MentionPlace; page?: number; lang?: string; text: string };
 
 /** The texts a shared copy shows, each with its place: every part the publish gate reads (safety.ts publishableText),
@@ -138,6 +138,10 @@ export const sharedTexts = (doc: SharedDoc): SharedText[] => {
   if (doc.cover?.title && doc.cover.title !== doc.brief?.title) add('title', doc.cover.title);
   add('logline', doc.brief?.logline);
   add('tagline', doc.cover?.tagline);
+  // PUB-1: the words drawn over the cover (kicker, badge) and the link card's line, drawn on the public preview image.
+  add('kicker', doc.cover?.kicker);
+  add('badge', doc.cover?.badge?.kind === 'text' ? doc.cover.badge.text : undefined);
+  add('card_line', doc.release?.card?.line);
   for (const c of doc.cast ?? []) add('cast', c.name);
   add('blurb', doc.book?.blurb);
   for (const c of doc.book?.credits ?? []) add('credits', c);
@@ -251,6 +255,12 @@ export const mentionPlaceWords = (m: Pick<BylineMention, 'place' | 'page' | 'lan
         return 'The one-line story';
       case 'tagline':
         return "The cover's line";
+      case 'kicker':
+        return 'The line above the title';
+      case 'badge':
+        return "The cover's badge";
+      case 'card_line':
+        return "The link card's line";
       case 'cast':
         return 'The cast list';
       case 'blurb':

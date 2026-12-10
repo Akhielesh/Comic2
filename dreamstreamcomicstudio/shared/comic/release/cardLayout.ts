@@ -81,7 +81,7 @@ export interface CardLayoutPlan {
 export interface CardInput {
   template: CardTemplate;
   tone: CardTone;
-  /** The tone's colour (from the art) and the art's own dominant colour. */
+  /** The Colour tone's colour (from the art's palette) and the art's own dominant colour (the Art tone's ground). */
   swatch?: string;
   themeColor?: string;
   title: string;
@@ -166,7 +166,8 @@ const heightOf = (f: Fitted) => f.lineHeight * (f.lines.length - 1) + f.size;
 export const toneColors = (tone: CardTone, swatch?: string, theme?: string): { ground: string; ink: string; soft: string } => {
   if (tone === 'paper') return { ground: PAPER, ink: '#1b1b1b', soft: '#3d3a35' };
   if (tone === 'colour') {
-    const c = swatch && luminanceOfHex(swatch) !== null ? swatch : theme && luminanceOfHex(theme) !== null ? theme : '#3b5b8c';
+    // The swatch comes from the art's palette (cardInputOf); a comic with no palette gets one quiet blue on both sides.
+    const c = swatch && luminanceOfHex(swatch) !== null ? swatch : '#3b5b8c';
     const lum = luminanceOfHex(c) ?? 0.2;
     const ink = inkFor(lum);
     return { ground: c, ink, soft: ink };
@@ -296,7 +297,8 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
     }
     case 'cover':
     default: {
-      // The preview of today's card: the cover on the left, the title and description beside it (ogImage.ts).
+      // The preview of today's card: the cover on the left, the title and the comic's description beside it (ogImage.ts;
+      // cardInputOf passes the description as the line for this design, never the person's card line).
       if (cover) images.push({ slot: 'hero', src: cover, rect: { x: 88, y: 44, w: 353, h: 530 }, radius: 18 });
       const left = cover ? 489 : 120;
       const width = 1130 - left;

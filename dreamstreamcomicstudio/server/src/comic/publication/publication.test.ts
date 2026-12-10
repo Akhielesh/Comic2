@@ -313,6 +313,26 @@ describe('PUB-1: the release look in the published comic', () => {
     expect(publishableText(ctx.session.doc)).toContain('Book one');
     expect(publishableText(ctx.session.doc)).toContain('Maya and the market');
   });
+
+  it('a designed card in two languages reads each picture once for the whole publish', async () => {
+    setup(withReviewedEdition(designed(), 'hi'));
+    const art = await sharp({ create: { width: 64, height: 96, channels: 3, background: '#335577' } }).png().toBuffer();
+    const dataUrl = `data:image/png;base64,${art.toString('base64')}`;
+    for (const p of ctx.session.doc.pages) assets.files.set(p.render.asset!.path, dataUrl);
+    assets.files.set(ctx.session.doc.cover.render.asset!.path, dataUrl);
+    const reads: string[] = [];
+    const load = assets.loadDataUrl.bind(assets);
+    assets.loadDataUrl = async (path: string) => {
+      reads.push(path);
+      return load(path);
+    };
+    await publish(ctx, { visibility: 'unlisted', languages: ['en', 'hi'] });
+    const card = store.rows.get('proj-1')!.card as ShareCard;
+    expect(Object.keys(card.og).sort()).toEqual(['en', 'hi']);
+    const pagePath = ctx.session.doc.pages.find((p) => p.id === 'pg_2')!.render.asset!.path;
+    const pageReads = reads.filter((r) => r === pagePath || r.startsWith(pagePath.replace(/\.webp$/, '')));
+    expect(pageReads.length).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('publish', () => {

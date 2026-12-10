@@ -95,6 +95,34 @@ describe('cover_from_page: a cover from a picture in the book (free)', () => {
     expect(undo.session.doc.cover.render.history.map((v) => v.path)).toContain(cutPath);
   });
 
+  it('cut, undo, cut again with no cover: Undo goes back to no cover, never to the first cut', async () => {
+    const assets = fakeAssetStore();
+    const a = await act(drawnDoc(false), { type: 'cover_from_page', pageId: 'pg_1', box: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }, assets);
+    const cutA = a.session.doc.cover.render.asset!.path;
+    expect(a.session.doc.cover.source?.prev).toMatchObject({ none: true });
+    const back = await act(a.session.doc, { type: 'cover_from_page_undo', path: cutA }, assets);
+    expect(back.session.doc.cover.render.status).toBe('none');
+    const b = await act(back.session.doc, { type: 'cover_from_page', pageId: 'pg_2', box: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }, assets);
+    const cutB = b.session.doc.cover.render.asset!.path;
+    expect(cutB).not.toBe(cutA);
+    const undo = await act(b.session.doc, { type: 'cover_from_page_undo', path: cutB }, assets);
+    expect(undo.started.outcome).toMatchObject({ status: 'done', message: 'The cover is empty again.' });
+    expect(undo.session.doc.cover.render.status).toBe('none');
+    expect(undo.session.doc.cover.render.asset).toBeUndefined();
+    expect(undo.session.doc.cover.render.history.map((v) => v.path)).toEqual(expect.arrayContaining([cutA, cutB]));
+  });
+
+  it('a second cut over a first one: Undo goes back to exactly the cover it replaced', async () => {
+    const assets = fakeAssetStore();
+    const a = await act(drawnDoc(), { type: 'cover_from_page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 1 } }, assets);
+    const cutA = a.session.doc.cover.render.asset!.path;
+    const b = await act(a.session.doc, { type: 'cover_from_page', pageId: 'pg_2', box: { x: 0, y: 0, w: 1, h: 0.5 } }, assets);
+    expect(b.session.doc.cover.source?.prev).toMatchObject({ path: cutA, lettering: 'overlay' });
+    const undo = await act(b.session.doc, { type: 'cover_from_page_undo', path: b.session.doc.cover.render.asset!.path }, assets);
+    expect(undo.session.doc.cover.render.asset?.path).toBe(cutA);
+    expect(undo.session.doc.cover.lettering).toBe('overlay');
+  });
+
   it('refuses a handmade book, an undrawn page, an outside image, a busy cover and a part too small to be sharp', async () => {
     const handmade = normalizeDoc({ ...drawnDoc(), handmade: { v: 1 } as unknown as ComicDoc['handmade'] });
     expect((await act(handmade, { type: 'cover_from_page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 1 } })).started.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT', message: expect.stringMatching(/handmade/) });

@@ -16,6 +16,7 @@ import type { FontId } from '../../../shared/comic/lettering/style';
 import { normalizeCoverSource } from '../../../shared/comic/release/card';
 import { cn } from '../../../lib/utils';
 import { FIELD, FOCUS_RING, OVERLINE } from '../../chat/studioDesign';
+import { isImeComposing } from '../../ds/enterKey';
 import { Button } from '../../ds/Button';
 import { PresetGrid } from '../../ds/PresetGrid';
 import { Segmented } from '../../ds/Segmented';
@@ -69,15 +70,19 @@ const MastheadArt: React.FC<{ id: MastheadPresetId; title: string; coverUrl?: st
 export interface CoverDesignerProps {
   studio: StudioController;
   doc: ComicDoc;
-  /** A kid's form shows only the kicker-free basics (no prices, no masthead tiles). */
   disabled?: boolean;
+  /** A count raised by the readiness line's "Pick a picture": each raise opens the picture picker. */
+  pick?: number;
 }
 
-export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled }) => {
+export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled, pick = 0 }) => {
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const byok = studioByok(studio, doc);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(pick > 0);
+  useEffect(() => {
+    if (pick > 0) setPicking(true);
+  }, [pick]);
   const [crop, setCrop] = useState<CropValue | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [kicker, setKicker] = useState(doc.cover?.kicker ?? '');
@@ -105,6 +110,11 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
   const drawing = doc.cover?.render?.status === 'queued' || doc.cover?.render?.status === 'rendering';
   const coverUsd = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const patch = (ops: ReturnType<typeof kickerOps>, label: string) => ops.length && void studio.patch(ops, { label });
+  // Enter saves the line (blur), except the Enter an IME composition uses to pick a candidate.
+  const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
+    if (e.key === 'Enter') e.currentTarget.blur();
+  };
   const act = async (key: string, run: () => Promise<unknown>) => {
     setBusy(key);
     try {
@@ -193,7 +203,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
               ))}
             </div>
           </div>
-          <p className="m-0 text-[12px] text-[var(--ds-muted)]">Look: {mastheadPreset(preset).hint} Words that would be hard to read get an outline or a soft band on their own.</p>
+          <p className="m-0 text-[12px] text-[var(--ds-muted)]">Look: {mastheadPreset(preset).hint} A title colour that would be hard to read on the art gets an outline on its own.</p>
         </>
       ) : (
         asset && (
@@ -216,7 +226,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
             placeholder="Book one"
             onChange={(e) => setKicker(e.target.value)}
             onBlur={() => patch(kickerOps(doc, kicker), 'Change the line above the title')}
-            onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
+            onKeyDown={blurOnEnter}
             className={cn('min-h-[44px] w-full px-3 text-[14px]', FIELD)}
           />
         </label>
@@ -229,7 +239,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
             placeholder="No. 1"
             onChange={(e) => setBadge(e.target.value)}
             onBlur={() => patch(badgeOps(doc, badge), 'Change the badge')}
-            onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
+            onKeyDown={blurOnEnter}
             className={cn('min-h-[44px] w-full px-3 text-[14px]', FIELD)}
           />
         </label>

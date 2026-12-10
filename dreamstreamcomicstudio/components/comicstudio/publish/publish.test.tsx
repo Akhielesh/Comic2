@@ -21,6 +21,7 @@ import { CardArt } from './CardArt';
 import { CardDesigner } from './CardDesigner';
 import { CoverDesigner } from './CoverDesigner';
 import { KidsPicturePick } from './KidsPicturePick';
+import { LookDesigner } from './LookDesigner';
 import { PublishedMoment } from './PublishedMoment';
 import { ReleaseLookChatCard } from './ReleaseLookCard';
 import { nudgeBox } from './CropPicker';
@@ -33,7 +34,6 @@ import {
   lineSuggestions,
   lookSummary,
   presetOps,
-  publishTapPath,
   readinessLine,
   templateStates,
   thirdNow,
@@ -46,6 +46,7 @@ vi.mock('../studioApi', async (orig) => {
 });
 import * as api from '../studioApi';
 import { ShareSheet } from '../share/ShareSheet';
+import { ShareButton } from '../share/ShareButton';
 
 const SLUG = 'Pb1dEf6hIj9kLm2nP';
 const view = (over: Partial<PublicationOwnerView> = {}): PublicationOwnerView => ({
@@ -100,9 +101,7 @@ afterEach(() => {
 });
 
 describe('publishFlowModel', () => {
-  it('a kid opens on the family link and publishes in 2 taps; anyone else in 3', () => {
-    expect(publishTapPath(true)).toHaveLength(2);
-    expect(publishTapPath(false)).toHaveLength(3);
+  it('a kid is anyone simple or young; everyone else gets the full sheet', () => {
     expect(audienceOf({ simple: true })).toBe('kid');
     expect(audienceOf({ youngCreator: true })).toBe('kid');
     expect(audienceOf(DEFAULT_CAPS)).toBe('adult');
@@ -221,6 +220,63 @@ describe('designers', () => {
     expect(document.body.textContent).not.toMatch(/visibility|unlisted|preview image|\$/i);
   });
 
+  it('dragging the card’s picture saves once, when the drag ends (one change, one Undo)', () => {
+    const doc = applyOps(releaseDoc(), [{ op: 'release', card: { template: 'panel' } }]);
+    const { studio, patches } = localStudio(doc);
+    render(<CardDesigner studio={studio} doc={doc} />);
+    const frame = screen.getByRole('group', { name: /The chosen part/ });
+    fireEvent.pointerDown(frame, { clientX: 10, clientY: 10, pointerId: 1 });
+    for (let i = 1; i <= 12; i += 1) fireEvent.pointerMove(frame, { clientX: 10 + i * 3, clientY: 10 + i, pointerId: 1 });
+    expect(patches).toHaveLength(0);
+    fireEvent.pointerUp(frame, { pointerId: 1 });
+    expect(patches).toHaveLength(1);
+    expect(vi.mocked(studio.patch).mock.calls[0][1]).toMatchObject({ label: 'Change the card’s picture' });
+  });
+
+  it('an Enter that picks an IME candidate never saves a half-typed kicker, badge or card line', () => {
+    const doc = releaseDoc();
+    doc.cover = { ...doc.cover, lettering: 'overlay' };
+    const { studio, patches } = localStudio(applyOps(doc, [{ op: 'release', card: { template: 'poster' } }]));
+    render(<CoverDesigner studio={studio} doc={doc} />);
+    const kicker = screen.getByRole('textbox', { name: 'Line above the title' });
+    kicker.focus();
+    fireEvent.change(kicker, { target: { value: 'ぶっく' } });
+    fireEvent.keyDown(kicker, { key: 'Enter', isComposing: true, keyCode: 229 });
+    expect(document.activeElement).toBe(kicker);
+    expect(patches).toHaveLength(0);
+    fireEvent.keyDown(kicker, { key: 'Enter' });
+    expect(patches).toHaveLength(1);
+  });
+
+  it('the Quote design offers three spoken lines from the book, and a tap puts that line on the card', () => {
+    const doc = applyOps(releaseDoc(), [{ op: 'release', card: { template: 'quote' } }]);
+    const { studio, doc: now } = localStudio(doc);
+    render(<CardDesigner studio={studio} doc={doc} />);
+    const group = screen.getByRole('group', { name: 'The line on the card' });
+    const lines = within(group).getAllByRole('button');
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    expect(lines[0]).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(lines[1]);
+    expect(now().release?.card?.quoteLineId).toMatch(/^ln_/);
+    expect(now().release?.card?.template).toBe('quote');
+  });
+
+  it('says "Card preview updated" on every change, naming the design, even when the design stays the same', () => {
+    const doc = releaseDoc();
+    const { studio } = localStudio(doc);
+    const panel = applyOps(doc, [{ op: 'release', card: { template: 'panel' } }]);
+    const { rerender } = render(<LookDesigner studio={studio} doc={doc} />);
+    const live = screen.getByRole('region', { name: 'Make it look great' }).querySelector(':scope > p[aria-live]')!;
+    expect(live.textContent).toBe('');
+    rerender(<LookDesigner studio={studio} doc={panel} />);
+    expect(live.textContent).toMatch(/^Card preview updated: Panel/);
+    const first = live.textContent;
+    rerender(<LookDesigner studio={studio} doc={applyOps(panel, [{ op: 'release', card: { template: 'panel', tone: 'ink' } }])} />);
+    expect(live.textContent).toMatch(/^Card preview updated: Panel/);
+    expect(live.textContent).not.toBe(first);
+  });
+
   it('nudging the chosen part keeps it inside the drawing and in its shape', () => {
     const box = { x: 0.8, y: 0.8, w: 0.3, h: 0.2 };
     const moved = nudgeBox(box, 0.5, 0.5);
@@ -247,9 +303,12 @@ describe('the published moment and the release look card', () => {
     const after = { preset: 'storybook' as const, kicker: 'Book one' };
     const designed = applyOps(doc, [...presetOps(doc, 'storybook'), ...kickerOps(doc, 'Book one')]);
     const { studio, doc: now } = localStudio(designed);
-    render(<ReleaseLookChatCard card={{ type: 'release_look', id: 'k', before: {}, after }} studio={studio} />);
+    render(<ReleaseLookChatCard card={{ type: 'release_look', id: 'k', before: {}, after, beforeTitleStyle: null }} studio={studio} />);
     fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
     expect(releaseLookOf(now())).toEqual({});
+    // The title style comes back exactly as it was: none at all.
+    expect(now().cover).not.toHaveProperty('titleStyle');
+    expect(vi.mocked(studio.patch).mock.calls[0][1]).toMatchObject({ label: 'Put the earlier look back' });
     const moved = localStudio(applyOps(designed, kickerOps(designed, 'Book two')));
     render(<ReleaseLookChatCard card={{ type: 'release_look', id: 'k2', before: {}, after }} studio={moved.studio} />);
     expect(screen.getByText('The look has changed since.')).toBeInTheDocument();
@@ -257,30 +316,111 @@ describe('the published moment and the release look card', () => {
 });
 
 describe('Share sheet with the release look', () => {
-  const studioWith = (v: PublicationOwnerView, caps: StudioCaps = DEFAULT_CAPS) => makeFakeStudio({ doc: makeSampleDoc(), publication: v, caps });
-
-  it('an adult publishes in 3 taps (Share, Link only, Publish) with "Make it look great" beside, and no price on the button', async () => {
-    vi.mocked(api.publishComic).mockResolvedValue(view());
-    const studio = studioWith(NEVER);
-    render(<ShareSheet studio={studio} open onClose={() => undefined} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Link only' }));
-    expect(await screen.findByRole('region', { name: 'Make it look great' })).toBeInTheDocument();
-    const publish = screen.getByRole('button', { name: 'Publish' });
-    expect(publish.textContent).not.toMatch(/\$|%|≈/);
-    fireEvent.click(publish);
-    await waitFor(() => expect(api.publishComic).toHaveBeenCalledTimes(1));
+  const studioWith = (v: PublicationOwnerView, caps: StudioCaps = DEFAULT_CAPS, doc: ComicDoc = makeSampleDoc()) => makeFakeStudio({ doc, publication: v, caps });
+  /** Every tap from the closed sheet on, counted (the Share button is the first). */
+  const tapper = () => {
+    let taps = 0;
+    return {
+      tap: (el: HTMLElement) => {
+        taps += 1;
+        fireEvent.click(el);
+      },
+      count: () => taps
+    };
+  };
+  const arabic = (): ComicDoc => {
+    const doc = makeSampleDoc();
+    doc.format = { ...doc.format, language: 'ar' };
+    doc.brief = { ...doc.brief, title: 'لص الفوانيس' };
+    return doc;
+  };
+  afterEach(() => {
+    document.documentElement.removeAttribute('dir');
   });
 
-  it('a kid’s sheet opens on the family link: Publish is the second tap, and the picture pick replaces the designers', async () => {
+  it.each([
+    ['left to right', makeSampleDoc, 'ltr'],
+    ['right to left (an Arabic comic)', arabic, 'rtl']
+  ] as const)('an adult goes from Share to a live link in 3 taps (%s): Share, Anyone with the link, Publish; no price on the button, no question asked', async (_name, make, dir) => {
+    document.documentElement.setAttribute('dir', dir);
     vi.mocked(api.publishComic).mockResolvedValue(view());
-    const studio = studioWith(NEVER, { ...DEFAULT_CAPS, simple: true, youngCreator: true });
-    render(<ShareSheet studio={studio} open onClose={() => undefined} />);
-    const publish = await screen.findByRole('button', { name: 'Publish' });
+    const studio = studioWith(NEVER, DEFAULT_CAPS, make());
+    const t = tapper();
+    render(<ShareButton studio={studio} />);
+    t.tap(screen.getByRole('button', { name: /^Share/ }));
+    t.tap(await screen.findByRole('radio', { name: 'Anyone with the link' }));
+    expect(await screen.findByRole('region', { name: 'Make it look great' })).toBeInTheDocument();
+    const publish = screen.getByRole('button', { name: 'Publish' });
+    expect(publish.textContent).not.toMatch(/\$|%|≈|¢/);
+    t.tap(publish);
+    await waitFor(() => expect(api.publishComic).toHaveBeenCalledWith(studio.doc!.id, expect.objectContaining({ visibility: 'unlisted' })));
+    expect(t.count()).toBe(3);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it.each([
+    ['left to right', makeSampleDoc, 'ltr'],
+    ['right to left (an Arabic comic)', arabic, 'rtl']
+  ] as const)('a kid goes from Share to a family link in 2 taps (%s): Share, Send to family; the picture pick replaces the designers', async (_name, make, dir) => {
+    document.documentElement.setAttribute('dir', dir);
+    vi.mocked(api.publishComic).mockResolvedValue(view());
+    const studio = studioWith(NEVER, { ...DEFAULT_CAPS, simple: true, youngCreator: true }, make());
+    const t = tapper();
+    render(<ShareButton studio={studio} />);
+    t.tap(screen.getByRole('button', { name: /^Share/ }));
+    const send = await screen.findByRole('button', { name: 'Send to family' });
+    expect(screen.getByRole('radio', { name: 'Share with my family' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByRole('region', { name: 'Make it look great' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More options' })).toBeNull();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/visibility|unlisted|\$/i);
     await act(async () => {
-      fireEvent.click(publish);
+      t.tap(send);
     });
-    await waitFor(() => expect(api.publishComic).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ visibility: 'unlisted' })));
+    await waitFor(() => expect(api.publishComic).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ visibility: 'unlisted', showCreator: false })));
+    expect(t.count()).toBe(2);
+  });
+
+  it('the readiness is one line with its fix; every row waits under More options', async () => {
+    const noCover = view({ visibility: 'private', status: null, slug: undefined, url: undefined, stats: undefined, readiness: { ...NEVER.readiness, missing: [{ kind: 'cover', status: 'not drawn yet' }] } as PublicationOwnerView['readiness'] });
+    const studio = studioWith(noCover);
+    render(<ShareSheet studio={studio} open onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
+    const line = screen.getByTestId('readiness-line');
+    expect(line).toHaveTextContent('No cover yet — the preview uses page 1');
+    // "Pick a picture" opens the look and the cover picker in the sheet.
+    fireEvent.click(within(line).getByRole('button', { name: 'Pick a picture' }));
+    expect(await screen.findByRole('radiogroup', { name: 'Pick a picture for the cover' })).toBeInTheDocument();
+    expect(screen.queryByText('Safety check passed')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    expect(screen.getByText('Safety check passed')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Readers can download/ })).toBeChecked();
+  });
+
+  it('Publish waits for an edit still on its way, so a kicker typed a moment ago goes out with it', async () => {
+    vi.mocked(api.publishComic).mockResolvedValue(view());
+    let saved!: () => void;
+    const order: string[] = [];
+    const studio = studioWith(NEVER);
+    (studio as unknown as { whenSaved: () => Promise<void> }).whenSaved = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          saved = () => {
+            order.push('saved');
+            resolve();
+          };
+        })
+    );
+    vi.mocked(api.publishComic).mockImplementation(async () => {
+      order.push('published');
+      return view();
+    });
+    render(<ShareSheet studio={studio} open onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await act(async () => undefined);
+    expect(api.publishComic).not.toHaveBeenCalled();
+    await act(async () => saved());
+    await waitFor(() => expect(order).toEqual(['saved', 'published']));
   });
 
   it('a first publish ends on the published moment; Done returns to the live sheet', async () => {
@@ -291,7 +431,7 @@ describe('Share sheet with the release look', () => {
       if (vi.mocked(api.publishComic).mock.calls.length) (studio as unknown as { publication: PublicationOwnerView }).publication = view();
     });
     const { rerender } = render(<ShareSheet studio={studio} open onClose={() => undefined} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Link only' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     });

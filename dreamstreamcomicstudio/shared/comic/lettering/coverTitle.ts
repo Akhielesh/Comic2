@@ -14,6 +14,7 @@ import { fontString, resolveLetteringFont } from './fonts.js';
 import { applyTextCase, type Measure } from './layout.js';
 import { mastheadPreset, type CoverTextStyle } from './masthead.js';
 import { mergeStylePatch, sanitizeLetterStylePatch, type LetterStylePatch } from './style.js';
+import { ensureContrast, luminanceOfHex } from '../release/designChecks.js';
 
 export interface CoverTextBlock {
   text: string;
@@ -57,6 +58,16 @@ const resolveStyle = (base: CoverTextStyle, patch: LetterStylePatch | undefined)
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The art's mean luminance when nothing has measured it: a cover is read as dark art (most comic covers are, and the
+ * presets' white fills are drawn for it). Words that would not reach 4.5:1 on it get the automatic outline
+ * (designChecks.ensureContrast): a dark title colour picked from the art gets a light outline, so it reads anyway.
+ */
+export const COVER_BACKDROP_LUMINANCE = 0.1;
+/** The kicker's ink strip (Kicker + title, and a bare kicker over a painted cover). */
+const STRIP_FILL = '#111111';
+const legible = (style: CoverTextStyle, backdrop: number): CoverTextStyle => ensureContrast(style, backdrop).style;
 
 /** Fit `text` into a box (plan units): the largest size (≤ maxSize) whose balanced wrap fits. */
 const fitBlock = (text: string, style: CoverTextStyle, lang: string, box: { x: number; y: number; w: number; h: number }, maxSize: number, measure: Measure, minSize = 12): CoverTextBlock | null => {
@@ -140,17 +151,20 @@ export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure):
       : { x: 60, y: H - 0.085 * H, w: 880, h: 0.05 * H }
     : null;
   const titleBox = kickerBox && overlay ? { ...block, y: block.y + kickerBox.h, h: Math.max(0.05 * H, block.h - kickerBox.h) } : block;
+  // Every word block reads on what is under it: the art (or Minimal's band over it), or the kicker's ink strip.
+  const backdrop = COVER_BACKDROP_LUMINANCE;
+  const kickerStrip = !!preset.kickerStrip || (!overlay && !preset.kicker.textStroke);
 
   let title: CoverTextBlock | null = null;
   let tagline: CoverTextBlock | null = null;
   if (overlay) {
-    title = fitBlock(cover.title || doc.brief?.title || '', resolveStyle(preset.title, cover.titleStyle?.title), lang, titleBox, Math.min(titleBox.h * 0.8, 150), measure);
+    title = fitBlock(cover.title || doc.brief?.title || '', legible(resolveStyle(preset.title, cover.titleStyle?.title), backdrop), lang, titleBox, Math.min(titleBox.h * 0.8, 150), measure);
     const tagY = typeof cover.titleStyle?.taglineY === 'number' ? cover.titleStyle.taglineY * H : block.y + block.h + 0.01 * H;
     tagline = cover.tagline
-      ? fitBlock(cover.tagline, resolveStyle(preset.tagline, cover.titleStyle?.tagline), lang, { x: block.x, y: tagY, w: block.w, h: 0.08 * H }, Math.min(46, (title?.fontSize ?? 60) * 0.42), measure)
+      ? fitBlock(cover.tagline, legible(resolveStyle(preset.tagline, cover.titleStyle?.tagline), backdrop), lang, { x: block.x, y: tagY, w: block.w, h: 0.08 * H }, Math.min(46, (title?.fontSize ?? 60) * 0.42), measure)
       : null;
   }
-  const kicker = kickerBox && kickerText ? fitBlock(kickerText, preset.kicker, lang, kickerBox, Math.min(kickerBox.h * 0.78, 40), measure, 10) : null;
+  const kicker = kickerBox && kickerText ? fitBlock(kickerText, legible(preset.kicker, kickerStrip ? luminanceOfHex(STRIP_FILL) ?? 0 : backdrop), lang, kickerBox, Math.min(kickerBox.h * 0.78, 40), measure, 10) : null;
 
   // Minimal: one soft band behind the words, edge to edge, so they read on any art.
   if (preset.band && overlay && (title || tagline)) {
@@ -160,10 +174,10 @@ export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure):
     shapes.push({ kind: 'rect', x: 0, y: r2(Math.max(0, top)), w: 1000, h: r2(Math.min(H, bottom) - Math.max(0, top)), fill: '#000000', opacity: 0.48 });
   }
   // Kicker + title: the kicker on an ink strip, as wide as its words.
-  if (kicker && (preset.kickerStrip || (!overlay && !kicker.style.textStroke))) {
+  if (kicker && kickerStrip) {
     const r = blockRect(kicker, measure);
     const pad = kicker.fontSize * 0.45;
-    shapes.push({ kind: 'rect', x: r2(r.x - pad), y: r2(r.y - pad * 0.25), w: r2(r.w + pad * 2), h: r2(r.h + pad * 0.5), fill: '#111111', opacity: 1 });
+    shapes.push({ kind: 'rect', x: r2(r.x - pad), y: r2(r.y - pad * 0.25), w: r2(r.w + pad * 2), h: r2(r.h + pad * 0.5), fill: STRIP_FILL, opacity: 1 });
   }
 
   // The badge: a disc in the corner that covers the least of the words and the faces.

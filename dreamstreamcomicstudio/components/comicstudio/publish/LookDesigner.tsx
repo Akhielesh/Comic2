@@ -6,7 +6,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
-import { releaseCardOf } from '../../../shared/comic/release/card';
+import { CARD_TEMPLATE_LABEL, releaseCardOf } from '../../../shared/comic/release/card';
+import { drawnCardOf } from '../../../shared/comic/release/cardInput';
 import { estimateMeasure } from '../../../shared/comic/lettering/layout';
 import { Collapse } from '../../ds/Collapse';
 import { cn } from '../../../lib/utils';
@@ -41,29 +42,44 @@ export interface LookDesignerProps {
   /** Open from the start (the live sheet's "Change"). */
   defaultOpen?: boolean;
   disabled?: boolean;
+  /** A count the sheet raises for the readiness line's "Pick a picture": each raise opens the row and the cover picker. */
+  reveal?: number;
 }
 
-export const LookDesigner: React.FC<LookDesignerProps> = ({ studio, doc, view, defaultOpen = false, disabled }) => {
+export const LookDesigner: React.FC<LookDesignerProps> = ({ studio, doc, view, defaultOpen = false, disabled, reveal = 0 }) => {
   const [open, setOpen] = useState(defaultOpen);
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    setOpen(true);
+    sectionRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [reveal]);
   const [said, setSaid] = useState('');
-  const card = releaseCardOf(doc);
+  const chosen = releaseCardOf(doc);
+  // The card people will see: a design this comic can't draw yet shows as the Cover card, as the server draws it.
+  const drawn = useMemo(() => drawnCardOf(doc, chosen), [doc, chosen]);
+  const card = drawn.card;
   const plan = useMemo(() => cardPlanFor(doc, view, card, estimateMeasure), [doc, view, card]);
   const first = useRef(true);
   const sig = JSON.stringify(card);
-  // "Card preview updated" for screen readers, once per change (never on the first paint).
+  const label = CARD_TEMPLATE_LABEL[card.template];
+  // "Card preview updated: Poster" for screen readers, on every change (never on the first paint). The words change each
+  // time (the design's name and a turn marker the reader never hears as words), so a live region always announces it.
+  const turn = useRef(0);
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
-    setSaid('Card preview updated');
-  }, [sig]);
+    turn.current += 1;
+    setSaid(`Card preview updated: ${label}${turn.current % 2 ? '' : '\u00a0'}`);
+  }, [sig, label]);
   const id = 'release-look-panel';
   const url = shareLinkFor(view) || 'https://comics.dreamstreamstudio.ai/c/…';
   const summary = lookSummary(doc);
 
   return (
-    <section aria-label="Make it look great" className="min-w-0 rounded-[var(--ds-radius-panel)] border border-[var(--ds-hairline)] bg-[var(--ds-surface)]">
+    <section ref={sectionRef} aria-label="Make it look great" className="min-w-0 rounded-[var(--ds-radius-panel)] border border-[var(--ds-hairline)] bg-[var(--ds-surface)]">
       <button
         type="button"
         aria-expanded={open}
@@ -86,11 +102,16 @@ export const LookDesigner: React.FC<LookDesignerProps> = ({ studio, doc, view, d
               description={doc.brief?.logline || undefined}
               url={url}
               squareGuide
-              card={<CardArt plan={plan} doc={doc} urlFor={studio.urlFor} className="h-full w-full" label={`Link card: ${card.template}`} />}
+              card={<CardArt plan={plan} doc={doc} urlFor={studio.urlFor} className="h-full w-full" label={`Link card: ${label}`} />}
             />
+            {drawn.why && (
+              <p className="m-0 text-[12px] text-[var(--ds-muted)]">
+                The {CARD_TEMPLATE_LABEL[chosen.template]} card can’t be drawn yet: {drawn.why} People see the Cover card until then.
+              </p>
+            )}
           </div>
           <div className="min-w-0 space-y-5">
-            <CoverDesigner studio={studio} doc={doc} disabled={disabled} />
+            <CoverDesigner studio={studio} doc={doc} disabled={disabled} pick={reveal} />
             <div className="border-t border-[var(--ds-hairline-soft)] pt-4">
               <CardDesigner studio={studio} doc={doc} view={view} disabled={disabled} />
             </div>

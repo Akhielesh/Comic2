@@ -389,7 +389,8 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
         badge: { type: 'string', description: `The badge words (≤ ${RELEASE_LIMITS.badgeChars} characters, e.g. "No. 2"); "" removes it.` },
         card: { type: 'string', enum: [...CARD_TEMPLATES], description: 'The link card: cover (today), poster, panel, quote, issue (needs a badge number) or peek (three panels).' },
         card_line: { type: 'string', description: `The card's one line (≤ ${RELEASE_LIMITS.lineChars} characters); "" removes it.` },
-        card_tone: { type: 'string', enum: [...CARD_TONES], description: 'art (the art blurred), paper, ink, or colour (a colour from the art).' }
+        card_tone: { type: 'string', enum: [...CARD_TONES], description: 'art (the art blurred), paper, ink, or colour (a colour from the art).' },
+        quote: { type: 'string', description: 'The Quote card\'s line: one of the book\'s own lines from propose_release_copy, quoted exactly (the card shows it with who says it).' }
       }
     },
     async (args) => {
@@ -399,7 +400,7 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
       const coverArgs = ['title_look', 'title_colour', 'kicker', 'badge'].filter((k) => args[k] !== undefined);
       const keptCover = !!d.handmade && coverArgs.length > 0;
       if (keptCover) {
-        if (args.card === undefined && args.card_line === undefined && args.card_tone === undefined) return 'A handmade book keeps its cover exactly as the child drew it: only its link card can change. Say so kindly; nothing changed.';
+        if (args.card === undefined && args.card_line === undefined && args.card_tone === undefined && args.quote === undefined) return 'A handmade book keeps its cover exactly as the child drew it: only its link card can change. Say so kindly; nothing changed.';
       } else {
         if (args.title_look !== undefined) {
           if (!isMastheadPreset(args.title_look)) throw toolArgError(`title_look is one of: ${MASTHEAD_PRESET_IDS.join(', ')}.`);
@@ -440,11 +441,26 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
         card.tone = args.card_tone as CardTone;
         cardTouched = true;
       }
-      if (cardTouched) next.card = card.template === 'cover' && !card.line && !card.tone ? undefined : card;
+      if (args.quote !== undefined) {
+        // The Quote card quotes the book itself: the line must be one of its own quotable lines, word for word.
+        const want = cleanLine(args.quote, 400).replace(/^[“"']+|[”"']+$/g, '').trim().toLowerCase();
+        const hit = quotePick(d, 12).find((q) => q.text.toLowerCase() === want);
+        if (!hit) throw toolArgError('quote must be one of the lines propose_release_copy listed, quoted exactly.');
+        card.quoteLineId = hit.lineId;
+        if (args.card === undefined) card.template = 'quote';
+        cardTouched = true;
+      }
+      const designArgs = !!cleanLine(args.card_line, 200) || args.card_tone !== undefined || args.quote !== undefined;
+      if (card.template === 'cover' && designArgs) {
+        // Today's Cover card draws the comic's own title and description, nothing of a design's.
+        return 'The Cover card shows the comic\'s own title and description: a line, a tone or a quote needs another design (poster, panel, quote, issue or peek). Nothing changed.';
+      }
+      if (cardTouched) next.card = card.template === 'cover' ? undefined : card;
       if (sameReleaseLook(before, next)) return 'Nothing to change: the release look is already like that.';
       const g = commitGuarded(ctx, turn, releaseLookOps(d, next), 'Release look');
       const after = releaseLookOf(g.after);
-      if (!sameReleaseLook(before, after)) turn.cards.push({ type: 'release_look', id: newId('card'), before, after });
+      // The card keeps the cover's exact title style from before, so its Undo puts the title back where it was.
+      if (!sameReleaseLook(before, after)) turn.cards.push({ type: 'release_look', id: newId('card'), before, after, beforeTitleStyle: d.cover?.titleStyle ?? null });
       const painted = (g.after.cover?.lettering ?? 'in_art') !== 'overlay' && args.title_look !== undefined;
       const words = releaseLookWords(after) || 'the default look';
       return `Release look is now: ${words} (free, applied; the card shows Undo).${keptCover ? ' The cover stays exactly as the child drew it (a handmade book): only the link card changed.' : ''}${painted ? ' The cover title is painted into the art, so the title look shows on the link card, the kicker and the badge; a textless cover redraw (paid) would make the title itself editable — offer it only if asked.' : ''}${d.publication?.status === 'live' ? ' Readers see it after the user taps Update.' : ''}${g.note ? ` ${g.note}` : ''}`;
@@ -471,7 +487,7 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
         leads.length ? `Leads: ${leads.join(', ')}` : '',
         others.length ? `Also: ${others.slice(0, 6).join(', ')}` : '',
         d.places.length ? `Places: ${d.places.slice(0, 6).map((p) => p.name).join(', ')}` : '',
-        quotes.length ? `Lines from the book (quote one exactly, or use it for the card's quote design):\n${quotes.map((q) => `- "${q}"`).join('\n')}` : 'No spoken line from the first part of the story fits a card.',
+        quotes.length ? `Lines from the book (quote one exactly, or put it on the Quote card with design_release quote):\n${quotes.map((q) => `- "${q}"`).join('\n')}` : 'No spoken line from the first part of the story fits a card.',
         `Title look now: ${mastheadPreset(d.cover?.titleStyle?.preset).label}. Card now: ${CARD_TEMPLATE_LABEL[d.release?.card?.template ?? 'cover']}.`,
         ideas.length ? `Title ideas offered while it drew: ${ideas.join(' / ')}` : '',
         facts.kids ? 'This is a young reader\'s book: short, plain words.' : '',

@@ -1,7 +1,8 @@
 // "Pick the picture" (PUB-1): parts of the book's own drawn pages, suggested by shared/comic/release/cropPick.ts (faces
 // kept whole, sharp enough, never from the ending), as a radio group of thumbnails labelled from the panel's action. The
 // chosen part can be nudged: arrow keys move it (Shift: bigger steps), Zoom in / Zoom out change its size, and a drag on
-// the big view moves it. Every change keeps the shape the card (or the cover) needs. Free: it only picks.
+// the big view moves it. Every change keeps the shape the card (or the cover) needs. Free: it only picks. A drag moves
+// the box on screen only and hands over the place it ends on once, at the pointer's release (one change, one Undo).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
@@ -23,7 +24,8 @@ export interface CropPickerProps {
   /** Width ÷ height of the part (the card's 1200:630, or the cover's page shape). */
   aspect: number;
   value?: CropValue | null;
-  onChange(value: CropValue): void;
+  /** `nudge`: a step of the arrow keys or the zoom buttons (a caller may fold a run of them into one Undo). */
+  onChange(value: CropValue, how?: { nudge?: boolean }): void;
   /** The group's name ("Pick the picture"). */
   label: string;
   /** Three big thumbnails, no nudging (the kids form). */
@@ -45,9 +47,13 @@ export const nudgeBox = (box: Box, dx: number, dy: number, scale = 1): Box => {
 };
 
 export const CropPicker: React.FC<CropPickerProps> = ({ doc, urlFor, picks, aspect, value, onChange, label, simple, disabled }) => {
-  const chosen = value ?? null;
   const [live, setLive] = useState('');
   const dragRef = useRef<{ x: number; y: number; box: Box; w: number; h: number } | null>(null);
+  // The box while a drag is under way (drawn at once, sent once when the drag ends).
+  const [dragBox, setDragBox] = useState<Box | null>(null);
+  // The same box for the release handler (a move's render may not have landed when the pointer lifts).
+  const dragBoxRef = useRef<Box | null>(null);
+  const chosen = value ? (dragBox ? { pageId: value.pageId, box: dragBox } : value) : null;
   const tiles = useMemo(() => picks.map((p) => ({ pick: p, art: sourceArt(doc, { kind: 'page', pageId: p.pageId, box: p.box }, urlFor, 480) })), [picks, doc, urlFor]);
   const groupRef = useRef<HTMLDivElement>(null);
   const index = tiles.findIndex((t) => same(chosen, t.pick));
@@ -71,7 +77,7 @@ export const CropPicker: React.FC<CropPickerProps> = ({ doc, urlFor, picks, aspe
   const big = chosen ? sourceArt(doc, { kind: 'page', pageId: chosen.pageId, box: chosen.box }, urlFor, 1080) : null;
   const move = (dx: number, dy: number, scale = 1, words?: string) => {
     if (!chosen) return;
-    onChange({ pageId: chosen.pageId, box: nudgeBox(chosen.box, dx, dy, scale) });
+    onChange({ pageId: chosen.pageId, box: nudgeBox(chosen.box, dx, dy, scale) }, { nudge: true });
     if (words) setLive(words);
   };
   const onFrameKey = (e: React.KeyboardEvent) => {
@@ -132,6 +138,7 @@ export const CropPicker: React.FC<CropPickerProps> = ({ doc, urlFor, picks, aspe
             aria-label="The chosen part: arrow keys move it, Shift moves further, plus and minus zoom"
             onKeyDown={onFrameKey}
             onPointerDown={(e) => {
+              if (disabled) return;
               const el = e.currentTarget.getBoundingClientRect();
               dragRef.current = { x: e.clientX, y: e.clientY, box: chosen.box, w: el.width, h: el.height };
               (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -139,11 +146,26 @@ export const CropPicker: React.FC<CropPickerProps> = ({ doc, urlFor, picks, aspe
             onPointerMove={(e) => {
               const d = dragRef.current;
               if (!d) return;
-              onChange({ pageId: chosen.pageId, box: nudgeBox(d.box, (e.clientX - d.x) / d.w, (e.clientY - d.y) / d.h) });
+              const next = nudgeBox(d.box, (e.clientX - d.x) / d.w, (e.clientY - d.y) / d.h);
+              dragBoxRef.current = next;
+              setDragBox(next);
             }}
             onPointerUp={() => {
-              if (dragRef.current) setLive('Picture moved');
+              const d = dragRef.current;
+              const moved = dragBoxRef.current;
               dragRef.current = null;
+              dragBoxRef.current = null;
+              if (!d) return;
+              if (moved) {
+                onChange({ pageId: chosen.pageId, box: moved });
+                setLive('Picture moved');
+              }
+              setDragBox(null);
+            }}
+            onPointerCancel={() => {
+              dragRef.current = null;
+              dragBoxRef.current = null;
+              setDragBox(null);
             }}
             className={cn('relative w-full max-w-[220px] touch-none overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)]', RADIUS_CONTROL, FOCUS_RING)}
             style={{ aspectRatio: String(viewAspect) }}

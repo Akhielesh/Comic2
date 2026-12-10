@@ -1,15 +1,13 @@
-// The Publish sheet's model (PUB-1; docs/features/publishing-releases.md). Pure: who the sheet is for, the taps from
-// opening Share to a live link, the one readiness line, the "Look · …" summary, the picture and line suggestions the
+// The Publish sheet's model (PUB-1; docs/features/publishing-releases.md). Pure: the "Look · …" summary, the picture and line suggestions the
 // designers offer, the link card's plan, and the free ops every design tap sends. The sheet, the designers and the
 // Gallery all read it; nothing here spends or calls the network.
 
 import type { ComicDoc, CoverTitleStyle } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
-import type { StudioCaps } from '../../../shared/comic/capabilities';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { RELEASE_LIMITS, cleanLine, releaseCardOf, type CardCrop, type CardTemplate, type CardTone, type ReleaseCard } from '../../../shared/comic/release/card';
 import { releaseLookOf, releaseLookOps, releaseLookWords, type ReleaseLook } from '../../../shared/comic/release/look';
-import { cardInputOf, cardMeta, cardTemplateReady } from '../../../shared/comic/release/cardInput';
+import { cardInputOf, cardMeta, cardTemplateReady, drawnCardOf } from '../../../shared/comic/release/cardInput';
 import { CARD_CROP_ASPECT, cardLayout, type CardLayoutPlan } from '../../../shared/comic/release/cardLayout';
 import { cropPick, type CropPick } from '../../../shared/comic/release/cropPick';
 import { quotePick } from '../../../shared/comic/release/quotePick';
@@ -18,28 +16,19 @@ import { mastheadBox, mastheadPreset, thirdOf, type CoverThird, type MastheadPre
 import type { Measure } from '../../../shared/comic/lettering/layout';
 import { comicTitle } from '../share/shareModel';
 
-/** Who the sheet is for: a kid sees the simple form (big buttons, three pictures, no templates). */
-export type PublishAudience = 'kid' | 'adult';
-export const audienceOf = (caps: Pick<StudioCaps, 'simple' | 'youngCreator'> | null | undefined): PublishAudience => (caps?.simple || caps?.youngCreator ? 'kid' : 'adult');
+// Who the sheet is for and its one readiness line live with the Share sheet's model (the sheet reads them before this
+// folder loads); they are re-exported here for the designers and the Gallery.
+export { audienceOf, readinessLine, type PublishAudience } from '../share/shareModel';
 
 /**
- * The taps from a closed sheet to a live link: a comic that opens on its family link (a kid's, a handmade book) needs
- * Share and Publish; any other comic needs Share, the link choice and Publish. The tests hold the sheet to these.
+ * "Look · Poster card · Storybook title", or what the comic has when nothing was designed. It names the card people will
+ * see: a design this comic can't draw yet (an Issue card whose badge lost its number) reads as the Cover card.
  */
-export const publishTapPath = (preselectLink: boolean): string[] => (preselectLink ? ['Share', 'Publish'] : ['Share', 'Link only', 'Publish']);
-
-/** "Look · Poster card · Storybook title", or what the comic has when nothing was designed. */
-export const lookSummary = (doc: Pick<ComicDoc, 'cover' | 'release'>): string => {
-  const words = releaseLookWords(releaseLookOf(doc));
+export const lookSummary = (doc: ComicDoc): string => {
+  const look = releaseLookOf(doc);
+  const { card } = drawnCardOf(doc);
+  const words = releaseLookWords({ ...look, card: card.template === 'cover' ? undefined : card });
   return `Look · ${words || 'As drawn · Cover card'}`;
-};
-
-/** The first row that is not ready (PublishPanel's readiness rows), or "Ready to publish". */
-export const readinessLine = (rows: ReadonlyArray<{ ok: boolean | 'warn'; text: string }>): { text: string; ready: boolean; fix?: 'cover' | 'pages' } => {
-  const row = rows.find((r) => r.ok !== true);
-  if (!row) return { text: 'Ready to publish', ready: true };
-  const fix = /cover/i.test(row.text) ? 'cover' : /page/i.test(row.text) ? 'pages' : undefined;
-  return { text: row.text, ready: false, ...(fix ? { fix } : {}) };
 };
 
 const pageAspectOf = (doc: Pick<ComicDoc, 'format'>): number => {
@@ -80,7 +69,9 @@ export const cardWordsFor = (doc: ComicDoc, view: Pick<PublicationOwnerView, 'ra
     ...(view?.rating ? { chip: `Rated ${view.rating}` } : {}),
     lang: doc.format?.language || 'en',
     ...(opts.themeColor ? { themeColor: opts.themeColor } : {}),
-    hasCover: !!doc.cover?.render?.asset?.path
+    hasCover: !!doc.cover?.render?.asset?.path,
+    // The Cover card's words under the title, as the server picks them (its one-line story, else the cover's line).
+    ...(doc.brief?.logline || doc.cover?.tagline ? { description: doc.brief?.logline || doc.cover?.tagline } : {})
   };
 };
 
@@ -122,12 +113,14 @@ export const badgeOps = (doc: Pick<ComicDoc, 'cover'>, text: string): DocOp[] =>
   return (doc.cover?.badge?.text ?? '') === b ? [] : [{ op: 'cover', patch: { badge: b ? { kind: 'text', text: b } : null } as never }];
 };
 
-/** The card with one change; back to today's Cover card stores nothing. */
+/**
+ * The card with one change. Back to today's Cover card stores nothing: that card draws the comic's own title and
+ * description, none of a design's choices, so no line, picture or tone is left behind where nobody can see or clear it.
+ */
 export const cardOps = (doc: Pick<ComicDoc, 'release'>, change: Partial<ReleaseCard>): DocOp[] => {
   const next: ReleaseCard = { ...releaseCardOf(doc), ...change };
   for (const k of Object.keys(next) as (keyof ReleaseCard)[]) if (next[k] === undefined) delete next[k];
-  const plain = next.template === 'cover' && !next.line && !next.tone && !next.crop && !next.quoteLineId && !next.swatch;
-  return [{ op: 'release', card: plain ? null : next }];
+  return [{ op: 'release', card: next.template === 'cover' ? null : next }];
 };
 export const templateOps = (doc: Pick<ComicDoc, 'release'>, template: CardTemplate) => cardOps(doc, { template });
 export const toneOps = (doc: Pick<ComicDoc, 'release'>, tone: CardTone, swatch?: string) => cardOps(doc, { tone, swatch: tone === 'colour' ? swatch : undefined });

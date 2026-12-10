@@ -4,7 +4,7 @@
 
 import type { ComicDoc } from '../doc.js';
 import { mastheadPreset } from '../lettering/masthead.js';
-import { issueNumeralOf, releaseCardOf, type ReleaseCard } from './card.js';
+import { HEX6, issueNumeralOf, releaseCardOf, type ReleaseCard } from './card.js';
 import { CARD_CROP_ASPECT, PEEK_ASPECT, type CardInput, type CardSource } from './cardLayout.js';
 import { cardCropOf, cropPick } from './cropPick.js';
 import { quotePick } from './quotePick.js';
@@ -21,6 +21,8 @@ export interface CardWords {
   themeColor?: string;
   /** The cover goes out with the publication (it has art and passed the check). */
   hasCover: boolean;
+  /** The comic's description (its one-line story): the Cover card draws it under the title, as the server's card does. */
+  description?: string;
 }
 
 const KIND_LABEL: Record<string, string> = { comic: 'Comic', manga: 'Manga', webtoon: 'Webtoon', strip: 'Comic strip', storybook: 'Storybook' };
@@ -53,15 +55,21 @@ export function cardInputOf(doc: ComicDoc, words: CardWords, card: ReleaseCard =
   const crop = cardCropOf(doc, card.crop, CARD_CROP_ASPECT);
   const hero: CardSource | undefined = crop ? { kind: 'page', pageId: crop.pageId, box: crop.box } : words.hasCover ? { kind: 'cover' } : undefined;
   const quote = card.template === 'quote' ? cardQuoteOf(doc, card) : undefined;
+  const tone = card.tone ?? 'art';
+  // The Colour tone always draws a colour from the art's own palette (the same on the client and the server), never a
+  // colour only one side knows.
+  const swatch = card.swatch ?? (tone === 'colour' ? (doc.style?.palette ?? []).find((c) => typeof c === 'string' && HEX6.test(c))?.toLowerCase() : undefined);
+  // Today's Cover card shows the comic's description under the title; every other design shows the person's line.
+  const line = card.template === 'cover' ? words.description : card.line;
   return {
     template: card.template,
-    tone: card.tone ?? 'art',
-    ...(card.swatch ? { swatch: card.swatch } : {}),
+    tone,
+    ...(swatch ? { swatch } : {}),
     ...(words.themeColor ? { themeColor: words.themeColor } : {}),
     title: words.title,
     titleFont: preset.title.font,
     titleCase: preset.title.textCase,
-    ...(card.line ? { line: card.line } : {}),
+    ...(line ? { line } : {}),
     ...(quote ? { quote: { text: quote.text, ...(quote.speaker ? { speaker: quote.speaker } : {}) } } : {}),
     ...(card.template === 'issue' ? { numeral: issueNumeralOf(doc.cover?.badge) } : {}),
     meta: words.meta,
@@ -71,6 +79,16 @@ export function cardInputOf(doc: ComicDoc, words: CardWords, card: ReleaseCard =
     hasCover: words.hasCover,
     ...(card.template === 'peek' ? { peeks: peekSourcesOf(doc) } : {})
   };
+}
+
+/**
+ * The card people will see: the chosen design when this comic can draw it, else today's Cover card (what the server
+ * draws in its place), with the reason the chosen one can't be drawn yet.
+ */
+export function drawnCardOf(doc: ComicDoc, card: ReleaseCard = releaseCardOf(doc)): { card: ReleaseCard; why?: string } {
+  if (card.template === 'cover') return { card };
+  const ready = cardTemplateReady(doc, card.template);
+  return ready.ok ? { card } : { card: { template: 'cover' }, ...(ready.why ? { why: ready.why } : {}) };
 }
 
 /** Whether a design can be drawn for this doc: Issue needs a badge number, Quote a line, Peek inside three pictures. */

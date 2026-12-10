@@ -643,11 +643,14 @@ arrived. Until then Publish waits with "Getting the artist's name and the names 
 download any of it (`tests/config/platformChunks.test.ts` keeps the by-line card out of the reader's chunk). The sheet
 for a handmade book:
 - "Link only" reads **Family link** and is preselected on a comic never published (once the owner view says so):
-  read-only, downloads on, "Show my username" off (`PUBLISH_DEFAULTS` are untouched; the preselection is the UI's).
+  read-only, downloads on, "Show my username" off (`PUBLISH_DEFAULTS` are untouched; the preselection is the UI's). On
+  a first publish it is the Publish sheet's **Family & friends** tile and the button reads **Send to family**; the
+  switches wait under "More options" (PUB-1).
 - The publish panel carries "The artist's name" (the switch, the preview, the box), an optional **dedication** ("For
   Grandma", `ReaderSettings.dedication`; credits are never filled from the by-line) and **Names in this story**: where
   the by-line's name appears in what a link shows (every part the publish gate reads: the title, the logline, the
-  cover's line, the cast list, the blurb, the credits, the dedication, the look's name, the descriptions screen readers
+  cover's line, the line above the title, the badge, the link card's line (drawn on the public preview image), the cast
+  list, the blurb, the credits, the dedication, the look's name, the descriptions screen readers
   hear, chapter titles, every lettered line, and the same parts of every translation), found on the device with the
   by-line's salted hashes (`shared/comic/handmade/privacy.ts`: `nameTokensOf` folding (case, the marks of any script, a
   possessive) on whole words only; a script written without spaces matches a stretch of a run), and the names the

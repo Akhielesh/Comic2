@@ -5,7 +5,8 @@
 
 import type { ComicDoc, CoverTitleStyle } from '../doc.js';
 import type { DocOp } from '../ops.js';
-import { mastheadBox, mastheadPreset, isMastheadPreset, thirdOf, type MastheadPresetId } from '../lettering/masthead.js';
+import { clearThird, mastheadBox, mastheadPreset, isMastheadPreset, thirdOf, type MastheadPresetId } from '../lettering/masthead.js';
+import { coverFaces } from '../lettering/coverTitle.js';
 import { CARD_TEMPLATE_LABEL, CARD_TONE_LABEL, normalizeCoverBadge, normalizeKicker, normalizeReleaseCard, HEX6, type CoverBadge, type ReleaseCard } from './card.js';
 
 export interface ReleaseLook {
@@ -22,6 +23,11 @@ export interface ReleaseLookCard {
   id: string;
   before: ReleaseLook;
   after: ReleaseLook;
+  /**
+   * The cover's exact title style before the change (null: it had none). The look leaves out where the title sits, so
+   * Undo writes this back as it was instead of working the place out again from the preset.
+   */
+  beforeTitleStyle?: CoverTitleStyle | null;
 }
 
 const sig = (v: unknown) => JSON.stringify(v ?? null);
@@ -57,7 +63,8 @@ export const sameReleaseLook = (a: ReleaseLook, b: ReleaseLook): boolean => sig(
 
 /**
  * The free client ops that take a comic from its look to `look` (a cover patch and a release op, only for what differs).
- * A masthead preset change moves the title to the preset's own third unless the person moved it before.
+ * A masthead preset change moves the title to the preset's own place in the third it already sits in; a title that was
+ * never placed goes to the preset's own third, or the clearest third when a face sits there (clearThird).
  */
 export function releaseLookOps(doc: Pick<ComicDoc, 'cover' | 'release'>, look: ReleaseLook): DocOp[] {
   const now = releaseLookOf(doc);
@@ -71,7 +78,7 @@ export function releaseLookOps(doc: Pick<ComicDoc, 'cover' | 'release'>, look: R
     else delete ts.preset;
     if (now.preset !== look.preset) {
       // The preset's own place for the title, kept in the third the person chose.
-      ts.box = mastheadBox(look.preset, ts.box ? thirdOf(ts.box) : mastheadPreset(look.preset).third);
+      ts.box = mastheadBox(look.preset, ts.box ? thirdOf(ts.box) : clearThird(look.preset, doc.cover ? coverFaces(doc as Pick<ComicDoc, 'cover'>) : []));
     }
     const title = { ...(ts.title || {}) } as Record<string, unknown>;
     if (look.titleColor) title.textColor = look.titleColor;
@@ -83,6 +90,23 @@ export function releaseLookOps(doc: Pick<ComicDoc, 'cover' | 'release'>, look: R
   if (Object.keys(patch).length) ops.push({ op: 'cover', patch: patch as never });
   if (sig(now.card) !== sig(look.card)) ops.push({ op: 'release', card: look.card ?? null });
   return ops;
+}
+
+/**
+ * The Undo of a release look card: the look before, with the cover's title style put back exactly as it was (null when
+ * there was none), so the title returns to the place it had. A card stored without it falls back to the look alone.
+ */
+export function releaseLookUndoOps(doc: Pick<ComicDoc, 'cover' | 'release'>, card: Pick<ReleaseLookCard, 'before' | 'beforeTitleStyle'>): DocOp[] {
+  const ops = releaseLookOps(doc, normalizeReleaseLook(card.before));
+  if (card.beforeTitleStyle === undefined) return ops;
+  const exact = card.beforeTitleStyle ?? null;
+  const same = sig(doc.cover?.titleStyle ?? null) === sig(exact);
+  const at = ops.findIndex((o) => o.op === 'cover');
+  const patch: Record<string, unknown> = at >= 0 ? { ...(ops[at] as Extract<DocOp, { op: 'cover' }>).patch } : {};
+  if (same) delete patch.titleStyle;
+  else patch.titleStyle = exact;
+  const rest = ops.filter((o) => o.op !== 'cover');
+  return Object.keys(patch).length ? [{ op: 'cover', patch: patch as never }, ...rest] : rest;
 }
 
 /** "Poster card · Storybook title · “Book one” · No. 2" (what the summary row and the card's line say). */

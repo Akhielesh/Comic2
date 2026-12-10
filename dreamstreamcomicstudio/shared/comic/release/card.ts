@@ -34,8 +34,11 @@ export interface CoverSource {
   pageId: string;
   /** The part of the page's drawing, 0..1 of the image. */
   box: Box;
-  /** What the cover was before (its Undo puts it back): its lettering mode and its reader description. */
-  prev?: { lettering?: 'in_art' | 'overlay'; readerAlt?: string };
+  /**
+   * What the cover was before (its Undo puts exactly that back): the picture (`path`, or `none` when the comic had no
+   * cover), its lettering mode and its reader description.
+   */
+  prev?: { path?: string; none?: true; lettering?: 'in_art' | 'overlay'; readerAlt?: string };
 }
 /** A picture for the card: a part of one drawn page. */
 export interface CardCrop {
@@ -107,6 +110,8 @@ export const normalizeCoverSource = (raw: unknown): CoverSource | undefined => {
   const out: CoverSource = { kind: 'page', pageId: raw.pageId, box };
   if (isObj(raw.prev)) {
     const prev: NonNullable<CoverSource['prev']> = {};
+    if (typeof raw.prev.path === 'string' && raw.prev.path && raw.prev.path.length <= 512) prev.path = raw.prev.path;
+    else if (raw.prev.none === true) prev.none = true;
     if (raw.prev.lettering === 'in_art' || raw.prev.lettering === 'overlay') prev.lettering = raw.prev.lettering;
     if (typeof raw.prev.readerAlt === 'string' && raw.prev.readerAlt.trim()) prev.readerAlt = raw.prev.readerAlt.slice(0, 1600);
     out.prev = prev;

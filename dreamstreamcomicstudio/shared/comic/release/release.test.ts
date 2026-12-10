@@ -10,11 +10,14 @@ import { CARD_TEMPLATES, cleanLine, issueNumeralOf, normalizeCoverBadge, normali
 import { copyCheck, copyFactsOf, passingCopy } from './copyCheck';
 import { quotePick } from './quotePick';
 import { cropPick, fitCrop, pictureablePages } from './cropPick';
-import { contrastRatio, ensureContrast, faceCover, facesClear, hammingHex, luminance, squareSafe, swatchesOf, SQUARE_SAFE } from './designChecks';
+import { contrastRatio, ensureContrast, faceCover, facesClear, hammingHex, luminance, luminanceOfHex, squareSafe, swatchesOf, SQUARE_SAFE } from './designChecks';
 import { cardLayout, textBoxes, CARD_CROP_ASPECT, type CardInput } from './cardLayout';
-import { cardInputOf, cardMeta, cardTemplateReady } from './cardInput';
+import { cardInputOf, cardMeta, cardTemplateReady, drawnCardOf } from './cardInput';
 import { releaseDoc } from './__fixtures__/releaseDoc';
-import { MASTHEAD_PRESETS } from '../lettering/masthead';
+import { MASTHEAD_PRESETS, mastheadBox, thirdOf } from '../lettering/masthead';
+import { releaseLookOf as lookOf, releaseLookOps as lookOps, releaseLookUndoOps } from './look';
+import { planCoverTitle } from '../lettering/coverTitle';
+import { sharedTexts, mentionPlaceWords } from '../handmade/privacy';
 
 describe('release data', () => {
   it('a doc without release fields normalizes byte-identical', () => {
@@ -244,5 +247,99 @@ describe('card layout', () => {
     expect(cardTemplateReady(doc, 'issue')).toEqual({ ok: false, why: expect.stringContaining('badge') });
     expect(cardTemplateReady({ ...doc, cover: { ...doc.cover, badge: { kind: 'text', text: 'No. 3' } } }, 'issue').ok).toBe(true);
     expect(cardInputOf(doc, words, { template: 'peek' }).peeks).toHaveLength(3);
+  });
+});
+
+// ── Review fixes (PUB-1 fixer) ─────────────────────────────────────────────────────────────────────────────────────
+
+
+describe('release review fixes', () => {
+  it('the release look card’s Undo puts the cover’s title style back exactly (absent stays absent), not the preset’s place', () => {
+    const doc = releaseDoc();
+    doc.cover = { ...doc.cover, lettering: 'overlay' };
+    expect(doc.cover.titleStyle).toBeUndefined();
+    const before = lookOf(doc);
+    const beforeTitleStyle = doc.cover.titleStyle ?? null;
+    const designed = applyOps(doc, lookOps(doc, { ...before, preset: 'poster' }));
+    expect(thirdOf(designed.cover.titleStyle?.box)).toBe('bottom');
+    const undone = applyOps(designed, releaseLookUndoOps(designed, { before, beforeTitleStyle }));
+    expect(undone.cover.titleStyle).toBeUndefined();
+    expect('titleStyle' in undone.cover).toBe(false);
+    expect(lookOf(undone)).toEqual(before);
+    // A title the person had placed (top, Storybook) comes back to that exact box.
+    const placed = applyOps(doc, lookOps(doc, { ...before, preset: 'storybook' }));
+    const box = placed.cover.titleStyle!.box;
+    const poster = applyOps(placed, lookOps(placed, { ...lookOf(placed), preset: 'poster' }));
+    const back = applyOps(poster, releaseLookUndoOps(poster, { before: lookOf(placed), beforeTitleStyle: placed.cover.titleStyle ?? null }));
+    expect(back.cover.titleStyle).toEqual(placed.cover.titleStyle);
+    expect(back.cover.titleStyle?.box).toEqual(box);
+  });
+
+  it('a title look on a cover with a face in the preset’s third goes to the clearest third (never on the face)', () => {
+    const doc = releaseDoc();
+    doc.cover = { ...doc.cover, lettering: 'overlay', render: { ...doc.cover.render, qc: { score: 1, issues: [], checkedAt: 1, keepOut: [{ panel: 1, kind: 'face', box: { x: 0.3, y: 0.7, w: 0.4, h: 0.2 } }] } } as ComicDoc['cover']['render'] };
+    const poster = applyOps(doc, lookOps(doc, { ...lookOf(doc), preset: 'poster' }));
+    // Poster's own third is the bottom, where the face is: the title moves to a clear third.
+    expect(thirdOf(poster.cover.titleStyle?.box)).not.toBe('bottom');
+    const clear = releaseDoc();
+    clear.cover = { ...clear.cover, lettering: 'overlay' };
+    expect(applyOps(clear, lookOps(clear, { ...lookOf(clear), preset: 'poster' })).cover.titleStyle?.box).toEqual(mastheadBox('poster', 'bottom'));
+  });
+
+  it('a title colour that would not read on the art gets a light outline; the presets’ own looks are unchanged', () => {
+    const doc = releaseDoc();
+    doc.cover = { ...doc.cover, lettering: 'overlay' };
+    const plain = planCoverTitle(doc, 2 / 3, estimateMeasure);
+    expect(plain.title?.style.textStroke).toEqual(MASTHEAD_PRESETS.classic.title.textStroke);
+    for (const preset of ['classic', 'magazine', 'minimal'] as const) {
+      const dark = { ...doc, cover: { ...doc.cover, titleStyle: { preset, title: { textColor: '#111111' } } } } as ComicDoc;
+      const plan = planCoverTitle(dark, 2 / 3, estimateMeasure);
+      expect(plan.title?.style.textColor).toBe('#111111');
+      const stroke = plan.title?.style.textStroke;
+      expect(stroke?.color).toBe('#ffffff');
+      expect(contrastRatio(luminanceOfHex(stroke!.color)!, luminanceOfHex('#111111')!)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('the names check reads the kicker, the badge and the link card’s line (drawn on the public preview image)', () => {
+    const doc = releaseDoc();
+    doc.cover = { ...doc.cover, kicker: 'A Mira Lopez story', badge: { kind: 'text', text: 'No. 2' } };
+    doc.release = { v: 1, card: { template: 'poster', line: 'By Mia Lopez' } };
+    const texts = sharedTexts(doc);
+    expect(texts).toEqual(expect.arrayContaining([
+      { place: 'kicker', text: 'A Mira Lopez story' },
+      { place: 'badge', text: 'No. 2' },
+      { place: 'card_line', text: 'By Mia Lopez' }
+    ]));
+    expect(mentionPlaceWords({ place: 'card_line' })).toBe("The link card's line");
+    expect(mentionPlaceWords({ place: 'kicker' })).toBe('The line above the title');
+  });
+
+  it('back to the Cover card stores nothing, and its preview draws the comic’s description, never a design’s line', () => {
+    const doc = releaseDoc();
+    const poster = applyOps(doc, [{ op: 'release', card: { template: 'poster', line: 'Mira and the Lantern Market', tone: 'ink' } }]);
+    const words = { title: 'The Lantern Thief', meta: 'Comic · 6 pages', lang: 'en', hasCover: true, description: 'Mira chases the lights stolen from her market.' };
+    const cover = cardLayout(cardInputOf(poster, words, { ...releaseCardOf(poster), template: 'cover' }), estimateMeasure);
+    const drawn = cover.texts.map((t) => t.lines.join(' ')).join(' ');
+    expect(drawn).toMatch(/Mira chases the lights/);
+    expect(drawn).not.toMatch(/Mira and the Lantern Market/);
+  });
+
+  it('a design this comic can’t draw any more shows as the Cover card, with the reason (the server draws the same)', () => {
+    const doc = releaseDoc();
+    doc.release = { v: 1, card: { template: 'issue' } };
+    expect(drawnCardOf(doc)).toEqual({ card: { template: 'cover' }, why: expect.stringMatching(/badge/) });
+    doc.cover = { ...doc.cover, badge: { kind: 'text', text: 'No. 3' } };
+    expect(drawnCardOf(doc).card.template).toBe('issue');
+  });
+
+  it('the Colour tone draws the art palette’s colour on both sides, never a colour only the server knows', () => {
+    const doc = releaseDoc();
+    doc.style = { ...doc.style, palette: ['#c0392b', '#2c3e50'] };
+    const words = { title: 'The Lantern Thief', meta: 'Comic · 6 pages', lang: 'en', hasCover: true };
+    const client = cardLayout(cardInputOf(doc, words, { template: 'panel', tone: 'colour' }), estimateMeasure);
+    const server = cardLayout(cardInputOf(doc, { ...words, themeColor: '#7a7a7a' }, { template: 'panel', tone: 'colour' }), estimateMeasure);
+    expect(client.ground).toBe('#c0392b');
+    expect(server.ground).toBe(client.ground);
   });
 });

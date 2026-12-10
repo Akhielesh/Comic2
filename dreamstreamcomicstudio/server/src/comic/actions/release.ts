@@ -76,7 +76,12 @@ const runFromPage = async (ctx: StudioContext, action: FromPage, opts: RunAction
     kind: 'page',
     pageId: page.id,
     box,
-    prev: { ...(now.cover.lettering ? { lettering: now.cover.lettering } : {}), ...(now.cover.readerAlt ? { readerAlt: now.cover.readerAlt } : {}) }
+    // Exactly what the cover was (its picture, or none), so the Undo goes back to that and nothing older.
+    prev: {
+      ...(now.cover.render?.asset?.path ? { path: now.cover.render.asset.path } : { none: true as const }),
+      ...(now.cover.lettering ? { lettering: now.cover.lettering } : {}),
+      ...(now.cover.readerAlt ? { readerAlt: now.cover.readerAlt } : {})
+    }
   };
   // The picture carries no title: the title is software lettering now. The old reader description described the painted
   // cover, so it goes (its Undo brings it back).
@@ -107,7 +112,11 @@ const runFromPageUndo = async (ctx: StudioContext, action: FromPageUndo, opts: R
   const render = getRender(doc, { kind: 'cover' });
   const source = normalizeCoverSource(doc.cover.source);
   if (!render || render.asset?.path !== action.path || !source || isBusy(render)) return blocked('The cover changed since, so I left it as it is.', 'CONFLICT');
-  const prev = render.history.find((v) => v.path !== action.path);
+  // The cover it replaced, exactly (a cut made before this field existed falls back to the newest other version).
+  const wanted = source.prev?.path;
+  const none = !wanted && (source.prev?.none === true || !render.history.some((v) => v.path !== action.path));
+  const prev = none ? undefined : wanted ? render.history.find((v) => v.path === wanted) : render.history.find((v) => v.path !== action.path);
+  if (!none && !prev) return blocked('The cover you had isn’t in the cover’s versions any more, so I left this one. Pick it in the cover’s versions if it was kept.', 'CONFLICT');
   const ops: DocOp[] = [];
   if (prev) ops.push({ op: 'render_use', target: { kind: 'cover' }, path: prev.path, at: Date.now() });
   else {
