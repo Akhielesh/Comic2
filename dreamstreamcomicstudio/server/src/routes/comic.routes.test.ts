@@ -43,7 +43,6 @@ import { actionHandlerFor } from '../comic/actions/index.js';
 import type { ActionHandler } from '../comic/extensions.js';
 import { CONSISTENCY_NOT_AVAILABLE } from '../comic/actions/consistency.js';
 import { FLATTEN_NOT_AVAILABLE } from '../comic/actions/editor.js';
-import { PANELIZE_NOT_AVAILABLE } from '../comic/actions/panels.js';
 import { __setModelHealthForTests, type ModelHealthPort } from '../comic/models/health.js';
 import { fakeModelHealth } from '../comic/models/health.fakes.js';
 import { registryPriceBook } from '../comic/models/index.js';
@@ -2123,7 +2122,6 @@ describe('Ship 2 actions through the route parser and the stream (refused before
   const SHIP2_ACTIONS: { action: Record<string, unknown>; says: string }[] = [
     { action: { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: 'Make the scarf red', region: { x: 0.1, y: 0.6, w: 0.2, h: 0.2 } }, says: UNVERIFIED_PANEL },
     { action: { type: 'enrich_pages', pageIds: ['pg_1', 'pg_2'] }, says: CONSISTENCY_NOT_AVAILABLE },
-    { action: { type: 'panelize_page', pageId: 'pg_1' }, says: PANELIZE_NOT_AVAILABLE },
     { action: { type: 'rebind_panels', pageId: 'pg_1', order: [2, 1, 3] }, says: CONSISTENCY_NOT_AVAILABLE },
     { action: { type: 'apply_finding', pageId: 'pg_1', findingId: 'f_1' }, says: CONSISTENCY_NOT_AVAILABLE },
     { action: { type: 'flatten_page', pageId: 'pg_1' }, says: FLATTEN_NOT_AVAILABLE }
@@ -2181,6 +2179,32 @@ describe('Ship 2 actions through the route parser and the stream (refused before
     const stub = await stream('proj-1', { kind: 'action', action: SHIP2_ACTIONS[2].action });
     expect(stub.events.at(-1)).toMatchObject({ type: 'done' });
     expect(stub.events.at(-1)).not.toHaveProperty('refused');
+  });
+
+  it('Make panels editable (panelize_page) is free for everyone: one commit shows the drawing in its frames; nothing drawn or spent, no "$"', async () => {
+    usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
+    const action = { type: 'panelize_page', pageId: 'pg_1' };
+    const request = parseStreamRequest({ kind: 'action', action });
+    expect(request).toEqual({ kind: 'action', action });
+    expect(restrictedRefusal(request)).toBeNull();
+    expect(isCostlyRequest(request)).toBe(false);
+    const before = ship2Doc();
+    const { res, events } = await stream('proj-1', { kind: 'action', action });
+    expect(res.status).toBe(200);
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: 'done', spentUsd: 0 });
+    const saved = store.docs.get('proj-1')!.doc;
+    const page = saved.pages[0];
+    // The drawing's own cuts seed the frames: each panel shows where it was drawn, so the page looks the same.
+    expect(page.artMode).toBe('panels');
+    expect(page.render.asset?.path).toBe(before.pages[0].render.asset?.path);
+    expect(page.render.cuts).toMatchObject({ status: 'ok', by: 'detect' });
+    expect(page.panels.map((p) => p.frame?.box)).toEqual(PANEL_CUTS.cuts.map((c) => c.box));
+    expect(saved.pages.slice(1)).toEqual(before.pages.slice(1));
+    expect(saved.spend.entries).toEqual([]);
+    expect(images.calls).toHaveLength(0);
+    expect(llm.calls).toHaveLength(0);
+    for (const m of saved.conversation) expect(m.text).not.toContain('$');
   });
 
   it('approving an open Ship 2 gate (from an earlier director turn) runs nothing: refused, no spend, no provider call', async () => {

@@ -477,9 +477,8 @@ describe('the new spend actions go through the existing gate (zero paid calls)',
     expect(spendEntries(session.doc)).toEqual([]);
   });
 
-  it('the free actions reach their stubs, which say so and change nothing', async () => {
+  it('the free actions reach their stubs, which say so and change nothing (panelize_page is built: actions/panels.test.ts)', async () => {
     for (const action of [
-      { type: 'panelize_page', pageId: 'pg_1' },
       { type: 'rebind_panels', pageId: 'pg_1', order: [2, 1, 3] },
       { type: 'apply_finding', pageId: 'pg_1', findingId: 'f_1' },
       { type: 'flatten_page', pageId: 'pg_1' }
