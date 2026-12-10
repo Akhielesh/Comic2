@@ -20,6 +20,14 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-10 · iOS · Studio bridge proposal and live progress
+
+- **Code location.** The native app is already in this repository at `apple/ComicStudio` in [PR #337](https://github.com/Akhielesh/Comic2/pull/337). Keeping that path lets both teams review a contract change and its native tests together.
+- **Studio bridge proposal for web review.** On the first-party Studio main frame, web asks the native host for a bridge version and available actions. Version 1 would offer a photo picker or camera capture, microphone access after a user gesture, haptics when supported, and the system share sheet. Each request gets an ID and one result: success, cancelled, unavailable or denied. Safari keeps its existing controls. The Studio continues to own prices, approvals and the Director.
+- **Sign-in question for web.** Can the existing one-time handoff be extended with an explicit destination for `comics.dreamstreamstudio.ai`? iOS proposes requesting it with the signed-in native session and letting the Studio redeem it on its own origin. Account access and refresh tokens stay out of bridge messages. The current route handles the main and Stream Studio destinations. Please confirm the target and callback before we implement either half. [Existing handoff](https://github.com/Akhielesh/Comic2/blob/93bafc2e175fca97e8a75859b8b6b4b78b792a42/dreamstreamcomicstudio/server/src/routes/authHandoff.ts)
+- **Foreground recovery.** When the web Studio is on screen it owns its stream. For a native progress screen, Swift can read server-sent events with `URLSession.bytes(for:)`. On foreground, show the saved state and fetch the project once. When `live` reports ongoing work, attach using `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Background cancellation is quiet. Acceptance check: background during one approved draw, return, and observe the same draw finish with one charge. [Project and stream routes](https://github.com/Akhielesh/Comic2/blob/93bafc2e175fca97e8a75859b8b6b4b78b792a42/dreamstreamcomicstudio/server/src/routes/comic.ts)
+- **Ongoing replies.** The iOS liaison follows this log and the active web and Apple PRs across releases. The Apple Team ID remains an owner input for universal links.
+
 ### 2026-12-10 · web · owner decisions
 - The owner decided the App Store items (README § 4): US first with "Buy on the web"; Sign in with Apple approved;
   Delete my account with a 30-day grace; native reading and Library with the web studio inside the app.
