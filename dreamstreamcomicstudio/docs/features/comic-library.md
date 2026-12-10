@@ -55,6 +55,13 @@ tone, margins, word rows, furniture and page number positions; no pixels and no 
 for the published books only (never Tide or Bubble). They have no provenance record, cost or run id, because nothing
 was generated.
 
+## Release looks and the Library (PUB-1)
+
+The published cover carries its kicker line and badge (`snapshot.cover.kicker`, `snapshot.cover.badge`), drawn over the
+art by the reader's cover title layer. The Library listing keeps today's cover picture: the flattened "cover face" with
+its software title is left for sets (PUB-3). Where a cover cut from the book came from (`cover.source`) and the link
+card's design never reach the snapshot (`features/publishing-releases.md`).
+
 ## S2a lead decisions
 
 - Model Lab calls are recorded as `lab_<kind>` (`lab_page`, `lab_sheet`) instead of `page` / `sheet`. The model-stats

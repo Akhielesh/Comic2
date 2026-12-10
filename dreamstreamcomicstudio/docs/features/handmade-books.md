@@ -694,6 +694,13 @@ appliers), the build keeps each crop and the look as they were, and "Their page"
 **Logs**: the mask, the publish, the name check and removing the photos log counts and milliseconds only, never a name
 or a word of the story (`privacy.server.test.ts` reads every line).
 
+### The release look (PUB-1)
+
+A handmade book's cover is the child's own and is never altered by the release look: the Publish sheet's cover designer
+says "The cover is the child's own drawing, kept exactly as drawn", the client `cover` patch refuses the kicker, badge and
+title style on it, `cover_from_page` is refused, and the Director's `design_release` changes only its link card
+(`features/publishing-releases.md`).
+
 ## Data (JSON in the doc; no SQL)
 
 `doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline,

@@ -101,6 +101,12 @@ template change writes a new file instead of reusing the old card (`buildOg` reu
 matches). Cards are drawn only when a comic is published or updated: a comic published before the change keeps
 its old card until its next Update. `functions/og/[[path]].ts` serves them same-origin with a 5-minute cache.
 
+A comic whose owner designed its link card (PUB-1, `features/publishing-releases.md`) gets a Poster, Panel, Quote,
+Issue or Peek inside card instead, painted by `publication/ogTemplates.ts` from the same layout the Publish sheet
+previews (the masthead faces vendored in `server/assets/fonts`, the rating chip beside the meta words inside the centre
+square, ≤ 300 KB, its own content hash and `OG_TEMPLATE_REV`). The Cover card above stays byte-identical, and a design
+that cannot be drawn falls back to it.
+
 ## Checking a card
 
 - Tests: `comics-edge/src/index.test.ts` (an old reader link with and without the middleware's mark),
