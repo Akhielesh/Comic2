@@ -368,8 +368,10 @@ layout the person's own: the composition id becomes `custom` (`CUSTOM_COMPOSITIO
 kept for the panels that survive, and a slant on a panel whose box changed is dropped with its partner, said in the
 toast: "Panel 2 is straight again."). Edges and shadow keep the id; breathing room and mirror keep it with their
 params where the frames are what the page shows or draws. The server's sanitizer takes the `keep` form only
-from the person, with composed pages on, for a catalog entry with this panel count or `custom`; `custom` is never a
-pick of its own. A `custom` page with every panel framed draws into its own frames (`cellsComposition`, `cellsOf`,
+from the person, with composed pages on, for the page's own composition id or `custom`: a `keep` carrying any other id
+(a stale page, or a pick dressed as a keep) is refused (409, "The page changed: that is not its layout any more.")
+before the catalog is read, so it never skips the drawable and suits-this-book checks a new pick takes; `custom` is
+never a pick of its own. A `custom` page with every panel framed draws into its own frames (`cellsComposition`, `cellsOf`,
 `plannedFrameBoxes`), and the writer's fit pass keeps it (`planLayout.ts withoutStaleComposition`).
 
 Data added: `CompositionParams.space` (Breathing room; normalized, never hashed), the `custom` id, `COMPOSE_LIMITS.slantMax`
@@ -377,15 +379,18 @@ and `spaceMax`, and `CompositionOp.keep`. No SQL.
 
 ### Fit words on a drawn page ($0)
 
-`shared/comic/panelize/reach.ts` `cropReach(doc, page, panelId, box?)` reads how much of the panel's drawn picture a
-frame at `box` still shows, with the person's fit ignored (the re-crop's rule):
+`shared/comic/panelize/reach.ts` `cropReach(doc, page, panelId, box?, hold?)` reads how much of the panel's drawn
+picture a frame at `box` still shows, with the person's fit ignored (the re-crop's rule):
 
 - **Fits the drawing** when at least 80% of the picture stays (`RECROP_KEEP`, the line LAY-2's re-crop words use);
   otherwise **Needs a redraw to fit**. Kids: "The picture fits" / "Needs drawing again to fit".
 - **May look soft** once the crop is enlarged past `EDITOR_LIMITS.upscaleSoft` (1.5×).
-- While a frame is being changed, a dotted outline shows the largest frame (same centre, one axis at a time) that still
-  fits, and **Beyond this needs a redraw** once the frame goes past it (kids: "Past this, the picture needs drawing
-  again"). The words follow the finger; nothing is saved until the release.
+- While a frame is being changed, a dotted outline shows the largest frame that still fits, read from the frame as the
+  finger leaves it and grown from the side that moves: the sides the gesture holds stay put (`reachHoldOf`: a line
+  dragged below a panel holds its top, a corner holds the opposite corner; an axis where both sides move is read around
+  its middle). The frame lies inside the outline exactly while the fit word says it fits, so **Beyond this needs a
+  redraw** (kids: "Past this, the picture needs drawing again") shows exactly when the word says **Needs a redraw to
+  fit**, never one without the other. The words follow the finger; nothing is saved until the release.
 
 Without a panel picked, the page says which panels no longer fit ("Panel 1 needs a redraw to fit.").
 
@@ -405,9 +410,12 @@ a share of their usage, never `$`.
   shape"); the new version's cut for the panel becomes the box, so the frame shows its whole picture again. The
   lettering stays, and the earlier take stays in the page's History.
 - **Redraw page 3 to fit · price** (kids: "Draw page 3 again to fit"): `render_pages {pageIds, force, followFrames,
-  quotedUsd}`, offered only where the page draws into its frames (cells pages on for this person and book), so the
-  redraw draws the layout shown: a `followFrames` redraw of a page in cells mode now draws its cells from its current
-  frames (`jobs.ts`). Elsewhere only the panel ask is offered.
+  quotedUsd}`, offered only where this page draws into its frames: `cellsMode` for the page (`layoutModeOf`'s
+  `cellsPage`: cells pages on for this person and book, and the page has a layout of its own, a catalog cells entry or
+  `custom`), so the redraw draws the layout shown: a `followFrames` redraw of a page in cells mode draws its cells from
+  its current frames (`jobs.ts`). A book that could take cells is not enough: a drawn page with no layout of its own
+  (its frames moved by a checks quick fix or an older edit) redraws from its row sentence, so it is offered only the
+  panel ask, and its page quote is never computed. Elsewhere only the panel ask is offered.
 - **The Director** can ask for the panel redraw too (`fix_panel` mode `fit`, mapped to `extend`); like every fix the
   Director starts, it waits for Approve.
 
@@ -432,7 +440,8 @@ a jump; right-to-left books read right to left), a soft note says so: "Readers m
   a reshaped panel that needs a redraw on the allowance and on an own key, the kids' bar, and the reading-order note.
 - QA scene `layout-mode` (`qa/app/scenes/layout-mode.tsx`, LAY-3): `?surface=app&scene=layout-mode` opens Layout mode on
   a drawn page with panel 2 chosen; `state=fits|reshaped|order`, `who=allowance|key`, `kids=1`, `pick=0` (none chosen).
-  The bar takes the device's presentation (a dock on a phone, a right rail on a landscape phone, a popover elsewhere);
+  The bar takes the device's presentation (a dock on a phone, at most 40% of the stage; a right rail on a landscape
+  phone; a popover beside, above or below the chosen panel elsewhere, docked at the stage's foot when none has room);
   Done leaves and a button opens it again. Edits and redraws are recorded in `window.__qaOps`; nothing reaches the
   network.
 
@@ -473,10 +482,14 @@ a jump; right-to-left books read right to left), a soft note says so: "Readers m
 - LAY-3: `shared/comic/editor/handLayout.test.ts` (every edit and its exact Undo, slants convex with at most eight
   points and the gap kept, shadow and breathing room inside their limits, mirror and right-to-left reading, a composed
   page becoming the person's own, a custom page drawing into its frames, `cropReach` inside, at the edge, beyond and upscaled, `extendBox`,
-  the reading-order note and its Renumber, the spoken names), `server/src/comic/sanitize/panels.test.ts` (the `keep`
-  form and `custom`), `planLayout.test.ts` (a custom page kept), `jobs.panelFix.test.ts` (Redraw panel to fit: the price
+  the outline grown from the side that moves and agreeing with the fit word, `cellsPage` per page, the reading-order
+  note and its Renumber, the spoken names), `server/src/comic/sanitize/panels.test.ts` (the `keep` form and `custom`; a
+  `keep` with any other catalog id refused), `planLayout.test.ts` (a custom page kept), `jobs.panelFix.test.ts` (Redraw panel to fit: the price
   stated, the grown box that becomes the cut, the refusals before any spend, the Director's waiting for Approve), in `components/comicstudio/layout/`: `layoutModeModel.test.ts`, `LayoutMode.test.tsx`
-  (fit words, the two redraws with their quotes, Approve, no `$` for a governed person, no colour), `LayoutGallery.test.tsx`;
+  (fit words and the dotted outline agreeing, the two redraws with their quotes, no page ask on a page without a layout
+  of its own, Approve, no `$` for a governed person, no colour, the kids' More, the Shadow toggle's one name, handles
+  under a pinch, the phone dock's scroll), `layoutModeModel.test.ts` (where the popover goes, the dock's cap),
+  `LayoutGallery.test.tsx`;
   `editor/shell.test.tsx` (the F key), `qa/app/scenes/layout-mode.test.tsx`, and `tests/e2e/editor.touch.spec.ts`
   § Layout mode on touch (written; run through the release slot).
 
@@ -485,7 +498,7 @@ a jump; right-to-left books read right to left), a soft note says so: "Readers m
 - Zones and page design (furniture, captions placed by layout: LAY-4). Nothing is stubbed for them in the UI.
 - Layout mode (LAY-3): free polygons beyond slants (catalog shapes stay catalog-only); dragging a panel's body to move
   it (arrows move it, a drag picks it); a separate pinch zoom (the editor's stage zoom serves); balloons are not edited
-  while Layout mode is on. "Redraw page N to fit" is offered only where the page draws into its frames; elsewhere a
+  while Layout mode is on. "Redraw page N to fit" is offered only where this page draws into its frames; elsewhere a
   reshaped panel is redrawn on its own.
 - Drawn borders are found on straight sides only, not on slanted or round ones: they are rare in a borderless guide,
   and the faces rule keeps faces away from those edges.

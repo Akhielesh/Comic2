@@ -28,9 +28,40 @@ export interface CropReach {
   upscale?: number;
   /** upscale > EDITOR_LIMITS.upscaleSoft: "May look soft". */
   soft: boolean;
-  /** How far the frame can grow around its middle and keep fitting (page units, clipped to the page). */
+  /**
+   * How far the frame can grow and keep fitting (page units, clipped to the page): along each axis from its held side
+   * (`hold`), else around its middle. Along an axis the frame stays inside it exactly while `fits` holds.
+   */
   reach: Box;
 }
+
+/** The sides a gesture holds still on each axis: 'start' (left / top) or 'end' (right / bottom); none: both moved. */
+export interface ReachHold {
+  x?: 'start' | 'end';
+  y?: 'start' | 'end';
+}
+
+/**
+ * Which sides a frame kept between `from` (as stored) and `to` (as the gesture leaves it): a line dragged below a panel
+ * holds its top, a corner holds the opposite corner. An axis where both sides moved (or neither) is left free.
+ */
+export function reachHoldOf(from: Box, to: Box): ReachHold {
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+  const side = (s0: number, e0: number, s1: number, e1: number): 'start' | 'end' | undefined => {
+    const keepS = same(s0, s1);
+    const keepE = same(e0, e1);
+    return keepS && !keepE ? 'start' : keepE && !keepS ? 'end' : undefined;
+  };
+  const x = side(from.x, from.x + from.w, to.x, to.x + to.w);
+  const y = side(from.y, from.y + from.h, to.y, to.y + to.h);
+  return { ...(x ? { x } : {}), ...(y ? { y } : {}) };
+}
+
+/** One axis of the reach: from the held side, or around the middle; clipped to the page. */
+const reachSpan = (s: number, len: number, max: number, hold: 'start' | 'end' | undefined): [number, number] => {
+  const [a, b] = hold === 'start' ? [s, s + max] : hold === 'end' ? [s + len - max, s + len] : [s + len / 2 - max / 2, s + len / 2 + max / 2];
+  return [Math.max(0, a), Math.min(1, b)];
+};
 
 /** Width / height of the picture a frame shows: its own source's, else the page drawing's. */
 const sourceAspectOf = (doc: ComicDoc, page: Pick<Page, 'render'>, frame: PanelFrame): number | undefined => {
@@ -44,8 +75,9 @@ const sourceAspectOf = (doc: ComicDoc, page: Pick<Page, 'render'>, frame: PanelF
 /**
  * The drawing's reach for one panel's frame at `box` (default: its frame as it is). Null when the frame shows no
  * picture (an undrawn page, an empty frame) or the picture's shape is unknown: there is nothing honest to say.
+ * `hold`: the sides a gesture holds still (reachHoldOf), so the outline grows from the side that moves.
  */
-export function cropReach(doc: ComicDoc, page: Pick<Page, 'panels' | 'render'>, panelId: string, box?: Box): CropReach | null {
+export function cropReach(doc: ComicDoc, page: Pick<Page, 'panels' | 'render'>, panelId: string, box?: Box, hold: ReachHold = {}): CropReach | null {
   const panel = page.panels.find((p) => p.id === panelId);
   if (!panel?.frame) return null;
   const dst = usable(box) ? box : panel.frame.box;
@@ -59,16 +91,16 @@ export function cropReach(doc: ComicDoc, page: Pick<Page, 'panels' | 'render'>, 
   const keep = Math.round(((aff.src.w * aff.src.h) / Math.max(1e-9, aff.cut.w * aff.cut.h)) * 1000) / 1000;
   const shownPage = { ...page, panels: page.panels.map((p) => (p.id === panelId ? { ...p, frame: { ...p.frame!, box: dst } } : p)) };
   const upscale = upscaleOf(doc, shownPage, panelId);
-  // The frame keeps at least K of its cut while its shape stays within K of the cut's: af ∈ [K·ac, ac / K].
+  // The frame keeps at least K of its cut while its shape stays within K of the cut's: af ∈ [K·ac, ac / K]. Read at the
+  // frame's own size (the width it may reach at its height, the height at its width), so the frame lies inside the
+  // outline exactly while it fits: the outline and the fit word never disagree.
   const book = formatAspectOf(doc);
   const ac = (aff.cut.w * srcAspect) / aff.cut.h;
   const maxW = (ac * dst.h) / (RECROP_KEEP * book);
   const maxH = (dst.w * book) / (RECROP_KEEP * ac);
-  const cx = dst.x + dst.w / 2;
-  const cy = dst.y + dst.h / 2;
-  const x0 = Math.max(0, cx - maxW / 2);
-  const y0 = Math.max(0, cy - maxH / 2);
-  const reach = roundBox({ x: x0, y: y0, w: Math.min(1, cx + maxW / 2) - x0, h: Math.min(1, cy + maxH / 2) - y0 });
+  const [x0, x1] = reachSpan(dst.x, dst.w, maxW, hold.x);
+  const [y0, y1] = reachSpan(dst.y, dst.h, maxH, hold.y);
+  const reach = roundBox({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   return {
     keep,
     fits: keep >= RECROP_KEEP,

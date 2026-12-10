@@ -10,7 +10,7 @@ import React, { useMemo, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
-import type { Box, ComicDoc, Page } from '../../../shared/comic/doc';
+import { CUSTOM_COMPOSITION, type Box, type ComicDoc, type Page } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { applyOps } from '../../../shared/comic/ops';
 import { baseDoc, drawnPage, pageOf, panel, withPages } from '../../../shared/comic/editor/__fixtures__/editorDoc';
@@ -23,6 +23,7 @@ import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtu
 import { makeSampleDoc, makeStudio, SAMPLE_NOW } from '../board/__fixtures__/sampleDoc';
 import { PageEditor } from '../board/PageEditor';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
+import { ZoomContext } from '../mobile/touch/TouchCanvas';
 import type { StudioController } from '../types';
 import { LayoutMode } from './LayoutMode';
 import type { LayoutPresentation } from '../board/layoutPresentation';
@@ -44,6 +45,8 @@ const withFrame = (doc: ComicDoc, id: string, box: (b: Box) => Box): ComicDoc =>
 });
 /** Panel 1 reshaped past its drawing (a shorter, wider frame than was drawn). */
 const unfit = (): ComicDoc => withFrame(tiers(), 'p1', (b) => ({ ...b, h: b.h * 0.6 }));
+/** The page laid out by the person (its own 'custom' layout): in a book that takes cells it draws into its frames. */
+const laidOut = (doc: ComicDoc): ComicDoc => ({ ...doc, pages: doc.pages.map((p) => ({ ...p, composition: { id: CUSTOM_COMPOSITION, v: 1, by: 'person' as const } })) });
 const withRender = (doc: ComicDoc, render: Partial<Page['render']>): ComicDoc => ({ ...doc, pages: doc.pages.map((p) => ({ ...p, render: { ...p.render, ...render } as Page['render'] })) });
 
 interface Spies {
@@ -82,13 +85,15 @@ const Harness: React.FC<{ initial: ComicDoc; caps: StudioCaps; spies: Spies; com
   return <LayoutMode studio={studio} page={page} view={view} rtl={false} pro={pro} presentation={presentation} barHost={null} byok={byok} onLeave={spies.onLeave as unknown as () => void} />;
 };
 
-const mount = (initial: ComicDoc, opts: { caps?: StudioCaps; compose?: boolean; byok?: boolean; presentation?: LayoutPresentation; pro?: boolean } = {}) => {
+const mount = (initial: ComicDoc, opts: { caps?: StudioCaps; compose?: boolean; byok?: boolean; presentation?: LayoutPresentation; pro?: boolean; zoom?: number } = {}) => {
   const spies: Spies = {
     patch: vi.fn<(ops: DocOp[], opts?: unknown) => void>(),
     act: vi.fn<(action: Record<string, unknown>) => Promise<unknown>>(async () => undefined),
     onLeave: vi.fn<() => void>()
   };
-  const utils = render(<Harness initial={initial} caps={opts.caps ?? ON} spies={spies} compose={opts.compose} byok={opts.byok} presentation={opts.presentation} pro={opts.pro} />);
+  const harness = <Harness initial={initial} caps={opts.caps ?? ON} spies={spies} compose={opts.compose} byok={opts.byok} presentation={opts.presentation} pro={opts.pro} />;
+  // The stage's pinch zoom, as TouchCanvas provides it around the page.
+  const utils = render(opts.zoom ? <ZoomContext.Provider value={{ scale: opts.zoom }}>{harness}</ZoomContext.Provider> : harness);
   return { ...utils, spies };
 };
 
@@ -181,6 +186,31 @@ describe('the lines between pictures are sliders', () => {
   });
 });
 
+describe('handles under a pinch, and the phone dock', () => {
+  it('handles keep their screen size at any zoom: 44 px (56 px for kids) divided back out of the page’s scale', () => {
+    mount(tiers(), { zoom: 3 });
+    const [line] = gutters();
+    expect(line.style.width).toBe('44px');
+    expect(line.style.transform).toMatch(/^scale\(0\.333/);
+    pick('p1');
+    const corners = Array.from(document.querySelectorAll<HTMLElement>('[data-handle]'));
+    expect(corners.length).toBeGreaterThan(0);
+    for (const c of corners) expect(c.style.transform).toMatch(/^scale\(0\.333/);
+    cleanup();
+    // At fit (no zoom) nothing is scaled.
+    mount(tiers());
+    expect(gutters()[0].style.transform).toBe('');
+  });
+
+  it('docked on a phone, the bar scrolls inside its cap instead of growing over the page', () => {
+    mount(tiers(), { presentation: 'dock' });
+    pick('p1');
+    const bar = screen.getByTestId('layout-bar');
+    expect(bar.getAttribute('data-presentation')).toBe('dock');
+    for (const k of ['min-h-0', 'overflow-y-auto', 'overscroll-contain']) expect(bar.className.split(/\s+/)).toContain(k);
+  });
+});
+
 describe('the panels are named buttons', () => {
   it('each panel says its number, shape and place; Enter picks, then cycles its corners; Esc steps back', () => {
     const { spies } = mount(grid());
@@ -247,8 +277,12 @@ describe('the bar: one edit each, refusals in words', () => {
     expect(within(screen.getByTestId('layout-edges')).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Straight', 'Slant', 'Open', 'To the edge']);
     fireEvent.click(tool('more')!);
     expect(screen.queryByTestId('layout-edges')).toBeNull();
-    fireEvent.click(screen.getByTestId('layout-shadow'));
+    const shadow = screen.getByTestId('layout-shadow');
+    expect([shadow.textContent, shadow.getAttribute('aria-pressed')]).toEqual(['Shadow', 'false']);
+    fireEvent.click(shadow);
     expect(spies.patch).toHaveBeenCalledTimes(1);
+    // One stable name: aria-pressed alone says it is on.
+    expect([screen.getByTestId('layout-shadow').textContent, screen.getByTestId('layout-shadow').getAttribute('aria-pressed')]).toEqual(['Shadow', 'true']);
     expect(screen.getByTestId('layout-mirror')).toBeTruthy();
     fireEvent.click(screen.getByTestId('layout-done'));
     expect(spies.onLeave).toHaveBeenCalledTimes(1);
@@ -299,8 +333,10 @@ describe('kids', () => {
     const more = screen.getByTestId('layout-more');
     expect(within(more).getByText('Edges')).toBeTruthy();
     expect(within(more).getByRole('radio', { name: 'Picture to the edge' })).toBeTruthy();
-    expect(within(more).getByTestId('layout-mirror').textContent).toBe('Flip');
-    expect(within(more).getByText('More space')).toBeTruthy();
+    expect(within(more).getByTestId('layout-shadow').textContent).toBe('Shadow');
+    // Only Edges and Shadow: Breathing room and Mirror stay adult tools.
+    expect(within(more).queryByTestId('layout-mirror')).toBeNull();
+    expect(within(more).queryByText('More space')).toBeNull();
   });
 });
 
@@ -333,8 +369,38 @@ describe('fit words and the redraws on a drawn page', () => {
     expect(spies.patch).not.toHaveBeenCalled();
   });
 
+  it('the dotted outline and the fit word always agree: "Beyond this needs a redraw" exactly when it needs one', () => {
+    for (const [doc, fits] of [
+      [tiers(), true],
+      [unfit(), false]
+    ] as const) {
+      mount(doc);
+      // Pick panel 1, then take its first corner (the outline shows while a frame is being changed).
+      fireEvent.keyDown(frameButton('p1'), { key: 'Enter' });
+      fireEvent.keyDown(frameButton('p1'), { key: 'Enter' });
+      const outline = screen.getByTestId('layout-reach');
+      expect(outline.hasAttribute('data-past')).toBe(!fits);
+      expect(screen.getByTestId('layout-fit-word').textContent).toBe(fits ? 'Panel 1 · Fits the drawing' : 'Panel 1 · Needs a redraw to fit');
+      expect(screen.getByTestId('layout-notice').textContent).toBe(fits ? '' : 'Beyond this needs a redraw');
+      cleanup();
+    }
+  });
+
+  it('a drawn page in a book that takes cells, its frames moved without a layout of its own: only the panel’s ask', () => {
+    // Frames moved by a path that is not a hand edit (a check's quick fix, an older edit): the page has no layout, so a
+    // page redraw would draw from its sentence, not these frames. No page ask, no page quote.
+    const doc = unfit();
+    expect(layoutModeOf(doc, doc.pages[0], ON)).toMatchObject({ on: true, drawn: true, compose: true, cellsPage: false });
+    mount(doc);
+    pick('p1');
+    expect(screen.getByTestId('layout-redraw-panel')).toBeTruthy();
+    expect(screen.queryByTestId('layout-redraw-page')).toBeNull();
+  });
+
   it('where the page draws into its frames, "Redraw page 1 to fit" too: the page into its frames', async () => {
-    const { spies } = mount(unfit(), { compose: true });
+    const doc = laidOut(unfit());
+    expect(layoutModeOf(doc, doc.pages[0], ON)).toMatchObject({ cellsPage: true });
+    const { spies } = mount(doc);
     pick('p1');
     const page = screen.getByTestId('layout-redraw-page');
     expect(page.textContent).toMatch(/^Redraw page 1 to fit · ≈ \$/);
@@ -354,17 +420,19 @@ describe('fit words and the redraws on a drawn page', () => {
 
   it('on DreamStream’s allowance: a share of their usage, never $', () => {
     showUsagePrices(1);
-    mount(unfit(), { caps: { ...DEFAULT_CAPS, composedPages: true }, byok: false, compose: true });
+    mount(laidOut(unfit()), { caps: { ...DEFAULT_CAPS, composedPages: true }, byok: false });
     pick('p1');
     const fit = screen.getByTestId('layout-fit');
     expect(within(fit).getByTestId('layout-redraw-panel')).toBeTruthy();
+    expect(within(fit).getByTestId('layout-redraw-page')).toBeTruthy();
     expect(fit.textContent).not.toContain('$');
     expect(fit.textContent).toMatch(/usage/);
   });
 
   it('no colour on or beside a price or a control that spends', () => {
-    mount(unfit(), { compose: true });
+    mount(laidOut(unfit()));
     pick('p1');
+    expect(screen.getByTestId('layout-redraw-page')).toBeTruthy();
     const bar = screen.getByTestId('layout-bar');
     for (const el of [bar, ...Array.from(bar.querySelectorAll('*'))]) expect(String(el.getAttribute('class') ?? '')).not.toMatch(COLOUR);
   });

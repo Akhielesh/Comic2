@@ -5,7 +5,8 @@
 //   • "Redraw panel 2 to fit" — fix_panel 'extend': only that panel is drawn again, grown to its new frame's shape, in
 //     the same hand; the lettering stays;
 //   • "Redraw page 3 to fit" — the whole page drawn again into its frames (render_pages followFrames), offered only where
-//     the page draws into its frames (cells pages on for this person and this book).
+//     this page draws into its frames (cellsMode for the page: cells pages on for this person and this book, and the
+//     page has a layout; a page without one redraws from its sentence, so the ask would not follow the frames).
 //
 // Each is the person's direct ask: it starts at once with the quote its button shows (the server's balance check and a
 // fresher price still stop it at Approve). Prices in ink only, never a colour on or beside them; people on DreamStream's
@@ -36,8 +37,8 @@ export interface FitWordProps {
   /** The chosen panel's frame as a gesture leaves it, live (the word follows it; the redraws wait for the release). */
   previewBox?: Box;
   kids: boolean;
-  /** The page draws into its frames (cells pages on): "Redraw page N to fit" is offered. */
-  compose: boolean;
+  /** This page draws into its frames (cellsMode for the page): "Redraw page N to fit" is offered. */
+  cellsPage: boolean;
   byok: boolean;
   prices?: PriceBook;
   className?: string;
@@ -59,7 +60,7 @@ const panelBlocker = (doc: NonNullable<StudioController['doc']>, page: Page, pan
   return r.ok === false ? r.reason : null;
 };
 
-export const FitWord: React.FC<FitWordProps> = ({ studio, page, panelId, previewBox, kids, compose, byok, prices, className }) => {
+export const FitWord: React.FC<FitWordProps> = ({ studio, page, panelId, previewBox, kids, cellsPage, byok, prices, className }) => {
   const doc = studio.doc;
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
@@ -68,7 +69,7 @@ export const FitWord: React.FC<FitWordProps> = ({ studio, page, panelId, preview
 
   // One panel job on this comic's model (the server prices fix_panel from the same list) and the page's draw.
   const panelUsd = useMemo(() => (doc ? estimateDocJobs(doc, panelFixJobs(), { byok, ...(prices ? { prices } : {}) }).usd : 0), [doc, byok, prices]);
-  const pageUsd = useMemo(() => (doc && compose ? pageDrawUsd(doc, page.id, byok, prices) : 0), [doc, compose, page.id, byok, prices]);
+  const pageUsd = useMemo(() => (doc && cellsPage ? pageDrawUsd(doc, page.id, byok, prices) : 0), [doc, cellsPage, page.id, byok, prices]);
 
   if (!doc) return null;
   const panel = panelId ? page.panels.find((p) => p.id === panelId) : undefined;
@@ -79,7 +80,7 @@ export const FitWord: React.FC<FitWordProps> = ({ studio, page, panelId, preview
   const unfit = panel ? [] : page.panels.filter((p) => fitViewOf(doc, page, p.id, kids)?.fits === false);
   if (!live && !unfit.length) return null;
 
-  const asks = redrawAsksFor({ drawn: true, compose, fits: panel ? (stored?.fits ?? null) : unfit.length ? false : null });
+  const asks = redrawAsksFor({ drawn: true, cellsPage, fits: panel ? (stored?.fits ?? null) : unfit.length ? false : null });
   const gesturing = !!previewBox;
   const blocker = pageBlocker(page);
   const askPanel = asks.panel && !!panel;

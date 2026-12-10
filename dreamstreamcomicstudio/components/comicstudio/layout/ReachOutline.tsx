@@ -1,26 +1,26 @@
 // How far a drawn panel's frame can grow on its drawing (LAY-3; docs/features/page-compositions.md § Shape it by hand):
-// a dotted outline of the largest box around the frame whose crop still keeps most of the picture (shared cropReach,
-// RECROP_KEEP), shown while the frame is being changed, and "Beyond this needs a redraw" once the frame goes past it.
+// a dotted outline of the largest frame that still keeps most of the picture (shared cropReach, RECROP_KEEP), grown from
+// the side the gesture moves while the other sides stay put, shown while the frame is being changed, and "Beyond this
+// needs a redraw" once the frame no longer fits (the same cropReach the fit word reads, so the two always agree).
 // Pure display: no request, no price (the price sits with "Redraw panel N to fit", FitWord).
 
 import React from 'react';
 import { cn } from '../../../lib/utils';
 import type { Box } from '../../../shared/comic/doc';
 import { MUTED } from '../../chat/studioDesign';
-import { layoutWords, pastReach } from './layoutModeModel';
+import { layoutWords } from './layoutModeModel';
 
 export interface ReachOutlineProps {
-  /** The drawing's reach for this panel (page units). */
+  /** The drawing's reach for this panel's frame as it is now (or as the gesture leaves it), page units. */
   reach: Box;
-  /** The frame as it is now (or as the gesture leaves it). */
-  box: Box;
+  /** The frame no longer fits its drawing (cropReach `fits` is false). */
+  past: boolean;
   kids: boolean;
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
 
-export const ReachOutline: React.FC<ReachOutlineProps> = ({ reach, box, kids }) => {
-  const past = pastReach(box, reach);
+export const ReachOutline: React.FC<ReachOutlineProps> = ({ reach, past, kids }) => {
   const words = layoutWords(kids);
   return (
     <div

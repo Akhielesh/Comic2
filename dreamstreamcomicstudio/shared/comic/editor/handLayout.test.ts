@@ -9,7 +9,7 @@ import { COMPOSE_LIMITS, EDITOR_LIMITS } from '../limits.js';
 import { cellsComposition, cellsMode, cellsOf, RECROP_KEEP } from '../composition/cells.js';
 import { isStickyPage } from '../composition/choose.js';
 import { plannedFrameBoxes } from '../pageGeometry.js';
-import { cropReach, extendBox } from '../panelize/reach.js';
+import { cropReach, extendBox, reachHoldOf } from '../panelize/reach.js';
 import { apply, baseDoc, drawnPage, pageOf, panel, undrawnPage, withPages } from './__fixtures__/editorDoc.js';
 import { splitFrameEdit } from './frames.js';
 import {
@@ -116,6 +116,23 @@ describe('where Layout mode shows', () => {
     expect(cellsMode(framed, page, ON)).toBe(true);
     expect(layoutModeOf(framed, page, ON)).toMatchObject({ on: true, drawn: false });
     expect(layoutModeOf(framed, page, OFF).on).toBe(false);
+  });
+
+  it('cellsPage: this page draws into its frames (its own layout in a book that takes cells), not just the book', () => {
+    const doc = tiers();
+    // A drawn page in frames with no layout of its own: the book takes cells, the page redraws from its sentence.
+    expect(layoutModeOf(doc, pageOf(doc, 'pg_a'), ON)).toMatchObject({ on: true, drawn: true, compose: true, cellsPage: false });
+    const laid = tiers((d) => {
+      d.pages[0] = { ...d.pages[0], composition: { id: CUSTOM_COMPOSITION, v: 1, by: 'person' } };
+    });
+    expect(cellsMode(laid, pageOf(laid, 'pg_a'), ON)).toBe(true);
+    expect(layoutModeOf(laid, pageOf(laid, 'pg_a'), ON)).toMatchObject({ on: true, drawn: true, compose: true, cellsPage: true });
+    // A book that cannot take cells (lettering in the art): neither.
+    const baked = tiers((d) => {
+      d.pages[0] = { ...d.pages[0], composition: { id: CUSTOM_COMPOSITION, v: 1, by: 'person' } };
+      d.format = { ...d.format, lettering: 'in_art' };
+    });
+    expect(layoutModeOf(baked, pageOf(baked, 'pg_a'), ON)).toMatchObject({ compose: false, cellsPage: false });
   });
 });
 
@@ -342,6 +359,40 @@ describe('the drawing’s reach (cropReach)', () => {
   it('nothing to say on a page not drawn yet', () => {
     const doc = withPages(baseDoc(), [undrawnPage('pg_u', 1, [panel('p1', 1, [], { frame: { box: { x: 0, y: 0, w: 1, h: 1 } } })])]);
     expect(cropReach(doc, pageOf(doc, 'pg_u'), 'p1')).toBeNull();
+  });
+
+  it('the outline grows from the side that moves: the frame is past it exactly when the word says it needs a redraw', () => {
+    const doc = tiers();
+    const page = pageOf(doc, 'pg_a');
+    const stored = straightFramesOf(doc, page)[0];
+    const inside = (b: Box, r: Box) => b.x >= r.x - 1e-4 && b.y >= r.y - 1e-4 && b.x + b.w <= r.x + r.w + 1e-4 && b.y + b.h <= r.y + r.h + 1e-4;
+    let caught = 0;
+    for (const delta of [-0.12, -0.08, -0.05, -0.02, 0.02, 0.05, 0.07, 0.09, 0.12, 0.16]) {
+      const r = okOf(handGutterDragEdit(doc, page, rowGutter(doc), delta, { compose: true }));
+      const after = apply(doc, r.ops);
+      const box = straightFramesOf(after, pageOf(after, 'pg_a'))[0];
+      const hold = reachHoldOf(stored, box);
+      // Moving the line between the rows moves picture 1's bottom only: its top and sides stay put.
+      expect(hold).toEqual({ y: 'start' });
+      const live = cropReach(doc, page, 'p1', box, hold)!;
+      expect(inside(box, live.reach)).toBe(live.fits);
+      if (live.fits) expect(live.reach.y).toBeCloseTo(stored.y, 4);
+      // The word reads the same frame either way (the hold only places the outline).
+      expect(cropReach(doc, page, 'p1', box)!.fits).toBe(live.fits);
+      // The old outline (the stored frame's reach, centred on it) said "past it" on frames that still fit.
+      const old = cropReach(doc, page, 'p1')!;
+      if (live.fits && !inside(box, old.reach)) caught++;
+    }
+    expect(caught).toBeGreaterThan(0);
+  });
+
+  it('a held side: which ends a gesture kept (none when both moved or neither)', () => {
+    const a = { x: 0.1, y: 0.1, w: 0.4, h: 0.3 };
+    expect(reachHoldOf(a, { ...a, h: 0.35 })).toEqual({ y: 'start' });
+    expect(reachHoldOf(a, { ...a, y: 0.05, h: 0.35 })).toEqual({ y: 'end' });
+    expect(reachHoldOf(a, { ...a, x: 0.12 })).toEqual({});
+    expect(reachHoldOf(a, { ...a, w: 0.5 })).toEqual({ x: 'start' });
+    expect(reachHoldOf(a, a)).toEqual({});
   });
 });
 

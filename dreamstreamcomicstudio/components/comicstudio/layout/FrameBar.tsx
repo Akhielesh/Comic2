@@ -5,9 +5,10 @@
 // Every control is one shared pure edit committed as one change (one Undo toast); a refusal comes back in words.
 // Nothing here spends: no price sits on this bar (the redraws are FitWord's, below it).
 //
-// Presented three ways (presentationFor): docked above the safe area on a phone in portrait, a 300 px right rail on a
-// phone in landscape, a popover beside the chosen panel on tablets and desktops. Pro adds the chosen panel's numbers
-// (x / y / w / h, ScrubField: a scrub previews live and commits once on release).
+// Presented three ways (presentationFor): docked above the safe area on a phone in portrait (at most 40 % of the stage,
+// scrolling inside, so the page keeps the rest), a 300 px right rail on a phone in landscape, a popover beside the chosen
+// panel on tablets and desktops (else above or below it, never over it; docked when neither has room: popoverSpot). Pro
+// adds the chosen panel's numbers (x / y / w / h, ScrubField: a scrub previews live and commits once on release).
 
 import React, { useId, useState } from 'react';
 import { cn } from '../../../lib/utils';
@@ -138,7 +139,8 @@ export const FrameBar: React.FC<FrameBarProps> = ({
 
   const shell =
     presentation === 'dock'
-      ? 'border-t border-[var(--ds-hairline)] bg-[var(--ds-raised)] px-3 pb-2 pt-2'
+      ? // Its host caps it (PageEditor: dockMaxHeight; a docked popover: 40 % of the stage); the tools scroll inside.
+        'min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--ds-hairline)] bg-[var(--ds-raised)] px-3 pb-2 pt-2'
       : presentation === 'rail'
         ? 'h-full overflow-y-auto overscroll-contain border-l border-[var(--ds-hairline)] bg-[var(--ds-raised)] p-3'
         : cn('pointer-events-auto max-h-full w-[288px] max-w-[calc(100%-16px)] overflow-y-auto overscroll-contain p-3', OVERLAY);
@@ -220,7 +222,8 @@ export const FrameBar: React.FC<FrameBarProps> = ({
                   className={cn('justify-start coarse:min-h-11', kids && 'min-h-14', shadowOn && 'bg-[var(--ds-hover)]')}
                   onClick={() => onCommit(shadowEdit(doc, page, !shadowOn, opts))}
                 >
-                  {shadowOn ? words.shadowOn : words.shadow}
+                  {/* One word; aria-pressed (and the pressed fill) says whether it is on. */}
+                  {words.shadow}
                 </GhostButton>
               );
             if (m === 'breathe')

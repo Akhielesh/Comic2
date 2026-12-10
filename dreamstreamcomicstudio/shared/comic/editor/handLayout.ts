@@ -58,7 +58,19 @@ export interface HandOpts {
 export type HandCaps = ({ composedPages?: boolean } & NonNullable<LayoutCaps>) | null | undefined;
 
 export type LayoutModeView =
-  | { on: true; drawn: boolean; kids: boolean; compose: boolean }
+  | {
+      on: true;
+      drawn: boolean;
+      kids: boolean;
+      /** Cells pages are on for this person and book: a hand edit makes a page without a layout the person's own. */
+      compose: boolean;
+      /**
+       * This page draws into its frames now (cellsMode: its composition's cells are known and the book takes the guide),
+       * so "Redraw page N to fit" draws the layout shown. A book-level `compose` alone is not enough: a page without a
+       * composition redraws from its row sentence.
+       */
+      cellsPage: boolean;
+    }
   | { on: false; reason?: string };
 
 const safeCellsOn = (doc: ComicDoc, caps: HandCaps): boolean => {
@@ -86,8 +98,9 @@ export function layoutModeOf(doc: ComicDoc, page: Page | undefined, caps: HandCa
   if (!page || !composedPagesOn(caps) || doc.handmade || !page.panels.length) return { on: false };
   const kids = layoutAudienceOf(doc, caps ?? undefined);
   const compose = safeCellsOn(doc, caps);
-  if (artModeOf(page) === 'panels') return { on: true, drawn: !isUndrawn(page), kids, compose };
-  if (isUndrawn(page)) return safeCellsMode(doc, page, caps) ? { on: true, drawn: false, kids, compose } : { on: false };
+  const cellsPage = compose && safeCellsMode(doc, page, caps);
+  if (artModeOf(page) === 'panels') return { on: true, drawn: !isUndrawn(page), kids, compose, cellsPage };
+  if (isUndrawn(page)) return cellsPage ? { on: true, drawn: false, kids, compose, cellsPage } : { on: false };
   return { on: false, reason: `Page ${page.n} is shown as drawn. Make its panels editable first (free).` };
 }
 

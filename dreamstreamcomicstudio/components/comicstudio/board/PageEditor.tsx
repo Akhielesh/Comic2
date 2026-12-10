@@ -63,7 +63,7 @@ import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
-import { layoutWords, presentationFor, RAIL_PX } from './layoutPresentation';
+import { dockMaxHeight, layoutWords, presentationFor, RAIL_PX } from './layoutPresentation';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
@@ -896,6 +896,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   /** Where Layout mode's panel bar goes (a dock, a rail or the popover's layer, in the stage, outside the zoom). */
   const [layoutBarHost, setLayoutBarHost] = useState<HTMLDivElement | null>(null);
   const [layoutDockRef, layoutDock] = useElementSize<HTMLDivElement>();
+  /** Layout mode's popover docked at the stage's foot (no room beside, above or below the panel): its height, px. */
+  const [layoutPopDockH, setLayoutPopDockH] = useState(0);
   const layoutBarHostRef = useCallback(
     (el: HTMLDivElement | null) => {
       setLayoutBarHost(el);
@@ -1689,11 +1691,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const canvasBottomPx = Math.max(stageInset.px, phoneLayersH, tabletInspectorH);
   // The collapsed handle stands on the home-indicator inset: the stage ends at its top.
   const canvasFoot: number | string = stageInset.handle && canvasBottomPx === stageInset.px ? TOOLS_HANDLE_CSS : canvasBottomPx;
-  // Layout mode (LAY-3): its panel bar docks above the foot on phones (the page re-fits above it), takes a 300 px right
-  // rail on a landscape phone wide enough to keep ≥ 60 % for the page, and floats beside the panel elsewhere.
+  // Layout mode (LAY-3): its panel bar docks above the foot on phones (the page re-fits above it; the dock takes at most
+  // 40 % of the stage and scrolls inside, so the page keeps the rest), takes a 300 px right rail on a landscape phone wide
+  // enough to keep ≥ 60 % for the page, and floats beside the panel elsewhere.
   const layoutOn = mode === 'layout' && layoutView.on;
   const layoutPresentation = presentationFor({ phone: layout.kind === 'phone' || layout.kind === 'phone-landscape', landscape: layout.kind === 'phone-landscape', width: body.width || undefined });
-  const layoutDockH = layoutOn && layoutPresentation === 'dock' ? Math.round(layoutDock.height) : 0;
+  const layoutDockH = !layoutOn ? 0 : layoutPresentation === 'dock' ? Math.round(layoutDock.height) : layoutPresentation === 'popover' ? layoutPopDockH : 0;
   const canvasBottom: number | string = !layoutDockH ? canvasFoot : typeof canvasFoot === 'number' ? canvasFoot + layoutDockH : `calc(${canvasFoot} + ${layoutDockH}px)`;
   // The image variant follows the page's size with NO sheet over the stage: opening the lettering
   // inspector or moving the tools sheet between detents never swaps in (and downloads) a smaller file.
@@ -2175,6 +2178,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                       prices={prices}
                       onPreviewDoc={setLayoutPreview}
                       onLeave={leaveLayout}
+                      onDockHeight={setLayoutPopDockH}
                     />
                   </Suspense>
                 )}
@@ -2191,9 +2195,15 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           ref={layoutBarHostRef}
           className={cx(
             'absolute min-w-0',
-            layoutPresentation === 'dock' ? 'inset-x-0' : layoutPresentation === 'rail' ? 'right-0 top-0' : 'pointer-events-none inset-x-0 top-0'
+            layoutPresentation === 'dock' ? 'inset-x-0 flex flex-col' : layoutPresentation === 'rail' ? 'right-0 top-0' : 'pointer-events-none inset-x-0 top-0'
           )}
-          style={layoutPresentation === 'rail' ? { bottom: canvasFoot, width: RAIL_PX } : { bottom: canvasFoot }}
+          style={
+            layoutPresentation === 'rail'
+              ? { bottom: canvasFoot, width: RAIL_PX }
+              : layoutPresentation === 'dock'
+                ? { bottom: canvasFoot, maxHeight: dockMaxHeight(canvasFoot) }
+                : { bottom: canvasFoot }
+          }
           data-presentation={layoutPresentation}
           data-no-canvas-gesture
           data-testid="layout-bar-host"

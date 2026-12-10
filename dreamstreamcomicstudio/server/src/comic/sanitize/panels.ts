@@ -807,6 +807,9 @@ const pageComposition: OpSanitizer<Op<'page_composition'>> = {
         // A page laid out by hand has no catalog entry: only a hand edit (or its Undo) writes it.
         if (!undo && !keep) throw bad('That layout is not in the studio.');
       } else {
+        // A hand edit keeps the page's own layout (or makes it 'custom'): never a new pick, which takes the checks below,
+        // so a keep carrying any other id (a stale page, or a pick dressed as a keep) is refused before anything else.
+        if (keep && op.composition.id !== page.composition?.id) throw conflict('The page changed: that is not its layout any more.');
         const entry = compositionById(op.composition.id);
         if (!entry || !drawableFor(entry, undo || keep || cellsOn(doc, ctx?.caps))) throw bad('That layout is not in the studio.');
         if (entry.panels !== page.panels.length) throw conflict('That layout is for a different number of panels.');

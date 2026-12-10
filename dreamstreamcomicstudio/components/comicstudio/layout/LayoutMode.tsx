@@ -5,9 +5,12 @@
 //   • FrameHandles — the lines between pictures (grab pills that snap at ⅓ · ½ · ⅔ with a hairline tick; a round tilt
 //     handle makes a slant), the chosen panel's corners, drawing a new panel on empty paper (snapped);
 //   • FrameBar — Bigger · Split · Join · Edge · More (Shadow, Breathing room, Mirror), presented as the device asks (a
-//     dock or a right rail on phones, a popover beside the panel on tablets and desktops), portalled into the stage;
+//     dock or a right rail on phones; on tablets and desktops a popover beside the panel, else above or below it, never
+//     over it, docked at the stage's foot with the page re-fitted above it when no side has room), portalled into the
+//     stage;
 //   • ReachOutline + FitWord — on a drawn page the frames re-crop the drawing for free; the dotted outline shows how far
-//     a frame can grow before "Beyond this needs a redraw", and the redraws are direct asks with their price;
+//     a frame can grow (from the side that moves) before "Beyond this needs a redraw", the same cropReach the fit word
+//     reads, and the redraws are direct asks with their price;
 //   • the reading-order note ("Readers may read panel 3 before panel 2") with its free Renumber.
 //
 // Every gesture previews live (the page re-crops under the finger: onPreviewDoc) and lands as ONE edit: one patch, one
@@ -22,8 +25,9 @@ import type { PriceBook } from '../../../shared/comic/modelLock';
 import { applyOps } from '../../../shared/comic/ops';
 import { handGuttersOf, readingOrderNote, straightFramesOf, type LayoutModeView } from '../../../shared/comic/editor/handLayout';
 import { NOTHING_TO_CHANGE, type EditOk, type EditResult } from '../../../shared/comic/editor/scene';
-import { cropReach } from '../../../shared/comic/panelize/reach';
+import { cropReach, reachHoldOf } from '../../../shared/comic/panelize/reach';
 import type { Handle } from '../../../shared/comic/editor/transform';
+import { useZoom } from '../mobile/touch/TouchCanvas';
 import { MUTED } from '../../chat/studioDesign';
 import { isBusy } from '../board/boardModel';
 import { GhostButton } from '../board/ui';
@@ -33,7 +37,7 @@ import { FitWord } from './FitWord';
 import { FrameBar } from './FrameBar';
 import { FrameHandles } from './FrameHandles';
 import { ReachOutline } from './ReachOutline';
-import { layoutWords, pastReach, type LayoutPresentation } from './layoutModeModel';
+import { handlePx, layoutWords, popoverSpot, sameSpot, type LayoutPresentation, type PopoverSpot } from './layoutModeModel';
 
 export interface LayoutModeProps {
   studio: StudioController;
@@ -53,16 +57,27 @@ export interface LayoutModeProps {
   onLeave(): void;
   /** The panel chosen as the mode opens (the gallery and the QA scene open on one); none by default. */
   initialPanelId?: string | null;
+  /**
+   * The popover docked at the stage's foot (no room beside, above or below the chosen panel): its height in px, so the
+   * page re-fits above it and the bar never covers the panel or its handles; 0 when it is not docked.
+   */
+  onDockHeight?(px: number): void;
 }
 
 type Preview = { r: EditOk; panelId?: string };
 
-const POPOVER_W = 288;
 const GAP = 8;
 
-export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId }) => {
+/** The popover's place as style (null: the stage's top right until it is measured). */
+const spotStyle = (spot: PopoverSpot | null): React.CSSProperties => {
+  if (!spot || spot.at === 'dock') return { right: GAP, top: GAP };
+  if (spot.at === 'above') return { left: spot.left, bottom: spot.bottom, maxHeight: spot.maxHeight };
+  return { left: spot.left, top: spot.top, maxHeight: spot.maxHeight };
+};
+
+export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId, onDockHeight }) => {
   const doc = studio.doc;
-  const { kids, drawn, compose } = view;
+  const { kids, drawn, compose, cellsPage } = view;
   const words = layoutWords(kids);
   const edit = useTimelineEdit(studio);
   const [selectedId, setSelectedId] = useState<string | null>(() => (initialPanelId && page.panels.some((p) => p.id === initialPanelId) ? initialPanelId : null));
@@ -71,7 +86,12 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
   const [notice, setNotice] = useState<string>('');
   const layerRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement | null>(null);
-  const [popAt, setPopAt] = useState<{ left: number; top: number } | null>(null);
+  const [popAt, setPopAt] = useState<PopoverSpot | null>(null);
+  /** The bar's size as a popover (a docked bar is full width, so its own size is no test of where a popover fits). */
+  const popSize = useRef<{ width: number; height: number } | null>(null);
+  /** The pick (and zoom) the bar docked for: it stays docked until they change or the window resizes. */
+  const dockedFor = useRef<string | null>(null);
+  const zoom = useZoom().scale;
 
   // A gesture's page, live; the stored page otherwise.
   const shownDoc = useMemo(() => {
@@ -120,38 +140,75 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
   const shownIndex = selectedId ? shownPage.panels.findIndex((p) => p.id === selectedId) : -1;
   const selectedBox = shownIndex >= 0 ? boxes[shownIndex] : undefined;
   const previewBox = preview && selectedId && selectedBox ? selectedBox : undefined;
-  const storedReach = useMemo(() => (doc && drawn && selIndex >= 0 && selectedId ? cropReach(doc, page, selectedId) : null), [doc, drawn, page, selIndex, selectedId]);
-  const reachShown = !!storedReach && !!selectedBox && (!!preview || !!handle);
-  const past = reachShown && storedReach && selectedBox ? pastReach(selectedBox, storedReach.reach) : false;
+  // The drawing's reach for the frame as the gesture leaves it, grown from the side that moves (the sides the gesture
+  // holds stay put): the same cropReach the fit word reads, so "Beyond this needs a redraw" shows exactly when the word
+  // says "Needs a redraw to fit".
+  const storedBoxes = useMemo(() => (doc ? straightFramesOf(doc, page) : []), [doc, page]);
+  const liveReach = useMemo(() => {
+    if (!doc || !drawn || selIndex < 0 || !selectedId || !selectedBox) return null;
+    const stored = storedBoxes[selIndex];
+    return cropReach(doc, page, selectedId, selectedBox, stored ? reachHoldOf(stored, selectedBox) : {});
+  }, [doc, drawn, page, selIndex, selectedId, selectedBox, storedBoxes]);
+  const reachShown = !!liveReach && (!!preview || !!handle);
+  const past = reachShown && liveReach?.fits === false;
 
   const note = useMemo(() => (doc ? readingOrderNote(doc, page) : undefined), [doc, page]);
 
-  // The popover sits beside the chosen panel (tablets and desktops), clear of it, inside the stage.
+  // The popover sits beside the chosen panel (tablets and desktops), else above or below it, never over the panel or its
+  // handles; with no room anywhere it docks at the stage's foot and the page re-fits above it (onDockHeight). Placed
+  // again when the bar or the page changes size (More opens, a note appears, the page re-fits), the frames move, the page
+  // zooms or the window resizes. A docked bar stays docked for its pick: the page re-fitted above it, so the panel's new
+  // place is no test (no bounce between the two).
   useLayoutEffect(() => {
     if (presentation !== 'popover' || !barHost) {
+      dockedFor.current = null;
       setPopAt(null);
       return;
     }
-    const place = () => {
+    const key = `${selectedId ?? ''}|${zoom}`;
+    const place = (fresh = false) => {
+      if (fresh) dockedFor.current = null;
+      if (dockedFor.current === key) return;
+      dockedFor.current = null;
       const host = barHost.getBoundingClientRect();
-      const barH = barRef.current?.offsetHeight ?? 0;
+      const bar = barRef.current;
+      if (bar && bar.getAttribute('data-presentation') === 'popover') popSize.current = { width: bar.offsetWidth, height: Math.max(bar.offsetHeight, bar.scrollHeight) };
       const frame = selectedId ? layerRef.current?.querySelector<HTMLElement>(`[data-testid="layout-frame"][data-panel="${selectedId}"]`) : null;
-      if (!frame || host.width <= 0) {
-        setPopAt({ left: Math.max(GAP, host.width - POPOVER_W - GAP), top: GAP });
-        return;
-      }
-      const f = frame.getBoundingClientRect();
-      const roomRight = host.right - f.right;
-      const roomLeft = f.left - host.left;
-      const left =
-        roomRight >= POPOVER_W + 2 * GAP ? f.right - host.left + GAP : roomLeft >= POPOVER_W + 2 * GAP ? f.left - host.left - POPOVER_W - GAP : Math.max(GAP, host.width - POPOVER_W - GAP);
-      const top = Math.min(Math.max(GAP, f.top - host.top), Math.max(GAP, host.height - barH - GAP));
-      setPopAt({ left, top });
+      const f = frame?.getBoundingClientRect();
+      const rect = f && host.width > 0 ? { left: f.left - host.left, top: f.top - host.top, right: f.right - host.left, bottom: f.bottom - host.top } : null;
+      const next = popoverSpot({ width: host.width, height: host.height }, rect, popSize.current ?? { width: 0, height: 0 }, handlePx(kids) / 2 + GAP, GAP);
+      if (next.at === 'dock') dockedFor.current = key;
+      setPopAt((was) => (was && sameSpot(was, next) ? was : next));
     };
     place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [presentation, barHost, selectedId, boxes, notice, note]);
+    const onResize = () => place(true);
+    window.addEventListener('resize', onResize);
+    const watch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => place()) : null;
+    if (watch && barRef.current) watch.observe(barRef.current);
+    if (watch && layerRef.current) watch.observe(layerRef.current);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      watch?.disconnect();
+    };
+  }, [presentation, barHost, selectedId, boxes, notice, note, kids, zoom]);
+
+  // No room beside, above or below the chosen panel: the bar docks at the stage's foot (a dock's own look and cap), and
+  // the editor re-fits the page above it.
+  const docked = presentation === 'popover' && popAt?.at === 'dock';
+  useLayoutEffect(() => {
+    if (!onDockHeight) return;
+    const bar = barRef.current;
+    if (!docked || !bar) {
+      onDockHeight(0);
+      return;
+    }
+    const report = () => onDockHeight(Math.round(bar.offsetHeight));
+    report();
+    const watch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(report) : null;
+    watch?.observe(bar);
+    return () => watch?.disconnect();
+  }, [docked, onDockHeight]);
+  useEffect(() => () => onDockHeight?.(0), [onDockHeight]);
 
   if (!doc) return null;
 
@@ -164,17 +221,17 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
       kids={kids}
       compose={compose}
       pro={pro}
-      presentation={presentation}
+      presentation={docked ? 'dock' : presentation}
       onCommit={commit}
       onPreview={onPreview}
       onDone={onLeave}
       waiting={waiting}
-      className={presentation === 'popover' ? 'absolute' : undefined}
-      style={presentation === 'popover' && popAt ? { left: popAt.left, top: popAt.top } : presentation === 'popover' ? { right: GAP, top: GAP } : undefined}
+      className={docked ? 'pointer-events-auto absolute inset-x-0 bottom-0 max-h-[40%] overflow-y-auto' : presentation === 'popover' ? 'absolute' : undefined}
+      style={presentation === 'popover' && !docked ? spotStyle(popAt) : undefined}
     >
       <div className="flex min-w-0 flex-col gap-2">
         {drawn && (
-          <FitWord studio={studio} page={page} panelId={selectedId} previewBox={previewBox} kids={kids} compose={compose} byok={byok} prices={prices} />
+          <FitWord studio={studio} page={page} panelId={selectedId} previewBox={previewBox} kids={kids} cellsPage={cellsPage} byok={byok} prices={prices} />
         )}
         {note && (
           <div className="min-w-0" data-testid="layout-order-note">
@@ -213,7 +270,7 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
         onLeave={onLeave}
         waiting={waiting}
       />
-      {reachShown && storedReach && selectedBox && <ReachOutline reach={storedReach.reach} box={selectedBox} kids={kids} />}
+      {reachShown && liveReach && <ReachOutline reach={liveReach.reach} past={past} kids={kids} />}
       {barHost ? (
         createPortal(
           <div
@@ -221,7 +278,8 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
               barRef.current = el?.firstElementChild as HTMLElement | null;
             }}
             data-layout-mode=""
-            className={cn(presentation === 'popover' ? 'pointer-events-none absolute inset-0' : 'h-full min-w-0')}
+            // A dock keeps its height within the host's cap (the bar scrolls inside it); a rail fills its column.
+            className={cn(presentation === 'popover' ? 'pointer-events-none absolute inset-0' : presentation === 'dock' ? 'flex max-h-full min-h-0 min-w-0 flex-col overflow-hidden' : 'h-full min-w-0')}
             onKeyDown={(e) => {
               // Esc in the bar leaves Layout mode (an open Edge or More closes first: FrameBar's own Esc).
               if (e.key === 'Escape' && !e.defaultPrevented) {

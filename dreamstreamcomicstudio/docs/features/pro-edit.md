@@ -574,7 +574,8 @@ The Pro rail's **Frames** tool (key **F**, `editor/keys.ts`, `shortcuts.ts`, `To
 - **The chosen panel's corners** resize it (`resizeFrameEdit`); arrows move it.
 - **Empty paper:** drawing a rectangle there adds a panel, snapped (`addFrameEdit`); a tap only clears the pick.
 - **The panel bar:** Bigger · Split · Join · Edge (Straight, Slant, Open, To the edge) · More (Shadow, Breathing room,
-  Mirror). Pro adds the chosen panel's numbers, X / Y / W / H (`ScrubField`: a scrub previews live and commits once on
+  Mirror). Shadow is a toggle with one name: `aria-pressed` (and its pressed fill) says whether it is on, so a screen
+  reader hears "Shadow, toggle button, pressed", never a label that changes under it. Pro adds the chosen panel's numbers, X / Y / W / H (`ScrubField`: a scrub previews live and commits once on
   release). Join picks the next panel in reading order first, then the one before, then any that joins cleanly, and says
   why when none can ("drawn separately" on a drawn grid).
 - **One gesture, one edit.** The page re-crops under the finger while it moves (a preview doc, never saved), and the
@@ -592,26 +593,33 @@ line's tilt handle, or a panel's corners (". bottom right corner" …); Esc step
 and then leaves the mode, never the editor. Nothing in Layout mode animates, so reduced motion changes nothing: every
 change is instant.
 
+**Under a pinch.** The handles sit inside the zoomed page but keep their screen size: each pill, tilt handle, corner and
+panel button is scaled by 1 / the stage's zoom (`useZoom`, as the balloon handles do), so a 44 px target (56 px for kids)
+stays 44 px on screen, and so does its hit area, at any zoom. Zooming in on a small panel gives room to work, never
+bigger handles over its neighbours.
+
 **How it is presented** (`board/layoutPresentation.ts`, outside the lazy folder: the editor reads it before the chunk
 loads):
 
 | Device | The panel bar | Handles |
 |---|---|---|
-| Phone, portrait | docked above the editor's foot and the safe area; the page re-fits above it | 44 px targets |
+| Phone, portrait | docked above the editor's foot and the safe area, at most 40% of the stage above the foot (`dockMaxHeight`; the bar's tools, fit words, redraws and note scroll inside it), so the page always keeps at least 60%; the page re-fits above it | 44 px targets |
 | Phone, landscape | a 300 px right rail where the page keeps at least 60% of the width beside it; otherwise docked | 44 px targets |
-| Tablet | a popover beside the chosen panel | 44 px targets |
-| Desktop | a popover beside the chosen panel; a panel under the pointer shows a hairline | 44 px targets |
-| Kids (any device) | Bigger · Split · Join · More (Edges and Shadow inside More), plain words ("The white line between pictures 1 and 2", "Picture 2", "Flip", "More space") | 56 px round handles |
+| Tablet | a popover beside the chosen panel (right, then left); where neither side has room (a full-width panel on a portrait tablet), above or below it, whichever has more room, clamped inside the stage; where none has room, docked at the stage's foot with the page re-fitted above it. Never over the panel or its handles (`popoverSpot`) | 44 px targets |
+| Desktop | as on a tablet; a panel under the pointer shows a hairline | 44 px targets |
+| Kids (any device) | Bigger · Split · Join · More (only Edges and Shadow inside More: Breathing room and Mirror stay adult tools), plain words ("The white line between pictures 1 and 2", "Picture 2", "Picture to the edge") | 56 px round handles |
 
 Nothing says "child", an age or a name. No colour sits on or beside a price or a control that spends.
 
 **Tests:** shared `editor/handLayout.test.ts` (each edit, its exact Undo, the slant's convex shapes and gap, shadow and
 breathing room inside their limits, mirror for right-to-left books, the spoken names, the reading-order note, and
-the panelize `cropReach` and `extendBox` rules); client `layout/layoutModeModel.test.ts` (tools, kids' words, sizes, presentation, fit words,
-Split, Bigger and Join), `layout/LayoutMode.test.tsx` (sliders and their spoken values, 1% and 5% steps, one patch and
+the panelize `cropReach` and `extendBox` rules, the outline grown from the side that moves); client
+`layout/layoutModeModel.test.ts` (tools, kids' words and More, sizes, presentation, the dock's cap, where the popover goes
+on every host, fit words, Split, Bigger and Join), `layout/LayoutMode.test.tsx` (sliders and their spoken values, 1% and 5% steps, one patch and
 one Undo per gesture, Enter and Esc, DOM order, corners, Split, Join's refusal, Edge and More, Pro numbers, a page that
-is drawing, the reading note and Renumber, kids, fit words and the redraws, a governed person sees no `$`, no colour in
-the bar, the editor's Layout segment and where it is absent), `layout/LayoutGallery.test.tsx`, `editor/shell.test.tsx`
+is drawing, the reading note and Renumber, kids, fit words and the dotted outline agreeing, the redraws (no page ask on a
+page without a layout of its own), a governed person sees no `$`, no colour in the bar, Shadow's one name, handles under
+a pinch, the phone dock's scroll, the editor's Layout segment and where it is absent), `layout/LayoutGallery.test.tsx`, `editor/shell.test.tsx`
 (the F key), `qa/app/scenes/layout-mode.test.tsx`, and `tests/e2e/editor.touch.spec.ts` § Layout mode on touch (handle
 sizes, one patch per drag with no page scroll, a tap that only picks, the phone dock inside the screen; run through the
 release slot, not by this package).

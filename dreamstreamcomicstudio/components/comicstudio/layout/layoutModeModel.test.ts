@@ -24,15 +24,21 @@ import {
   layoutWords,
   moreItemsFor,
   nextFrameHandle,
-  pastReach,
+  PAGE_MIN_SHARE,
+  POPOVER_MIN_H,
+  popoverSpot,
   presentationFor,
   RAIL_PX,
   redrawAsksFor,
   redrawPageLabel,
   redrawPanelLabel,
+  sameSpot,
   splitDirFor,
-  splitEdit
+  splitEdit,
+  type PopoverSpot,
+  type StageRect
 } from './layoutModeModel';
+import { DOCK_MAX_SHARE, dockMaxHeight } from '../board/layoutPresentation';
 
 const tiers = (): ComicDoc => withPages(baseDoc(), [drawnPage('pg_a', 1, 'two-tiers', [panel('p1', 1), panel('p2', 2)])]);
 const grid = (): ComicDoc => withPages(baseDoc(), [drawnPage('pg_a', 1, 'four-grid', [panel('p1', 1), panel('p2', 2), panel('p3', 3), panel('p4', 4)])]);
@@ -51,7 +57,8 @@ describe('the tools: one list, the kids’ bar', () => {
 
   it('kids: Bigger, Split and Join on the bar; Edges and Shadow behind More', () => {
     expect(barToolsFor(true).map((t) => t.kids)).toEqual(['Bigger', 'Split', 'Join', 'More']);
-    expect(moreItemsFor(true)).toEqual(['edge', 'shadow', 'breathe', 'mirror']);
+    // Only Edges and Shadow: Breathing room and Mirror stay adult tools.
+    expect(moreItemsFor(true)).toEqual(['edge', 'shadow']);
     expect(moreItemsFor(false)).toEqual(['shadow', 'breathe', 'mirror']);
   });
 
@@ -60,8 +67,9 @@ describe('the tools: one list, the kids’ bar', () => {
     const adult = layoutWords(false);
     expect(kid.bar).toBe('Picture tools');
     expect(adult.bar).toBe('Panel tools');
-    expect(kid.breathe).toBe('More space');
-    expect(kid.mirror).toBe('Flip');
+    // Breathing room and Mirror are adult tools only (moreItemsFor(true) leaves them out), so they keep one name.
+    expect(kid.breathe).toBe(adult.breathe);
+    expect(kid.mirror).toBe(adult.mirror);
     expect(kid.reach).toBe('Past this, the picture needs drawing again');
     expect(adult.reach).toBe('Beyond this needs a redraw');
     for (const w of Object.values(kid)) expect(w).not.toMatch(/\b(child|kid|age|gutter|bleed|composition)\b/i);
@@ -110,6 +118,87 @@ describe('presentation per device', () => {
     expect(presentationFor({ phone: false, landscape: false, width: 820 })).toBe('popover');
     expect(presentationFor({ phone: false, landscape: true, width: 1440 })).toBe('popover');
   });
+
+  it('the phone dock takes at most 40 % of the stage above its foot, so the page always keeps the rest', () => {
+    expect(DOCK_MAX_SHARE).toBeCloseTo(1 - PAGE_MIN_SHARE, 6);
+    expect(dockMaxHeight(56)).toBe('calc((100% - 56px) * 0.40)');
+    // A foot given as CSS (the collapsed tools handle on the home-indicator inset) is kept whole.
+    expect(dockMaxHeight('calc(44px + var(--sa-bottom-eff, 0px))')).toBe('calc((100% - calc(44px + var(--sa-bottom-eff, 0px))) * 0.40)');
+    expect(dockMaxHeight(-3)).toBe('calc((100% - 0px) * 0.40)');
+  });
+});
+
+describe('where the popover goes (tablets and desktops)', () => {
+  const BAR = { width: 288, height: 260 };
+  const CLEAR = handlePx(false) / 2 + 8;
+  /** The popover's box in the stage (null for a dock). */
+  const boxOf = (spot: PopoverSpot, host: { height: number }, bar = BAR): StageRect | null => {
+    if (spot.at === 'dock') return null;
+    const h = Math.min(bar.height, spot.maxHeight);
+    if (spot.at === 'above') return { left: spot.left, right: spot.left + bar.width, top: host.height - spot.bottom - h, bottom: host.height - spot.bottom };
+    return { left: spot.left, right: spot.left + bar.width, top: spot.top, bottom: spot.top + h };
+  };
+  /** The panel with room for its corner handles all round. */
+  const grown = (f: StageRect, by: number): StageRect => ({ left: f.left - by, top: f.top - by, right: f.right + by, bottom: f.bottom + by });
+  const overlaps = (a: StageRect, b: StageRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+  it('a full-width panel on a tablet: below it (the roomier side), never over the panel or its corner handles', () => {
+    const host = { width: 768, height: 950 };
+    const frame = { left: 40, top: 60, right: 728, bottom: 400 };
+    const spot = popoverSpot(host, frame, BAR, CLEAR);
+    expect(spot.at).toBe('below');
+    const box = boxOf(spot, host)!;
+    expect(overlaps(box, grown(frame, CLEAR))).toBe(false);
+    expect(box.left).toBeGreaterThanOrEqual(8);
+    expect(box.right).toBeLessThanOrEqual(host.width - 8);
+    expect(box.bottom).toBeLessThanOrEqual(host.height);
+  });
+
+  it('a full-width panel at the foot of the page: above it', () => {
+    const host = { width: 768, height: 950 };
+    const frame = { left: 40, top: 520, right: 728, bottom: 920 };
+    const spot = popoverSpot(host, frame, BAR, CLEAR);
+    expect(spot.at).toBe('above');
+    const box = boxOf(spot, host)!;
+    expect(overlaps(box, grown(frame, CLEAR))).toBe(false);
+    expect(box.top).toBeGreaterThanOrEqual(0);
+  });
+
+  it('room beside the panel: right first, then left; no panel chosen: the stage’s top right', () => {
+    const host = { width: 1440, height: 900 };
+    const right = popoverSpot(host, { left: 300, top: 100, right: 700, bottom: 500 }, BAR, CLEAR);
+    expect(right).toMatchObject({ at: 'right', left: 700 + CLEAR });
+    const left = popoverSpot(host, { left: 900, top: 100, right: 1400, bottom: 500 }, BAR, CLEAR);
+    expect(left).toMatchObject({ at: 'left', left: 900 - CLEAR - BAR.width });
+    expect(popoverSpot(host, null, BAR, CLEAR)).toMatchObject({ at: 'corner', left: 1440 - 288 - 8, top: 8 });
+  });
+
+  it('a panel filling the stage: docked at the foot (the editor re-fits the page above it)', () => {
+    expect(popoverSpot({ width: 768, height: 950 }, { left: 40, top: 20, right: 728, bottom: 930 }, BAR, CLEAR)).toEqual({ at: 'dock' });
+    // A short bar needs only its own height above or below; a tall one at least POPOVER_MIN_H.
+    const frame = { left: 40, top: 20, right: 728, bottom: 830 };
+    expect(popoverSpot({ width: 768, height: 950 }, frame, { width: 288, height: 80 }, CLEAR).at).toBe('below');
+    expect(950 - 830 - CLEAR - 8).toBeLessThan(POPOVER_MIN_H);
+    expect(popoverSpot({ width: 768, height: 950 }, frame, BAR, CLEAR).at).toBe('dock');
+  });
+
+  it('never over the chosen panel on a narrow host, wherever the panel sits', () => {
+    const host = { width: 768, height: 1000 };
+    for (let top = 0; top <= 800; top += 50)
+      for (const h of [80, 200, 400, 600]) {
+        const frame = { left: 24, top, right: 744, bottom: Math.min(1000, top + h) };
+        const spot = popoverSpot(host, frame, BAR, CLEAR);
+        const box = boxOf(spot, host);
+        if (box) expect(overlaps(box, grown(frame, CLEAR))).toBe(false);
+      }
+  });
+
+  it('the same place twice is the same spot (a re-measure that changes nothing re-renders nothing)', () => {
+    const a = popoverSpot({ width: 768, height: 950 }, { left: 40, top: 60, right: 728, bottom: 400 }, BAR, CLEAR);
+    const b = popoverSpot({ width: 768, height: 950 }, { left: 40, top: 60, right: 728, bottom: 400 }, BAR, CLEAR);
+    expect(sameSpot(a, b)).toBe(true);
+    expect(sameSpot(a, { at: 'dock' })).toBe(false);
+  });
 });
 
 describe('fit words and the redraw asks', () => {
@@ -124,8 +213,6 @@ describe('fit words and the redraw asks', () => {
     expect(unfit).toMatchObject({ fits: false, word: 'Needs a redraw to fit' });
     expect(fitViewOf(doc, short, 'p1', true)!.word).toBe('Needs drawing again to fit');
     expect(fitWordFor(true, true)).toBe('The picture fits');
-    expect(pastReach({ ...f, h: f.h * 0.6, w: 2 }, unfit.reach)).toBe(true);
-    expect(pastReach(f, fit.reach)).toBe(false);
   });
 
   it('the same frame previewed live reads its own word (the stored frame decides the redraws)', () => {
@@ -135,11 +222,11 @@ describe('fit words and the redraw asks', () => {
     expect(fitViewOf(doc, page, 'p1', false, { ...f, h: f.h * 0.6 })!.fits).toBe(false);
   });
 
-  it('asks: the panel’s own when it no longer fits; the page’s only where the page draws into its frames', () => {
-    expect(redrawAsksFor({ drawn: true, compose: false, fits: false })).toEqual({ panel: true, page: false });
-    expect(redrawAsksFor({ drawn: true, compose: true, fits: false })).toEqual({ panel: true, page: true });
-    expect(redrawAsksFor({ drawn: true, compose: true, fits: true })).toEqual({ panel: false, page: false });
-    expect(redrawAsksFor({ drawn: false, compose: true, fits: false })).toEqual({ panel: false, page: false });
+  it('asks: the panel’s own when it no longer fits; the page’s only where this page draws into its frames', () => {
+    expect(redrawAsksFor({ drawn: true, cellsPage: false, fits: false })).toEqual({ panel: true, page: false });
+    expect(redrawAsksFor({ drawn: true, cellsPage: true, fits: false })).toEqual({ panel: true, page: true });
+    expect(redrawAsksFor({ drawn: true, cellsPage: true, fits: true })).toEqual({ panel: false, page: false });
+    expect(redrawAsksFor({ drawn: false, cellsPage: true, fits: false })).toEqual({ panel: false, page: false });
     expect(redrawPanelLabel(2, false)).toBe('Redraw panel 2 to fit');
     expect(redrawPageLabel(3, false)).toBe('Redraw page 3 to fit');
     expect(redrawPanelLabel(2, true)).toBe('Draw picture 2 again to fit');

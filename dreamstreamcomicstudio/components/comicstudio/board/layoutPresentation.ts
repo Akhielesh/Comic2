@@ -10,9 +10,15 @@ export const keyStep = (shift: boolean): number => (shift ? 0.05 : 0.01);
 /** The landscape phone's rail (px); the page keeps at least 60 % of the width beside it. */
 export const RAIL_PX = 300;
 export const PAGE_MIN_SHARE = 0.6;
+/** The phone dock's most: 40 % of the stage above the foot, so the page keeps ≥ 60 % (the dock's tools scroll inside). */
+export const DOCK_MAX_SHARE = 1 - PAGE_MIN_SHARE;
+/** The dock host's max-height (CSS) over a stage whose foot (toolbar, sheet or handle) is `foot`: px or a CSS length. */
+export const dockMaxHeight = (foot: number | string): string =>
+  `calc((100% - ${typeof foot === 'number' ? `${Math.max(0, foot)}px` : foot}) * ${DOCK_MAX_SHARE.toFixed(2)})`;
 
 export type LayoutPresentation = 'dock' | 'rail' | 'popover';
-/** Phones: the bar docks above the safe area (a right rail in landscape); tablets and desktops: a popover beside the panel. */
+/** Phones: the bar docks above the safe area (a right rail in landscape); tablets and desktops: a popover beside the panel
+ * (else above or below it; docked at the stage's foot when neither has room: layoutModeModel popoverSpot). */
 export const presentationFor = (o: { phone: boolean; landscape: boolean; width?: number }): LayoutPresentation => {
   if (!o.phone) return 'popover';
   if (!o.landscape) return 'dock';
@@ -29,10 +35,11 @@ export const layoutWords = (kids: boolean) => ({
   hint: kids ? 'Drag a white line or a corner to change the pictures.' : 'Drag a line between pictures or a corner. Draw on empty paper for a new panel.',
   pick: kids ? 'Tap a picture first.' : 'Pick a panel first.',
   edges: kids ? 'Edges' : 'Edge',
-  shadow: kids ? 'Shadow' : 'Shadow',
-  shadowOn: kids ? 'Shadow on' : 'Shadow on',
-  breathe: kids ? 'More space' : 'Breathing room',
-  mirror: kids ? 'Flip' : 'Mirror',
+  // One word for the toggle: its aria-pressed says whether it is on.
+  shadow: 'Shadow',
+  // Adult tools only (kids' More holds Edges and Shadow: layoutModeModel moreItemsFor).
+  breathe: 'Breathing room',
+  mirror: 'Mirror',
   more: 'More',
   done: 'Done',
   reach: kids ? 'Past this, the picture needs drawing again' : 'Beyond this needs a redraw',

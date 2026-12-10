@@ -2,10 +2,10 @@
 // hand). Pure, so every state is tested without a screen:
 //
 //   • the panel bar's tools, in one list (VIS-4 adds "Draw it" to it, never a second bar); kids see Bigger · Split ·
-//     Join on the bar and the rest behind More;
+//     Join on the bar and only Edges and Shadow behind More;
 //   • handle sizes (44 px; 56 px round handles for kids), keyboard steps (arrows 1 %, Shift 5 %) and the handle cycle;
 //   • how the bar is presented (phones: docked above the safe area, a 300 px right rail in landscape; tablets and
-//     desktops: a popover beside the panel);
+//     desktops: a popover beside the panel, else above or below it, never over it: popoverSpot);
 //   • the fit words on a drawn page ("Fits the drawing" / "Needs a redraw to fit" / "May look soft") from the shared
 //     cropReach ($0), and which "Redraw … to fit" asks the page offers.
 //
@@ -53,8 +53,8 @@ export const LAYOUT_TOOLS: readonly LayoutTool[] = [
 export const barToolsFor = (kids: boolean): LayoutTool[] => LAYOUT_TOOLS.filter((t) => !kids || t.kidsBar);
 
 export type MoreItem = 'edge' | 'shadow' | 'breathe' | 'mirror';
-/** What More holds (kids: Edges first, then Shadow and the rest). */
-export const moreItemsFor = (kids: boolean): MoreItem[] => (kids ? ['edge', 'shadow', 'breathe', 'mirror'] : ['shadow', 'breathe', 'mirror']);
+/** What More holds: kids get Edges and Shadow only (Breathing room and Mirror stay adult tools); adults Shadow, Breathing room, Mirror. */
+export const moreItemsFor = (kids: boolean): MoreItem[] => (kids ? ['edge', 'shadow'] : ['shadow', 'breathe', 'mirror']);
 
 // ── Handles and keys (sizes, steps and presentation: board/layoutPresentation.ts) ──────────────────────────────
 
@@ -106,23 +106,68 @@ export function fitViewOf(doc: ComicDoc, page: Page, panelId: string, kids: bool
   return { ...reach, word: fitWordFor(reach.fits, kids), panelN: panel.n };
 }
 
-/** Whether a box goes past the drawing's reach (by more than a hair). */
-export const pastReach = (box: Box, reach: Box): boolean =>
-  box.x < reach.x - 0.002 || box.y < reach.y - 0.002 || box.x + box.w > reach.x + reach.w + 0.002 || box.y + box.h > reach.y + reach.h + 0.002;
-
 /** "Redraw page 3 to fit" (whole page into its frames) and "Redraw panel 2 to fit" (one panel). */
 export const redrawPageLabel = (n: number, kids: boolean): string => (kids ? `Draw page ${n} again to fit` : `Redraw page ${n} to fit`);
 export const redrawPanelLabel = (n: number, kids: boolean): string => (kids ? `Draw picture ${n} again to fit` : `Redraw panel ${n} to fit`);
 
 /**
  * The redraw asks a drawn page offers in Layout mode: the panel's own ("Redraw panel N to fit", fix_panel extend) when
- * its frame no longer fits its drawing; the page's ("Redraw page N to fit") only where the page draws into its frames
- * (cells pages on for this person and book), so the redraw draws the layout shown.
+ * its frame no longer fits its drawing; the page's ("Redraw page N to fit") only where this page draws into its frames
+ * (`cellsPage`: cellsMode for this page and person, not just a book that could), so the redraw draws the layout shown.
  */
-export const redrawAsksFor = (o: { drawn: boolean; compose: boolean; fits: boolean | null }): { panel: boolean; page: boolean } => ({
+export const redrawAsksFor = (o: { drawn: boolean; cellsPage: boolean; fits: boolean | null }): { panel: boolean; page: boolean } => ({
   panel: o.drawn && o.fits === false,
-  page: o.drawn && o.compose && o.fits === false
+  page: o.drawn && o.cellsPage && o.fits === false
 });
+
+// ── Where the popover goes (tablets and desktops) ─────────────────────────────────────────────────────────────
+
+/** A rectangle in the stage's own pixels. */
+export interface StageRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * The popover's place in the stage: beside the chosen panel ('right', then 'left'), else 'below' or 'above' it (the
+ * roomier side), each with the height it may take; 'corner' (the stage's top right) with no panel chosen; 'dock' (the
+ * stage's foot) when no side has room. Never over the panel or its handles.
+ */
+export type PopoverSpot =
+  | { at: 'right' | 'left' | 'below' | 'corner'; left: number; top: number; maxHeight: number }
+  | { at: 'above'; left: number; bottom: number; maxHeight: number }
+  | { at: 'dock' };
+
+/** The least height a popover above or below a panel needs to be useful (its heading and one row of tools). */
+export const POPOVER_MIN_H = 132;
+
+/**
+ * Where the panel bar's popover goes. `frame`: the chosen panel in stage pixels (null: none chosen); `bar`: the bar's
+ * size (its width is the popover's; its height the content's); `clear`: the room kept around the frame for its handles
+ * (half a handle and a gap). Pure, so every device size is tested without a screen.
+ */
+export function popoverSpot(host: { width: number; height: number }, frame: StageRect | null, bar: { width: number; height: number }, clear: number, gap = 8): PopoverSpot {
+  const w = Math.min(bar.width > 0 ? bar.width : 288, Math.max(0, host.width - 2 * gap));
+  const fullH = Math.max(0, host.height - 2 * gap);
+  const clampTop = (t: number) => Math.min(Math.max(gap, t), Math.max(gap, host.height - Math.min(bar.height, fullH) - gap));
+  if (!frame || host.width <= 0 || host.height <= 0) return { at: 'corner', left: Math.max(gap, host.width - w - gap), top: gap, maxHeight: fullH };
+  if (host.width - frame.right - clear >= w + gap) return { at: 'right', left: frame.right + clear, top: clampTop(frame.top), maxHeight: fullH };
+  if (frame.left - clear >= w + gap) return { at: 'left', left: frame.left - clear - w, top: clampTop(frame.top), maxHeight: fullH };
+  const below = host.height - frame.bottom - clear - gap;
+  const above = frame.top - clear - gap;
+  const need = Math.min(Math.max(bar.height, 1), POPOVER_MIN_H);
+  const left = Math.min(Math.max(gap, (frame.left + frame.right) / 2 - w / 2), Math.max(gap, host.width - w - gap));
+  if (Math.max(below, above) >= need) {
+    if (below >= above) return { at: 'below', left, top: frame.bottom + clear, maxHeight: below };
+    return { at: 'above', left, bottom: host.height - (frame.top - clear), maxHeight: above };
+  }
+  return { at: 'dock' };
+}
+
+/** Two spots in the same place (so a re-measure that changes nothing never re-renders). */
+export const sameSpot = (a: PopoverSpot, b: PopoverSpot): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 // ── Edits the bar makes (shared pure edits, wrapped so a laid-out page becomes the person's own) ───────────────
 

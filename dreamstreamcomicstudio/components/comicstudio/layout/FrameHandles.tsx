@@ -10,6 +10,9 @@
 //
 // Stacking is DOM order only (no z-index): the panels' bodies, then the lines, then the panel buttons and the chosen
 // panel's corners — so Tab reaches the lines before the panels, as the brief asks.
+//
+// Handles keep their screen size under a pinch: each one is scaled by 1 / the stage's zoom (useZoom, as BalloonLayer
+// does), so a 44 px pill (56 px for kids) stays 44 px on screen and its hit area with it.
 
 import React, { useMemo, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
@@ -22,6 +25,7 @@ import { buildScene } from '../../../shared/comic/editor/scene';
 import { snapBox, snapTargets, snapThreshold } from '../../../shared/comic/editor/snap';
 import type { Handle } from '../../../shared/comic/editor/transform';
 import { FOCUS_RING } from '../../chat/studioDesign';
+import { useZoom } from '../mobile/touch/TouchCanvas';
 import { arrowDelta, gutterKeyDelta, handlePx, handleWord, keyStep, nextFrameHandle } from './layoutModeModel';
 
 export interface FrameHandlesProps {
@@ -83,6 +87,10 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   const [activeGutter, setActiveGutter] = useState<string | null>(null);
   const size = handlePx(kids);
   const half = size / 2;
+  // The stage's pinch zoom: handles divide it back out so they stay the same size on screen.
+  const zoom = useZoom().scale;
+  const zs = zoom > 0 ? zoom : 1;
+  const unzoom: React.CSSProperties | undefined = zs !== 1 ? { transform: `scale(${1 / zs})` } : undefined;
   const opts = { compose };
   const ids = page.panels.map((p) => p.id);
   const selIndex = selectedId ? ids.indexOf(selectedId) : -1;
@@ -347,7 +355,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             data-gutter={key}
             data-tilting={tilting || undefined}
             className={cn('absolute flex items-center justify-center rounded-full', FOCUS_RING, g.axis === 'x' ? 'cursor-ew-resize' : 'cursor-ns-resize')}
-            style={{ left: `calc(${pct(cx)} - ${half}px)`, top: `calc(${pct(cy)} - ${half}px)`, width: size, height: size }}
+            style={{ left: `calc(${pct(cx)} - ${half}px)`, top: `calc(${pct(cy)} - ${half}px)`, width: size, height: size, ...unzoom }}
             onFocus={() => setActiveGutter(key)}
             onBlur={() => setActiveGutter((k) => (k === key ? null : k))}
             onMouseEnter={() => setActiveGutter(key)}
@@ -383,7 +391,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
               aria-hidden
               data-testid="layout-tilt"
               className="absolute flex cursor-grab items-center justify-center rounded-full"
-              style={{ left: `calc(${pct(cx)} - ${half}px)`, top: `calc(${pct(cy)} - ${half}px)`, width: size, height: size }}
+              style={{ left: `calc(${pct(cx)} - ${half}px)`, top: `calc(${pct(cy)} - ${half}px)`, width: size, height: size, ...unzoom }}
               onMouseEnter={() => setActiveGutter(key)}
               onPointerDown={(e) => start(e, { kind: 'tilt', key, g, last: null })}
             >
@@ -412,7 +420,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
               sel ? 'border-[var(--ds-accent)] bg-[var(--ds-raised)] text-[var(--ds-ink)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)]',
               FOCUS_RING
             )}
-            style={{ left: `calc(${pct(b.x)} + 4px)`, top: `calc(${pct(b.y)} + 4px)`, width: size, height: size }}
+            style={{ left: `calc(${pct(b.x)} + ${4 / zs}px)`, top: `calc(${pct(b.y)} + ${4 / zs}px)`, width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               onSelect(id);
@@ -444,7 +452,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
               data-handle={h}
               data-active={handle === h || undefined}
               className={cn('absolute flex items-center justify-center', h === 'nw' || h === 'se' ? 'cursor-nwse-resize' : 'cursor-nesw-resize', kids && 'rounded-full')}
-              style={{ left: `calc(${pct(x)} - ${half}px)`, top: `calc(${pct(y)} - ${half}px)`, width: size, height: size }}
+              style={{ left: `calc(${pct(x)} - ${half}px)`, top: `calc(${pct(y)} - ${half}px)`, width: size, height: size, ...unzoom }}
               onPointerDown={(e) => {
                 const p = at(e);
                 onHandle(h);
