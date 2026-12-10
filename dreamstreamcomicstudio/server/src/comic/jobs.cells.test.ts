@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
 import { cellsOf, growCells, pointInCell, type Cell } from '../../../shared/comic/composition/cells.js';
-import type { Box, CellShape, ComicDoc } from '../../../shared/comic/doc.js';
+import { artModeOf, type Box, type CellShape, type ComicDoc } from '../../../shared/comic/doc.js';
 import { applyOp, type DocOp } from '../../../shared/comic/ops.js';
 import { quoteRenderPages } from '../../../shared/comic/plan.js';
 import { JOB_TIMINGS, estimateSpendAction, runAction } from './jobs.js';
@@ -19,6 +19,7 @@ import { checkRenderSafety, onRenderVerdict } from './safety/index.js';
 import { StudioError } from './types.js';
 import type { ImageRequest } from './types.js';
 import { analyzePageRender } from './vision.js';
+import { pasteRegion } from './panelize/raster.js';
 
 vi.mock('./vision.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./vision.js')>();
@@ -27,6 +28,10 @@ vi.mock('./vision.js', async (importOriginal) => {
 vi.mock('./safety/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./safety/index.js')>();
   return { ...actual, onRenderVerdict: vi.fn(actual.onRenderVerdict), checkRenderSafety: vi.fn(actual.checkRenderSafety) };
+});
+vi.mock('./panelize/raster.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./panelize/raster.js')>();
+  return { ...actual, pasteRegion: vi.fn(actual.pasteRegion) };
 });
 
 const TIMINGS = { ...JOB_TIMINGS };
@@ -199,6 +204,40 @@ describe('a composed page drawn into its cells (composed pages on)', () => {
     const page = again.session.doc.pages[0];
     expect(page.render.cuts).toMatchObject({ by: 'guide', note: 'off' });
     expect(page.artMode).toBeUndefined();
+  });
+});
+
+describe('an edit of a page drawn into its cells', () => {
+  const editPage = async (first: Awaited<ReturnType<typeof runWith>>, region?: Box) => {
+    // The fake drawing is a stand-in picture, so the marked area's paste-back is stubbed (it returns the page as it was).
+    if (region) vi.mocked(pasteRegion).mockImplementationOnce(async (input) => ({ dataUrl: await input.base(), pasted: true }));
+    const ctx = testContext(first.session, { caps: ON, assets: first.ctx.assetsFake });
+    await runAction(ctx, { type: 'edit_page', pageId: 'pg_1', instruction: 'Make the lantern brighter.', ...(region ? { region } : {}) }, { confirmed: true });
+    await ctx.settled();
+    return first.session.doc.pages[0];
+  };
+
+  for (const [name, region] of [['a whole-page edit', undefined], ['a marked edit', { x: 0.1, y: 0.1, w: 0.3, h: 0.2 }]] as const) {
+    it(`${name} keeps the guide cuts, so the edited page stays shown in its panels`, async () => {
+      const first = await runWith(cellsDoc());
+      const before = first.session.doc.pages[0];
+      expect(artModeOf(before)).toBe('panels');
+      const page = await editPage(first, region);
+      expect(page.render.asset!.path).not.toBe(before.render.asset!.path);
+      expect(page.render.origin).toBe('edit');
+      expect(page.render.cuts).toEqual(before.render.cuts);
+      expect(page.artMode).toBe('panels');
+      expect(artModeOf(page)).toBe('panels');
+      expect(page.panels.map((p) => p.frame?.box)).toEqual(before.panels.map((p) => p.frame?.box));
+    });
+  }
+
+  it("an edit of a page that didn't follow its layout carries no cuts: it stays one picture, as before", async () => {
+    const first = await runWith(cellsDoc(), { follow: false });
+    expect(first.session.doc.pages[0].render.cuts?.note).toBe('off');
+    const page = await editPage(first);
+    expect(page.render.cuts).toBeUndefined();
+    expect(artModeOf(page)).toBe('page');
   });
 });
 

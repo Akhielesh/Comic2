@@ -9,6 +9,7 @@ import {
   beatOf,
   candidatesFor,
   chooseCompositions,
+  compositionById,
   compositionOf,
   draftLayoutOf,
   entryByWords,
@@ -196,6 +197,60 @@ describe('a family change', () => {
       expect(pickComposition(webtoon, webtoon.pages[0], notStacked)).toBeNull();
       expect(applyOps(webtoon, [{ op: 'page_composition', pageId: 'pg_1', composition: { id: notStacked.id, v: 1, by: 'person' } }]).pages).toEqual(webtoon.pages);
     }
+  });
+});
+
+/** One undrawn two-panel page on a book that can draw cells (lettering over the art), laid out as `id`. */
+const cellsBookWith = (id: string): ComicDoc => {
+  const doc = createEmptyDoc('doc_change_cells', 'Harbor Lights', 1);
+  doc.format = { ...doc.format, pageAspect: '2:3', lettering: 'overlay', layoutFamily: 'cinematic', layoutVariety: 'bold' };
+  doc.pages = [{ id: 'pg_1', n: 1, summary: 'Page 1.', layout: '', panels: panelsOf(1, 2), render: emptyRender(), balloons: [] } as unknown as Page];
+  return applyOps(doc, [pickComposition(doc, doc.pages[0], compositionById(id)!, undefined, true)!]);
+};
+
+describe('the card’s Undo on a cells layout (LAY-2)', () => {
+  const framesOf = (doc: ComicDoc) => doc.pages[0].panels.map((p) => p.frame?.box ?? null);
+
+  it('a pick of another cells layout in chat, then Undo on the card, gives back exactly the earlier frames and shapes', () => {
+    const before = cellsBookWith('round-window');
+    expect(framesOf(before).every(Boolean)).toBe(true);
+    expect(before.pages[0].composition?.shapes).toBeTruthy();
+    const after = applyOps(before, [pickComposition(before, before.pages[0], compositionById('slant-pair')!, undefined, true)!]);
+    expect(framesOf(after)).not.toEqual(framesOf(before));
+    const card = layoutChangeCardFor('lc_cells', before, after, ['pg_1'])!;
+    expect(card.changes[0].before.frames).toEqual(framesOf(before));
+    expect(card.changes[0].after.frames).toEqual(framesOf(after));
+    expect(layoutChangeIsCurrent(after, card)).toBe(true);
+    const undone = applyOps(after, undoLayoutChange(card));
+    expect(undone.pages[0]).toEqual(before.pages[0]);
+    expect(layoutChangeIsCurrent(undone, card)).toBe(false);
+  });
+
+  it('Undo back to a row-safe layout clears the cells plan’s frames; Undo back to a cells layout brings them back', () => {
+    const row = cellsBookWith('two-tiers');
+    expect(row.pages[0].panels.some((p) => !!p.frame)).toBe(false);
+    const toCells = applyOps(row, [pickComposition(row, row.pages[0], compositionById('slant-pair')!, undefined, true)!]);
+    const card = layoutChangeCardFor('lc_row', row, toCells, ['pg_1'])!;
+    expect(card.changes[0].before.frames).toBeUndefined();
+    const back = applyOps(toCells, undoLayoutChange(card));
+    expect(back.pages[0]).toEqual(row.pages[0]);
+    expect(back.pages[0].panels.some((p) => !!p.frame)).toBe(false);
+
+    const cells = cellsBookWith('slant-pair');
+    const toRow = applyOps(cells, [pickComposition(cells, cells.pages[0], compositionById('two-tiers')!, undefined, true)!]);
+    expect(toRow.pages[0].panels.some((p) => !!p.frame)).toBe(false);
+    const again = applyOps(toRow, undoLayoutChange(layoutChangeCardFor('lc_cells_row', cells, toRow, ['pg_1'])!));
+    expect(again.pages[0]).toEqual(cells.pages[0]);
+  });
+
+  it('a page with no frames snapshots exactly as before (no frames key)', () => {
+    const doc = bookOf();
+    const other = candidatesFor(doc, 3, {}).map((c) => c.entry).find((e) => e.id !== doc.pages[0].composition?.id)!;
+    const after = applyOps(doc, [pickComposition(doc, doc.pages[0], other)!]);
+    const card = layoutChangeCardFor('lc_plain', doc, after, ['pg_1'])!;
+    expect('frames' in card.changes[0].before).toBe(false);
+    expect('frames' in card.changes[0].after).toBe(false);
+    expect(undoLayoutChange(card)[0]).not.toHaveProperty('restore.frames');
   });
 });
 

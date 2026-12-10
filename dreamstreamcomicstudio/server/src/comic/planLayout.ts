@@ -92,11 +92,24 @@ export const compositionRules = (doc: ComicDoc, kids = false, cells = false): st
   ];
 };
 
-/** Drop a composition the page's layout no longer agrees with (a fit pass or a split re-laid it out): never a stale name. */
+/**
+ * Drop a composition the page's layout no longer agrees with (a fit pass or a split re-laid it out): never a stale name.
+ * A cells plan's planned frames go with it (LAY-2, as withChoices drops them), so the editor never shows the old cells
+ * as the plan of a page that now draws to its new row sentence. A page set to show its frames keeps them.
+ */
 export const withoutStaleComposition = (doc: Pick<ComicDoc, 'format'>, page: Page): Page => {
   if (!page.composition || compositionOf(doc, page)) return page;
-  const { composition: _stale, ...rest } = page;
-  return rest;
+  const { composition: stale, ...rest } = page;
+  const entry = compositionById(stale.id);
+  if (!entry || entry.rowSafe || page.artMode === 'panels' || !page.panels.some((p) => !!p.frame)) return rest;
+  return {
+    ...rest,
+    panels: page.panels.map((p) => {
+      if (!p.frame) return p;
+      const { frame: _planned, ...panel } = p;
+      return panel as typeof p;
+    })
+  };
 };
 
 /**

@@ -40,7 +40,7 @@ import {
   type GhostPlate
 } from './bookModel';
 import { ClipMenu, clipMenuItems, type ClipAction } from './ClipMenu';
-import { makeEditableView } from '../layout/cellsModel';
+import { makeEditableView } from '../board/cellsModel';
 import { PlateEditor } from './PlateView';
 import { PLATE_LABEL, type PlateKind } from './plates';
 import { AddClip, TimelineClip } from './TimelineClip';

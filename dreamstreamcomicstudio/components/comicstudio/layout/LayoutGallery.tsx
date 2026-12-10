@@ -21,7 +21,7 @@ import { LayoutPicker } from './LayoutSheet';
 import { FamilyPicker } from './FamilySheet';
 import LayoutChangeChatCard from './LayoutChangeCard';
 import { CellsNotice } from './CellsNotice';
-import { CellsSweep } from './CellsSweep';
+import { CellsSweep } from '../board/CellsSweep';
 import { layoutSheetView } from './layoutModel';
 
 const ACTIONS = ['Mara reads the map.', 'The boat leans into the wind.', 'A light on the far shore.', 'Everyone looks up.'];

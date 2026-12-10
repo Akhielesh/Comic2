@@ -79,7 +79,7 @@ export function clipMenuItems(
     pageCount: number;
     price?: (usd: number) => string;
     writeUsd?: number;
-    /** "Make panels editable" (free; layout/cellsModel.ts makeEditableView): shown when given, waiting when disabled. */
+    /** "Make panels editable" (free; board/cellsModel.ts makeEditableView): shown when given, waiting when disabled. */
     editable?: { disabled: boolean; reason?: string } | null;
   }
 ): ClipMenuItem[] {

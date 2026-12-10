@@ -26,6 +26,7 @@ import { layoutLockWords, pickComposition, rechoosePages } from '../../../shared
 import { aspectValue } from '../../../shared/comic/composition/family';
 import { invertCompositionOp } from '../../../shared/comic/composition/ops';
 import type { DocOp } from '../../../shared/comic/ops';
+import { inverseOps } from '../../../shared/comic/undo';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, MUTED, OVERLINE, RADIUS_CONTROL, TRANSITION } from '../../chat/studioDesign';
 import { Segmented } from '../../ds/Segmented';
@@ -189,9 +190,30 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   };
 
   const usd = drawn || recrop ? pageDrawUsd(doc, page.id, byok, prices) : 0;
-  /** A re-crop that needs a redraw to fit: the page drawn again to the layout it now has (its cells where they're on). */
+  /**
+   * A re-crop that needs a redraw to fit: the page drawn again to the layout it now has. Where cells pages are on, the
+   * drawing follows the page's cells (its frames). Elsewhere it follows the page's sentence, which a re-crop leaves as it
+   * was, so the page first leaves its frames and takes the layout's sentence (one Undo puts both back; a refused redraw
+   * puts them back at once), and the redraw draws the layout the person picked, not the old one.
+   */
   const redrawToFit = () =>
     fire('redraw', async () => {
+      if (!cells) {
+        const op = chosen ? opFor(chosen) : null;
+        if (!chosen || !op) return;
+        const ops: DocOp[] = [{ op: 'page_frames', pageId: page.id, artMode: null }, op];
+        const back = inverseOps(doc, ops);
+        let saved = true;
+        await studio.patch(ops, { label: `Undo layout on page ${n}`, onFailed: () => (saved = false) });
+        if (!saved) return setNote(copy.redrawFailed);
+        const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
+        if (out?.gated) setNote(copy.gated(chosen.name));
+        else if (out && !out.ok) {
+          if (back.length) await studio.patch(back, { undo: false });
+          setNote(copy.refused);
+        } else setNote(copy.redrawing(chosen.name));
+        return;
+      }
       const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
       if (out?.gated) setNote(copy.gated(chosen?.name ?? ''));
       else if (out && !out.ok) setNote(copy.redrawFitFailed);

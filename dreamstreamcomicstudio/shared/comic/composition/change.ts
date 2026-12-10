@@ -8,7 +8,7 @@ import type { DocOp } from '../ops.js';
 import { compositionById, drawableFor, type CompositionEntry } from './catalog.js';
 import { chooseCompositions, compositionOf, isDrawingNow, isHandLaidOut, suitsBook, type CompositionChoice } from './choose.js';
 import { kidsFamiliesFor } from './family.js';
-import { solvedFor } from './ops.js';
+import { solvedFor, type CompositionOp } from './ops.js';
 import { whyLine } from './why.js';
 
 /** Why a page's layout can't change here (null: it can). A page drawing now waits for its drawing; drawn pages change
@@ -28,11 +28,13 @@ export const layoutLockWords = (lock: Exclude<LayoutLock, null>, n: number): str
         ? `Page ${n}'s frames were placed by hand in the editor, so its layout stays as you set it.`
         : `Page ${n} has no panels yet.`;
 
-/** A page's layout as it is now (the card's before/after and the exact Undo). */
+/** A page's layout as it is now (the card's before/after and the exact Undo): with its frame boxes when any panel has
+ *  one (LAY-2: a cells layout's planned frames), so a page without frames snapshots exactly as before. */
 export const snapshotOf = (page: Page): LayoutSnapshot => ({
   layout: page.layout,
   sizes: page.panels.map((p) => p.size),
-  ...(page.composition ? { composition: { ...page.composition, ...(page.composition.params ? { params: { ...page.composition.params } } : {}) } } : {})
+  ...(page.composition ? { composition: { ...page.composition, ...(page.composition.params ? { params: { ...page.composition.params } } : {}) } } : {}),
+  ...(page.panels.some((p) => !!p.frame?.box) ? { frames: page.panels.map((p) => (p.frame?.box ? { ...p.frame.box } : null)) } : {})
 });
 
 /** A beat named in words ("action", "a quiet moment") or as the enum. */
@@ -138,14 +140,17 @@ export const layoutChangeIsCurrent = (doc: ComicDoc, card: LayoutChangeCard): bo
   }) &&
   (!card.family || (doc.format.layoutFamily === card.family.after && (card.family.variety === undefined || doc.format.layoutVariety === card.family.variety)));
 
-/** The ops that put a change back exactly (the card's Undo). A family the book never had is cleared (null). */
+/**
+ * The ops that put a change back exactly (the card's Undo). A family the book never had is cleared (null). LAY-2: when
+ * either side held frames (a cells layout's planned frames), the earlier frames come back too, null per panel that had
+ * none, so a layout never keeps another layout's frames.
+ */
 export function undoLayoutChange(card: LayoutChangeCard): DocOp[] {
-  const ops: DocOp[] = card.changes.map((c) => ({
-    op: 'page_composition',
-    pageId: c.pageId,
-    composition: c.before.composition ?? null,
-    restore: { layout: c.before.layout, sizes: [...c.before.sizes] }
-  }));
+  const ops: DocOp[] = card.changes.map((c) => {
+    const restore: NonNullable<CompositionOp['restore']> = { layout: c.before.layout, sizes: [...c.before.sizes] };
+    if (c.before.frames || c.after.frames) restore.frames = c.before.frames ? c.before.frames.map((b) => (b ? { ...b } : null)) : c.before.sizes.map(() => null);
+    return { op: 'page_composition', pageId: c.pageId, composition: c.before.composition ?? null, restore };
+  });
   if (card.family) {
     const patch = { layoutFamily: card.family.before ?? null, layoutVariety: card.family.beforeVariety ?? null } as unknown as Partial<ComicDoc['format']>;
     ops.unshift({ op: 'format', patch });

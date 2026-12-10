@@ -15,7 +15,7 @@ import type { Box, ComicDoc, CompositionParams, LayoutBeat, LayoutFamilyId, Layo
 import { artModeOf, LAYOUT_FAMILY_IDS } from '../../../shared/comic/doc';
 import { recropKeep } from '../../../shared/comic/composition/cells';
 import { plannedCellsFor } from '../../../shared/comic/composition/ops';
-import { recropWord, type RecropWord } from './cellsModel';
+import { recropWord, type RecropWord } from '../board/cellsModel';
 import type { LayoutChangeCard, LayoutSnapshot } from '../../../shared/comic/doc';
 import { needMeter } from '../../../shared/comic/density';
 import { drawnLayoutBoxes } from '../../../shared/comic/pageGeometry';
@@ -81,9 +81,12 @@ export const boxesFor = (doc: Pick<ComicDoc, 'format'>, entry: CompositionEntry,
 export const framesFor = (doc: Pick<ComicDoc, 'format'>, page: Pick<Page, 'panels'>, entry: CompositionEntry, params?: CompositionParams): Box[] =>
   plannedCellsFor(doc, page, entry, params)?.boxes ?? boxesFor(doc, entry, params);
 
-/** A layout as a page carries it (a sentence and sizes), drawn as frames: the card's before and after. */
-export const snapshotBoxes = (doc: Pick<ComicDoc, 'format'>, snap: Pick<LayoutSnapshot, 'layout' | 'sizes'>): Box[] =>
-  drawnLayoutBoxes(doc, { layout: snap.layout, panels: snap.sizes.map((size) => ({ size })) as unknown as Panel[] });
+/** A layout as a page carries it, drawn as frames: the card's before and after. Its planned frames when every panel
+ *  has one (a cells layout, LAY-2), else its sentence and sizes. */
+export const snapshotBoxes = (doc: Pick<ComicDoc, 'format'>, snap: Pick<LayoutSnapshot, 'layout' | 'sizes' | 'frames'>): Box[] =>
+  snap.frames && snap.frames.length === snap.sizes.length && snap.frames.every((b): b is Box => !!b)
+    ? snap.frames.map((b) => ({ ...b }))
+    : drawnLayoutBoxes(doc, { layout: snap.layout, panels: snap.sizes.map((size) => ({ size })) as unknown as Panel[] });
 
 const pagesInOrder = (doc: ComicDoc): Page[] => [...doc.pages].sort((a, b) => a.n - b.n);
 

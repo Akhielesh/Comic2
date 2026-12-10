@@ -3543,7 +3543,15 @@ class RenderRun {
             ...(qc ? { qc: { score: 0, checkedAt: 0, issues: ['Panel artwork changed; run a page check to review it.'], panelBoxes: qc.panelBoxes, panelShapes: qc.panelShapes, boxesFrom: qc.boxesFrom, drawnBoxes: qc.drawnBoxes, beats: qc.beats, crosses: qc.crosses } } : {})
           };
         }
-      } : { qcPageId: p.id }),
+      } : {
+        qcPageId: p.id,
+        // Drawn to the layout (LAY-2): a page drawn into its cells keeps its guide cuts through an edit (a marked edit
+        // changes only its region; a whole-page edit keeps the page's layout), so it stays shown in its panels.
+        extraMeta: (doc: ComicDoc): Partial<VersionMeta> => {
+          const cuts = findPage(doc, p.id)?.render.cuts;
+          return cuts?.by === 'guide' && cuts.note !== 'off' ? { cuts } : {};
+        }
+      }),
       implicit: false,
       note: instruction,
       ...(action.safe ? { safe: true } : {}),

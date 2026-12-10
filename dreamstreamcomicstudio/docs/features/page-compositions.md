@@ -87,7 +87,9 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
 - **Free.** No model call and no picture. The chooser runs inside the plan write, so it has no line of its own: the
   writer's activity line says so instead ("Writing the page plan and its layouts", or "Rewriting pages and their
   layouts", `planActivityLabel`). The plan's fit pass runs after it, and a page it lays out again loses its composition
-  (the why line is then honest).
+  (the why line is then honest); an undrawn page whose cells plan it re-lays out loses that plan's frames too, so its
+  board and editor show the rows it will be drawn to (`planLayout.ts` `withoutStaleComposition`; a page set to show
+  its frames keeps them).
 
 ## 4. Why each page looks the way it does
 
@@ -179,8 +181,9 @@ layouts.
   `COMPOSE_LIMITS.kidsEnergy`, in `kidsFamiliesFor(kind)`); a kids strip can change its variety alone or pick Strip.
 - **The layout card** (`layout_change`, `LayoutChangeCard.tsx`): "Pages: Classic → Cinematic, varied" for a family
   change, then each page before → after as small pictures with their names ("and 3 more pages" past four). **Undo**
-  puts every page back exactly while the pages are still as the change left them; after that the card says it can no
-  longer be undone. A settled card is never mounted (`settle.ts`).
+  puts every page back exactly while the pages are still as the change left them (a cells layout's frames, shapes and
+  edges included: the card's before and after carry each panel's frame, `LayoutSnapshot.frames`); after that the card
+  says it can no longer be undone. A settled card is never mounted (`settle.ts`).
 
 ## 8. Data and ops
 
@@ -260,9 +263,13 @@ before LAY-2) and logs `comic_cells_measured {status, score, family, cells}`.
 cells). Off lands with the cuts noted `'off'` and the page stays one picture, as drawn, and the chat says "Page 3 didn't
 follow its layout, so it's shown as drawn and wasn't redrawn. Keep it, or redraw it to the layout from the page."
 Nothing is retried and nothing more is spent. After the page check, `panelizeAfterLetter` slides a guide cut that clips
-a face the check found inside the drawn slack (`faceSafeCuts`; free, path-guarded).
+a face the check found inside the drawn slack (`faceSafeCuts`; free, path-guarded). An edit of the page (whole-page or
+a marked area; a panel edit already did) carries the guide's cuts onto the edited drawing, so a page shown in its
+cells stays in its panels; an edit of a page that came out off stays one picture.
 
-**What the person sees** (`components/comicstudio/layout/`, `cellsModel.ts` holds every word):
+**What the person sees** (the notice and the re-crop in `components/comicstudio/layout/`, loaded on demand; the words
+in `board/cellsModel.ts` and the making sweep in `board/CellsSweep.tsx`, which the board, the editor and the timeline
+import at first paint; no file outside `layout/` imports that folder statically, `tests/config/layoutLazyGuard.test.ts`):
 - While a cells page draws, its card shows its cells over it, each with the making sweep (`CellsSweep`; decoration only,
   under the card's status words, no timer of its own; never in the reader).
 - **Ok:** nothing to say. The page shows in its cells.
@@ -294,7 +301,11 @@ layouts with its panel count, the page's own first. Each card says **Fits the dr
 (`recropKeep`: every new frame keeps at least 80% of its panel's drawn picture; fits sort first). A tap re-crops for
 free: one `page_composition` op that moves only the frames, with the Undo toast ("Page 2 is re-cropped as Big
 reveal."). Shuffle prefers the next layout that fits. After a layout that needs a redraw, **Redraw page 2 to fit this
-layout · price** (`render_pages` with `force` and its quote) is the only spend. Kids read "Page 2 is drawn. Pick a new
+layout · price** (`render_pages` with `force` and its quote) is the only spend. Where cells pages are on, the redraw
+follows the page's cells (its frames). Elsewhere a drawing follows the page's sentence, which a re-crop leaves as it
+was, so the page first leaves its frames and takes the layout's sentence (`page_frames` with `artMode: null` and the
+layout's `page_composition`, one Undo), and then redraws to the layout the person picked; a save that fails spends
+nothing, and a refused redraw puts the frames and the old sentence back at once. Kids read "Page 2 is drawn. Pick a new
 look and the picture is cut to it, free."
 
 ### Readers, print and exports
@@ -355,14 +366,16 @@ to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses withou
   guide cells, the quote's guide reference, ok/loose/off and their ops, the faces check and face-safe reframes,
   `recropKeep`), `catalog.test.ts`, `server/src/comic/panelize/cells.test.ts` (`measureCells` and `gutterScan` on
   synthetic drawings), `jobs.cells.test.ts` (one commit with the cuts by guide, off as drawn with its notice and never
-  retried, the gate's guide reference, a redraw's cuts, the switch off drawing from the row sentence), `prompts.test.ts` and `prompts.samples.test.ts` (the cells branch, classic pages byte for
+  retried, the gate's guide reference, a redraw's cuts, an edit keeping the guide's cuts, the switch off drawing from
+  the row sentence), `change.test.ts` (the card's Undo of a cells layout), `server/src/comic/planLayout.test.ts` (the fit
+  pass drops a stale cells plan's frames), `prompts.test.ts` and `prompts.samples.test.ts` (the cells branch, classic pages byte for
   byte, the guide never pushing a sample out), `actions/panels.test.ts` (Make panels editable: its seeds, one moment,
   its refusals), `sanitize/panels.test.ts` (the switch, cells books, Undo), `publication/snapshot.ship2.test.ts`,
   `routes/comic.routes.test.ts`, `tests/config/envMatrix.test.ts`, `server/scripts/layoutEval.test.ts` (its refusals),
-  `components/comicstudio/compose/cells.test.ts` and `parity.test.ts`, and in `components/comicstudio/layout/`:
-  `cellsModel.test.ts`, `CellsNotice.test.tsx`, `CellsSweep.test.tsx`, `layoutModel.test.ts` and
-  `LayoutSheet.test.tsx` (the re-crop), `LayoutGallery.test.tsx`; `board/PageEditor.test.tsx` (no Layout without the
-  switch), `timeline/BookTimeline.test.tsx` (the menu item) and `qa/app/scenes/composed-page.test.tsx`.
+  `components/comicstudio/compose/cells.test.ts` and `parity.test.ts`, in `components/comicstudio/layout/`:
+  `CellsNotice.test.tsx`, `layoutModel.test.ts` and `LayoutSheet.test.tsx` (the re-crop, and Redraw to fit without
+  cells), `LayoutGallery.test.tsx`; in `board/`: `cellsModel.test.ts`, `CellsSweep.test.tsx`, `PageEditor.test.tsx` (no
+  Layout without the switch); `tests/config/layoutLazyGuard.test.ts` (the lazy folder), `timeline/BookTimeline.test.tsx` (the menu item) and `qa/app/scenes/composed-page.test.tsx`.
 
 ## 14. Left out, and why
 

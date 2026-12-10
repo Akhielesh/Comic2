@@ -1855,6 +1855,12 @@ export interface LayoutSnapshot {
   layout: string;
   sizes: PanelSize[];
   composition?: PageComposition;
+  /**
+   * LAY-2: each panel's frame box (null: no frame), only when some panel had one (a cells layout's planned frames, a
+   * page shown in its frames). The card's Undo puts them back with the sentence, so a page is never left with one
+   * layout's frames under another layout's name.
+   */
+  frames?: (Box | null)[];
 }
 
 /** The layout tools' card (set_page_layout, shuffle_layout, arrange_book): before/after mini pages and one Undo. */

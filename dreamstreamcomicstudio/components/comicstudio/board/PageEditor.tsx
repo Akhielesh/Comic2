@@ -60,7 +60,7 @@ import {
 } from 'lucide-react';
 import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
-import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from '../layout/cellsModel';
+import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';

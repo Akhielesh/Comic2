@@ -21,6 +21,9 @@ import { FamilyPicker } from './FamilySheet';
 import { LayoutChangeChatCard } from './LayoutChangeCard';
 import { framesFor, KIDS_CARDS, layoutSheetView } from './layoutModel';
 import { compositionById } from '../../../shared/comic/composition/catalog';
+import { cellsOn } from '../../../shared/comic/composition/cells';
+import { solvedFor } from '../../../shared/comic/composition/ops';
+import { artModeOf } from '../../../shared/comic/doc';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-layouts' } }) }));
 
@@ -305,6 +308,71 @@ describe('LayoutPicker: a drawn page made editable (LAY-2 re-crop)', () => {
     expect(call).toMatchObject({ type: 'render_pages', pageIds: ['pg_2'], force: true });
     expect(typeof call.quotedUsd).toBe('number');
     expect(screen.getByRole('status').textContent).toMatch(/^Redrawing page 2 as /);
+  });
+
+  /** An editable page of a book without cells (lettering in the art), re-cropped to a layout its drawing doesn't fit. */
+  const misfitNoCells = () => {
+    const base = editable(bookOf((d) => void (d.format = { ...d.format, lettering: 'in_art' })), 'pg_2');
+    expect(cellsOn(base, COMPOSED)).toBe(false);
+    const misfit = layoutSheetView(base, base.pages[1], { more: true }).options.find((o) => o.drawing?.word === 'Needs a redraw to fit')!;
+    expect(misfit).toBeTruthy();
+    const doc = applyOps(base, [pickComposition(base, base.pages[1], misfit.entry, misfit.params)!]);
+    // The re-crop moved only the frames: the sentence the drawing follows is still the old layout's.
+    expect(doc.pages[1].layout).toBe(base.pages[1].layout);
+    return { doc, misfit };
+  };
+
+  it('without cells, Redraw to fit first takes the layout’s sentence and leaves the frames, so the page redraws as the picked layout', async () => {
+    const { doc, misfit } = misfitNoCells();
+    const studio = studioFor(doc, COMPOSED);
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('layout-redraw-fit')).getByRole('button'));
+    });
+    const [ops] = patches(studio);
+    expect(patches(studio)).toHaveLength(1);
+    expect(ops[0]).toEqual({ op: 'page_frames', pageId: 'pg_2', artMode: null });
+    expect(ops[1]).toMatchObject({ op: 'page_composition', pageId: 'pg_2', composition: { id: misfit.entry.id } });
+    const page = applyOps(doc, ops).pages[1];
+    expect(artModeOf(page)).toBe('page');
+    expect(page.composition?.id).toBe(misfit.entry.id);
+    expect(page.layout).toBe(solvedFor(doc, doc.pages[1], doc.pages[1].composition!)!.layout);
+    expect(page.layout).not.toBe(doc.pages[1].layout);
+    const call = (studio.act as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(call).toMatchObject({ type: 'render_pages', pageIds: ['pg_2'], force: true });
+    expect(typeof call.quotedUsd).toBe('number');
+    expect(screen.getByRole('status').textContent).toMatch(/^Redrawing page 2 as /);
+  });
+
+  it('without cells, a refused redraw puts the frames and the old sentence back at once', async () => {
+    const { doc } = misfitNoCells();
+    const studio = studioFor(doc, COMPOSED, vi.fn(async () => ({ ok: false, gated: false }) as never));
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('layout-redraw-fit')).getByRole('button'));
+    });
+    const [ops, back] = patches(studio);
+    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[1][1]).toEqual({ undo: false });
+    const page = applyOps(applyOps(doc, ops), back).pages[1];
+    expect(page.artMode).toBe('panels');
+    expect(page.layout).toBe(doc.pages[1].layout);
+    expect(page.panels.map((p) => p.frame)).toEqual(doc.pages[1].panels.map((p) => p.frame));
+    expect(screen.getByRole('status').textContent).toBe("Page 2 wasn't redrawn, so its layout is back as it was.");
+  });
+
+  it('a save that fails spends nothing', async () => {
+    const { doc } = misfitNoCells();
+    const studio = makeStudio(doc, {
+      caps: COMPOSED,
+      patch: vi.fn(async (_ops: DocOp[], opts?: { onFailed?: () => void }) => opts?.onFailed?.()) as never,
+      act: vi.fn(async () => ({ ok: true, gated: false }) as never)
+    });
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('layout-redraw-fit')).getByRole('button'));
+    });
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toMatch(/wasn't redrawn/);
   });
 });
 

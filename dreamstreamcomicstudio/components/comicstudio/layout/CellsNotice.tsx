@@ -19,7 +19,7 @@ import { pageDrawUsd } from '../board/boardModel';
 import { useCostFormat } from '../board/costFormat';
 import { GhostButton, useClickGuard } from '../board/ui';
 import type { StudioController } from '../types';
-import { cellsNoticeView, keepAsDrawnOps } from './cellsModel';
+import { cellsNoticeView, keepAsDrawnOps } from '../board/cellsModel';
 
 export interface CellsNoticeProps {
   studio: StudioController;
