@@ -210,6 +210,22 @@ describe('ask_user v2', () => {
   });
 });
 
+describe('page layouts are decided, never asked (LAY-1)', () => {
+  it('ask_user refuses a layout question in every voice and points at the free layout tools; the person asking to choose is asked', async () => {
+    for (const voice of ['balanced', 'detailed'] as const) {
+      const ctx = testContext(newSession({ ...plannedDoc(), planStatus: 'approved' }), { caps: ON });
+      const turn = createDirectorTurn({ userText: 'page 2 feels flat', voice: tv(voice) });
+      const out = await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'Which layout should page 2 use?', options: [{ label: 'One big picture' }, { label: 'Three rows' }] });
+      expect(out, voice).toMatch(/^Error: Decide the layout yourself: lay the page out \(set_page_layout/);
+      expect(turn.cards, voice).toHaveLength(0);
+    }
+    const ctx = testContext(newSession({ ...plannedDoc(), planStatus: 'approved' }), { caps: ON });
+    const turn = createDirectorTurn({ userText: 'show me some layout options for page 2', voice: tv('balanced') });
+    expect(await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'Which layout for page 2?', options: [{ label: 'One big picture' }, { label: 'Three rows' }] })).not.toMatch(/^Error/);
+    expect(materialGaps(plannedDoc(), 'page 2 feels flat, change the layout').some((g) => /layout/.test(g))).toBe(false);
+  });
+});
+
 describe('offer_choices (Picked for you)', () => {
   const styleArgs = (extra: Record<string, unknown> = {}) => ({
     about: 'style',
