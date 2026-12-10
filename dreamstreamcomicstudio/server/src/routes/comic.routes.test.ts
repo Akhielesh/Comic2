@@ -983,6 +983,12 @@ describe('POST /projects/:id/stream', () => {
     await new Promise((r) => setTimeout(r, 30));
     // Before the fix this was a Stop: the model call was cancelled and no reply was ever committed.
     expect(abortedDuringCall).toBe(false);
+    // RES-1: coming back mid-turn, the studio's catch-up finds the turn still running (and the comic knows it is under
+    // way, so a restart now would offer Try again instead of losing it).
+    const rev = peekStudioSession('proj-1')!.doc.rev;
+    const back = await (await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-1' })).json();
+    expect(back).toMatchObject({ unchanged: true, rev, live: { turn: true } });
+    expect(peekStudioSession('proj-1')!.doc.lastTurn).toMatchObject({ status: 'running', text: 'draw something' });
     release();
     const docOf = () => store.docs.get('proj-1')!.doc;
     for (let i = 0; i < 100 && docOf().conversation.length < 2; i += 1) await new Promise((r) => setTimeout(r, 20));
@@ -990,6 +996,8 @@ describe('POST /projects/:id/stream', () => {
     expect(session.abort.signal.aborted).toBe(false); // the session was never stopped
     expect(docOf().conversation.map((m) => m.text)).toEqual(['draw something', 'Here is the plan.']);
     expect(docOf().conversation[1].text).not.toContain('(stopped)');
+    // The reply went through: nothing is left to continue.
+    expect(docOf().lastTurn).toBeUndefined();
   });
 
   describe('Stop is scoped to what it says it stops', () => {
@@ -1440,6 +1448,9 @@ describe('parseStreamRequest', () => {
     }
     // A message never carries one.
     expect(parseStreamRequest({ kind: 'message', text: 'hi', confirmedAgoMs: 5_000 })).toEqual({ kind: 'message', text: 'hi' });
+    // RES-1: Try again on a turn that stopped part-way says so; only a literal true counts.
+    expect(parseStreamRequest({ kind: 'message', text: 'hi', resume: true })).toEqual({ kind: 'message', text: 'hi', resume: true });
+    for (const resume of ['true', 1, {}, false]) expect(parseStreamRequest({ kind: 'message', text: 'hi', resume })).toEqual({ kind: 'message', text: 'hi' });
   });
 
   it('passes focus through, keeping only valid parts', () => {
@@ -1868,6 +1879,34 @@ describe('message pipeline: screen → intent router → director', () => {
     llm.script.director = [{ text: 'Sure.' }];
     await stream('proj-1', { kind: 'message', text: 'make Maya taller' });
     expect(runDirectorTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('Try again on a turn that stopped part-way goes back to the Director, never to a free answer (RES-1)', async () => {
+    const doc = plannedDoc();
+    doc.conversation = [
+      { id: 'u0', role: 'user', text: 'show me the pages', at: 1 },
+      { id: 'a0', role: 'assistant', text: "Sorry — I couldn't finish that just now.", at: 2, nextSteps: [{ label: 'Try again', say: 'show me the pages', resume: true }] }
+    ];
+    doc.lastTurn = { status: 'failed', text: 'show me the pages', msgId: 'u0', at: 1, done: ['Planned the pages'] };
+    seed(doc);
+    intent = (text) => (/show me the pages/i.test(text) ? { kind: 'show_pages', reply: '3 pages, 9 panels.', cards: [], nextSteps: [] } : null);
+    llm.script.director = [{ text: 'The pages are planned; here they are.' }];
+    await stream('proj-1', { kind: 'message', text: 'show me the pages', resume: true });
+    expect(runDirectorTurn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runDirectorTurn).mock.calls[0][1]).toMatchObject({ text: 'show me the pages', resume: true });
+    const system = String(llm.calls[0].messages[0].content);
+    expect(system).toContain('RESUME: this message is Try again');
+    expect(system).toContain('RESUME, already done and kept: Planned the pages.');
+    // The turn went through: nothing is left to continue.
+    expect(peekStudioSession('proj-1')!.doc.lastTurn).toBeUndefined();
+  });
+
+  it('a resume flag on other words (or with no failed turn) is an ordinary message: free answers still answer', async () => {
+    seed();
+    intent = (text) => (/show me the pages/i.test(text) ? { kind: 'show_pages', reply: '3 pages, 9 panels.', cards: [], nextSteps: [] } : null);
+    await stream('proj-1', { kind: 'message', text: 'show me the pages', resume: true });
+    expect(runDirectorTurn).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
   });
 
   it('a tapped option is recorded on its card even when the free intent router answers it (no director turn)', async () => {

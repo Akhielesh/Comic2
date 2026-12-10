@@ -2049,9 +2049,49 @@ export interface DirectorDraft {
 /** Longest DirectorDraft.ownerBoot normalizeDoc keeps (a UUID is 36). */
 export const DIRECTOR_DRAFT_OWNER_MAX = 64;
 
+/** Longest LastTurn.text normalizeDoc keeps, and the most LastTurn.done lines (each at most LAST_TURN_LINE_MAX). */
+export const LAST_TURN_TEXT_MAX = 8000;
+export const LAST_TURN_DONE_MAX = 8;
+export const LAST_TURN_LINE_MAX = 160;
+
+/**
+ * The Director turn under way, or the last one that stopped part-way (RES-1, dr-resume item 1). Private: never in a
+ * public snapshot, never shown. Set with the person's message ('running'), cleared with a reply that went through or a
+ * Stop, and 'failed' when the turn could not finish (a model failure, a crash, the studio restarting mid-turn): the
+ * failed reply's Try again then continues it (the RESUME line of the DOC SUMMARY) instead of starting over.
+ */
+export interface LastTurn {
+  status: 'running' | 'failed';
+  /** The person's words the turn answers (Try again sends the same words). */
+  text: string;
+  /** The id of the person's message. */
+  msgId: string;
+  /** When the turn started. */
+  at: number;
+  /** What it had already done when it stopped ("Planned the pages", "page 2 queued"), at most LAST_TURN_DONE_MAX. */
+  done?: string[];
+  /** It queued a drawing before it stopped: its Try again never starts another take of anything. */
+  drew?: true;
+}
+
+/** A well-formed LastTurn, or undefined (a malformed one is dropped, never guessed). */
+export const normalizeLastTurn = (raw: unknown): LastTurn | undefined => {
+  if (!isObject(raw)) return undefined;
+  const status = raw.status === 'running' || raw.status === 'failed' ? raw.status : undefined;
+  const text = typeof raw.text === 'string' ? raw.text.slice(0, LAST_TURN_TEXT_MAX) : '';
+  const msgId = typeof raw.msgId === 'string' && raw.msgId.length <= 80 ? raw.msgId : '';
+  if (!status || !text.trim() || !msgId || typeof raw.at !== 'number' || !Number.isFinite(raw.at)) return undefined;
+  const done = Array.isArray(raw.done)
+    ? raw.done.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim().slice(0, LAST_TURN_LINE_MAX)).slice(0, LAST_TURN_DONE_MAX)
+    : [];
+  return { status, text, msgId, at: raw.at, ...(done.length ? { done } : {}), ...(raw.drew === true ? { drew: true as const } : {}) };
+};
+
 export interface ComicDoc {
   /** Private owner-selected drafting intent. Older projects start in hands-on mode. */
   directorDraft?: DirectorDraft;
+  /** The Director turn under way or the last one that stopped part-way (RES-1). Private; absent on older comics. */
+  lastTurn?: LastTurn;
   /** The comic's plan of work (proposed, running, paused or finished). Private; absent on older comics. */
   workPlan?: WorkPlan;
   v: number;
@@ -3760,6 +3800,10 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   } else {
     delete doc.directorDraft;
   }
+  // The last Director turn (RES-1): absent stays absent; a malformed one is dropped.
+  const lastTurn = input.lastTurn === undefined ? undefined : normalizeLastTurn(input.lastTurn);
+  if (lastTurn) doc.lastTurn = lastTurn;
+  else delete doc.lastTurn;
   // Plan of work: absent stays absent (older comics); a malformed one is dropped, never guessed.
   const workPlan = input.workPlan === undefined ? undefined : normalizeWorkPlan(input.workPlan);
   if (workPlan) doc.workPlan = workPlan;
