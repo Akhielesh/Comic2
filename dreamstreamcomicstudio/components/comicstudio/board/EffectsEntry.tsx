@@ -1,7 +1,8 @@
 // The way into the Effects drawer from the page editor (fn-effects; docs/features/pro-edit.md § Effects for everyone):
 // "Effects · Free" beside Layout and Page design in the page actions, on a drawn page whose art the owner may see. Thin:
-// the drawer and its catalogue load when it first opens (editor/assets/EffectsDrawer), so the editor's first load never
-// carries them.
+// the drawer (its tiles, previews and sound words: editor/assets/EffectsDrawer) loads when it first opens. Only the tile
+// catalogue's metadata (shared/comic/assets/effects: names and parameters, no drawing code) ships with the editor, for
+// the one rule of where effects go (effectsCanGoOn); the fx registry it reads is already there for the page's overlays.
 
 import React, { Suspense, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';

@@ -37,9 +37,25 @@ const names = (s: Setup) => buildTurnToolset(s.ctx, s.turn, toolGroups()).tools.
 
 describe('when the effects group is offered', () => {
   it('on a turn about effects or sound words, with a drawn page; every other turn is as it was', () => {
-    for (const say of ['make it rain on page 1', 'add speed lines to panel 2 of page 1', 'put hearts around Maya on page 2', 'a BOOM in panel 3', 'take the snow off page 2', 'add some sound effects'])
+    for (const say of [
+      'make it rain on page 1',
+      'add speed lines to panel 2 of page 1',
+      'put hearts around Maya on page 2',
+      'a BOOM in panel 3',
+      'take the snow off page 2',
+      'add some sound effects',
+      // The ways people ask that the tiles' own words already name: one heart, "it rains", the sound itself.
+      'put a heart over Maya on page 2',
+      'it rains on page 1',
+      'snowfall on page 2',
+      'add a POW in panel 2',
+      'add a CRASH to panel 3',
+      'add a SPLASH! sound in panel 1',
+      'BAM! in the last panel'
+    ])
       expect(effectsToolGroup.when!(setup(bookDoc(), say).ctx, createDirectorTurn({ userText: say })), say).toBe(true);
-    for (const say of ['draw page 3', 'make Maya taller', 'shuffle page 2']) expect(effectsToolGroup.when!(setup(bookDoc(), say).ctx, createDirectorTurn({ userText: say })), say).toBe(false);
+    for (const say of ['draw page 3', 'make Maya taller', 'shuffle page 2', 'give her bangs on page 2', 'make the reveal more dramatic', 'zoom in on panel 2'])
+      expect(effectsToolGroup.when!(setup(bookDoc(), say).ctx, createDirectorTurn({ userText: say })), say).toBe(false);
     // No drawn page yet: nothing to put an effect on.
     expect(effectsToolGroup.when!(setup(plannedDoc()).ctx, createDirectorTurn({ userText: 'make it rain' }))).toBe(false);
   });
@@ -52,6 +68,8 @@ describe('when the effects group is offered', () => {
     expect(effectsToolGroup.tools(s.ctx, s.turn).map((t) => t.cost)).toEqual(['free', 'free', 'free']);
     expect(effectsToolGroup.promptRules!(s.session.doc)).toBe(EFFECTS_RULE);
     expect(EFFECTS_RULE).toMatch(/FREE/);
+    // FREE first, never over the person's own ask: an effect painted into the art is a redraw, quoted as usual.
+    expect(EFFECTS_RULE).toMatch(/unless the person asks for the effect painted into the art itself; then quote the redraw/);
     expect(GROUP_HINTS.effects?.test('make it rain on page 3')).toBe(true);
     expect(names(setup(bookDoc(), 'make Maya taller'))).not.toContain('add_effect');
   });
@@ -111,6 +129,21 @@ describe('remove_effects', () => {
     expect(await remove(s, { pages: [1] })).toBe('Removed 2 effects from page 1. Free; Undo is on the receipt.');
     expect(effectsOn(s.session.doc.pages[0])).toEqual([]);
   });
+
+  it('a locked effect stays (as the drawer and the handles keep it), named with how to unlock it', async () => {
+    const s = setup(bookDoc(), 'take the effects off page 1');
+    await add(s, { pages: [1], effect: 'rain' });
+    const page = s.session.doc.pages[0];
+    const kept = effectsOn(page).find((l) => l.clip === page.panels[1].id)!;
+    // Locked in Pro Layers ("lock it so it stays put").
+    s.session.commit([{ op: 'layer', pageId: page.id, id: kept.id, patch: { locked: true } }]);
+    expect(await remove(s, { pages: [1] })).toBe(
+      'Removed 2 effects from page 1. Free; Undo is on the receipt. Rain in page 1 panel 2 is locked, so it stayed. Unlock it in Layers to remove it.'
+    );
+    expect(effectsOn(s.session.doc.pages[0]).map((l) => l.id)).toEqual([kept.id]);
+    expect(await remove(s, { pages: [1], effect: 'rain' })).toBe('Rain in page 1 panel 2 is locked, so it stayed. Unlock it in Layers to remove it.');
+    expect(effectsOn(s.session.doc.pages[0]).map((l) => l.id)).toEqual([kept.id]);
+  });
 });
 
 describe('add_sound_word', () => {
@@ -137,6 +170,27 @@ describe('the work receipt', () => {
     const receipt = buildReceipt({ commits: [{ before, ops: added.map((l) => ({ op: 'layer', pageId: 'pg_1', id: l.id, patch: l })) }], doc: s.session.doc });
     expect(receipt?.items.map((i) => i.label)).toEqual(['Added hearts']);
     expect(receipt?.items[0].undo?.length).toBeGreaterThan(0);
+  });
+
+  it('words weather spread over every panel by its name ("make it rain on page 1"), adding and taking it off', async () => {
+    const s = setup();
+    const before = s.session.doc;
+    await add(s, { pages: [1], effect: 'rain' });
+    const rain = s.session.doc.pages[0].layers!.filter((l) => l.kind === 'effect');
+    expect(rain).toHaveLength(3);
+    const added = buildReceipt({ commits: [{ before, ops: rain.map((l) => ({ op: 'layer' as const, pageId: 'pg_1', id: l.id, patch: l })) }], doc: s.session.doc });
+    expect(added?.items.map((i) => i.label)).toEqual(['Added rain to 3 panels']);
+    const withRain = s.session.doc;
+    await remove(s, { pages: [1], effect: 'rain' });
+    const removed = buildReceipt({ commits: [{ before: withRain, ops: rain.map((l) => ({ op: 'layer' as const, pageId: 'pg_1', id: l.id, patch: null })) }], doc: s.session.doc });
+    expect(removed?.items.map((i) => i.label)).toEqual(['Removed rain from 3 panels']);
+    // Mixed effects are counted.
+    const mixedBefore = s.session.doc;
+    await add(s, { pages: [1], effect: 'snow', panel: 1 });
+    await add(s, { pages: [1], effect: 'hearts', panel: 2 });
+    const mixed = s.session.doc.pages[0].layers!.filter((l) => l.kind === 'effect');
+    const counted = buildReceipt({ commits: [{ before: mixedBefore, ops: mixed.map((l) => ({ op: 'layer' as const, pageId: 'pg_1', id: l.id, patch: l })) }], doc: s.session.doc });
+    expect(counted?.items.map((i) => i.label)).toEqual(['Added 2 effects']);
   });
 
   it('says both when one turn swaps an effect for another', async () => {

@@ -71,6 +71,47 @@ describe('at 360 px (a phone)', () => {
     expect(sent[0][0]).toMatchObject({ op: 'layer', pageId: 'pg_fx_1', patch: { kind: 'effect', clip: 'pn_fx_1', name: 'Rain', fx: { gen: 'rain' } } });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('scrolls in the sheet’s own body, never a second scroller inside it that the half detent would cut off', () => {
+    renderAt(PHONE);
+    const drawer = screen.getByTestId('effects-drawer');
+    expect(drawer.className).not.toMatch(/overflow-y-auto|max-h-/);
+    // The status line, the free footer and "On panel 1" are in the one scroll box with the tiles.
+    const scroller = drawer.parentElement!;
+    expect(scroller.className).toMatch(/overflow-y-auto/);
+    for (const id of ['effects-here', 'effects-status']) expect(scroller.contains(within(drawer).getByTestId(id))).toBe(true);
+  });
+});
+
+describe('on a page effects can’t go on', () => {
+  it('every host (the drawer, the Pro Assets panel) says why in place of the tiles: undrawn, being drawn, held back', async () => {
+    const at = (render: ComicDoc['pages'][number]['render']) => {
+      const doc = effectsDemoDoc();
+      doc.pages[0] = { ...doc.pages[0], render };
+      return doc;
+    };
+    const base = effectsDemoDoc().pages[0].render;
+    const cases: [ComicDoc, RegExp][] = [
+      [at({ status: 'none', history: [] }), /Draw this page first/],
+      [at({ status: 'rendering', history: [] }), /being drawn/],
+      [at({ ...base, asset: { ...base.asset!, safety: { quarantined: true, at: 1 } } }), /safety check/]
+    ];
+    for (const [doc, words] of cases) {
+      const studio = makeStudio(doc);
+      render(<EffectsPicker studio={studio} doc={doc} page={doc.pages[0]} />);
+      expect(screen.getByTestId('effects-page-note').textContent).toMatch(words);
+      expect(document.querySelectorAll('[data-tile]')).toHaveLength(0);
+      cleanup();
+    }
+    // The Pro workspace's Assets panel is the same picker, so an undrawn page there takes no effect either.
+    const { Panel } = await loadPanel();
+    const undrawn = cases[0][0];
+    const studio = makeStudio(undrawn);
+    render(<Panel {...({ studio, sourceDoc: undrawn, sourcePage: undrawn.pages[0], selectLayers: vi.fn() } as unknown as React.ComponentProps<typeof Panel>)} />);
+    expect(screen.getByTestId('effects-page-note').textContent).toMatch(/Draw this page first/);
+    expect(document.querySelectorAll('[data-tile]')).toHaveLength(0);
+    expect(calls(studio)).toHaveLength(0);
+  });
 });
 
 describe('at 1024 px (a desktop)', () => {

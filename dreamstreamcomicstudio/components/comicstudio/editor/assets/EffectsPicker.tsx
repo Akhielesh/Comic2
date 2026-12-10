@@ -26,6 +26,7 @@ import {
   areaOf,
   effectGroupsView,
   effectsHere,
+  effectsPageNote,
   previewDocFor,
   soundWordsBlocked,
   startPanelOf,
@@ -115,7 +116,10 @@ export const EffectsPicker: React.FC<EffectsPickerProps> = ({ studio, doc, page,
   const [own, setOwn] = useState('');
   // The effect drawings load once, lazily (compose's loader); the tiles re-compose when they arrive.
   const [tick, setTick] = useState(0);
+  // Effects go only on a drawn page whose art the owner may see (effectsCanGoOn): elsewhere the picker says why instead.
+  const pageNote = effectsPageNote(page);
   useEffect(() => {
+    if (pageNote) return;
     const probe = previewDocFor(doc, page, 'rain', 'page')?.pages.find((p) => p.id === page.id);
     if (!probe || !fxDrawingsPending(probe)) return;
     let live = true;
@@ -125,7 +129,7 @@ export const EffectsPicker: React.FC<EffectsPickerProps> = ({ studio, doc, page,
     return () => {
       live = false;
     };
-  }, [doc, page]);
+  }, [doc, page, pageNote]);
 
   const imageUrl = page.render.asset ? studio.urlFor(page.render.asset, { width: 480 }) : undefined;
   const groups = useMemo(() => effectGroupsView(), []);
@@ -172,6 +176,17 @@ export const EffectsPicker: React.FC<EffectsPickerProps> = ({ studio, doc, page,
 
   const sfxFont = cssFontFamily(doc.format?.language || 'en', 'sfx');
   const tileLabel = (name: string) => `Add ${name.toLowerCase()} to ${placeWords}`;
+
+  if (pageNote) {
+    return (
+      <div className={cn('flex min-w-0 flex-col gap-2', INK, className)} data-testid={testId}>
+        <p className={cn('m-0 text-[13px] leading-snug', MUTED)} data-testid="effects-page-note">
+          {pageNote}
+        </p>
+        <p className={cn('m-0 text-[11.5px]', MUTED)}>{PRO_FREE_FOOTER}</p>
+      </div>
+    );
+  }
 
   return (
     <div className={cn('flex min-w-0 flex-col gap-3', INK, className)} data-testid={testId}>

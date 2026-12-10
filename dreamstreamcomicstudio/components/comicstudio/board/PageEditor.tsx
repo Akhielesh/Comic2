@@ -92,7 +92,7 @@ import {
   useBalloonTransformKit
 } from '../editor/proLazy';
 import type { DockTabId, ProDrawerId } from '../editor/ProWorkspace';
-import { TOOL_LINE_KIND, isEditableTarget, isLetteringTool, selectionHoldsArrows, shellShortcut, type ProTool } from '../editor/keys';
+import { TOOL_LINE_KIND, fromOtherDialog, isEditableTarget, isLetteringTool, selectionHoldsArrows, shellShortcut, type ProTool } from '../editor/keys';
 import type { StudioSelection } from '../types';
 import { dirOf, languageSpec } from '../../../shared/comic/languages';
 import type { StudioController } from '../types';
@@ -1483,11 +1483,23 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         e.preventDefault();
         e.stopPropagation();
         selection.clear();
+      } else if (
+        holdsOverlaysOn(studioSelRef.current, sourcePage.id) &&
+        !isEditableTarget(e.target) &&
+        !inspectorPanelRef.current?.contains(e.target as Node | null) &&
+        !fromOtherDialog(e.target, canvasAreaRef.current)
+      ) {
+        // An overlay or panel picked (the Effects drawer, Layers, the handles): Esc lets go of it first. A sheet or
+        // popover over the editor (the Effects drawer, Layers) takes its own Esc first.
+        e.preventDefault();
+        e.stopPropagation();
+        selection.clear();
+        studio.setSelection?.(null);
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [addKind, editingLineId, selection, trayOpen, menu, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [addKind, editingLineId, selection, trayOpen, menu, mode, sourcePage.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // F6 moves between the selected balloon (or anywhere in the editor) and the open lettering panel, both ways.
   useEffect(() => {
@@ -1715,6 +1727,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // 40 % of the stage and scrolls inside, so the page keeps the rest), takes a 300 px right rail on a landscape phone wide
   // enough to keep ≥ 60 % for the page, and floats beside the panel elsewhere.
   const layoutOn = mode === 'layout' && layoutView.on;
+  /** fn-effects: the selected overlay's handles show on the page (not while marking up, in Layout mode or placing a shape). */
+  const overlayHandlesOn = !!handleLayerId && mode !== 'markup' && !layoutOn && !(pro.pro && tool === 'shapes');
   const layoutPresentation = presentationFor({ phone: layout.kind === 'phone' || layout.kind === 'phone-landscape', landscape: layout.kind === 'phone-landscape', width: body.width || undefined });
   const layoutDockH = !layoutOn ? 0 : layoutPresentation === 'dock' ? Math.round(layoutDock.height) : layoutPresentation === 'popover' ? layoutPopDockH : 0;
   const canvasBottom: number | string = !layoutDockH ? canvasFoot : typeof canvasFoot === 'number' ? canvasFoot + layoutDockH : `calc(${canvasFoot} + ${layoutDockH}px)`;
@@ -2130,8 +2144,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                 page={stagePage}
                 imageUrl={imageUrl}
                 // The editor's hit layer reaches past the art (44 px halos and handles on edge balloons; Layout mode's
-                // grab pills on the page's edge); the stage (TouchCanvas) clips, the page box must not.
-                className={letteringEditable || layoutOn ? 'overflow-visible' : undefined}
+                // grab pills on the page's edge; a selected overlay's corner handles and bar, in_art comics too); the
+                // stage (TouchCanvas) clips, the page box must not.
+                className={letteringEditable || layoutOn || overlayHandlesOn ? 'overflow-visible' : undefined}
                 editable={letteringEditable}
                 onBalloonChange={onBalloonChange}
                 onLetteringOps={apply}
@@ -2184,7 +2199,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                     <ShapePlaceLayerLazy doc={doc} page={sourcePage} onPlace={placeShape} onRefused={setNotice} />
                   </Suspense>
                 )}
-                {handleLayerId && mode !== 'markup' && !layoutOn && !(pro.pro && tool === 'shapes') && (
+                {overlayHandlesOn && handleLayerId && (
                   <Suspense fallback={null}>
                     <OverlayHandlesLazy
                       doc={doc}

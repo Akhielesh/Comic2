@@ -442,9 +442,17 @@ const pageLabel = (id: string, entries: readonly Entry[], before: ComicDoc, afte
     const name = effectNameOf(l);
     return name ? name[0].toLowerCase() + name.slice(1) : 'an effect';
   };
+  /** One effect by name; one effect in several panels ("make it rain" puts rain in each) by name and count; else a count. */
+  const fxWords = (verb: 'Added' | 'Removed', items: readonly PageLayer[]): string => {
+    if (items.length === 1) return `${verb} ${fxName1(items[0])}`;
+    const names = new Set(items.map(fxName1));
+    const panels = new Set(items.map((l) => l.clip));
+    if (names.size === 1 && items.every((l) => l.clip) && panels.size === items.length) return `${verb} ${[...names][0]} ${verb === 'Added' ? 'to' : 'from'} ${plural(items.length, 'panel')}`;
+    return `${verb} ${plural(items.length, 'effect')}`;
+  };
   // One turn can add some and take others off ("swap the rain for snow"): both are said.
-  if (fxAdded.length) parts.push(fxAdded.length === 1 ? `Added ${fxName1(fxAdded[0])}` : `Added ${plural(fxAdded.length, 'effect')}`);
-  if (fxGone.length) parts.push(fxGone.length === 1 ? `Removed ${fxName1(fxGone[0])}` : `Removed ${plural(fxGone.length, 'effect')}`);
+  if (fxAdded.length) parts.push(fxWords('Added', fxAdded));
+  if (fxGone.length) parts.push(fxWords('Removed', fxGone));
   if (!fxAdded.length && !fxGone.length && [...fxNow].some(([lid, l]) => !same(fxWas.get(lid), l))) parts.push('Effects changed');
   const fields = changedKeys(was, now, ['summary', 'layout', 'chapterTitle'], ['panels', 'render', 'balloons', 'id', 'n', 'layers', 'motion', 'continuity', 'artMode', 'frameStyle']);
   if (fields.includes('summary')) parts.push('New page summary');

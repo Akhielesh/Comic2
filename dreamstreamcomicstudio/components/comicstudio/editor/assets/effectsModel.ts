@@ -10,6 +10,7 @@ import {
   SOUND_WORDS,
   effectNameOf,
   effectTileOps,
+  effectsCanGoOn,
   effectsOn,
   panelBoxOf,
   soundWordBlocked,
@@ -17,6 +18,22 @@ import {
   type EffectTileGroup,
   type SoundWord
 } from '../../../../shared/comic/assets/effects';
+import { canServeToOwner } from '../../../../shared/comic/safety';
+
+/**
+ * Why effects can't go on this page, in words, or undefined when they can (effectsCanGoOn: the one rule the Effects button
+ * and the Director's tools follow). Every host of the picker shows it in place of the tiles: the drawer, and the Pro
+ * workspace's Assets panel, which is open on any page.
+ */
+export const effectsPageNote = (page: Page): string | undefined => {
+  if (effectsCanGoOn(page)) return undefined;
+  const r = page.render;
+  if (r.status === 'queued' || r.status === 'rendering') return 'This page is being drawn. Effects go on once it’s done.';
+  if (r.status === 'ready' && r.asset?.path && !canServeToOwner(r.asset)) return 'The safety check is holding this page’s art back, so effects can’t go on it.';
+  if (r.status === 'stale' && r.asset?.path) return 'This page’s drawing is out of date. Effects go on once it’s drawn again.';
+  if (!page.panels.length) return 'Effects go in panels, and this page has none yet.';
+  return 'Effects go over a drawn page. Draw this page first.';
+};
 
 /** Where an effect goes: a panel by id, or the whole page. */
 export type EffectWhere = { panelId: string } | 'page';

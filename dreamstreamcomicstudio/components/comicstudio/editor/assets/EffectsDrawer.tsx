@@ -47,7 +47,9 @@ export const EffectsDrawer: React.FC<EffectsDrawerProps> = ({ studio, pageId, op
         setShown(p);
       }}
     >
-      <div className="max-h-[min(70vh,640px)] overflow-y-auto overscroll-contain p-3" data-testid="effects-drawer" data-presentation={shownAs.current}>
+      {/* No scroller of its own: the sheet scrolls it (the bottom sheet's body, the side sheet's, the popover's surface),
+          so nothing nests a second scroll box that would cut its end off at the half detent. */}
+      <div className="p-3" data-testid="effects-drawer" data-presentation={shownAs.current}>
         <EffectsPicker
           studio={studio}
           doc={doc}

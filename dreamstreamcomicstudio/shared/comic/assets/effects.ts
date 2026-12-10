@@ -55,15 +55,15 @@ const tile = (id: string, name: string, group: EffectTileGroup, gen: string, see
 
 /** The 12 effect tiles, in drawer order. */
 export const EFFECT_TILES: readonly EffectTile[] = Object.freeze([
-  tile('rain', 'Rain', 'weather', 'rain', 401, 'fill', ['rain', 'raining', 'rainy', 'storm', 'drizzle', 'downpour']),
-  tile('snow', 'Snow', 'weather', 'snow', 402, 'fill', ['snow', 'snowing', 'snowy', 'snowflakes', 'blizzard', 'winter']),
+  tile('rain', 'Rain', 'weather', 'rain', 401, 'fill', ['rain', 'raining', 'rainy', 'raindrops', 'storm', 'drizzle', 'downpour']),
+  tile('snow', 'Snow', 'weather', 'snow', 402, 'fill', ['snow', 'snowing', 'snowy', 'snowflakes', 'snowfall', 'blizzard', 'winter']),
   tile('petals', 'Petals', 'weather', 'petals', 403, 'fill', ['petals', 'blossom', 'blossoms', 'sakura', 'cherry blossom', 'flowers falling']),
-  tile('sparkles', 'Sparkles', 'weather', 'sparkle', 405, 'fill', ['sparkles', 'sparkle', 'sparkly', 'glitter', 'magic', 'twinkle', 'shine']),
+  tile('sparkles', 'Sparkles', 'weather', 'sparkle', 405, 'fill', ['sparkles', 'sparkle', 'sparkly', 'sparkling', 'glitter', 'magic', 'twinkle', 'twinkling', 'shine']),
   tile('speed-lines', 'Speed lines', 'action', 'speed-lines', 101, 'fill', ['speed lines', 'motion lines', 'speed', 'fast', 'zoom', 'rush']),
   tile('focus-lines', 'Focus lines', 'action', 'focus-lines', 105, 'fill', ['focus lines', 'action lines', 'focus', 'dramatic', 'shock', 'reveal']),
   tile('burst', 'Burst', 'action', 'burst', 201, 'centre', ['burst', 'starburst', 'pow', 'bang', 'impact'], { points: 14, inner: 0.58, jitter: 0.2 }),
   tile('shock-rings', 'Shock rings', 'action', 'shock-rings', 208, 'fill', ['shock rings', 'shockwave', 'shock wave', 'ripples', 'ring'], { rings: 3, wobble: 0.35 }),
-  tile('sweat', 'Sweat', 'feelings', 'emanata', 301, 'mark', ['sweat', 'sweating', 'sweat drops', 'nervous', 'worried'], { symbol: 'sweat', count: 3, arrange: 'arc', fill: '#8ecae6' }),
+  tile('sweat', 'Sweat', 'feelings', 'emanata', 301, 'mark', ['sweat', 'sweating', 'sweaty', 'sweat drops', 'nervous', 'worried'], { symbol: 'sweat', count: 3, arrange: 'arc', fill: '#8ecae6' }),
   tile('hearts', 'Hearts', 'feelings', 'emanata', 305, 'mark', ['hearts', 'heart', 'love', 'in love', 'crush'], { symbol: 'heart', count: 5, arrange: 'rise', fill: '#e63946', size: 0.2 }),
   tile('anger', 'Anger marks', 'feelings', 'emanata', 304, 'mark', ['anger marks', 'anger mark', 'anger', 'angry', 'cross', 'furious', 'vein'], { symbol: 'anger', count: 2, arrange: 'scatter', size: 0.34, color: '#d62828' }),
   tile('torn-paper', 'Torn paper', 'border', 'frame-border', 509, 'fill', ['torn paper', 'torn edge', 'torn', 'ripped', 'paper edge', 'collage'], { style: 'torn', weight: 0.03, inset: 0, roughness: 0.7, color: '#f4ecd8' })
@@ -239,12 +239,38 @@ export const soundWordOps = (doc: Pick<ComicDoc, 'format'>, page: Page, panelId:
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
+/** The sound itself, as people type it ("add a POW", "a CRASH in panel 3"). Never plural-tolerant: "bangs" is hair. */
+const ONOMATOPOEIA: readonly string[] = [
+  'boom', 'kaboom', 'kapow', 'pow', 'bam', 'blam', 'bang', 'crash', 'smash', 'splash', 'splat', 'zap', 'wham', 'whack',
+  'thwack', 'thud', 'bonk', 'crack', 'krak', 'whoosh', 'swoosh', 'zing', 'vroom'
+];
+/** Words for effects that no tile carries ("an effect", "sound words", "ripped edges"). */
+const HINT_EXTRA: readonly string[] = ['effect', 'sound effect', 'sound word', 'sfx', 'onomatopoeia', 'angry mark', 'ripped edge'];
+/** Tile words too everyday to offer the effects tools alone ("make it more dramatic", "she's in love", "ripped jeans");
+ *  the tools still read them once offered (effectTileByWords). */
+const HINT_SKIPS: ReadonlySet<string> = new Set([
+  'magic', 'shine', 'fast', 'zoom', 'rush', 'speed', 'focus', 'dramatic', 'shock', 'reveal', 'impact', 'ring', 'nervous',
+  'worried', 'love', 'in love', 'crush', 'anger', 'angry', 'cross', 'furious', 'vein', 'winter', 'torn', 'ripped', 'collage'
+]);
+const escapeRe = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A word and its plural, with or without its space ("heart" → hearts; "speed lines" → speed line, speedlines, speed-lines). */
+const hintAlt = (w: string): string => `${escapeRe(w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w).replace(/ /g, '[ -]?')}(?:e?s)?`;
+
 /**
- * A turn about effects or sound words ("make it rain on page 3", "add speed lines to panel 2", "a BOOM in the last
- * panel"): the Director's effects group is offered on it (with a drawn page), and GROUP_HINTS.effects reads the same list.
+ * A turn about effects or sound words ("make it rain on page 3", "put a heart over Maya", "add a POW in panel 2"): the
+ * Director's effects group is offered on it (with a drawn page), and GROUP_HINTS.effects reads the same expression. One
+ * source: every tile's name, id and words (less the everyday ones in HINT_SKIPS), plural-tolerant, and the sounds as
+ * typed (a tile word that is a sound, "pow" or "bang", reads as the sound).
  */
-export const EFFECT_HINT_RE =
-  /\b(?:effects?|rain(?:ing|y|drops?)?|snow(?:ing|y|flakes?)?|blizzard|petals?|blossoms?|sakura|sparkl(?:e|es|y|ing)|glitter|twinkl(?:e|es|ing)|speed ?lines?|motion lines?|focus lines?|action lines?|(?:star)?bursts?|shock ?(?:rings?|waves?)|ripples?|sweat(?:ing|y| drops?)?|hearts|anger marks?|angry marks?|torn(?:[- ]paper| edges?)?|ripped edges?|sound (?:effects?|words?)|sfx|onomatopoeia|boom|whoosh|krak|kaboom|kapow)\b/i;
+export const EFFECT_HINT_RE = new RegExp(
+  `\\b(?:${[
+    ...new Set([...HINT_EXTRA, ...EFFECT_TILES.flatMap((t) => [t.name.toLowerCase(), t.id.replace(/-/g, ' '), ...t.words])].filter((w) => !HINT_SKIPS.has(w) && !ONOMATOPOEIA.includes(w)).map(hintAlt)),
+    ...ONOMATOPOEIA.map(escapeRe)
+  ]
+    .sort((a, b) => b.length - a.length)
+    .join('|')})\\b`,
+  'i'
+);
 
 /** The tile a phrase names ("rainy" → Rain, "speed lines" → Speed lines), or undefined. */
 export const effectTileByWords = (words: string): EffectTile | undefined => {

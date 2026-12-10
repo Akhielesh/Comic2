@@ -25,6 +25,9 @@
 // LAY-2 (deliberate, flag-independent, refreshed): a drawn page shown as one picture offers "Make panels editable" (free,
 // for everyone) in the page card's footer and in the editor's Page actions. Pinned by board/cellsModel.test.ts and
 // timeline/BookTimeline.test.tsx.
+//
+// fn-effects (deliberate, flag-independent, refreshed): a drawn page's Page actions offer "Effects · Free" (the Effects
+// drawer, for everyone). Pinned by board/PageEditor.effects.test.tsx and editor/assets/EffectsDrawer.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

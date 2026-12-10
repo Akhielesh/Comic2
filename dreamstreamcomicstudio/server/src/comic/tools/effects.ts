@@ -8,7 +8,8 @@
 //                       of the page, other effects take the panel named (a one-panel page needs none), whole_page puts
 //                       one over the page. Undrawn pages are named and left alone; an effect already there is kept.
 //   remove_effects {pages, panel?, effect?}
-//                       FREE — the effects on those pages (one panel, one kind, or all of them).
+//                       FREE — the effects on those pages (one panel, one kind, or all of them). A locked effect
+//                       (Pro Layers) stays, named, as the drawer and the handles keep it.
 //   add_sound_word {page, panel?, word, look?}
 //                       FREE — a sound word (an sfx line in one of the base faces) placed in the panel; overlay
 //                       lettering only (painted-in lettering needs a redraw, which is paid and not this tool).
@@ -43,7 +44,7 @@ import { commitGuarded } from './lettering.js';
 
 /** The group's prompt rule (only while it is offered). */
 export const EFFECTS_RULE =
-  'EFFECTS: rain, snow, petals, sparkles, speed lines, focus lines, a burst, shock rings, sweat, hearts, anger marks, a torn-paper edge and sound words (BOOM, WHOOSH, KRAK, or theirs) are FREE overlays on drawn art: add_effect, remove_effects, add_sound_word. Never redraw or edit_page for them. Weather fills every panel of the page unless they name one; the others go in the panel they name. Say what you added in one short clause; Undo is on the receipt.';
+  'EFFECTS: rain, snow, petals, sparkles, speed lines, focus lines, a burst, shock rings, sweat, hearts, anger marks, a torn-paper edge and sound words (BOOM, WHOOSH, KRAK, or theirs) are FREE overlays on drawn art: add_effect, remove_effects, add_sound_word. Use them, never a redraw or edit_page, unless the person asks for the effect painted into the art itself; then quote the redraw as usual. Weather fills every panel of the page unless they name one; the others go in the panel they name. Say what you added in one short clause; Undo is on the receipt.';
 
 const int = (v: unknown): number | undefined => {
   const n = typeof v === 'string' && v.trim() ? Number(v) : v;
@@ -60,6 +61,8 @@ const lower = (s: string): string => (s ? s[0].toLowerCase() + s.slice(1) : s);
 const cap = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const list = (words: readonly string[]): string => (words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 const panelWords = (ns: readonly number[]): string => (ns.length === 1 ? `panel ${ns[0]}` : `panels ${list(ns.map(String))}`);
+/** An effect by name and place ("rain in page 2 panel 1"). */
+const effectWhere = (page: Page, l: PageLayer): string => `${lower(effectNameOf(l))} in page ${page.n}${l.clip ? ` panel ${page.panels.find((p) => p.id === l.clip)?.n ?? '?'}` : ''}`;
 
 /** The tile an argument names: its id, or the words for it ("rainy"). */
 const tileArg = (v: unknown): EffectTile | undefined => effectTileOf(v) ?? (typeof v === 'string' ? effectTileByWords(v) : undefined);
@@ -173,22 +176,30 @@ export function removeEffectsTool(ctx: StudioContext, turn: DirectorTurn): Direc
       const panelN = int(args.panel);
       const ops: DocOp[] = [];
       const gone: string[] = [];
+      /** Locked effects (Pro Layers: "so it stays put"): kept, as the drawer's Remove and the handles keep them. */
+      const kept: string[] = [];
       for (const page of pages) {
         const panel = panelN === undefined ? undefined : page.panels.find((p) => p.n === panelN);
         if (panelN !== undefined && !panel) throw toolArgError(`Page ${page.n} has panels 1–${page.panels.length}.`);
         const layers = effectsOn(page, panel ? panel.id : undefined).filter((l) => !tile || tileOfLayer(l)?.id === tile.id);
-        ops.push(...removeEffectOps(page, layers.map((l) => l.id)));
-        if (layers.length) gone.push(`page ${page.n}`);
+        const free = layers.filter((l) => !l.locked);
+        kept.push(...layers.filter((l) => l.locked).map((l) => effectWhere(page, l)));
+        ops.push(...removeEffectOps(page, free.map((l) => l.id)));
+        if (free.length) gone.push(`page ${page.n}`);
       }
+      const keptNote = kept.length
+        ? `${cap(list(kept))} ${kept.length === 1 ? 'is locked, so it stayed. Unlock it' : 'are locked, so they stayed. Unlock them'} in Layers to remove ${kept.length === 1 ? 'it' : 'them'}.`
+        : '';
+      if (!ops.length && keptNote) return keptNote;
       if (!ops.length) {
         const what = tile ? lower(tile.name) : 'effects';
         const have = pages.flatMap((p) => effectsOn(p).map((l) => `${effectNameOf(l)} (page ${p.n}${l.clip ? ` panel ${p.panels.find((pn) => pn.id === l.clip)?.n ?? '?'}` : ''})`));
         return `No ${what} there${panelN !== undefined ? ` in panel ${panelN}` : ''}.${have.length ? ` On ${pages.length === 1 ? 'that page' : 'those pages'}: ${have.slice(0, 8).join(', ')}.` : ''}`;
       }
       const g = commitGuarded(ctx, turn, ops, tile ? `Remove ${lower(tile.name)}` : 'Remove effects');
-      if (!g.allowed.length) return g.note;
+      if (!g.allowed.length) return [g.note, keptNote].filter(Boolean).join(' ');
       const n = g.allowed.length;
-      return [`Removed ${n === 1 ? (tile ? lower(tile.name) : 'one effect') : `${n} effects`} from ${list(gone)}. Free; Undo is on the receipt.`, g.note].filter(Boolean).join(' ');
+      return [`Removed ${n === 1 ? (tile ? lower(tile.name) : 'one effect') : `${n} effects`} from ${list(gone)}. Free; Undo is on the receipt.`, keptNote, g.note].filter(Boolean).join(' ');
     }
   );
 }

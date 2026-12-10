@@ -655,8 +655,10 @@ tile as ONE `layer` op: kind effect, the tile's name, a box in the panel (`fill`
 its top; the box every renderer clips it to, `panelBoxesFor`), `clip` = the panel (kept in it); "Whole page" puts it over
 the page with no clip. The same tile again in the same place takes another seed. `soundWordOps` writes a `line` (kind
 sfx, the word, `sfxStylePatch(face)`) and its pinned `balloon` in the panel's upper middle. `tileOfLayer` / `effectNameOf`
-name a stored effect; `EFFECT_HINT_RE` is the Director's word list. It is not re-exported from `assets/index.ts` (doc.ts
-imports that barrel).
+name a stored effect; `EFFECT_HINT_RE` is the Director's word list, built from the tiles' own names and words (plural
+or not: "a heart", "it rains", "snowfall"), less the everyday ones (`HINT_SKIPS`: "dramatic", "love", "fast"), plus the
+sounds as people type them (POW, BAM, CRASH, SPLASH, ZAP, …; never plural, "bangs" is hair). It is not re-exported from
+`assets/index.ts` (doc.ts imports that barrel).
 
 **The Effects drawer** (`components/comicstudio/editor/assets/`): `EffectsDrawer` (lazy; an AdaptiveSheet with `panel`:
 a bottom sheet on phones, a side sheet on touch tablets, a popover under its button on desktops; it closes on a phone once
@@ -672,31 +674,45 @@ something lands, so the page and the new effect's handles are in view) around `E
 - **On panel N**: the effects there by name, Select (its handles show) and Remove.
 - A tap: `studio.patch(ops, {undo: true, label: 'Add rain'})`, the new effect selected, a polite status line; the
   footer reads `PRO_FREE_FOOTER`. No price, no colour beside anything.
+- The drawer has no scroller of its own: the sheet's body (or the popover's surface) scrolls it, so nothing is cut off at
+  the bottom sheet's half detent.
+- On a page effects can't go on (`effectsCanGoOn`: undrawn, being drawn, out of date, held back by the safety check, no
+  panels) every host shows why (`effectsPageNote`) in place of the tiles: the drawer, and the Pro Assets panel, which is
+  open on any page.
 
 **Where it opens**: the page editor's page actions, "Effects · Free" beside Layout and Page design (named by those words,
 no separate label), on a drawn page whose art the owner may see (`effectsCanGoOn` in `shared/comic/assets/effects.ts`,
-which the Director asks too; `board/EffectsEntry.tsx`, thin; the drawer loads when it opens), on the editor's "Where"
-panel. The drawer's controls hold still under reduced motion.
+which the Director asks too; `board/EffectsEntry.tsx`, thin: the drawer loads when it opens, and only the catalogue's
+metadata ships with the editor), on the editor's "Where" panel. The drawer's controls hold still under reduced motion.
 In Pro (`COMIC_PRO_EDITOR_V2`), the assets part is ready: its panel (`AssetsPanel`, the same picker) is the dock's
 Assets tab and the 768 tablet's Assets drawer, and the "Effects & assets" coach tip shows.
 
 **Handles** (`editor/stage/OverlayHandles.tsx`, the first piece of PE-STAGE; lazy, so the transform engine stays out of
 the editor's first load): the selected overlay (`studio.selection.layerIds`) shows its box, a move area and four corner
 handles (44 px targets on touch) and a small bar (its name, Remove, Done). A drag previews live (the stage draws the
-preview doc) and lands as one `layer` op on release (`setBoxEdit`: clamped, a locked overlay refused); Shift keeps the
-shape; arrows nudge (the editor's overlay nudge); Delete removes; Escape lets go. The stage part itself stays not ready
-(no smart guides, carry or clipboard yet). Effects have no tap target of their own on the page (they fill panels and
-would swallow balloon taps): they are selected from the drawer's list or the Pro Layers panel.
+preview doc) and lands as one `layer` op on release (`setBoxEdit`: clamped, a locked overlay refused, with a word why);
+Shift keeps the shape. A tap on the box that doesn't move (`TAP_SLOP_PX`, a finger's jitter is no move and no Undo entry)
+lets go of it, so the next tap reaches the balloons under it. Arrows nudge (the editor's overlay nudge); Delete or
+Backspace removes it from anywhere in the editor (the box rarely has focus: a tap on it keeps focus where it was, and the
+drawer selects without moving focus), never while typing or inside a sheet; Escape lets go of it first (the editor's
+step-back, after an open sheet takes its own Escape and before the editor closes). The bar sits above the box, else below
+it, else inside its top corner (a box as tall as the page, `overlayBarPlace`), and the page box lets the handles reach past
+its edge while they show (comics lettered in the art too), so Remove and Done are always on the page. The stage part
+itself stays not ready (no smart guides, carry or clipboard yet). Effects have no tap target of their own on the page
+(they fill panels and would swallow balloon taps): they are selected from the drawer's list or the Pro Layers panel.
 
 **The Director** (`server/src/comic/tools/effects.ts`, group `effects`, all FREE): `add_effect {pages, effect, panel?,
 whole_page?}` (weather without a panel goes in every panel of the page; the others take the panel named, a one-panel page
 needs none; undrawn pages, and pages whose art the safety check holds back, are named and left alone; an effect already
 there is kept; a refusal such as the 12-effect limit is said once, naming every place), `remove_effects {pages, panel?,
-effect?}`, `add_sound_word {page, panel?, word, look?}` (overlay lettering only; painted-in lettering needs a paid redraw,
-which is not this tool). Offered on a turn about effects or sound words (`EFFECT_HINT_RE`, also `GROUP_HINTS.effects`)
-when the book has a drawn page; the rule `EFFECTS_RULE` keeps them free and never a redraw. Each commits through the
-conflict guard with origin director, so the work receipt words it ("Added rain", "Removed 2 effects"; a turn that swaps
-one for another counts both, `shared/comic/receipt.ts`) with its own Undo. Summary line: "Effects: p1 panel 2 Rain, …".
+effect?}` (a locked effect stays, named with how to unlock it, as the drawer and the handles keep it), `add_sound_word
+{page, panel?, word, look?}` (overlay lettering only; painted-in lettering needs a paid redraw, which is not this tool).
+Offered on a turn about effects or sound words (`EFFECT_HINT_RE`, also `GROUP_HINTS.effects`) when the book has a drawn
+page; the rule `EFFECTS_RULE` keeps them free and never a redraw, unless the person asks for the effect painted into the
+art itself (then the redraw is quoted as usual). Each commits through the conflict guard with origin director, so the
+work receipt words it ("Added rain"; weather spread over a page's panels "Added rain to 3 panels", "Removed rain from 3
+panels"; mixed effects counted, "Removed 2 effects"; a turn that swaps one for another says both,
+`shared/comic/receipt.ts`) with its own Undo. Summary line: "Effects: p1 panel 2 Rain, …".
 
 **Every renderer draws them already** (verified): the editor, board and owner reader (`ComicPageView` → `ComposedArt`),
 the immersive reader (`ReaderSlot`), print (`export/printView.ts`) and PNG / PDF / ZIP (`export/rasterize.ts`) compose
