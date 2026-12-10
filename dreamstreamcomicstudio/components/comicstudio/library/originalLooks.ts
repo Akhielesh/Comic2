@@ -1,5 +1,6 @@
 import { collectionEdition, isPublishableOriginal, originalKeyForSlug, originalStoryPages, type OriginalKey } from '../../../shared/comic/originals';
 import type { AspectRatio, LayoutFamilyId } from '../../../shared/comic/doc';
+import { isLibraryDesign, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 
 const techniques: Partial<Record<OriginalKey, [string, string]>> = {
   orchard: ['Ligne claire', 'Fine, unbroken ink contours, flat turquoise and ochre colours, three cinematic tiers per page.'],
@@ -49,6 +50,21 @@ export function originalLook(slug: string) {
   };
 }
 
+/**
+ * "Use this page design" (LAY-5; page-compositions.md § The Originals' designs): New comic with the book's format line,
+ * its page design (`Design: <key>`), its layouts and the page shape its design leaves for the pictures. Catalog ids and
+ * page shapes only: the draft reads the lines (draftLines.ts) and never echoes them. The same replace rule as the look's
+ * brief (withLookBrief), so "Start a comic like this" then "Use this page design" keeps one Format, Layout and Page shape.
+ */
+export function originalDesign(slug: string): { title: string; brief: string } | undefined {
+  const key = originalKeyForSlug(slug);
+  const look = originalLook(slug);
+  if (!key || !look || !isLibraryDesign(key)) return;
+  const o = ORIGINAL_DESIGNS[key];
+  const format = look.brief.split('\n')[0];
+  return { title: o.title, brief: `${format}\nDesign: ${key}\nLayout: ${o.family}\nPage shape: ${o.aspect}` };
+}
+
 /** A generated line's label: "Format", "Art direction", "Page shape"… (a short run of words, then a colon and a space). */
 const LINE_LABEL = /^\s*(\p{L}[\p{L} ]{0,31}?)\s*:\s/u;
 const labelOf = (line: string): string | undefined => LINE_LABEL.exec(line)?.[1].toLowerCase();
@@ -72,23 +88,38 @@ export function withLookBrief(idea: string, brief: string): string {
 }
 
 const pendingKey = 'comicstudio.library-look.v1';
-/** Only the public edition identifier crosses the sign-in round trip in this tab. */
-export function rememberOriginalLook(slug?: string) {
+/** What a Library pick brings to New comic: the book's look ("Start a comic like this") or its page design (LAY-5). */
+export type LookKind = 'look' | 'design';
+const briefOf = (slug: string, kind: LookKind): string | undefined => (kind === 'design' ? originalDesign(slug)?.brief : originalLook(slug)?.brief);
+/** The brief a pick writes into New comic's idea. */
+export const lookBriefOf = (slug: string, kind: LookKind = 'look'): string | undefined => briefOf(slug, kind);
+/** Only the public edition identifier (and which pick) crosses the sign-in round trip in this tab. */
+export function rememberOriginalLook(slug?: string, kind: LookKind = 'look') {
   try {
-    if (slug && originalLook(slug)) sessionStorage.setItem(pendingKey, JSON.stringify({ slug, at: Date.now() }));
+    if (slug && briefOf(slug, kind)) sessionStorage.setItem(pendingKey, JSON.stringify({ slug, at: Date.now(), ...(kind === 'design' ? { kind } : {}) }));
     else sessionStorage.removeItem(pendingKey);
   } catch { /* The current page still holds the selection in memory. */ }
 }
-export function pendingOriginalLook(): string | undefined {
+/** The pick New comic opens with: `/?view=dashboard&look=<slug>` or `&design=<slug>` (an End card), else this tab's. */
+export function pendingOriginalPick(): { slug: string; kind: LookKind } | undefined {
   const url = new URL(window.location.href);
-  const incoming = url.pathname === '/' && url.searchParams.get('view') === 'dashboard' ? url.searchParams.get('look') : null;
-  if (incoming && originalLook(incoming)) return incoming;
+  const dashboard = url.pathname === '/' && url.searchParams.get('view') === 'dashboard';
+  const look = dashboard ? url.searchParams.get('look') : null;
+  if (look && originalLook(look)) return { slug: look, kind: 'look' };
+  const design = dashboard ? url.searchParams.get('design') : null;
+  if (design && originalDesign(design)) return { slug: design, kind: 'design' };
   try {
     const saved = JSON.parse(sessionStorage.getItem(pendingKey) ?? 'null');
     const age = Date.now() - saved?.at;
-    if (typeof saved?.slug === 'string' && originalLook(saved.slug) && age >= 0 && age < 30 * 60_000) return saved.slug;
+    const kind: LookKind = saved?.kind === 'design' ? 'design' : 'look';
+    if (typeof saved?.slug === 'string' && briefOf(saved.slug, kind) && age >= 0 && age < 30 * 60_000) return { slug: saved.slug, kind };
     sessionStorage.removeItem(pendingKey);
   } catch { /* An unavailable or expired selection simply opens the ordinary form. */ }
+}
+/** The look New comic opens with ("Start a comic like this"), when that is the pick. */
+export function pendingOriginalLook(): string | undefined {
+  const pick = pendingOriginalPick();
+  return pick?.kind === 'look' ? pick.slug : undefined;
 }
 
 /**
@@ -99,14 +130,17 @@ export function pendingOriginalLook(): string | undefined {
 export const LOOK_ACTIONS = {
   start: 'Start a comic like this',
   use: 'Use this look',
+  design: 'Use this page design',
   startLabel: (title: string) => `Start a comic like ${title}`,
-  useLabel: (title: string) => `Use the look of ${title}`
+  useLabel: (title: string) => `Use the look of ${title}`,
+  /** "Use Hat Shop's page design": the book's short name, as a person would say it. */
+  designLabel: (title: string) => `Use ${title.replace(/^The /, '')}'s page design`
 } as const;
 
 /** The app addresses the End card's look actions lead to (the reader's page is its own document: full navigations). */
-export function lookActionHrefs(slug: string): { start: string; use: string } {
+export function lookActionHrefs(slug: string): { start: string; use: string; design: string } {
   const s = encodeURIComponent(slug);
-  return { start: `/?view=dashboard&look=${s}`, use: `/?view=gallery&uselook=${s}` };
+  return { start: `/?view=dashboard&look=${s}`, use: `/?view=gallery&uselook=${s}`, design: `/?view=dashboard&design=${s}` };
 }
 
 /** A published Original's key for its slug ("DSOriginalWest001" → "glass-hills"); undefined for a held or unknown book. */

@@ -179,6 +179,9 @@
   .library-creator { font-size: .8125rem; }
   .library-community { padding-block: 1.25rem 1.75rem; }
   .library-reader-heading { margin-block: 1rem 1.5rem; }
+  /* A phone's card: the look actions (Start, Use this look, Use this page design) stack, each the card's full width. */
+  .library-look-actions { flex-direction: column; align-items: stretch; }
+  .library-look-actions .library-look-action { width: 100%; }
 }
 /* The narrowest phones (an iPhone SE at 320): the search stays one row, the field takes the room and Search is the
    magnifier alone (its accessible name stays "Search"), a square target beside the field. */

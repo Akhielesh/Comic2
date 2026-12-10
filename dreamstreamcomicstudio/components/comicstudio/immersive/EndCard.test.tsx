@@ -278,6 +278,48 @@ describe('EndCard: a Studio Original’s look actions (STY-5)', () => {
   });
 });
 
+describe('EndCard: "Use this page design" on a Studio Original (LAY-5)', () => {
+  const LOOK: NonNullable<EndCardActions['lookActions']> = {
+    title: 'The Harbor That Listened',
+    startHref: '/?view=dashboard&look=DSOriginalHarb001',
+    useHref: '/?view=gallery&uselook=DSOriginalHarb001',
+    designHref: '/?view=dashboard&design=DSOriginalHarb001'
+  };
+
+  it('sits third in the same row, outlined, never filled; its spoken name drops the "The"', () => {
+    renderCard({ browseLibraryHref: LIBRARY, lookActions: LOOK });
+    const design = screen.getByRole('link', { name: "Use Harbor That Listened's page design" });
+    expect(design.textContent).toBe('Use this page design');
+    expect(design).toHaveAttribute('href', LOOK.designHref);
+    const group = design.closest('[data-look-actions]')!;
+    expect(Array.from(group.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Start a comic like this', 'Use this look', 'Use this page design']);
+    const classes = design.className.split(/\s+/);
+    expect(classes).toContain('border-[var(--ds-reader-ink)]');
+    expect(classes).not.toContain(FILLED);
+    expect(classes).toContain('min-h-11');
+    expect(filled()).toHaveLength(1);
+  });
+
+  it('absent when the host gives none (composed pages off, the owner, an embed) or an unsafe link', () => {
+    renderCard({ browseLibraryHref: LIBRARY, lookActions: { ...LOOK, designHref: undefined } });
+    expect(screen.queryByRole('link', { name: /page design/ })).toBeNull();
+    cleanup();
+    renderCard({ browseLibraryHref: LIBRARY, lookActions: { ...LOOK, designHref: 'javascript:alert(1)' } });
+    expect(screen.queryByRole('link', { name: /page design/ })).toBeNull();
+    cleanup();
+    renderCard({ browseLibraryHref: LIBRARY, lookActions: LOOK }, { ownerSteps: <button type="button">Owner step</button> });
+    expect(screen.queryByRole('link', { name: /page design/ })).toBeNull();
+  });
+
+  it('in the reading language', () => {
+    renderCard({ browseLibraryHref: LIBRARY, lookActions: LOOK }, {}, makeSampleDoc((d) => {
+      d.format = { ...d.format, language: 'es' };
+    }));
+    const design = within(card()).getByRole('link', { name: 'Usa el diseño de página de Harbor That Listened' });
+    expect(design.textContent).toBe('Usa este diseño de página');
+  });
+});
+
 describe('EndCard: type, images, targets and focus', () => {
   it('"The End" is in the display face; no inline style names Bangers', () => {
     renderCard({ upNext: UP_NEXT, browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER });

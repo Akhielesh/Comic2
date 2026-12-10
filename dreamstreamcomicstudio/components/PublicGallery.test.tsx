@@ -3,7 +3,7 @@
 // older comics are not listed (nor counted). A small Library shows its comics without search, sort or filters;
 // "Kids-friendly (G/PG)" keeps only G and PG comics once the Library is big enough to need it.
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { libraryReads, rememberLibraryPage } from '../services/libraryDiscovery';
@@ -35,6 +35,9 @@ const viewer = vi.hoisted(() => ({ id: null as string | null }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: viewer.id ? {id:viewer.id} : null, loading:false }) }));
 // The first candidate SmartImage would try (it preloads before painting), plus the fallbacks it
 // would walk to when that fails.
+// LAY-5: composed pages are read once per signed-in reader (fetchCaps); off unless a test turns them on.
+const fetchCaps = vi.hoisted(() => vi.fn(async (_id: string) => ({ composedPages: false }) as unknown));
+vi.mock('./comicstudio/studioApi', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), fetchCaps }));
 vi.mock('./common/SmartImage', () => ({
   SmartImage: ({ src, alt, fallbackSources, className }: { src?: string; alt?: string; fallbackSources?: string[]; className?: string }) => (
     <img src={src} alt={alt} className={className} data-fallbacks={(fallbackSources || []).join(' ')} />
@@ -900,5 +903,56 @@ describe('Use this look on a Studio Original (STY-5)', { timeout: 20000 }, () =>
     await westCard();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(window.location.search).toBe('?view=gallery');
+  });
+});
+
+describe('Use this page design on a Studio Original (LAY-5)', { timeout: 20000 }, () => {
+  const west = { slug: 'DSOriginalWest001', title: 'West of the Glass Hills', description: 'Two riders cross the hills.', creator: 'DreamStream Studio Originals',
+    rating: 'PG', pageCount: 20, publishedAt: 1780000000000, updatedAt: 1780000000000, coverPath: `pub/${KEY}/cover-1080.webp` };
+  const westCard = async () => (await screen.findByRole('link', { name: 'Read West of the Glass Hills' })).closest('li')!;
+  const design = (card: HTMLElement) => within(card).queryByRole('button', { name: "Use West of the Glass Hills's page design" });
+
+  it('signed in with composed pages: the third button in the same row opens New comic with the book\'s page design', async () => {
+    viewer.id = 'reader';
+    fetchCaps.mockResolvedValue({ composedPages: true });
+    originalsRpc.mockResolvedValue({ data: [west] });
+    const useDesign = vi.fn();
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} onUseOriginalDesign={useDesign} myComics={[]} />);
+    const card = await westCard();
+    const button = await waitFor(() => {
+      const found = design(card);
+      expect(found).not.toBeNull();
+      return found!;
+    }, WAIT);
+    expect(button).toHaveTextContent('Use this page design');
+    expect(button.closest('[data-look-actions]')).toBe(card.querySelector('[data-look-actions]'));
+    expect(within(card.querySelector('[data-look-actions]') as HTMLElement).getAllByRole('button')).toHaveLength(3);
+    fireEvent.click(button);
+    expect(useDesign).toHaveBeenCalledWith('DSOriginalWest001');
+    expect(fetchCaps).toHaveBeenCalledWith('reader');
+    expect(card.textContent).not.toMatch(/\$\s?\d|cents?\b/i);
+  });
+
+  it('composed pages off: no page design button (the caps are read once, nothing on a timer)', async () => {
+    viewer.id = 'reader';
+    fetchCaps.mockResolvedValue({ composedPages: false });
+    originalsRpc.mockResolvedValue({ data: [west] });
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} onUseOriginalDesign={vi.fn()} myComics={[]} />);
+    const card = await westCard();
+    await waitFor(() => expect(fetchCaps).toHaveBeenCalledTimes(1), WAIT);
+    expect(design(card)).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Use the look of West of the Glass Hills' })).toBeInTheDocument();
+  });
+
+  it('signed out, or with nowhere to start a comic: no page design button and no caps read', async () => {
+    fetchCaps.mockResolvedValue({ composedPages: true });
+    originalsRpc.mockResolvedValue({ data: [west] });
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} onUseOriginalDesign={vi.fn()} myComics={null} />);
+    expect(design(await westCard())).toBeNull();
+    cleanup();
+    viewer.id = 'reader';
+    render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} myComics={[]} />);
+    expect(design(await westCard())).toBeNull();
+    expect(fetchCaps).not.toHaveBeenCalled();
   });
 });
