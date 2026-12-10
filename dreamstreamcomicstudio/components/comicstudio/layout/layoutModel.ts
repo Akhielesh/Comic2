@@ -6,9 +6,16 @@
 // page's panel count, each with its fit word ("Fits", "Tight", "Too full") and a "Same as page N" note when it would
 // repeat a neighbour (owner decision 14: signature.ts `differs`). More layouts adds every other drawable one. Kids
 // (layoutAudienceOf) get three big cards and Shuffle, plain names, no fit jargon and no beats.
+//
+// LAY-2: where cells pages are on (`cells`: composition/cells.ts cellsOn), cells layouts are offered too. A drawn page
+// made editable (shown in its frames) re-crops: every layout with its panel count, each with "Fits the drawing" or
+// "Needs a redraw to fit" (composition/cells.ts recropKeep: the least share of a panel's picture its new frame keeps).
 
 import type { Box, ComicDoc, CompositionParams, LayoutBeat, LayoutFamilyId, LayoutVariety, Page, PageComposition, Panel } from '../../../shared/comic/doc';
-import { LAYOUT_FAMILY_IDS } from '../../../shared/comic/doc';
+import { artModeOf, LAYOUT_FAMILY_IDS } from '../../../shared/comic/doc';
+import { recropKeep } from '../../../shared/comic/composition/cells';
+import { plannedCellsFor } from '../../../shared/comic/composition/ops';
+import { recropWord, type RecropWord } from './cellsModel';
 import type { LayoutChangeCard, LayoutSnapshot } from '../../../shared/comic/doc';
 import { needMeter } from '../../../shared/comic/density';
 import { drawnLayoutBoxes } from '../../../shared/comic/pageGeometry';
@@ -48,12 +55,16 @@ export interface LayoutOption {
   current: boolean;
   /** In the book's family (false: one of More layouts). */
   inBook: boolean;
+  /** Re-crop (a drawn page in its frames): how the drawing fits the new frames. */
+  drawing?: { keep: number; word: RecropWord };
 }
 
 export interface LayoutSheetView {
   n: number;
   /** Why the page's layout can't change here (drawn pages can: through a redraw). */
   lock: LayoutLock;
+  /** A drawn page shown in its frames: picking a layout re-crops it, free (LAY-2). */
+  recrop: boolean;
   beat?: LayoutBeat;
   options: LayoutOption[];
   /** How many more layouts More layouts would add (0: none, or kids). */
@@ -65,6 +76,10 @@ const ctxOf = (doc: Pick<ComicDoc, 'format'>) => ({ rtl: doc.format.readingDirec
 /** A composition's frames on this book's pages (page fractions, reading order). */
 export const boxesFor = (doc: Pick<ComicDoc, 'format'>, entry: CompositionEntry, params?: CompositionParams): Box[] =>
   compositionBoxes(entry, { ...ctxOf(doc), ...(params ? { params } : {}) });
+
+/** The frames a page would get from a composition (a cells entry's planned cells, else its boxes): the re-crop's frames. */
+export const framesFor = (doc: Pick<ComicDoc, 'format'>, page: Pick<Page, 'panels'>, entry: CompositionEntry, params?: CompositionParams): Box[] =>
+  plannedCellsFor(doc, page, entry, params)?.boxes ?? boxesFor(doc, entry, params);
 
 /** A layout as a page carries it (a sentence and sizes), drawn as frames: the card's before and after. */
 export const snapshotBoxes = (doc: Pick<ComicDoc, 'format'>, snap: Pick<LayoutSnapshot, 'layout' | 'sizes'>): Box[] =>
@@ -81,26 +96,30 @@ const openView = (doc: ComicDoc, page: Page): ComicDoc => {
 
 /** The Director's pick for this page: what the chooser lays out here when the page is open to it (deterministic). The
  *  person's own pick or hand layout there is reopened (ChooseOptions.reopen), never a page drawing now or hand-cut. */
-export function directorPickOf(doc: ComicDoc, page: Page, kids = false): PageComposition | undefined {
+export function directorPickOf(doc: ComicDoc, page: Page, kids = false, cells = false): PageComposition | undefined {
   const lock = layoutLockOf(page);
   if (!page.panels.length || lock === 'frames' || lock === 'drawing') return undefined;
+  // A drawn page in its frames keeps its drawing: the chooser has no pick for it (the sheet re-crops).
+  if (artModeOf(page) === 'panels') return undefined;
   const family = doc.format.layoutFamily ?? 'classic';
-  const [choice] = chooseCompositions(openView(doc, page), { pageIds: [page.id], reopen: [page.id], kids, family });
+  const [choice] = chooseCompositions(openView(doc, page), { pageIds: [page.id], reopen: [page.id], kids, family, cells });
   if (choice) return choice.composition;
   return compositionOf(doc, page) && page.composition ? page.composition : undefined;
 }
 
 /** The sheet for one page. */
-export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolean; more?: boolean } = {}): LayoutSheetView {
+export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolean; more?: boolean; cells?: boolean } = {}): LayoutSheetView {
   const kids = !!opts.kids;
+  const cells = !!opts.cells;
   const lock = layoutLockOf(page);
   const beat = page.composition?.beat;
-  if (lock === 'frames' || lock === 'empty' || lock === 'drawing') return { n: page.n, lock, ...(beat ? { beat } : {}), options: [], more: 0 };
+  const recrop = lock === 'drawn' && artModeOf(page) === 'panels';
+  if (lock === 'frames' || lock === 'empty' || lock === 'drawing') return { n: page.n, lock, recrop: false, ...(beat ? { beat } : {}), options: [], more: 0 };
   const count = page.panels.length;
-  const pick = directorPickOf(doc, page, kids);
-  const current = compositionOf(doc, page) ? page.composition : undefined;
+  const pick = directorPickOf(doc, page, kids, cells);
+  const current = compositionOf(doc, page) || (recrop && page.composition) ? page.composition : undefined;
   const pool: CompositionEntry[] = [];
-  for (const c of candidatesFor(doc, count, { kids })) if (!pool.includes(c.entry)) pool.push(c.entry);
+  for (const c of candidatesFor(doc, count, { kids, cells })) if (!pool.includes(c.entry)) pool.push(c.entry);
   // The Director's pick and the page's layout now are always among the options shown (one picked from More layouts,
   // or set in chat outside the family, included), so the selection and the preview land on what the page really has.
   for (const id of [pick?.id, current?.id]) {
@@ -109,7 +128,7 @@ export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolea
   }
   const kind = doc.format.kind ?? 'comic';
   const aspect = aspectValue(doc.format.pageAspect);
-  const others = kids ? [] : COMPOSITIONS.filter((c) => drawableFor(c) && c.panels === count && suitsKind(c, kind) && suitsAspect(c, aspect) && !pool.includes(c));
+  const others = kids ? [] : COMPOSITIONS.filter((c) => drawableFor(c, cells) && c.panels === count && suitsKind(c, kind) && suitsAspect(c, aspect) && !pool.includes(c));
   const order = pagesInOrder(doc);
   const at = order.findIndex((p) => p.id === page.id);
   const neighbours = [order[at - 1], order[at + 1]].filter((p): p is Page => !!p && p.panels.length > 0).map((p) => ({ n: p.n, boxes: drawnLayoutBoxes(doc, p) }));
@@ -121,6 +140,7 @@ export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolea
     const same = neighbours.find((nb) => !differs(boxes, nb.boxes));
     const name = compositionName(entry, kids);
     const why = whyLine(entry, beat, kids);
+    const keep = recrop ? recropKeep(doc, page, framesFor(doc, page, entry, params)) : null;
     return {
       key: entry.id,
       entry,
@@ -133,12 +153,15 @@ export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolea
       sameAs: same ? same.n : null,
       pick: pick?.id === entry.id,
       current: current?.id === entry.id,
-      inBook
+      inBook,
+      ...(keep !== null ? { drawing: { keep, word: recropWord(keep) } } : {})
     };
   };
   const rank = (o: LayoutOption): number[] => [
     o.pick ? 0 : 1,
     o.current ? 0 : 1,
+    // A re-crop: the layouts the drawing fits come first.
+    o.drawing && o.drawing.word !== 'Fits the drawing' ? 1 : 0,
     o.sameAs !== null ? 1 : 0,
     o.fit === 'Too full' ? 2 : o.fit === 'Tight' ? 1 : 0,
     beat && o.entry.beats.includes(beat) ? o.entry.beats.indexOf(beat) : 9
@@ -152,7 +175,7 @@ export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolea
   let options = pool.map((e) => optionOf(e, true)).sort(byRank);
   if (kids) options = options.slice(0, KIDS_CARDS);
   if (opts.more) options = [...options, ...others.map((e) => optionOf(e, false)).sort(byRank)];
-  return { n: page.n, lock, ...(beat ? { beat } : {}), options, more: opts.more ? 0 : others.length };
+  return { n: page.n, lock, recrop, ...(beat ? { beat } : {}), options, more: opts.more ? 0 : others.length };
 }
 
 /** The panels that can be the star of a layout (1-based); empty when the layout has no star. */
@@ -160,7 +183,7 @@ export const starChoicesFor = (doc: Pick<ComicDoc, 'format'>, entry: Composition
 
 /** The words a screen reader hears for a card: "Big reveal. Your Director's pick. Fits. Same as page 3." */
 export const spokenLabelOf = (o: LayoutOption, kids = false): string =>
-  [o.name, o.pick ? (kids ? 'The Director picked this one' : "The Director's pick") : '', o.current ? 'On the page now' : '', !kids && o.fit ? o.fit : kids && o.fit === 'Too full' ? 'Too many words for it' : '', o.sameAs !== null ? `Same as page ${o.sameAs}` : '']
+  [o.name, o.pick ? (kids ? 'The Director picked this one' : "The Director's pick") : '', o.current ? 'On the page now' : '', o.drawing ? o.drawing.word : '', !kids && o.fit ? o.fit : kids && o.fit === 'Too full' ? 'Too many words for it' : '', o.sameAs !== null ? `Same as page ${o.sameAs}` : '']
     .filter(Boolean)
     .join('. ');
 

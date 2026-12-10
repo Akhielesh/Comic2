@@ -7,6 +7,10 @@
 //   • A drawn page keeps its art: picking a layout previews it, and "Redraw page N to this layout · price" is the
 //     person's direct ask (it starts on the tap, states its cost, and the balance check and a stale price still stop it
 //     at Approve). The layout is set, then the page redraws; a refusal puts the old layout back.
+//   • A drawn page made editable (shown in its frames; LAY-2) re-crops on a tap: free, with Undo; the drawing, its words
+//     and its cuts stay and only the frames move. Each layout says "Fits the drawing" or "Needs a redraw to fit"; on one
+//     that needs it, "Redraw page N to fit this layout · price" is the person's direct ask, as above.
+//   • Where cells pages are on (cellsOn), the cells layouts are among the choices.
 //   • Kids (layoutAudienceOf) get three big cards and Shuffle, plain names and no fit jargon.
 //
 // Ink only: the cards, the price and the Redraw button carry no hue. People on DreamStream's allowance read a share of
@@ -17,6 +21,7 @@ import { FlipHorizontal2, RotateCcw, Shuffle } from 'lucide-react';
 import type { CompositionParams } from '../../../shared/comic/doc';
 import type { PriceBook } from '../../../shared/comic/modelLock';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
+import { cellsOn } from '../../../shared/comic/composition/cells';
 import { layoutLockWords, pickComposition, rechoosePages } from '../../../shared/comic/composition/change';
 import { aspectValue } from '../../../shared/comic/composition/family';
 import { invertCompositionOp } from '../../../shared/comic/composition/ops';
@@ -31,7 +36,7 @@ import { GhostButton, useClickGuard } from '../board/ui';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { StudioController } from '../types';
 import { CompositionThumb } from './CompositionThumb';
-import { boxesFor, layoutSheetView, spokenLabelOf, starChoicesFor, type LayoutOption } from './layoutModel';
+import { boxesFor, framesFor, layoutSheetView, spokenLabelOf, starChoicesFor, type LayoutOption } from './layoutModel';
 
 /** The sheet's words, plain or for kids (never "child", an age or a name). */
 export const layoutCopy = (kids: boolean, n: number) => ({
@@ -41,6 +46,12 @@ export const layoutCopy = (kids: boolean, n: number) => ({
   now: 'On the page now',
   drawn: kids ? `Page ${n} is drawn. Pick a new look to draw it again.` : `Page ${n} is drawn. Pick a layout to see it, then redraw the page to it.`,
   redraw: `Redraw page ${n} to this layout`,
+  recrop: kids
+    ? `Page ${n} is drawn. Pick a new look and the picture is cut to it, free.`
+    : `Page ${n} is drawn and its panels are editable. A layout re-crops the drawing, free; Undo puts it back.`,
+  recropped: (name: string) => `Page ${n} is re-cropped as ${name}.`,
+  redrawFit: `Redraw page ${n} to fit this layout`,
+  redrawFitFailed: `Page ${n} wasn't redrawn.`,
   shuffle: kids ? 'Try another' : 'Shuffle',
   mirror: 'Mirror',
   star: 'Star picture',
@@ -74,7 +85,9 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
   const [more, setMore] = useState(false);
-  const view = useMemo(() => (doc && page ? layoutSheetView(doc, page, { kids, more }) : null), [doc, page, kids, more]);
+  // Cells layouts where cells pages are on for this person and book (LAY-2).
+  const cells = doc ? cellsOn(doc, studio.caps) : false;
+  const view = useMemo(() => (doc && page ? layoutSheetView(doc, page, { kids, more, cells }) : null), [doc, page, kids, more, cells]);
   const options = view?.options ?? [];
   const startKey = (options.find((o) => o.current) ?? options[0])?.key;
   const [selected, setSelected] = useState<string | undefined>(startKey);
@@ -96,7 +109,9 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   if (!doc || !page || !view) return null;
   const n = page.n;
   const copy = layoutCopy(kids, n);
-  const drawn = view.lock === 'drawn';
+  // A drawn page previews and redraws; a drawn page in its frames re-crops on a tap (free).
+  const recrop = view.recrop;
+  const drawn = view.lock === 'drawn' && !recrop;
   if (view.lock === 'frames' || view.lock === 'empty' || view.lock === 'drawing') {
     return <p className={cn('m-0 text-[12.5px]', MUTED, className)}>{layoutLockWords(view.lock, n)}</p>;
   }
@@ -109,15 +124,15 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
     return Object.keys(p).length ? p : undefined;
   };
   const sameParams = (a?: CompositionParams, b?: CompositionParams) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
-  const opFor = (o: LayoutOption, params = paramsOf(o)): DocOp | null => pickComposition(doc, page, o.entry, params);
+  const opFor = (o: LayoutOption, params = paramsOf(o)): DocOp | null => pickComposition(doc, page, o.entry, params, cells);
 
-  /** An undrawn page takes the layout now (free, with Undo). */
+  /** An undrawn page takes the layout now; a drawn page in its frames is re-cropped to it (free, with Undo). */
   const apply = (o: LayoutOption, params = paramsOf(o)) => {
     if (drawn) return;
     if (o.current && sameParams(params, page.composition?.params)) return;
     const op = opFor(o, params);
     if (!op) return;
-    setNote(copy.done(o.name));
+    setNote(recrop ? copy.recropped(o.name) : copy.done(o.name));
     void studio.patch([op], { label: `Undo layout on page ${n}`, onFailed: () => setNote(copy.failed) });
   };
 
@@ -154,7 +169,16 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
       if (next) select(next);
       return;
     }
-    const [choice] = rechoosePages(doc, [page.id], { kids, shuffle: true });
+    if (recrop) {
+      // Another layout the drawing fits (the chooser lays out open pages; a drawn one keeps its drawing).
+      const next =
+        options.find((o) => o.key !== chosen?.key && !o.current && o.drawing?.word === 'Fits the drawing' && o.sameAs === null) ??
+        options.find((o) => o.key !== chosen?.key && !o.current);
+      if (!next) return setNote(copy.nothing);
+      select(next, true);
+      return;
+    }
+    const [choice] = rechoosePages(doc, [page.id], { kids, shuffle: true, cells });
     if (!choice) return setNote(copy.nothing);
     setSelected(choice.composition.id);
     setMirror(undefined);
@@ -164,7 +188,15 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
     void studio.patch([{ op: 'page_composition', pageId: page.id, composition: choice.composition }], { label: `Undo layout on page ${n}`, onFailed: () => setNote(copy.failed) });
   };
 
-  const usd = drawn ? pageDrawUsd(doc, page.id, byok, prices) : 0;
+  const usd = drawn || recrop ? pageDrawUsd(doc, page.id, byok, prices) : 0;
+  /** A re-crop that needs a redraw to fit: the page drawn again to the layout it now has (its cells where they're on). */
+  const redrawToFit = () =>
+    fire('redraw', async () => {
+      const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
+      if (out?.gated) setNote(copy.gated(chosen?.name ?? ''));
+      else if (out && !out.ok) setNote(copy.redrawFitFailed);
+      else if (chosen) setNote(copy.redrawing(chosen.name));
+    });
   const redraw = (o: LayoutOption) =>
     fire('redraw', async () => {
       const op = opFor(o);
@@ -204,17 +236,23 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
         {!kids && <span className={OVERLINE}>Free</span>}
       </div>
       {drawn && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{copy.drawn}</p>}
+      {recrop && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{copy.recrop}</p>}
 
       {chosen && (
         <div className="flex items-start gap-3" data-testid="layout-preview">
           <div className="w-[88px] shrink-0">
-            <CompositionThumb boxes={boxesFor(doc, chosen.entry, chosenParams)} aspect={aspect} star={chosenParams?.hero} numbered />
+            <CompositionThumb
+              boxes={recrop ? framesFor(doc, page, chosen.entry, chosenParams) : boxesFor(doc, chosen.entry, chosenParams)}
+              aspect={aspect}
+              star={chosenParams?.hero}
+              numbered
+            />
           </div>
           <div className="min-w-0 flex-1 text-[12.5px] leading-snug">
             <p className="m-0 font-semibold text-[var(--ds-ink)]">{chosen.name}</p>
             <p className={cn('m-0 mt-0.5', MUTED)}>{chosen.reason}</p>
             <p className={cn('m-0 mt-1 text-[11.5px]', MUTED)}>
-              {[chosen.pick ? copy.pick : '', !kids && chosen.fit ? chosen.fit : '', chosen.sameAs !== null ? `Same as page ${chosen.sameAs}` : ''].filter(Boolean).join(' · ')}
+              {[chosen.drawing ? (chosen.drawing.word === 'Needs a redraw to fit' ? `${chosen.drawing.word} · ${cost.quote(usd)}` : chosen.drawing.word) : '', chosen.pick ? copy.pick : '', !kids && chosen.fit ? chosen.fit : '', chosen.sameAs !== null ? `Same as page ${chosen.sameAs}` : ''].filter(Boolean).join(' · ')}
             </p>
             {!kids && chosen.entry.note && <p className={cn('m-0 mt-1 text-[11.5px]', MUTED)}>{chosen.entry.note}</p>}
           </div>
@@ -242,6 +280,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
                 tabIndex={on ? 0 : -1}
                 data-key={o.key}
                 data-same={o.sameAs ?? undefined}
+                data-drawing={o.drawing ? (o.drawing.word === 'Fits the drawing' ? 'fits' : 'redraw') : undefined}
                 aria-label={spokenLabelOf(o, kids)}
                 onClick={() => select(o, true)}
                 className={cn(
@@ -257,7 +296,19 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
                 <CompositionThumb boxes={o.boxes} aspect={aspect} />
                 <span className={cn('truncate font-medium text-[var(--ds-ink)]', kids ? 'text-[13px]' : 'text-[11.5px]')}>{o.name}</span>
                 <span className={cn('truncate text-[10.5px]', MUTED)} aria-hidden>
-                  {o.pick ? copy.pick : o.sameAs !== null ? `Same as page ${o.sameAs}` : !kids && o.fit && o.fit !== 'Fits' ? o.fit : o.current ? copy.now : ' '}
+                  {o.drawing && o.drawing.word !== 'Fits the drawing'
+                    ? 'Needs a redraw'
+                    : o.pick
+                      ? copy.pick
+                      : o.sameAs !== null
+                        ? `Same as page ${o.sameAs}`
+                        : !kids && o.fit && o.fit !== 'Fits'
+                          ? o.fit
+                          : o.current
+                            ? copy.now
+                            : o.drawing
+                              ? 'Fits the drawing'
+                              : ' '}
                 </span>
               </button>
             );
@@ -315,6 +366,17 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
         <div className="flex flex-wrap items-center gap-2" data-testid="layout-redraw">
           <GhostButton size="sm" busy={busyKey === 'redraw'} onClick={() => redraw(chosen)} aria-describedby={priceId}>
             <RotateCcw className="h-3.5 w-3.5" aria-hidden /> {copy.redraw}
+          </GhostButton>
+          <span id={priceId} className={cn('text-[12px] tabular-nums', MUTED)}>
+            {cost.quote(usd)}
+          </span>
+        </div>
+      )}
+
+      {recrop && chosen?.current && chosen.drawing?.word === 'Needs a redraw to fit' && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="layout-redraw-fit">
+          <GhostButton size="sm" busy={busyKey === 'redraw'} onClick={redrawToFit} aria-describedby={priceId}>
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden /> {copy.redrawFit}
           </GhostButton>
           <span id={priceId} className={cn('text-[12px] tabular-nums', MUTED)}>
             {cost.quote(usd)}

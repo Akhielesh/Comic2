@@ -2,7 +2,8 @@
 // pick first, a radiogroup that arrows and [ ] move through, Enter and a tap that lay an undrawn page out (free, with
 // Undo), "Same as page N" on a layout that would repeat a neighbour, the kids sheet (three big cards and Try another,
 // no fit jargon), a drawn page's Redraw as a direct ask with its price in usage words for people on the allowance (never
-// a $), and the card's exact Undo. Synthetic docs only.
+// a $), the card's exact Undo, and (LAY-2) the free re-crop of a drawn page made editable, with "Redraw page N to fit
+// this layout" where the drawing doesn't fit. Synthetic docs only.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,8 @@ import type { StudioController } from '../types';
 import { LayoutPicker } from './LayoutSheet';
 import { FamilyPicker } from './FamilySheet';
 import { LayoutChangeChatCard } from './LayoutChangeCard';
-import { KIDS_CARDS, layoutSheetView } from './layoutModel';
+import { framesFor, KIDS_CARDS, layoutSheetView } from './layoutModel';
+import { compositionById } from '../../../shared/comic/composition/catalog';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-layouts' } }) }));
 
@@ -241,6 +243,68 @@ describe('LayoutPicker: a drawn page', () => {
     render(<LayoutPicker studio={studioFor(doc)} pageId="pg_2" byok />);
     expect(screen.getByText('Page 2 is drawing now, so its layout waits. Ask again when the drawing is done.')).toBeTruthy();
     expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+});
+
+/** A drawn page made editable: shown in frames at its layout's own shapes, cut by detection. */
+const editable = (doc: ComicDoc, pageId: string): ComicDoc => ({
+  ...doc,
+  pages: doc.pages.map((page) => {
+    if (page.id !== pageId) return page;
+    const boxes = framesFor(doc, page, compositionById(page.composition?.id)!, page.composition?.params);
+    return {
+      ...page,
+      artMode: 'panels',
+      panels: page.panels.map((p, k) => ({ ...p, frame: { box: boxes[k] } })),
+      render: {
+        ...page.render,
+        status: 'ready',
+        asset: { path: `u/proj/pages/${pageId}.png`, source: 'generated', at: 1, w: 1000, h: 1500 },
+        cuts: { status: 'ok', by: 'detect', at: 1, cuts: page.panels.map((p, k) => ({ panelId: p.id, drawn: k + 1, box: boxes[k], conf: 0.9 })) }
+      }
+    } as Page;
+  })
+});
+
+const COMPOSED = { ...DEFAULT_CAPS, byok: true, composedPages: true } as StudioCaps;
+
+describe('LayoutPicker: a drawn page made editable (LAY-2 re-crop)', () => {
+  it('re-crops on a tap: free, one page_composition op, nothing spent; each card says whether the drawing fits', () => {
+    const doc = editable(bookOf(), 'pg_2');
+    const studio = studioFor(doc, COMPOSED);
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    expect(screen.getByText(/Page 2 is drawn and its panels are editable/)).toBeTruthy();
+    expect(checked().getAttribute('data-drawing')).toBe('fits');
+    expect(checked().getAttribute('aria-label')).toContain('Fits the drawing');
+    expect(radios().every((r) => r.hasAttribute('data-drawing'))).toBe(true);
+    fireEvent.click(radios().find((r) => r.getAttribute('aria-checked') !== 'true')!);
+    expect(patches(studio)).toHaveLength(1);
+    expect(patches(studio)[0][0]).toMatchObject({ op: 'page_composition', pageId: 'pg_2' });
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toMatch(/^Page 2 is re-cropped as /);
+    expect(screen.queryByTestId('layout-redraw')).toBeNull();
+  });
+
+  it('a re-crop the drawing does not fit offers "Redraw page 2 to fit this layout" with its price: a direct ask, no colour', async () => {
+    const base = editable(bookOf(), 'pg_2');
+    const misfit = layoutSheetView(base, base.pages[1], { more: true }).options.find((o) => o.drawing?.word === 'Needs a redraw to fit')!;
+    expect(misfit).toBeTruthy();
+    const doc = applyOps(base, [pickComposition(base, base.pages[1], misfit.entry, misfit.params)!]);
+    expect(layoutSheetView(doc, doc.pages[1]).options.find((o) => o.current)?.drawing?.word).toBe('Needs a redraw to fit');
+    const studio = studioFor(doc, COMPOSED);
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    expect(screen.getByTestId('layout-preview').textContent).toMatch(/Needs a redraw to fit · ≈ \$\d/);
+    const fit = screen.getByTestId('layout-redraw-fit');
+    expect(fit.textContent).toMatch(/Redraw page 2 to fit this layout≈ \$\d/);
+    expect(fit.innerHTML).not.toMatch(COLOUR);
+    await act(async () => {
+      fireEvent.click(within(fit).getByRole('button'));
+    });
+    expect(patches(studio)).toHaveLength(0);
+    const call = (studio.act as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(call).toMatchObject({ type: 'render_pages', pageIds: ['pg_2'], force: true });
+    expect(typeof call.quotedUsd).toBe('number');
+    expect(screen.getByRole('status').textContent).toMatch(/^Redrawing page 2 as /);
   });
 });
 

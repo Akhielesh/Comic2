@@ -1,14 +1,14 @@
 // The layout sheets in words (LAY-1; docs/features/page-compositions.md): the family list, the preview line before Use
-// (drawn pages and pages a person chose are kept and counted), the book's one-line family, and the layout card's rows.
-// Synthetic docs only.
+// (drawn pages and pages a person chose are kept and counted), the book's one-line family, and the layout card's rows;
+// LAY-2's re-crop of a drawn page made editable, with its fit words. Synthetic docs only.
 
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, emptyRender, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc';
+import { artModeOf, createEmptyDoc, emptyRender, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc';
 import { applyOps } from '../../../shared/comic/ops';
 import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
 import { familyChangeOps, layoutChangeCardFor, pickComposition } from '../../../shared/comic/composition/change';
 import { compositionById } from '../../../shared/comic/composition/catalog';
-import { bookLayoutWords, familyChangeWords, familyPreview, familyRows, layoutChangeRows, layoutSheetView, spokenLabelOf } from './layoutModel';
+import { bookLayoutWords, familyChangeWords, familyPreview, familyRows, framesFor, layoutChangeRows, layoutSheetView, spokenLabelOf } from './layoutModel';
 
 const panelsOf = (pageN: number, count: number): Panel[] =>
   Array.from({ length: count }, (_, k) => ({ id: `pn_${pageN}_${k + 1}`, n: k + 1, size: 'medium', shot: 'medium', action: `Beat ${k + 1}.`, castIds: [], lines: [] })) as Panel[];
@@ -99,5 +99,63 @@ describe('the layout card in words', () => {
     const spoken = spokenLabelOf(pick);
     expect(spoken.startsWith(`${pick.name}. The Director's pick.`)).toBe(true);
     expect(spokenLabelOf(pick, true)).not.toMatch(/Fits|Tight|Too full/);
+  });
+});
+
+describe('the re-crop (LAY-2): a drawn page made editable, laid out again', () => {
+  /** Page 2 drawn, then made editable: shown in frames at its layout's own shapes, cut by detection. */
+  const editableAt = (doc: ComicDoc, i: number): ComicDoc => {
+    const page = doc.pages[i];
+    const entry = compositionById(page.composition?.id)!;
+    const boxes = framesFor(doc, page, entry, page.composition?.params);
+    const next: Page = {
+      ...page,
+      artMode: 'panels',
+      panels: page.panels.map((p, k) => ({ ...p, frame: { box: boxes[k] } })),
+      render: {
+        ...page.render,
+        status: 'ready',
+        asset: { path: `u/proj/pages/${page.id}.png`, source: 'generated', at: 1, w: 1000, h: 1500 },
+        cuts: { status: 'ok', by: 'detect', at: 1, cuts: page.panels.map((p, k) => ({ panelId: p.id, drawn: k + 1, box: boxes[k], conf: 0.9 })) }
+      }
+    } as Page;
+    return { ...doc, pages: doc.pages.map((p, k) => (k === i ? next : p)) };
+  };
+
+  it('every layout with the page\'s panel count says whether the drawing fits; the one on the page fits it whole', () => {
+    const doc = editableAt(bookOf(), 1);
+    const page = doc.pages[1];
+    expect(artModeOf(page)).toBe('panels');
+    const view = layoutSheetView(doc, page, { more: true });
+    expect(view.lock).toBe('drawn');
+    expect(view.recrop).toBe(true);
+    expect(view.options.every((o) => o.entry.panels === 3 && !!o.drawing)).toBe(true);
+    // No Director's pick on a drawn page: it keeps its drawing.
+    expect(view.options.some((o) => o.pick)).toBe(false);
+    const current = view.options.find((o) => o.current)!;
+    expect(current).toBe(view.options[0]);
+    expect(current.drawing).toEqual({ keep: 1, word: 'Fits the drawing' });
+    expect(spokenLabelOf(current)).toContain('On the page now. Fits the drawing');
+  });
+
+  it('the layouts the drawing fits come before the ones that need a redraw (in the book and in More layouts)', () => {
+    const doc = editableAt(bookOf(), 1);
+    const view = layoutSheetView(doc, doc.pages[1], { more: true });
+    for (const group of [view.options.filter((o) => o.inBook && !o.current), view.options.filter((o) => !o.inBook)]) {
+      const words = group.map((o) => o.drawing!.word);
+      const firstRedraw = words.indexOf('Needs a redraw to fit');
+      if (firstRedraw >= 0) expect(words.slice(firstRedraw).every((w) => w === 'Needs a redraw to fit')).toBe(true);
+    }
+    expect(view.options.some((o) => o.drawing!.word === 'Needs a redraw to fit')).toBe(true);
+  });
+
+  it('a drawn page shown as one picture, and an undrawn page, are not re-crops', () => {
+    const drawn = drawnAt(bookOf(), 1);
+    const view = layoutSheetView(drawn, drawn.pages[1]);
+    expect(view.lock).toBe('drawn');
+    expect(view.recrop).toBe(false);
+    expect(view.options.some((o) => o.drawing)).toBe(false);
+    const open = bookOf();
+    expect(layoutSheetView(open, open.pages[1]).recrop).toBe(false);
   });
 });
