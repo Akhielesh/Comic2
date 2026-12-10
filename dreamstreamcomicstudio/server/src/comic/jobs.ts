@@ -243,6 +243,7 @@ import { sanitizeDirection } from './sanitize/consistency.js';
 import { sayLine, youngCreatorFor } from './voice.js';
 import { finishingCardsOf, offerFinishingFor } from './finishing.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
+import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
 import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
@@ -6383,7 +6384,9 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
         v === null || v === '' ? null : typeof v === 'string' && IMAGE_MODELS.some((m) => m.id === v && m.lifecycle !== 'deprecated') ? v : undefined,
       reviewFirstRender: (v) => (typeof v === 'boolean' ? v : undefined),
       // How the Director talks in this comic (simple-creation.md); null = Automatic again.
-      voice: (v) => (v === null ? null : oneOf(v, VOICE_CHOICES))
+      voice: (v) => (v === null ? null : oneOf(v, VOICE_CHOICES)),
+      // The Director's notes (dr-eye): dismissed, snoozed and muted notes; null (an Undo of the first) clears it.
+      notes: (v) => (v === null ? null : normalizeNoteQuiet(v) ?? null)
     },
     'settings'
   );
@@ -6391,6 +6394,7 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
   if (out.budgetUsd === null || out.budgetUsd === 0) out.budgetUsd = undefined;
   if (out.imageModelOverride === null) out.imageModelOverride = undefined;
   if (out.voice === null) out.voice = undefined;
+  if (out.notes === null) out.notes = undefined;
   return out as Partial<Settings>;
 };
 

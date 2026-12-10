@@ -21,6 +21,7 @@ import type { AssessedRating, ContentRating, SafetyCategory, SafetyStatus, Safet
 import type { PublishRequest, PublicationMirror } from './publication.js';
 import type { StudioMode } from './capabilities.js';
 import { isVoiceChoice, type VoiceChoice } from './voice.js';
+import { normalizeNoteQuiet, type NoteQuiet } from './noteQuiet.js';
 import { BASE_LETTERING_PRESET_IDS, DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
@@ -1453,6 +1454,11 @@ export interface Settings {
    * simpler", Settings); absent = Automatic. Balanced and Detailed win over a young creator's voice; Simple stays young.
    */
   voice?: VoiceChoice;
+  /**
+   * The Director's notes (dr-eye, shared/comic/noteQuiet.ts): review notes set aside, NOTICED lines snoozed ("Not
+   * now", until what they are about changes) and muted ("Don't mention again"). Absent on every older comic.
+   */
+  notes?: NoteQuiet;
 }
 
 export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read';
@@ -1953,6 +1959,8 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'approve_gate', 'decline_gate', 'pick_style', 'plan_pages', 'approve_plan', 'patch', 'restore_render',
   'relayout_balloons', 'cancel', 'start_director_draft', 'take_over_director_draft', 'decline_draft_offer',
+  // --- dr-eye: the NOTICED line's Not now / Don't mention again (free) ---
+  'note_quiet',
   'fit_render', 'show_breakdown', 'use_preset', 'ref_crop',
   'publish', 'update_publication', 'unpublish', 'regenerate_link', 'decline_publish',
   'safety_recheck', 'swap_source_language', 'accept_translation_issue',
@@ -3793,6 +3801,11 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   doc.settings = { ...DEFAULT_SETTINGS, ...(input.settings || {}) }; // old docs get reviewFirstRender: true (intended)
   if (doc.settings.rating !== undefined && !CONTENT_RATING_SET.has(doc.settings.rating)) delete doc.settings.rating;
   if (doc.settings.voice !== undefined && !isVoiceChoice(doc.settings.voice)) delete doc.settings.voice;
+  if (doc.settings.notes !== undefined) {
+    const notes = normalizeNoteQuiet(doc.settings.notes);
+    if (notes) doc.settings.notes = notes;
+    else delete doc.settings.notes;
+  }
   const spend = (input.spend || {}) as Partial<Spend>;
   doc.spend = {
     totalUsd: typeof spend.totalUsd === 'number' ? spend.totalUsd : 0,

@@ -442,6 +442,9 @@ export type StudioAction =
   | { type: 'take_over_director_draft' }
   /** "Not now" on a draft_offer card: free, stamps the card, starts nothing. */
   | { type: 'decline_draft_offer'; cardId: string }
+  /** The Director's NOTICED line answered (dr-eye, shared/comic/noticed.ts): "Not now" (quiet until `hash` changes) or
+   *  "Don't mention again". Free; merges into settings.notes on the server, so a stale chip never undoes a newer answer. */
+  | { type: 'note_quiet'; key: string; hash?: string; how: 'snooze' | 'mute' }
   /** Skip on the "While it draws" card (fn-premiere): free, stamps the card skipped, changes nothing else. */
   | { type: 'skip_finishing'; cardId: string }
   /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
