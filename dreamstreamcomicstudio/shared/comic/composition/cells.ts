@@ -17,6 +17,7 @@ import { COMPOSE_LIMITS } from '../limits.js';
 import { lockOf } from '../modelLock.js';
 import { resolveImageJob, type ImageModelSpec } from '../models.js';
 import { drawnLayoutBoxes } from '../pageGeometry.js';
+import { frameAffine } from '../panelize/space.js';
 import { compositionById, isCellsEntry } from './catalog.js';
 import { composedPagesOn } from './family.js';
 import type { DocOp } from '../ops.js';
@@ -309,4 +310,32 @@ export const faceSafeCuts = (page: Page, path: string, at: number): DocOp | null
   });
   if (!moved) return null;
   return { op: 'page_cuts', pageId: page.id, path, keepBy: true, cuts: { ...cuts, at, cuts: next } };
+};
+
+// ── Re-crop (a drawn page made editable, laid out again for free) ────────────────────────────────────────────────
+
+/** A re-crop "fits the drawing" when every frame keeps at least this share of the picture it shows now (an aspect
+ *  within 1.25× of its cut): below it, a redraw draws the page to the layout. */
+export const RECROP_KEEP = 0.8;
+
+/**
+ * The least share of its picture any panel keeps in new frames `boxes` (page units, reading order): each frame shows
+ * the cut it shows now, centred at the frame's shape (fit 1: the person's own zoom is theirs). 1 = nothing is lost.
+ * An empty frame (no picture) loses nothing; a panel without a new frame keeps nothing.
+ */
+export const recropKeep = (doc: ComicDoc, page: Pick<Page, 'panels' | 'render'>, boxes: readonly (Box | undefined)[]): number => {
+  let least = 1;
+  page.panels.forEach((p, i) => {
+    const box = boxes[i];
+    if (!usable(box)) {
+      least = 0;
+      return;
+    }
+    const { fit: _fit, ...frame } = p.frame ?? {};
+    const a = frameAffine(doc, page, { id: p.id, frame: { ...frame, box } });
+    if (!a) return;
+    const keep = (a.src.w * a.src.h) / Math.max(1e-9, a.cut.w * a.cut.h);
+    least = Math.min(least, keep);
+  });
+  return Math.round(least * 1000) / 1000;
 };

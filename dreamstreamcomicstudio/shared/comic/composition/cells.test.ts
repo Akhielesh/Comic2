@@ -11,7 +11,7 @@ import { quoteRenderPages, withDrawingsRefs } from '../plan';
 import { estimateJobs } from '../models';
 import { inverseOps } from '../undo';
 import { COMPOSITIONS, compositionById, drawableFor, isCellsEntry } from './catalog';
-import { cellsBook, cellsMode, cellsOf, cellsOn, cellsPlanned, cellsStatusOf, faceSafeCuts, FACE_INSET, growCells, guideCutOps, guideVerdictOf, pointInCell, withoutCellsPlan, type CellsVerdict } from './cells';
+import { cellsBook, cellsMode, cellsOf, cellsOn, cellsPlanned, cellsStatusOf, faceSafeCuts, FACE_INSET, growCells, guideCutOps, guideVerdictOf, pointInCell, recropKeep, RECROP_KEEP, withoutCellsPlan, type CellsVerdict } from './cells';
 import { candidatesFor, chooseCompositions, compositionOf, withChoices } from './choose';
 import { cellsLayout } from './solve';
 import { COMPOSE_LIMITS } from '../limits';
@@ -379,5 +379,45 @@ describe('free, face-safe reframes (faceSafeCuts: panelizeAfterLetter)', () => {
     expect(faceSafeCuts(off, 'u/pg1.png', 9)).toBeNull();
     // Path-guarded: never for another drawing.
     expect(faceSafeCuts(page, 'u/older.png', 9)).toBeNull();
+  });
+});
+
+describe('recropKeep (a drawn page made editable, laid out again)', () => {
+  // Two stacked panels cut from a 2:3 drawing, shown in frames at the same shape.
+  const framed = (): ComicDoc =>
+    docWith(2, (d) => {
+      d.format.pageAspect = '2:3';
+      const page = d.pages[0];
+      d.pages[0] = {
+        ...page,
+        artMode: 'panels',
+        panels: page.panels.map((p, i) => ({ ...p, frame: { box: { x: 0, y: i * 0.5, w: 1, h: 0.5 }, fit: { s: 2, x: 0, y: 0 } } })),
+        render: {
+          ...emptyRender(),
+          status: 'ready',
+          asset: { path: 'u/pg1.png', source: 'generated', at: 1, w: 1000, h: 1500 },
+          cuts: { status: 'ok', by: 'detect', at: 1, cuts: [0, 1].map((i) => ({ panelId: `pn_${i + 1}`, drawn: i + 1, box: { x: 0, y: i * 0.5, w: 1, h: 0.5 }, conf: 0.9 })) }
+        }
+      } as Page;
+    });
+
+  it('keeps everything in frames of the same shape (the person\'s own zoom is not counted)', () => {
+    const doc = framed();
+    expect(recropKeep(doc, doc.pages[0], doc.pages[0].panels.map((p) => p.frame!.box))).toBe(1);
+  });
+
+  it('a near shape fits the drawing; a column where a row was drawn needs a redraw', () => {
+    const doc = framed();
+    const near = recropKeep(doc, doc.pages[0], [{ x: 0, y: 0, w: 1, h: 0.45 }, { x: 0, y: 0.45, w: 1, h: 0.55 }]);
+    expect(near).toBeGreaterThanOrEqual(RECROP_KEEP);
+    expect(near).toBeLessThan(1);
+    const columns = recropKeep(doc, doc.pages[0], [{ x: 0, y: 0, w: 0.5, h: 1 }, { x: 0.5, y: 0, w: 0.5, h: 1 }]);
+    expect(columns).toBeCloseTo(0.25, 2);
+    expect(columns).toBeLessThan(RECROP_KEEP);
+  });
+
+  it('a panel without a new frame keeps nothing', () => {
+    const doc = framed();
+    expect(recropKeep(doc, doc.pages[0], [{ x: 0, y: 0, w: 1, h: 0.5 }])).toBe(0);
   });
 });
