@@ -254,3 +254,59 @@ export const guideVerdictOf = (page: Pick<Page, 'render' | 'panels'>): { status:
   }
   return worst ? { status: 'loose', panel: worst.n } : { status: 'loose' };
 };
+
+/** Faces keep this share of a cell's size inside its edges (the prompt's faces line). */
+export const FACE_INSET = 0.08;
+
+const clampShift = (want: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, want));
+
+/**
+ * Free, face-safe reframes (panelizeAfterLetter): on a page cut to its cells that followed them, each cut that clips a
+ * face the page check found (a 'face' keep-out of that panel) is slid toward it, as far as the drawn slack allows —
+ * never resized, never past the picture the guide asked for (the frame grown by fitSlack, less the gap), so no paper
+ * shows in a frame. A face too big to sit FACE_INSET inside, or one a shaped cell would still cut once moved, is left as
+ * it is. The cuts op to commit (path-guarded, `by` kept), or null when no cut moves. Pure.
+ */
+export const faceSafeCuts = (page: Page, path: string, at: number): DocOp | null => {
+  const cuts = page.render?.cuts;
+  const qc = page.render?.qc;
+  if (!cuts || cuts.by !== 'guide' || cuts.note === 'off' || page.render.asset?.path !== path || !qc?.keepOut?.length) return null;
+  if (artModeOf(page) !== 'panels' || cuts.cuts.length !== page.panels.length) return null;
+  const frames = page.panels.map((p) => p.frame?.box);
+  if (!frames.every(usable)) return null;
+  const grown = growCells(page.panels.map((p, i) => ({ panelId: p.id, box: frames[i]! })));
+  const shapes = page.composition?.shapes ?? {};
+  let moved = false;
+  const next = cuts.cuts.map((c) => {
+    const i = page.panels.findIndex((p) => p.id === c.panelId);
+    if (i < 0) return c;
+    const faces = qc.keepOut!.filter((k) => k && k.kind === 'face' && k.panel === i + 1 && usable(k.box)).map((k) => k.box);
+    if (!faces.length) return c;
+    const f = faces.reduce((u, b) => ({ x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), w: Math.max(u.x + u.w, b.x + b.w) - Math.min(u.x, b.x), h: Math.max(u.y + u.h, b.y + b.h) - Math.min(u.y, b.y) }));
+    const cut = c.box;
+    // The slack: how far the picture runs past the frame on each side (the guide's growth), carried over to the cut.
+    const frame = frames[i]!;
+    const g = grown[i].box;
+    const slack = { l: frame.x - g.x, r: g.x + g.w - (frame.x + frame.w), t: frame.y - g.y, b: g.y + g.h - (frame.y + frame.h) };
+    const ix = FACE_INSET * cut.w;
+    const iy = FACE_INSET * cut.h;
+    if (f.w > cut.w - 2 * ix || f.h > cut.h - 2 * iy) return c;
+    const wantX = f.x < cut.x + ix ? f.x - (cut.x + ix) : f.x + f.w > cut.x + cut.w - ix ? f.x + f.w - (cut.x + cut.w - ix) : 0;
+    const wantY = f.y < cut.y + iy ? f.y - (cut.y + iy) : f.y + f.h > cut.y + cut.h - iy ? f.y + f.h - (cut.y + cut.h - iy) : 0;
+    const dx = clampShift(wantX, -slack.l, slack.r);
+    const dy = clampShift(wantY, -slack.t, slack.b);
+    if (Math.abs(dx) < 0.002 && Math.abs(dy) < 0.002) return c;
+    const box = { x: r4(cut.x + dx), y: r4(cut.y + dy), w: cut.w, h: cut.h };
+    if (box.x < 0 || box.y < 0 || box.x + box.w > 1 + 1e-6 || box.y + box.h > 1 + 1e-6) return c;
+    // A shaped cell keeps the face inside its shape once moved (or the move is not worth it).
+    const shape = shapes[c.panelId];
+    if (shape) {
+      const corners: [number, number][] = [[f.x, f.y], [f.x + f.w, f.y], [f.x, f.y + f.h], [f.x + f.w, f.y + f.h]];
+      if (!corners.every(([x, y]) => pointInCell(box, shape, x, y))) return c;
+    }
+    moved = true;
+    return { ...c, box };
+  });
+  if (!moved) return null;
+  return { op: 'page_cuts', pageId: page.id, path, keepBy: true, cuts: { ...cuts, at, cuts: next } };
+};

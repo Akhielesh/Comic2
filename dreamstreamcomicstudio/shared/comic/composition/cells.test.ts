@@ -11,7 +11,7 @@ import { quoteRenderPages, withDrawingsRefs } from '../plan';
 import { estimateJobs } from '../models';
 import { inverseOps } from '../undo';
 import { COMPOSITIONS, compositionById, drawableFor, isCellsEntry } from './catalog';
-import { cellsBook, cellsMode, cellsOf, cellsOn, cellsPlanned, cellsStatusOf, growCells, guideCutOps, guideVerdictOf, pointInCell, withoutCellsPlan, type CellsVerdict } from './cells';
+import { cellsBook, cellsMode, cellsOf, cellsOn, cellsPlanned, cellsStatusOf, faceSafeCuts, FACE_INSET, growCells, guideCutOps, guideVerdictOf, pointInCell, withoutCellsPlan, type CellsVerdict } from './cells';
 import { candidatesFor, chooseCompositions, compositionOf, withChoices } from './choose';
 import { cellsLayout } from './solve';
 import { COMPOSE_LIMITS } from '../limits';
@@ -332,5 +332,52 @@ describe('the drawing lands in its cells (guideCutOps, guideVerdictOf, withoutCe
     );
     const rowDoc = pick(docWith(), 'two-tiers');
     expect(withoutCellsPlan(rowDoc, 'pg_1')).toBe(rowDoc);
+  });
+});
+
+describe('free, face-safe reframes (faceSafeCuts: panelizeAfterLetter)', () => {
+  /** A page drawn into its cells that followed them: cut to its frames exactly, shown in them. */
+  const followed = (id: string, face: (cut: Box) => Box, panel = 1): ComicDoc => {
+    const doc = pick(docWith(), id);
+    const page = { ...doc.pages[0], render: { ...emptyRender(), status: 'ready' as const, asset: { path: 'u/pg1.png', source: 'generated' as const, at: 1 } } } as Page;
+    const cells = cellsOf(doc, page);
+    const verdict: CellsVerdict = { status: 'ok', score: 0.95, cells: cells.map((c) => ({ panelId: c.panelId, score: 0.95, cut: { ...c.box } })) };
+    const after = guideCutOps(page, 'u/pg1.png', cells, verdict, 5).reduce((d, o) => applyOp(d, o), { ...doc, pages: [page] });
+    const p = after.pages[0];
+    const cut = p.render.cuts!.cuts[panel - 1].box;
+    return { ...after, pages: [{ ...p, render: { ...p.render, qc: { score: 0.9, issues: [], checkedAt: 2, checkV: 2, keepOut: [{ kind: 'face', panel, box: face(cut) }] } } }] };
+  };
+
+  it('slides a cut that clips a face toward it, inside the drawn slack, keeping its size and the guide as its author', () => {
+    const doc = followed('stagger-pair', (cut) => ({ x: cut.x + 0.3 * cut.w, y: cut.y + 0.005, w: 0.08, h: 0.06 }));
+    const page = doc.pages[0];
+    const op = faceSafeCuts(page, 'u/pg1.png', 9);
+    expect(op).toMatchObject({ op: 'page_cuts', pageId: 'pg_1', path: 'u/pg1.png', keepBy: true, cuts: { by: 'guide', status: 'ok', at: 9 } });
+    const before = page.render.cuts!.cuts[0].box;
+    const after = (op as Extract<typeof op, { op: 'page_cuts' }>)!.cuts!.cuts[0].box;
+    expect(after.w).toBe(before.w);
+    expect(after.h).toBe(before.h);
+    expect(after.y).toBeLessThan(before.y);
+    // Never past the picture the guide asked for: the frame grown by fitSlack.
+    const grown = growCells(cellsOf(doc, page))[0].box;
+    expect(after.y).toBeGreaterThanOrEqual(grown.y - 1e-6);
+    // The other panel is untouched; the page stays in its frames (only what each frame shows moves).
+    expect((op as Extract<typeof op, { op: 'page_cuts' }>)!.cuts!.cuts[1]).toEqual(page.render.cuts!.cuts[1]);
+    const landed = applyOp(doc, op!).pages[0];
+    expect(landed.artMode).toBe('panels');
+    expect(landed.render.cuts?.by).toBe('guide');
+  });
+
+  it('leaves a face already inside, a face too big to fit and a page that did not follow its cells', () => {
+    const inside = followed('stagger-pair', (cut) => ({ x: cut.x + 0.4 * cut.w, y: cut.y + 0.4 * cut.h, w: 0.05, h: 0.05 }));
+    expect(faceSafeCuts(inside.pages[0], 'u/pg1.png', 9)).toBeNull();
+    const huge = followed('stagger-pair', (cut) => ({ x: cut.x, y: cut.y, w: cut.w, h: cut.h * (1 - FACE_INSET) }));
+    expect(faceSafeCuts(huge.pages[0], 'u/pg1.png', 9)).toBeNull();
+    const clipped = followed('stagger-pair', (cut) => ({ x: cut.x + 0.3 * cut.w, y: cut.y + 0.005, w: 0.08, h: 0.06 }));
+    const page = clipped.pages[0];
+    const off = { ...page, render: { ...page.render, cuts: { ...page.render.cuts!, note: 'off' } } };
+    expect(faceSafeCuts(off, 'u/pg1.png', 9)).toBeNull();
+    // Path-guarded: never for another drawing.
+    expect(faceSafeCuts(page, 'u/older.png', 9)).toBeNull();
   });
 });
