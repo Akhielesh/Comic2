@@ -21,6 +21,7 @@ import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, 
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from '../layout/cellsModel';
+import { CellsSweep } from '../layout/CellsSweep';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
 import { aspectMismatch } from '../../../shared/comic/book';
@@ -356,6 +357,7 @@ export const PageCard: React.FC<{
         />
       }
     >
+      <CellsSweep doc={doc} page={page} caps={studio.caps} />
       {pickOn && (
         <Suspense fallback={null}>
           <PanelPickLayer studio={studio} page={page} byok={byok} {...(prices ? { prices } : {})} compact={compact} onClose={closePick} />
