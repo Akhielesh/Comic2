@@ -47,7 +47,9 @@ export type ToolGroupId =
   // --- Ship 2 (pro plan §4.7; B10) ---
   | 'layout' | 'consistency' | 'research'
   // --- STY-4 (style-from-drawings.md § Reuse and refusals): find_images, use_image ---
-  | 'style';
+  | 'style'
+  // --- fn-effects (pro-edit.md § Effects for everyone): add_effect, remove_effects, add_sound_word ---
+  | 'effects';
 
 export interface ToolGroup {
   id: ToolGroupId;
