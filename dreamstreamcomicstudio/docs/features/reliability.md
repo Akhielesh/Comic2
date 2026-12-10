@@ -127,6 +127,12 @@ OS had not reconnected), each failure its own error.
 
 ## 7. The reproduction
 
+In a real browser: the QA scene `coming-back` (`/qa/comic-qa.html?surface=app&scene=coming-back`,
+`qa/app/scenes/coming-back.tsx`) runs the real studio over a fake server with three buttons (Send the sample message,
+Put the phone down, Pick it up again) and a line listing what the studio asked for; `tests/e2e/studio.return.spec.ts`
+drives it on the device projects (phone, tablet, desktop) and reads the record (`window.__qaComingBack`), and
+`qa/app/scenes/coming-back.test.tsx` runs the same steps in jsdom.
+
 `comingBack.repro.test.tsx` runs the real `useStudio` over a scripted transport: a message is sent, the page hides
 mid-reply, the stream drops, the backend wakes with a 503, and the page comes back. Before this change (base
 69e7be24): a read while hidden, two attaches and two error lines ("Connection lost — …", "Couldn't resync the comic. The
