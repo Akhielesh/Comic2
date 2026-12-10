@@ -356,7 +356,8 @@ export const designFrameStyle = (doc: Pick<ComicDoc, 'pageDesign' | 'handmade' |
 export const designWith = (id: PageDesignId, tweaks: Omit<PageDesign, 'id'> = {}): PageDesign => {
   const base = designEntry(id);
   const out: PageDesign = { id };
-  if (tweaks.paper && tweaks.paper !== base.paper) out.paper = tweaks.paper;
+  // An Original's measured tone is its own paper: a swatch picked on it is kept, its nearest swatch too.
+  if (tweaks.paper && (tweaks.paper !== base.paper || base.tone)) out.paper = tweaks.paper;
   if (typeof tweaks.grain === 'boolean' && tweaks.grain !== base.grain) out.grain = tweaks.grain;
   if (tweaks.words && tweaks.words !== base.words) out.words = tweaks.words;
   if (tweaks.type && tweaks.type !== base.type) out.type = tweaks.type;

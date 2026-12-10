@@ -174,9 +174,12 @@ Bubble) and member comics have no look actions. Where composed pages are on for 
   `Page shape: <w:h>` (ids and a ratio only, never echoed into the story), with no new questions. The new comic wears
   the book's paper, margins, words and page numbers ("As in <title>"), its layouts and the shape of its art area, free,
   and can change it in the Page design sheet with Undo. It shows only for a signed-in reader for whom composed pages are
-  on: the card asks GET `/api/comic/caps` once per account per page session, loading the studio API on demand (never in
-  the Library's first load, never on a timer). Its name says the book ("Use Harbor That Listened's page design"). A
-  look and then a design (or the other way round) leave one line of each label in the brief.
+  on: the Library asks GET `/api/comic/caps` once per account per page session, and only once a published Original's
+  look actions first come into view (one shared IntersectionObserver; a page of members' comics never asks), loading
+  the studio API on demand (never in the Library's first load, never on a timer). Its name says the book ("Use Harbor
+  That Listened's page design"). A look and then a design (or the other way round) leave one line of each label in the
+  brief, and the new comic still starts led by that look: the app keeps the last look apart from the last pick
+  (`withLibraryPick` in `originalLooks.ts`), so a design picked after a look from another book keeps the look's kit.
 - **On a phone** the row stacks, each button the card's full width; wider cards keep the buttons inline.
 
 **The End card.** A published Original read by a signed-in reader who is not its owner ends with the same two actions,

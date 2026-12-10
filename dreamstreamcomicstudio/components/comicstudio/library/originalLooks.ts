@@ -1,6 +1,6 @@
-import { collectionEdition, isPublishableOriginal, originalKeyForSlug, originalStoryPages, type OriginalKey } from '../../../shared/comic/originals';
+import { collectionEdition, isPublishableOriginal, originalKeyForSlug, originalStoryPages, shortTitle, type OriginalKey } from '../../../shared/comic/originals';
 import type { AspectRatio, LayoutFamilyId } from '../../../shared/comic/doc';
-import { isLibraryDesign, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
+import { designBriefLines, isLibraryDesign, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 
 const techniques: Partial<Record<OriginalKey, [string, string]>> = {
   orchard: ['Ligne claire', 'Fine, unbroken ink contours, flat turquoise and ochre colours, three cinematic tiers per page.'],
@@ -60,9 +60,8 @@ export function originalDesign(slug: string): { title: string; brief: string } |
   const key = originalKeyForSlug(slug);
   const look = originalLook(slug);
   if (!key || !look || !isLibraryDesign(key)) return;
-  const o = ORIGINAL_DESIGNS[key];
   const format = look.brief.split('\n')[0];
-  return { title: o.title, brief: `${format}\nDesign: ${key}\nLayout: ${o.family}\nPage shape: ${o.aspect}` };
+  return { title: ORIGINAL_DESIGNS[key].title, brief: `${format}\n${designBriefLines(key)}` };
 }
 
 /** A generated line's label: "Format", "Art direction", "Page shape"… (a short run of words, then a colon and a space). */
@@ -100,8 +99,22 @@ export function rememberOriginalLook(slug?: string, kind: LookKind = 'look') {
     else sessionStorage.removeItem(pendingKey);
   } catch { /* The current page still holds the selection in memory. */ }
 }
+/** A Library pick for New comic: which book, and whether its look or its page design. */
+export type LibraryPick = { slug: string; kind: LookKind };
+
+/**
+ * What New comic carries from the Library: the pick it opens with (whose brief it writes) and the look the new comic is
+ * created with (`styleSource`, createStyleSource). A page design picked after a look keeps that look: its brief replaces
+ * the Format, Layout and Page shape lines and leaves the look's Art direction line, so the comic still starts in the
+ * book's real look. A new look replaces both; nothing (Home, New comic from scratch) clears both.
+ */
+export type LibraryPicks = { pick?: LibraryPick; lookSlug?: string };
+export const libraryPicksFrom = (pick: LibraryPick | undefined): LibraryPicks => (pick ? { pick, lookSlug: pick.kind === 'look' ? pick.slug : undefined } : {});
+export const withLibraryPick = (state: LibraryPicks, pick: LibraryPick): LibraryPicks =>
+  pick.kind === 'look' ? { pick, lookSlug: pick.slug } : { pick, lookSlug: state.lookSlug };
+
 /** The pick New comic opens with: `/?view=dashboard&look=<slug>` or `&design=<slug>` (an End card), else this tab's. */
-export function pendingOriginalPick(): { slug: string; kind: LookKind } | undefined {
+export function pendingOriginalPick(): LibraryPick | undefined {
   const url = new URL(window.location.href);
   const dashboard = url.pathname === '/' && url.searchParams.get('view') === 'dashboard';
   const look = dashboard ? url.searchParams.get('look') : null;
@@ -134,7 +147,7 @@ export const LOOK_ACTIONS = {
   startLabel: (title: string) => `Start a comic like ${title}`,
   useLabel: (title: string) => `Use the look of ${title}`,
   /** "Use Hat Shop's page design": the book's short name, as a person would say it. */
-  designLabel: (title: string) => `Use ${title.replace(/^The /, '')}'s page design`
+  designLabel: (title: string) => `Use ${shortTitle(title)}'s page design`
 } as const;
 
 /** The app addresses the End card's look actions lead to (the reader's page is its own document: full navigations). */

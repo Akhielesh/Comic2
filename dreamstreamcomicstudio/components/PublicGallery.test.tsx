@@ -944,6 +944,48 @@ describe('Use this page design on a Studio Original (LAY-5)', { timeout: 20000 }
     expect(within(card).getByRole('button', { name: 'Use the look of West of the Glass Hills' })).toBeInTheDocument();
   });
 
+  it('reads the caps only once an Original\'s look actions come into view; a page of community comics never does', async () => {
+    // Every observer on the page, with what it watches (other parts of the page may observe too).
+    const observers: FakeObserver[] = [];
+    const rowsWatched = () => observers.flatMap((o) => o.els.filter((el) => el.matches('[data-look-actions]')));
+    class FakeObserver {
+      els: Element[] = [];
+      disconnected = false;
+      cb: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void;
+      constructor(cb: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void) { this.cb = cb; observers.push(this); }
+      observe(el: Element) { this.els.push(el); }
+      unobserve() {}
+      disconnect() { this.disconnected = true; }
+      takeRecords() { return []; }
+    }
+    vi.stubGlobal('IntersectionObserver', FakeObserver);
+    try {
+      viewer.id = 'reader';
+      fetchCaps.mockResolvedValue({ composedPages: true });
+      // Community comics only: no Original, nothing watched, no read.
+      render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} onUseOriginalDesign={vi.fn()} myComics={[]} />);
+      await screen.findByRole('link', { name: 'Read The Lake' });
+      expect(rowsWatched()).toHaveLength(0);
+      cleanup();
+      originalsRpc.mockResolvedValue({ data: [west] });
+      render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} onUseLookIn={vi.fn()} onUseOriginalDesign={vi.fn()} myComics={[]} />);
+      const card = await westCard();
+      const row = card.querySelector('[data-look-actions]')!;
+      await waitFor(() => expect(rowsWatched()).toContain(row), WAIT);
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(fetchCaps).not.toHaveBeenCalled();
+      expect(design(card)).toBeNull();
+      // The row scrolls into view: one read, then the button; the observer lets go.
+      const watcher = observers.find((o) => o.els.includes(row))!;
+      act(() => watcher.cb([{ isIntersecting: true, target: row }]));
+      await waitFor(() => expect(design(card)).not.toBeNull(), WAIT);
+      expect(fetchCaps).toHaveBeenCalledTimes(1);
+      expect(watcher.disconnected).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('signed out, or with nowhere to start a comic: no page design button and no caps read', async () => {
     fetchCaps.mockResolvedValue({ composedPages: true });
     originalsRpc.mockResolvedValue({ data: [west] });

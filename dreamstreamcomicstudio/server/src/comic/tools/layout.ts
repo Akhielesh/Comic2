@@ -49,7 +49,7 @@ import {
 } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
 import { designable, designEntry, KIDS_DESIGN_IDS, wordsCanMove } from '../../../../shared/comic/composition/designs.js';
-import { currentDesignId, designChangeOf, designPickOps, type DesignPickTweaks } from '../../../../shared/comic/composition/designPick.js';
+import { currentDesignId, designChangeOf, designPhrase, designPickOps, type DesignPickTweaks } from '../../../../shared/comic/composition/designPick.js';
 import { isLibraryDesign, ORIGINAL_DESIGNS } from '../../../../shared/comic/composition/originalDesigns.js';
 import { HELD_TITLES, kitTitleIn } from '../../../../shared/comic/originalStyles.js';
 import { COMPOSITIONS, drawableFor, type CompositionEntry } from '../../../../shared/comic/composition/catalog.js';
@@ -376,9 +376,6 @@ const closestStudioDesign = (words: string, kids: boolean): PageDesignId => {
   return kids && !KIDS_DESIGN_IDS.includes(pick) ? 'picturebook' : pick;
 };
 
-/** "a page design" in words: an Original's "as in <title>", a Studio design's name. */
-const designWords = (id: PageDesignId): string => (isLibraryDesign(id) ? `the pages of ${ORIGINAL_DESIGNS[id].title}` : designEntry(id).label);
-
 /** set_page_design: an Original's or a Studio design, with tweaks and (for an Original) its layouts. */
 export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   return defineTool(
@@ -414,7 +411,7 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
         }
         if (!hit || !isLibraryDesign(hit.key)) {
           const near = closestStudioDesign(`${said} ${turn.userText || ''}`, kids);
-          return `That book isn't one of ours, so I can't copy its pages; the closest Studio design is ${designEntry(near).label}: ${designEntry(near).summary} Say if you'd like it.`;
+          return `That book isn't one of ours, so the closest I can offer is the Studio design ${designEntry(near).label}: say if you'd like it.`;
         }
         id = hit.key;
       } else if ((PAGE_DESIGN_IDS as readonly string[]).includes(String(args.design))) id = args.design as PageDesignId;
@@ -441,7 +438,7 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
           ...(doc.format.layoutVariety ? { beforeVariety: doc.format.layoutVariety } : {})
         };
       }
-      if (!ops.length) return `The pages already wear ${designWords(target)}.`;
+      if (!ops.length) return `The pages already wear ${designPhrase(target)}.`;
       const before = doc;
       // The design and the lettering its Type brings stand or fall together (one Undo).
       const g = commitGuarded(ctx, turn, ops, 'Page design', { unitOf: (op) => (op.op === 'page_design' || op.op === 'letter_style' ? 'design' : undefined) });
@@ -451,7 +448,7 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
       const card = layoutChangeCardFor(newId('card'), before, g.after, pageIds.filter((p) => committed.has(p)), familyDone ? familyCard : undefined, designDone ? designChangeOf(before, g.after) : undefined);
       if (card) turn.cards.push(card);
       if (!designDone && !familyDone) return g.note || 'Nothing changed.';
-      const now = target === 'classic' ? 'The pages are back to Classic, the page as drawn' : `The pages now wear ${designWords(target)}: ${designEntry(target).summary.replace(/\.$/, '')}`;
+      const now = target === 'classic' ? 'The pages are back to Classic, the page as drawn' : `The pages now wear ${designPhrase(target)}: ${designEntry(target).summary.replace(/\.$/, '')}`;
       const layouts = familyDone && o ? `, laid out ${LAYOUT_FAMILIES[o.family].name}` : '';
       const offer =
         o && !familyDone && familyOk && !sameFamily && args.layouts !== true ? ` Its pages are laid out ${LAYOUT_FAMILIES[o.family].name}: say "use its layouts too" for those.` : '';
@@ -497,6 +494,9 @@ const groupHalves = (ctx: StudioContext, text: string): Halves => {
 };
 /** The halves offered on the context's current turn, so the prompt rules name only tools the turn carries. */
 const offeredHalves = new WeakMap<StudioContext, Halves>();
+/** The same halves by turn, for the summary lines (they see the doc and the turn, not the caps): the design line rides
+ *  only on a turn that was offered set_page_design (composed pages on). */
+const turnHalves = new WeakMap<DirectorTurn, Halves>();
 
 /** The page design the pages wear (the summary line while the design half is offered). */
 const designSummaryLine = (doc: ComicDoc): string => {
@@ -512,6 +512,7 @@ export const layoutToolGroup: ToolGroup = {
   tools: (ctx, turn) => {
     const halves = groupHalves(ctx, turn.userText || '');
     offeredHalves.set(ctx, halves);
+    turnHalves.set(turn, halves);
     return [
       ...(halves.fix ? [fixPanelTool(ctx, turn)] : []),
       ...(halves.layout ? [setPageLayoutTool(ctx, turn), shuffleLayoutTool(ctx, turn), arrangeBookTool(ctx, turn)] : []),
@@ -522,9 +523,12 @@ export const layoutToolGroup: ToolGroup = {
     const halves = (ctx ? offeredHalves.get(ctx) : undefined) ?? { fix: hasDrawnPage(doc), layout: layoutable(doc), design: false };
     return [halves.fix ? FIX_PANEL_RULE : '', halves.layout ? LAYOUT_RULE : '', halves.design ? PAGE_DESIGN_RULE : ''].filter(Boolean).join('\n') || undefined;
   },
-  // The flag is not in reach here (summary lines read the doc and the turn): the design line rides on the design words,
-  // and is only a line of context when the flag is off.
+  // The lines follow the halves tools() offered this turn (the toolset asks for the tools first): the design line only
+  // with set_page_design, so with composed pages off the chat's context names no page design. A turn the group was
+  // never asked about (tests, a lone summary) reads the words alone.
   summaryLines: (doc, turn) => {
+    const offered = turn ? turnHalves.get(turn) : undefined;
+    if (offered) return [...(offered.layout ? layoutSummaryLines(doc) : []), ...(offered.design ? [designSummaryLine(doc)] : [])];
     const text = turn?.userText || '';
     const design = designable(doc) && (isDesignTurn(text) || !!kitTitleIn(text));
     const fix = panelFixTurn(doc, text);

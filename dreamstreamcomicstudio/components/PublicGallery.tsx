@@ -21,7 +21,7 @@ import { clearLibraryReads, GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryRead
 import { flipLike, likeOf, seedLikes, settleLike, uniqueCards, withLike, type LikeMap, type LikeState } from '../services/libraryLikes';
 import { loadStudioOriginals, type StudioOriginalCard } from '../services/studioOriginals';
 import { LOOK_ACTIONS, originalDesign, originalLook, pendingUseLook } from './comicstudio/library/originalLooks';
-import { useComposedPagesCaps } from './comicstudio/library/useComposedPagesCaps';
+import { useComposedPagesCaps, useSeenOnce } from './comicstudio/library/useComposedPagesCaps';
 import { lazyImportWithRetry } from '../services/lazyImportWithRetry';
 import { isOriginalSlug } from '../shared/comic/originals';
 import { filterPublicListing, isPubliclyListed } from '../services/publicListing';
@@ -232,8 +232,12 @@ function discoveryComic(project: LibraryCard, like: LikeState): DiscoveryComic |
 
 export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onRequireAuth, onUseOriginalLook, onUseLookIn, onUseOriginalDesign, myComics = null }) => {
     const { user, loading: authLoading } = useAuth();
-    const composedPages = useComposedPagesCaps(user?.id, !!onUseOriginalDesign);
-    const canUseDesign = !!user && !!onUseOriginalDesign && composedPages;
+    // "Use this page design" (LAY-5): the caps are read once an Original's look actions come into view (not on a Library
+    // of community comics, nor for rows never scrolled to), and once per account per page session.
+    const designWanted = !!user && !!onUseOriginalDesign;
+    const [watchDesignRow, designRowSeen] = useSeenOnce<HTMLDivElement>();
+    const composedPages = useComposedPagesCaps(user?.id, designWanted && designRowSeen);
+    const canUseDesign = designWanted && composedPages;
     // "Use this look": which book's sheet is open, and the button it sits on (focus goes back there when it closes).
     const [useLook, setUseLook] = useState<{ slug: string; title: string; anchor: HTMLElement | null } | null>(null);
     const useLookAnchor = useMemo(() => ({ current: useLook?.anchor ?? null }), [useLook]);
@@ -652,7 +656,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                                     {/* The book's look actions are one row: "Use this look" asks where it goes (signed in), "Start a
                                         comic like this" opens New comic led by it, "Use this page design" (LAY-5, signed in with
                                         composed pages) opens it with the book's page design. Stacked full width on a phone. */}
-                                    {onUseOriginalLook && <div className="library-look-actions" data-look-actions="">
+                                    {onUseOriginalLook && <div className="library-look-actions" data-look-actions="" ref={designWanted && originalDesign(project.slug) ? watchDesignRow : undefined}>
                                       <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.startLabel(project.name)} onClick={() => onUseOriginalLook(project.slug)}><span>Start a comic like <span className="library-look-tail">this<ArrowRight aria-hidden /></span></span></button>
                                       {canUseLook && <button type="button" data-use-look={project.slug} className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.useLabel(project.name)} aria-haspopup="dialog" aria-expanded={useLook?.slug === project.slug} onClick={(event) => setUseLook({ slug: project.slug, title: project.name, anchor: event.currentTarget })}><span>{LOOK_ACTIONS.use}</span></button>}
                                       {canUseDesign && originalDesign(project.slug) && <button type="button" data-use-design={project.slug} className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.designLabel(project.name)} onClick={() => onUseOriginalDesign?.(project.slug)}><span>{LOOK_ACTIONS.design}</span></button>}

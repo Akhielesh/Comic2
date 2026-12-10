@@ -93,6 +93,16 @@ export const ORIGINAL_DESIGNS: Readonly<Record<OriginalDesignId, OriginalDesign>
   ROWS.map((r) => [r[0], { entry: entryOf(r), title: r[1], family: r[14], variety: r[15], aspect: r[16] }])
 ) as Record<OriginalDesignId, OriginalDesign>;
 
+/**
+ * The lines "Use this page design" writes into New comic's idea after the book's Format line (originalLooks.ts) and the
+ * draft reads back (draftLines.ts, directorDraft.ts): the design, the book's layout family and the page shape its design
+ * leaves for the pictures. Ids and a ratio only.
+ */
+export const designBriefLines = (id: OriginalDesignId): string => {
+  const o = ORIGINAL_DESIGNS[id];
+  return `Design: ${id}\nLayout: ${o.family}\nPage shape: ${o.aspect}`;
+};
+
 /** The Library row's order (the Library's own: the Originals as published). */
 export const LIBRARY_DESIGN_IDS: readonly OriginalDesignId[] = ROWS.map((r) => r[0]);
 

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { DEFAULT_FORMAT, createEmptyDoc } from '../../../shared/comic/doc.js';
+import { KIDS_FAMILIES } from '../../../shared/comic/composition/family.js';
+import { designBriefLines, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns.js';
 import { DEFAULT_LETTERING } from '../../../shared/comic/lettering/style.js';
 import { lengthCard } from './bookShapeTurn.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
@@ -135,13 +137,13 @@ describe('the explicitly requested director draft', () => {
   });
 
   describe('"Use this page design" (LAY-5): the Design line', () => {
-    const composed = (lettering: 'overlay' | 'in_art' = 'overlay') => {
+    const composed = (lettering: 'overlay' | 'in_art' = 'overlay', caps: Partial<StudioCaps> = {}) => {
       const doc = createEmptyDoc('p');
       doc.directorDraft = { status: 'planning', idea };
       doc.settings.confirm = 'never';
       doc.format = { ...doc.format, lettering };
       const session = newSession(doc);
-      return { session, ctx: testContext(session, { caps: { ...DEFAULT_CAPS, admin: true, composedPages: true } }) };
+      return { session, ctx: testContext(session, { caps: { ...DEFAULT_CAPS, admin: true, composedPages: true, ...caps } }) };
     };
     const writerDoc = () => vi.mocked(writePagePlan).mock.calls.at(-1)![0].doc;
 
@@ -155,6 +157,41 @@ describe('the explicitly requested director draft', () => {
       expect(session.doc.letterStyle?.presetId).toBe('storybook');
       // The line never reaches the story.
       expect(session.doc.brief.premise).not.toMatch(/design/i);
+    });
+
+    it('the brief "Use this page design" writes (its Layout line is the book’s family): the book’s own variety comes too', async () => {
+      // As the Library writes it (originalLooks.ts): the Format line, then the design, its family and its page shape.
+      for (const key of ['harbor', 'margin'] as const) {
+        const o = ORIGINAL_DESIGNS[key];
+        const { ctx, session } = composed();
+        session.commit([{ op: 'format', patch: { layoutFamily: 'editorial', layoutVariety: o.variety === 'steady' ? 'varied' : 'steady' } }]);
+        await runDirectorDraft(ctx, `A quiet harbour.\nFormat: 20-page comic, portrait, left to right.\n${designBriefLines(key)}`);
+        expect(writerDoc().format, key).toMatchObject({ layoutFamily: o.family, layoutVariety: o.variety, pageAspect: o.aspect });
+        expect(session.doc.pageDesign).toEqual({ id: key });
+      }
+    });
+
+    it('young voices and kids books keep a calm family, whichever line brought the book’s', async () => {
+      for (const key of ['harbor', 'glass-hills', 'margin'] as const) {
+        const o = ORIGINAL_DESIGNS[key];
+        expect(KIDS_FAMILIES).not.toContain(o.family);
+        const { ctx, session } = composed('overlay', { youngCreator: true });
+        await runDirectorDraft(ctx, `A quiet harbour.\nFormat: 12-page comic, portrait, left to right.\n${designBriefLines(key)}`);
+        const format = writerDoc().format;
+        expect(KIDS_FAMILIES, key).toContain(format.layoutFamily);
+        // The design and its page shape still come: only the family stays calm.
+        expect(session.doc.pageDesign).toEqual({ id: key });
+        expect(format.pageAspect).toBe(o.aspect);
+      }
+      // A calm family the comic already wears stays.
+      const { ctx, session } = composed('overlay', { youngCreator: true });
+      session.commit([{ op: 'format', patch: { layoutFamily: 'quiet', layoutVariety: 'steady' } }]);
+      await runDirectorDraft(ctx, `A quiet harbour.\n${designBriefLines('harbor')}`);
+      expect(writerDoc().format).toMatchObject({ layoutFamily: 'quiet', layoutVariety: 'steady' });
+      // A calm Original's family is the book's for young voices too.
+      const fox = composed('overlay', { youngCreator: true });
+      await runDirectorDraft(fox.ctx, `A fox.\n${designBriefLines('fox')}`);
+      expect(writerDoc().format).toMatchObject({ layoutFamily: ORIGINAL_DESIGNS.fox.family, layoutVariety: ORIGINAL_DESIGNS.fox.variety });
     });
 
     it('a Layout or Page shape line the idea carries wins over the design’s own', async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOOK_ACTIONS, createStyleSource, lookActionHrefs, lookStyleSource, originalDesign, originalLook, pendingOriginalLook, pendingOriginalPick, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLookBrief } from './originalLooks';
+import { LOOK_ACTIONS, createStyleSource, libraryPicksFrom, lookActionHrefs, lookBriefOf, lookStyleSource, originalDesign, originalLook, pendingOriginalLook, pendingOriginalPick, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLibraryPick, withLookBrief } from './originalLooks';
 import { draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines';
 
 beforeEach(() => sessionStorage.clear());
@@ -190,6 +190,21 @@ describe('Use this page design (LAY-5)', () => {
     expect(pendingOriginalPick()).toEqual({ slug: 'DSOriginalWest001', kind: 'look' });
     rememberOriginalLook();
     expect(pendingOriginalPick()).toBeUndefined();
+  });
+
+  it("a page design picked after a look keeps the look: the comic still starts in it, even from another book", () => {
+    // "Start a comic like this" on West of the Glass Hills, then "Use this page design" on The Fox (as App holds it).
+    let picks = libraryPicksFrom({ slug: 'DSOriginalWest001', kind: 'look' });
+    let idea = withLookBrief('Two riders cross the hills.', lookBriefOf(picks.pick!.slug, picks.pick!.kind)!);
+    picks = withLibraryPick(picks, { slug: 'DSOriginalFox0001', kind: 'design' });
+    expect(picks).toEqual({ pick: { slug: 'DSOriginalFox0001', kind: 'design' }, lookSlug: 'DSOriginalWest001' });
+    idea = withLookBrief(idea, lookBriefOf(picks.pick!.slug, picks.pick!.kind)!);
+    expect(idea).toContain('Design: fox');
+    expect(createStyleSource(picks.lookSlug, idea)).toEqual({ kind: 'original', key: 'glass-hills' });
+    // A new look replaces it; a design alone (or from an End card link) starts with no look of a book.
+    expect(withLibraryPick(picks, { slug: 'DSOriginalFox0001', kind: 'look' })).toEqual({ pick: { slug: 'DSOriginalFox0001', kind: 'look' }, lookSlug: 'DSOriginalFox0001' });
+    expect(libraryPicksFrom({ slug: 'DSOriginalFox0001', kind: 'design' })).toEqual({ pick: { slug: 'DSOriginalFox0001', kind: 'design' }, lookSlug: undefined });
+    expect(libraryPicksFrom(undefined)).toEqual({});
   });
 
   it('names the button by the book', () => {

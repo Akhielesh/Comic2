@@ -14,6 +14,8 @@ import { makeStudio } from '../board/__fixtures__/sampleDoc';
 import type { PatchOptions, StudioController } from '../types';
 import { PageDesignPicker } from './PageDesignSheet';
 import { designGalleryDoc } from './designGalleryDoc';
+import { ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
+import { PAPER_LABEL } from '../../../shared/comic/composition/designs';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-page-designs' } }) }));
 
@@ -228,6 +230,33 @@ describe('From the Library (LAY-5)', () => {
     doc.format = { ...doc.format, layoutFamily: 'cinematic', layoutVariety: 'steady' };
     render(<PageDesignPicker studio={studioFor(doc)} />);
     expect(screen.queryByTestId('library-layouts-too')).toBeNull();
+  });
+
+  it('Fine-tune with an Original’s design on the pages: its own paper is chosen, and its nearest swatch replaces it', () => {
+    const studio = studioFor(designGalleryDoc({ design: { id: 'harbor' } }));
+    render(<PageDesignPicker studio={studio} />);
+    const tweaks = screen.getByTestId('design-tweaks');
+    const paper = within(tweaks).getByRole('radiogroup', { name: 'Paper' });
+    const own = within(paper).getByRole('radio', { name: 'Its own' });
+    expect(own.getAttribute('aria-checked')).toBe('true');
+    expect(tweaks.textContent).toContain('a swatch replaces it');
+    const nearest = ORIGINAL_DESIGNS.harbor.entry.paper;
+    fireEvent.click(within(paper).getByRole('radio', { name: PAPER_LABEL[nearest] }));
+    expect(calls(studio)[0][0]).toEqual([{ op: 'page_design', design: { id: 'harbor', paper: nearest } }]);
+  });
+
+  it('"Its own" puts the book’s paper back after a swatch', () => {
+    const studio = studioFor(designGalleryDoc({ design: { id: 'harbor', paper: 'kraft' } }));
+    render(<PageDesignPicker studio={studio} />);
+    const paper = within(screen.getByTestId('design-tweaks')).getByRole('radiogroup', { name: 'Paper' });
+    expect(within(paper).getByRole('radio', { name: PAPER_LABEL.kraft }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(within(paper).getByRole('radio', { name: 'Its own' }));
+    expect(calls(studio)[0][0]).toEqual([{ op: 'page_design', design: { id: 'harbor' } }]);
+  });
+
+  it('a Studio design has no "Its own" paper', () => {
+    render(<PageDesignPicker studio={studioFor(designGalleryDoc({ design: { id: 'studio' } }))} />);
+    expect(within(screen.getByTestId('design-tweaks')).queryByRole('radio', { name: 'Its own' })).toBeNull();
   });
 
   it('young voices see all nine too, with kind words', () => {

@@ -67,8 +67,12 @@ describe('the Originals’ designs in the catalog', () => {
     const swatched = designOf(docWith((x) => (x.pageDesign = designWith('parrots', { paper: 'white' }))))!;
     expect(swatched.tone).toBeUndefined();
     expect(paperTone(swatched)).toBe(PAPER_TONES.white);
-    // The Original's own paper word, picked again, is no tweak: the measured tone stays.
-    expect(designWith('parrots', { paper: ORIGINAL_DESIGNS.parrots.entry.paper })).toEqual({ id: 'parrots' });
+    // The swatch the catalog files it under, picked on purpose, replaces the measured tone too (it is a choice).
+    const nearest = ORIGINAL_DESIGNS.parrots.entry.paper;
+    expect(designWith('parrots', { paper: nearest })).toEqual({ id: 'parrots', paper: nearest });
+    const plain = designOf(docWith((x) => (x.pageDesign = designWith('parrots', { paper: nearest }))))!;
+    expect(plain.tone).toBeUndefined();
+    expect(paperTone(plain)).toBe(PAPER_TONES[nearest]);
   });
 
   it('keep every ink readable on their paper (≥ 4.5:1) and stay light paper', () => {

@@ -593,7 +593,8 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
 - **One catalog.** The rows join `designs.ts` under the Original's key (`ORIGINAL_DESIGN_IDS` in `doc.ts`, part of
   `PAGE_DESIGN_IDS`), so they store, normalize, sanitize, publish, print and Undo exactly like the seven Studio designs:
   the stored design is the id plus the person's tweaks. Their paper keeps the book's own tone until the person picks a
-  paper swatch in Fine-tune.
+  paper swatch in Fine-tune (any swatch, even the one nearest the tone: `designWith` keeps a paper picked on a toned
+  design), and "Its own" there brings the tone back.
 - **Only the nine published books**, in the Library's order (`LIBRARY_DESIGN_IDS`); a held book (Tide, Bubble) has
   none. Each also carries the book's page family and variety (LAY-1) and the catalog page shape nearest the art area the
   design leaves on the Original's page (`aspect`: Glass Hills is 16:9, Parrots 9:16).
@@ -616,22 +617,31 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
   `/api/comic/caps` once per account per page session, the studio API loaded on demand; false while unknown, off or
   failed; never on a timer). It is the third button of STY-5's one look-actions row on a published Original's Library
   card, and the third outlined link on its End card. Never signed out, never inside an embed, never for the book's owner,
-  never on a held book or a member's comic. The End card asks for the caps only once the reader reaches the last page.
-- **Its name says the book**: "Use Harbor That Listened's page design" (a leading "The" is dropped), in English and the
+  never on a held book or a member's comic. The Library asks for the caps only once a published Original's look-actions
+  row first comes within 200 px of the screen (`useSeenOnce` in `useComposedPagesCaps.ts`: one IntersectionObserver for
+  every row, gone after the first sighting; at once where the browser has none), so a page of members' comics never
+  asks; the End card asks only once the reader reaches the last page.
+- **Its name says the book**: "Use Harbor That Listened's page design" (a leading "The" is dropped: `shortTitle` in
+  `shared/comic/originals.ts`, the same on the Library card and the End card), in English and the
   reader's 19 other languages (`useThisDesign`, `useDesignOf` in `i18n/readerStrings.ts`; those wait for a native
   speaker's review).
 - **What it does.** New comic opens with the book's brief: its format line, then `Design: <key>`, `Layout: <family>` and
-  `Page shape: <w:h>` (`originalDesign` in `originalLooks.ts`; ids and a ratio only). No new questions and no stop. The
-  End card links to `/?view=dashboard&design=<slug>`; the Library calls App directly. Like the look's lines, a second
-  pick replaces each labelled line rather than adding one (`withLookBrief`), so a look and then a design leave one
-  Format, one Art direction, one Design, one Layout and one Page shape line, and the person can edit or delete any of
-  them first.
+  `Page shape: <w:h>` (`originalDesign` in `originalLooks.ts`, the lines from `designBriefLines` in
+  `originalDesigns.ts`; ids and a ratio only). No new questions and no stop. The End card links to
+  `/?view=dashboard&design=<slug>`; the Library calls App directly. Like the look's lines, a second pick replaces each
+  labelled line rather than adding one (`withLookBrief`), so a look and then a design leave one Format, one Art
+  direction, one Design, one Layout and one Page shape line, and the person can edit or delete any of them first. App
+  keeps the last look apart from the last pick (`withLibraryPick`), so a look and then a design from another book still
+  create the comic led by that look (its `styleSource`), wearing the design.
 - **The draft** (`directorDraft.ts`, `draftDesignOf`) reads only a catalog id from the Design line, any case, the last
   line winning. Where composed pages are on, the new comic wears that design with its paired lettering in the same
-  batch, its words lettered over the art (the band sets them), and an Original's family and page shape where no Layout
-  or Page shape line chose them (kids keep calm families). Any other word on the line is ignored and never echoed into
-  the story; a handmade book or a webtoon gets no design; with composed pages off the line is ignored and the comic
-  stays Classic.
+  batch, its words lettered over the art (the band sets them), and an Original's family, variety and page shape where no
+  other Layout or Page shape line chose them: the Library brief's own Layout line names the book's family, so the draft
+  keeps the book's variety too (eight of the nine are steady). Kids keep calm families: for a young creator or a picture
+  book, a family from a Design line or any Layout line (Start a comic like this included) outside `kidsFamiliesFor` is
+  dropped, the comic keeping its own calm family or getting the default, and a bold variety becomes varied; the design
+  and its page shape still apply. Any other word on the line is ignored and never echoed into the story; a handmade
+  book or a webtoon gets no design; with composed pages off the line is ignored and the comic stays Classic.
 - **Devices.** On a phone's card the row stacks, each button the card's full width (a 44 px target); wider cards keep
   it inline.
 
@@ -643,8 +653,13 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
 - **A tap** dresses every page at once: one `page_design` op (and the paired lettering) through `studio.patch`, toast
   "Undo page design", status "Every page now wears the pages of <title>." (young voices: "Your pages look like the pages
   of <title> now."). Arrows, Home and End move within the row without picking.
+- **Fine-tune** shows for an Original's design as for any design but Classic. Its Paper row starts with **Its own**
+  (the book's measured tone, with its swatch; checked while the tone is kept) before the six swatches, with one line:
+  "Its own is the paper as in the book; a swatch replaces it." A swatch replaces the tone, even the swatch nearest it,
+  and Its own brings the tone back; each is one `page_design` op with Undo.
 - **Use its layouts too.** While an Original's design is on, its page family (and variety) is not already the comic's,
-  and the family suits the book and the audience (`libraryLayoutsOffer`), an outlined "Use its layouts too" button follows the row (named "Use the layouts of <title> too:
+  and the family suits the book and the audience (`libraryLayoutsOffer`; a comic with no variety stored is varied, as in
+  `familiesFor` and the tool), an outlined "Use its layouts too" button follows the row (named "Use the layouts of <title> too:
   <family>"). It re-lays out the pages in that family (`familyPreview`, the same ops as the Family sheet), free, toast
   "Undo page family".
 - **Devices.** At 320 px the row is one line of cards that scrolls sideways and snaps to each card; from `sm` it is a
@@ -666,16 +681,26 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
   `card.design`).
 - "Like Harbor" alone stays a look (`use_image`, STY-5); the page design is for pages, layouts and paper. A held book
   answers that it isn't out yet, with the closest published book's design. A book that is not ours gets one sentence and
-  the closest Studio design by kind (manga, picture book, editorial, otherwise Studio), never repeating its name. A
-  handmade book and a webtoon are refused in words.
+  the closest Studio design by kind (manga, picture book, editorial, otherwise Studio), never repeating its name: "That
+  book isn't one of ours, so the closest I can offer is the Studio design <label>: say if you'd like it." A handmade
+  book and a webtoon are refused in words.
+- **The context line** "Page design: …" goes to the Director only on a turn that offers `set_page_design`: the halves
+  `tools()` offers are kept per turn (`turnHalves`), and the summary follows them, so with composed pages off (or a
+  shuffle that never mentions the design) the Director sees the page family and never a design it has no tool for.
 
 ### Gallery and QA
 
 - Gallery: Settings → Gallery → Comic Studio, "Page layouts": the sheet with the "From the Library" row (and Use its
   layouts too) and a `layout_change` card for Studio → As in Four Letters and a Hat Shop.
-- QA scene `originals-parity` (`qa/app/scenes/originals-parity.tsx`): `?surface=app&scene=originals-parity` draws the
-  nine designs as plates with each Original's measured page outlined over them, and a table of top, left, right and foot
-  edges ("match" within 2 %, else "off X %"). `book=<key>` shows one; `outline=0` hides the outline. Nothing reaches the
+- QA scene `originals-parity` (`qa/app/scenes/originals-parity.tsx`): `?surface=app&scene=originals-parity` shows the
+  nine designs page beside page with their Originals. On the left, "This design": the plate at the Original's page size
+  with the book's own layout drawn in its live area (its LAY-1 generators at the best fit, the same placement the parity
+  test scores: `shared/comic/composition/__fixtures__/originalsFit.ts`) and the Original's measured content edges as a
+  dashed outline. On the right, "The Original, page N, measured": that page redrawn from its numbers alone (its paper
+  tone, its frames, its words, its running head and page number; no pixels, `server/assets/originals/` never read),
+  the page whose fit is the book's median. Under them, the fit ("0.9x over the book, 0.9x on this page", a match at a
+  mean IoU of 0.85) and a table of top, left, right and foot edges ("match" within 2 %, else "off X %").
+  `book=<key>` shows one; `page=<n>` shows that measured page; `outline=0` hides the outline. Nothing reaches the
   network.
 
 ### Tests
@@ -686,17 +711,24 @@ pick's paired lettering and its Undo, the Design line read and kept out of the s
 webtoons) and `originalDesigns.parity.test.ts` (per book: the page shape, the paper colour, content edges within 2 %,
 the words where the Original sets them, the head and page number only where it has them, and its own layouts where its
 frames sit, mean IoU ≥ 0.85); `server/src/comic/directorDraft.test.ts` (the Design line's design, lettering, family and shape; a Layout or Page
-shape line winning; a word not in the catalog, a held book and composed pages off all ignored); `server/src/comic/tools/layout.designs.test.ts` (the group's `when` and hint order, free, a
-title, a key, tweaks, layouts too in one batch, a held book, a book that is not ours, young voices, handmade and webtoon
-answers, one card with Undo);
-`components/comicstudio/library/originalLooks.test.ts` (the design brief, the pick in the address and the tab);
-`components/PublicGallery.test.tsx` (the button with caps on, absent with caps off, signed out or without the handler);
+shape line winning; the real Library brief keeping the book's family, variety and shape; kids keeping a calm family
+from a Design line; a word not in the catalog, a held book and composed pages off all ignored);
+`server/src/comic/tools/layout.designs.test.ts` (the group's `when` and hint order, free, a
+title, a key, tweaks, layouts too in one batch, a held book, a book that is not ours in one sentence, young voices,
+handmade and webtoon answers, one card with Undo, the design line only on a turn that offers the tool);
+`components/comicstudio/library/originalLooks.test.ts` (the design brief, the pick in the address and the tab, a look
+then a design keeping the look's style source);
+`components/PublicGallery.test.tsx` (the button with caps on, absent with caps off, signed out or without the handler;
+the caps read only once an Original's row comes into view, never for a page of members' comics);
 `components/comicstudio/PublicComicReader.test.tsx` (the link after the last page, caps asked once, none for the owner,
 an embed or signed out); `immersive/EndCard.test.tsx` (third in the row, outlined, its name, Spanish);
 `components/ProjectDashboard.home.test.tsx` (a look and then a design keep one line each);
 `layout/PageDesignSheet.test.tsx` (the row's labels, a tap's op, arrows, Use its layouts too and its Undo label, kids
-see nine), `layout/LayoutGallery.test.tsx` (the design row of the change card and its Undo);
-`qa/app/scenes/originals-parity.test.tsx`.
+see nine, Fine-tune's Its own and a swatch replacing the tone), `layout/designModel.test.ts` (the tone as Its own, the
+nearest swatch kept, Its own restoring, no variety read as varied), `layout/LayoutGallery.test.tsx` (the design row of
+the change card and its Undo);
+`qa/app/scenes/originals-parity.test.tsx` (edges within 2 %, the book's layout drawn with as many frames as the
+measured page beside it, mean IoU ≥ 0.85, `page=`, nothing fetched).
 
 ### Left out, and why
 
@@ -709,5 +741,6 @@ see nine), `layout/LayoutGallery.test.tsx` (the design row of the change card an
   its margins.
 - **The Library card has no owner notion** (it never reads the reader's comics), so its button is gated by sign-in and
   caps; the End card also hides it for the owner and in embeds.
-- **The chat's context line cannot see the caps** (summary lines read the doc and the turn), so it rides on the design
-  words; the tool itself is offered only where composed pages are on.
+- **The Original's page beside the design is redrawn from numbers**, not shown as a picture: the package keeps
+  `server/assets/originals/` out of every bundle, so the QA scene draws the measured frames, words, head and page
+  number on the measured paper tone.

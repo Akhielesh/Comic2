@@ -26,7 +26,7 @@ import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { StudioController } from '../types';
 import { DesignCard } from './DesignCard';
 import { DesignTweaks } from './DesignTweaks';
-import { designChoices, designNameOf, designPickOps, designTweakOps, libraryChoices, libraryLayoutsOffer, previewPageOf, withDesign, type TweakKey, type DesignTweaks as Tweaks } from './designModel';
+import { currentDesignId, designChoices, designPhrase, designPickOps, designTweakOps, libraryChoices, libraryLayoutsOffer, previewPageOf, withDesign, type TweakKey, type DesignTweaks as Tweaks } from './designModel';
 import { familyPreview } from './layoutModel';
 import { LAYOUT_FAMILIES } from '../../../shared/comic/composition/family';
 
@@ -85,7 +85,7 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
   const pick = (id: PageDesignId) => {
     const ops = designPickOps(doc, id);
     if (!ops.length) return;
-    setNote(copy.done(designNameOf(id)));
+    setNote(copy.done(designPhrase(id)));
     void studio.patch(ops, { label: 'Undo page design', onFailed: () => setNote(copy.failed) });
   };
   const tweak = <K extends TweakKey>(key: K, value: Tweaks[K]) => {
@@ -124,7 +124,8 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
     radios[next].focus({ preventScroll: false });
     radios[next].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   };
-  const designed = choices.some((c) => c.current && c.id !== 'classic');
+  // Fine-tune follows the design on the pages, a Studio design or an Original's (the Library row's).
+  const designed = currentDesignId(doc) !== 'classic';
 
   return (
     <div ref={rootRef} className={cn('flex min-w-0 flex-col gap-3', className)} data-testid="page-design-picker" data-kids={kids || undefined}>

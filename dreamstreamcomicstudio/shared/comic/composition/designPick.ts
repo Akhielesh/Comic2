@@ -10,7 +10,12 @@
 import { BASE_LETTERING_PRESET_IDS, type LetteringPresetId } from '../lettering/style.js';
 import { letterStyleOf, type ComicDoc, type DesignType, type LayoutChangeCard, type PageDesign, type PageDesignId } from '../doc.js';
 import type { DocOp } from '../ops.js';
-import { designOf, designWith, TYPE_PRESET } from './designs.js';
+import { designEntry, designOf, designWith, TYPE_PRESET } from './designs.js';
+import { isLibraryDesign, ORIGINAL_DESIGNS } from './originalDesigns.js';
+
+/** A design's name in a sentence: an Original's is "the pages of <title>" (its card says "As in <title>"), a Studio
+ *  design's its label. The Director's replies and the Page design sheet's status line say it the same way. */
+export const designPhrase = (id: PageDesignId): string => (isLibraryDesign(id) ? `the pages of ${ORIGINAL_DESIGNS[id].title}` : designEntry(id).label);
 
 /** The design the pages wear now ('classic' when none). */
 export const currentDesignId = (doc: ComicDoc): PageDesignId => designOf(doc)?.id ?? 'classic';

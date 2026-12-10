@@ -23,12 +23,12 @@ import {
   type ResolvedDesign
 } from '../../../shared/comic/composition/designs';
 import type { DocOp } from '../../../shared/comic/ops';
-import { currentDesignId, designPickOps, pairedLettering, withDesign } from '../../../shared/comic/composition/designPick';
+import { currentDesignId, designPhrase, designPickOps, pairedLettering, withDesign } from '../../../shared/comic/composition/designPick';
 import { isLibraryDesign, LIBRARY_DESIGN_IDS, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 import { familyAllowed } from '../../../shared/comic/composition/change';
 
 // The pick logic is shared with the Director and the draft (LAY-5): one batch of ops wherever a design is picked.
-export { currentDesignId, designPickOps, withDesign };
+export { currentDesignId, designPhrase, designPickOps, withDesign };
 
 /** The page the cards show: the person's own page 1 (an empty page when the book has none yet). */
 export const previewPageOf = (doc: ComicDoc): Page =>
@@ -82,13 +82,10 @@ export function libraryLayoutsOffer(doc: ComicDoc, kids: boolean): { id: Origina
   const id = currentDesignId(doc);
   if (!isLibraryDesign(id)) return undefined;
   const o = ORIGINAL_DESIGNS[id];
-  if (doc.format?.layoutFamily === o.family && (doc.format?.layoutVariety ?? 'steady') === o.variety) return undefined;
+  if (doc.format?.layoutFamily === o.family && (doc.format?.layoutVariety ?? 'varied') === o.variety) return undefined;
   if (!familyAllowed(o.family, kids, doc.format?.kind)) return undefined;
   return { id, family: o.family, variety: o.variety, title: o.title };
 }
-
-/** A design's name in a sentence: an Original's is "the pages of Hat Shop" (its card says "As in Hat Shop"). */
-export const designNameOf = (id: PageDesignId): string => (isLibraryDesign(id) ? `the pages of ${ORIGINAL_DESIGNS[id].title}` : designEntry(id).label);
 
 /** The page design row of the layout card in chat (LAY-5, set_page_design): page 1 before and after, and their names
  *  ("As in Hat Shop", "Studio"; Classic for the pages as drawn). Undefined when the change left the design alone. */
@@ -111,8 +108,11 @@ export function designChoices(doc: ComicDoc, kids: boolean): DesignChoice[] {
   });
 }
 
+/** The Paper row's choice that stands for an Original's own paper: the tone measured from the book (LAY-5). */
+export const OWN_PAPER = 'own';
 export type DesignTweaks = {
-  paper: PaperId;
+  /** A swatch, or OWN_PAPER while an Original's measured tone is on the pages. */
+  paper: PaperId | typeof OWN_PAPER;
   grain: boolean;
   words: DesignWords;
   type: DesignType;
@@ -122,15 +122,26 @@ export type DesignTweaks = {
 };
 export type TweakKey = keyof DesignTweaks;
 
-/** The rows' values: the design as drawn (the person's tweaks, else the design's own, frames led by the drawings). */
-export const tweaksOf = (d: ResolvedDesign): DesignTweaks => ({ paper: d.paper, grain: d.grain, words: d.words, type: d.type, frames: d.frames, folio: d.folio, head: d.head });
+/** The rows' values: the design as drawn (the person's tweaks, else the design's own, frames led by the drawings). An
+ *  Original's measured paper tone reads as its own choice, so every swatch (its nearest one too) replaces it. */
+export const tweaksOf = (d: ResolvedDesign): DesignTweaks => ({ paper: d.tone ? OWN_PAPER : d.paper, grain: d.grain, words: d.words, type: d.type, frames: d.frames, folio: d.folio, head: d.head });
+
+/** Whether the design on the pages has a paper of its own to go back to (an Original's measured tone). */
+export const ownPaperOf = (d: ResolvedDesign): string | undefined => designEntry(d.stored.id).tone;
 
 /** A tweak row changed: the design with that one setting (a Type change brings its lettering along). */
 export function designTweakOps<K extends TweakKey>(doc: ComicDoc, key: K, value: DesignTweaks[K]): DocOp[] {
   const d = designOf(doc);
-  if (!d || d[key] === value) return [];
+  if (!d || tweaksOf(d)[key] === value) return [];
   if (key === 'words' && !wordsCanMove(doc)) return [];
   const { id, ...stored } = d.stored;
+  if (key === 'paper' && value === OWN_PAPER) {
+    // Back to the book's own paper: the swatch is dropped (only an Original has one to go back to).
+    if (!ownPaperOf(d)) return [];
+    const { paper: _swatch, ...rest } = stored;
+    const design = designWith(id, rest);
+    return JSON.stringify(design) === JSON.stringify(d.stored) ? [] : [{ op: 'page_design', design }];
+  }
   const design = designWith(id, { ...stored, [key]: value });
   // The design's own frame look, picked while the drawings lead with another: kept as the person's pick.
   if (key === 'frames' && design.frames === undefined && d.frames !== value) design.frames = value as DesignFrames;

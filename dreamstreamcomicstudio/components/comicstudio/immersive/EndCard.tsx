@@ -20,6 +20,7 @@ import { ArrowLeft, ArrowRight, Download, Languages, LibraryBig, RotateCcw, Shar
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { readerOf } from '../../../shared/comic/doc';
 import { dirOf } from '../../../shared/comic/languages';
+import { shortTitle } from '../../../shared/comic/originals';
 import { FONT_DISPLAY, RADIUS_PANEL, RADIUS_ROUND } from '../../chat/studioDesign';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { readerLangTag, readerT, withoutFullStop, type ReaderT } from '../i18n/readerStrings';
@@ -86,7 +87,7 @@ const copyFor = (t: ReaderT) => ({
   startComicLike: (title: string) => t('startComicLike', { title }),
   useLookOf: (title: string) => t('useLookOf', { title }),
   useThisDesign: t('useThisDesign'),
-  useDesignOf: (title: string) => t('useDesignOf', { title: title.replace(/^The /, '') }),
+  useDesignOf: (title: string) => t('useDesignOf', { title: shortTitle(title) }),
   readAgain: t('readAgain'),
   share: t('share'),
   readIn: (name: string) => t('readIn', { name }),

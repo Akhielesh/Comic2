@@ -285,21 +285,32 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     const lines = draftLayoutOf(idea);
     Object.assign(format, lines);
     // "Use this page design" (LAY-5): a catalog design on the pages, its words over the art (a design sets them in its
-    // band), and an Original's own family and page shape where no Layout or Page shape line chose them. Any other word on
-    // the line is ignored and never echoed; a webtoon has no pages to design.
+    // band), and an Original's own family, variety and page shape where no other Layout or Page shape line chose them.
+    // Any other word on the line is ignored and never echoed; a webtoon has no pages to design.
     designId = draftDesignOf(idea);
     if (designId && !designable({ handmade: before.handmade, format: { ...fam, ...format } })) designId = undefined;
+    const kids = !!shape || layoutAudienceOf(before, ctx.caps);
     if (designId) {
       if (fam.lettering !== 'overlay') format.lettering = 'overlay';
       const original = isLibraryDesign(designId) ? ORIGINAL_DESIGNS[designId] : undefined;
       if (original) {
-        const kids = !!shape || layoutAudienceOf(before, ctx.caps);
-        if (!lines.layoutFamily && familyAllowed(original.family, kids, format.kind ?? fam.kind)) {
-          format.layoutFamily = original.family;
-          format.layoutVariety = original.variety;
+        // The brief carries the book's family on its Layout line; its variety comes with it (the book's pages are as
+        // steady as they are), and a family another line chose keeps the comic's variety.
+        const family = lines.layoutFamily ?? original.family;
+        if (family === original.family) {
+          format.layoutFamily = family;
+          format.layoutVariety = kids && original.variety === 'bold' ? 'varied' : original.variety;
         }
         if (!lines.pageAspect) format.pageAspect = original.aspect;
       }
+    }
+    // Young voices and kids books stay in the calm families (kidsFamiliesFor), whichever line brought the family: one
+    // that is not for this book is dropped, and the calm default comes in only where the comic's own is not calm either.
+    const kind = format.kind ?? fam.kind;
+    if (format.layoutFamily && !familyAllowed(format.layoutFamily, kids, kind)) {
+      delete format.layoutFamily;
+      delete format.layoutVariety;
+      if (!fam.layoutFamily || !familyAllowed(fam.layoutFamily, true, kind)) Object.assign(format, defaultLayoutFormat(kind, true));
     }
     // A kind or a kids book the draft just chose re-picks the layout family the comic was created with (a picture book
     // lays out like one); a family the person or a layout line chose stays.
@@ -308,7 +319,7 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
       return fam.layoutFamily === d.layoutFamily && (fam.layoutVariety ?? 'varied') === d.layoutVariety;
     };
     if (!format.layoutFamily && fam.layoutFamily && (format.kind || shape) && (createdWith(false) || createdWith(true))) {
-      const next = defaultLayoutFormat(format.kind ?? fam.kind, !!shape || layoutAudienceOf(before, ctx.caps));
+      const next = defaultLayoutFormat(kind, kids);
       if (next.layoutFamily !== fam.layoutFamily || next.layoutVariety !== fam.layoutVariety) Object.assign(format, next);
     }
   }

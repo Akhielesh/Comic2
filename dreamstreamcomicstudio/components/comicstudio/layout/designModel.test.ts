@@ -5,9 +5,10 @@ import { describe, expect, it } from 'vitest';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { inverseOps } from '../../../shared/comic/undo';
-import { DESIGNS, designOf, KIDS_DESIGN_IDS } from '../../../shared/comic/composition/designs';
+import { DESIGNS, designOf, KIDS_DESIGN_IDS, paperTone, PAPER_TONES } from '../../../shared/comic/composition/designs';
+import { ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 import { designGalleryDoc } from './designGalleryDoc';
-import { currentDesignId, designChoices, designPickOps, designTweakOps, previewPageOf, spokenDesign, withDesign } from './designModel';
+import { currentDesignId, designChoices, designPickOps, designTweakOps, libraryLayoutsOffer, OWN_PAPER, previewPageOf, spokenDesign, tweaksOf, withDesign } from './designModel';
 
 const roundTrip = (doc: ComicDoc, ops: DocOp[]) => {
   const after = applyOps(doc, ops);
@@ -191,6 +192,45 @@ describe('tweaks', () => {
     const { after, undone } = roundTrip(doc, designTweakOps(doc, 'type', 'book'));
     expect(designOf(after)?.type).toBe('book');
     expect(stripVolatile(undone)).toEqual(stripVolatile(doc));
+  });
+});
+
+describe("an Original's design (LAY-5)", () => {
+  const harbor = (design: ComicDoc['pageDesign'] = { id: 'harbor' }) => designGalleryDoc({ design });
+  const entry = ORIGINAL_DESIGNS.harbor.entry;
+
+  it("its own paper is the tone measured from the book: the Paper row reads it as its own choice", () => {
+    const d = designOf(harbor())!;
+    expect(d.tone).toBe(entry.tone);
+    expect(tweaksOf(d).paper).toBe(OWN_PAPER);
+  });
+
+  it('its nearest swatch replaces the tone (the swatch the catalog files it under, picked on purpose)', () => {
+    const ops = designTweakOps(harbor(), 'paper', entry.paper);
+    expect(ops).toEqual([{ op: 'page_design', design: { id: 'harbor', paper: entry.paper } }]);
+    const d = designOf(applyOps(harbor(), ops))!;
+    expect(d.tone).toBeUndefined();
+    expect(paperTone(d)).toBe(PAPER_TONES[entry.paper]);
+    expect(tweaksOf(d).paper).toBe(entry.paper);
+  });
+
+  it('"Its own" puts the measured paper back; on it already, nothing is sent', () => {
+    const swatched = harbor({ id: 'harbor', paper: 'kraft', grain: !entry.grain });
+    expect(designTweakOps(swatched, 'paper', OWN_PAPER)).toEqual([{ op: 'page_design', design: { id: 'harbor', grain: !entry.grain } }]);
+    expect(designTweakOps(harbor(), 'paper', OWN_PAPER)).toEqual([]);
+    // A Studio design has no paper of its own to go back to.
+    expect(designTweakOps(designGalleryDoc({ design: { id: 'studio', paper: 'kraft' } }), 'paper', OWN_PAPER)).toEqual([]);
+  });
+
+  it('"Use its layouts too" reads a book with no variety stored as varied (the default every comic starts with)', () => {
+    const o = ORIGINAL_DESIGNS.harbor;
+    expect(o.variety).toBe('steady');
+    const doc = harbor();
+    doc.format = { ...doc.format, layoutFamily: o.family };
+    delete doc.format.layoutVariety;
+    expect(libraryLayoutsOffer(doc, false)).toMatchObject({ id: 'harbor', family: o.family, variety: 'steady' });
+    doc.format = { ...doc.format, layoutVariety: 'steady' };
+    expect(libraryLayoutsOffer(doc, false)).toBeUndefined();
   });
 });
 

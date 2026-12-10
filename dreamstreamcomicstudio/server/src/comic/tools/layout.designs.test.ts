@@ -66,6 +66,24 @@ describe('when set_page_design is offered', () => {
     expect(set.summaryLines.some((l) => l.startsWith('Page design: '))).toBe(true);
   });
 
+  it("the chat's context names the page design only on a turn that offers set_page_design", () => {
+    // Composed pages off: a layout turn that also says "page design" gets the layout tools and no design line.
+    const lines = (caps: StudioCaps) => {
+      const ctx = testContext(newSession(bookDoc()), { caps });
+      const turn = createDirectorTurn({ userText: 'shuffle page 2 and change the page design' });
+      const set = buildTurnToolset(ctx, turn, toolGroups());
+      return { names: set.tools.map((t) => t.spec.function.name), lines: set.summaryLines };
+    };
+    const off = lines(DEFAULT_CAPS);
+    expect(off.names).toContain('shuffle_layout');
+    expect(off.names).not.toContain('set_page_design');
+    expect(off.lines.some((l) => l.startsWith('Page design: '))).toBe(false);
+    expect(off.lines.some((l) => l.startsWith('Page family: '))).toBe(true);
+    const on = lines(CAPS_ON);
+    expect(on.names).toContain('set_page_design');
+    expect(on.lines.some((l) => l.startsWith('Page design: '))).toBe(true);
+  });
+
   it('is free', () => {
     const { ctx, turn } = setup();
     expect(setPageDesignTool(ctx, turn).cost).toBe('free');
@@ -134,10 +152,11 @@ describe('set_page_design', () => {
     const s = setup(bookDoc(), 'lay it out like Blade Squad Tokyo, the manga');
     const said = await run(s, { original: 'Blade Squad Tokyo' });
     expect(said).not.toMatch(/Blade|Squad|Tokyo/);
-    expect(said).toMatch(/^That book isn't one of ours, so I can't copy its pages; the closest Studio design is Manga margin/);
+    expect(said).toBe("That book isn't one of ours, so the closest I can offer is the Studio design Manga margin: say if you'd like it.");
+    expect(said.match(/[.!?](\s|$)/g)).toHaveLength(1);
     expect(s.session.doc.pageDesign).toBeUndefined();
     const plain = setup(bookDoc(), 'lay it out like Some Other Book');
-    expect(await run(plain, { original: 'Some Other Book' })).toContain('closest Studio design is Studio');
+    expect(await run(plain, { original: 'Some Other Book' })).toContain('the Studio design Studio:');
   });
 
   it('young voices: every Original wears its design; layouts stay calm; the closest Studio design is Picture book', async () => {
@@ -149,7 +168,7 @@ describe('set_page_design', () => {
     expect(said).toMatch(/aren't for this book, so the pages keep theirs/);
     expect(said).not.toMatch(/child|\bage\b/i);
     const other = setup(bookDoc(), 'lay it out like a different book', young);
-    expect(await run(other, { original: 'Not Ours At All' })).toContain('closest Studio design is Picture book');
+    expect(await run(other, { original: 'Not Ours At All' })).toContain('the Studio design Picture book:');
   });
 
   it('a webtoon or a handmade book is answered in words', async () => {
