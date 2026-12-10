@@ -246,6 +246,8 @@ import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
+import { LAYOUT_THINKING } from './planLayout.js';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 
 // ── Limits & constants ───────────────────────────────────────────────────────
 
@@ -5991,6 +5993,9 @@ export async function planPages(
       rating: ctx.rating ?? effectiveRating(ctx.session.doc, ctx.caps?.ratingCeiling).rating,
       ...(styleSamplesOn(ctx.caps) ? { styleSamples: true } : {}),
       ...(p5FlagOn('storyFixes', ctx.caps?.admin === true) ? { storyFixes: true } : {}),
+      // Composition mode (LAY-1): kids get calm layouts; the thinking line names the free layout step.
+      ...(layoutAudienceOf(ctx.session.doc, ctx.caps) ? { layoutKids: true } : {}),
+      onComposing: () => activity(ctx, LAYOUT_THINKING, 'free'),
       // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
       ...(opts.draft?.written ? { title: true } : {}),
       signal
