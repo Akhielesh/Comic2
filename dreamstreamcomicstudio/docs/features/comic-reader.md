@@ -125,7 +125,7 @@ Proof: `components/comicstudio/immersive/*.test.*` (the combined suite), `tests/
 reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays every fixture image through the public
 `QaHarness.delayImages`. The QA flag `&variants=0` strips page and cover variants, for pages stored before variants.
 
-## Page counts and every reader language (fx-readerchrome)
+## Page counts, and one language for the app (fx-readerchrome, LANG-1)
 
 - **The total is the book's.** "Page N of M" counts to `bookPageTotal(doc)` (`reader/readerModel.ts`): every page in
   the book, drawn or not, or the last page's number when the numbering runs past them (a public snapshot keeps only its
@@ -134,55 +134,71 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
   book and in the scrolling column: `ImmersiveReader` builds each page's name, `itemLabel`, and hands it to `BookStage`
   and `WebtoonStage`, which count nothing themselves) and the inline reader's page labels all use it. The public
   cover card's "N pages" still counts what there is to read, as the share card does.
-- **The full-screen reader speaks the edition.** `ImmersiveReader` reads the language of the doc on screen
-  (`localized.format.language`) and makes `t()` from `i18n/readerStrings.ts` (`readerT`): the counter and the
-  announcement (`pageOf`, `pagesOf`, `cover`, `insideCover`, `theEnd`, `chapterTitle`, with the language's own full stop,
-  `fullStop`), the HUD (`ReaderHud` takes `t`: close, layout, share, download, preparing, settings, full screen), the
-  scrubber's name (`page`: Chinese 页码, never the layout word 单页), the page names and the cover's description and
-  loading name (`pageOf`, `cover`, `coverOf`, `loadingCover`), the toasts (link copied, share failed, preparing the PDF,
-  page link, fallback font, an undrawn deep link), the resume chip, the empty state, the dialog's name, the cover intro
-  (`CoverIntro` `labels`) and the End card (`EndCard` speaks its doc's language; its "Read next" arrow points left in
-  Arabic and Urdu). Every reader language has every key; anything missing falls back to English.
-  English keeps the words these surfaces always used ("The End." is now title case everywhere). The settings sheet
-  and the shortcuts list stay English and say so (a `lang="en" dir="ltr"` wrapper). The built-in PDF's result line and
-  a host's download notice stay English (they carry the export's own notice).
-- **Language and direction for screen readers.** The reader root carries the reading language's `lang` and `dir` (its
-  chrome mirrors for Arabic and Urdu); the stage inside keeps `dir="ltr"`, since the book's geometry is physical and the
-  engine turns right-to-left books itself. The transcript (`pageTranscriptRuns`) is a list of runs, each with its
-  language: the section says the reading language, and a run in another one gets its own `<span lang dir>` — the
-  transcript's framing words ("Panel 2.", "says:") are English, a line the edition has not translated keeps its source
-  language, and the page summary, panel action and chapter title (never localized) are in the source language. A
-  sentence keeps its own stop in any script (। ۔ 。), never "।.". The title and the logline say the language they are
-  written in (`fieldLanguage`: the edition's when it translated the field, else the source's) wherever they show: the
-  cover intro's title and logline, the HUD's title chip and the End card's title, so an untranslated English title or
-  logline in a Hindi edition is read in an English voice. The chrome's own spacing is logical (`ps-*`, `pe-*`), so the
-  resume chip and the HUD title chip mirror with the root.
+- **The app is English; only the comic's own words change language** (owner decision 24, LANG-1; it reverses
+  fx-readerchrome's "chrome in every reader language" and fn-readaloud's "every name speaks the reading language").
+  Choosing or reading an edition changes the comic's lettering (balloons, captions, sound effects, a lettered title)
+  and nothing else. Every reader — the studio's Read view and full-screen reader, shared links, the public reader,
+  embeds — keeps its controls, labels, counter ("Page 3 of 12"), announcements, toasts, resume chip, empty state, cover
+  intro hint and button, End card, Their page, Read to me bar, settings sheet, cover card, header, Download menu and
+  notices in English, whatever the edition.
+- **One app-language seam.** `shared/appLanguage.ts` is the one source: `appLanguage()` (`'en'`), `appDir()`,
+  `languageName(code)` ("Telugu") and `ownLanguageName(code)` ("తెలుగు", only when it differs). The readers' words live
+  in `i18n/readerStrings.ts` as one table per app language (`READER_STRINGS`, English only) and every lookup resolves
+  through `appLanguage()` (`readerString(key, vars)`, `appT`), so a later app-language setting adds a table and changes
+  that one module. The 19 per-edition tables and `readerT(lang)` / `fullStop(lang)` are gone (they only existed to pick
+  chrome by edition; base 69e7be24 keeps them in history). `ImmersiveReader`, `ReaderHud`, `NarrationBar`, `CoverIntro`,
+  `EndCard`, `ComicReaderView`, `PublicComicReader`, `ReaderCoverCard`, `ReaderShare` and `ReaderLanguagePicker` read
+  their words from `appT`; none takes a `t`, `labels` or `chromeLang` from its host any more.
+- **Language and direction for screen readers.** The immersive root says `lang="en" dir="ltr"`; the End card, a page of
+  the book holding the app's words, says so itself. The comic's own words say theirs: the transcript (`pageTranscriptRuns`)
+  sits in an element with the edition's `lang` and `dir` inside the English-named "Page transcript" region, and a run in
+  another language gets its own `<span lang dir>` (the transcript's framing words "Panel 2.", "says:" are English; a
+  line the edition has not translated keeps its source language; page summaries, panel actions and chapter titles are
+  never localized). The title and logline say the language they are written in (`fieldLanguage`) on the cover intro,
+  the HUD's title chip, the End card and the public cover card and header; a chapter's name says the comic's own
+  language in the HUD line, the turn announcement ("Page 1 of 6. Chapter: <name>.") and the End card's list. Lettering
+  carries `lang`/`dir` per balloon (`svgMarkup` `letteringNodes`), so it reads right on an English page. The stage keeps
+  `dir="ltr"` (the book's geometry is physical); a right-to-left book still turns right to left, Read to me's row and
+  Their page's handwriting still run the book's way, and the words on their controls are English.
+- **Read to me** still speaks the edition (its voice is chosen for `localized.format.language`); its controls are English.
 - **The cover's own description is English, and says so.** `cover.readerAlt` is written by DreamStream only (an
   Original's metadata, English editions only; a handmade cover's description, `handmadeCoverAlt`), no edit op reaches it
   and no edition translates it. Every reader names the cover image with it when there is one and marks it `lang="en"`
   (`readerModel.coverAltOf`, `COVER_ALT_LANG`): the full-screen reader's cover (`ReaderSlot`), the inline reader's page,
   spread and scroll covers, the public cover card (`ReaderCoverCard coverAltLang`) and the transcript's cover run, so a
-  Hindi screen reader reads it in an English voice. Without one, the cover is named "Cover of {title}" in the reading
-  language (`coverOf`; the inline reader's still-loading cover says `loadingCover`) and inherits the reader's `lang`.
-- **The public reader** (`PublicComicReader.tsx`): the cover card (Read on this page, Opening…, by, page count, the
-  cover's description, Made with Comic Studio), the header's More, Report and Copy link to page, the Download menu
-  (Download PDF, page images, all N languages, each naming its edition: by its English name in English, by its own
-  name otherwise; Preparing… while busy), the preparing notices, the notices' dismiss button and the share notices
-  speak the reading language. The cover card declares the reading language and its direction (`chromeLang`), so an
-  Arabic or Urdu card reads right to left and a line that mixes scripts ("صُنعت باستخدام Comic Studio") keeps its
-  order; the header's menu labels (`dir="auto"`) and its notices (the reading language's direction) keep theirs the
-  same way. The titles and logline say what language they are in, and `<html lang>` names the reading language while the
-  reader is mounted (restored on unmount). What stays English says so: a download's result line (the export writes it,
-  with its own notice) carries `lang="en" dir="ltr"`, and the report sheet, titled in the reader's words, marks its
-  English form the same way.
+  Hindi screen reader reads it in an English voice. Without one, the cover is named "Cover of {title}" in English
+  (`coverOf`; the inline reader's still-loading cover says `loadingCover`), like the rest of the reader's words.
+- **The public reader** (`PublicComicReader.tsx`): the cover card (Start reading, Read on this page, Opening…, by, page
+  count, Reads right to left, Made with Comic Studio), the header's More, Report and Copy link to page, the Download menu
+  (Download PDF, page images, all N languages, each naming its edition in English: "Download PDF (Hindi)"; Preparing…
+  while busy), the notices and their Dismiss are English. `<html lang>` is never rewritten: the page stays the shell's
+  `lang="en"`. The cover card's language choice lists each edition in English first, its own name beside it
+  ("Hindi (हिन्दी)"; an `<option>` holds text only, so it is not tagged).
+- **The reading language is still the reader's choice.** `useReaderLanguage` picks the edition as before (`?lang=`, the
+  stored choice, the browser's languages, the source) and the picker switches it; only the picker's own words changed:
+  its trigger names the language in English (`Read in: Telugu`, title "Choose a language"), and each option gives the
+  English name first with its own name as secondary text tagged with its `lang` and `dir`, "Original" on the source and
+  "92% translated" on a draft. The End card's other-language button reads "Read in Hindi".
+- **The studio names languages the same way**: the edition switch (`LanguageSwitch`: "English · Telugu · Hindi"), the
+  Languages tab, the translation card and review (`i18n/LanguageName.tsx`: the English name, then the own name muted and
+  tagged with its `lang`), the story tab's language chip, the publish panel, the share sheet and the link card.
+- **Print and previews.** The print window (`export/printView.ts`) is an English page (`<html lang="en">`); its
+  lettering keeps each balloon's language and the bar's title says its own (`titleLang`). Link previews name a comic's
+  editions in English: the OG image's meta row (`snapshot.languagesLabel`, "English / Hindi"; only images made after
+  this change differ, since the row is in the image's hash) and the share head's `twitter:data2`; the preview's title and
+  description stay the edition's own words, with `og:locale` and `hreflang` naming their language.
+- **The Director** never takes its reply language from an edition: it replies in the person's own language, as before,
+  and translating a comic changes neither the Director nor any message the app sends.
 
-Proof: `immersive/ImmersiveReader.test.tsx` ("speaks the edition": totals with gaps, Hindi labels and transcript langs,
-Arabic direction, Japanese end and undrawn note), `immersive/pageTranscript.test.ts` (runs), `reader/readerModel.test.ts`
-(`bookPageTotal`, `fieldLanguage`), `i18n/readerStrings.test.ts` (every language, full stops),
-`immersive/ReaderHud.test.tsx`, `immersive/EndCard.test.tsx` (title language, the RTL arrow),
-`PublicComicReader.test.tsx` (Hindi cover card, header, report sheet, Download menu and notices; the Arabic cover
-card's direction; `<html lang>`). The page names are checked as the groups a screen reader meets ("Page 5 of 6",
-"पेज 1 / 6"), the resume chip in Arabic, and an untranslated title and logline saying en.
+Proof: `i18n/englishChrome.test.tsx` (the guard: the full-screen reader, the inline reader, the End card, the cover card
+and the picker in a Hindi and an Arabic edition — English chrome on an English root, no control inside the comic's own
+words, every other script marked with its language), `shared/appLanguage.test.ts`, `i18n/readerStrings.test.ts` (one
+English table through `appLanguage()`), `immersive/ImmersiveReader.test.tsx` (totals with gaps; English HUD, counter,
+announcement and dialog in Hindi, Arabic and Japanese editions; transcript langs; chapter names), `immersive/pageTranscript.test.ts`,
+`reader/readerModel.test.ts` (`bookPageTotal`, `fieldLanguage`), `immersive/ReaderHud.test.tsx`, `immersive/EndCard.test.tsx`,
+`reader/ReaderCoverCard.test.tsx`, `i18n/ReaderLanguagePicker.test.tsx`, `PublicComicReader.test.tsx` (English cover card,
+header, report sheet, Download menu and notices; `<html lang>` untouched), `export/printView.test.ts`, `functions/share.test.ts`
+and `server/src/comic/publication/publication.test.ts` (English edition names).
 
 ## Legacy links and the owner preview
 
@@ -222,11 +238,10 @@ Proof: `reader/publicComicRoute.test.ts`, `PublicComicReader.test.tsx` ("legacy 
   and the focus returns to the toggle; it also closes on a turn. Only the studio's Read tab passes the map; the shared
   and public readers never do, so the button never exists there, and a book whose photos were removed has no flats to
   show. No colour, no spark (the reader takes none). Its words (the button, Back to the comic page, the layer's or
-  sheet's name and each handwritten page's name) speak the reading language like the rest of the chrome
-  (`theirPage`, `backToComicPage`, `theirPageSheet`, `theirPageLayer`, `handwrittenPage`, `handwrittenPageOf`); the
-  inline sheet carries the reading language's `lang` and `dir`, the immersive layer inherits the root's `lang`. The row (or
+  sheet's name and each handwritten page's name) are English like the rest of the reader's words, in every edition
+  (`theirPage`, `backToComicPage`, `theirPageSheet`, `theirPageLayer`, `handwrittenPage`, `handwrittenPageOf`). The row (or
   two-column grid) of handwriting runs in the **book's** direction (`dir="ltr"` or `"rtl"` from `readingDirection`), never
-  the chrome's: an Arabic edition of a left-to-right book keeps page 2's handwriting on the left, under page 2, and a
+  any edition's: an Arabic edition of a left-to-right book keeps page 2's handwriting on the left, under page 2, and a
   right-to-left book puts it on the right, as its spread does. The images stay in reading order in the DOM, so a screen
   reader meets "The handwritten page 1 of 2" first.
 - **The book opens by itself** only when the family watched it being drawn for the first time (the Draw step's last
@@ -300,9 +315,9 @@ read aloud; the owner's inline Read view opens the full-screen reader for it (be
 - **Stops by itself.** It pauses on its line when the tab goes to the background (`visibilitychange`) and when anything
   else starts speaking (Listen, the composer's mic, a speaker on choices: one owner per window); it stops when the
   reader closes.
-- **Every name speaks the reading language** (`readerStrings`: `readToMe`, `playReading`, `pauseReading`,
-  `previousLine`, `nextLine`, `readingSpeed`, `stopReading`, `flagLine`, `lineFlagged`); the settings sheet stays
-  English.
+- **Every name is English** in every edition (owner decision 24; `readerStrings` through `appT`: `readToMe`,
+  `playReading`, `pauseReading`, `previousLine`, `nextLine`, `readingSpeed`, `stopReading`, `flagLine`, `lineFlagged`),
+  like the settings sheet; the voice reads the edition.
 - **The creator's choice** (`ReaderSettings.readAloud`, `readAloudOf`): storybooks open with the bar ready, everything
   else does not, unless the creator says otherwise: the **Read to me** switch in the Read view's Reader look sheet, or the
   Director (`set_reader_options readAloud`, free; null clears it, as the undo of a first choice does). Ready means the
