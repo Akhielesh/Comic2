@@ -25,7 +25,57 @@ import { panelBoxesFor } from './pageGeometry.js';
 import { panelReadingOrder } from './readingOrder.js';
 
 export * from './tableReadState.js';
-import { NARRATOR, NARRATOR_VOICE, TABLE_READ_VOICES, VOICE_CHOICES, tableReadVoice, type TableReadRun, type TableReadVoice } from './tableReadState.js';
+import { NARRATOR, NARRATOR_VOICE, VOICE_CHOICES, type TableReadRun } from './tableReadState.js';
+
+/** How a voice sits: its range, and whether it reads young, grown or older (casting hints, never shown). */
+export interface TableReadVoice {
+  id: string;
+  /** Two plain words the person reads ("bright, airy"). */
+  words: string;
+  range: 'higher' | 'lower';
+  age: 'young' | 'adult' | 'older';
+}
+
+/**
+ * The provider's prebuilt voices (Gemini text-to-speech, its 30 named voices), each with two plain words: the provider's
+ * own one-word character first. The ids are the provider's names: they are stored on the doc, never shown.
+ */
+export const TABLE_READ_VOICES: readonly TableReadVoice[] = [
+  { id: 'Zephyr', words: 'bright, airy', range: 'higher', age: 'young' },
+  { id: 'Puck', words: 'upbeat, playful', range: 'lower', age: 'young' },
+  { id: 'Charon', words: 'steady, informative', range: 'lower', age: 'older' },
+  { id: 'Kore', words: 'firm, confident', range: 'higher', age: 'adult' },
+  { id: 'Fenrir', words: 'excitable, quick', range: 'lower', age: 'young' },
+  { id: 'Leda', words: 'youthful, light', range: 'higher', age: 'young' },
+  { id: 'Orus', words: 'firm, grounded', range: 'lower', age: 'adult' },
+  { id: 'Aoede', words: 'breezy, easy', range: 'higher', age: 'adult' },
+  { id: 'Callirrhoe', words: 'easy-going, relaxed', range: 'higher', age: 'adult' },
+  { id: 'Autonoe', words: 'bright, lively', range: 'higher', age: 'young' },
+  { id: 'Enceladus', words: 'breathy, soft', range: 'lower', age: 'adult' },
+  { id: 'Iapetus', words: 'clear, plain', range: 'lower', age: 'adult' },
+  { id: 'Umbriel', words: 'easy-going, mellow', range: 'lower', age: 'adult' },
+  { id: 'Algieba', words: 'smooth, rich', range: 'lower', age: 'adult' },
+  { id: 'Despina', words: 'smooth, gentle', range: 'higher', age: 'adult' },
+  { id: 'Erinome', words: 'clear, precise', range: 'higher', age: 'adult' },
+  { id: 'Algenib', words: 'gravelly, rough', range: 'lower', age: 'older' },
+  { id: 'Rasalgethi', words: 'measured, informative', range: 'lower', age: 'older' },
+  { id: 'Laomedeia', words: 'upbeat, cheerful', range: 'higher', age: 'young' },
+  { id: 'Achernar', words: 'soft, tender', range: 'higher', age: 'adult' },
+  { id: 'Alnilam', words: 'firm, strong', range: 'lower', age: 'adult' },
+  { id: 'Schedar', words: 'even, calm', range: 'lower', age: 'adult' },
+  { id: 'Gacrux', words: 'mature, wise', range: 'higher', age: 'older' },
+  { id: 'Pulcherrima', words: 'forward, bold', range: 'higher', age: 'adult' },
+  { id: 'Achird', words: 'friendly, warm', range: 'lower', age: 'adult' },
+  { id: 'Zubenelgenubi', words: 'casual, laid-back', range: 'lower', age: 'adult' },
+  { id: 'Vindemiatrix', words: 'gentle, kind', range: 'higher', age: 'older' },
+  { id: 'Sadachbia', words: 'lively, bright', range: 'lower', age: 'young' },
+  { id: 'Sadaltager', words: 'knowing, thoughtful', range: 'lower', age: 'older' },
+  { id: 'Sulafat', words: 'warm, calm', range: 'higher', age: 'adult' }
+];
+
+const VOICE_BY_ID = new Map(TABLE_READ_VOICES.map((v) => [v.id, v]));
+export const tableReadVoice = (id: unknown): TableReadVoice | undefined => (typeof id === 'string' ? VOICE_BY_ID.get(id) : undefined);
+
 
 // ── The script ───────────────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -6,54 +6,12 @@ import type { ComicDoc } from './doc.js';
 
 // ── Voices ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** How a voice sits: its range, and whether it reads young, grown or older (casting hints, never shown). */
-export interface TableReadVoice {
-  id: string;
-  /** Two plain words the person reads ("bright, airy"). */
-  words: string;
-  range: 'higher' | 'lower';
-  age: 'young' | 'adult' | 'older';
-}
-
-/**
- * The provider's prebuilt voices (Gemini text-to-speech, its 30 named voices), each with two plain words: the provider's
- * own one-word character first. The ids are the provider's names: they are stored on the doc, never shown.
- */
-export const TABLE_READ_VOICES: readonly TableReadVoice[] = [
-  { id: 'Zephyr', words: 'bright, airy', range: 'higher', age: 'young' },
-  { id: 'Puck', words: 'upbeat, playful', range: 'lower', age: 'young' },
-  { id: 'Charon', words: 'steady, informative', range: 'lower', age: 'older' },
-  { id: 'Kore', words: 'firm, confident', range: 'higher', age: 'adult' },
-  { id: 'Fenrir', words: 'excitable, quick', range: 'lower', age: 'young' },
-  { id: 'Leda', words: 'youthful, light', range: 'higher', age: 'young' },
-  { id: 'Orus', words: 'firm, grounded', range: 'lower', age: 'adult' },
-  { id: 'Aoede', words: 'breezy, easy', range: 'higher', age: 'adult' },
-  { id: 'Callirrhoe', words: 'easy-going, relaxed', range: 'higher', age: 'adult' },
-  { id: 'Autonoe', words: 'bright, lively', range: 'higher', age: 'young' },
-  { id: 'Enceladus', words: 'breathy, soft', range: 'lower', age: 'adult' },
-  { id: 'Iapetus', words: 'clear, plain', range: 'lower', age: 'adult' },
-  { id: 'Umbriel', words: 'easy-going, mellow', range: 'lower', age: 'adult' },
-  { id: 'Algieba', words: 'smooth, rich', range: 'lower', age: 'adult' },
-  { id: 'Despina', words: 'smooth, gentle', range: 'higher', age: 'adult' },
-  { id: 'Erinome', words: 'clear, precise', range: 'higher', age: 'adult' },
-  { id: 'Algenib', words: 'gravelly, rough', range: 'lower', age: 'older' },
-  { id: 'Rasalgethi', words: 'measured, informative', range: 'lower', age: 'older' },
-  { id: 'Laomedeia', words: 'upbeat, cheerful', range: 'higher', age: 'young' },
-  { id: 'Achernar', words: 'soft, tender', range: 'higher', age: 'adult' },
-  { id: 'Alnilam', words: 'firm, strong', range: 'lower', age: 'adult' },
-  { id: 'Schedar', words: 'even, calm', range: 'lower', age: 'adult' },
-  { id: 'Gacrux', words: 'mature, wise', range: 'higher', age: 'older' },
-  { id: 'Pulcherrima', words: 'forward, bold', range: 'higher', age: 'adult' },
-  { id: 'Achird', words: 'friendly, warm', range: 'lower', age: 'adult' },
-  { id: 'Zubenelgenubi', words: 'casual, laid-back', range: 'lower', age: 'adult' },
-  { id: 'Vindemiatrix', words: 'gentle, kind', range: 'higher', age: 'older' },
-  { id: 'Sadachbia', words: 'lively, bright', range: 'lower', age: 'young' },
-  { id: 'Sadaltager', words: 'knowing, thoughtful', range: 'lower', age: 'older' },
-  { id: 'Sulafat', words: 'warm, calm', range: 'higher', age: 'adult' }
-];
-
-const VOICE_BY_ID = new Map(TABLE_READ_VOICES.map((v) => [v.id, v]));
-export const tableReadVoice = (id: unknown): TableReadVoice | undefined => (typeof id === 'string' ? VOICE_BY_ID.get(id) : undefined);
+/** The provider's 30 prebuilt voice ids (Gemini text-to-speech); their plain words and casting hints are in
+ * tableRead.ts TABLE_READ_VOICES (kept out of here: doc.ts loads this module on every page). */
+export const TABLE_READ_VOICE_IDS: readonly string[] = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
+const VOICE_IDS = new Set(TABLE_READ_VOICE_IDS);
+/** A known voice id. */
+export const isTableReadVoiceId = (id: unknown): id is string => typeof id === 'string' && VOICE_IDS.has(id);
 
 /** The narrator's voice unless the person picks another: warm and calm. */
 export const NARRATOR_VOICE = 'Sulafat';
@@ -131,7 +89,7 @@ const normalizeRun = (v: unknown): TableReadRun | null => {
 export const normalizeTableRead = (v: unknown): TableReadState | undefined => {
   if (!isObject(v)) return undefined;
   const cast: Record<string, string> = {};
-  if (isObject(v.cast)) for (const [id, voice] of Object.entries(v.cast)) if (KEY_RE.test(id) && tableReadVoice(voice)) cast[id] = voice as string;
+  if (isObject(v.cast)) for (const [id, voice] of Object.entries(v.cast)) if (KEY_RE.test(id) && isTableReadVoiceId(voice)) cast[id] = voice as string;
   const editions: Record<string, TableReadEdition> = {};
   if (isObject(v.editions)) {
     for (const [lang, e] of Object.entries(v.editions)) {
@@ -165,7 +123,7 @@ export const applyTableReadPatch = (doc: ComicDoc, patch: TableReadPatch): Comic
     for (const [id, voice] of Object.entries(patch.cast)) {
       if (!KEY_RE.test(id)) continue;
       if (voice === null) delete cast[id];
-      else if (tableReadVoice(voice)) cast[id] = voice as string;
+      else if (isTableReadVoiceId(voice)) cast[id] = voice as string;
     }
   const editions = { ...was.editions };
   if (typeof patch.lang === 'string' && LANG_RE.test(patch.lang) && (isObject(patch.clips) || patch.run !== undefined)) {
