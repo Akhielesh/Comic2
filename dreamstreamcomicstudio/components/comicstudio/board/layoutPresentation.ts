@@ -1,6 +1,7 @@
 // Layout mode's light half (LAY-3; docs/features/pro-edit.md § Layout mode): what the page editor reads before the
 // Layout mode chunk loads (whether to show the rail or dock, the mode's hint) and the chunk shares (handle sizes, key
-// steps, words). Pure: no shared geometry here, so the editor's own chunk stays as it was.
+// steps, words). Pure: no shared geometry here, so the editor's own chunk stays as it was. It lives outside the lazy
+// components/comicstudio/layout/ folder (tests/config/layoutLazyGuard.test.ts), like board/cellsModel.ts.
 
 /** A handle's target (px): 44 everywhere, 56 and round for kids. */
 export const handlePx = (kids: boolean): number => (kids ? 56 : 44);

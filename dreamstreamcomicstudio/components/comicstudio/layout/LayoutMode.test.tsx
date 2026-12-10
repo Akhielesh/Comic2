@@ -25,7 +25,7 @@ import { PageEditor } from '../board/PageEditor';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import type { StudioController } from '../types';
 import { LayoutMode } from './LayoutMode';
-import type { LayoutPresentation } from './layoutPresentation';
+import type { LayoutPresentation } from '../board/layoutPresentation';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-layout-mode' } }) }));
 const allowance = vi.hoisted(() => ({ status: null as unknown }));

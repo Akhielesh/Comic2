@@ -20,10 +20,10 @@ import { handEdit, straightFramesOf, type HandOpts } from '../../../shared/comic
 import { refuse, type EditResult } from '../../../shared/comic/editor/scene';
 import { cropReach, type CropReach } from '../../../shared/comic/panelize/reach';
 import { recropWord, type RecropWord } from '../board/cellsModel';
-import { keyStep } from './layoutPresentation';
+import { keyStep } from '../board/layoutPresentation';
 
 // The light half (the editor reads it before this chunk loads): sizes, steps, presentation and words.
-export { handlePx, keyStep, layoutWords, PAGE_MIN_SHARE, presentationFor, RAIL_PX, type LayoutPresentation } from './layoutPresentation';
+export { handlePx, keyStep, layoutWords, PAGE_MIN_SHARE, presentationFor, RAIL_PX, type LayoutPresentation } from '../board/layoutPresentation';
 
 // ── The tools (one list) ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -56,7 +56,7 @@ export type MoreItem = 'edge' | 'shadow' | 'breathe' | 'mirror';
 /** What More holds (kids: Edges first, then Shadow and the rest). */
 export const moreItemsFor = (kids: boolean): MoreItem[] => (kids ? ['edge', 'shadow', 'breathe', 'mirror'] : ['shadow', 'breathe', 'mirror']);
 
-// ── Handles and keys (sizes, steps and presentation: layoutPresentation.ts) ────────────────────────────────────
+// ── Handles and keys (sizes, steps and presentation: board/layoutPresentation.ts) ──────────────────────────────
 
 /** The frame handles Enter cycles through (corner resizes), in order; undefined = the frame itself (arrows move it). */
 export const FRAME_HANDLES: readonly Handle[] = ['se', 'sw', 'nw', 'ne'];

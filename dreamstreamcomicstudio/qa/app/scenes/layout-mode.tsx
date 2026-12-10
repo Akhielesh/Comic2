@@ -27,7 +27,7 @@ import { ComicPageView } from '../../../components/comicstudio/board/ComicPageVi
 import { GhostButton } from '../../../components/comicstudio/board/ui';
 import { LayoutMode } from '../../../components/comicstudio/layout/LayoutMode';
 import { handLayoutDemoDoc, type HandDemoState } from '../../../components/comicstudio/layout/LayoutGallery';
-import { layoutWords, presentationFor, RAIL_PX } from '../../../components/comicstudio/layout/layoutPresentation';
+import { layoutWords, presentationFor, RAIL_PX } from '../../../components/comicstudio/board/layoutPresentation';
 import { useFormFactor } from '../../../components/comicstudio/mobile/useFormFactor';
 import { useQaController, type QaSceneInit } from '../../../components/comicstudio/testing/qaController';
 import { publishAllowanceStatus, type AllowanceStatus } from '../../../services/usageAllowance';

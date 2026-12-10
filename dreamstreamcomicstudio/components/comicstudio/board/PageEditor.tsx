@@ -63,7 +63,7 @@ import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
-import { layoutWords, presentationFor, RAIL_PX } from '../layout/layoutPresentation';
+import { layoutWords, presentationFor, RAIL_PX } from './layoutPresentation';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
