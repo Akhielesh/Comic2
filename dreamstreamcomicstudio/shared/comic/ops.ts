@@ -595,6 +595,15 @@ export const PRO_EDIT_OPS: readonly DocOp['op'][] = ['motion', 'page_motion'];
  */
 export const PRO_EDIT_OPS_PATCHABLE = false;
 
+/**
+ * One-line switch (fn-effects, docs/features/pro-edit.md § Effects for everyone): effect overlays (`layer` kind
+ * 'effect' + `fx`, every parameter inside its generator's schema) and any known overlay's `blend` are client-writable
+ * for everyone, ahead of the rest of Pro Edit. The `layer` op itself was patchable already; this only lets the server
+ * sanitizer (server/src/comic/sanitize/panels.ts) accept those fields. Library stickers and motion stay behind
+ * PRO_EDIT_OPS_PATCHABLE. Off, the server refuses them exactly as before.
+ */
+export const FX_LAYERS_PATCHABLE = true;
+
 /** Ops a client may send in `patch` — free content edits: no spend, no renders, no billing, no new assets. */
 export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([
   // existing 17

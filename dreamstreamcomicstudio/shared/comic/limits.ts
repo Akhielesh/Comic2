@@ -219,7 +219,9 @@ export const FX_LIMITS = {
   segmentsMax: 400,
   tonePrimitivesMax: 3000,
   /** JSON size of a layer of a kind this build does not know, kept as written (opaque passthrough; plan §2.3: 2 KB). */
-  opaqueLayerBytes: 2048
+  opaqueLayerBytes: 2048,
+  /** WRITE (fn-effects): effect overlays one page may hold (a new one past it is refused; stored pages are kept). */
+  effectsPerPage: 12
 } as const;
 export type FxLimitKey = keyof typeof FX_LIMITS;
 

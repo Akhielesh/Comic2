@@ -4,10 +4,11 @@
 // a frame border's look (`style`, `seed`) and a new line's named style (`styleId`). PRO_EDIT_OPS_PATCHABLE is flipped
 // locally (vi.mock, read live) and every acceptance is pinned against the refusal with the switch off. A fake effect
 // generator is registered in the fx registry (PE-FX fills the real ones on its own branch). Everything goes through
-// jobs.ts sanitizePatchOps.
+// jobs.ts sanitizePatchOps. fn-effects' FX_LAYERS_PATCHABLE (effects and blend for everyone) is held off here, so "off"
+// still means the refusals from before PE-SERVER; panels.effects.test.ts pins it on, with the Pro switch off.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const sw = vi.hoisted(() => ({ on: true }));
+const sw = vi.hoisted(() => ({ on: true, fx: false }));
 vi.mock('../../../../shared/comic/ops.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../../shared/comic/ops.js')>();
   const withPro: ReadonlySet<string> = new Set<string>([...real.CLIENT_PATCHABLE_OPS, ...real.PRO_EDIT_OPS]);
@@ -15,6 +16,9 @@ vi.mock('../../../../shared/comic/ops.js', async (importOriginal) => {
     ...real,
     get PRO_EDIT_OPS_PATCHABLE() {
       return sw.on;
+    },
+    get FX_LAYERS_PATCHABLE() {
+      return sw.fx;
     },
     get CLIENT_PATCHABLE_OPS() {
       return sw.on ? withPro : real.CLIENT_PATCHABLE_OPS;
@@ -57,6 +61,7 @@ import { STICKER_NOT_YET_MESSAGE } from './panels.js';
 
 afterEach(() => {
   sw.on = true;
+  sw.fx = false;
 });
 
 const sctx = (): SanitizeCtx => ({ userId: 'user-1', caps: DEFAULT_CAPS, rating: 'PG-13', now: 1_800_000_000_000 });

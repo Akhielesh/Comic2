@@ -21,7 +21,8 @@
 // Labels quote the person's own words (names, titles, lines) exactly: a young voice's everyday words (plainCopy) only
 // ever touch the studio's words around them.
 
-import { findPage, getRender, renderTargetKey, trashOf, type Character, type ComicDoc, type Page, type Place, type RefOwner, type RenderTarget } from './doc.js';
+import { findPage, getRender, renderTargetKey, trashOf, type Character, type ComicDoc, type Page, type PageLayer, type Place, type RefOwner, type RenderTarget } from './doc.js';
+import { effectNameOf } from './assets/effects.js';
 import { CLIENT_PATCHABLE_OPS, applyOp, type DocOp } from './ops.js';
 import { compactOps, inverseOps, isNoopOn, isUndoable, sameWire, sendableOps, waitsOnDrawing } from './undo.js';
 import { i18nOf } from './i18n.js';
@@ -432,6 +433,20 @@ const pageLabel = (id: string, entries: readonly Entry[], before: ComicDoc, afte
     if (restyled) parts.push('Balloon style changed');
     else if (!same(was.balloons, now.balloons)) parts.push('Balloons moved');
   }
+  // Effects (fn-effects): the one added or taken off by its name ("Added rain"), else how many.
+  const fxWas = new Map((was.layers ?? []).filter((l) => l.kind === 'effect').map((l) => [l.id, l] as const));
+  const fxNow = new Map((now.layers ?? []).filter((l) => l.kind === 'effect').map((l) => [l.id, l] as const));
+  const fxAdded = [...fxNow.values()].filter((l) => !fxWas.has(l.id));
+  const fxGone = [...fxWas.values()].filter((l) => !fxNow.has(l.id));
+  const fxName1 = (l: PageLayer) => {
+    const name = effectNameOf(l);
+    return name ? name[0].toLowerCase() + name.slice(1) : 'an effect';
+  };
+  if (fxAdded.length === 1 && !fxGone.length) parts.push(`Added ${fxName1(fxAdded[0])}`);
+  else if (fxGone.length === 1 && !fxAdded.length) parts.push(`Removed ${fxName1(fxGone[0])}`);
+  else if (fxAdded.length) parts.push(`Added ${plural(fxAdded.length, 'effect')}`);
+  else if (fxGone.length) parts.push(`Removed ${plural(fxGone.length, 'effect')}`);
+  else if ([...fxNow].some(([lid, l]) => !same(fxWas.get(lid), l))) parts.push('Effects changed');
   const fields = changedKeys(was, now, ['summary', 'layout', 'chapterTitle'], ['panels', 'render', 'balloons', 'id', 'n', 'layers', 'motion', 'continuity', 'artMode', 'frameStyle']);
   if (fields.includes('summary')) parts.push('New page summary');
   if (fields.includes('layout')) parts.push('Layout changed');
