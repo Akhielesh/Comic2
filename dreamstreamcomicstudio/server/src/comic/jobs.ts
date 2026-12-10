@@ -202,7 +202,7 @@ import { recordImageCall } from './billing.js';
 import { planCheckGate, sanitizeDrawOverfull, type HeldBackPage, type PlanGateResult } from './planCheckGate.js';
 import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
-import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
+import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
 import { compileFixPanel, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem } from './actions/panelFix.js';
 import { enrichPagesQuote } from './actions/consistency.js';
@@ -249,6 +249,9 @@ import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION
 import { planActivityLabel } from './planLayout.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { isComposed } from '../../../shared/comic/composition/family.js';
+import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
+import { compositionById, homeFamily } from '../../../shared/comic/composition/catalog.js';
+import { measureCells } from './panelize/cells.js';
 
 // ── Limits & constants ───────────────────────────────────────────────────────
 
@@ -1238,7 +1241,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
     const anchorLines = q.anchors?.lines.length ? repriceAnchorLines(doc, q.anchors.lines, byok, prices, pin) : [];
     // Your drawings lead: their extra reference images, taken as quoted (the reference allowance; style-from-drawings.md),
     // ride the one "extra references" line with the anchors' (foldExtraRefs, as the client's quote does).
-    const sampleLines = q.samples ? [q.samples.line] : [];
+    const sampleLines = [...(q.samples ? [q.samples.line] : []), ...(q.cells ? [q.cells.line] : [])];
     if (!anchorLines.length && !sampleLines.length) return { usd: priced.usd, imageCount: q.imageCount, model: q.model, lines: priced.lines };
     const lines = foldExtraRefs([...priced.lines, ...anchorLines, ...sampleLines]);
     return { usd: round4(lines.reduce((sum, l) => sum + l.usd, 0)), imageCount: q.imageCount, model: q.model, lines };
@@ -2786,6 +2789,8 @@ interface CompileOpts {
   safe?: boolean;
   /** Page jobs: attach the PAGE LAYOUT GUIDE as Image 1 (plan §4.2; prepare() sets it while COMIC_LAYOUT_GUIDE is on). */
   layoutGuide?: boolean;
+  /** Drawn to the layout (LAY-2): the cells the guide shows (prepare() sets it with layoutGuide on a cells page). */
+  cells?: readonly Cell[];
   /**
    * Rating CEILING for the art (the account-age ceiling): the compilers take min(effectiveRating(doc), rating),
    * so a kids comic is never drawn above PG whatever is passed (P1-RENDER).
@@ -3452,6 +3457,7 @@ class RenderRun {
           previousPage: previousPageFor(doc, page, { chains: this.p5.runChains }),
           ownsPageArt: path => isProjectPageArt(path, this.ctx.userId, this.ctx.projectId),
           ...(opts.layoutGuide ? { layoutGuide: true } : {}),
+          ...(opts.layoutGuide && opts.cells ? { cells: opts.cells } : {}),
           ...(styleNote ? { styleNote } : {})
         });
       },
@@ -4700,6 +4706,7 @@ class RenderRun {
           }
         )
       : undefined;
+    const cellsCut = await this.cellsCutOf(job, prepared.cells, toStore);
     let saved: AssetRef;
     try {
       saved = await this.saveImage(toStore, compiled.spec.id, job.losslessSave);
@@ -4750,6 +4757,7 @@ class RenderRun {
           }
         },
         ...(job.landedOps ? job.landedOps() : []),
+        ...this.cellsLandedOps(job, cellsCut, asset.path),
         ...this.lockOps(job, compiled.spec, picked.model, result.modelVersion)
       ],
       { origin: 'job' }
@@ -4757,6 +4765,7 @@ class RenderRun {
     // A scheduled run's next page may start now (settle 'stored'; B7).
     job.onStored?.();
     if (prepared.samplesNote) this.notices.push(noticeCard('warn', prepared.samplesNote));
+    if (cellsCut?.verdict.status === 'off') this.notices.push(noticeCard('info', `${job.label} didn't follow its layout, so it's shown as drawn and wasn't redrawn. Keep it, or redraw it to the layout from the page.`));
     this.results.push({ job, ok: true, ...(aspect ? { aspect } : {}), ...(rateLimited ? { rateLimited } : {}), ...(saferTake ? { saferTake } : {}) });
     if (saferTake) logger.info('comic_image_safe_take_ok', { projectId: ctx.projectId, target: renderTargetKey(job.target) });
     end(true);
@@ -4976,11 +4985,38 @@ class RenderRun {
     return [{ op: 'image_model', lock }];
   }
 
+  /**
+   * Drawn to the layout (LAY-2): how a cells page's drawing followed its cells (panelize/cells.ts measureCells; $0,
+   * local), or null when it can't be read — the page is then committed as one drawing, as before. Never throws.
+   */
+  private async cellsCutOf(job: ImageJob, cells: readonly Cell[] | undefined, dataUrl: string): Promise<{ cells: readonly Cell[]; verdict: CellsVerdict } | null> {
+    if (!cells?.length || job.target.kind !== 'page') return null;
+    const page = findPage(this.session.doc, job.target.id);
+    const entry = page?.composition ? compositionById(page.composition.id) : undefined;
+    const verdict = await measureCells(dataUrl, cells, { projectId: this.ctx.projectId, pageId: job.target.id, ...(entry ? { family: homeFamily(entry) } : {}) }).catch(() => null);
+    return verdict ? { cells, verdict } : null;
+  }
+
+  /**
+   * The ops a measured cells drawing lands with, in the render's own commit (one moment, one Undo): the cuts by 'guide'
+   * on the new drawing (path-guarded) and, when it followed, the page shown in its cells (composition/cells.ts
+   * guideCutOps). Off: the cuts with the note 'off' and the page as drawn — nothing is retried, nothing more is spent.
+   */
+  private cellsLandedOps(job: ImageJob, cut: { cells: readonly Cell[]; verdict: CellsVerdict } | null, path: string): DocOp[] {
+    if (!cut || job.target.kind !== 'page') return [];
+    const page = findPage(this.session.doc, job.target.id);
+    if (!page) return [];
+    const ops = guideCutOps(page, path, cut.cells, cut.verdict, Date.now());
+    // A redraw of a page already shown in its cells that now came out off goes back to one picture, as drawn.
+    if (cut.verdict.status === 'off' && page.artMode === 'panels') ops.push({ op: 'page_frames', pageId: page.id, artMode: null });
+    return ops;
+  }
+
   /** Compile with references we can actually load; recompile without any that are missing or blocked. */
   private async prepare(
     job: ImageJob,
     opts: CompileOpts
-  ): Promise<{ compiled: CompiledImageJob; references: ImageReference[]; docAtCompile: ComicDoc; jobHash: string; meta: VersionMeta; samplesNote?: string }> {
+  ): Promise<{ compiled: CompiledImageJob; references: ImageReference[]; docAtCompile: ComicDoc; jobHash: string; meta: VersionMeta; samplesNote?: string; cells?: Cell[] }> {
     // While the drawings lead, a measure still running decides which of three or more drawings a page sends (they are
     // picked by their fingerprints): the page waits for it (local, $0, bounded), so it is drawn from the set its spec hash
     // will read once the measure lands, and never reads out of date the moment it is saved.
@@ -5004,13 +5040,22 @@ class RenderRun {
     // guide on by itself: the guide is what the unapproved A/B part 1 tests (PD-8), and it takes a reference slot.
     const guideFlag = layoutGuideEnabled();
     const framed = guideFlag && job.followFrames && job.target.kind === 'page' ? framedBoxes(findPage(docAtCompile, job.target.id)) : null;
-    let guideOn = job.kind === 'page' && job.target.kind === 'page' && guideFlag;
+    const classicGuide = job.kind === 'page' && job.target.kind === 'page' && guideFlag;
+    // Drawn to the layout (LAY-2; page-compositions.md § Drawn to the layout): a page this person draws into cells sends
+    // the cells guide (grey cells on white, no borders) whatever COMIC_LAYOUT_GUIDE says, and its prompt asks for cells.
+    // A page with a cells plan drawn any other way (composed pages off for this person, a frames redraw, no slot for the
+    // guide, a guide that could not be made) compiles from its fallback row sentence (withoutCellsPlan): never a failure.
+    const cellsPage = job.kind === 'page' && job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+    let cells: Cell[] | null = cellsPage && !job.followFrames && cellsMode(docAtCompile, cellsPage, this.ctx.caps) ? cellsOf(docAtCompile, cellsPage) : null;
+    const rowsDoc = cellsPage ? withoutCellsPlan(docAtCompile, cellsPage.id) : docAtCompile;
+    const sourceDoc = () => (cells ? docAtCompile : rowsDoc);
+    let guideOn = classicGuide || !!cells;
     let guide: LayoutGuideImage | null = null;
     // Ship 2: a `__board__` reference that could not be made is compiled out (never worth failing a paid job).
     let boardOff = false;
     // The compilers apply the safe take (SAFE TAKE line + softened actions) and the rating ceiling themselves.
     const compileWith = (doc: ComicDoc) =>
-      this.onLockedModel(job, job.compile(doc, { ...opts, ...(guideOn ? { layoutGuide: true } : {}), ...(boardOff ? { board: false as const } : {}) }));
+      this.onLockedModel(job, job.compile(doc, { ...opts, ...(guideOn ? { layoutGuide: true } : {}), ...(guideOn && cells ? { cells } : {}), ...(boardOff ? { board: false as const } : {}) }));
     let regionDataUrl: string | undefined;
     let result: { compiled: CompiledImageJob; references: ImageReference[]; attached: string[] } | null = null;
     let lazyChecked = false;
@@ -5018,12 +5063,20 @@ class RenderRun {
     let samplesWanted = -1;
     let samplesLost = 0;
     for (let pass = 0; pass < 4 && !result; pass += 1) {
-      let compiled = compileWith(missing.size ? withoutAssets(docAtCompile, missing) : docAtCompile);
+      let compiled = compileWith(missing.size ? withoutAssets(sourceDoc(), missing) : sourceDoc());
       if (samplesWanted < 0) samplesWanted = compiled.references.filter((r) => r.sample).length;
+      if (cells && !compiled.references.some((r) => r.path === LAYOUT_REFERENCE_PATH)) {
+        // No slot left for the guide (a route's reference cap): the page is drawn from its row sentence instead.
+        cells = null;
+        guideOn = classicGuide;
+        compiled = compileWith(missing.size ? withoutAssets(sourceDoc(), missing) : sourceDoc());
+      }
       if (guideOn && !guide && compiled.references.some((r) => r.path === LAYOUT_REFERENCE_PATH)) {
         const pg = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
         guide = !pg
           ? null
+          : cells
+            ? await tryRenderCellsGuide(cells, compiled.aspect, compiled.resolution, { projectId: this.ctx.projectId, pageId: pg.id })
           : framed
             ? await renderLayoutGuide(framed, compiled.aspect, compiled.resolution).catch((err: unknown) => {
                 logger.warn('comic_layout_guide_failed', { projectId: this.ctx.projectId, pageId: pg.id, from: 'frames', message: String((err as Error)?.message || err) });
@@ -5032,7 +5085,8 @@ class RenderRun {
             : await tryRenderPageLayoutGuide(docAtCompile, pg, compiled.aspect, compiled.resolution, undefined, { projectId: this.ctx.projectId });
         if (!guide) {
           guideOn = false;
-          compiled = compileWith(missing.size ? withoutAssets(docAtCompile, missing) : docAtCompile);
+          cells = null;
+          compiled = compileWith(missing.size ? withoutAssets(sourceDoc(), missing) : sourceDoc());
         }
       }
       if (!lazyChecked) {
@@ -5068,7 +5122,7 @@ class RenderRun {
         if (ref.path === LAYOUT_REFERENCE_PATH) {
           if (!guide) continue; // never reached: the guide is rendered (or dropped) before this loop
           references.push({ label: ref.label, dataUrl: guide.dataUrl });
-          attached.push(`__layout__:${hashString(JSON.stringify(guide.rects))}`);
+          attached.push(cells ? `__layout__:cells:${hashString(JSON.stringify(cells))}` : `__layout__:${hashString(JSON.stringify(guide.rects))}`);
           continue;
         }
         // Ship 2 (pro plan §4.4): references the runner makes — the panel's crop, the current page, the reference board.
@@ -5130,7 +5184,8 @@ class RenderRun {
         throw new StudioError('NOT_FOUND', `Couldn't prepare ${job.label.toLowerCase()} to draw — nothing was charged. Try again in a moment.`, { status: 404 });
       }
       guideOn = false;
-      result = { compiled: compileWith(withoutAssets(docAtCompile, new Set(collectAssetPaths(docAtCompile)))), references: [], attached: [] };
+      cells = null;
+      result = { compiled: compileWith(withoutAssets(rowsDoc, new Set(collectAssetPaths(docAtCompile)))), references: [], attached: [] };
     }
     const { compiled, references, attached } = result;
     let samplesNote: string | undefined;
@@ -5142,7 +5197,15 @@ class RenderRun {
       if (samplesLost > 0) samplesNote = drawingsLostLine(job.label, samplesLost, sent);
     }
     const jobHash = jobHashOf({ specId: compiled.spec.id, resolution: compiled.resolution, aspect: compiled.aspect, prompt: compiled.prompt, referencePaths: attached });
-    return { compiled, references, docAtCompile, jobHash, meta: this.versionMeta(job, compiled, docAtCompile, attached, jobHash), ...(samplesNote ? { samplesNote } : {}) };
+    return {
+      compiled,
+      references,
+      docAtCompile,
+      jobHash,
+      meta: this.versionMeta(job, compiled, docAtCompile, attached, jobHash),
+      ...(samplesNote ? { samplesNote } : {}),
+      ...(cells && guide ? { cells } : {})
+    };
   }
 
   /**
@@ -5997,6 +6060,8 @@ export async function planPages(
       ...(p5FlagOn('storyFixes', ctx.caps?.admin === true) ? { storyFixes: true } : {}),
       // Composition mode (LAY-1): kids get calm layouts.
       ...(layoutAudienceOf(ctx.session.doc, ctx.caps) ? { layoutKids: true } : {}),
+      // Drawn to the layout (LAY-2): the menu offers layouts drawn into cells where this book can take the guide.
+      ...(cellsOn(ctx.session.doc, ctx.caps) ? { layoutCells: true } : {}),
       // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
       ...(opts.draft?.written ? { title: true } : {}),
       signal
