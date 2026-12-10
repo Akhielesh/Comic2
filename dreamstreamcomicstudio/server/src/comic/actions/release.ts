@@ -84,7 +84,9 @@ const runFromPage = async (ctx: StudioContext, action: FromPage, opts: RunAction
   const at = Date.now();
   const patch: Partial<RenderState> = {
     status: 'ready',
-    asset: { ...cut, source: 'derived', derivedFrom: art.path },
+    // A part of a checked drawing holds nothing the drawing did not: it keeps the page's verdict (the gate still checks
+    // anything unchecked).
+    asset: { ...cut, source: 'derived', derivedFrom: art.path, ...(art.safety ? { safety: art.safety } : {}) },
     origin: 'derived',
     parentPath: art.path,
     costUsd: 0,

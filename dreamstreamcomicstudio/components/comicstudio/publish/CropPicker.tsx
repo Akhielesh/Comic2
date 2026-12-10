@@ -92,7 +92,7 @@ export const CropPicker: React.FC<CropPickerProps> = ({ doc, urlFor, picks, aspe
 
   return (
     <div className="min-w-0 space-y-2">
-      <div className={OVERLINE} id={`${label}-label`.replace(/\s+/g, '-')}>
+      <div className={OVERLINE} aria-hidden>
         {label}
       </div>
       <div ref={groupRef} role="radiogroup" aria-label={label} onKeyDown={onGroupKey} className={cn('grid gap-2', simple ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-6')}>

@@ -481,10 +481,12 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     void run(() => publishComic(doc.id, request)).then((ok) => ok && first && setMoment(true));
   };
   const kid = audienceOf(studio.caps) === 'kid';
-  const lookPart = (live: boolean) =>
+  // A kid's sheet keeps its picture pick before and after publishing (no templates, no prices); everyone else gets the
+  // folded "Make it look great" row.
+  const lookPart = () =>
     suspended ? null : (
       <React.Suspense fallback={null}>
-        {kid && !live ? <KidsPicturePick studio={studio} doc={doc} view={view} disabled={busy} /> : <LookDesigner studio={studio} doc={doc} view={view} disabled={busy} />}
+        {kid ? <KidsPicturePick studio={studio} doc={doc} view={view} disabled={busy} /> : <LookDesigner studio={studio} doc={doc} view={view} disabled={busy} />}
       </React.Suspense>
     );
   // Pages the owner already left out (consented exclusions) stay out of an Update while publishing would
@@ -710,7 +712,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
         <p className={`m-0 rounded-xl border px-3 py-2 text-[13px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>{view.suspendedReason}</p>
       )}
       {(confirm === 'unpublish' || confirm === 'public' || confirm === 'grownup') && confirmBox}
-      {publishAs && !live && lookPart(false)}
+      {publishAs && !live && lookPart()}
       {publishAs ? (
         <PublishPanel
           doc={doc}
@@ -793,7 +795,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
               </button>
             </div>
           )}
-          {live && view && !moment && lookPart(true)}
+          {live && view && !moment && lookPart()}
           {live && view && (
             // Settings the server changes in place (PATCH): the link, the snapshot and readers' places stay.
             <section aria-label="Link settings" className="min-w-0">

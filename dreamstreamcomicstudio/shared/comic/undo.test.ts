@@ -454,7 +454,8 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
 }
 
 describe('inverseOps (contract §6)', () => {
-  it('property: 1200 random patchable sequences on three fixtures undo exactly (wire equality)', () => {
+  // CPU-heavy (about 2 s alone): a generous time limit so a busy machine running many files at once never fails it on time.
+  it('property: 1200 random patchable sequences on three fixtures undo exactly (wire equality)', { timeout: 30_000 }, () => {
     // Ship 2 (K2b): each fixture carries a check finding on its first drawn page and a scene, so `finding` and `scene`
     // ops have something to change (no client op creates a finding).
     const withShip2Seed = (doc: ComicDoc): ComicDoc => {
