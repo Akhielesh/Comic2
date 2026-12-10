@@ -60,6 +60,7 @@ import { lifecycleEmailOnRequest, startLifecycleEmail } from './services/lifecyc
 import { newsletterRouter } from './routes/newsletter.js';
 import { usernameRouter } from './routes/username.js';
 import { googleLoginRouter } from './routes/googleLogin.js';
+import { appleLoginRouter, finishAppleAuthorization } from './routes/appleLogin.js';
 import { authEmailRouter } from './routes/authEmail.js';
 import { authHandoffRouter } from './routes/authHandoff.js';
 import { emailRouter } from './routes/email.js';
@@ -115,6 +116,11 @@ app.use(
     }
   })
 );
+// Sign in with Apple's return URL. Apple's page POSTs it (form_post) from https://appleid.apple.com, an origin the
+// CORS check below refuses, so it mounts first with its own small form parser and Google's sign-in rate limit. It
+// carries no session: the one-time state row it names is its only credential (routes/appleLogin.ts).
+const appleLoginRateLimit = createRateLimit({ scope: 'apple-login', windowMs: 600_000, maxRequests: 60 });
+app.post('/api/auth/apple/callback', appleLoginRateLimit, express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 10 }), finishAppleAuthorization);
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -234,6 +240,7 @@ app.use('/api/auth/username/check', createRateLimit({ scope: 'username-check', w
 app.use('/api/auth/username/signin', createRateLimit({ scope: 'username-signin', windowMs: 600_000, maxRequests: 25 }));
 app.use('/api/auth/username', usernameRouter);
 app.use('/api/auth/google', createRateLimit({ scope: 'google-login', windowMs: 600_000, maxRequests: 60 }), googleLoginRouter);
+app.use('/api/auth/apple', appleLoginRateLimit, appleLoginRouter);
 app.use('/api/auth/email', authEmailRateLimit, optionalAuth, authEmailRouter);
 // Email open-tracking pixel (public — fetched by the recipient's mail client, no session).
 app.use('/api/email', systemRateLimit, emailRouter);
