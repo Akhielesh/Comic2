@@ -929,3 +929,36 @@ Full contract: `docs/features/work-receipts.md`.
 - **A Stop** after a change posts "Stopped." with its receipt. A Stop that changed nothing still posts nothing.
 - **The why** is a VOICE line (§14): "Say why you changed it." on balanced and detailed turns that act; young and
   simple already say "say what and why".
+
+## 17. Page layouts in chat (LAY-1)
+
+Full contract: `docs/features/page-compositions.md` §7.
+
+- **Never asked.** On a composed book the DOC SUMMARY's `Layouts:` line says the Director lays out every page itself
+  (free) and never asks. `materialGaps` raises no layout gap, and `ask_user` refuses a question about layouts
+  (`layoutAskRefusal`, `server/src/comic/replies.ts`): "Decide the layout yourself: lay the page out … and say its
+  name and why in one clause." A must-ask is never refused this way, and a person who asked to choose a layout
+  themselves ("show me some layout options for page 2") still gets the card.
+- **Three free tools** join the `layout` group (`server/src/comic/tools/layout.ts`), each instant with Undo:
+  - `set_page_layout {pages, layout?, feel?}`: undrawn pages in a named layout (one with the page's panel count; for
+    kids only calm layouts from the kids families), or a feel (a beat) the chooser fills;
+  - `shuffle_layout {page}`: the next best layout for one undrawn page;
+  - `arrange_book {family?, variety?}`: the book's page family and variety; every undrawn page the Director laid out
+    is laid out again (pages the person chose, drawn pages and hand-placed frames keep theirs; kids keep to Picture
+    book, Quiet and Classic, and Bold is kept Varied).
+  A drawn page is refused in words ("keeps its layout until it is redrawn"), pointing to Layout on its tile.
+- **When the group is offered.** One `when`: a turn that names one panel of a drawn page (`PANEL_FIX_HINT_RE`, as
+  before) or a turn about page layouts on a book with pages to lay out (`LAYOUT_HINT_RE`, never a handmade book). The
+  group seats only the half the turn asked for: a fix-panel turn gets `fix_panel` alone and a layout turn the three
+  layout tools, so neither takes the other's seats under `MAX_TOOLS_PER_TURN`. The prompt rule (`LAYOUT_RULE`) and
+  the summary line (the family and each page's layout by name, "(theirs)" on the person's) come only with the layout
+  half.
+- **The card.** Each change posts one `layout_change` card ("Page 3: Big reveal" with its why line, or "Pages:
+  Cinematic, varied") with Undo, the same card the sheets post. Undo restores the exact layouts and family before.
+- **Conflicts.** The ops go through the conflict guard; a layout is keyed `layout:<pageId>`, so a layout the creator
+  changed by hand while the turn ran wins and the Director's change to that page is dropped with a note.
+- **Who it belongs to.** A layout set from chat is the person's ask, so it is marked `by: 'person'` and the chooser
+  keeps it.
+- **Tests:** `server/src/comic/tools/layout.compositions.test.ts` (the tools, the `when` and the halves, refusals,
+  kids, the card), `server/src/comic/askLess.test.ts` (`layoutAskRefusal`), `shared/comic/conflicts.test.ts`
+  (`layout:<pageId>`), `shared/comic/settle.turns.test.ts` (the card's summary).

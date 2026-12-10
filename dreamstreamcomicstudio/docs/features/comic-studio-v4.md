@@ -697,6 +697,18 @@ to get there:
   a targeted call that failed (a timeout, a provider error) reports that failure: the count was not the problem.
 - Rewrites of chosen pages keep their pages by id and never need the count repair.
 
+**Composed pages (LAY-1).** On a book with a page family (`format.layoutFamily`, set on every new comic; never on an
+import or a handmade book) the writer no longer writes a row blueprint. It names each page's moment, `beat` (open,
+establish, talk, build, action, reveal, quiet, montage, turn, climax, close), and may name one `composition` from a
+MENU of up to 10 ids that fit the family and the panel count; the row rules are replaced by one pacing line.
+After the plan is written, the chooser (`chooseCompositions`, seeded and repeatable) picks each page's layout for its
+beat under the hard rules (never overfull while a fitting layout exists, never the same page twice in a row by
+`differs`, a rare layout at most once in 4 pages, a page that opens a new place starts on a full-width establishing
+slot, kids in the Picture book, Quiet and Classic families at energy 3 or less), never changes a page the person
+chose, a drawn page or a page laid out by hand, and writes one plain why clause per page.
+The chat shows "Choosing a layout for each page…" while it runs. Books with no family keep the legacy prompt byte for
+byte. The full contract: [page-compositions.md](page-compositions.md).
+
 ### 6.8 Director — system prompt essentials
 Persona: a warm, decisive comics editor + art director. Rules:
 1. **Capture first.** Every concrete idea the user states goes into the doc via tools
@@ -714,7 +726,11 @@ Persona: a warm, decisive comics editor + art director. Rules:
 6. Brief replies (≤ 80 words) unless the user asks for depth. No markdown headings.
 Each turn the model receives: compact doc summary (brief, format, style, cast with ids,
 places, page plan headlines + render statuses, spend, open gate), `memory` (older
-conversation summary) and the last 14 messages.
+conversation summary) and the last 14 messages. On a composed book the summary's `Layouts:` line names the family and
+variety and says the Director lays out every page itself and never asks; `ask_user` refuses a layout question unless
+the person asked to choose one, and the three free layout tools (`set_page_layout`, `shuffle_layout`,
+`arrange_book`) answer layout asks in chat with a `layout_change` card and its Undo
+([page-compositions.md](page-compositions.md) §7).
 
 ### 6.9 Vision QC + balloon layout (per rendered page)
 Flash-class vision model, image + page spec → strict JSON:

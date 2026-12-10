@@ -159,7 +159,12 @@ Bubble) and member comics have no look actions. LAY-5 adds "Use this page design
 
 - **Start a comic like this** opens New comic with the book's brief, and the new comic starts led by the look (its crops
   in Style, Inspired), free, while the idea still holds the look's Art direction line, from the Full form or Make my
-  comic alike (not with drawings of their own in Make my comic, and never for a handmade book).
+  comic alike (not with drawings of their own in Make my comic, and never for a handmade book). The brief also
+  carries the book's page layouts (LAY-1): a `Layout: <family>` line and a `Page shape: <aspect>` line, measured from
+  the Original's own pages (`components/comicstudio/library/originalLooks.ts`; Glass Hills is `Layout: cinematic` and
+  `Page shape: 3:2`). The draft reads both (`shared/comic/composition/draftLines.ts`), so the new comic starts in the
+  same page family and shape; like the other lines, a second Start a comic like this replaces them and the person can
+  edit or delete them first ([page-compositions.md](page-compositions.md) §10).
 - **Use this look** opens one sheet: [New comic], the reader's newest 6 comics and More… (the list the app already
   holds; nothing is fetched). A comic opens and the look is added there, free, with an Undo toast. A popover on tablets
   and desktops, a bottom sheet on phones (two columns held sideways); focus stays in it and goes back to the button.
