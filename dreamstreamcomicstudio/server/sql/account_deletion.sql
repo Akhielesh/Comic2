@@ -202,8 +202,15 @@ begin
       (16, 'custom_agents', 'user_id'),
       (17, 'recipes', 'user_id'),
       (18, 'user_connections', 'user_id'),
-      (19, 'profile_private', 'id'),
-      (20, 'profiles', 'id')
+      -- Written by the app itself and older than any SQL file here: synced chats, generation records, devices,
+      -- saved characters, the old usage counters.
+      (19, 'chat_sync', 'user_id'),
+      (20, 'artifacts', 'user_id'),
+      (21, 'user_devices', 'user_id'),
+      (22, 'character_library', 'user_id'),
+      (23, 'usage_limits', 'user_id'),
+      (24, 'profile_private', 'id'),
+      (25, 'profiles', 'id')
     ) as t(ord, tbl, col) order by ord
   loop
     if to_regclass(format('public.%I', v_target.tbl)) is not null and exists (

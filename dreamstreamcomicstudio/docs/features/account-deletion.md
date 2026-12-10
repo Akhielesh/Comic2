@@ -111,7 +111,7 @@ every pass. Every step is idempotent: a crash halfway finishes on a later pass.
 | Art, previews, uploads, photos, avatars (`u/<id>/` in both buckets) | | removed |
 | Artwork backup (R2) | | removed by its own retention, about 30 days later (photos about a day) |
 | Quarantine (`q/`), safety cases and events | | kept: a safety hold the law can require; their user is set to null |
-| Chats, memories, settings, saved keys, MCP servers, recipes, agents, notifications, likes, follows, comments | | deleted |
+| Chats (synced copies), memories, settings, saved keys, MCP servers, recipes, agents, saved characters, devices, notifications, likes, follows, comments | | deleted |
 | Connectors | | provider tokens revoked, rows deleted |
 | Wallets, ledger, cost events, usage, budgets, billing prefs, payment profile | | deleted (payment records stay with Stripe) |
 | Stripe subscription | stops renewing | the Stripe customer stays at Stripe, detached from the account |
@@ -128,6 +128,18 @@ every pass. Every step is idempotent: a crash halfway finishes on a later pass.
 written and tested, never applied by an agent. Until the owner applies it the status route answers `available: false`
 (a missing table is looked for again every 5 minutes), the Settings card never appears, the gate never shows, the
 request route answers 503 `NOT_AVAILABLE`, and the purge pass does nothing.
+
+## Things to know
+
+- **Other readers' saved places.** Hiding a publication removes other readers' "continue reading" places in it (the
+  reader library forgets a withdrawn comic, `comic_reader_library.sql`); Keep my account brings the comic back, not
+  those places.
+- **The email needs the email Worker** to know the `account-deletion` template: deploy it with this release. Until it
+  does, the send is logged as failed and the request still stands.
+- **Synced chats** (`chat_sync`) go at the purge with the other rows the app writes itself (`artifacts`,
+  `user_devices`, `character_library`, `usage_limits`), all deleted by name. A copy kept in a browser's own storage on
+  some device stays there under the deleted owner (never shown to another account) until that browser's data is
+  cleared.
 
 ## Left out, and why
 
