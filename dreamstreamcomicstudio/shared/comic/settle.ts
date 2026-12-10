@@ -27,6 +27,7 @@
 // stamped shapes are typed here and read through guards; normalizeCards keeps gate, plan and breakdown cards exactly as
 // stored, so the extra fields survive a load.
 
+import { normalizeReleaseLook, releaseLookWords } from './release/look.js';
 import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
 import { getRender, PAGE_DESIGN_IDS } from './doc.js';
 import { designEntry } from './composition/designs.js';
@@ -324,6 +325,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
+  release_look: { kind: 'status', settles: 'moved past (its Undo stays while the comic still has the look it made; its line names the look)' },
   style_check: {
     kind: 'question',
     settles: 'Keep going (page 1 kept), page 1 drawn again and passing with nothing left waiting, End plan, a newer Style check, or moved past once decided',
@@ -603,6 +605,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'credit':
     case 'source_note':
     case 'layout_change':
+    case 'release_look':
       return passed ? settled('passed') : LIVE;
     default: {
       // Every card type the doc can store has a rule above: a new one does not compile until it gets one here (and in
@@ -1227,6 +1230,11 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'source_note':
       // The reason, as the card said it (the looks it offered are not repeated).
       return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
+    case 'release_look': {
+      // The look it made, in catalog words (template, preset) and the person's own short lines.
+      const words = releaseLookWords(normalizeReleaseLook(card.after));
+      return { text: words ? `New release look · ${clip(words, 160)}` : 'Release look', tone: 'plain' };
+    }
     case 'layout_change': {
       // The pages it laid out (numbers only; the layouts are on the board), or the book's family when it changed.
       const ns = (Array.isArray(card.changes) ? card.changes : []).map((c) => c?.n).filter((n): n is number => typeof n === 'number');

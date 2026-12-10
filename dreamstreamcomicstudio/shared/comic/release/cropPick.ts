@@ -179,3 +179,15 @@ export const cardCropOf = (doc: Pick<ComicDoc, 'pages' | 'format'>, picked: { pa
   const best = cropPick(doc, { aspect, count: 1 })[0];
   return best ? { pageId: best.pageId, box: best.box } : undefined;
 };
+
+/** The largest box of `aspect` (pixel width ÷ height) inside `box`, centred (page-normalized; `px` is the page's size). */
+export const innerAspectBox = (box: Box, aspect: number, px: { w: number; h: number }): Box => {
+  const want = aspect * (px.h / px.w);
+  let w = box.w;
+  let h = w / want;
+  if (h > box.h) {
+    h = box.h;
+    w = h * want;
+  }
+  return { x: r4(box.x + (box.w - w) / 2), y: r4(box.y + (box.h - h) / 2), w: r4(w), h: r4(h) };
+};

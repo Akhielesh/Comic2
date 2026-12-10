@@ -499,6 +499,14 @@ export type StudioAction =
    * changed since (a new picture, the crop gone), so it is never half undone.
    */
   | { type: 'adopt_figure_undo'; characterId: string; path: string }
+  /**
+   * PUB-1 "From a picture in the book · Free": a part of a drawn page becomes the cover (software crop, the cover's shape,
+   * a new derived image in the comic's art lane). The cover's title becomes software lettering; the painted cover stays
+   * in its versions. `box` is 0..1 of the page's drawing.
+   */
+  | { type: 'cover_from_page'; pageId: string; box: Box }
+  /** Undo of cover_from_page (free): the cover it replaced comes back, as it was. Refused when the cover changed since. */
+  | { type: 'cover_from_page_undo'; path: string }
   /** "Keep going" on the Style check: page 1 is kept as it is and the paused run carries on under the same approval. */
   | { type: 'style_keep'; pageId: string }
   /**
@@ -2355,7 +2363,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'cover': {
       const cover: Cover = { ...doc.cover, ...op.patch, render: doc.cover.render };
       // PUB-1's extras clear to ABSENT (an Undo of a first kicker sends null), never to a stored null.
-      for (const k of ['kicker', 'badge', 'source'] as const) if (cover[k] === null) delete cover[k];
+      for (const k of ['kicker', 'badge', 'source'] as const) if (cover[k] === null || (k in cover && cover[k] === undefined)) delete cover[k];
       return { ...doc, cover };
     }
     case 'release': {

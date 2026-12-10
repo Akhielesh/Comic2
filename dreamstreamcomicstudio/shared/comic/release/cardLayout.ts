@@ -175,18 +175,30 @@ export const toneColors = (tone: CardTone, swatch?: string, theme?: string): { g
   return { ground: theme && luminanceOfHex(theme) !== null ? theme : '#1a1714', ink: '#ffffff', soft: '#e8e8e8' };
 };
 
-/** The rating chip, top-left inside the square. */
-const chipOf = (chip: string | undefined, measure: Measure, dark: boolean): { shape: CardShape; text: CardText } | null => {
-  if (!chip) return null;
-  const f = fitCardText(chip, SANS, 600, 'en', 300, 1, [20], measure);
-  if (!f) return null;
-  const w = Math.ceil(measure(f.lines[0], fontString(f.fontId, f.size, f.weight, false))) + 28;
-  const rect = { x: sq.x + 24, y: 24, w, h: 38 };
-  return {
-    shape: { rect, fill: dark ? '#000000' : '#ffffff', opacity: dark ? 0.55 : 0.85, radius: 19 },
+/** The card's foot row, inside the square: the rating chip, then the meta words ("Comic · 6 pages"), centred as one. */
+const ROW_TOP = 566;
+const ROW_H = 38;
+/** The lowest a template's own words may reach, so they never meet the foot row. */
+const ABOVE_ROW = ROW_TOP - 10;
+const footRow = (input: CardInput, measure: Measure, dark: boolean, withMeta: boolean): { shapes: CardShape[]; texts: CardText[] } => {
+  const chip = input.chip ? fitCardText(input.chip, SANS, 600, 'en', 300, 1, [20], measure) : null;
+  const chipW = chip ? Math.ceil(measure(chip.lines[0], fontString(chip.fontId, chip.size, chip.weight, false))) + 28 : 0;
+  const metaMax = sq.w - 40 - (chip ? chipW + 12 : 0);
+  const meta = withMeta ? fitCardText(input.meta, SANS, 600, 'en', metaMax, 1, [20, 18, 16], measure) : null;
+  const metaW = meta ? Math.ceil(measure(meta.lines[0], fontString(meta.fontId, meta.size, meta.weight, false))) : 0;
+  const total = chipW + (chip && meta ? 12 : 0) + metaW;
+  let x = CARD_W / 2 - total / 2;
+  const shapes: CardShape[] = [];
+  const texts: CardText[] = [];
+  if (chip) {
+    const rect = { x: r1(x), y: ROW_TOP, w: chipW, h: ROW_H };
+    shapes.push({ rect, fill: dark ? '#000000' : '#ffffff', opacity: dark ? 0.55 : 0.85, radius: 19 });
     // The rating is product chrome: English in every edition (owner decision 24).
-    text: textOf('chip', f, rect.x + 14, rect.y + 6, 'start', dark ? '#ffffff' : '#1b1b1b', 'en')
-  };
+    texts.push(textOf('chip', chip, rect.x + 14, ROW_TOP + (ROW_H - chip.size) / 2, 'start', dark ? '#ffffff' : '#1b1b1b', 'en'));
+    x += chipW + 12;
+  }
+  if (meta) texts.push(textOf('meta', meta, x, ROW_TOP + (ROW_H - meta.size) / 2, 'start', dark ? '#ffffffcc' : '#1b1b1bcc', 'en'));
+  return { shapes, texts };
 };
 
 /** The 1200×630 layout of a card design (pure). */
@@ -212,7 +224,7 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
       shapes.push({ rect: { x: 0, y: 250, w: CARD_W, h: CARD_H - 250 }, fill: '#000000', opacity: 0.72, radius: 0, fade: true });
       const title = fitCardText(input.title, input.titleFont, 700, lang, sq.w - 60, 2, [84, 76, 68, 60, 52, 44, 38], measure, input.titleCase);
       const line = input.line ? fitCardText(input.line, SANS, 600, lang, sq.w - 80, 1, [28, 25, 22], measure) : null;
-      const bottom = 588;
+      const bottom = ABOVE_ROW;
       let y = bottom - (line ? heightOf(line) + 14 : 0);
       if (title) {
         const top = y - heightOf(title);
@@ -232,7 +244,7 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
         add(textOf('title', title, CARD_W / 2, y, 'middle', ink, lang, outline));
         y += heightOf(title) + 14;
       }
-      if (line) add(textOf('line', line, CARD_W / 2, Math.min(y, 560 - heightOf(line)), 'middle', colors.soft, lang));
+      if (line) add(textOf('line', line, CARD_W / 2, Math.min(y, ABOVE_ROW - heightOf(line)), 'middle', colors.soft, lang));
       break;
     }
     case 'quote': {
@@ -248,7 +260,7 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
         y += heightOf(quote) + 18;
       }
       if (who) add(textOf('speaker', who, CARD_W / 2, y, 'middle', colors.soft, lang));
-      if (title) add(textOf('title', title, CARD_W / 2, 560 - heightOf(title), 'middle', colors.soft, lang, outline));
+      if (title) add(textOf('title', title, CARD_W / 2, ABOVE_ROW - heightOf(title), 'middle', colors.soft, lang, outline));
       break;
     }
     case 'issue': {
@@ -260,12 +272,12 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
       const left = sq.x + 30;
       if (eyebrow) add(textOf('eyebrow', eyebrow, left, 40, 'start', colors.soft, 'en'));
       if (numeral) add(textOf('numeral', numeral, left - 6, 70, 'start', ink, 'en', outline));
-      let y = 70 + (numeral ? numeral.size * 0.92 : 0) + 10;
+      let y = 70 + (numeral ? numeral.size : 0) + 6;
       if (title) {
         add(textOf('title', title, left, y, 'start', ink, lang, outline));
         y += heightOf(title) + 12;
       }
-      if (line) add(textOf('line', line, left, Math.min(y, 560 - heightOf(line)), 'start', colors.soft, lang));
+      if (line) add(textOf('line', line, left, Math.min(y, ABOVE_ROW - heightOf(line)), 'start', colors.soft, lang));
       break;
     }
     case 'peek': {
@@ -273,13 +285,13 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
       if (title) add(textOf('title', title, CARD_W / 2, 26, 'middle', ink, lang, outline));
       const peeks = (input.peeks ?? []).slice(0, 3);
       const top = 26 + (title ? heightOf(title) : 40) + 24;
-      const h = Math.min(410, 570 - top);
+      const h = Math.min(410, ABOVE_ROW - 40 - top);
       const w = Math.round(h * PEEK_ASPECT);
       const gap = 24;
       const start = (CARD_W - (w * 3 + gap * 2)) / 2;
       peeks.forEach((src, i) => images.push({ slot: 'peek', src, rect: { x: Math.round(start + i * (w + gap)), y: Math.round(top), w, h: Math.round(h) }, radius: 12 }));
       const line = input.line ? fitCardText(input.line, SANS, 600, lang, sq.w - 40, 1, [22, 20], measure) : null;
-      if (line) add(textOf('line', line, CARD_W / 2, Math.min(594 - heightOf(line), top + h + 12), 'middle', colors.soft, lang));
+      if (line) add(textOf('line', line, CARD_W / 2, Math.min(ABOVE_ROW - heightOf(line), top + h + 12), 'middle', colors.soft, lang));
       break;
     }
     case 'cover':
@@ -300,14 +312,10 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
     }
   }
 
-  const meta = fitCardText(input.meta, SANS, 600, 'en', sq.w - 40, 1, [20, 18], measure);
   const dark = onArt || template === 'poster' || template === 'cover' || contrastRatio(luminanceOfHex(colors.ground) ?? 0, 1) >= 4.5;
-  if (meta && template !== 'cover') add(textOf('meta', meta, CARD_W / 2, 600 - meta.size, 'middle', dark ? '#ffffffcc' : '#1b1b1bcc', 'en'));
-  const chip = chipOf(input.chip, measure, dark);
-  if (chip) {
-    shapes.push(chip.shape);
-    texts.push(chip.text);
-  }
+  const foot = footRow(input, measure, dark, template !== 'cover');
+  shapes.push(...foot.shapes);
+  texts.push(...foot.texts);
   return { template, w: CARD_W, h: CARD_H, ground: colors.ground, images, shapes, texts };
 }
 

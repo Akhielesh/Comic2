@@ -162,6 +162,13 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // A release look (PUB-1): a status line with the look before and after and Undo; the next turn settles it.
+  {
+    type: 'release_look',
+    card: { type: 'release_look', id: 'k_rel', before: {}, after: { preset: 'storybook', kicker: 'Book one', card: { template: 'poster' } } },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
   // Same hand: page 1 missed the drawings in Exactly; Keep going (the server stamps style.pilot 'kept') settles it.
   {
     type: 'style_check',

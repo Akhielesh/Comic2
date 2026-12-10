@@ -43,6 +43,7 @@ import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
 import type { HandmadeBook } from './handmade/types.js';
 import { normalizeCoverBadge, normalizeCoverSource, normalizeKicker, normalizeRelease, type CoverBadge, type CoverSource, type ReleaseState } from './release/card.js';
 import { isMastheadPreset, type MastheadPresetId } from './lettering/masthead.js';
+import type { ReleaseLookCard } from './release/look.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -1901,7 +1902,9 @@ export type Card =
   // --- same hand on every page (STY-3): page 1 missed the drawings in Exactly; the run waits on the person ---
   | StyleCheckCard
   // Composed pages (LAY-1): what a layout tool changed, before and after, with Undo while the pages are unchanged.
-  | LayoutChangeCard;
+  | LayoutChangeCard
+  // Releases (PUB-1): the Director's design_release change to the cover look and the link card, with Undo.
+  | ReleaseLookCard;
 
 /** One page's layout as a layout change left it (numbers, catalog ids and the page's own row sentence). */
 export interface LayoutSnapshot {
@@ -1994,7 +1997,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'skip_finishing',
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
-  'adopt_figure', 'adopt_figure_undo', 'style_keep'
+  'adopt_figure', 'adopt_figure_undo', 'style_keep',
+  // --- releases (PUB-1): a cover cut from a picture in the book, and its Undo (software only) ---
+  'cover_from_page', 'cover_from_page_undo'
 ]);
 
 export type RenderTarget =

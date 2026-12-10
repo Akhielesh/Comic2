@@ -29,7 +29,7 @@ describe('release data', () => {
     const raw = createEmptyDoc('p1', 'X', 1) as unknown as Record<string, unknown>;
     raw.cover = { render: { status: 'none', history: [] }, kicker: `  ${'k'.repeat(60)}\n`, badge: { kind: 'text', text: 'No. 12345678901' }, source: { kind: 'page', pageId: 'pg_1', box: { x: -1, y: 0, w: 2, h: 0.5 } }, titleStyle: { preset: 'nope' } };
     raw.release = { v: 1, card: { template: 'quote', line: 'L'.repeat(60), tone: 'neon', swatch: '#ABCDEF', crop: { pageId: '../x', box: { x: 0, y: 0, w: 1, h: 1 } } } };
-    const doc = normalizeDoc(raw);
+    const doc = normalizeDoc(raw as unknown as ComicDoc);
     expect(doc.cover.kicker).toHaveLength(40);
     expect(doc.cover.badge).toEqual({ kind: 'text', text: 'No. 12345678' });
     expect(doc.cover.source).toEqual({ kind: 'page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 0.5 } });
@@ -216,6 +216,24 @@ describe('card layout', () => {
       for (const b of textBoxes(plan, estimateMeasure)) expect(squareSafe(b.rect), `${lang} ${template} ${b.role}`).toBe(true);
       const t = plan.texts.find((x) => x.role === 'title')!;
       expect(t.dir).toBe(lang === 'ar' ? 'rtl' : 'ltr');
+    }
+  });
+
+  it.each([
+    ['en', 'The Lantern Thief'],
+    ['en', 'The Extraordinarily Long Adventures of Mira and the Lantern Market Thieves'],
+    ['hi', 'लालटेन चोर और बाज़ार की लंबी रात की कहानी']
+  ])('no two words overlap on any design (%s: %s), and the rating sits in the foot row with the meta words', (lang, title) => {
+    const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+    for (const template of ['poster', 'panel', 'quote', 'issue', 'peek'] as const) {
+      const plan = cardLayout(inputFor(template, { title, lang, line: 'Mira and the Lantern Market' }), estimateMeasure);
+      const boxes = textBoxes(plan, estimateMeasure);
+      for (let i = 0; i < boxes.length; i += 1)
+        for (let j = i + 1; j < boxes.length; j += 1) expect(overlap(boxes[i].rect, boxes[j].rect), `${template}: ${boxes[i].role} meets ${boxes[j].role}`).toBe(false);
+      const chip = boxes.find((b) => b.role === 'chip')!;
+      const meta = boxes.find((b) => b.role === 'meta')!;
+      expect(Math.abs(chip.rect.y + chip.rect.h / 2 - (meta.rect.y + meta.rect.h / 2))).toBeLessThan(3);
+      expect(chip.rect.x).toBeLessThan(meta.rect.x);
     }
   });
 
