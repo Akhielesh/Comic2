@@ -536,8 +536,11 @@ export interface PageComposition {
 
 // ── LAY-4 page designs: a plate drawn around each page (paper, margins, running head, page number, words under the
 // art). Ids and enums only; the catalog is shared/comic/composition/designs.ts. Never part of any spec hash. ──
-export type PageDesignId = 'studio' | 'classic' | 'picturebook' | 'editorial' | 'story_under' | 'manga_margin' | 'poster';
-export const PAGE_DESIGN_IDS: readonly PageDesignId[] = ['studio', 'classic', 'picturebook', 'editorial', 'story_under', 'manga_margin', 'poster'];
+/** The Studio Originals' captured designs (LAY-5): ids equal the publishable Original keys, never a held book's. */
+export type OriginalDesignId = 'orchard' | 'fox' | 'table-nine' | 'harbor' | 'margin' | 'parrots' | 'glass-hills' | 'night-atlas' | 'hat-shop';
+export const ORIGINAL_DESIGN_IDS: readonly OriginalDesignId[] = ['orchard', 'fox', 'table-nine', 'harbor', 'margin', 'parrots', 'glass-hills', 'night-atlas', 'hat-shop'];
+export type PageDesignId = 'studio' | 'classic' | 'picturebook' | 'editorial' | 'story_under' | 'manga_margin' | 'poster' | OriginalDesignId;
+export const PAGE_DESIGN_IDS: readonly PageDesignId[] = ['studio', 'classic', 'picturebook', 'editorial', 'story_under', 'manga_margin', 'poster', ...ORIGINAL_DESIGN_IDS];
 export type PaperId = 'white' | 'cream' | 'newsprint' | 'mist' | 'kraft';
 export const PAPER_IDS: readonly PaperId[] = ['white', 'cream', 'newsprint', 'mist', 'kraft'];
 /** Where the words go: in balloons (today), or into a band under the art (story text, captions, name-tagged lines). */
@@ -1904,6 +1907,11 @@ export interface LayoutChangeCard {
   changes: { pageId: string; n: number; before: LayoutSnapshot; after: LayoutSnapshot }[];
   /** arrange_book: the family and variety the book changed to (and from). */
   family?: { before?: LayoutFamilyId; after: LayoutFamilyId; variety?: LayoutVariety; beforeVariety?: LayoutVariety };
+  /**
+   * set_page_design (LAY-5): the comic's page design before and after (null: Classic, the pages as drawn), and the
+   * balloon lettering look the pick changed with it (its Type's pairing), so the card's Undo puts both back.
+   */
+  design?: { before: PageDesign | null; after: PageDesign | null; letterBefore?: LetteringPresetId; letterAfter?: LetteringPresetId };
 }
 
 /**

@@ -10,8 +10,7 @@
 //     art; the person's own lettering tweaks are kept.
 //   • The Words row is offered only where the words can leave the art (not lettered into the picture).
 
-import { BASE_LETTERING_PRESET_IDS, type LetteringPresetId } from '../../../shared/comic/lettering/style';
-import { emptyRender, letterStyleOf, type ComicDoc, type DesignFolio, type DesignFrames, type DesignHead, type DesignType, type DesignWords, type Page, type PageDesign, type PageDesignId, type PaperId } from '../../../shared/comic/doc';
+import { emptyRender, type ComicDoc, type DesignFolio, type DesignFrames, type DesignHead, type DesignType, type DesignWords, type Page, type PageDesign, type PageDesignId, type PaperId, type LayoutFamilyId, type LayoutVariety, type OriginalDesignId } from '../../../shared/comic/doc';
 import {
   DESIGNS,
   designEntry,
@@ -20,26 +19,16 @@ import {
   KIDS_DESIGN_IDS,
   PAPER_LABEL,
   TYPE_LABEL,
-  TYPE_PRESET,
   wordsCanMove,
   type ResolvedDesign
 } from '../../../shared/comic/composition/designs';
 import type { DocOp } from '../../../shared/comic/ops';
+import { currentDesignId, designPickOps, pairedLettering, withDesign } from '../../../shared/comic/composition/designPick';
+import { isLibraryDesign, LIBRARY_DESIGN_IDS, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
+import { familyAllowed } from '../../../shared/comic/composition/change';
 
-/** The design the pages wear now ('classic' when none). */
-export const currentDesignId = (doc: ComicDoc): PageDesignId => designOf(doc)?.id ?? 'classic';
-
-/** The Type the pages are lettered with now (Comic without a design). */
-const typeOf = (doc: ComicDoc): DesignType => designOf(doc)?.type ?? 'comic';
-
-/** The comic as it would look in this stored design (null: Classic, the pages as drawn). */
-export const withDesign = (doc: ComicDoc, design: PageDesign | null): ComicDoc => {
-  if (design) return { ...doc, pageDesign: design };
-  if (doc.pageDesign === undefined) return doc;
-  const next = { ...doc };
-  delete next.pageDesign;
-  return next;
-};
+// The pick logic is shared with the Director and the draft (LAY-5): one batch of ops wherever a design is picked.
+export { currentDesignId, designPickOps, withDesign };
 
 /** The page the cards show: the person's own page 1 (an empty page when the book has none yet). */
 export const previewPageOf = (doc: ComicDoc): Page =>
@@ -76,6 +65,28 @@ export interface DesignChoice {
   design: PageDesign | null;
 }
 
+/** The "From the Library" row (LAY-5): the nine Originals' captured designs, "As in <title>", for every voice. */
+export function libraryChoices(doc: ComicDoc, kids: boolean): DesignChoice[] {
+  const now = currentDesignId(doc);
+  return LIBRARY_DESIGN_IDS.map((id) => {
+    const entry = designEntry(id);
+    const current = id === now;
+    const design = current ? (doc.pageDesign ?? null) : designWith(id);
+    return { id, label: entry.label, summary: entry.summary, current, design, spoken: spokenDesign(doc, design, { kids, current }) };
+  });
+}
+
+/** "Use its layouts too" after an Original's design (LAY-5): its layout family and variety, when the book can take
+ *  that family and does not already wear it (a handmade book or a webtoon never gets here: it has no design). */
+export function libraryLayoutsOffer(doc: ComicDoc, kids: boolean): { id: OriginalDesignId; family: LayoutFamilyId; variety: LayoutVariety; title: string } | undefined {
+  const id = currentDesignId(doc);
+  if (!isLibraryDesign(id)) return undefined;
+  const o = ORIGINAL_DESIGNS[id];
+  if (doc.format?.layoutFamily === o.family && (doc.format?.layoutVariety ?? 'steady') === o.variety) return undefined;
+  if (!familyAllowed(o.family, kids, doc.format?.kind)) return undefined;
+  return { id, family: o.family, variety: o.variety, title: o.title };
+}
+
 /** The cards, in the catalog's order (young voices: Picture book, Studio, Classic and Poster, big). */
 export function designChoices(doc: ComicDoc, kids: boolean): DesignChoice[] {
   const now = currentDesignId(doc);
@@ -86,43 +97,6 @@ export function designChoices(doc: ComicDoc, kids: boolean): DesignChoice[] {
     const design = current ? (now === 'classic' ? null : (doc.pageDesign ?? null)) : id === 'classic' ? null : designWith(id);
     return { id, label: entry.label, summary: entry.summary, current, design, spoken: spokenDesign(doc, design, { kids, current }) };
   });
-}
-
-const letteringOp = (doc: ComicDoc, presetId: LetteringPresetId): DocOp[] =>
-  letterStyleOf(doc).presetId === presetId ? [] : [{ op: 'letter_style', patch: { presetId, keepOverrides: true, auto: null } }];
-
-/** The lettering look a Type change brings along (same batch, one Undo), or nothing. */
-const pairedLettering = (doc: ComicDoc, from: DesignType, to: DesignType): DocOp[] => {
-  if (from === to || doc.format?.lettering !== 'overlay') return [];
-  return letteringOp(doc, TYPE_PRESET[to]);
-};
-
-/** A base lettering look the comic wears now (a Pro or unknown look is not put back by Classic: it is never swapped). */
-const baseLookOf = (doc: ComicDoc): LetteringPresetId | undefined => {
-  const id = letterStyleOf(doc).presetId;
-  return (BASE_LETTERING_PRESET_IDS as readonly string[]).includes(id) ? id : undefined;
-};
-
-/** A tapped card: the design as the catalog has it (Classic clears it), and the lettering its Type pairs with. The
- *  first design remembers the comic's own lettering look (manga, noir…), so Classic puts that back rather than the
- *  comic default; a look the person changed since (not the paired one any more) is theirs and stays. */
-export function designPickOps(doc: ComicDoc, id: PageDesignId): DocOp[] {
-  if (id === currentDesignId(doc)) return [];
-  // Remembered only when it is not the comic default (Classic's own pairing brings that back anyway).
-  const own = baseLookOf(doc);
-  const before = doc.pageDesign ? doc.pageDesign.letteringBefore : own !== TYPE_PRESET.comic ? own : undefined;
-  if (id === 'classic') {
-    const from = typeOf(doc);
-    const back =
-      before && doc.format?.lettering === 'overlay'
-        ? letterStyleOf(doc).presetId === TYPE_PRESET[from]
-          ? letteringOp(doc, before)
-          : []
-        : pairedLettering(doc, from, 'comic');
-    return [{ op: 'page_design', design: null }, ...back];
-  }
-  const design = designWith(id, before ? { letteringBefore: before } : {});
-  return [{ op: 'page_design', design }, ...pairedLettering(doc, typeOf(doc), typeOf(withDesign(doc, design)))];
 }
 
 export type DesignTweaks = {

@@ -2,8 +2,8 @@
 // sheet and the Director's layout tools build their ops, their card and their Undo here, so a page laid out by a tap
 // and one laid out in chat are the same change with the same exact inverse. Pure.
 
-import type { ComicDoc, ComicKind, LayoutBeat, LayoutChangeCard, LayoutFamilyId, LayoutSnapshot, LayoutVariety, Page, PageComposition } from '../doc.js';
-import { artModeOf, LAYOUT_BEATS } from '../doc.js';
+import type { ComicDoc, ComicKind, LayoutBeat, LayoutChangeCard, LayoutFamilyId, LayoutSnapshot, LayoutVariety, Page, PageComposition, PageDesign } from '../doc.js';
+import { artModeOf, LAYOUT_BEATS, letterStyleOf } from '../doc.js';
 import type { DocOp } from '../ops.js';
 import { compositionById, drawableFor, type CompositionEntry } from './catalog.js';
 import { chooseCompositions, compositionOf, isDrawingNow, isHandLaidOut, suitsBook, type CompositionChoice } from './choose.js';
@@ -115,7 +115,14 @@ export function keptPages(doc: ComicDoc): { drawn: number; chosen: number; frame
 }
 
 /** The card for a change: each page whose layout moved, before and after; `family` for a family change. */
-export function layoutChangeCardFor(id: string, before: ComicDoc, after: ComicDoc, pageIds: readonly string[], family?: LayoutChangeCard['family']): LayoutChangeCard | null {
+export function layoutChangeCardFor(
+  id: string,
+  before: ComicDoc,
+  after: ComicDoc,
+  pageIds: readonly string[],
+  family?: LayoutChangeCard['family'],
+  design?: LayoutChangeCard['design']
+): LayoutChangeCard | null {
   const changes: LayoutChangeCard['changes'] = [];
   for (const pageId of pageIds) {
     const a = before.pages.find((p) => p.id === pageId);
@@ -126,19 +133,23 @@ export function layoutChangeCardFor(id: string, before: ComicDoc, after: ComicDo
     if (JSON.stringify(was) === JSON.stringify(now)) continue;
     changes.push({ pageId, n: b.n, before: was, after: now });
   }
-  if (!changes.length && !family) return null;
-  return { type: 'layout_change', id, changes, ...(family ? { family } : {}) };
+  if (!changes.length && !family && !design) return null;
+  return { type: 'layout_change', id, changes, ...(family ? { family } : {}), ...(design ? { design } : {}) };
 }
 
 const sameSnapshot = (page: Page, snap: LayoutSnapshot): boolean => JSON.stringify(snapshotOf(page)) === JSON.stringify(snap);
 
-/** The card's Undo is still exact: every page is as the change left it (and the family too). */
+/** The stored page design, compared by value (the card holds a copy). */
+const sameDesign = (a: PageDesign | null | undefined, b: PageDesign | null | undefined): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** The card's Undo is still exact: every page is as the change left it (and the family and the page design too). */
 export const layoutChangeIsCurrent = (doc: ComicDoc, card: LayoutChangeCard): boolean =>
   card.changes.every((c) => {
     const page = doc.pages.find((p) => p.id === c.pageId);
     return !!page && sameSnapshot(page, c.after);
   }) &&
-  (!card.family || (doc.format.layoutFamily === card.family.after && (card.family.variety === undefined || doc.format.layoutVariety === card.family.variety)));
+  (!card.family || (doc.format.layoutFamily === card.family.after && (card.family.variety === undefined || doc.format.layoutVariety === card.family.variety))) &&
+  (!card.design || (sameDesign(doc.pageDesign, card.design.after) && (!card.design.letterAfter || letterStyleOf(doc).presetId === card.design.letterAfter)));
 
 /**
  * The ops that put a change back exactly (the card's Undo). A family the book never had is cleared (null). LAY-2: when
@@ -154,6 +165,14 @@ export function undoLayoutChange(card: LayoutChangeCard): DocOp[] {
   if (card.family) {
     const patch = { layoutFamily: card.family.before ?? null, layoutVariety: card.family.beforeVariety ?? null } as unknown as Partial<ComicDoc['format']>;
     ops.unshift({ op: 'format', patch });
+  }
+  // LAY-5: the design the comic had (a cleared one comes back as a restore, which works with designs off), then the
+  // lettering look the pick replaced.
+  if (card.design) {
+    ops.unshift({ op: 'page_design', design: card.design.before ? { ...card.design.before } : null, ...(card.design.before ? { restore: true as const } : {}) });
+    if (card.design.letterBefore && card.design.letterBefore !== card.design.letterAfter) {
+      ops.push({ op: 'letter_style', patch: { presetId: card.design.letterBefore, keepOverrides: true, auto: null } });
+    }
   }
   return ops;
 }

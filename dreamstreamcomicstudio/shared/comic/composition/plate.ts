@@ -16,7 +16,7 @@ import { fontString, resolveLetteringFont } from '../lettering/fonts.js';
 import type { AnyFontId } from '../lettering/proFonts.js';
 import { speakerName, speakerTone } from '../lettering/speakers.js';
 import { wrapLines } from '../textLayout.js';
-import { designOf, PAPER_TONES, routesToBand, PLATE_INK, PLATE_INK_SOFT, TYPE_FACES, type ResolvedDesign } from './designs.js';
+import { designOf, paperTone, routesToBand, PLATE_INK, PLATE_INK_SOFT, TYPE_FACES, type ResolvedDesign } from './designs.js';
 
 export const PLATE_W = 1000;
 /** Type shrinks to this share of its size before the band is called crowded (and then grows to fit: no word is lost). */
@@ -335,7 +335,7 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
   const H = Math.round((band ? band.y + band.h : top + liveH) + bottom);
 
   const nodes: PlateNode[] = [];
-  const paper = PAPER_TONES[design.paper] ?? '#ffffff';
+  const paper = paperTone(design);
   nodes.push({ kind: 'rect', part: 'paper', x: 0, y: 0, w: W, h: H, fill: paper });
   if (design.grain) nodes.push({ kind: 'path', part: 'paper', d: grainPath(W, H, seedText(`${doc.id}:${page.id}`)), fill: PLATE_INK, opacity: 0.07 });
 

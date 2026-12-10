@@ -28,7 +28,8 @@
 // stored, so the extra fields survive a load.
 
 import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
-import { getRender } from './doc.js';
+import { getRender, PAGE_DESIGN_IDS } from './doc.js';
+import { designEntry } from './composition/designs.js';
 import type { DocOp } from './ops.js';
 import { editionProgress } from './i18n.js';
 import { languageSpec } from './languages.js';
@@ -1230,6 +1231,11 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       // The pages it laid out (numbers only; the layouts are on the board), or the book's family when it changed.
       const ns = (Array.isArray(card.changes) ? card.changes : []).map((c) => c?.n).filter((n): n is number => typeof n === 'number');
       const what = ns.length === 1 ? `page ${ns[0]}` : ns.length ? plural(ns.length, 'page') : 'the pages';
+      // A page design (LAY-5): the design's catalog label ("As in West of the Glass Hills"), never free text.
+      if (card.design && typeof card.design === 'object') {
+        const after = card.design.after && PAGE_DESIGN_IDS.includes(card.design.after.id) ? designEntry(card.design.after.id).label : 'Classic';
+        return { text: `New page design · ${after}`, tone: 'plain', link: BOARD_LINK };
+      }
       return { text: `New layout · ${what}`, tone: 'plain', link: BOARD_LINK };
     }
     case 'notice': {

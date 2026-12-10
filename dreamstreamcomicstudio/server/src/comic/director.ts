@@ -10,7 +10,7 @@
 
 import { compositionOf } from '../../../shared/comic/composition/choose.js';
 import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
-import { castKindOf, newId, totalPanels, isPageStale, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset } from '../../../shared/comic/doc.js';
+import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type PageDesignId, type RefAsset } from '../../../shared/comic/doc.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
 import { cardSettle, finishingPicks, isPassed, matchChoices, normalizeAnswer, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
 import { STEER_LIMITS, type StudioFocus } from '../../../shared/comic/events.js';
@@ -65,6 +65,7 @@ import { quoteStyleRead } from './style/readRun.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { compositionById } from '../../../shared/comic/composition/catalog.js';
 import { LAYOUT_FAMILIES } from '../../../shared/comic/composition/family.js';
+import { designEntry } from '../../../shared/comic/composition/designs.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import { sourceWords as sourceRuleWords } from '../../../shared/comic/style/sourceWords.js';
@@ -485,6 +486,11 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
         .map((c) => `page ${c.n} ${compositionById(c.after?.composition?.id ?? '')?.name ?? 'its own layout'}`)
         .join(', ');
       const fam = card.family?.after ? `; pages now ${LAYOUT_FAMILIES[card.family.after]?.name ?? card.family.after}${card.family.variety ? `, ${card.family.variety}` : ''}` : '';
+      // LAY-5: a page design change names the catalog labels only (ids and labels, never free text).
+      if (card.design) {
+        const label = (d: { id: string } | null) => (d && PAGE_DESIGN_IDS.includes(d.id as PageDesignId) ? designEntry(d.id as PageDesignId).label : 'Classic (the pages as drawn)');
+        return `[changed the page design (free): ${label(card.design.before)} → ${label(card.design.after)}${pages ? `; layouts: ${pages}` : ''}${fam}${tail}]`;
+      }
       return `[changed the page layout (free): ${pages || 'no pages'}${fam}${tail}]`;
     }
     case 'draft_offer':

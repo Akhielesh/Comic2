@@ -22,6 +22,7 @@ import type {
   PaperId,
   StyleTrait
 } from '../doc.js';
+import { ORIGINAL_DESIGNS } from './originalDesigns.js';
 
 /** Paper swatches (the comic's own colour, ART_SCOPE): five light papers every ink and speaker tone reads on (≥ 4.5:1). */
 export const PAPER_TONES: Readonly<Record<PaperId, string>> = {
@@ -78,6 +79,11 @@ export interface DesignEntry {
   /** What a screen reader says for the card. */
   summary: string;
   paper: PaperId;
+  /**
+   * LAY-5: an Original's own paper colour, measured from its pages (the margins' median). Used while the person keeps
+   * the design's paper; picking a paper swatch in Fine-tune replaces it. Light, like the swatches (≥ 4.5:1 for every ink).
+   */
+  tone?: string;
   grain: boolean;
   words: DesignWords;
   type: DesignType;
@@ -209,7 +215,8 @@ export const DESIGNS: readonly DesignEntry[] = [
   }
 ];
 
-const BY_ID = new Map<PageDesignId, DesignEntry>(DESIGNS.map((d) => [d.id, d]));
+/** The Studio designs, then the Originals' captured designs (LAY-5, "From the Library"): one catalog. */
+const BY_ID = new Map<PageDesignId, DesignEntry>([...DESIGNS, ...Object.values(ORIGINAL_DESIGNS).map((o) => o.entry)].map((d) => [d.id, d]));
 export const designEntry = (id: PageDesignId): DesignEntry => BY_ID.get(id) ?? BY_ID.get('classic')!;
 
 /** Young voices see these four, Picture book first (big cards). */
@@ -289,6 +296,8 @@ export function designOf(doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format
   return {
     ...base,
     paper: stored.paper ?? base.paper,
+    // A paper picked in Fine-tune is that swatch; the Original's measured tone stays only with its own paper.
+    tone: stored.paper ? undefined : base.tone,
     grain: stored.grain ?? base.grain,
     words: wordsCanMove(doc) ? (stored.words ?? base.words) : 'balloons',
     type: stored.type ?? base.type,
@@ -307,6 +316,9 @@ export const publicPageDesign = (doc: Pick<ComicDoc, 'pageDesign' | 'handmade' |
   return { ...stored, frames: d.frames };
 };
 
+/** The colour a resolved design's paper is drawn in: the Original's measured tone, else the swatch. */
+export const paperTone = (d: Pick<DesignEntry, 'paper' | 'tone'>): string => d.tone ?? PAPER_TONES[d.paper] ?? '#ffffff';
+
 /** What a design's frame look draws: border width, colour, corner radius, procedural look and an optional shadow. */
 export interface DesignFrameLook {
   style: FrameStyle;
@@ -324,10 +336,10 @@ const FRAME_LOOKS: Readonly<Record<DesignFrames, { border: number; radius: numbe
 };
 
 /** The frame look of a resolved design (gutter and margin stay the page defaults: stored frames are never moved). */
-export const designFrameLook = (d: Pick<ResolvedDesign, 'frames' | 'paper'>): DesignFrameLook => {
+export const designFrameLook = (d: Pick<ResolvedDesign, 'frames' | 'paper' | 'tone'>): DesignFrameLook => {
   const f = FRAME_LOOKS[d.frames] ?? FRAME_LOOKS.clean;
   return {
-    style: { gutter: 0.02, margin: 0.02, border: f.border, color: INK, bg: PAPER_TONES[d.paper] ?? '#ffffff', radius: f.radius },
+    style: { gutter: 0.02, margin: 0.02, border: f.border, color: INK, bg: paperTone(d), radius: f.radius },
     border: f.look,
     ...(f.shadow ? { shadow: { ...f.shadow } } : {})
   };
