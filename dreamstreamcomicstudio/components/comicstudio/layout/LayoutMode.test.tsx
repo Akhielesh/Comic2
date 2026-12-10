@@ -7,7 +7,7 @@
 // patch are fakes.
 
 import React, { useMemo, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import type { Box, ComicDoc, Page } from '../../../shared/comic/doc';
@@ -47,9 +47,9 @@ const unfit = (): ComicDoc => withFrame(tiers(), 'p1', (b) => ({ ...b, h: b.h * 
 const withRender = (doc: ComicDoc, render: Partial<Page['render']>): ComicDoc => ({ ...doc, pages: doc.pages.map((p) => ({ ...p, render: { ...p.render, ...render } as Page['render'] })) });
 
 interface Spies {
-  patch: ReturnType<typeof vi.fn>;
-  act: ReturnType<typeof vi.fn>;
-  onLeave: ReturnType<typeof vi.fn>;
+  patch: Mock<(ops: DocOp[], opts?: unknown) => void>;
+  act: Mock<(action: Record<string, unknown>) => Promise<unknown>>;
+  onLeave: Mock<() => void>;
 }
 
 /** The studio's doc as patches leave it (patch applies the ops), so spoken values and the Undo follow the edit. */
@@ -83,7 +83,11 @@ const Harness: React.FC<{ initial: ComicDoc; caps: StudioCaps; spies: Spies; com
 };
 
 const mount = (initial: ComicDoc, opts: { caps?: StudioCaps; compose?: boolean; byok?: boolean; presentation?: LayoutPresentation; pro?: boolean } = {}) => {
-  const spies: Spies = { patch: vi.fn(), act: vi.fn(async () => undefined), onLeave: vi.fn() };
+  const spies: Spies = {
+    patch: vi.fn<(ops: DocOp[], opts?: unknown) => void>(),
+    act: vi.fn<(action: Record<string, unknown>) => Promise<unknown>>(async () => undefined),
+    onLeave: vi.fn<() => void>()
+  };
   const utils = render(<Harness initial={initial} caps={opts.caps ?? ON} spies={spies} compose={opts.compose} byok={opts.byok} presentation={opts.presentation} pro={opts.pro} />);
   return { ...utils, spies };
 };
