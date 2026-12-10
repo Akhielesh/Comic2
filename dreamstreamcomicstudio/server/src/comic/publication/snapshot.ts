@@ -7,6 +7,7 @@
 // ShareCard (what previews and the edge need), and the content fingerprint that drives the
 // "changes since publishing" badge. Pure: no I/O.
 
+import { normalizeCoverBadge, normalizeKicker } from '../../../../shared/comic/release/card.js';
 import crypto from 'node:crypto';
 import {
   COMIC_DOC_VERSION,
@@ -518,6 +519,12 @@ function publicCover(cover: Cover | undefined, plan: SnapshotPlan, art: AssetRef
   if (typeof cover?.tagline === 'string' && cover.tagline) out.tagline = cover.tagline;
   if (cover?.lettering === 'overlay' || cover?.lettering === 'in_art') out.lettering = cover.lettering;
   if (cover?.titleStyle && typeof cover.titleStyle === 'object') out.titleStyle = plain(cover.titleStyle);
+  // PUB-1: the kicker line and the badge are drawn over the published cover (CoverTitleLayer). Where a cover cut from
+  // the book came from (`source`) is the owner's provenance and never published.
+  const kicker = normalizeKicker(cover?.kicker);
+  if (kicker) out.kicker = kicker;
+  const badge = normalizeCoverBadge(cover?.badge);
+  if (badge) out.badge = badge;
   const asset = plan.includeCover && art ? publicAsset(art, plan) : null;
   if (asset) out.render = { status: 'ready', asset, history: [] };
   return out;
@@ -672,7 +679,17 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
     ...(doc.cover?.readerAlt ? { coverAlt: doc.cover.readerAlt } : {}),
     format: [doc.format?.kind, doc.format?.pageAspect, doc.format?.readingDirection, doc.format?.lettering],
     // The cover readers get: hiding or showing a handmade book's by-line (or moving its box) is a change since publishing.
-    cover: [doc.cover?.title, doc.cover?.tagline, doc.cover?.lettering, doc.cover?.titleStyle, hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc)?.path ?? '' : ''],
+    cover: [
+      doc.cover?.title,
+      doc.cover?.tagline,
+      doc.cover?.lettering,
+      doc.cover?.titleStyle,
+      hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc)?.path ?? '' : '',
+      // PUB-1: the kicker and badge readers see on the cover, only when set (older covers keep their fingerprint).
+      ...(doc.cover?.kicker || doc.cover?.badge ? [doc.cover.kicker ?? null, doc.cover.badge ?? null] : [])
+    ],
+    // PUB-1: the link card's design (what the link preview shows), only when the person designed one.
+    ...(doc.release?.card ? { releaseCard: doc.release.card } : {}),
     pages: drawnPages(doc).map((p) => {
       const tuple: unknown[] = [
         p.id,
