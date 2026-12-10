@@ -1,0 +1,41 @@
+name: Comic Studio Apple app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [Dreamstrream-v1]
+    paths:
+      - 'apple/ComicStudio/**'
+      - '.github/workflows/apple.yml'
+  pull_request:
+    paths:
+      - 'apple/ComicStudio/**'
+      - '.github/workflows/apple.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: ${{ matrix.check }}
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [package, iphone, duo, ipad, catalyst]
+    defaults:
+      run:
+        working-directory: apple/ComicStudio
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Show selected Xcode and simulator SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Run Apple check
+        run: ./scripts/check-apple.sh "${{ matrix.check }}"
