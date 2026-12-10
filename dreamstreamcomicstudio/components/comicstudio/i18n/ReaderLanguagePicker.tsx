@@ -13,7 +13,7 @@ import { languageName } from '../../../shared/appLanguage';
 import { dirOf, sameLanguage } from '../../../shared/comic/languages';
 import { appT } from './readerStrings';
 
-import { Z } from '../../chat/studioDesign';
+import { WRAP_TEXT, Z } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 
 /**
@@ -205,7 +205,7 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-[15px] leading-snug">{o.label}</span>
                   {o.native && o.native !== o.label && (
-                    <span lang={o.code} dir={dirOf(o.code)} className="block break-words text-[11.5px] text-[var(--ds-muted)]">
+                    <span lang={o.code} dir={dirOf(o.code)} className={cn('block text-[11.5px] text-[var(--ds-muted)]', WRAP_TEXT)}>
                       {o.native}
                     </span>
                   )}

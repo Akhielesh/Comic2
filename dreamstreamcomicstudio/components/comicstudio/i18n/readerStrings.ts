@@ -22,7 +22,6 @@ export type ReaderStringKey =
   | 'nextPage'
   | 'fullScreen'
   | 'exitFullScreen'
-  | 'language'
   | 'original'
   | 'readsRightToLeft'
   | 'untranslatedLines'
@@ -130,7 +129,6 @@ const EN: ReaderStrings = {
   nextPage: 'Next page',
   fullScreen: 'Full screen',
   exitFullScreen: 'Exit full screen',
-  language: 'Language',
   original: 'Original',
   readsRightToLeft: 'Reads right to left',
   untranslatedLines: 'Not yet translated: {n}',
