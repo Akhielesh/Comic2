@@ -119,6 +119,21 @@ describe('the explicitly requested director draft', () => {
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
+  it('"Start a comic like this" Layout and Page shape lines apply only where composed pages are on for the person', async () => {
+    const lines = 'A letter arrives by train.\nLayout: Quiet\nPage shape: 4:5';
+    const off = setup();
+    await runDirectorDraft(off.ctx, lines);
+    const offDoc = vi.mocked(writePagePlan).mock.calls[0][0].doc;
+    expect(offDoc.format.layoutFamily).toBeUndefined();
+    expect(offDoc.format.pageAspect).toBe(DEFAULT_FORMAT.pageAspect);
+    const doc = createEmptyDoc('p');
+    doc.directorDraft = { status: 'planning', idea };
+    doc.settings.confirm = 'never';
+    const session = newSession(doc);
+    await runDirectorDraft(testContext(session, { caps: { ...DEFAULT_CAPS, admin: true } }), lines);
+    expect(vi.mocked(writePagePlan).mock.calls[1][0].doc.format).toMatchObject({ layoutFamily: 'quiet', pageAspect: '4:5' });
+  });
+
   it('preserves an existing title and source and includes the separate direction in the writer input', async () => {
     const { ctx, session } = setup();
     session.commit([{ op: 'brief', patch: { title: 'River Mail' } }, { op: 'source', patch: { script: 'Original script' } }]);

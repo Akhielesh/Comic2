@@ -5,6 +5,7 @@ import { applyOps } from '../../../../shared/comic/ops.js';
 import { pageSpecHash, type Card, type ComicDoc, type LayoutChangeCard } from '../../../../shared/comic/doc.js';
 import { compositionOf } from '../../../../shared/comic/composition/choose.js';
 import { candidatesFor } from '../../../../shared/comic/composition/choose.js';
+import { COMPOSITIONS, drawableFor } from '../../../../shared/comic/composition/catalog.js';
 import { layoutChangeIsCurrent, undoLayoutChange } from '../../../../shared/comic/composition/change.js';
 import { isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
@@ -26,6 +27,12 @@ const drawn = (doc: ComicDoc, n: number): ComicDoc => ({
   pages: doc.pages.map((p) =>
     p.n === n ? { ...p, render: { status: 'ready', history: [], asset: { path: `u/x/${p.id}.webp`, source: 'generated', at: 1, w: 800, h: 1200 }, specHash: pageSpecHash(doc, p) } } : p
   )
+});
+
+/** Page n is drawing now (queued for the image job or on it). */
+const drawing = (doc: ComicDoc, n: number, status: 'queued' | 'rendering' = 'rendering'): ComicDoc => ({
+  ...doc,
+  pages: doc.pages.map((p) => (p.n === n ? { ...p, render: { ...p.render, status, history: [] } } : p))
 });
 
 const setup = (doc: ComicDoc = composedDoc(), userText = 'lay out page 2 as something bigger', caps = DEFAULT_CAPS) => {
@@ -146,6 +153,29 @@ describe('set_page_layout', () => {
     expect(await setPageLayoutTool(ctx, turn).execute({ pages: [9], feel: 'quiet' })).toMatch(/^Error: There is no page 9/);
     expect(await setPageLayoutTool(ctx, turn).execute({ pages: [1] })).toMatch(/^Error: Name a layout, or pass a feel/);
   });
+
+  it('a page drawing now keeps its layout, in words, from every layout tool', async () => {
+    for (const status of ['queued', 'rendering'] as const) {
+      const { session, ctx, turn } = setup(drawing(composedDoc(), 2, status), 'shuffle page 2');
+      const before = session.doc.pages[1];
+      expect(await setPageLayoutTool(ctx, turn).execute({ pages: [2], feel: 'action' })).toBe('Page 2 is drawing now, so its layout waits. Ask again when the drawing is done.');
+      expect(await shuffleLayoutTool(ctx, turn).execute({ page: 2 })).toContain('Page 2 is drawing now');
+      const reply = await arrangeBookTool(ctx, turn).execute({ family: 'manga', variety: 'bold' });
+      expect(session.doc.pages[1]).toEqual(before);
+      expect(reply).toContain('1 page drawing now');
+    }
+  });
+
+  it('a layout that is not for the book’s kind is refused with the ones that are', async () => {
+    const webtoon: ComicDoc = { ...composedDoc(), format: { ...composedDoc().format, kind: 'webtoon', layoutFamily: 'webtoon' } };
+    const { session, ctx, turn } = setup(webtoon, 'lay out page 1 differently');
+    const notStacked = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 3 && !e.kinds.includes('webtoon'));
+    if (!notStacked) return;
+    const before = session.doc;
+    const reply = await setPageLayoutTool(ctx, turn).execute({ pages: [1], layout: notStacked.id });
+    expect(reply).toMatch(/^Error: ".+" isn't a layout for this webtoon\. /);
+    expect(session.doc).toBe(before);
+  });
 });
 
 describe('shuffle_layout', () => {
@@ -212,6 +242,17 @@ describe('arrange_book', () => {
     const calm = await arrangeBookTool(ctx, turn).execute({ family: 'picturebook', variety: 'bold' });
     expect(session.doc.format).toMatchObject({ layoutFamily: 'picturebook', layoutVariety: 'varied' });
     expect(calm).toContain('kept varied');
+  });
+
+  it('a kids strip keeps its own Strip family: a change of variety alone and Strip itself both work', async () => {
+    const kidsCaps = { ...DEFAULT_CAPS, youngCreator: true as const };
+    const strip: ComicDoc = { ...composedDoc(), format: { ...composedDoc().format, kind: 'strip', layoutFamily: 'strip', layoutVariety: 'steady' } };
+    const { session, ctx, turn } = setup(strip, 'make the pages more varied', kidsCaps);
+    const varied = await arrangeBookTool(ctx, turn).execute({ variety: 'varied' });
+    expect(varied).toMatch(/^Pages are now Strip/);
+    expect(session.doc.format).toMatchObject({ layoutFamily: 'strip', layoutVariety: 'varied' });
+    expect(await arrangeBookTool(ctx, turn).execute({ family: 'strip' })).toMatch(/^Pages are now Strip/);
+    expect(await arrangeBookTool(ctx, turn).execute({ family: 'action' })).toMatch(/^This book keeps calm pages: pick Strip, /);
   });
 
   it('the summary line names the family and each page’s layout while the group is offered', async () => {

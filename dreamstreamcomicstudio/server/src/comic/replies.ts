@@ -30,7 +30,7 @@ import {
   type RenderTarget
 } from '../../../shared/comic/doc.js';
 import type { StudioFocus } from '../../../shared/comic/events.js';
-import { isLayoutTurn } from '../../../shared/comic/composition/hint.js';
+import { isLayoutQuestion, isLayoutTurn } from '../../../shared/comic/composition/hint.js';
 import { parseDialogue, resolveLineRef, whichLineChoices } from '../../../shared/comic/dialogue/index.js';
 import type { LineRef } from '../../../shared/comic/dialogue/types.js';
 import { LANGUAGES } from '../../../shared/comic/languages.js';
@@ -741,13 +741,14 @@ const LAYOUT_CHOICE_ASK_RE = /\b(?:options?|choices?|choose|pick|show me|which)\
 
 /**
  * Layouts are decided, never asked (LAY-1; materialGaps never raises one). ask_user's refusal for a question about page
- * layouts on a book that has pages to lay out, unless the person's own turn asked to choose a layout. The words send the
- * Director to its free layout tools and the Layout sheet.
+ * layouts (isLayoutQuestion: layout words about pages, panels or a layout, never a story question that happens to say
+ * "arrangement" or "splash") on a book that has pages to lay out, unless the person's own turn asked to choose a
+ * layout. The words never depend on the layout tools being offered this turn.
  */
 export function layoutAskRefusal(doc: Pick<ComicDoc, 'handmade' | 'pages'>, question: string, userText: string): string | undefined {
-  if (doc.handmade || !doc.pages.some((p) => p.panels.length) || !isLayoutTurn(question)) return undefined;
+  if (doc.handmade || !doc.pages.some((p) => p.panels.length) || !isLayoutQuestion(question)) return undefined;
   if (isLayoutTurn(userText) && LAYOUT_CHOICE_ASK_RE.test(userText)) return undefined;
-  return 'Decide the layout yourself: lay the page out (set_page_layout, or shuffle_layout for another, both free) and say its name and why in one clause. Layout on the page tile shows the person every other layout.';
+  return 'Decide the layout yourself, never ask: each page already has a layout chosen for its moment. If one needs another, lay it out with the free layout tools when they are offered (set_page_layout, shuffle_layout) and say its name and why in one clause. Layout on the page tile shows the person every other layout.';
 }
 
 const GAP_TEXT: Record<Exclude<MaterialGap, ContradictionGap | DialogueGap>, string> = {

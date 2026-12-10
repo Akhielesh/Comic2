@@ -202,6 +202,46 @@ describe('LayoutPicker: a drawn page', () => {
     expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[1][1]).toEqual({ undo: false });
     expect(screen.getByRole('status').textContent).toBe("Page 2 wasn't redrawn, so its layout is back as it was.");
   });
+
+  it('a layout that fails to save never spends: no redraw, and the note says so', async () => {
+    const doc = drawn(bookOf(), 'pg_2');
+    const actFn = vi.fn(async () => ({ ok: true, gated: false }) as never);
+    const studio = makeStudio(doc, {
+      caps: DEFAULT_CAPS,
+      act: actFn,
+      patch: vi.fn(async (_ops: DocOp[], opts?: { onFailed?: () => void }) => {
+        opts?.onFailed?.();
+      }) as unknown as StudioController['patch']
+    });
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    fireEvent.click(radios().find((r) => r.getAttribute('aria-checked') !== 'true')!);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('layout-redraw')).getByRole('button'));
+    });
+    expect(actFn).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe("That layout didn't save, so page 2 wasn't redrawn. Try again.");
+  });
+
+  it('a redraw that waits for Approve says the page shows the new layout until then, and Undo puts the old one back', async () => {
+    const doc = drawn(bookOf(), 'pg_2');
+    const studio = studioFor(doc, DEFAULT_CAPS, vi.fn(async () => ({ ok: false, gated: true }) as never));
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    const other = radios().find((r) => r.getAttribute('aria-checked') !== 'true')!;
+    fireEvent.click(other);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('layout-redraw')).getByRole('button'));
+    });
+    expect(patches(studio)).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toMatch(/^Waiting for your Approve in the chat\. Page 2 shows .+ until it is redrawn; Undo puts its old layout back\.$/);
+  });
+
+  it('a page drawing now shows why its layout waits, and no layouts to pick', () => {
+    const doc = bookOf();
+    doc.pages[1] = { ...doc.pages[1], render: { ...doc.pages[1].render, status: 'rendering' } } as Page;
+    render(<LayoutPicker studio={studioFor(doc)} pageId="pg_2" byok />);
+    expect(screen.getByText('Page 2 is drawing now, so its layout waits. Ask again when the drawing is done.')).toBeTruthy();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
 });
 
 describe('FamilyPicker', () => {

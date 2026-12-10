@@ -246,8 +246,9 @@ import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
-import { LAYOUT_THINKING } from './planLayout.js';
+import { planActivityLabel } from './planLayout.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
+import { isComposed } from '../../../shared/comic/composition/family.js';
 
 // ── Limits & constants ───────────────────────────────────────────────────────
 
@@ -5975,7 +5976,8 @@ export async function planPages(
   // page says nothing about a whole plan's. A repair round is marked on its own call (completeStructured) and left out
   // of the rate, since the quote bounds the repairs separately (up to PLAN_WRITER_PASSES times the pass).
   const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, before.format.pageCount || 1)) : undefined;
-  const end = activity(ctx, revising && !rewroteAll ? 'Rewriting pages' : 'Writing the page plan', 'text');
+  // One line for the whole step; a book the Director lays out says its layouts come with it (free, no line of its own).
+  const end = activity(ctx, planActivityLabel(revising && !rewroteAll, isComposed(ctx.session.doc)), 'text');
   // Expose the writer's in-flight allowance to the same budget checks used by image jobs (writerHolds).
   const holds = writerHolds(ctx.session, tracker);
   let result: Awaited<ReturnType<typeof writePagePlan>>;
@@ -5993,9 +5995,8 @@ export async function planPages(
       rating: ctx.rating ?? effectiveRating(ctx.session.doc, ctx.caps?.ratingCeiling).rating,
       ...(styleSamplesOn(ctx.caps) ? { styleSamples: true } : {}),
       ...(p5FlagOn('storyFixes', ctx.caps?.admin === true) ? { storyFixes: true } : {}),
-      // Composition mode (LAY-1): kids get calm layouts; the thinking line names the free layout step.
+      // Composition mode (LAY-1): kids get calm layouts.
       ...(layoutAudienceOf(ctx.session.doc, ctx.caps) ? { layoutKids: true } : {}),
-      onComposing: () => activity(ctx, LAYOUT_THINKING, 'free'),
       // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
       ...(opts.draft?.written ? { title: true } : {}),
       signal

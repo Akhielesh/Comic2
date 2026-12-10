@@ -20,6 +20,8 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { isComposed } from '../../../shared/comic/composition/family';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
+import { layoutCaptionOf } from '../../../shared/comic/composition/change';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
@@ -49,7 +51,7 @@ import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, o
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
-import { OVERLINE, STATUS_INK, TONE_TEXT } from '../../chat/studioDesign';
+import { OVERLINE, STATUS_INK, TONE_TEXT, TWO_LINE_TEXT } from '../../chat/studioDesign';
 import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
 import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilities';
@@ -283,6 +285,8 @@ export const PageCard: React.FC<{
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
   const canLayout = isComposed(doc) && page.panels.length > 0 && artModeOf(page) !== 'panels' && !waiting && !busy && !blocked;
+  // The page's layout and why, in words anyone can read (not only on hover), before it is drawn and after.
+  const layoutCaption = !compact && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
   const press = cardPress(useLongPress({ onLongPress: (info) => onMenu?.(cardOf(info.target)), disabled: !onMenu }));
@@ -452,6 +456,11 @@ export const PageCard: React.FC<{
 
       <footer className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-0.5">
         {!scriptView && !compact && page.summary && <p className="mb-1 line-clamp-2 w-full text-[12px] leading-snug text-[var(--ds-muted)]">{page.summary}</p>}
+        {layoutCaption && (
+          <p data-line="layout" title={layoutCaption} className={cx('mb-1 w-full text-[11.5px] leading-snug text-[var(--ds-muted)]', TWO_LINE_TEXT)}>
+            {layoutCaption}
+          </p>
+        )}
         {!compact && fromDrawings > 0 && (
           <p data-line="drawings" className="mb-1 flex w-full items-center gap-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
             <PenLine className="h-3 w-3 shrink-0" aria-hidden />

@@ -64,7 +64,7 @@ import type { PublicComicPayload } from '../../../shared/comic/publication.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
-import { defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
@@ -1248,7 +1248,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   };
 
   const usageFor = deps.usageFor ?? (deps.capsDeps ? undefined : defaultUsageFor);
-  const capsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => {
+  /** Plan, key, role, ceiling and the server flags: everything but the usage read. */
+  const baseCapsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => {
     let caps: StudioCaps;
     try {
       caps = await studioCapsFor(req, { byok }, deps.capsDeps);
@@ -1258,11 +1259,14 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       caps = { ...DEFAULT_CAPS, byok };
     }
     // Comic History (server env COMIC_HISTORY): off adds nothing to the caps.
-    caps = withHistoryCaps(caps, historyRoutesEnabled());
-    // Usage left (percentages only): the header meter and every price the server words for this user.
+    return withHistoryCaps(caps, historyRoutesEnabled());
+  };
+  /** Usage left (percentages only): the header meter and every price the server words for this user. */
+  const withUsage = async (req: Request, caps: StudioCaps): Promise<StudioCaps> => {
     const usage = usageFor && req.user?.id ? await usageFor(req.user.id, caps).catch(() => undefined) : undefined;
     return usage ? { ...caps, usage } : caps;
   };
+  const capsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => withUsage(req, await baseCapsFor(req, byok));
   const fastIntents = deps.fastIntents ?? FAST_INTENTS_ENV;
   const backfill = deps.backfillVariants ?? true;
 
@@ -1348,16 +1352,20 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         doc = applyOps(doc, kindOps);
       }
       const { byok, contextDeps, keys } = keysFor(req);
-      /** This person's caps, read once for the whole request. */
-      const capsP = capsFor(req, byok);
-      // Page compositions (LAY-1; page-compositions.md): a new comic gets its layout family by kind and audience, so the
-      // Director lays out each page for its moment. An import or a handmade book keeps its own rows (no family).
+      /** This person's caps, read once for the whole request: the doc's start waits only for the base caps, and the
+       *  usage read runs beside the store write. */
+      const baseP = baseCapsFor(req, byok);
+      const capsP = baseP.then((base) => withUsage(req, base));
+      // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
+      // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
+      // exactly as before. An import or a handmade book keeps its own rows (no family).
       if (!importFrom && body.start === undefined) {
-        doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, layoutAudienceOf(doc, await capsP)) }]);
+        const base = await baseP;
+        if (composedPagesOn(base)) doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, layoutAudienceOf(doc, base)) }]);
       }
       // New comic with drawings (style-from-drawings.md § What I learned): the drawings added next lead the look, so
       // nothing picks a preset over them. Only with COMIC_STYLE_SAMPLES on for this person; otherwise ignored.
-      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await capsP)) {
+      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await baseP)) {
         doc = applyOps(doc, withLeadDrafted(doc, [{ op: 'style_lead', lead: 'samples' }]));
       }
       // "Start a comic like this" (STY-5; style-from-drawings.md § Studio Originals as looks): one of the nine published

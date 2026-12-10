@@ -32,7 +32,7 @@ import {
   drawableFor,
   inFamily,
   isStickyPage,
-  KIDS_FAMILIES,
+  kidsFamiliesFor,
   opensNewPlace,
   suitsKind,
   withChoices,
@@ -177,10 +177,11 @@ describe('chooseCompositions: the hard rules over 500 seeded plans', () => {
         if (!fitsOf(page, chosen)) expect(candsOf(page).some((c) => fitsOf(page, c)), `seed ${seed} page ${page.n}`).toBe(false);
         // Kids: calm layouts in the kids families whenever one exists for the panel count.
         if (kids) {
-          const calmExists = candsOf(page).some((c) => c.entry.energy <= COMPOSE_LIMITS.kidsEnergy && c.entry.families.some((f) => KIDS_FAMILIES.includes(f)));
+          const calmFamilies = kidsFamiliesFor(kind);
+          const calmExists = candsOf(page).some((c) => c.entry.energy <= COMPOSE_LIMITS.kidsEnergy && c.entry.families.some((f) => calmFamilies.includes(f)));
           if (calmExists) {
             expect(entry.energy, `seed ${seed}`).toBeLessThanOrEqual(COMPOSE_LIMITS.kidsEnergy);
-            expect(entry.families.some((f) => KIDS_FAMILIES.includes(f))).toBe(true);
+            expect(entry.families.some((f) => calmFamilies.includes(f))).toBe(true);
           }
         }
         // A rare page on a page that had an ordinary choice stays rareEvery pages from any other rare page.

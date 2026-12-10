@@ -1748,8 +1748,6 @@ export async function writePagePlan(args: {
   styleSamples?: boolean;
   /** Composition mode: kids layouts (layoutAudienceOf of the doc and the person's caps). */
   layoutKids?: boolean;
-  /** Composition mode: the thinking line while the Director lays out the pages (returns its end). */
-  onComposing?: () => (ok: boolean) => void;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1953,7 +1951,6 @@ export async function writePagePlan(args: {
   const meter = planMeter(doc);
   // Composition mode: the Director laid out every page in normalizePlan; pages that page-count enforcement re-made (a
   // split, a join) are laid out now, over the whole book, so no page repeats its neighbour. Free.
-  const endComposing = composed ? args.onComposing?.() : undefined;
   const laidOut = composed
     ? composePlanPages(doc, enforced, {
         targets,
@@ -1962,7 +1959,6 @@ export async function writePagePlan(args: {
         only: enforced.filter((p) => !p.composition).map((p) => p.id)
       })
     : enforced;
-  endComposing?.(true);
   const softened = softenPlanPages(laidOut, rating);
   // Pages that page-count enforcement re-made get the same free fit pass (never another writer call).
   const fixes = new Map(normalized.layoutFixes);

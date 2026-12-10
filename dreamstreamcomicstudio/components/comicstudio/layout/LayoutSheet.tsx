@@ -47,10 +47,11 @@ export const layoutCopy = (kids: boolean, n: number) => ({
   more: (k: number) => `More layouts (${k})`,
   keys: 'Arrows or [ ] move through the layouts. Enter uses one.',
   done: (name: string) => `Page ${n} is now ${name}.`,
-  gated: 'Waiting for your Approve in the chat.',
+  gated: (name: string) => `Waiting for your Approve in the chat. Page ${n} shows ${name} until it is redrawn; Undo puts its old layout back.`,
   redrawing: (name: string) => `Redrawing page ${n} as ${name}.`,
   refused: `Page ${n} wasn't redrawn, so its layout is back as it was.`,
   failed: "That layout didn't save. Try again.",
+  redrawFailed: `That layout didn't save, so page ${n} wasn't redrawn. Try again.`,
   nothing: kids ? 'No other look fits this page.' : 'No other layout fits this page.'
 });
 
@@ -96,7 +97,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   const n = page.n;
   const copy = layoutCopy(kids, n);
   const drawn = view.lock === 'drawn';
-  if (view.lock === 'frames' || view.lock === 'empty') {
+  if (view.lock === 'frames' || view.lock === 'empty' || view.lock === 'drawing') {
     return <p className={cn('m-0 text-[12.5px]', MUTED, className)}>{layoutLockWords(view.lock, n)}</p>;
   }
 
@@ -169,9 +170,12 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
       const op = opFor(o);
       if (!op) return;
       const back = invertCompositionOp(doc, op as Extract<DocOp, { op: 'page_composition' }>) ?? [];
-      await studio.patch([op], { label: `Undo layout on page ${n}` });
+      // The redraw spends only on a layout that saved: a refused or lost save never draws the old layout at a price.
+      let saved = true;
+      await studio.patch([op], { label: `Undo layout on page ${n}`, onFailed: () => (saved = false) });
+      if (!saved) return setNote(copy.redrawFailed);
       const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
-      if (out?.gated) setNote(copy.gated);
+      if (out?.gated) setNote(copy.gated(o.name));
       else if (out && !out.ok) {
         if (back.length) await studio.patch(back, { undo: false });
         setNote(copy.refused);

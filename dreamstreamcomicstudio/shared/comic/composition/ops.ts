@@ -5,7 +5,8 @@
 
 import { normalizePageComposition, type ComicDoc, type Page, type PageComposition, type PanelSize } from '../doc.js';
 import type { DocOp } from '../ops.js';
-import { compositionById, drawableFor } from './catalog.js';
+import { aspectValue } from './family.js';
+import { compositionById, drawableFor, suitsAspect, suitsKind } from './catalog.js';
 import { compositionLayout } from './solve.js';
 
 export type CompositionOp = {
@@ -21,10 +22,12 @@ export const COMPOSITION_CLIENT_OPS = ['page_composition'] as const;
 
 const PANEL_SIZES: ReadonlySet<string> = new Set(['small', 'medium', 'large', 'wide', 'tall', 'splash']);
 
-/** The sentence and sizes a composition writes on this page, or null when it cannot (unknown, not drawable, wrong count). */
+/** The sentence and sizes a composition writes on this page, or null when it cannot (unknown, not drawable, wrong count,
+ *  or not for this book's kind and page shape: a webtoon stacks, a strip is one row). */
 export const solvedFor = (doc: Pick<ComicDoc, 'format'>, page: Pick<Page, 'panels'>, composition: PageComposition): { layout: string; sizes: PanelSize[] } | null => {
   const entry = compositionById(composition.id);
   if (!entry || !drawableFor(entry) || entry.panels !== page.panels.length) return null;
+  if (!suitsKind(entry, doc.format?.kind ?? 'comic') || !suitsAspect(entry, aspectValue(doc.format?.pageAspect))) return null;
   return compositionLayout(entry, { rtl: doc.format?.readingDirection === 'rtl', kind: doc.format?.kind, params: composition.params });
 };
 

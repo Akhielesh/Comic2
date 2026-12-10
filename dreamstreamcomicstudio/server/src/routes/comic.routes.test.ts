@@ -1500,6 +1500,20 @@ describe('caps (GET/POST projects)', () => {
     expect(plain.doc.book?.titlePage ?? false).toBe(false);
   });
 
+  it('a new comic gets a page family only where composed pages are on for the person; off, it stays Classic as before', async () => {
+    usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
+    const plain = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Rows' } })).json();
+    expect(plain.doc.format.layoutFamily).toBeUndefined();
+    expect(plain.doc.format.layoutVariety).toBeUndefined();
+    const composed = await (await api('/api/comic/projects', { user: 'admin-1', body: { title: 'Moments' } })).json();
+    expect(composed.doc.format).toMatchObject({ layoutFamily: 'cinematic', layoutVariety: 'varied' });
+    const bedtime = await (await api('/api/comic/projects', { user: 'admin-1', body: { title: 'Bedtime', kind: 'storybook' } })).json();
+    expect(bedtime.doc.format).toMatchObject({ layoutFamily: 'picturebook', layoutVariety: 'steady' });
+    // The usage read still reaches the answer's caps (it runs beside the store write, not before it).
+    expect(composed.caps).toMatchObject({ admin: true, usage: { pctLeft: 64 } });
+    expect(plain.caps).toMatchObject({ admin: false, usage: { pctLeft: 64 } });
+  });
+
   it('"From a handmade book" starts a private, 3:4, overlay-lettered kids comic collecting photos', async () => {
     const made = await (await api('/api/comic/projects', { user: 'user-1', body: { start: 'handmade' } })).json();
     expect(made.doc.handmade).toEqual({ v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } });

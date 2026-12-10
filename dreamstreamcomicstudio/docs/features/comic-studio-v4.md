@@ -697,16 +697,17 @@ to get there:
   a targeted call that failed (a timeout, a provider error) reports that failure: the count was not the problem.
 - Rewrites of chosen pages keep their pages by id and never need the count repair.
 
-**Composed pages (LAY-1).** On a book with a page family (`format.layoutFamily`, set on every new comic; never on an
-import or a handmade book) the writer no longer writes a row blueprint. It names each page's moment, `beat` (open,
+**Composed pages (LAY-1).** On a book with a page family (`format.layoutFamily`, set on a new comic where composed
+pages are on for the person, `composedPagesOn`: admins at release; never on an import or a handmade book) the writer no longer writes a row blueprint. It names each page's moment, `beat` (open,
 establish, talk, build, action, reveal, quiet, montage, turn, climax, close), and may name one `composition` from a
 MENU of up to 10 ids that fit the family and the panel count; the row rules are replaced by one pacing line.
 After the plan is written, the chooser (`chooseCompositions`, seeded and repeatable) picks each page's layout for its
 beat under the hard rules (never overfull while a fitting layout exists, never the same page twice in a row by
 `differs`, a rare layout at most once in 4 pages, a page that opens a new place starts on a full-width establishing
 slot, kids in the Picture book, Quiet and Classic families at energy 3 or less), never changes a page the person
-chose, a drawn page or a page laid out by hand, and writes one plain why clause per page.
-The chat shows "Choosing a layout for each page…" while it runs. Books with no family keep the legacy prompt byte for
+chose, a drawn page, a page drawing now or a page laid out by hand, and writes one plain why clause per page.
+The chooser has no line of its own: the writer's activity line reads "Writing the page plan and its layouts" on a
+composed book. Books with no family keep the legacy prompt byte for
 byte. The full contract: [page-compositions.md](page-compositions.md).
 
 ### 6.8 Director — system prompt essentials

@@ -15,6 +15,8 @@ import { FIT_DOT_COLOR, PageWireframe } from './PageWireframe';
 import { feature } from './index';
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck';
 import { CostInsights } from '../insights/CostInsights';
+import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
+import { layoutCaptionOf } from '../../../shared/comic/composition/change';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -147,6 +149,21 @@ describe('filmstrip', () => {
     expect(tiles[1]).toHaveAttribute('tabindex', '0');
     expect(tiles[0]).toHaveAttribute('tabindex', '-1');
     expect(screen.getByRole('region', { name: 'Page 1 details' })).toBeInTheDocument();
+  });
+
+  it('a composed page shows its layout and why under its summary, and its tile says it to screen readers', () => {
+    const doc = makeSampleDoc();
+    doc.format = { ...doc.format, layoutFamily: 'cinematic', layoutVariety: 'varied' };
+    doc.pages = withChoices(doc.pages, chooseCompositions(doc, { family: 'cinematic' }));
+    const laid = doc.pages.find((p) => p.composition)!;
+    const words = layoutCaptionOf(doc, laid, false)!;
+    renderCard(bd(), makeFakeStudio({ doc }));
+    const list = screen.getByRole('list', { name: /Pages in this book/ });
+    const tile = within(list).getByRole('button', { name: new RegExp(`^Page ${laid.n},`) });
+    expect(tile).toHaveAccessibleName(expect.stringContaining(`layout: ${words}`));
+    fireEvent.click(tile);
+    const region = screen.getByRole('region', { name: `Page ${laid.n} details` });
+    expect(region.querySelector('[data-line="layout"]')?.textContent).toBe(`Layout: ${words}`);
   });
 
   it('←/→, Home and End move the selection and focus', () => {

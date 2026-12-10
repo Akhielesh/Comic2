@@ -16,14 +16,15 @@
 //   arrange_book {family?, variety?}
 //                       FREE — the book's page family and variety; every page the Director laid out follows.
 // Each free tool commits page_composition (and a format op) with origin 'director' through the conflict guard, posts
-// one layout_change card (before/after, one Undo) and answers with the layout's name and why. A drawn page or one with
-// hand-cut frames is refused in words; kids keep calm layouts (layoutAudienceOf).
+// one layout_change card (before/after, one Undo) and answers with the layout's name and why. A page drawing now, a drawn
+// page or one with hand-cut frames is refused in words; a named layout must suit the book's kind and page shape (a
+// webtoon stacks, a strip is one row); kids keep calm layouts (layoutAudienceOf, kidsFamiliesFor, COMPOSE_LIMITS).
 
 import { PANEL_FIX_HINT_RE } from '../../../../shared/comic/panelFix.js';
 import { LAYOUT_BEATS, LAYOUT_FAMILY_IDS, LAYOUT_VARIETIES, newId, type ComicDoc, type LayoutFamilyId, type LayoutVariety, type Page } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { COMPOSITIONS, drawableFor, type CompositionEntry } from '../../../../shared/comic/composition/catalog.js';
-import { candidatesFor, compositionOf } from '../../../../shared/comic/composition/choose.js';
+import { candidatesFor, compositionOf, suitsBook } from '../../../../shared/comic/composition/choose.js';
 import {
   beatOf,
   entryByWords,
@@ -36,7 +37,8 @@ import {
   pickComposition,
   rechoosePages
 } from '../../../../shared/comic/composition/change.js';
-import { familyWords, KIDS_FAMILIES, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
+import { familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
+import { COMPOSE_LIMITS } from '../../../../shared/comic/limits.js';
 import { compositionFit, fitWord } from '../../../../shared/comic/composition/fit.js';
 import { isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
 import { layoutAudienceOf } from '../../../../shared/comic/composition/audience.js';
@@ -195,7 +197,10 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       if (named) {
         const entry = entryByWords(named, COMPOSITIONS);
         if (!entry || !drawableFor(entry)) throw toolArgError(`"${named}" isn't a layout I can draw. ${optionsFor(doc, open[0], kids)}`);
-        if (kids && (entry.energy > 3 || !entry.families.some((f) => KIDS_FAMILIES.includes(f)))) throw toolArgError(`This book keeps calm layouts. ${optionsFor(doc, open[0], kids)}`);
+        // The same pool the chooser and the Layout sheet use: the book's kind and page shape, and calm families for kids.
+        if (!suitsBook(doc, entry)) throw toolArgError(`"${compositionName(entry, kids)}" isn't a layout for this ${doc.format.kind === 'webtoon' ? 'webtoon' : doc.format.kind === 'strip' ? 'strip' : 'page shape'}. ${optionsFor(doc, open[0], kids)}`);
+        const calmFamilies = kidsFamiliesFor(doc.format.kind);
+        if (kids && (entry.energy > COMPOSE_LIMITS.kidsEnergy || !entry.families.some((f) => calmFamilies.includes(f)))) throw toolArgError(`This book keeps calm layouts. ${optionsFor(doc, open[0], kids)}`);
         for (const page of open) {
           if (entry.panels !== page.panels.length) {
             refused.push(`${compositionName(entry, kids)} has ${entry.panels} panel${entry.panels === 1 ? '' : 's'}; page ${page.n} has ${page.panels.length}. ${optionsFor(doc, page, kids)}`);
@@ -244,7 +249,7 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
   return defineTool(
     'arrange_book',
     'free',
-    "Set the book's page family and variety; every undrawn page the Director laid out is laid out again in it (pages the person chose and drawn pages keep theirs). Instant, with Undo.",
+    "Set the book's page family and variety; every undrawn page the Director laid out is laid out again in it (pages the person chose or laid out by hand, drawn pages and pages drawing now keep theirs). Instant, with Undo.",
     {
       type: 'object',
       properties: {
@@ -260,7 +265,10 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
       if (!family && !variety) throw toolArgError(`Pass a family (${LAYOUT_FAMILY_IDS.join(', ')}) or a variety (${LAYOUT_VARIETIES.join(', ')}).`);
       const nextFamily = family ?? doc.format.layoutFamily ?? 'classic';
       const nextVariety = variety ?? doc.format.layoutVariety ?? 'varied';
-      if (!familyAllowed(nextFamily, kids)) return `This book keeps calm pages: pick ${listOf(KIDS_FAMILIES.map((f) => LAYOUT_FAMILIES[f].name))}.`;
+      // Kids pick among calm families; a change of variety alone keeps the book's own family (the chooser keeps kids'
+      // pages calm whatever it is).
+      if (family && !familyAllowed(family, kids, doc.format.kind))
+        return `This book keeps calm pages: pick ${listOf(kidsFamiliesFor(doc.format.kind).map((f) => LAYOUT_FAMILIES[f].name))}.`;
       const kidsVariety = kids && nextVariety === 'bold' ? 'varied' : nextVariety;
       const { ops, choices } = familyChangeOps(doc, nextFamily, kidsVariety, kids);
       const familyCard = {
@@ -275,7 +283,8 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
       const keeps = [
         kept.drawn ? `${kept.drawn} drawn page${kept.drawn === 1 ? '' : 's'}` : '',
         kept.chosen ? `${kept.chosen} page${kept.chosen === 1 ? '' : 's'} the person chose` : '',
-        kept.frames ? `${kept.frames} page${kept.frames === 1 ? '' : 's'} with hand-placed frames` : ''
+        kept.frames ? `${kept.frames} page${kept.frames === 1 ? '' : 's'} with hand-placed frames` : '',
+        kept.drawing ? `${kept.drawing} page${kept.drawing === 1 ? '' : 's'} drawing now` : ''
       ].filter(Boolean);
       const relaid = changed.length ? `${changed.length} page${changed.length === 1 ? '' : 's'} laid out again` : 'no page needed a new layout';
       const bold = kids && nextVariety === 'bold' ? ' (kept varied, so the pages stay calm)' : '';

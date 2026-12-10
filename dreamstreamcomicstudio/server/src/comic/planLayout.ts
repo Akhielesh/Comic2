@@ -22,8 +22,13 @@ import {
   type CompositionEntry
 } from '../../../shared/comic/composition/index.js';
 
-/** The thinking line while the Director lays out the plan's pages. */
-export const LAYOUT_THINKING = 'Choosing a layout for each page…';
+/**
+ * The plan's one thinking line (the writer's own, for as long as the writer runs): a book the Director lays out says
+ * the layouts come in the same step. Choosing them is free (no model call, no picture) and takes no time of its own,
+ * so it never gets a line that would open and close in the same moment.
+ */
+export const planActivityLabel = (rewriting: boolean, composed: boolean): string =>
+  rewriting ? (composed ? 'Rewriting pages and their layouts' : 'Rewriting pages') : composed ? 'Writing the page plan and its layouts' : 'Writing the page plan';
 
 export type LayoutHint = { beat?: LayoutBeat; id?: string };
 

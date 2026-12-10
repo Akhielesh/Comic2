@@ -2,29 +2,31 @@
 // sheet and the Director's layout tools build their ops, their card and their Undo here, so a page laid out by a tap
 // and one laid out in chat are the same change with the same exact inverse. Pure.
 
-import type { ComicDoc, LayoutBeat, LayoutChangeCard, LayoutFamilyId, LayoutSnapshot, LayoutVariety, Page, PageComposition } from '../doc.js';
+import type { ComicDoc, ComicKind, LayoutBeat, LayoutChangeCard, LayoutFamilyId, LayoutSnapshot, LayoutVariety, Page, PageComposition } from '../doc.js';
 import { artModeOf, LAYOUT_BEATS } from '../doc.js';
 import type { DocOp } from '../ops.js';
 import { compositionById, drawableFor, type CompositionEntry } from './catalog.js';
-import { chooseCompositions, compositionOf, isStickyPage, type CompositionChoice } from './choose.js';
-import { KIDS_FAMILIES } from './family.js';
+import { chooseCompositions, compositionOf, isDrawingNow, isHandLaidOut, suitsBook, type CompositionChoice } from './choose.js';
+import { kidsFamiliesFor } from './family.js';
 import { solvedFor } from './ops.js';
 import { whyLine } from './why.js';
 
-/** Why a page's layout can't change here (null: it can). Drawn pages change only through a redraw; hand-cut frames in
- *  the editor. */
-export type LayoutLock = 'drawn' | 'frames' | 'empty' | null;
+/** Why a page's layout can't change here (null: it can). A page drawing now waits for its drawing; drawn pages change
+ *  only through a redraw; hand-cut frames in the editor. */
+export type LayoutLock = 'drawing' | 'drawn' | 'frames' | 'empty' | null;
 
 export const layoutLockOf = (page: Page): LayoutLock =>
-  page.render?.asset?.path ? 'drawn' : artModeOf(page) === 'panels' ? 'frames' : page.panels.length ? null : 'empty';
+  isDrawingNow(page) ? 'drawing' : page.render?.asset?.path ? 'drawn' : artModeOf(page) === 'panels' ? 'frames' : page.panels.length ? null : 'empty';
 
 /** The words for a lock, page by number. */
 export const layoutLockWords = (lock: Exclude<LayoutLock, null>, n: number): string =>
-  lock === 'drawn'
-    ? `Page ${n} is drawn, so its layout stays. Open Layout on its tile to see another and redraw the page to it.`
-    : lock === 'frames'
-      ? `Page ${n}'s frames were placed by hand in the editor, so its layout stays as you set it.`
-      : `Page ${n} has no panels yet.`;
+  lock === 'drawing'
+    ? `Page ${n} is drawing now, so its layout waits. Ask again when the drawing is done.`
+    : lock === 'drawn'
+      ? `Page ${n} is drawn, so its layout stays. Open Layout on its tile to see another and redraw the page to it.`
+      : lock === 'frames'
+        ? `Page ${n}'s frames were placed by hand in the editor, so its layout stays as you set it.`
+        : `Page ${n} has no panels yet.`;
 
 /** A page's layout as it is now (the card's before/after and the exact Undo). */
 export const snapshotOf = (page: Page): LayoutSnapshot => ({
@@ -44,19 +46,14 @@ export const beatOf = (raw: unknown): LayoutBeat | undefined => {
 /** A page's own composition marked the person's (the sheet and the person's asks in chat). */
 const byPerson = (c: PageComposition): PageComposition => ({ ...c, by: 'person' });
 
-/** The doc as the chooser should see it for pages the person asked about: their earlier picks are open again. */
-const reopened = (doc: ComicDoc, pageIds: ReadonlySet<string>): ComicDoc => ({
-  ...doc,
-  pages: doc.pages.map((p) => (pageIds.has(p.id) && p.composition?.by === 'person' && !layoutLockOf(p) ? { ...p, composition: { ...p.composition, by: 'director' } } : p))
-});
-
 /** The one op that lays a page out in `composition` (null when the catalog can't draw it on this page). */
 export const compositionOpFor = (doc: ComicDoc, page: Page, composition: PageComposition): DocOp | null =>
   solvedFor(doc, page, composition) ? { op: 'page_composition', pageId: page.id, composition } : null;
 
-/** The page laid out in catalog entry `entry`, the person's pick. */
+/** The page laid out in catalog entry `entry`, the person's pick (null: not drawable here, another panel count, or not
+ *  for this book's kind and page shape). */
 export function pickComposition(doc: ComicDoc, page: Page, entry: CompositionEntry, params?: PageComposition['params']): DocOp | null {
-  if (!drawableFor(entry) || entry.panels !== page.panels.length) return null;
+  if (!drawableFor(entry) || entry.panels !== page.panels.length || !suitsBook(doc, entry)) return null;
   const beat = page.composition?.beat;
   return compositionOpFor(doc, page, { id: entry.id, v: 1, by: 'person', ...(beat ? { beat } : {}), ...(params ? { params } : {}) });
 }
@@ -71,44 +68,48 @@ export function rechoosePages(doc: ComicDoc, pageIds: readonly string[], opts: {
     return !!p && !layoutLockOf(p);
   }));
   if (!ids.size) return [];
-  const view = reopened(doc, ids);
   const avoid: Record<string, string[]> = {};
   const hints: Record<string, { beat?: LayoutBeat }> = {};
   for (const id of ids) {
-    const page = view.pages.find((p) => p.id === id)!;
+    const page = doc.pages.find((p) => p.id === id)!;
     if (opts.shuffle && page.composition?.id) avoid[id] = [page.composition.id];
     if (opts.beat) hints[id] = { beat: opts.beat };
   }
   const family = doc.format.layoutFamily ?? 'classic';
-  return chooseCompositions(view, { pageIds: [...ids], avoid, hints, kids: opts.kids, family, rechoose: true }).map((c) => ({ ...c, composition: byPerson(c.composition) }));
+  // The pages asked about are open again: the person's earlier pick or hand layout there may change.
+  return chooseCompositions(doc, { pageIds: [...ids], reopen: [...ids], avoid, hints, kids: opts.kids, family }).map((c) => ({ ...c, composition: byPerson(c.composition) }));
 }
 
-/** A family the audience may use (kids: Picture book, Quiet, Classic). */
-export const familyAllowed = (family: LayoutFamilyId, kids: boolean): boolean => !kids || KIDS_FAMILIES.includes(family);
+/** A family the audience may use (kids: Picture book, Quiet, Classic, and a strip's or webtoon's own family). */
+export const familyAllowed = (family: LayoutFamilyId, kids: boolean, kind?: ComicKind): boolean => !kids || kidsFamiliesFor(kind).includes(family);
 
 /**
- * The book's family and variety changed, and every page the Director laid out (undrawn, not the person's pick, not
- * hand-cut) laid out again in it: one format op and one page_composition op per page that changes.
+ * The book's family and variety changed, and every page the Director laid out (undrawn, not drawing, not the person's
+ * pick, not laid out or cut by hand) laid out again in it: one format op and one page_composition op per page that
+ * changes.
  */
 export function familyChangeOps(doc: ComicDoc, family: LayoutFamilyId, variety: LayoutVariety, kids = false): { ops: DocOp[]; choices: CompositionChoice[] } {
   const next: ComicDoc = { ...doc, format: { ...doc.format, layoutFamily: family, layoutVariety: variety } };
-  const choices = doc.handmade ? [] : chooseCompositions(next, { kids, family, variety, rechoose: true });
+  const choices = doc.handmade ? [] : chooseCompositions(next, { kids, family, variety });
   const formatOp: DocOp = { op: 'format', patch: { layoutFamily: family, layoutVariety: variety } };
   return { ops: [formatOp, ...choices.map((c): DocOp => ({ op: 'page_composition', pageId: c.pageId, composition: c.composition }))], choices };
 }
 
-/** The pages a family change leaves as they are, counted for the reply ("2 drawn pages and 1 you chose keep theirs"). */
-export function keptPages(doc: ComicDoc): { drawn: number; chosen: number; frames: number } {
+/** The pages a family change leaves as they are, counted for the reply ("2 drawn pages and 1 you chose keep theirs"):
+ *  `chosen` counts the person's picks and the pages they laid out by hand. */
+export function keptPages(doc: ComicDoc): { drawn: number; chosen: number; frames: number; drawing: number } {
   let drawn = 0;
   let chosen = 0;
   let frames = 0;
+  let drawing = 0;
   for (const p of doc.pages) {
     const lock = layoutLockOf(p);
-    if (lock === 'drawn') drawn += 1;
+    if (lock === 'drawing') drawing += 1;
+    else if (lock === 'drawn') drawn += 1;
     else if (lock === 'frames') frames += 1;
-    else if (isStickyPage(p) && p.composition?.by === 'person') chosen += 1;
+    else if (lock === null && (p.composition?.by === 'person' || isHandLaidOut(p))) chosen += 1;
   }
-  return { drawn, chosen, frames };
+  return { drawn, chosen, frames, drawing };
 }
 
 /** The card for a change: each page whose layout moved, before and after; `family` for a family change. */

@@ -27,7 +27,11 @@ export const FamilyPicker: React.FC<FamilyPickerProps> = ({ studio, onDone, clas
   const doc = studio.doc;
   const kids = doc ? layoutAudienceOf(doc, studio.caps) : false;
   const rows = useMemo(() => (doc ? familyRows(doc, kids) : []), [doc, kids]);
-  const [family, setFamily] = useState<LayoutFamilyId>(() => doc?.format.layoutFamily ?? rows[0]?.id ?? 'classic');
+  // The book's family when the sheet lists it (a kids book lists only calm ones), else the first row.
+  const [family, setFamily] = useState<LayoutFamilyId>(() => {
+    const now = doc?.format.layoutFamily;
+    return now && rows.some((r) => r.id === now) ? now : (rows[0]?.id ?? 'classic');
+  });
   const [variety, setVariety] = useState<LayoutVariety>(() => doc?.format.layoutVariety ?? (kids ? 'steady' : 'varied'));
   const [note, setNote] = useState<string | null>(null);
   const groupId = useId();
@@ -37,6 +41,8 @@ export const FamilyPicker: React.FC<FamilyPickerProps> = ({ studio, onDone, clas
   const same = doc.format.layoutFamily === family && (doc.format.layoutVariety ?? 'varied') === variety;
   const words = familyWords({ layoutFamily: family, layoutVariety: variety }) ?? '';
   const varieties = kids ? VARIETIES.filter((v) => v !== 'bold') : VARIETIES;
+  // One card is always in the tab order: the chosen one, or the first when the choice is not listed.
+  const tabbable = rows.some((r) => r.id === family) ? family : rows[0]?.id;
 
   const move = (by: number) => {
     const at = Math.max(0, rows.findIndex((r) => r.id === family));
@@ -74,7 +80,7 @@ export const FamilyPicker: React.FC<FamilyPickerProps> = ({ studio, onDone, clas
               type="button"
               role="radio"
               aria-checked={on}
-              tabIndex={on ? 0 : -1}
+              tabIndex={r.id === tabbable ? 0 : -1}
               onClick={() => setFamily(r.id)}
               className={cn(
                 'flex min-w-0 items-start gap-2 border p-2 text-left',

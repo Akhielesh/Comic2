@@ -47,8 +47,23 @@ export const isComposed = (doc: Pick<ComicDoc, 'format'> & { handmade?: unknown 
 export const familiesFor = (family: LayoutFamilyId, variety: LayoutVariety = 'varied'): LayoutFamilyId[] =>
   variety === 'steady' ? [family] : variety === 'varied' ? (family === 'classic' ? ['classic'] : [family, 'classic']) : [family, ...LAYOUT_FAMILY_IDS.filter((f) => f !== family)];
 
-/** Kids stay in these families. */
+/** Kids stay in these families (and their own strip or webtoon family: kidsFamiliesFor). */
 export const KIDS_FAMILIES: readonly LayoutFamilyId[] = ['picturebook', 'quiet', 'classic'];
+
+/**
+ * The families a kids book may use: Picture book, Quiet and Classic, and for a strip or a webtoon its own family first
+ * (one calm row, a calm scroll), so the family a kids strip or webtoon starts with is one the kids sheet and tools offer.
+ * The energy cap (COMPOSE_LIMITS.kidsEnergy) keeps every one of them calm.
+ */
+export const kidsFamiliesFor = (kind: ComicKind | undefined): readonly LayoutFamilyId[] =>
+  kind === 'strip' ? ['strip', ...KIDS_FAMILIES] : kind === 'webtoon' ? ['webtoon', ...KIDS_FAMILIES] : KIDS_FAMILIES;
+
+/**
+ * Composed pages are on for this person (owner decisions 12 and 22): their new comics start with a layout family and
+ * "Start a comic like this" carries its Layout line. Composed pages ship to admins; everyone else's new comics stay
+ * Classic, exactly as before (no family, today's plan). The one switch for who gets them.
+ */
+export const composedPagesOn = (caps: { admin?: boolean } | null | undefined): boolean => caps?.admin === true;
 
 /** A page aspect ("2:3") as width / height. */
 export const aspectValue = (a: AspectRatio | string | undefined): number => {

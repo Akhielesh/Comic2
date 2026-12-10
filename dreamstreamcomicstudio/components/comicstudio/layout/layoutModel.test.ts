@@ -66,6 +66,33 @@ describe('the layout card in words', () => {
     expect(familyChangeWords(card)).toBe('Pages: Classic → Cinematic, steady');
   });
 
+  it('the layout on the page now stays among the options when it came from More layouts, and the More count leaves it out', () => {
+    const doc = bookOf();
+    const page = doc.pages[1];
+    const view = layoutSheetView(doc, page, { more: true });
+    const extra = view.options.find((o) => !o.inBook)!;
+    expect(extra).toBeTruthy();
+    const after = applyOps(doc, [pickComposition(doc, page, extra.entry)!]);
+    const reopened = layoutSheetView(after, after.pages[1]);
+    const current = reopened.options.find((o) => o.current);
+    expect(current?.key).toBe(extra.key);
+    expect(reopened.options.filter((o) => o.key === extra.key)).toHaveLength(1);
+    const withMore = layoutSheetView(after, after.pages[1], { more: true });
+    expect(withMore.options.filter((o) => o.key === extra.key)).toHaveLength(1);
+    expect(reopened.more).toBe(withMore.options.length - reopened.options.length);
+  });
+
+  it('a kids strip or webtoon lists its own family, so the family it starts with is one the kids sheet offers', () => {
+    const strip = bookOf();
+    strip.format = { ...strip.format, kind: 'strip', layoutFamily: 'strip', layoutVariety: 'steady' };
+    const rows = familyRows(strip, true);
+    expect(rows.map((r) => r.id)).toEqual(['strip', 'picturebook', 'quiet', 'classic']);
+    expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['strip']);
+    const webtoon = bookOf();
+    webtoon.format = { ...webtoon.format, kind: 'webtoon', layoutFamily: 'webtoon', layoutVariety: 'steady' };
+    expect(familyRows(webtoon, true)[0]).toMatchObject({ id: 'webtoon', current: true });
+  });
+
   it('a card option reads aloud with its name, its role and its note', () => {
     const doc = bookOf();
     const [pick] = layoutSheetView(doc, doc.pages[1]).options;

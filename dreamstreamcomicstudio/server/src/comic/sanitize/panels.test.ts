@@ -21,6 +21,7 @@ import { StudioError } from '../types.js';
 import { opSanitizerFor } from './index.js';
 import { CONSISTENCY_SANITIZERS } from './consistency.js';
 import { PANELS_SANITIZERS, __resetStampedCutsForTests } from './panels.js';
+import { COMPOSITIONS, drawableFor } from '../../../../shared/comic/composition/catalog.js';
 import { OUTSIDE_IMAGE_MESSAGE, UNPUBLISHABLE_IMAGE_MESSAGE } from './timeline.js';
 
 const NOW = 1_800_000_000_000;
@@ -531,5 +532,34 @@ describe('reviewing saved observations on an owned original drawing', () => {
     page.render.asset!.safety = { quarantined: true, at: NOW };
     rejects(() => sanitize(doc, [op]), 400);
     expect(savedReviewNotes(doc, page)).toEqual([]);
+  });
+});
+
+describe('page_composition (LAY-1)', () => {
+  const composed = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.format = { ...doc.format, layoutFamily: 'cinematic', layoutVariety: 'varied' };
+    return doc;
+  };
+  const pick = (doc: ComicDoc, kinds: (k: readonly string[]) => boolean) =>
+    COMPOSITIONS.find((e) => drawableFor(e) && e.panels === doc.pages[0].panels.length && kinds(e.kinds));
+
+  it('a page drawing now keeps its layout until the drawing is done (409), Undo included', () => {
+    const doc = composed();
+    const entry = pick(doc, (k) => k.includes(doc.format.kind))!;
+    doc.pages[0].render = { ...doc.pages[0].render, status: 'rendering' };
+    const err = rejects(() => sanitize(doc, [{ op: 'page_composition', pageId: doc.pages[0].id, composition: { id: entry.id, v: 1, by: 'person' } }]), 409);
+    expect(err.message).toBe(`Page ${doc.pages[0].n} is drawing now, so its layout waits until the drawing is done.`);
+    rejects(() => sanitize(doc, [{ op: 'page_composition', pageId: doc.pages[0].id, composition: null, restore: { layout: 'rows', sizes: doc.pages[0].panels.map((p) => p.size) } }]), 409);
+  });
+
+  it('a new pick suits the book’s kind; an Undo’s restore puts back what the page had', () => {
+    const doc = { ...composed(), format: { ...composed().format, kind: 'webtoon' as const } };
+    const notStacked = pick(doc, (k) => !k.includes('webtoon'));
+    if (!notStacked) return;
+    const op = { op: 'page_composition', pageId: doc.pages[0].id, composition: { id: notStacked.id, v: 1, by: 'person' } };
+    expect(rejects(() => sanitize(doc, [op]), 409).message).toBe('That layout is not for this kind of book.');
+    const restore = { ...op, restore: { layout: doc.pages[0].layout, sizes: doc.pages[0].panels.map((p) => p.size) } };
+    expect(() => sanitize(doc, [restore])).not.toThrow();
   });
 });

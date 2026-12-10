@@ -74,6 +74,7 @@ import { PRO_EDIT_OPS_PATCHABLE, SAFE_ID_RE, type DocOp, type LayerPatch, type P
 import type { OpSanitizer, SanitizeCtx } from '../extensions.js';
 import { isServerArt } from '../publication/snapshot.js';
 import { compositionById, drawableFor } from '../../../../shared/comic/composition/catalog.js';
+import { isDrawingNow, suitsBook } from '../../../../shared/comic/composition/choose.js';
 import { StudioError } from '../types.js';
 import { pageOf, safeIdOf, safeText, sanitizeDirection } from './consistency.js';
 import { lineStyleIdOf } from './lettering.js';
@@ -784,12 +785,16 @@ const pageComposition: OpSanitizer<Op<'page_composition'>> = {
   sanitize(doc, op) {
     const page = pageOf(doc, op.pageId);
     if (doc.handmade) throw bad('A handmade book keeps the pages as they were drawn.');
+    // A page drawing now keeps the layout its drawing started with (the art would arrive out of date).
+    if (isDrawingNow(page)) throw conflict(`Page ${page.n} is drawing now, so its layout waits until the drawing is done.`);
     let composition: Op<'page_composition'>['composition'] = null;
     if (op.composition !== null && op.composition !== undefined) {
       if (!isObject(op.composition)) throw bad('Invalid layout.');
       const entry = compositionById(op.composition.id);
       if (!entry || !drawableFor(entry)) throw bad('That layout is not in the studio.');
       if (entry.panels !== page.panels.length) throw conflict('That layout is for a different number of panels.');
+      // A new pick suits the book's kind and page shape (an Undo's `restore` puts back exactly what the page had).
+      if (op.restore === undefined && !suitsBook(doc, entry)) throw conflict('That layout is not for this kind of book.');
       const normal = normalizePageComposition(op.composition, page.panels.length);
       if (!normal) throw bad('Invalid layout.');
       composition = normal;

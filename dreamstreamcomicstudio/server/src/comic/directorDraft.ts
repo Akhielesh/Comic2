@@ -6,7 +6,7 @@ import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
 import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
 import { LAYOUT_LINE_LABEL, draftLayoutOf } from '../../../shared/comic/composition/draftLines.js';
-import { defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch, startAction } from './jobs.js';
@@ -273,18 +273,21 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     format.readingDirection = layout[3].toLowerCase() === 'right to left' ? 'rtl' : 'ltr';
   }
   // "Start a comic like this" (LAY-1): the Original's layout family and its exact page shape, while the idea still has
-  // those lines. Only a known family and a known shape count (shared/comic/composition/draftLines.ts).
-  Object.assign(format, draftLayoutOf(idea));
-  // A kind or a kids book the draft just chose re-picks the layout family the comic was created with (a picture book
-  // lays out like one); a family the person or a layout line chose stays.
+  // those lines. Only a known family and a known shape count (shared/comic/composition/draftLines.ts). Where composed
+  // pages are off for this person (composedPagesOn), the lines are ignored and the comic stays Classic, as before.
   const fam = before.format;
-  const createdWith = (kids: boolean) => {
-    const d = defaultLayoutFormat(fam.kind, kids);
-    return fam.layoutFamily === d.layoutFamily && (fam.layoutVariety ?? 'varied') === d.layoutVariety;
-  };
-  if (!format.layoutFamily && fam.layoutFamily && (format.kind || shape) && (createdWith(false) || createdWith(true))) {
-    const next = defaultLayoutFormat(format.kind ?? fam.kind, !!shape || layoutAudienceOf(before, ctx.caps));
-    if (next.layoutFamily !== fam.layoutFamily || next.layoutVariety !== fam.layoutVariety) Object.assign(format, next);
+  if (composedPagesOn(ctx.caps)) {
+    Object.assign(format, draftLayoutOf(idea));
+    // A kind or a kids book the draft just chose re-picks the layout family the comic was created with (a picture book
+    // lays out like one); a family the person or a layout line chose stays.
+    const createdWith = (kids: boolean) => {
+      const d = defaultLayoutFormat(fam.kind, kids);
+      return fam.layoutFamily === d.layoutFamily && (fam.layoutVariety ?? 'varied') === d.layoutVariety;
+    };
+    if (!format.layoutFamily && fam.layoutFamily && (format.kind || shape) && (createdWith(false) || createdWith(true))) {
+      const next = defaultLayoutFormat(format.kind ?? fam.kind, !!shape || layoutAudienceOf(before, ctx.caps));
+      if (next.layoutFamily !== fam.layoutFamily || next.layoutVariety !== fam.layoutVariety) Object.assign(format, next);
+    }
   }
   // A Studio Original's look on the comic ("Start a comic like this", STY-5) is its look: the brief's "Art direction:" line
   // never becomes a style spec or a colour mode over it.

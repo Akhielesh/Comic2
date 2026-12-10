@@ -15,7 +15,7 @@ import { drawnLayoutBoxes } from '../../../shared/comic/pageGeometry';
 import { COMPOSITIONS, compositionById, drawableFor, inFamily, suitsAspect, suitsKind, type CompositionEntry } from '../../../shared/comic/composition/catalog';
 import { candidatesFor, chooseCompositions, compositionOf } from '../../../shared/comic/composition/choose';
 import { familyChangeOps, keptPages, layoutLockOf, type LayoutLock } from '../../../shared/comic/composition/change';
-import { aspectValue, familyWords, KIDS_FAMILIES, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../shared/comic/composition/family';
+import { aspectValue, familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../shared/comic/composition/family';
 import { compositionFit, fitWord } from '../../../shared/comic/composition/fit';
 import { differs } from '../../../shared/comic/composition/signature';
 import { compositionBoxes, heroChoices } from '../../../shared/comic/composition/solve';
@@ -72,18 +72,20 @@ export const snapshotBoxes = (doc: Pick<ComicDoc, 'format'>, snap: Pick<LayoutSn
 
 const pagesInOrder = (doc: ComicDoc): Page[] => [...doc.pages].sort((a, b) => a.n - b.n);
 
-/** The page with its art and the person's mark set aside: what the chooser would lay out there now. */
+/** The page with its art set aside: what the chooser would lay out there now (a drawn page redraws to it). */
 const openView = (doc: ComicDoc, page: Page): ComicDoc => {
   const { asset: _asset, ...render } = page.render;
-  const open: Page = { ...page, render: render as Page['render'], ...(page.composition ? { composition: { ...page.composition, by: 'director' as const } } : {}) };
+  const open: Page = { ...page, render: render as Page['render'] };
   return { ...doc, pages: doc.pages.map((p) => (p.id === page.id ? open : p)) };
 };
 
-/** The Director's pick for this page: what the chooser lays out here when the page is open to it (deterministic). */
+/** The Director's pick for this page: what the chooser lays out here when the page is open to it (deterministic). The
+ *  person's own pick or hand layout there is reopened (ChooseOptions.reopen), never a page drawing now or hand-cut. */
 export function directorPickOf(doc: ComicDoc, page: Page, kids = false): PageComposition | undefined {
-  if (!page.panels.length || layoutLockOf(page) === 'frames') return undefined;
+  const lock = layoutLockOf(page);
+  if (!page.panels.length || lock === 'frames' || lock === 'drawing') return undefined;
   const family = doc.format.layoutFamily ?? 'classic';
-  const [choice] = chooseCompositions(openView(doc, page), { pageIds: [page.id], kids, family, rechoose: true });
+  const [choice] = chooseCompositions(openView(doc, page), { pageIds: [page.id], reopen: [page.id], kids, family });
   if (choice) return choice.composition;
   return compositionOf(doc, page) && page.composition ? page.composition : undefined;
 }
@@ -93,19 +95,21 @@ export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolea
   const kids = !!opts.kids;
   const lock = layoutLockOf(page);
   const beat = page.composition?.beat;
-  if (lock === 'frames' || lock === 'empty') return { n: page.n, lock, ...(beat ? { beat } : {}), options: [], more: 0 };
+  if (lock === 'frames' || lock === 'empty' || lock === 'drawing') return { n: page.n, lock, ...(beat ? { beat } : {}), options: [], more: 0 };
   const count = page.panels.length;
   const pick = directorPickOf(doc, page, kids);
   const current = compositionOf(doc, page) ? page.composition : undefined;
   const pool: CompositionEntry[] = [];
   for (const c of candidatesFor(doc, count, { kids })) if (!pool.includes(c.entry)) pool.push(c.entry);
+  // The Director's pick and the page's layout now are always among the options shown (one picked from More layouts,
+  // or set in chat outside the family, included), so the selection and the preview land on what the page really has.
+  for (const id of [pick?.id, current?.id]) {
+    const e = compositionById(id);
+    if (e && !pool.includes(e)) pool.unshift(e);
+  }
   const kind = doc.format.kind ?? 'comic';
   const aspect = aspectValue(doc.format.pageAspect);
   const others = kids ? [] : COMPOSITIONS.filter((c) => drawableFor(c) && c.panels === count && suitsKind(c, kind) && suitsAspect(c, aspect) && !pool.includes(c));
-  for (const id of [pick?.id, current?.id]) {
-    const e = compositionById(id);
-    if (e && !pool.includes(e) && !others.includes(e)) pool.unshift(e);
-  }
   const order = pagesInOrder(doc);
   const at = order.findIndex((p) => p.id === page.id);
   const neighbours = [order[at - 1], order[at + 1]].filter((p): p is Page => !!p && p.panels.length > 0).map((p) => ({ n: p.n, boxes: drawnLayoutBoxes(doc, p) }));
@@ -179,9 +183,9 @@ export interface FamilyRow {
   sample?: { entry: CompositionEntry; boxes: Box[] };
 }
 
-/** The families the person may pick (kids: Picture book, Quiet and Classic). */
+/** The families the person may pick (kids: Picture book, Quiet and Classic, and a strip's or webtoon's own family). */
 export function familyRows(doc: ComicDoc, kids = false): FamilyRow[] {
-  const ids = kids ? KIDS_FAMILIES : LAYOUT_FAMILY_IDS;
+  const ids = kids ? kidsFamiliesFor(doc.format.kind) : LAYOUT_FAMILY_IDS;
   const kind = doc.format.kind ?? 'comic';
   const aspect = aspectValue(doc.format.pageAspect);
   return ids.map((id) => {
@@ -214,8 +218,9 @@ export function familyPreview(doc: ComicDoc, family: LayoutFamilyId, variety: La
   if (kept.drawn) keep.push(plural(kept.drawn, 'drawn page'));
   if (kept.chosen) keep.push(`${kept.chosen} you chose`);
   if (kept.frames) keep.push(plural(kept.frames, 'page', 'pages') + ' you laid out by hand');
+  if (kept.drawing) keep.push(plural(kept.drawing, 'page') + ' drawing now');
   const head = choices.length ? `Lays out ${plural(choices.length, 'page')} again.` : 'No page changes.';
-  const one = kept.drawn + kept.chosen + kept.frames === 1;
+  const one = kept.drawn + kept.chosen + kept.frames + kept.drawing === 1;
   const tail = keep.length ? ` ${keep.join(' and ')} ${one ? 'stays as it is' : 'stay as they are'}.` : '';
   return { ops, changes: choices.length, words: head + tail };
 }

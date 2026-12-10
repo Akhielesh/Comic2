@@ -15,6 +15,7 @@ import {
   familyAllowed,
   familyChangeOps,
   familyFromWords,
+  isLayoutQuestion,
   isLayoutTurn,
   keptPages,
   layoutChangeCardFor,
@@ -58,6 +59,22 @@ describe('locks and their words', () => {
     expect(layoutLockWords('drawn', 3)).toBe('Page 3 is drawn, so its layout stays. Open Layout on its tile to see another and redraw the page to it.');
     expect(layoutLockWords('frames', 2)).toMatch(/^Page 2's frames were placed by hand/);
     expect(layoutLockWords('empty', 4)).toBe('Page 4 has no panels yet.');
+  });
+
+  it('a page drawing now keeps its layout until the drawing is done, and says so', () => {
+    const doc = bookOf();
+    for (const status of ['queued', 'rendering'] as const) {
+      const page = { ...doc.pages[0], render: { ...emptyRender(), status } } as Page;
+      expect(layoutLockOf(page)).toBe('drawing');
+      const busy: ComicDoc = { ...doc, pages: doc.pages.map((p, i) => (i === 0 ? page : p)) };
+      expect(rechoosePages(busy, ['pg_1'], { shuffle: true })).toEqual([]);
+      // A family change lays out every other page and leaves this one exactly as it is.
+      const { ops, choices } = familyChangeOps(busy, 'cinematic', 'bold');
+      expect(choices.map((c) => c.pageId)).not.toContain('pg_1');
+      expect(applyOps(busy, ops).pages[0]).toEqual(page);
+      expect(keptPages(busy).drawing).toBe(1);
+    }
+    expect(layoutLockWords('drawing', 2)).toBe('Page 2 is drawing now, so its layout waits. Ask again when the drawing is done.');
   });
 });
 
@@ -122,7 +139,7 @@ describe('a family change', () => {
     const mine = candidatesFor(doc, 3, {}).map((c) => c.entry).find((e) => e.id !== doc.pages[0].composition?.id)!;
     doc = applyOps(doc, [pickComposition(doc, doc.pages[0], mine)!]);
     doc = { ...doc, pages: doc.pages.map((p) => (p.n === 4 ? drawnPage(p) : p)) };
-    expect(keptPages(doc)).toEqual({ drawn: 1, chosen: 1, frames: 0 });
+    expect(keptPages(doc)).toEqual({ drawn: 1, chosen: 1, frames: 0, drawing: 0 });
 
     const legacy: ComicDoc = { ...doc, format: { ...doc.format } };
     delete legacy.format.layoutFamily;
@@ -145,12 +162,40 @@ describe('a family change', () => {
     expect(undone.pages).toEqual(legacy.pages);
   });
 
-  it('kids keep the calm families', () => {
+  it('a page laid out by hand keeps its layout through a family change until the person opens it again', () => {
+    const doc = bookOf();
+    // The generic page op rewrote page 2's sentence; its Director composition is still on the page.
+    const hand: Page = { ...doc.pages[1], layout: 'One tall panel on the left, two stacked on the right, by hand.' };
+    const edited: ComicDoc = { ...doc, pages: doc.pages.map((p, i) => (i === 1 ? hand : p)) };
+    expect(keptPages(edited)).toEqual({ drawn: 0, chosen: 1, frames: 0, drawing: 0 });
+    const { ops, choices } = familyChangeOps(edited, 'cinematic', 'bold');
+    expect(choices.map((c) => c.pageId)).not.toContain('pg_2');
+    expect(applyOps(edited, ops).pages[1]).toEqual(hand);
+    // Shuffle from the person opens it again: the page gets a layout from the catalog.
+    const [again] = rechoosePages(edited, ['pg_2'], { shuffle: true });
+    expect(again?.pageId).toBe('pg_2');
+  });
+
+  it('kids keep the calm families, and a kids strip or webtoon keeps its own', () => {
     expect(familyAllowed('picturebook', true)).toBe(true);
     expect(familyAllowed('quiet', true)).toBe(true);
     expect(familyAllowed('classic', true)).toBe(true);
     expect(familyAllowed('action', true)).toBe(false);
     expect(familyAllowed('action', false)).toBe(true);
+    expect(familyAllowed('strip', true)).toBe(false);
+    expect(familyAllowed('strip', true, 'strip')).toBe(true);
+    expect(familyAllowed('webtoon', true, 'webtoon')).toBe(true);
+    expect(familyAllowed('webtoon', true, 'strip')).toBe(false);
+  });
+
+  it('a layout that is not for the book’s kind or page shape is never picked or solved', () => {
+    const doc = bookOf();
+    const webtoon: ComicDoc = { ...doc, format: { ...doc.format, kind: 'webtoon' } };
+    const notStacked = candidatesFor(doc, 3, {}).map((c) => c.entry).find((e) => !e.kinds.includes('webtoon'));
+    if (notStacked) {
+      expect(pickComposition(webtoon, webtoon.pages[0], notStacked)).toBeNull();
+      expect(applyOps(webtoon, [{ op: 'page_composition', pageId: 'pg_1', composition: { id: notStacked.id, v: 1, by: 'person' } }]).pages).toEqual(webtoon.pages);
+    }
   });
 });
 
@@ -164,10 +209,38 @@ describe('the layout hint words', () => {
       'make the pages more cinematic',
       'less varied pages please',
       'change the page family',
-      'a different panel arrangement'
+      'a different panel arrangement',
+      'rearrange the panels on page 2',
+      'make page 3 more dramatic',
+      'Make page 1 more dramatic',
+      'make page 3 feel bigger',
+      'page 4 should feel calmer',
+      'can page 2 be less busy?'
     ])
       expect(isLayoutTurn(say), say).toBe(true);
-    for (const say of ['make the caption bigger', 'write a funnier ending', 'outline the story', 'the layer is wrong', '', undefined]) expect(isLayoutTurn(say), String(say)).toBe(false);
+    for (const say of [
+      'make the caption bigger',
+      'write a funnier ending',
+      'outline the story',
+      'the layer is wrong',
+      // Story words that are layout words only beside pages or panels.
+      'Which flower arrangement should Nia bring?',
+      'Should the fish splash out of the water or glide?',
+      'Should I rearrange the scenes so the storm comes first?',
+      'Should the robot shuffle or march?',
+      'Which song composition does the band play?',
+      // A scene's feel is a story or art ask, not one page's layout.
+      "Let's make the fight scene more dramatic",
+      'make the dialogue on page 3. More dramatic music please',
+      '',
+      undefined
+    ])
+      expect(isLayoutTurn(say), String(say)).toBe(false);
+  });
+
+  it('a question about layouts names pages, panels or a layout (ask_user refuses only those)', () => {
+    for (const q of ['Which layout should page 2 use?', 'One big panel or three rows for page 4?', 'Should page 3 be a splash page?']) expect(isLayoutQuestion(q), q).toBe(true);
+    for (const q of ['Which flower arrangement should Nia bring?', 'Should the fish splash out of the water?', 'How should Mara lay out the garden party?']) expect(isLayoutQuestion(q), q).toBe(false);
   });
 });
 

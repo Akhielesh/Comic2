@@ -5,9 +5,11 @@
 //   2. never the same page twice in a row (signature.ts `differs`, owner decision 14), and a rare composition (a
 //      splash, a montage burst) at most once in COMPOSE_LIMITS.rareEvery pages;
 //   3. a page that opens a new place starts on a full-width establishing slot;
-//   4. kids stay in the Picture book, Quiet and Classic families at energy 3 or less.
-// Pages the person chose, drawn pages and pages laid out by hand are never changed: they only constrain their
-// neighbours. Deterministic for a doc id (the seed). Pure.
+//   4. kids stay in the Picture book, Quiet and Classic families (and a strip's or webtoon's own family) at energy
+//      COMPOSE_LIMITS.kidsEnergy or less.
+// Pages the person chose, drawn pages, pages drawing now and pages laid out by hand are never changed: they only
+// constrain their neighbours (a page the person asks about again is reopened: ChooseOptions.reopen). Deterministic for
+// a doc id (the seed). Pure.
 
 import type { Box, ComicDoc, CompositionParams, LayoutBeat, LayoutFamilyId, LayoutVariety, Page, PageComposition, PanelSize } from '../doc.js';
 import { artModeOf, LAYOUT_BEATS } from '../doc.js';
@@ -16,7 +18,7 @@ import { hashString } from '../hash.js';
 import { COMPOSE_LIMITS } from '../limits.js';
 import { drawnLayoutBoxes } from '../pageGeometry.js';
 import { COMPOSITIONS, compositionById, drawableFor, inFamily, suitsAspect, suitsKind, type CompositionEntry } from './catalog.js';
-import { aspectValue, familiesFor, isComposed, KIDS_FAMILIES } from './family.js';
+import { aspectValue, familiesFor, isComposed, kidsFamiliesFor } from './family.js';
 import { compositionFit } from './fit.js';
 import { differs } from './signature.js';
 import { compositionBoxes, compositionLayout } from './solve.js';
@@ -37,8 +39,12 @@ export interface ChooseOptions {
   /** Override the book's family / variety (arrange_book, the family sheet's preview). */
   family?: LayoutFamilyId;
   variety?: LayoutVariety;
-  /** Re-pick even pages the Director already laid out with a composition (arrange_book, shuffle). */
-  rechoose?: boolean;
+  /**
+   * Pages the person asked about again (Shuffle, a family change's "re-lay these", the sheet's Director's pick): a
+   * layout they picked or laid out by hand may change there. Drawn pages, pages drawing now and pages whose panels are
+   * drawn one by one never reopen.
+   */
+  reopen?: readonly string[];
   /** Avoid these composition ids on these pages (Shuffle: a different one). */
   avoid?: Readonly<Record<string, readonly string[]>>;
   meter?: NeedMeter;
@@ -57,9 +63,39 @@ export interface Candidate {
   boxes: Box[];
 }
 
-/** A page the chooser never changes: the person chose its layout, it is drawn, or its frames were laid out by hand. */
-export const isStickyPage = (page: Page): boolean =>
-  page.composition?.by === 'person' || !!page.render?.asset?.path || artModeOf(page) === 'panels';
+/** The page is drawing now (queued or drawing): its layout waits until the drawing is done. */
+export const isDrawingNow = (page: Pick<Page, 'render'>): boolean => page.render?.status === 'queued' || page.render?.status === 'rendering';
+
+/**
+ * The person re-laid the page out by hand after a composition was picked (the page editor's layout, a resize): the
+ * page still names a drawable composition with its panel count, but its layout is neither reading direction's solve
+ * of it. A panel added or removed makes the composition stale instead (the Director may lay the page out again).
+ */
+export const isHandLaidOut = (page: Page): boolean => {
+  const c = page.composition;
+  const entry = c ? compositionById(c.id) : undefined;
+  if (!c || !entry || !drawableFor(entry) || entry.panels !== page.panels.length) return false;
+  const ltr = compositionLayout(entry, { rtl: false, params: c.params });
+  const rtl = compositionLayout(entry, { rtl: true, params: c.params });
+  return !!ltr && !!rtl && page.layout !== ltr.layout && page.layout !== rtl.layout;
+};
+
+/** A page whose layout can never change under the Director: it is drawn, drawing now, or its panels are drawn one by one. */
+export const isLockedPage = (page: Page): boolean => !!page.render?.asset?.path || isDrawingNow(page) || artModeOf(page) === 'panels';
+
+/**
+ * A page the chooser never changes: locked (above), the person chose its layout, or they laid it out by hand. `reopen`
+ * names pages the person asked about again: their own pick or hand layout may change there, never a locked page.
+ */
+export const isStickyPage = (page: Page, reopen?: ReadonlySet<string> | readonly string[]): boolean => {
+  if (isLockedPage(page)) return true;
+  const asked = !!reopen && (reopen instanceof Set ? reopen.has(page.id) : (reopen as readonly string[]).includes(page.id));
+  return !asked && (page.composition?.by === 'person' || isHandLaidOut(page));
+};
+
+/** The composition suits the book's kind and page shape (a webtoon stacks, a strip is one row). */
+export const suitsBook = (doc: Pick<ComicDoc, 'format'>, entry: CompositionEntry): boolean =>
+  suitsKind(entry, doc.format?.kind ?? 'comic') && suitsAspect(entry, aspectValue(doc.format?.pageAspect));
 
 const isRareBoxes = (page: Page): boolean => page.panels.length === 1 || page.panels.some((p) => p.size === 'splash');
 
@@ -70,7 +106,11 @@ export function candidatesFor(doc: ComicDoc, n: number, opts: Pick<ChooseOptions
   const rtl = doc.format?.readingDirection === 'rtl';
   const family = opts.family ?? doc.format?.layoutFamily ?? 'classic';
   let families = familiesFor(family, opts.variety ?? doc.format?.layoutVariety ?? 'varied');
-  if (opts.kids) families = families.filter((f) => KIDS_FAMILIES.includes(f)).length ? families.filter((f) => KIDS_FAMILIES.includes(f)) : [...KIDS_FAMILIES];
+  if (opts.kids) {
+    const calmFamilies = kidsFamiliesFor(kind);
+    const kept = families.filter((f) => calmFamilies.includes(f));
+    families = kept.length ? kept : [...calmFamilies];
+  }
   const base = COMPOSITIONS.filter((c) => drawableFor(c) && c.panels === n && suitsKind(c, kind) && suitsAspect(c, aspect));
   const calm = (c: CompositionEntry) => !opts.kids || c.energy <= COMPOSE_LIMITS.kidsEnergy;
   let pool = base.filter((c) => calm(c) && families.some((f) => inFamily(c, f)));
@@ -135,7 +175,8 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
   const meter = opts.meter ?? needMeter(doc);
   const family = opts.family ?? doc.format.layoutFamily ?? 'classic';
   const seed = doc.id;
-  const free = (page: Page): boolean => !isStickyPage(page) && page.panels.length > 0 && (!allowed || allowed.has(page.id));
+  const reopen = new Set(opts.reopen ?? []);
+  const free = (page: Page): boolean => !isStickyPage(page, reopen) && page.panels.length > 0 && (!allowed || allowed.has(page.id));
   const layers: Layer[] = pages.map((page, i) => {
     if (!free(page)) return { page, fixed: true, cands: [{ cand: null, boxes: drawnLayoutBoxes(doc, page), rare: isRareBoxes(page), cost: 0 }] };
     const beat = beatOf(page, opts);
@@ -227,11 +268,15 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
   return out;
 }
 
-/** A page's composition entry when its layout still agrees with it (the person may have re-laid it out by hand since). */
+/**
+ * A page's composition entry when its layout still agrees with it (the person may have re-laid it out by hand since)
+ * and it still suits the book (a format change to a webtoon or a strip leaves page compositions that do not).
+ */
 export function compositionOf(doc: Pick<ComicDoc, 'format'>, page: Page): CompositionEntry | undefined {
   const c = page.composition;
   const entry = c ? compositionById(c.id) : undefined;
   if (!c || !entry || !drawableFor(entry) || entry.panels !== page.panels.length) return undefined;
+  if (!suitsBook(doc, entry)) return undefined;
   const solved = compositionLayout(entry, { rtl: doc.format?.readingDirection === 'rtl', kind: doc.format?.kind, params: c.params });
   return solved && solved.layout === page.layout ? entry : undefined;
 }
