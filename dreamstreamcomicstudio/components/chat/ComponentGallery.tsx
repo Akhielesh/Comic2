@@ -1740,6 +1740,8 @@ const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandG
 const LayoutShowcase = React.lazy(() => import('../comicstudio/layout/LayoutGallery'));
 /** Effects and sound words (fn-effects): every tile of the Effects drawer, previewed on a synthetic drawn page (synthetic comic only). */
 const EffectsShowcase = React.lazy(() => import('../comicstudio/editor/assets/EffectsGallery'));
+/** Direct a panel (VIS-1): the Panel sheet's pictures for a planned panel, a drawn one that changed, and the big-picture variant (synthetic comic only). */
+const DirectShowcase = React.lazy(() => import('../comicstudio/layout/direct/DirectGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1929,6 +1931,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the effects demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the effects showcase" />}>
           <EffectsShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Direct a panel: the camera (nine shots, six angles), the light (twelve moods) and each person’s face, pose, gaze and spot, all as pictures. Before a page is drawn every pick is a free change to the plan; after, the panel says it changed and offers to redraw only that panel at its price. Kids see three tabs of big pictures and a Magic row.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the Panel sheet demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Panel sheet showcase" />}>
+          <DirectShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>
