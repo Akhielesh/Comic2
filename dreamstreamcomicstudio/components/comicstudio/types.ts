@@ -102,6 +102,8 @@ export interface ReaderRequest {
   storyboard?: boolean;
   /** The premiere (fn-premiere): the immersive reader on its cover intro, ending on the owner's next steps. */
   premiere?: boolean;
+  /** The cast Table read (TR-1): open the Read tab's Table read sheet (the Director's chip, the run's end message). */
+  tableRead?: boolean;
 }
 
 // --- live agent (agent-editor plan §3 A1/A2/A4; K3 contract) ---

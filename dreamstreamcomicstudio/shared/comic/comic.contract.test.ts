@@ -1123,6 +1123,7 @@ describe('v5 §16.5 sets', () => {
       update_publication: true, unpublish: true, regenerate_link: true, decline_publish: true, safety_recheck: true,
       swap_source_language: true, accept_translation_issue: true, library_save: true, library_use: true, import_classic_cast: true,
       change_image_model: true, // W-M M0-CONTRACT (models.md §3.3)
+      table_read: true, table_read_redo: true, table_read_voice: true, // TR-1: the cast Table read
       // Ship 2 (pro plan §5.3; K2b): a one-panel fix and a detail pass spend; the editor actions are free
       fix_panel: true, enrich_pages: true, panelize_page: true, rebind_panels: true, apply_finding: true, flatten_page: true,
       // Comic History H0 (versions plan §3.3): every history path is free
