@@ -98,6 +98,8 @@ export interface PageWireframeProps {
   className?: string;
   /** When set the SVG is announced as an image with this label; otherwise it is decorative. */
   label?: string;
+  /** The page's layout in words (LAY-1: "Big reveal: one big picture, two small reactions"), shown on hover. */
+  caption?: string;
   /** The page's frames (wireframeFramesOf), one per panel: drawn instead of the summary boxes, by z. */
   frames?: readonly WireframeFrame[];
   /**
@@ -141,7 +143,7 @@ const FitMark: React.FC<{ dot: FitDot; cx: number; cy: number; r: number; n: num
   );
 };
 
-export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, detail = true, activePanel, fit = true, className, label, frames, tone = 'board' }) => {
+export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, detail = true, activePanel, fit = true, className, label, caption, frames, tone = 'board' }) => {
   const pencil = tone === 'pencil';
   const ratio = aspectNumber(aspect);
   const H = 1 / ratio;
@@ -160,6 +162,7 @@ export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, de
       focusable="false"
       {...a11y}
     >
+      {caption && <title>{caption}</title>}
       <rect x={0} y={0} width={1} height={H} data-wireframe-tone={tone} style={{ fill: pencil ? PENCIL.paper : 'var(--ds-raised)' }} />
       {panels.length === 0 && (
         <text x={0.5} y={H / 2} textAnchor="middle" dominantBaseline="middle" style={{ fill: pencil ? PENCIL.mark : 'var(--ds-muted)', fontSize: 0.07 }}>

@@ -25,6 +25,9 @@ import { CardShell, GhostButton, PrimaryButton, cx, plural } from '../ui';
 import { heldBackPages } from '../../board/boardModel';
 import { useAction, useStudioSequenceGuard } from './useAction';
 import { storyboardOffered } from '../../confidence/storyboardModel';
+import { layoutAudienceOf } from '../../../../shared/comic/composition/audience';
+import { layoutCaptionOf } from '../../../../shared/comic/composition/change';
+import { BookLayoutRow } from '../../board/BookLayoutRow';
 
 type PlanCardData = Extract<Card, { type: 'plan' }>;
 
@@ -107,6 +110,7 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
   const allDrawn = pages.length > 0 && pages.every((p) => p.render.status === 'ready' && !isPageStale(doc, p));
   const approved = doc.planStatus === 'approved';
   const rows = expanded ? pages : pages.slice(0, COLLAPSED_ROWS);
+  const kids = layoutAudienceOf(doc, studio.caps);
 
   if (!pages.length) {
     return (
@@ -154,6 +158,8 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
                   {plural(p.panels.length, 'panel')}
                   {p.panels.some((panel) => panel.size === 'splash') && <span>· splash</span>}
                 </span>
+                {/* Composed books (LAY-1): the page's layout and why, written from the catalog. */}
+                {layoutCaptionOf(doc, p, kids) && <span className="mt-0.5 line-clamp-1 text-[11px] text-[var(--ds-muted)]">{layoutCaptionOf(doc, p, kids)}</span>}
               </span>
               <span className="mt-0.5 shrink-0">
                 <PageStatus doc={doc} page={p} />
@@ -162,6 +168,7 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
           </li>
         ))}
       </ol>
+      <BookLayoutRow studio={studio} doc={doc} className="mt-2" />
       {pages.length > COLLAPSED_ROWS && (
         <button
           type="button"
