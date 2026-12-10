@@ -1,8 +1,9 @@
 // The page node tree on a 2D canvas (PNG, PDF and ZIP exports): the very scene the screen and the print document draw
 // as SVG (pageNodes.ts), call for call:
 //   - paper: one fillRect;
-//   - a frame: clip to its outline, drawImage of the part of the picture it shows (the 9-argument form: source
-//     rectangle → frame), then its border marks (the same paths, through makePath);
+//   - a frame: its shadow marks first (LAY-2 cells), clip to its outline, drawImage of the part of the picture it shows
+//     (the 9-argument form: source rectangle → frame) and an open edge's feather inside that clip, then its border marks
+//     (the same paths, through makePath);
 //   - an overlay: clip to its panel when kept inside one, its rotation and flip as one transform(), then its content:
 //     an image (drawImage of its crop onto its box), a shape (fill then stroke of its path) or an effect (renderFx's
 //     nodes under translate(box) scale(box)). Opacity and blend composite the layer ONCE, like the SVG group: a layer
@@ -48,6 +49,7 @@ const defaultPath: PathFactory = (d) => new Path2D(d);
 const drawMark = (ctx: CanvasRenderingContext2D, m: BorderMark, path: PathFactory) => {
   const p = path(m.d);
   ctx.save();
+  if (typeof m.opacity === 'number' && m.opacity < 1) ctx.globalAlpha *= Math.max(0, m.opacity);
   if (m.fill && m.fill !== 'none') {
     ctx.fillStyle = m.fill;
     if (m.evenodd) ctx.fill(p, 'evenodd');
@@ -233,12 +235,14 @@ export function drawComposeScene(ctx: CanvasRenderingContext2D, scene: ComposeSc
       continue;
     }
     if (node.k === 'piece') {
+      for (const m of node.under ?? []) drawMark(ctx, m, path);
       const img = node.image ? opts.images.get(node.image.url) : undefined;
       if (node.image && img) {
         const { src, dst } = node.image;
         ctx.save();
         ctx.clip(path(node.clipD));
         ctx.drawImage(img.source, src.x * img.width, src.y * img.height, src.w * img.width, src.h * img.height, dst.x, dst.y, dst.w, dst.h);
+        for (const m of node.inner ?? []) drawMark(ctx, m, path);
         ctx.restore();
       }
       for (const m of node.marks) drawMark(ctx, m, path);

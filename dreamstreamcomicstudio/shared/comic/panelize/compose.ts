@@ -10,13 +10,22 @@
 // What is never drawn: a layer of a kind this build does not know (opaque, knownLayersOf), and a guide-only layer
 // (print: false) unless the caller is the editor (`guides`). A page in page mode without a drawable overlay does not
 // compose at all (pageComposes is false): renderers then take the old path, byte for byte.
+//
+// LAY-2 cells: a page shown in its frames whose composition carries shapes, edges or a shadow (a page drawn into cells)
+// is clipped to each cell's shape (a convex polygon in its frame, or the ellipse inscribed in it), gets no border on an
+// open or bleed edge, a paper feather inside an open edge, and the page's offset shadow under each framed picture. Every
+// renderer draws these from the same marks (pageNodes: screen, print; composeCanvas: PNG, PDF, ZIP).
 
 import {
   artModeOf,
   frameStyleOf,
   knownLayersOf,
+  normalizePageComposition,
   type ArtMode,
   type Box,
+  type CellEdge,
+  type CellShadow,
+  type CellShape,
   type ComicDoc,
   type Page,
   type PageLayer,
@@ -74,6 +83,12 @@ export interface ComposePiece {
   bleed: boolean;
   /** How much the picture is enlarged at the drawing's own width (soft above EDITOR_LIMITS.upscaleSoft). */
   upscale?: number;
+  /** LAY-2: the cell's shape (the frame's clip and border follow it); absent = the frame's rectangle. */
+  shape?: CellShape;
+  /** LAY-2: how the cell meets the page (an open or bleed edge has no border; an open edge fades into the paper). */
+  edge?: Exclude<CellEdge, 'straight'>;
+  /** LAY-2: the page's offset shadow, drawn under this frame (never under an open or bleed cell). */
+  shadow?: CellShadow;
 }
 
 /** One overlay and where it is kept. */
@@ -83,8 +98,8 @@ export interface ComposeOverlay {
   index: number;
   /** Guide only (print: false): only ever present when the caller asked for guides. */
   guide: boolean;
-  /** Kept inside this panel: its frame (panels mode) or its box on the drawing (page mode). */
-  clip?: { panelId: string; box: Box; radius: number };
+  /** Kept inside this panel: its frame (panels mode, with its cell shape) or its box on the drawing (page mode). */
+  clip?: { panelId: string; box: Box; radius: number; shape?: CellShape };
 }
 
 export type ComposeItem = { kind: 'piece'; piece: ComposePiece } | { kind: 'overlay'; overlay: ComposeOverlay };
@@ -186,6 +201,8 @@ export function composePage(doc: ComicDoc, page: Page, opts: ComposeOptions = {}
   const panels = Array.isArray(page.panels) ? page.panels : [];
   const drawing = page.render?.asset?.path;
   const boxes: Box[] = mode === 'panels' ? panels.map((p) => ({ ...p.frame!.box })) : panelBoxesFor(doc, page);
+  // LAY-2: the cells' shapes, edges and shadow, read through the sanitizer's own rules (a page shown in frames only).
+  const cells = mode === 'panels' ? normalizePageComposition(page.composition, panels.length, panels.map((p) => String(p.id))) : undefined;
 
   const pieces: ComposePiece[] = [];
   const pieceOf = new Map<string, ComposePiece>();
@@ -203,7 +220,12 @@ export function composePage(doc: ComicDoc, page: Page, opts: ComposeOptions = {}
         else shown = { id: panel.id, frame: { ...frame, src: undefined } };
       }
       const aff = frameAffine(doc, page, shown);
-      const { border, bleed } = borderOf(panel, style);
+      const shape = cells?.shapes?.[panel.id];
+      const stored = cells?.edges?.[panel.id];
+      const edge = stored && stored !== 'straight' ? stored : undefined;
+      const borderless = edge === 'open' || edge === 'bleed';
+      const { border: drawn, bleed } = borderOf(panel, style);
+      const border = borderless ? undefined : drawn;
       let dst = roundBox(frame.box);
       let src = aff ? roundBox(aff.src) : undefined;
       if (bleed) {
@@ -225,7 +247,10 @@ export function composePage(doc: ComicDoc, page: Page, opts: ComposeOptions = {}
         radius: Math.max(0, style.radius || 0),
         z: typeof frame.z === 'number' && Number.isFinite(frame.z) ? frame.z : 0,
         ...(border ? { border } : {}),
-        bleed
+        bleed,
+        ...(shape ? { shape: shape.kind === 'poly' ? { kind: 'poly' as const, pts: [...shape.pts] } : { kind: 'ellipse' as const } } : {}),
+        ...(edge ? { edge } : {}),
+        ...(cells?.shadow && !borderless && !bleed ? { shadow: { ...cells.shadow } } : {})
       };
       if (aff) {
         const up = upscaleOf(doc, page, panel.id);
@@ -260,7 +285,12 @@ export function composePage(doc: ComicDoc, page: Page, opts: ComposeOptions = {}
     if (!finiteBox(box)) continue;
     const clipped = layers.filter((x) => x.layer.clip === panel.id).sort(byZ);
     for (const x of clipped) {
-      const o = overlayOf(x, { panelId: panel.id, box: roundBox(box), radius: mode === 'panels' ? Math.max(0, style.radius || 0) : 0 });
+      const o = overlayOf(x, {
+        panelId: panel.id,
+        box: roundBox(box),
+        radius: mode === 'panels' ? Math.max(0, style.radius || 0) : 0,
+        ...(piece?.shape ? { shape: piece.shape } : {})
+      });
       overlays.push(o);
       items.push({ kind: 'overlay', overlay: o });
     }
@@ -310,10 +340,24 @@ export const ellipsePathD = (x: number, y: number, w: number, h: number): string
   return `M${f(x)} ${f(y + h / 2)}A${rx} ${ry} 0 1 0 ${f(x + w)} ${f(y + h / 2)}A${rx} ${ry} 0 1 0 ${f(x)} ${f(y + h / 2)}Z`;
 };
 
-/** The frame's outline (the clip of what it shows), in page units. */
-export const framePathD = (box: Box, radius: number, aspect: number): string => {
+/** A cell polygon's points (frame units, x0,y0,x1,y1,…) on its frame's rectangle, in page units. */
+const cellPoints = (r: UnitRect, pts: readonly number[]): [number, number][] => {
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < pts.length; i += 2) out.push([r.x + pts[i] * r.w, r.y + pts[i + 1] * r.h]);
+  return out;
+};
+
+/** A cell shape's outline on its frame's rectangle (page units); undefined for a plain rectangle. */
+const cellPathD = (r: UnitRect, shape: CellShape | undefined): string | undefined => {
+  if (shape?.kind === 'ellipse') return ellipsePathD(r.x, r.y, r.w, r.h);
+  if (shape?.kind === 'poly' && shape.pts.length >= 6) return `M${cellPoints(r, shape.pts).map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`;
+  return undefined;
+};
+
+/** The frame's outline (the clip of what it shows), in page units: its cell shape when it has one (LAY-2). */
+export const framePathD = (box: Box, radius: number, aspect: number, shape?: CellShape): string => {
   const r = unitRect(box, aspect);
-  return rectPathD(r.x, r.y, r.w, r.h, radius * COMPOSE_UNIT);
+  return cellPathD(r, shape) ?? rectPathD(r.x, r.y, r.w, r.h, radius * COMPOSE_UNIT);
 };
 
 /**
@@ -362,6 +406,8 @@ export interface BorderMark {
   cap?: 'butt' | 'round';
   /** Fill with the even-odd rule (the film strip's ring). */
   evenodd?: true;
+  /** 0..1, below 1 only (an open edge's feather): SVG opacity on the path, canvas globalAlpha for the call. */
+  opacity?: number;
 }
 
 /** mulberry32: a small deterministic PRNG (the same seed gives the same border forever). */
@@ -406,12 +452,26 @@ const perimeter = (r: UnitRect, step: number, offset: (k: number, edge: number) 
  * The marks that draw a frame's border, in page units (W = border width × COMPOSE_UNIT). Deterministic per seed: the
  * SVG and the canvas draw these very paths. 'clean' (and an absent style) is one straight stroked outline.
  */
-export const borderMarks = (piece: Pick<ComposePiece, 'dst' | 'radius' | 'border'>, aspect: number, paper = '#ffffff'): BorderMark[] => {
+export const borderMarks = (piece: Pick<ComposePiece, 'dst' | 'radius' | 'border' | 'shape'>, aspect: number, paper = '#ffffff'): BorderMark[] => {
   const border = piece.border;
   if (!border) return [];
   const r = unitRect(piece.dst, aspect);
   const W = Math.max(0.25, border.w * COMPOSE_UNIT);
   const color = border.color;
+  // LAY-2: a shaped cell's border follows its shape, one line (dashed keeps its dash; the drawn looks are rectangles).
+  const shaped = cellPathD(r, piece.shape);
+  if (shaped) {
+    const dashed = border.style === 'dashed';
+    return [
+      {
+        d: shaped,
+        stroke: color,
+        strokeW: r2(border.style === 'double' ? W * 0.75 : W),
+        join: piece.shape?.kind === 'ellipse' ? 'round' : 'miter',
+        ...(dashed ? { dash: [r2(W * 3.5), r2(W * 2.2)], cap: 'butt' as const } : {})
+      }
+    ];
+  }
   const radius = piece.radius * COMPOSE_UNIT;
   const rand = rng(border.seed);
   const jit = (amp: number) => (rand() - 0.5) * 2 * amp;
@@ -488,4 +548,44 @@ export const borderMarks = (piece: Pick<ComposePiece, 'dst' | 'radius' | 'border
     default:
       return [{ d: rectPathD(r.x, r.y, r.w, r.h, radius), stroke: color, strokeW: r2(W), join: 'miter' }];
   }
+};
+
+// ── LAY-2 cells: shadow under a frame, feather inside an open edge ─────────────────────────────────────────────────
+
+/**
+ * The page's offset shadow under one frame: its outline moved by (dx, dy) and filled (dx and dy are page fractions of
+ * the page WIDTH, as border widths are). Drawn before the picture, outside its clip. Empty without a shadow.
+ */
+export const shadowMarks = (piece: Pick<ComposePiece, 'dst' | 'radius' | 'shape' | 'shadow'>, aspect: number): BorderMark[] => {
+  const sh = piece.shadow;
+  if (!sh || (!sh.dx && !sh.dy)) return [];
+  const r = unitRect(piece.dst, aspect);
+  const moved = { x: r.x + sh.dx * COMPOSE_UNIT, y: r.y + sh.dy * COMPOSE_UNIT, w: r.w, h: r.h };
+  return [{ d: cellPathD(moved, piece.shape) ?? rectPathD(moved.x, moved.y, moved.w, moved.h, piece.radius * COMPOSE_UNIT), fill: sh.color }];
+};
+
+/** How many paper strokes an open edge's feather is made of, and its depth (a share of the cell's shorter side). */
+export const FEATHER_STEPS = 6;
+export const FEATHER_DEPTH = 0.07;
+
+/**
+ * An open edge: the picture fades into the paper over FEATHER_DEPTH of the cell's shorter side. Paper strokes along the
+ * outline, widest and faintest first, drawn INSIDE the frame's clip after the picture (so they never touch a
+ * neighbour), each at the same opacity: the nearer the edge, the more of them overlap. Deterministic, no gradient: the
+ * SVG and the canvas draw the very same strokes. Empty for any other edge.
+ */
+export const featherMarks = (piece: Pick<ComposePiece, 'dst' | 'radius' | 'shape' | 'edge'>, aspect: number, paper = '#ffffff'): BorderMark[] => {
+  if (piece.edge !== 'open') return [];
+  const r = unitRect(piece.dst, aspect);
+  const depth = Math.max(2, Math.min(r.w, r.h) * FEATHER_DEPTH);
+  const d = cellPathD(r, piece.shape) ?? rectPathD(r.x, r.y, r.w, r.h, piece.radius * COMPOSE_UNIT);
+  const join = piece.shape?.kind === 'ellipse' ? ('round' as const) : ('miter' as const);
+  const out: BorderMark[] = [];
+  for (let i = 0; i < FEATHER_STEPS; i += 1) {
+    // Half of each stroke lies inside the clip: the widest reaches `depth` in, the last one only the very edge.
+    const reach = depth * (1 - i / FEATHER_STEPS);
+    out.push({ d, stroke: paper, strokeW: r2(reach * 2), join, opacity: 0.32 });
+  }
+  out.push({ d, stroke: paper, strokeW: r2(Math.max(1, depth * 0.12)), join });
+  return out;
 };
