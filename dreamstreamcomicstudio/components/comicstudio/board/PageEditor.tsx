@@ -39,6 +39,7 @@ import {
   EyeOff,
   Languages,
   Layers,
+  LayoutGrid,
   Lock,
   MessageSquare,
   MousePointer2,
@@ -57,7 +58,8 @@ import {
   WandSparkles,
   X
 } from 'lucide-react';
-import { findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
+import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
+import { isComposed } from '../../../shared/comic/composition/family';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
@@ -169,6 +171,8 @@ import {
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
 const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
+/** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
+const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 
 type Mode = EditorMode;
 
@@ -870,6 +874,10 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
+  // Page layouts: the Layout sheet, on a book the Director lays out, for a page with panels that are not drawn one by one.
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const layoutAnchor = useRef<HTMLSpanElement>(null);
+  const canLayout = isComposed(doc) && sourcePage.panels.length > 0 && artModeOf(sourcePage) !== 'panels' && !busy;
   // A take that failed the content check is never shown or sent anywhere: it can be redrawn safer,
   // re-checked or swapped for an earlier version — not marked up, AI-edited, fitted or lettered.
   const artBlocked = drawn && !canServeToOwner(sourcePage.render.asset);
@@ -2247,6 +2255,18 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">Pick from {versions} versions</span>
               <span className={cx('shrink-0 font-semibold', TONE_TEXT.success)}>Free</span>
             </GhostButton>
+          )}
+          {canLayout && (
+            <span ref={layoutAnchor} className="inline-flex min-w-0">
+              <GhostButton size="sm" aria-expanded={layoutOpen} aria-label={`Layout for page ${sourcePage.n}`} data-testid="editor-layout" onClick={() => setLayoutOpen((o) => !o)} className="min-w-0">
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">Layout</span>
+              </GhostButton>
+            </span>
+          )}
+          {canLayout && layoutOpen && (
+            <Suspense fallback={null}>
+              <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} />
+            </Suspense>
           )}
           {overlayLettering && drawn && (
             <GhostButton

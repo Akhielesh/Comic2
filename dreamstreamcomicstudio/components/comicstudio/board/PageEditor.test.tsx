@@ -901,3 +901,21 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
     expect(studio.openPage).toHaveBeenCalledWith(null);
   });
 });
+
+describe('page layouts in the editor (docs/features/page-compositions.md)', () => {
+  it('a book the Director lays out offers the page’s Layout sheet from Page actions; an older book does not', async () => {
+    open('pg_1', makeSampleDoc((doc) => {
+      doc.format = { ...doc.format, layoutFamily: 'classic', layoutVariety: 'varied' };
+    }));
+    const button = screen.getByTestId('editor-layout');
+    expect(button).toHaveAccessibleName('Layout for page 1');
+    fireEvent.click(button);
+    expect(await screen.findByTestId('layout-sheet')).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Layouts for page 1' })).toBeInTheDocument();
+  });
+
+  it('an older book (no page family) keeps the editor exactly as it was', () => {
+    open();
+    expect(screen.queryByTestId('editor-layout')).toBeNull();
+  });
+});
