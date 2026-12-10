@@ -1508,6 +1508,10 @@ describe('caps (GET/POST projects)', () => {
     expect(composed.doc.format).toMatchObject({ layoutFamily: 'cinematic', layoutVariety: 'varied' });
     const bedtime = await (await api('/api/comic/projects', { user: 'admin-1', body: { title: 'Bedtime', kind: 'storybook' } })).json();
     expect(bedtime.doc.format).toMatchObject({ layoutFamily: 'picturebook', layoutVariety: 'steady' });
+    // LAY-4: the same switch gives a new comic a page design (Studio; a storybook gets Picture book). Off: none.
+    expect(plain.doc.pageDesign).toBeUndefined();
+    expect(composed.doc.pageDesign).toEqual({ id: 'studio' });
+    expect(bedtime.doc.pageDesign).toEqual({ id: 'picturebook' });
     // The usage read still reaches the answer's caps (it runs beside the store write, not before it).
     expect(composed.caps).toMatchObject({ admin: true, usage: { pctLeft: 64 } });
     expect(plain.caps).toMatchObject({ admin: false, usage: { pctLeft: 64 } });

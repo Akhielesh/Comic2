@@ -18,6 +18,7 @@ import { emptyRender, type Box, type ComicDoc, type Line, type Page, type Panel 
 import { estimateMeasure, letteringAspect, letteringSizer, outlineFill, type Measure } from './lettering/layout.js';
 import { resolveLetterStyle } from './lettering/style.js';
 import { PANEL_LIMITS } from './panelRules.js';
+import { designOf, routesToBand } from './composition/designs.js';
 // The word budget (the speech oracle) lives in panelRules.ts so the lettering engine can import it without a
 // cycle through this file; re-exported here unchanged.
 export { BALLOON_BASE, WORD_COST, wordBudget } from './panelRules.js';
@@ -59,8 +60,11 @@ export function needMeter(doc: ComicDoc, opts: Omit<NeedOptions, 'box'> = {}): N
   const sizer = letteringSizer(doc, EMPTY_PAGE, aspect, opts.measure ?? estimateMeasure);
   // Per line object: its starting width estimate and its need at each width (the placer's widths are few).
   const cache = new Map<Line, { text: string; kind: Line['kind']; est: number; fill: number; byWidth: Map<number, number> }>();
+  // LAY-4: a page design that sets captions (or name-tagged dialogue) under the art takes those lines off the picture.
+  const words = designOf(doc)?.words;
   const line = (l: Line, box?: Pick<Box, 'w'>): number => {
     if (!l || !normalizeLetteringText(l.text)) return 0;
+    if (words && routesToBand(words, l.kind)) return 0;
     let entry = cache.get(l);
     if (!entry || entry.text !== l.text || entry.kind !== l.kind) {
       const lang = l.lang || doc.format?.language || 'en';

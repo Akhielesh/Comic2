@@ -1631,3 +1631,22 @@ describe('composed pages: the writer names each page’s moment and the Director
     expect(revised.composition).toMatchObject({ id: mine, by: 'person' });
   });
 });
+
+describe('writer budget under a page design (LAY-4)', () => {
+  it('a design that sets words under the art says so, with the band’s word room; balloons and no design say nothing new', () => {
+    const plain = writerSystemPrompt(baseDoc());
+    expect(plain).not.toContain('under each page');
+    expect(writerSystemPrompt(baseDoc((d) => (d.pageDesign = { id: 'studio' })))).toBe(plain);
+    const story = writerSystemPrompt(baseDoc((d) => (d.pageDesign = { id: 'story_under' })));
+    expect(story).toMatch(/This book's captions are set as text under each page's art, not in balloons, so they cover none of the picture and do not count against the panel budget\. Keep those lines to about \d+ words a page together\./);
+    const tagged = writerSystemPrompt(baseDoc((d) => (d.pageDesign = { id: 'editorial' })));
+    expect(tagged).toContain("This book's captions and dialogue are set as text under each page's art");
+    // A Japanese book is measured by the plate, not counted in words.
+    const ja = writerSystemPrompt(baseDoc((d) => {
+      d.pageDesign = { id: 'story_under' };
+      d.format.language = 'ja';
+    }));
+    expect(ja).toContain('under each page');
+    expect(ja).not.toMatch(/about \d+ words a page together/);
+  });
+});

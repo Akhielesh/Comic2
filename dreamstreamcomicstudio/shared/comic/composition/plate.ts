@@ -1,0 +1,494 @@
+// The page plate (LAY-4, page-compositions.md § Page designs): what a page design draws around a page. Paper (a tone
+// and a seeded grain), margins, a running head, a page number, and, for the word designs, a band under the art where
+// the page's captions (and, name-tagged, its dialogue) are set as text instead of balloons.
+//
+// Pure and deterministic: the same nodes reach the SVG (reader, studio, public reader, print) and the canvas
+// (downloads), so every surface draws the same plate. The page itself — its drawing or frames and its balloons — is
+// drawn as today inside the live rect; the plate never moves a stored frame or balloon.
+//
+// Units: the plate is PLATE_W wide; its height follows the page's own aspect, the margins and the words band.
+
+import type { Box, ComicDoc, Line, LineKind, Page } from '../doc.js';
+import { scriptOf } from '../languages.js';
+import { estimateMeasure, type Measure } from '../lettering/layout.js';
+import { fontString, resolveLetteringFont } from '../lettering/fonts.js';
+import type { AnyFontId } from '../lettering/proFonts.js';
+import { speakerName, speakerTone } from '../lettering/speakers.js';
+import { wrapLines } from '../textLayout.js';
+import { designOf, PAPER_TONES, routesToBand, PLATE_INK, PLATE_INK_SOFT, TYPE_FACES, type ResolvedDesign } from './designs.js';
+
+export const PLATE_W = 1000;
+/** Type shrinks to this share of its size before the band is called crowded (and then grows to fit: no word is lost). */
+export const PLATE_SHRINK_FLOOR = 0.85;
+const SHRINK_STEPS: readonly number[] = [1, 0.95, 0.9, PLATE_SHRINK_FLOOR];
+/** Story text size per design words (plate px at PLATE_W). */
+const BODY_PX: Readonly<Record<'tagged_strips' | 'prose_under' | 'captions_under', number>> = { tagged_strips: 21, prose_under: 25, captions_under: 20 };
+const HEAD_PX = 17;
+const FOLIO_PX = 17;
+/** At most this share of the band's width for a speaker's name column. */
+const TAG_COL_MAX = 0.28;
+const GRAIN_SPECKS = 260;
+
+type Align = 'left' | 'center' | 'right';
+
+/** One thing the plate draws, in plate px. `part` says whether it is furniture (hidden from readers' assistive tech
+ *  and from Guided View) or the page's own words (read aloud). */
+export type PlateNode =
+  | { kind: 'rect'; part: 'paper'; x: number; y: number; w: number; h: number; fill: string }
+  | { kind: 'path'; part: 'paper' | 'furniture'; d: string; fill?: string; stroke?: string; sw?: number; opacity?: number }
+  | {
+      kind: 'text';
+      part: 'furniture' | 'words';
+      x: number;
+      /** Baseline. */
+      y: number;
+      text: string;
+      /** CSS / canvas font shorthand (fontString). */
+      font: string;
+      fontId: AnyFontId;
+      px: number;
+      weight: number;
+      italic: boolean;
+      fill: string;
+      align: Align;
+      dir: 'ltr' | 'rtl';
+      lang: string;
+      /** Letter spacing in plate px (small caps heads). */
+      spacing?: number;
+      /** The line this text sets (words only). */
+      lineId?: string;
+    };
+
+/** A line set in the band. */
+export interface BandLine {
+  lineId: string;
+  kind: LineKind;
+  text: string;
+  speakerId?: string;
+}
+
+export interface Plate {
+  design: ResolvedDesign;
+  w: number;
+  h: number;
+  /** Outer width / height: the page's shape with its plate. */
+  aspect: number;
+  /** Where the page as drawn sits, as fractions of the plate's width and height. */
+  live: Box;
+  /** The lines the band sets (not drawn as balloons). */
+  routed: string[];
+  /** The band under the art in plate px, when the design sets words there. */
+  band?: { x: number; y: number; w: number; h: number; scale: number; crowded: boolean };
+  nodes: PlateNode[];
+  /** Faces the plate letters with (for a download to load before drawing). */
+  faces: { fontId: AnyFontId; weight: number; italic: boolean }[];
+}
+
+/** The page's lines a design sets in its band, in reading order (panel order, then line order). SFX never leave the art. */
+export function bandLines(design: Pick<ResolvedDesign, 'words'>, page: Pick<Page, 'panels'>): BandLine[] {
+  if (design.words === 'balloons') return [];
+  const out: BandLine[] = [];
+  for (const panel of page.panels ?? []) {
+    for (const line of panel.lines ?? []) {
+      const text = typeof line.text === 'string' ? line.text.trim() : '';
+      if (!text) continue;
+      if (routesToBand(design.words, line.kind)) out.push({ lineId: line.id, kind: line.kind, text, ...(line.speakerId ? { speakerId: line.speakerId } : {}) });
+    }
+  }
+  return out;
+}
+
+/** The page without the lines its band sets: what the balloon layer letters (same ids for everything else). */
+export function withoutBandLines<P extends Pick<Page, 'panels' | 'balloons'>>(page: P, routed: readonly string[]): P {
+  if (!routed.length) return page;
+  const gone = new Set(routed);
+  return {
+    ...page,
+    panels: page.panels.map((p) => (p.lines.some((l) => gone.has(l.id)) ? { ...p, lines: p.lines.filter((l: Line) => !gone.has(l.id)) } : p)),
+    balloons: (page.balloons ?? []).filter((b) => !gone.has(b.lineId))
+  };
+}
+
+// ── Grain: a seeded scatter of specks (deterministic: same page, same grain everywhere) ────────────────────────────
+
+const mulberry32 = (seed: number) => {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+const seedText = (text: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h | 0;
+};
+const r1 = (n: number): number => Math.round(n * 10) / 10;
+
+/** The grain as one path of tiny squares over the whole plate (the art is drawn over it). */
+export const grainPath = (w: number, h: number, seed: number): string => {
+  const rnd = mulberry32(seed);
+  const n = Math.round(GRAIN_SPECKS * (h / w));
+  let d = '';
+  for (let i = 0; i < n; i += 1) {
+    const x = r1(rnd() * w);
+    const y = r1(rnd() * h);
+    const s = r1(0.8 + rnd() * 1.6);
+    d += `M${x} ${y}h${s}v${s}h${-s}z`;
+  }
+  return d;
+};
+
+// ── Words band ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+interface BandSetting {
+  nodes: PlateNode[];
+  height: number;
+  faces: Plate['faces'];
+}
+
+const textCaseFor = (design: Pick<ResolvedDesign, 'type'>, s: string, lang: string): string =>
+  design.type === 'editorial' && !scriptOf(lang).caseless ? s.toLocaleUpperCase(lang) : s;
+
+/** Sets the band's lines at `scale` inside a column `w` wide starting at (x, y). Returns nodes and the height used. */
+function setBand(doc: ComicDoc, design: ResolvedDesign, lines: readonly BandLine[], x: number, y: number, w: number, scale: number, measure: Measure): BandSetting {
+  const lang = doc.format?.language || 'en';
+  const spec = scriptOf(lang);
+  const rtl = spec.dir === 'rtl';
+  const faces = TYPE_FACES[design.type];
+  const words = design.words === 'balloons' ? 'prose_under' : design.words;
+  const px = Math.round(BODY_PX[words] * scale * 10) / 10;
+  const lh = px * Math.max(1.3, spec.lineHeight) * 1.04;
+  const gap = px * 0.55;
+  const nodes: PlateNode[] = [];
+  const used: Plate['faces'] = [];
+  const face = (kind: LineKind, weight: number, italic: boolean) => {
+    const f = resolveLetteringFont(faces.body as AnyFontId, kind, lang, { weight, italic });
+    if (!used.some((u) => u.fontId === f.fontId && u.weight === f.weight && u.italic === f.italic)) used.push({ fontId: f.fontId, weight: f.weight, italic: f.italic });
+    return f;
+  };
+  // A name column for name-tagged lines: as wide as the longest name, at most TAG_COL_MAX of the band.
+  const tagged = words === 'tagged_strips';
+  const tagFace = face('speech', 700, false);
+  const tagPx = px * 0.82;
+  const tagFont = fontString(tagFace.fontId, tagPx, tagFace.weight, false);
+  let tagW = 0;
+  if (tagged) {
+    for (const l of lines) {
+      const name = l.speakerId ? textCaseFor({ type: 'editorial' }, speakerName(doc, l.speakerId), lang) : '';
+      if (name) tagW = Math.max(tagW, measure(name, tagFont) + tagPx * 0.9);
+    }
+    tagW = Math.min(tagW, w * TAG_COL_MAX);
+  }
+  let cy = y;
+  lines.forEach((l, i) => {
+    const caption = l.kind === 'caption';
+    const italic = caption && words === 'captions_under' && faces.captionItalic;
+    const f = face(caption ? 'caption' : 'speech', faces.bodyWeight, italic);
+    const font = fontString(f.fontId, px, f.weight, f.italic);
+    const textX = tagged && tagW > 0 ? (rtl ? x : x + tagW) : x;
+    const colW = tagged && tagW > 0 ? w - tagW : w;
+    const align: Align = words === 'captions_under' ? 'center' : rtl ? 'right' : 'left';
+    const wrapped = wrapLines(l.text, lang, colW, (s) => measure(s, font));
+    if (i > 0) cy += gap;
+    const first = cy + px;
+    if (tagged && l.speakerId) {
+      const name = textCaseFor({ type: 'editorial' }, speakerName(doc, l.speakerId), lang);
+      if (name) {
+        nodes.push({
+          kind: 'text',
+          part: 'words',
+          x: rtl ? x + w : x,
+          y: first,
+          text: name,
+          font: tagFont,
+          fontId: tagFace.fontId,
+          px: tagPx,
+          weight: tagFace.weight,
+          italic: false,
+          fill: speakerTone(doc, l.speakerId),
+          align: rtl ? 'right' : 'left',
+          dir: spec.dir,
+          lang,
+          lineId: l.lineId
+        });
+      }
+    }
+    wrapped.forEach((row, k) => {
+      const ax = align === 'center' ? textX + colW / 2 : align === 'right' ? textX + colW : textX;
+      nodes.push({
+        kind: 'text',
+        part: 'words',
+        x: r1(ax),
+        y: r1(first + k * lh),
+        text: row,
+        font,
+        fontId: f.fontId,
+        px,
+        weight: f.weight,
+        italic: f.italic,
+        fill: PLATE_INK,
+        align,
+        dir: spec.dir,
+        lang,
+        lineId: l.lineId
+      });
+    });
+    cy = first + (wrapped.length - 1) * lh + px * 0.32;
+  });
+  return { nodes, height: cy - y, faces: used };
+}
+
+// ── The plate ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The chapter a page sits in: its own chapter title, else the last one before it. */
+const chapterOf = (doc: Pick<ComicDoc, 'pages'>, page: Pick<Page, 'id'>): string => {
+  let title = '';
+  for (const p of doc.pages ?? []) {
+    if (p.chapterTitle && p.chapterTitle.trim()) title = p.chapterTitle.trim();
+    if (p.id === page.id) break;
+  }
+  return title;
+};
+
+const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+export interface PlateOptions {
+  measure?: Measure;
+}
+
+/**
+ * The plate a page is drawn on, or null when the comic has no design (Classic, a handmade book, a webtoon): then the
+ * page is drawn exactly as today. `innerAspect` is the page as drawn (its picture's or its frames' width / height).
+ */
+export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: PlateOptions = {}): Plate | null {
+  const design = designOf(doc);
+  if (!design || !(innerAspect > 0) || !Number.isFinite(innerAspect)) return null;
+  const measure = opts.measure ?? estimateMeasure;
+  const W = PLATE_W;
+  const lang = doc.format?.language || 'en';
+  const spec = scriptOf(lang);
+  const rtlBook = doc.format?.readingDirection === 'rtl';
+  const side = design.margin.side * W;
+  const top = design.margin.top * W;
+  const bottom = design.margin.bottom * W;
+  const liveW = W - 2 * side;
+  const liveH = liveW / innerAspect;
+  const faces: Plate['faces'] = [];
+
+  // The band: the design's minimum on every page (pages stay one size); grown to fit; type shrinks to the floor; then
+  // the band grows past its maximum rather than lose a word (and says crowded).
+  const lines = bandLines(design, page);
+  const routed = lines.map((l) => l.lineId);
+  const usesBand = design.words !== 'balloons' && design.band.max > 0;
+  let band: Plate['band'];
+  let bandNodes: PlateNode[] = [];
+  if (usesBand) {
+    const pad = 0.022 * W;
+    const by = top + liveH + pad;
+    const minH = design.band.min * W;
+    const maxH = design.band.max * W;
+    let chosen: BandSetting | undefined;
+    let scale = 1;
+    for (const s of SHRINK_STEPS) {
+      const set = setBand(doc, design, lines, side, by, liveW, s, measure);
+      chosen = set;
+      scale = s;
+      if (set.height <= maxH) break;
+    }
+    const crowded = !!chosen && chosen.height > maxH;
+    const h = Math.max(minH, chosen?.height ?? 0);
+    band = { x: side, y: by, w: liveW, h, scale, crowded };
+    bandNodes = chosen?.nodes ?? [];
+    for (const f of chosen?.faces ?? []) faces.push(f);
+  }
+  const H = Math.round((band ? band.y + band.h : top + liveH) + bottom);
+
+  const nodes: PlateNode[] = [];
+  const paper = PAPER_TONES[design.paper] ?? '#ffffff';
+  nodes.push({ kind: 'rect', part: 'paper', x: 0, y: 0, w: W, h: H, fill: paper });
+  if (design.grain) nodes.push({ kind: 'path', part: 'paper', d: grainPath(W, H, seedText(`${doc.id}:${page.id}`)), fill: PLATE_INK, opacity: 0.07 });
+
+  // Furniture: running head (top, centred), page number (outer corner or centred; top or bottom). Hidden from
+  // assistive tech and from Guided View; the reader's own page count is what is announced.
+  const tf = TYPE_FACES[design.type];
+  const furnitureFace = (fontId: string, weight: number) => {
+    const f = resolveLetteringFont(fontId as AnyFontId, 'caption', lang, { weight, italic: false });
+    if (!faces.some((u) => u.fontId === f.fontId && u.weight === f.weight && !u.italic)) faces.push({ fontId: f.fontId, weight: f.weight, italic: false });
+    return f;
+  };
+  const headY = top * 0.56;
+  if (design.head !== 'none') {
+    const title = (doc.cover?.title || doc.brief?.title || '').trim();
+    const chapter = design.head === 'title_chapter' ? chapterOf(doc, page) : '';
+    const text = clip([title, chapter].filter(Boolean).join('  ·  '), 80);
+    if (text) {
+      const f = furnitureFace(tf.head, tf.headWeight);
+      const upper = !spec.caseless ? text.toLocaleUpperCase(lang) : text;
+      nodes.push({
+        kind: 'text',
+        part: 'furniture',
+        x: W / 2,
+        y: r1(headY),
+        text: upper,
+        font: fontString(f.fontId, HEAD_PX, f.weight, false),
+        fontId: f.fontId,
+        px: HEAD_PX,
+        weight: f.weight,
+        italic: false,
+        fill: PLATE_INK_SOFT,
+        align: 'center',
+        dir: spec.dir,
+        lang,
+        spacing: spec.allowLetterSpacing ? 2 : 0
+      });
+    }
+    if (design.rule) {
+      const y = r1(top * 0.78);
+      nodes.push({ kind: 'path', part: 'furniture', d: `M${r1(side)} ${y}H${r1(W - side)}`, stroke: PLATE_INK_SOFT, sw: 1, opacity: 0.55 });
+    }
+  }
+  if (design.folio !== 'none' && Number.isFinite(page.n)) {
+    const f = furnitureFace(tf.body, 400);
+    // Page 1 is a right-hand page in a left-to-right book (a left-hand one in a right-to-left book).
+    const recto = page.n % 2 === 1;
+    const outerRight = rtlBook ? !recto : recto;
+    const x = design.folio === 'center' ? W / 2 : outerRight ? W - side : side;
+    const align: Align = design.folio === 'center' ? 'center' : outerRight ? 'right' : 'left';
+    const y = design.folioAt === 'top' ? headY : H - bottom * 0.42;
+    nodes.push({
+      kind: 'text',
+      part: 'furniture',
+      x: r1(x),
+      y: r1(y),
+      text: String(page.n),
+      font: fontString(f.fontId, FOLIO_PX, f.weight, false),
+      fontId: f.fontId,
+      px: FOLIO_PX,
+      weight: f.weight,
+      italic: false,
+      fill: PLATE_INK_SOFT,
+      align,
+      dir: 'ltr',
+      lang
+    });
+  }
+  nodes.push(...bandNodes);
+
+  return {
+    design,
+    w: W,
+    h: H,
+    aspect: W / H,
+    live: { x: side / W, y: top / H, w: liveW / W, h: liveH / H },
+    routed,
+    ...(band ? { band } : {}),
+    nodes,
+    faces
+  };
+}
+
+// ── SVG ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** SVG text-anchor for a visual alignment (an RTL run starts at its right end). */
+export const svgAnchor = (align: Align, dir: 'ltr' | 'rtl'): 'start' | 'middle' | 'end' =>
+  align === 'center' ? 'middle' : (align === 'left') === (dir === 'ltr') ? 'start' : 'end';
+
+/** One node as SVG markup (print and the studio draw the same). */
+export const plateNodeMarkup = (n: PlateNode): string => {
+  if (n.kind === 'rect') return `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="${n.fill}"/>`;
+  if (n.kind === 'path') {
+    const attrs = [`d="${n.d}"`, `fill="${n.fill ?? 'none'}"`];
+    if (n.stroke) attrs.push(`stroke="${n.stroke}"`, `stroke-width="${n.sw ?? 1}"`);
+    if (n.opacity !== undefined) attrs.push(`opacity="${n.opacity}"`);
+    return `<path ${attrs.join(' ')}/>`;
+  }
+  const attrs = [
+    `x="${n.x}"`,
+    `y="${n.y}"`,
+    `font-family="${esc(n.font.replace(/^.*?\d+(?:\.\d+)?px\s+/, ''))}"`,
+    `font-size="${n.px}"`,
+    `font-weight="${n.weight}"`,
+    ...(n.italic ? ['font-style="italic"'] : []),
+    `fill="${n.fill}"`,
+    `text-anchor="${svgAnchor(n.align, n.dir)}"`,
+    ...(n.dir === 'rtl' ? ['direction="rtl"'] : []),
+    ...(n.spacing ? [`letter-spacing="${n.spacing}"`] : []),
+    `xml:lang="${esc(n.lang)}"`
+  ];
+  return `<text ${attrs.join(' ')}>${esc(n.text)}</text>`;
+};
+
+/**
+ * The plate as one SVG group of markup in plate px: paper and furniture hidden from assistive tech, the band's words
+ * kept readable. `inner` (the page as drawn, already in plate px at the live rect) goes between paper and furniture.
+ */
+export const plateSvgMarkup = (plate: Plate, inner = ''): string => {
+  const paper = plate.nodes.filter((n) => n.part === 'paper').map(plateNodeMarkup).join('');
+  const furniture = plate.nodes.filter((n) => n.part === 'furniture').map(plateNodeMarkup).join('');
+  const words = plate.nodes.filter((n) => n.part === 'words').map(plateNodeMarkup).join('');
+  return `<g aria-hidden="true">${paper}</g>${inner}<g aria-hidden="true">${furniture}</g>${words ? `<g>${words}</g>` : ''}`;
+};
+
+// ── Canvas ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The canvas calls the plate needs (a structural subset of CanvasRenderingContext2D, so tests can record them). */
+export interface PlateCanvas {
+  fillStyle: unknown;
+  strokeStyle: unknown;
+  lineWidth: number;
+  globalAlpha: number;
+  font: string;
+  textAlign: string;
+  direction?: string;
+  letterSpacing?: string;
+  save(): void;
+  restore(): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
+  fillText(text: string, x: number, y: number): void;
+  fill(path: unknown): void;
+  stroke(path: unknown): void;
+}
+
+/** Draws plate nodes of the given parts at `scale` (canvas px per plate px). `makePath` builds a Path2D from `d`. */
+export function drawPlateNodes(ctx: PlateCanvas, plate: Plate, parts: readonly PlateNode['part'][], scale: number, makePath: (d: string) => unknown): void {
+  for (const n of plate.nodes) {
+    if (!parts.includes(n.part)) continue;
+    ctx.save();
+    if (n.kind === 'rect') {
+      ctx.fillStyle = n.fill;
+      ctx.fillRect(n.x * scale, n.y * scale, n.w * scale, n.h * scale);
+    } else if (n.kind === 'path') {
+      ctx.globalAlpha = n.opacity ?? 1;
+      const p = makePath(scaledPath(n.d, scale));
+      if (n.fill) {
+        ctx.fillStyle = n.fill;
+        ctx.fill(p);
+      }
+      if (n.stroke) {
+        ctx.strokeStyle = n.stroke;
+        ctx.lineWidth = (n.sw ?? 1) * scale;
+        ctx.stroke(p);
+      }
+    } else {
+      ctx.fillStyle = n.fill;
+      ctx.font = n.font.replace(/(\d+(?:\.\d+)?)px/, (_, v) => `${Math.round(Number(v) * scale * 100) / 100}px`);
+      ctx.textAlign = n.align;
+      ctx.direction = n.dir;
+      if (n.spacing) ctx.letterSpacing = `${n.spacing * scale}px`;
+      ctx.fillText(n.text, n.x * scale, n.y * scale);
+    }
+    ctx.restore();
+  }
+}
+
+/** A path's numbers scaled (the plate's paths are absolute M/H/V/h/v/z commands with plain numbers). */
+export const scaledPath = (d: string, scale: number): string =>
+  scale === 1 ? d : d.replace(/-?\d+(?:\.\d+)?/g, (v) => String(Math.round(Number(v) * scale * 100) / 100));

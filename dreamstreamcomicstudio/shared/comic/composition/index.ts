@@ -16,3 +16,6 @@ export * from './draftLines.js';
 export * from './hint.js';
 export * from './change.js';
 export * from './cells.js';
+export * from './designs.js';
+export * from './designOps.js';
+export * from './plate.js';

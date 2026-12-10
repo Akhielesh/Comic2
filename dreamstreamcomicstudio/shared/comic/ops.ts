@@ -150,6 +150,7 @@ export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch,
 // --- Your drawings lead: who leads the look, the sample strip, the measured hand ---
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
+import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
@@ -328,7 +329,9 @@ export type DocOp =
   // --- Your drawings lead (style/ops.ts): client style_lead / style_sample; server style_profile ---
   | StyleSampleOp
   // --- Composed pages (composition/ops.ts): a page's composition, layout sentence and sizes together ---
-  | CompositionOp;
+  | CompositionOp
+  // --- Page designs (composition/designOps.ts): the plate drawn around every page ---
+  | DesignOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -609,6 +612,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   ...STYLE_CLIENT_OPS,
   // --- Composed pages: a page's composition, catalog ids and bounded numbers only (server/src/comic/sanitize/panels.ts) ---
   ...COMPOSITION_CLIENT_OPS,
+  // --- Page designs: catalog ids and known words only (server/src/comic/sanitize/panels.ts) ---
+  ...DESIGN_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -2542,6 +2547,8 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return applyStyleOp(doc, op);
     case 'page_composition':
       return applyCompositionOp(doc, op);
+    case 'page_design':
+      return applyDesignOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

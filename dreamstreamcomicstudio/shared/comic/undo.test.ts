@@ -125,7 +125,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Studio Originals as looks (STY-5): which source a trait follows, "Mix them" ---
     'style_mix',
     // --- Composed pages (LAY-1): a page's composition, sentence and sizes together ---
-    'page_composition'
+    'page_composition',
+    // --- Page designs (LAY-4): the book's paper, margins, words outside the art, type and furniture ---
+    'page_design'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -396,6 +398,12 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
       const params = entry.params.mirror && chance(0.4) ? { mirror: true as const } : entry.params.hero && chance(0.4) ? { hero: 1 + Math.floor(r() * entry.panels) } : undefined;
       return { op: 'page_composition', pageId: page.id, composition: { id: entry.id, v: 1, by: pick(['director', 'person'] as const), ...(params ? { params } : {}) } };
     }
+    case 'page_design':
+      return pick<DocOp>([
+        { op: 'page_design', design: { id: pick(['studio', 'classic', 'picturebook', 'editorial', 'story_under', 'manga_margin', 'poster'] as const) } },
+        { op: 'page_design', design: { id: 'picturebook', paper: 'kraft', words: 'tagged_strips', frames: 'shadow', folio: 'none', head: 'title' } },
+        { op: 'page_design', design: null }
+      ]);
     case 'style_mix':
       return pick([
         { op: 'style_mix', axis: pick(['colour', 'lines', 'fill'] as const), from: pick(['samples', 'original', null] as const) },
@@ -433,7 +441,7 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
 }
 
 describe('inverseOps (contract §6)', () => {
-  it('property: 800 random patchable sequences on two fixtures undo exactly (wire equality)', () => {
+  it('property: 1200 random patchable sequences on three fixtures undo exactly (wire equality)', () => {
     // Ship 2 (K2b): each fixture carries a check finding on its first drawn page and a scene, so `finding` and `scene`
     // ops have something to change (no client op creates a finding).
     const withShip2Seed = (doc: ComicDoc): ComicDoc => {
@@ -504,11 +512,12 @@ describe('inverseOps (contract §6)', () => {
           original: originalLookOf(ORIGINAL_STYLE_KITS.harbor)
         }
       }], 1);
-    const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4()))];
+    // The third is a printed book (no handmade photos), so the ops a handmade book refuses (a page design, LAY-4) run too.
+    const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4())), withLookSeed(sampleV5())];
     let checked = 0;
     let effective = 0;
     const kinds = new Set<string>();
-    // 400 seeds × 2 fixtures: enough sequences that a page is deleted and then restored within one, for every op the pool holds.
+    // 400 seeds × 3 fixtures: enough sequences that a page is deleted and then restored within one, for every op the pool holds.
     for (let seed = 1; seed <= 400; seed += 1) {
       for (const fixture of fixtures) {
         const r = mulberry32(seed * 7919 + fixtures.indexOf(fixture));
@@ -542,7 +551,7 @@ describe('inverseOps (contract §6)', () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(800);
+    expect(checked).toBe(1200);
     // The generator must mostly produce ops that really change the doc, across every patchable op kind
     // except render_use (whose inverse restores the asset but not the exact history order; tested below).
     expect(effective).toBeGreaterThan(1200);

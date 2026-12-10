@@ -27,6 +27,7 @@ import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
 import { pageContextHash } from './continuity.js';
 import { drawnLookOf } from './style/drawnLook.js';
+import { designFrameStyle } from './composition/designs.js';
 import { COMPOSE_LIMITS, CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
 import { normalizeOutageOption, type OutageOption } from './modelHealth.js';
 import { normalizeComicResearch, type ComicResearchResults } from './research.js';
@@ -531,6 +532,36 @@ export interface PageComposition {
   shapes?: Record<string, CellShape>;
   edges?: Record<string, CellEdge>;
   shadow?: CellShadow;
+}
+
+// ── LAY-4 page designs: a plate drawn around each page (paper, margins, running head, page number, words under the
+// art). Ids and enums only; the catalog is shared/comic/composition/designs.ts. Never part of any spec hash. ──
+export type PageDesignId = 'studio' | 'classic' | 'picturebook' | 'editorial' | 'story_under' | 'manga_margin' | 'poster';
+export const PAGE_DESIGN_IDS: readonly PageDesignId[] = ['studio', 'classic', 'picturebook', 'editorial', 'story_under', 'manga_margin', 'poster'];
+export type PaperId = 'white' | 'cream' | 'newsprint' | 'mist' | 'kraft';
+export const PAPER_IDS: readonly PaperId[] = ['white', 'cream', 'newsprint', 'mist', 'kraft'];
+/** Where the words go: in balloons (today), or into a band under the art (story text, captions, name-tagged lines). */
+export type DesignWords = 'balloons' | 'tagged_strips' | 'prose_under' | 'captions_under';
+export const DESIGN_WORDS: readonly DesignWords[] = ['balloons', 'tagged_strips', 'prose_under', 'captions_under'];
+export type DesignType = 'comic' | 'book' | 'editorial' | 'handwritten';
+export const DESIGN_TYPES: readonly DesignType[] = ['comic', 'book', 'editorial', 'handwritten'];
+export type DesignFrames = 'clean' | 'brush' | 'rough' | 'none' | 'soft' | 'shadow';
+export const DESIGN_FRAMES: readonly DesignFrames[] = ['clean', 'brush', 'rough', 'none', 'soft', 'shadow'];
+export type DesignFolio = 'outer' | 'center' | 'none';
+export const DESIGN_FOLIOS: readonly DesignFolio[] = ['outer', 'center', 'none'];
+export type DesignHead = 'title' | 'title_chapter' | 'none';
+export const DESIGN_HEADS: readonly DesignHead[] = ['title', 'title_chapter', 'none'];
+
+/** A comic's page design: a catalog id and the person's tweaks (each absent = the design's own). */
+export interface PageDesign {
+  id: PageDesignId;
+  paper?: PaperId;
+  grain?: boolean;
+  words?: DesignWords;
+  type?: DesignType;
+  frames?: DesignFrames;
+  folio?: DesignFolio;
+  head?: DesignHead;
 }
 
 /** Raw material the user supplied (a pasted script, story, or notes). */
@@ -2026,6 +2057,8 @@ export interface ComicDoc {
   memory?: string;
   /** Always filled by normalizeDoc; read via letterStyleOf(). */
   letterStyle?: LetteringStyle;
+  /** LAY-4: the page design drawn around every page (absent = Classic: the page as drawn, exactly as before). */
+  pageDesign?: PageDesign;
   book?: BookSettings;
   reader?: ReaderSettings;
   /** Newest first, cap MAX_ARCHIVE (oldest unstarred + unreferenced evicted). */
@@ -3115,6 +3148,25 @@ export const normalizePageComposition = (raw: unknown, panels: number, panelIds?
   return out;
 };
 
+/**
+ * LAY-4: a page design kept only as catalog ids and known words (a stored design is never free text; unknown keys
+ * go). An unknown id drops the whole design (the page is then shown as drawn). Idempotent.
+ */
+export const normalizePageDesign = (raw: unknown): PageDesign | undefined => {
+  if (!isObject(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!isOneOf(PAGE_DESIGN_IDS, r.id)) return undefined;
+  const out: PageDesign = { id: r.id };
+  if (isOneOf(PAPER_IDS, r.paper)) out.paper = r.paper;
+  if (typeof r.grain === 'boolean') out.grain = r.grain;
+  if (isOneOf(DESIGN_WORDS, r.words)) out.words = r.words;
+  if (isOneOf(DESIGN_TYPES, r.type)) out.type = r.type;
+  if (isOneOf(DESIGN_FRAMES, r.frames)) out.frames = r.frames;
+  if (isOneOf(DESIGN_FOLIOS, r.folio)) out.folio = r.folio;
+  if (isOneOf(DESIGN_HEADS, r.head)) out.head = r.head;
+  return out;
+};
+
 /** The format's layout family and variety kept only when known (absent stays absent: older comics are unchanged). */
 const normalizeFormatLayout = (format: Format): Format => {
   if (format.layoutFamily === undefined && format.layoutVariety === undefined) return format;
@@ -3736,6 +3788,10 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   // ── v5 additions: explicit assignment (R3) ──
   // missing/invalid → { presetId: 'classic' } (NO auto). Load: Pro keys and `named` a newer build stored are kept.
   doc.letterStyle = sanitizeLetteringStyle(input.letterStyle, { keepStoredPro: true });
+  // LAY-4: kept only when well formed (absent stays absent: older comics are unchanged).
+  const pageDesign = normalizePageDesign(input.pageDesign);
+  if (pageDesign) doc.pageDesign = pageDesign;
+  else delete doc.pageDesign;
   doc.book = pickBook(input.book); // storybook plates default is applied only on create / set_format
   doc.reader = pickReader(input.reader);
   doc.archive = asArray<ArchivedVersion>(input.archive).filter(
@@ -3799,8 +3855,13 @@ export const imageModelOf = (doc: ComicDoc): ImageModelLock | undefined => doc.i
 // --- Ship 2 (K2a; pro plan §5.2) ---
 export const scenesOf = (doc: Pick<ComicDoc, 'scenes'>): Scene[] => doc.scenes ?? [];
 export const consistencyOf = (doc: Pick<ComicDoc, 'consistency'>): ConsistencySettings => doc.consistency ?? {};
-/** The page's full frame style (each missing field is its DEFAULT_FRAME_STYLE value). */
-export const frameStyleOf = (page: Pick<Page, 'frameStyle'>): FrameStyle => (page.frameStyle ? { ...DEFAULT_FRAME_STYLE, ...page.frameStyle } : DEFAULT_FRAME_STYLE);
+/**
+ * The page's full frame style: its own stored frame style (each missing field is its DEFAULT_FRAME_STYLE value); else,
+ * with the comic passed, its page design's frame look (LAY-4: border, corners, paper; gutter and margin stay the
+ * defaults, so no stored frame moves); else DEFAULT_FRAME_STYLE. Without a design this is exactly as before.
+ */
+export const frameStyleOf = (page: Pick<Page, 'frameStyle'>, doc?: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format' | 'style'>): FrameStyle =>
+  page.frameStyle ? { ...DEFAULT_FRAME_STYLE, ...page.frameStyle } : designFrameStyle(doc) ?? DEFAULT_FRAME_STYLE;
 /** Every stored overlay of the page, opaque ones included (ids, caps, paths). To draw or list them use knownLayersOf. */
 export const layersOf = (page: Pick<Page, 'layers'>): PageLayer[] => page.layers ?? [];
 /** The page's motion clips (Pro Edit; empty when it has none). */

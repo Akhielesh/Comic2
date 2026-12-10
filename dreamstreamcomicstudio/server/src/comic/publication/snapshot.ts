@@ -45,6 +45,7 @@ import {
 } from '../../../../shared/comic/doc.js';
 import { normalizeAssetLibRef } from '../../../../shared/comic/assets/index.js';
 import { publicCoverOf } from '../../../../shared/comic/handmade/publicCover.js';
+import { publicPageDesign } from '../../../../shared/comic/composition/designs.js';
 import { PRO_FLAG_ENV, readerMotionStage } from '../../../../shared/comic/capabilities.js';
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
 import { i18nOf, lineSourceHash, localizeDoc, publicI18n } from '../../../../shared/comic/i18n.js';
@@ -595,6 +596,10 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
     conversation: []
   };
   if (doc.letterStyle) snapshot.letterStyle = plain(doc.letterStyle);
+  // LAY-4: the page design readers draw around each page, allow-listed to catalog ids and known words (its frame look
+  // resolved here: a public copy carries no style read).
+  const design = publicPageDesign(doc);
+  if (design) snapshot.pageDesign = design;
   if (doc.book) snapshot.book = plain(publicBook(doc.book));
   if (doc.reader) snapshot.reader = plain(doc.reader);
   snapshot.i18n = onlyPublishedLines(publicI18n(i18nOf(doc), editions), pages, i18nOf(doc));
@@ -690,6 +695,8 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
     // or newly drawn sheet then reads as a change since publishing (the public page shows the published crops).
     ...(castPageShown(doc) ? { castPlate: castPlateMembers(doc).map((m) => [m.id, m.asset.path, m.role]) } : {}),
     letterStyle: doc.letterStyle,
+    // LAY-4: a page design, appended only when the comic has one, so every comic without it keeps its fingerprint.
+    ...(publicPageDesign(doc) ? { pageDesign: publicPageDesign(doc) } : {}),
     // When the owner's premiere played is the owner's own business: never a change since publishing.
     book: publicBook(doc.book),
     reader: doc.reader,

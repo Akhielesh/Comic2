@@ -601,3 +601,45 @@ describe('page_composition (LAY-2: who may pick, cells, Undo frames)', () => {
     rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id, { restore: { ...base, frames: [{ x: 2, y: 0, w: 1, h: 1 }, null] } })]), 400);
   });
 });
+
+describe('page_design (LAY-4: catalog ids and known words only)', () => {
+  const ON = { ...DEFAULT_CAPS, composedPages: true };
+  const designOp = (design: unknown) => ({ op: 'page_design', design });
+
+  it('a first design needs composed pages on (403 off); once the comic has one, switching and Undo always work', () => {
+    const doc = plannedDoc();
+    expect(rejects(() => sanitize(doc, [designOp({ id: 'studio' })]), 403, 'FORBIDDEN').message).toBe('Page designs are not on for this account yet.');
+    expect(sanitize(doc, [designOp({ id: 'studio' })], sctx({ caps: ON }))).toEqual([{ op: 'page_design', design: { id: 'studio' } }]);
+    const designed = { ...doc, pageDesign: { id: 'studio' as const } };
+    expect(sanitize(designed, [designOp({ id: 'editorial', paper: 'kraft' })])).toEqual([{ op: 'page_design', design: { id: 'editorial', paper: 'kraft' } }]);
+    // Clearing (the Undo of a first design) needs no switch either.
+    expect(sanitize(doc, [designOp(null)])).toEqual([{ op: 'page_design', design: null }]);
+  });
+
+  it('keeps only catalog ids and known words: free text and unknown tweaks are dropped, an unknown id refused', () => {
+    const doc = { ...plannedDoc(), pageDesign: { id: 'studio' as const } };
+    const [out] = sanitize(doc, [designOp({ id: 'picturebook', paper: 'gold leaf', words: 'prose_under', type: '<script>', frames: 'brush', folio: 'outer', head: 'title', note: 'free text', grain: 'yes' })]) as DocOp[];
+    expect(out).toEqual({ op: 'page_design', design: { id: 'picturebook', words: 'prose_under', frames: 'brush', folio: 'outer', head: 'title' } });
+    rejects(() => sanitize(doc, [designOp({ id: 'my-own-design' })]), 400);
+    rejects(() => sanitize(doc, [designOp('studio')]), 400);
+  });
+
+  it('a handmade book keeps its pages, and a webtoon has no page design to wear', () => {
+    const handmade = { ...plannedDoc(), handmade: { v: 1 as const, status: 'collecting' as const, photos: [], order: [], share: { hideByline: true } } };
+    rejects(() => sanitize(handmade, [designOp({ id: 'studio' })], sctx({ caps: ON })), 400);
+    rejects(() => sanitize(handmade, [designOp(null)], sctx({ caps: ON })), 400);
+    const webtoon = plannedDoc();
+    webtoon.format = { ...webtoon.format, kind: 'webtoon' };
+    rejects(() => sanitize(webtoon, [designOp({ id: 'studio' })], sctx({ caps: ON })), 400);
+  });
+
+  it('applies and undoes exactly through the patch path, together with the Type’s lettering preset', () => {
+    const doc = plannedDoc();
+    const ops = sanitize(doc, [designOp({ id: 'story_under', type: 'book' }), { op: 'letter_style', patch: { presetId: 'storybook' } }], sctx({ caps: ON })) as DocOp[];
+    const after = applyOps(doc, ops, 2);
+    expect(after.pageDesign).toEqual({ id: 'story_under', type: 'book' });
+    const back = applyOps(after, inverseOps(doc, ops), 3);
+    expect(back.pageDesign).toBeUndefined();
+    expect(back.letterStyle).toEqual(doc.letterStyle);
+  });
+});

@@ -36,6 +36,7 @@ import {
 import { EDITOR_LIMITS } from '../limits.js';
 import { panelBoxesFor } from '../pageGeometry.js';
 import { composeAspect, frameAffine, upscaleOf, type FrameAffine } from './space.js';
+import { designFrameLook, designOf } from '../composition/designs.js';
 
 /** Page units: the page is COMPOSE_UNIT wide and COMPOSE_UNIT / aspect tall (the lettering's viewBox). */
 export const COMPOSE_UNIT = 1000;
@@ -157,9 +158,10 @@ export const seedOf = (text: string): number => {
   return h | 0;
 };
 
-const borderOf = (panel: Panel, style: ReturnType<typeof frameStyleOf>): { border?: ComposeBorder; bleed: boolean } => {
+const borderOf = (panel: Panel, style: ReturnType<typeof frameStyleOf>, designLook: PanelBorderStyle = 'clean'): { border?: ComposeBorder; bleed: boolean } => {
   const b: PanelFrameBorder | undefined = panel.frame?.border;
-  const look: PanelBorderStyle = b?.style ?? 'clean';
+  // LAY-4: a frame without its own look takes the page design's (brush, rough); 'clean' without a design, as before.
+  const look: PanelBorderStyle = b?.style ?? designLook;
   if (look === 'bleed') return { bleed: true };
   if (b?.none) return { bleed: false };
   const w = typeof b?.w === 'number' && Number.isFinite(b.w) ? b.w : style.border;
@@ -197,7 +199,10 @@ export function composePage(doc: ComicDoc, page: Page, opts: ComposeOptions = {}
   const guides = !!opts.guides;
   const mode = artModeOf(page);
   const aspect = composeAspect(doc, page);
-  const style = frameStyleOf(page);
+  const style = frameStyleOf(page, doc);
+  // LAY-4: the page design's frame look (procedural border, shadow) on a page without a frame style of its own.
+  const design = page.frameStyle ? null : designOf(doc);
+  const designLook = design ? designFrameLook(design) : undefined;
   const panels = Array.isArray(page.panels) ? page.panels : [];
   const drawing = page.render?.asset?.path;
   const boxes: Box[] = mode === 'panels' ? panels.map((p) => ({ ...p.frame!.box })) : panelBoxesFor(doc, page);
@@ -224,7 +229,7 @@ export function composePage(doc: ComicDoc, page: Page, opts: ComposeOptions = {}
       const stored = cells?.edges?.[panel.id];
       const edge = stored && stored !== 'straight' ? stored : undefined;
       const borderless = edge === 'open' || edge === 'bleed';
-      const { border: drawn, bleed } = borderOf(panel, style);
+      const { border: drawn, bleed } = borderOf(panel, style, designLook?.border);
       const border = borderless ? undefined : drawn;
       let dst = roundBox(frame.box);
       let src = aff ? roundBox(aff.src) : undefined;
@@ -250,7 +255,7 @@ export function composePage(doc: ComicDoc, page: Page, opts: ComposeOptions = {}
         bleed,
         ...(shape ? { shape: shape.kind === 'poly' ? { kind: 'poly' as const, pts: [...shape.pts] } : { kind: 'ellipse' as const } } : {}),
         ...(edge ? { edge } : {}),
-        ...(cells?.shadow && !borderless && !bleed ? { shadow: { ...cells.shadow } } : {})
+        ...((cells?.shadow ?? designLook?.shadow) && !borderless && !bleed ? { shadow: { ...(cells?.shadow ?? designLook!.shadow!) } } : {})
       };
       if (aff) {
         const up = upscaleOf(doc, page, panel.id);

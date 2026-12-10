@@ -65,6 +65,7 @@ import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { defaultDesignFor } from '../../../shared/comic/composition/designs.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
@@ -1361,7 +1362,14 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       // exactly as before. An import or a handmade book keeps its own rows (no family).
       if (!importFrom && body.start === undefined) {
         const base = await baseP;
-        if (composedPagesOn(base)) doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, layoutAudienceOf(doc, base)) }]);
+        if (composedPagesOn(base)) {
+          const kids = layoutAudienceOf(doc, base);
+          doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, kids) }]);
+          // LAY-4 (page-compositions.md § Page designs): a new comic's pages get a plate (paper, margins, page
+          // numbers): Picture book for storybooks and young voices, Studio otherwise. Existing comics stay Classic.
+          const design = defaultDesignFor(doc, { composed: true, kids });
+          if (design) doc = applyOps(doc, [{ op: 'page_design', design }]);
+        }
       }
       // New comic with drawings (style-from-drawings.md § What I learned): the drawings added next lead the look, so
       // nothing picks a preset over them. Only with COMIC_STYLE_SAMPLES on for this person; otherwise ignored.

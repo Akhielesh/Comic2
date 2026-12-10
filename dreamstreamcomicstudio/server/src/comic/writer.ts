@@ -74,6 +74,7 @@ import {
   type VerbatimContext
 } from '../../../shared/comic/handmade/verbatim.js';
 import { VERBATIM_MAX_TOKENS, VERBATIM_OUT_TOKENS_PER_PAGE } from '../../../shared/comic/models.js';
+import { bandWordBudget, designOf } from '../../../shared/comic/composition/designs.js';
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
@@ -558,8 +559,23 @@ const budgetRules = (doc: ComicDoc): string[] => {
   return [
     `- Word budget by panel size (every balloon and caption in the panel together): a full-width row holds about ${n(0.451)} ${unit}, a half-width panel on a two-row page about ${n(0.221)}, a half-width panel on a three-row page about ${n(0.144)}, a third-width small panel about ${n(0.084)}. Each extra balloon costs about ${Math.max(1, Math.round(2 * k))} ${unit}.`,
     `- Small panels are silent or carry one line of ${quiet} ${unit} or fewer; conversations go in wide or medium panels.`,
-    `- pov and insert shots carry at most ${PANEL_LIMITS.quietShotMaxLines} line of ${quiet} ${unit} or fewer.`
+    `- pov and insert shots carry at most ${PANEL_LIMITS.quietShotMaxLines} line of ${quiet} ${unit} or fewer.`,
+    ...bandRule(doc)
   ];
+};
+
+/**
+ * LAY-4 (page-compositions.md § Page designs): a page design that sets captions (or name-tagged dialogue) under the art.
+ * Those lines cover none of the picture (density.ts), so the panel budget leaves them out; the band has its own room,
+ * stated in words for Latin-script books (other scripts are measured by the plate itself, which grows the band).
+ */
+const bandRule = (doc: ComicDoc): string[] => {
+  const d = designOf(doc);
+  if (!d || d.words === 'balloons') return [];
+  const what = d.words === 'tagged_strips' ? 'captions and dialogue are set' : 'captions are set';
+  const budget = bandWordBudget(d);
+  const room = textUnitFor(doc.format.language).noun === 'word' && budget > 0 ? ` Keep those lines to about ${budget} words a page together.` : '';
+  return [`- This book's ${what} as text under each page's art, not in balloons, so they cover none of the picture and do not count against the panel budget.${room}`];
 };
 
 /** The row-vocabulary rule of a book without a layout family (the writer designs each page's rows). */

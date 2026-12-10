@@ -87,6 +87,8 @@ describe('every top-level key is assigned or excluded', () => {
       ...historyV5Doc(),
       directorDraft: { status: 'ready', idea: 'Private input' },
       scenes: [{ id: 'sc_market', name: 'Spice market at dawn' }],
+      // A page design (LAY-4): book metadata, like the lettering style.
+      pageDesign: { id: 'story_under', paper: 'kraft' },
       consistency: { maxRefs: 9 },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
       // A plan of work (excluded: a forward-only record of approved spending).

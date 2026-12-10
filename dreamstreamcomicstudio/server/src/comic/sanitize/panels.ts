@@ -50,6 +50,7 @@ import {
   isOpaqueLayer,
   normalizeLayerFx,
   normalizePageComposition,
+  normalizePageDesign,
   normalizePageLayer,
   normalizePanelCuts,
   normalizePanelFrame,
@@ -826,4 +827,24 @@ const pageComposition: OpSanitizer<Op<'page_composition'>> = {
   }
 };
 
-export const PANELS_SANITIZERS: OpSanitizer[] = [pageFrames, pageCuts, panelsOrder, panelAdd, panelRemove, layer, pageComposition] as OpSanitizer[];
+// ── Page designs (LAY-4) ───────────────────────────────────────────────────────
+
+/**
+ * The comic's page design: a catalog id and known words only (normalizePageDesign; never free text), or null for the
+ * page as drawn. A handmade book keeps its own pages and a webtoon scrolls without pages, so neither takes one. A first
+ * design needs composed pages on for this person; once a comic has one, switching or an Undo's restore always works.
+ */
+const pageDesign: OpSanitizer<Op<'page_design'>> = {
+  op: 'page_design',
+  sanitize(doc, op, ctx) {
+    if (doc.handmade) throw bad('A handmade book keeps its pages as they are.');
+    if (op.design === null) return { op: 'page_design', design: null };
+    if (doc.format?.kind === 'webtoon') throw bad('A webtoon scrolls without pages, so it has no page design.');
+    if (!doc.pageDesign && !composedPagesOn(ctx?.caps)) throw forbidden('Page designs are not on for this account yet.');
+    const design = normalizePageDesign(op.design);
+    if (!design) throw bad('Invalid page design.');
+    return { op: 'page_design', design };
+  }
+};
+
+export const PANELS_SANITIZERS: OpSanitizer[] = [pageFrames, pageCuts, panelsOrder, panelAdd, panelRemove, layer, pageComposition, pageDesign] as OpSanitizer[];
