@@ -153,6 +153,8 @@ describe('StoryboardReader', () => {
   });
 
   it('"Direct this panel" (VIS-1) opens the Panel sheet in the same place; a pick is one free edit; arrows stay in it', async () => {
+    // The Panel sheet's body is a lazy chunk: load it first, so the waits below are for the sheet, not the transform.
+    await import('../layout/direct/DirectPanel');
     const doc = planDoc();
     const direct = makeStudio(doc, { caps: DEFAULT_CAPS });
     render(<StoryboardReader studio={studioOf(doc)} directStudio={direct} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
@@ -160,7 +162,7 @@ describe('StoryboardReader', () => {
     fireEvent.click(document.querySelector('[data-storyboard-panel="2:3"]') as HTMLElement);
     fireEvent.click(screen.getByTestId('storyboard-direct-panel'));
     const box = await screen.findByTestId('storyboard-direct-sheet');
-    const panel = await within(box).findByTestId('direct-panel');
+    const panel = await within(box).findByTestId('direct-panel', {}, { timeout: 5000 });
     expect(within(panel).getByTestId('direct-title').textContent).toBe('Page 2 · Panel 3');
     expect(within(panel).getByTestId('direct-bar-line').textContent).toBe('Saved to the plan · free');
     fireEvent.click(within(panel).getByRole('radio', { name: /Close-up/ }));

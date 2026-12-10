@@ -291,10 +291,12 @@ describe('PageEditor', () => {
   });
 
   it('edits the panel shot and camera angle from the Panel sheet without calling the image model (VIS-1)', async () => {
+    // The sheet is a lazy chunk: load it first, so the wait below is for the sheet, not the module transform.
+    await import('../layout/direct/PanelSheet');
     const { studio } = open();
     const panel = within(screen.getByRole('region', { name: 'Panel 1' }));
     fireEvent.click(panel.getByRole('button', { name: /Camera, mood and people/ }));
-    const sheet = await screen.findByTestId('panel-sheet');
+    const sheet = await screen.findByTestId('panel-sheet', {}, { timeout: 5000 });
     fireEvent.click(within(sheet).getByTestId('direct-tab-camera'));
     fireEvent.click(within(sheet).getByRole('radio', { name: /^Close-up/ }));
     expect(studio.patch).toHaveBeenCalledWith(
