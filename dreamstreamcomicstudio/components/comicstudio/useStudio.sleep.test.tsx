@@ -477,6 +477,99 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     hook.unmount();
   });
 
+  it('a finished drawing whose error clear JSON dropped reads the whole comic (never `since` its own revision), and the warning goes', async () => {
+    const base = idleDoc();
+    const failedId = base.pages[1].id;
+    const doc: ComicDoc = { ...base, pages: base.pages.map((p) => (p.id === failedId ? { ...p, render: { ...p.render, status: 'failed' as const, error: 'The drawing failed.' } } : p)) };
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: false, jobs: 1 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    const s = attaches()[0];
+    const ready = { status: 'ready' as const, asset: { path: `u/${U}/p/${P}/img/${failedId}.webp`, source: 'generated' as const, at: 2 } };
+    // The server committed `error: undefined` with the redraw; JSON dropped the key, so the mirror keeps the old error.
+    act(() => s.emit({ type: 'ops', rev: doc.rev + 1, ops: [{ op: 'render', target: { kind: 'page', id: failedId }, patch: ready }], origin: 'job' }));
+    expect(hook.result.current.doc?.pages[1].render.error).toBe('The drawing failed.');
+    const server: ComicDoc = { ...doc, rev: doc.rev + 1, pages: doc.pages.map((p) => (p.id === failedId ? { ...p, render: { ...p.render, ...ready, error: undefined } } : p)) };
+    api.loadStudioProject.mockImplementation(async (_id: string, opts?: { since?: { rev: number } }) =>
+      opts?.since && opts.since.rev === server.rev ? { doc: hook.result.current.doc!, urls: {}, unchanged: true, live: { turn: false, jobs: 0 } } : { doc: server, urls: {}, live: { turn: false, jobs: 0 } }
+    );
+    act(() => s.emit({ type: 'done', rev: doc.rev + 1, spentUsd: 0 }));
+    await act(async () => s.resolve());
+    await idleMinutes(2);
+    const reads = api.loadStudioProject.mock.calls;
+    expect(reads).toHaveLength(2);
+    expect((reads[1][1] as { since?: unknown } | undefined)?.since).toBeUndefined();
+    expect(hook.result.current.doc?.pages[1].render.status).toBe('ready');
+    expect(hook.result.current.doc?.pages[1].render.error).toBeUndefined();
+    hook.unmount();
+  });
+
+  it('an op this build does not know reads the whole comic too: an "unchanged" answer would keep the mirror behind', async () => {
+    const doc = idleDoc();
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: false, jobs: 1 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    const s = attaches()[0];
+    const server: ComicDoc = { ...doc, rev: doc.rev + 1, brief: { ...doc.brief, title: 'Set by a newer server' } };
+    api.loadStudioProject.mockImplementation(async (_id: string, opts?: { since?: { rev: number } }) =>
+      opts?.since ? { doc: hook.result.current.doc!, urls: {}, unchanged: true } : { doc: server, urls: {} }
+    );
+    act(() => s.emit({ type: 'ops', rev: doc.rev + 1, ops: [{ op: 'from_the_future', value: 1 } as never], origin: 'job' }));
+    await idleMinutes(2);
+    // One whole read, then nothing more (a read that mends it ends the chase).
+    const reads = api.loadStudioProject.mock.calls;
+    expect(reads).toHaveLength(2);
+    expect((reads[1][1] as { since?: unknown } | undefined)?.since).toBeUndefined();
+    expect(hook.result.current.doc?.brief.title).toBe('Set by a newer server');
+    hook.unmount();
+  });
+
+  it('a first read the page hid before it answered reads nothing while hidden, then goes again on the return', async () => {
+    let visibility: DocumentVisibilityState = 'visible';
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    // A backend still waking: the read hangs until it is cancelled.
+    api.loadStudioProject.mockImplementation(
+      (_id: string, opts?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => opts?.signal?.addEventListener('abort', () => reject(new StudioApiError('aborted', 'Cancelled.'))))
+    );
+    const hook = renderHook(() => useStudio('proj_1'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await idleMinutes(5);
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.loadError).toBeNull();
+    api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {} }));
+    await act(async () => {
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await loaded(hook.result);
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    hook.unmount();
+  });
+
+  it('leaving the comic ends its catch-up: no quiet retries for a studio that is gone', async () => {
+    api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    const s = attaches()[0];
+    api.loadStudioProject.mockImplementation(async () => {
+      throw new StudioApiError('server', 'The server is restarting.', { status: 503 });
+    });
+    await act(async () => s.reject(new StudioApiError('connection_lost', 'The connection dropped.')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const reads = api.loadStudioProject.mock.calls.length;
+    expect(reads).toBe(2); // the catch-up's first try, waiting to try again
+    hook.unmount();
+    await idleMinutes(2);
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(reads);
+  });
+
   it(`a connection that keeps breaking is tried ${ATTACH_MAX_BREAKS} times, then waits for the person to come back`, async () => {
     api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
     api.streamStudio.mockImplementation(async () => {

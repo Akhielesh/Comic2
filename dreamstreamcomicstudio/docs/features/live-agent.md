@@ -979,11 +979,15 @@ Owner decision 25. The whole contract is `docs/features/reliability.md`; what to
 - **One return, one catch-up.** The resume coordinator (`services/resume.ts`) hears the page come back once and runs
   the studio's catch-up first (`urgent`), the art renewal after it (`soon`) and the side panel, usage, My comics,
   dashboards and the bell last (`later`). The catch-up is `useStudio`'s only resync: one at a time, never while hidden
-  or offline, `since` the revision on screen, quiet retries for a waking backend, "Reconnecting…" only after 2 s.
+  or offline, `since` the revision on screen (the whole comic instead while the copy on screen may differ at its own
+  revision: a dropped field clear, an unknown op, a History restore; `StudioState.fullRead`), quiet retries for a
+  waking backend that end on hide or when the comic is left, "Reconnecting…" only after 2 s.
 - **Streams that drop while away are not errors.** In the quiet window a dropped message, action or attach stream ends
   as `lost`; a message whose stream was lost waits in its bubble (`awaitingSync`) until the catch-up says whether the
-  reply is there, still coming (`live.turn`: the attach brings it) or never started ("This didn't reach the Director.
-  Try again."). The stream's 45 s idle watchdog rests while the page is away.
+  reply is there (any new message the person typed: the server may add a note after the words or hide them), still
+  coming (`live.turn`: the attach brings it) or never started ("This didn't reach the Director. Try again."); a read
+  that failed leaves it waiting. An action whose stream was lost hands its card calm words (`LOST_ACTION_COPY`), never
+  a failure. The stream's 45 s idle watchdog rests while the page is away.
 - **What changed while away** is one line under the conversation after a catch-up that found a newer comic
   (`live/awayLine.ts`).
 - **Tabs in step** (`live/tabSync.ts`). One `BroadcastChannel` per account and comic (`ds-comic:<account>:<comic>`). A

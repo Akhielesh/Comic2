@@ -11,7 +11,7 @@
 //     A RETURN is: the tab visible again, a page restored from the back/forward cache (pageshow `persisted`), a frozen
 //     page resumed, the network back, or focus after a real absence (a blur of FOCUS_RETURN_MIN_MS; a focus with no
 //     blur seen counts). Everything a waking browser sends within RETURN_COLLAPSE_MS of the end of an absence is that
-//     one return.
+//     one return; a hide in between starts a new absence, so the show after it is a return of its own.
 //   - Lanes. `urgent` handlers run at once (the studio's one catch-up read). `soon` handlers run once every urgent
 //     handler's promise has settled (renewing art the catch-up did not already renew). `later` handlers run
 //     LATER_GAP_MS after that (side panel, usage, My comics, dashboards, notifications), so non-urgent reads never race
@@ -144,6 +144,11 @@ const goAway = (): void => {
   // A lane not yet run belongs to a return that is over.
   s.run += 1;
   clearTimers();
+  // That return's catch-up ends here (its reads abort on hide), so it no longer holds the quiet window open, and the
+  // next show is a return of its own, however soon it comes: a quick double app switch still catches up.
+  s.settling = false;
+  s.lastReturnAt = -Infinity;
+  s.lastReturnAway = false;
   each(s.hide);
 };
 

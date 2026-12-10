@@ -192,6 +192,38 @@ describe('the quiet window', () => {
     expect(isQuiet()).toBe(false);
   });
 
+  it('a quick double app switch (hide and show twice inside the collapse window) still catches up, and the quiet window ends', async () => {
+    // The catch-up a hide aborts settles (rejects) after the page went again; the second show must not be swallowed as
+    // part of the first return's burst, nor leave that first return's settling on.
+    const urgent = vi.fn((_info: unknown) => {
+      const { signal, dispose } = hideSignal();
+      return new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => {
+          dispose();
+          resolve();
+        }, 300);
+        signal.addEventListener('abort', () => {
+          clearTimeout(t);
+          dispose();
+          reject(new Error('aborted'));
+        });
+      });
+    });
+    onReturn(urgent, { lane: 'urgent' });
+    hide();
+    await flush(60_000);
+    show();
+    expect(urgent).toHaveBeenCalledTimes(1);
+    await flush(100);
+    hide(); // 0.1 s after the return: its catch-up aborts
+    await flush(400);
+    show(); // 0.5 s after the first return: inside RETURN_COLLAPSE_MS, yet a return of its own
+    expect(urgent).toHaveBeenCalledTimes(2);
+    await flush(300); // the second catch-up settles
+    await flush(QUIET_TAIL_MS);
+    expect(isQuiet()).toBe(false);
+  });
+
   it('hideSignal aborts when the page hides', () => {
     const { signal, dispose } = hideSignal();
     expect(signal.aborted).toBe(false);

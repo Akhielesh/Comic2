@@ -21,11 +21,18 @@ and are not covered here.
   coming back is never counted, and a change nobody would notice (a setting, a revision bump) says nothing.
 - **One calm line** when a catch-up truly fails after its quiet retries: "Couldn't reach the studio just now. Your comic
   is as you left it." with **Try again** (`SYNC_READ`, info tone, never red). A first load with nothing to show keeps the
-  ordinary error screen.
+  ordinary error screen, and so does a comic that turns out to be gone or no longer this person's (404, 403, 401) even
+  when the comic as they left it was on screen: that copy is dropped, never left up with a Try again that cannot work.
 - **A message that may not have arrived** (its stream dropped while the person was away) waits in its bubble while the
-  catch-up looks: when the reply is there it is shown, when the Director is still on it the bubble stays and the attach
-  stream brings the rest, and only when the server never got it does the bubble say "This didn't reach the Director. Try
-  again." with the words kept.
+  catch-up looks: when the server has a new message the person typed (as sent, with a note the server added after the
+  words such as "[Photos assigned: …]", or hidden by the content rules) the bubble goes and that copy shows, when the
+  Director is still on it the bubble stays and the attach stream brings the rest, and only when a read that answered
+  finds neither does the bubble say "This didn't reach the Director. Try again." with the words kept. A read that
+  failed says nothing about it: the bubble keeps waiting until the banner's Try again or the next return reads.
+- **An action whose connection dropped after the studio took it** (a model switch, a redraw, a restore) is neither done
+  nor failed: its card says "The connection dropped before the studio answered, so this may have gone through. Your
+  comic will show it in a moment." (`LOST_ACTION_COPY`; the model switch says the same in its own words and asks to
+  check the model before trying again), never "didn't go through" or "nothing was changed".
 - **Try again after a reply that stopped part-way** continues that turn (§5).
 
 ## 2. One coordinator (`services/resume.ts`)
@@ -38,7 +45,9 @@ OS had not reconnected), each failure its own error.
 - **One set of page listeners**: `visibilitychange`, `pagehide`, `pageshow`, `freeze`, `resume`, `blur`, `focus`,
   `online`. A return is the tab visible again, a back/forward-cache restore (`pageshow` with `persisted`), a frozen page
   resumed, the network back, or focus after a blur of at least 10 s (`FOCUS_RETURN_MIN_MS`). Everything a waking
-  browser sends within 1.5 s (`RETURN_COLLAPSE_MS`) of the end of an absence is that one return.
+  browser sends within 1.5 s (`RETURN_COLLAPSE_MS`) of the end of an absence is that one return. A hide in between
+  starts a new absence: a quick double app switch is two returns, and the first one's catch-up (aborted by the hide)
+  no longer holds the quiet window open.
 - **Lanes.** `onReturn(fn, { lane })`:
   - `urgent`: the studio's one catch-up read (`useStudio`).
   - `soon`: after every urgent promise settled (at most 35 s, `SOON_MAX_WAIT_MS`): private art renewal
@@ -57,7 +66,7 @@ OS had not reconnected), each failure its own error.
 ## 3. Quiet, never an error
 
 - **The quiet window** (`isQuiet()`): while the page is hidden, until the urgent lane settled after a return, and for
-  10 s after the page was shown again (`QUIET_TAIL_MS`). In it:
+  10 s after the page was shown again (`QUIET_TAIL_MS`). Hiding ends a return's settling (its catch-up aborts). In it:
   - `services/apiClient.ts` does not report "Couldn't reach the server" (nor while the device is offline);
   - `services/appStatus.ts` reports no failed image or script load;
   - a studio stream that drops (or meets a waking backend) ends as `lost`, with no error line: its message waits for
@@ -66,7 +75,9 @@ OS had not reconnected), each failure its own error.
   rejection in `appStatus` or `telemetry`, and the studio's catch-up treats one as "read again at the next return".
 - **A backend waking up** (status 0, 502, 503, 504, or a network or lost-connection error: `isWakeError`) is tried again
   quietly with `quietRetry`: 1, 2, 4, 8 and 15 s (`WAKE_DELAYS_MS`), then one calm line. Hiding the page ends the
-  waits. A stream is sent again on a 502, 503 or 504 (it never reached a running backend); on a status 0 only the
+  read and its waits (the first read, every catch-up, Resync and Try again), and leaving the comic ends its catch-ups:
+  nothing reads for a page nobody sees or a studio that is gone. A first read the page hid before it answered goes again
+  on the return. A stream is sent again on a 502, 503 or 504 (it never reached a running backend); on a status 0 only the
   attach stream and silent saves are, and on a lost connection nothing is (a message or action may have reached the
   server: the catch-up finds out).
 
@@ -78,14 +89,20 @@ OS had not reconnected), each failure its own error.
 - **Never while hidden or offline** (automatic ones): the return reads.
 - **Conditional.** It asks `GET /projects/:id?since=<rev>` with the revision on screen. A comic still at that revision
   answers `{ unchanged: true, rev, caps, live }` (no doc, no signed links, `server/src/routes/comic.ts`); the studio keeps
-  its own copy, takes the caps and `live`, and attaches if work runs. Any other revision, or an older server, gets the
-  whole comic. Resync, Try again and the fatal screen read the whole comic.
+  its own copy (never over a newer one a stream brought meanwhile), takes the caps and `live`, and attaches if work
+  runs. Any other revision, or an older server, gets the whole comic. Resync, Try again and the fatal screen read the
+  whole comic, and so does every read while the copy on screen may differ from the server's at its own revision
+  (`StudioState.fullRead`): a batch whose field clear JSON dropped (`mayHaveDroppedClears`: a redrawn page's old error),
+  an op this build does not know (a newer server), a History restore or switch, or a whole-comic read the page hid
+  before it answered. An `unchanged` answer would keep those gaps.
 - **Reattach.** `live` decides, as in live-agent.md §11: work running elsewhere arrives by one attach stream.
 - **Private art** renews only if links expired or are about to (§2's `soon` lane, `usePrivateUrlRenewal`).
 - **The comic as you left it.** The studio keeps the last doc of each comic in memory and in this tab's
-  `sessionStorage` (`ds.studio.lastSeen`; at most 1.5 MB, 24 h, per account, written on hide, dropped on sign-out;
-  `live/studioSnapshot.ts`), so a remount or a page the browser discarded shows the comic at once while the read runs
-  (`load_snapshot`, `refreshing`).
+  `sessionStorage` (`ds.studio.lastSeen.v1.<account>`; at most 1.5 MB, 24 h, per account, written once per change when
+  the page hides; `live/studioSnapshot.ts`), so a remount or a page the browser discarded shows the comic at once while
+  the read runs (`load_snapshot`, `refreshing`). It is one of the per-identity records (`services/sessionIdentity.ts`
+  `IDENTITY_RECORDS.studioSnapshot`): the app's one sweep drops it on sign-out or another account, whether or not the
+  studio was opened in this page. A comic the read finds gone or not this person's is forgotten (`forgetStudio`).
 
 ## 5. Try again continues the turn (`server/src/comic/resumeTurn.ts`)
 
@@ -95,7 +112,8 @@ OS had not reconnected), each failure its own error.
   queued as "page 2 drawn / drawing / queued", an approval it opened; at most 8 lines) and `drew` once it queued any
   drawing. Never in a public doc (`PRIVATE_DOC_KEYS`), never in History (`excluded`).
 - **The chip.** A failed reply's Try again is `{ label: 'Try again', say: <the same words>, resume: true }`; the client
-  sends the message with `resume: true`. A restart mid-turn leaves one line ("I stopped part-way through that when the
+  sends the message with `resume: true`, and if that message itself fails, its bubble's Try again sends `resume: true`
+  again (`PendingUserMessage.resume`). A restart mid-turn leaves one line ("I stopped part-way through that when the
   studio restarted. Try again picks up where I left off.") with the same chip (`interruptedTurnOps`, session recovery).
 - **The route** honours `resume` only when the comic's last turn failed on the same words (`resumableTurn`); then it
   goes straight to the Director, never a free answer, a draft offer or a fast edit in its place.
@@ -111,15 +129,20 @@ OS had not reconnected), each failure its own error.
 
 ## 6. Tests
 
-- `services/resume.test.ts`: one return per burst, lanes and their order, hiding cancels, the quiet window,
-  `quietRetry`, `isWakeError`, `shareRead`.
+- `services/resume.test.ts`: one return per burst, lanes and their order, hiding cancels, the quiet window (and a quick
+  double app switch that still catches up and lets it end), `quietRetry`, `isWakeError`, `shareRead`.
 - `services/apiClient.reachable.test.ts`, `components/comicstudio/studioApi.test.ts` (the conditional read, the stream
   watchdog resting while the page is away).
 - `components/comicstudio/live/comingBack.repro.test.tsx`: the reproduction (§7), the snapshot, the offline and
   reconnecting lines, two tabs, Try again sending `resume`.
-- `components/comicstudio/live/comingBack.units.test.ts`: the away line, the snapshot store, tab sync, the reducer.
+- `components/comicstudio/live/comingBack.units.test.ts`: the away line (own message rewritten by the server), the
+  snapshot store (one write per hide, the identity sweep, forgetting a gone comic), tab sync, the reducer (a failed
+  read leaves the bubble waiting; a rewritten or hidden echo is arrival).
 - `useStudio.sleep.test.tsx`: a waking backend tried again quietly; a backend that stays down tried a bounded number of
-  times, then one calm line, never a loop.
+  times, then one calm line, never a loop; a dropped clear and an unknown op read the whole comic; a first read the
+  page hid goes again on the return; leaving the comic ends its catch-up.
+- `useStudio.test.tsx` and `models/ModelChangeConfirm.test.tsx`: a lost action's calm words, never "Nothing was
+  changed"; Try again on a failed resume message still sends `resume`.
 - `server/src/comic/resumeTurn.test.ts`: the helpers and the director golden (running, failed with what was done,
   RESUME after DOC SUMMARY and outside VOICE, nothing done twice, Stop and crash).
 - `server/src/routes/comic.routes.test.ts`: the conditional read, `resume` parsing, Try again past free answers, and the

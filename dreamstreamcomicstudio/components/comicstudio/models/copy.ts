@@ -207,6 +207,11 @@ export const switchRedrawButton = (price: string | null) => (price ? `Switch and
  * request may already have been applied, so the line says so instead of claiming either outcome.
  */
 export const SWITCH_STOPPED = "The switch was stopped before it finished, so it may not have gone through. Check which model this comic shows before trying again.";
+/**
+ * The switch's connection dropped after the studio took it (a phone locked or a network change, RES-1): it may well be
+ * going ahead, so the line never says it failed or that nothing changed (a second paid switch would follow that).
+ */
+export const SWITCH_LOST = "The connection dropped before the studio answered, so the switch may have gone through. Check which model this comic shows before trying again.";
 export const SWITCH_FAILED = "The switch didn't go through. Nothing was changed.";
 export const SWITCH_IN_FLIGHT = 'That is already being sent — give it a moment.';
 export const BYOK_FINE_PRINT = 'Paid by your own key.';

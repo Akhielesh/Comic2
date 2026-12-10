@@ -33,6 +33,7 @@ import { add as addNote, edit as editNote, move as moveNote, moveTo as moveNoteT
 
 export { signedUrlExpiry, urlIsFresh, mergeUrls, URL_FALLBACK_TTL_MS, URL_RESIGN_BEFORE_MS } from './signedAssets';
 import { mergeUrls, type UrlEntry } from './signedAssets';
+import { ownMessageIn } from './live/awayLine';
 export type { UrlEntry } from './signedAssets';
 
 /** Storage path for urlFor() inputs (AssetRef, path string, or nothing). */
@@ -101,6 +102,8 @@ export interface PendingUserMessage {
    * and no turn running → it fails calmly, with Try again.
    */
   awaitingSync?: true;
+  /** It continues a Director turn that stopped part-way (SendOptions.resume, RES-1): its Try again does too. */
+  resume?: true;
 }
 
 /** A message whose stream dropped before the server's copy came back, and the catch-up read does not have it. */
@@ -239,6 +242,13 @@ export interface StudioState {
    * its backstop; fx-sleep): the person did nothing, so a failed read shows no error line. Optional; absent = not quiet.
    */
   quietSync?: boolean;
+  /**
+   * The mirror may differ from the server at its own revision (RES-1): a batch that dropped a clear (mayHaveDroppedClears),
+   * an op this build does not know (hardRefresh says so too), a history restore or switch, a whole-comic read the page
+   * hid before it answered. The next read takes the whole comic, never `since` the revision on screen (that would answer
+   * "unchanged" and keep the gap). Cleared by a whole-comic read that answered. Optional; absent = a `since` read is fine.
+   */
+  fullRead?: true;
   refreshing: boolean;
   cancelling: boolean;
   /** USD the last finished turn/job reported (`done.spentUsd`). */
@@ -305,8 +315,13 @@ export type StudioReducerAction =
   | { type: 'load_snapshot'; doc: ComicDoc }
   | { type: 'load_error'; message: string }
   | { type: 'refresh_start' }
-  | { type: 'refresh_success'; doc: ComicDoc; urls?: Record<string, string>; now: number; live?: StudioLive }
-  | { type: 'refresh_error'; message?: string }
+  /**
+   * `unchanged`: a `since` read found the server at the revision this read started from (RES-1); `doc` is the studio's
+   * own copy then, never taken over a newer base, and a whole-comic read still due stays due.
+   */
+  | { type: 'refresh_success'; doc: ComicDoc; urls?: Record<string, string>; now: number; live?: StudioLive; unchanged?: true }
+  /** `fullRead`: a whole-comic read ended without an answer (the page hid): the next read takes the whole comic. */
+  | { type: 'refresh_error'; message?: string; fullRead?: true }
   | { type: 'stream_start'; streamId: string; kind: StreamKind; actionType?: string; now: number }
   | { type: 'stream_event'; streamId: string; event: StudioEvent; now: number }
   | { type: 'stream_end'; streamId: string; error?: string; code?: string; aborted?: boolean; lost?: boolean; now: number }
@@ -656,6 +671,7 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   // --- history: an op this build does not know left the mirror unchanged where the server's doc changed — refetch
   //     now (old tabs, newer server; versions plan §11). A restore resets the local undo stack. ---
   const unknownOp = event.ops.some((op) => !isKnownDocOp(op));
+  const droppedClears = mayHaveDroppedClears(event.ops);
   const restored = event.ops.some((op) => op?.op === 'history_restore');
   const aiChange =
     !!event.origin && event.origin !== 'user' && event.ops.some((op) => !!op && !CLIENT_PATCHABLE_OPS.has(op.op) && opActor(op, event.origin, base) === 'ai');
@@ -710,7 +726,9 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
     pendingMessage,
     ...(queue !== state.queue ? { queue } : {}),
     behindRev: Math.max(state.behindRev, event.rev),
-    syncDue: state.syncDue || mayHaveDroppedClears(event.ops),
+    syncDue: state.syncDue || droppedClears,
+    // The mirror is now at the server's revision without what that batch dropped: only a whole-comic read mends it.
+    ...(droppedClears || unknownOp ? { fullRead: true as const } : {}),
     ...(unknownOp ? { hardRefresh: true } : {}),
     ...(restored ? { historyRestoreRev: event.rev } : {}),
     ...(aiChange ? { aiChangeAt: now } : {}),
@@ -800,7 +818,7 @@ const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, n
       const version = event.version;
       if (!version || typeof version !== 'object') return state;
       const rewrote = version.kind === 'restore' || version.kind === 'switch';
-      return { ...state, lastHistoryVersion: version, syncDue: state.syncDue || rewrote };
+      return { ...state, lastHistoryVersion: version, syncDue: state.syncDue || rewrote, ...(rewrote ? { fullRead: true as const } : {}) };
     }
     case 'done': {
       const behindRev = typeof event.rev === 'number' ? Math.max(state.behindRev, event.rev) : state.behindRev;
@@ -995,8 +1013,8 @@ const notSent = (pending: PendingUserMessage): PendingUserMessage => {
 };
 
 /**
- * The catch-up read answers a bubble that was waiting to hear whether it went: the server has a new message with its
- * words → it went (the bubble goes, the server's copy shows); a turn is still running → it may still arrive (the attach
+ * The catch-up read answers a bubble that was waiting to hear whether it went: the server has a new message a person
+ * typed → it went (the bubble goes, the server's copy shows); a turn is still running → it may still arrive (the attach
  * brings it); neither → it did not go.
  */
 const settleAwaiting = (
@@ -1006,10 +1024,9 @@ const settleAwaiting = (
   live: StudioLive | undefined
 ): PendingUserMessage | null => {
   if (!pending?.awaitingSync) return pending;
-  const known = new Set((before?.conversation ?? []).map((m) => m.id));
-  const words = pending.text.trim();
-  const arrived = after.conversation.some((m) => m.role === 'user' && !known.has(m.id) && (m.text || '').trim() === words);
-  if (arrived) return null;
+  // Any new message a person typed is this bubble arriving, as when a stream brings it (applyOpsEvent): the server may
+  // have added a note after the words or hidden them, so the words alone cannot tell (live/awayLine.ts ownMessageIn).
+  if (ownMessageIn(before, after, pending.text)) return null;
   if (live?.turn) return pending;
   return notSent(pending);
 };
@@ -1020,9 +1037,10 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
   switch (action.type) {
     case 'load_start':
       return { ...initialStudioState(), loading: true };
-    case 'load_success':
+    case 'load_success': {
+      const { fullRead: _whole, ...rest } = state;
       return withView({
-        ...state,
+        ...rest,
         base: action.doc,
         loading: false,
         refreshing: false,
@@ -1033,8 +1051,11 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         syncDue: false,
         ...(state.quietSync ? { quietSync: undefined } : {})
       });
+    }
     case 'load_error':
-      return { ...state, loading: false, refreshing: false, loadError: action.message || 'This comic could not be opened.' };
+      // The comic could not be opened: a recalled snapshot shown meanwhile goes too (RES-1), so the fatal screen shows
+      // instead of a comic that is gone or no longer this person's.
+      return { ...state, base: null, doc: null, optimistic: [], loading: false, refreshing: false, loadError: action.message || 'This comic could not be opened.' };
     case 'refresh_start':
       return { ...state, refreshing: true };
     case 'load_snapshot':
@@ -1044,11 +1065,18 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
       return withView({ ...state, base: action.doc, loading: false, loadError: null, refreshing: true, behindRev: action.doc.rev });
     case 'refresh_success': {
       const current = state.base;
-      // Never regress: a stream may have applied newer ops while the GET was in flight.
-      const take = !current || state.hardRefresh || action.doc.rev >= current.rev;
+      // Never regress: a stream may have applied newer ops while the GET was in flight. A `since` read that found nothing
+      // new hands back the studio's own copy: it never replaces the base (RES-1).
+      const take = !current || (!action.unchanged && (state.hardRefresh || action.doc.rev >= current.rev));
       const base = take || !current ? action.doc : current;
+      // A whole-comic read that became due while this small read was out stays due, with its resync: the effect reads
+      // again at once, whole, and that read mends it.
+      const stillDue = action.unchanged
+        ? { hardRefresh: state.hardRefresh, syncDue: !!state.fullRead && state.syncDue, ...(state.fullRead ? { fullRead: true as const } : {}) }
+        : { hardRefresh: false, syncDue: false };
+      const { fullRead: _answered, ...rest } = state;
       return withView({
-        ...state,
+        ...rest,
         ...(state.errorCode === 'SYNC_READ' ? { error: null, errorCode: null } : {}),
         pendingMessage: settleAwaiting(state.pendingMessage, current, base, action.live),
         base,
@@ -1059,16 +1087,17 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         // What the server just returned is the newest state we can get; never keep
         // chasing a revision it can't serve (that would loop refetches).
         behindRev: base.rev,
-        hardRefresh: false,
-        syncDue: false,
+        ...stillDue,
         ...(state.quietSync ? { quietSync: undefined } : {})
       });
     }
     case 'refresh_error':
       return {
         ...state,
-        // The catch-up gave up: a message still waiting to hear whether it went did not go, as far as anyone can tell.
-        ...(action.message && state.pendingMessage?.awaitingSync ? { pendingMessage: notSent(state.pendingMessage) } : {}),
+        // A message still waiting to hear whether it went stays "sending" (RES-1): a read that failed says nothing about
+        // it (its stream may well have reached the Director), so it never claims "didn't reach". The next read that
+        // answers (Try again on the banner, the next return) settles it.
+        ...(action.fullRead ? { fullRead: true as const } : {}),
         refreshing: false,
         syncDue: false,
         ...(state.quietSync ? { quietSync: undefined } : {}),

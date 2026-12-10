@@ -17,7 +17,7 @@ vi.mock('./studioApi', async (importOriginal) => {
 });
 
 import { StudioApiError } from './studioApi';
-import { actOutcomeOf, useStudio } from './useStudio';
+import { LOST_ACTION_COPY, actOutcomeOf, useStudio } from './useStudio';
 import { stopsSequence } from './conversation/cards/useAction';
 import type { StudioActOutcome, StudioController } from './types';
 
@@ -204,6 +204,17 @@ describe('useStudio — director turns', () => {
     const att = { name: 'maya.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AAA' };
     act(() => void result.current.send('', [att]));
     expect(lastStream().req).toEqual({ kind: 'message', text: '', attachments: [att] });
+  });
+
+  it('Try again on a message that was continuing a stopped turn still continues it (RES-1, resume)', async () => {
+    const { result } = await setup();
+    act(() => void result.current.runNextStep({ label: 'Try again', say: 'Draw the last two pages', resume: true }));
+    await waitFor(() => expect(lastStream().req).toMatchObject({ kind: 'message', text: 'Draw the last two pages', resume: true }));
+    await act(async () => lastStream().reject(new StudioApiError('billing', 'Out of credit.', { status: 402 })));
+    expect(result.current.pendingMessage).toMatchObject({ status: 'failed', resume: true });
+    act(() => result.current.retryPendingMessage());
+    expect(api.streamStudio).toHaveBeenCalledTimes(2);
+    expect(lastStream().req).toEqual({ kind: 'message', text: 'Draw the last two pages', resume: true });
   });
 
   it('a turn that fails before the server recorded it keeps the text with retry', async () => {
@@ -503,9 +514,10 @@ describe('useStudio — staying in sync', () => {
     await waitFor(() => expect(api.loadStudioProject).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.doc?.rev).toBe(6));
     expect(result.current.error).toBeNull();
-    // A card's sequence stops there (ok false), with no words to show.
-    expect(outcome).toMatchObject({ ok: false, lost: true, aborted: false });
-    expect((outcome as { error?: string }).error).toBeUndefined();
+    // A card's sequence stops there (ok false); its words say it may have gone through, never that it failed, so a card
+    // that falls back to its own "didn't go through" copy shows these instead.
+    expect(outcome).toMatchObject({ ok: false, lost: true, aborted: false, error: LOST_ACTION_COPY });
+    expect(LOST_ACTION_COPY).not.toMatch(/didn.t go through|nothing (was|in your comic) changed/i);
   });
 
   it('follows the work on the board unless the user just picked a tab', async () => {

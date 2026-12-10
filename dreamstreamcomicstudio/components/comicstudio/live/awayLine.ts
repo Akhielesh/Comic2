@@ -34,8 +34,30 @@ const contentOf = (p: Page): string => {
 
 const isReady = (status: string | undefined) => status === 'ready';
 
+/**
+ * The server's copy of a message this tab sent, among the messages `after` has that `before` did not (RES-1): the one
+ * with its words, as typed or with a note the server added after them ("[Photos assigned: …]", "[One image was
+ * removed …]"), else the first new message a person typed rather than steered in (the server may have replaced the words
+ * entirely, as it does for a message the content rules hid). The same rule the reducer uses when a stream brings the
+ * server's copy: a new user message is this tab's bubble arriving. Null when no person's message is new.
+ */
+export function ownMessageIn(before: ComicDoc | null | undefined, after: ComicDoc, ownText: string): Msg | null {
+  const known = new Set((before?.conversation ?? []).map((m) => m.id));
+  const typed = after.conversation.filter((m) => m.role === 'user' && !known.has(m.id) && !m.steered);
+  if (!typed.length) return null;
+  const words = ownText.trim();
+  if (words) {
+    const same = typed.find((m) => {
+      const t = (m.text || '').trim();
+      return t === words || t.startsWith(`${words}\n\n[`);
+    });
+    if (same) return same;
+  }
+  return typed[0];
+}
+
 export interface AwayOptions {
-  /** The words of a message this tab sent that the read may bring back (not someone else's). */
+  /** The words of a message this tab sent that the read may bring back (not someone else's): see ownMessageIn. */
   ownText?: string;
 }
 
@@ -54,9 +76,10 @@ export function awayLine(before: ComicDoc | null | undefined, after: ComicDoc | 
   const coverDone = isReady(after.cover?.render?.status) && (!isReady(before.cover?.render?.status) || before.cover?.render?.asset?.path !== after.cover?.render?.asset?.path);
   const known = new Set(before.conversation.map((m) => m.id));
   const fresh: Msg[] = after.conversation.filter((m) => !known.has(m.id) && (m.text || '').trim());
-  const own = (opts.ownText || '').trim();
-  const theirs = fresh.filter((m) => m.role === 'user' && (m.text || '').trim() !== own);
-  const messages = fresh.filter((m) => !(m.role === 'user' && own && (m.text || '').trim() === own)).length;
+  // This tab's own message coming back (its words, or as the server rewrote them) is neither news nor someone else's.
+  const ownId = opts.ownText !== undefined ? ownMessageIn(before, after, opts.ownText)?.id : undefined;
+  const theirs = fresh.filter((m) => m.role === 'user' && m.id !== ownId);
+  const messages = fresh.filter((m) => m.id !== ownId).length;
   const elsewhere = theirs.length > 0;
 
   const parts: string[] = [];
