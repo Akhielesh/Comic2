@@ -24,6 +24,8 @@ import {
   type PanelSize,
   type ShotType
 } from '../../../shared/comic/doc.js';
+import { LAYOUT_BEATS } from '../../../shared/comic/doc.js';
+import { isComposed } from '../../../shared/comic/composition/family.js';
 import { needMeter, type NeedMeter } from '../../../shared/comic/density.js';
 import { languageSpec, lineLengthRule } from '../../../shared/comic/languages.js';
 import { letteringAspect } from '../../../shared/comic/lettering/layout.js';
@@ -56,6 +58,7 @@ import { prefilterText } from './safety/index.js';
 import { StudioError, type LlmClient, type LlmResult, type StudioErrorCode, type TextRole } from './types.js';
 import { OUTLINE_CHANGE_FIELDS, outlinePageContinuity, readOutlineChanges, writerHandoff, type OutlineChange } from './outlineContinuity.js';
 import { longStorySource } from './storySource.js';
+import { composePlanPages, compositionRules, layoutHintOf, withoutStaleComposition, type LayoutHint } from './planLayout.js';
 import {
   fallbackPlan,
   PLAN_LINE_KINDS,
@@ -71,6 +74,7 @@ import {
   type VerbatimContext
 } from '../../../shared/comic/handmade/verbatim.js';
 import { VERBATIM_MAX_TOKENS, VERBATIM_OUT_TOKENS_PER_PAGE } from '../../../shared/comic/models.js';
+import { bandWordBudget, designOf } from '../../../shared/comic/composition/designs.js';
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
@@ -392,6 +396,31 @@ export const PAGE_PLAN_SCHEMA = obj({
  */
 export const TITLED_PLAN_SCHEMA = obj({ title: str, ...(PAGE_PLAN_SCHEMA.properties as Record<string, unknown>) });
 
+/**
+ * Composition mode (LAY-1, a book with a layout family): each page names its beat and may hint a MENU composition in
+ * place of a row blueprint; the Director lays the page out (planLayout.ts). Every other book keeps PAGE_PLAN_SCHEMA.
+ */
+const planPageProps = (PAGE_PLAN_SCHEMA.properties as { pages: { items: { properties: Record<string, unknown> } } }).pages.items.properties;
+export const COMPOSED_PLAN_SCHEMA = obj({
+  pages: {
+    type: 'array',
+    items: obj({
+      n: planPageProps.n,
+      summary: str,
+      beat: { type: 'string', enum: LAYOUT_BEATS },
+      composition: str,
+      turnHook: str,
+      panels: planPageProps.panels
+    })
+  },
+  newCast: (PAGE_PLAN_SCHEMA.properties as Record<string, unknown>).newCast
+});
+const TITLED_COMPOSED_PLAN_SCHEMA = obj({ title: str, ...(COMPOSED_PLAN_SCHEMA.properties as Record<string, unknown>) });
+
+/** The page plan's schema for this book (titled when the caller names the comic). */
+export const planSchemaFor = (doc: ComicDoc, titled = false) =>
+  isComposed(doc) ? (titled ? TITLED_COMPOSED_PLAN_SCHEMA : COMPOSED_PLAN_SCHEMA) : titled ? TITLED_PLAN_SCHEMA : PAGE_PLAN_SCHEMA;
+
 /** The task sentence that asks for that title (a full plan and the long plan's outline). */
 export const PLAN_TITLE_TASK = 'title = the comic\'s title: the brief\'s title when it has a real one, else a short fresh title (2–6 words) for this story.';
 
@@ -406,7 +435,8 @@ const characterSlots = (doc: ComicDoc): number => {
   return spec.refs.characters > 0 ? spec.refs.characters : 4;
 };
 
-const kindRules = (doc: ComicDoc): string[] => {
+/** FORMAT NOTES. In composition mode (`composed`) the Director writes the layout, so no line names a blueprint. */
+const kindRules = (doc: ComicDoc, composed = false): string[] => {
   const f = doc.format;
   const rules: string[] = [];
   switch (f.kind) {
@@ -415,26 +445,32 @@ const kindRules = (doc: ComicDoc): string[] => {
       break;
     case 'webtoon':
       rules.push(
-        `Webtoon: each "page" is one vertical-scroll segment of 2–${PANEL_LIMITS.webtoonMax} full-width panels stacked top to bottom (usually 3). layout is "Stacked vertically: N full-width panels." Use size "tall" for long vertical beats (falls, towers, reveals) and "wide" for short ones; one beat per panel; use vertical space between panels for timing.`
+        `Webtoon: each "page" is one vertical-scroll segment of 2–${PANEL_LIMITS.webtoonMax} full-width panels stacked top to bottom (usually 3).${composed ? '' : ' layout is "Stacked vertically: N full-width panels."'} Use size "tall" for long vertical beats (falls, towers, reveals) and "wide" for short ones; one beat per panel; use vertical space between panels for timing.`
       );
       break;
     case 'strip':
-      rules.push('Comic strip: each page is ONE strip of 3–4 panels in a single row (layout "Row 1: N equal panels."). The last panel lands the punchline or the beat.');
+      rules.push(`Comic strip: each page is ONE strip of 3–4 panels in a single row${composed ? '' : ' (layout "Row 1: N equal panels.")'}. The last panel lands the punchline or the beat.`);
       break;
-    case 'storybook':
+    case 'storybook': {
+      // A page design that sets captions under the art (LAY-4) reads like a picture book's text: no balloon cap on them.
+      const design = designOf(doc);
+      const narration = design && design.words !== 'balloons' ? 'caption lines set as story text under each picture (a sentence or a short paragraph each)' : 'short caption lines (2 sentences max each)';
       rules.push(
-        `Storybook: 1–${PANEL_LIMITS.storybookMax} large panels per page (usually ${PANEL_LIMITS.storybookTypical}). The narration is read aloud, so carry the story in short caption lines (2 sentences max each); dialogue is optional and sparing.`
+        `Storybook: 1–${PANEL_LIMITS.storybookMax} large panels per page (usually ${PANEL_LIMITS.storybookTypical}). The narration is read aloud, so carry the story in ${narration}; dialogue is optional and sparing.`
       );
       if (panelCountRule(f).clampedFrom !== undefined) {
         rules.push(`The format asks for ${panelCountRule(f).clampedFrom} panels per page, but a storybook page holds at most ${PANEL_LIMITS.storybookMax}: plan every page with exactly ${PANEL_LIMITS.storybookMax}.`);
       }
       break;
+    }
     default:
       break;
   }
   if (f.readingDirection === 'rtl') {
     rules.push(
-      'Reading order is RIGHT-TO-LEFT: the first panel of a row is on the right. Write tall-panel rows as "Rows 2–3: one tall panel on the right beside two stacked panels on the left."'
+      composed
+        ? 'Reading order is RIGHT-TO-LEFT: the first panel of a row is on the right.'
+        : 'Reading order is RIGHT-TO-LEFT: the first panel of a row is on the right. Write tall-panel rows as "Rows 2–3: one tall panel on the right beside two stacked panels on the left."'
     );
   }
   if (isKidsAudience(doc) || /\b(all ages|family)\b/i.test(clean(doc.brief.audience))) {
@@ -527,16 +563,45 @@ const budgetRules = (doc: ComicDoc): string[] => {
   return [
     `- Word budget by panel size (every balloon and caption in the panel together): a full-width row holds about ${n(0.451)} ${unit}, a half-width panel on a two-row page about ${n(0.221)}, a half-width panel on a three-row page about ${n(0.144)}, a third-width small panel about ${n(0.084)}. Each extra balloon costs about ${Math.max(1, Math.round(2 * k))} ${unit}.`,
     `- Small panels are silent or carry one line of ${quiet} ${unit} or fewer; conversations go in wide or medium panels.`,
-    `- pov and insert shots carry at most ${PANEL_LIMITS.quietShotMaxLines} line of ${quiet} ${unit} or fewer.`
+    `- pov and insert shots carry at most ${PANEL_LIMITS.quietShotMaxLines} line of ${quiet} ${unit} or fewer.`,
+    ...bandRule(doc)
   ];
 };
 
-export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating): string => {
+/**
+ * LAY-4 (page-compositions.md § Page designs): a page design that sets captions (or name-tagged dialogue) under the art.
+ * Those lines cover none of the picture (density.ts), so the panel budget leaves them out; the band has its own room,
+ * stated in words for Latin-script books (other scripts are measured by the plate itself, which grows the band).
+ */
+const bandRule = (doc: ComicDoc): string[] => {
+  const d = designOf(doc);
+  if (!d || d.words === 'balloons') return [];
+  const what = d.words === 'tagged_strips' ? 'captions and dialogue are set' : 'captions are set';
+  const budget = bandWordBudget(d);
+  const room = textUnitFor(doc.format.language).noun === 'word' && budget > 0 ? ` Keep those lines to about ${budget} words a page together.` : '';
+  return [
+    `- This book's ${what} as text under each page's art, not in balloons, so they cover none of the picture and do not count against the panel budget. They are not balloons, so the per-balloon and per-page lettering caps above leave them out: the room under the art is their limit.${room}`
+  ];
+};
+
+/** The row-vocabulary rule of a book without a layout family (the writer designs each page's rows). */
+const ROW_LAYOUT_RULES = [
+  '- layout: a row blueprint covering every panel in reading order, in exactly this vocabulary: "Row 1: one wide panel. Row 2: two equal panels. Row 3: three small panels." A tall panel spanning two rows: "Rows 2–3: one tall panel on the left beside two stacked panels on the right." A single-panel page: "One full-page splash panel."',
+  '- Panel sizes must agree with the layout: wide or large = a full-width row, tall = spans two rows, small/medium = shares a row, splash = dominant.'
+];
+
+/**
+ * The writer's instructions. `layoutKids` (layoutAudienceOf) keeps a composed book's MENU to calm kids layouts; a book
+ * without a layout family gets exactly the prompt it always had.
+ */
+export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, opts: { layoutKids?: boolean; layoutCells?: boolean } = {}): string => {
   const slots = characterSlots(doc);
   const language = languageName(doc.format.language);
   const inArt = doc.format.lettering === 'in_art';
   const len = lineLengthRule(doc.format.language, inArt);
   const unit = len.unit === 'chars' ? 'characters' : 'words';
+  const composed = isComposed(doc);
+  const notes = kindRules(doc, composed);
   return [
     'You are a veteran comics writer and editor who has scripted hundreds of published pages. You turn a brief — and the author\'s script, when there is one — into a page-by-page plan an artist can draw without asking a single question. You plan; you never draw.',
     '',
@@ -554,8 +619,7 @@ export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating): strin
     ...splashRule(doc),
     '- Open every scene (a new place or a jump in time) with an establishing panel in a full-width row.',
     '- summary: 1–2 sentences of what happens on the page.',
-    '- layout: a row blueprint covering every panel in reading order, in exactly this vocabulary: "Row 1: one wide panel. Row 2: two equal panels. Row 3: three small panels." A tall panel spanning two rows: "Rows 2–3: one tall panel on the left beside two stacked panels on the right." A single-panel page: "One full-page splash panel."',
-    '- Panel sizes must agree with the layout: wide or large = a full-width row, tall = spans two rows, small/medium = shares a row, splash = dominant.',
+    ...(composed ? compositionRules(doc, opts.layoutKids === true, opts.layoutCells === true) : ROW_LAYOUT_RULES),
     '',
     'PANELS',
     '- One frozen moment per panel. Begin each action with the one thing the panel must show (one short sentence), then add who is where (left/right, foreground/background), doing what, with which expression and key props, plus light or weather when it matters. Present tense, concrete, at most 45 words; call characters by their CAST names. No inner thoughts, backstory, dialogue or "then" sequences — if it can\'t be drawn, it doesn\'t belong in action.',
@@ -582,7 +646,7 @@ export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating): strin
     '',
     'NEW CHARACTERS',
     '- Prefer the existing cast. If the story needs a recurring character who is not in CAST — including animals, pets, sea creatures, toys, LEGO-style figures, vehicles, robots and key props (give unnamed ones a descriptive name such as "Ducklings" or "Frog") — add them to newCast with kind (person, animal, creature, robot, toy, vehicle, object), count (2–12 for a group drawn as one identity, else 1) and a complete drawable look (summary plus every look field; species and markings for non-humans; "" only where nothing is known), and refer to them by their exact name in castIds and speakerId. Tier: support if they recur or speak often, else extra. newCast is [] when no one new is needed.',
-    ...(kindRules(doc).length ? ['', 'FORMAT NOTES', ...kindRules(doc).map((r) => `- ${r}`)] : []),
+    ...(notes.length ? ['', 'FORMAT NOTES', ...notes.map((r) => `- ${r}`)] : []),
     ...contentRatingSection(doc, rating),
     '',
     'OUTPUT',
@@ -1183,6 +1247,10 @@ interface PlanNormalizeContext {
   rating?: ContentRating;
   /** P5-TRUTH (COMIC_STORY_FIXES): crowd lines stay crowd lines; a line praising its own speaker gets a free note. */
   storyFixes?: boolean;
+  /** Composition mode: kids layouts (layoutAudienceOf). */
+  layoutKids?: boolean;
+  /** LAY-2: composed pages are drawn into cells for this person (cells.ts cellsOn): cells layouts are on the MENU. */
+  layoutCells?: boolean;
 }
 
 const safePrefilter = (text: string, rating: ContentRating) => {
@@ -1362,6 +1430,11 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
   const pages: Page[] = [];
   const meter = planMeter(doc);
   const layoutFixes = new Map<string, LayoutFix>();
+  // Composition mode (LAY-1): the writer named each page's beat (and maybe a MENU composition); the Director lays every
+  // page out after the loop, over the whole book, and the free fit pass runs on the laid-out pages.
+  const composed = isComposed(doc);
+  const hints = new Map<string, LayoutHint>();
+  const unfitted: { page: Page; existing?: number }[] = [];
   for (const raw of ordered) {
     const target = targets ? assignments.get(raw) : undefined;
     if (targets && !target) continue;
@@ -1458,11 +1531,26 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
       balloons: []
     };
     page.layout = effectiveLayout({ ...page, layout: rawLayout }, doc.format);
+    if (composed) {
+      hints.set(page.id, layoutHintOf(raw, page.panels.length, ctx.layoutCells === true));
+      unfitted.push({ page, existing: target?.panels.length });
+      continue;
+    }
     // A revised page is checked against its own earlier count where the storybook clamp would cut it (PD-2).
     const fitted = fitPage(doc, page, meter, target?.panels.length);
     problems.push(...fitted.problems);
     if (fitted.fix) layoutFixes.set(fitted.page.id, fitted.fix);
     pages.push(fitted.page);
+  }
+  if (composed && unfitted.length) {
+    const laid = composePlanPages(doc, unfitted.map((u) => u.page), { targets, hints, kids: ctx.layoutKids === true, cells: ctx.layoutCells === true, meter });
+    laid.forEach((page, i) => {
+      // A page the fit pass re-lays out so its words fit loses its composition name (never a stale one).
+      const fitted = fitPage(doc, page, meter, unfitted[i].existing);
+      problems.push(...fitted.problems);
+      if (fitted.fix) layoutFixes.set(fitted.page.id, fitted.fix);
+      pages.push(withoutStaleComposition(doc, fitted.page));
+    });
   }
 
   if (!pages.length) return { problems: problems.length ? problems : ['No usable pages were returned.'] };
@@ -1518,7 +1606,7 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
  */
 export const enforcePageCount = (pages: Page[], target: number, doc: ComicDoc): Page[] => {
   const out = pages.map((p) => ({ ...p, panels: [...p.panels] }));
-  const relayout = (page: Page): Page => {
+  const relayout = ({ composition: _laidOut, ...page }: Page): Page => {
     const panels = page.panels.map((panel, i) => ({ ...panel, n: i + 1 }));
     return { ...page, panels, layout: synthesizeLayout(panels, doc.format) };
   };
@@ -1682,6 +1770,10 @@ export async function writePagePlan(args: {
   title?: boolean;
   /** COMIC_STYLE_SAMPLES on for this person (caps.styleSamples): a comic its drawings lead says so in STYLE. */
   styleSamples?: boolean;
+  /** Composition mode: kids layouts (layoutAudienceOf of the doc and the person's caps). */
+  layoutKids?: boolean;
+  /** LAY-2: composed pages are drawn into cells for this person (cells.ts cellsOn): cells layouts are on the MENU. */
+  layoutCells?: boolean;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1702,7 +1794,10 @@ export async function writePagePlan(args: {
   const targets = revising ? doc.pages.filter((p) => args.pageIds!.includes(p.id)).sort((a, b) => a.n - b.n) : null;
   if (revising && !targets!.length) throw new StudioError('BAD_REQUEST', 'Those pages are no longer in the plan.', { status: 400 });
   const pageCount = clamp(Math.round(doc.format.pageCount || 1), 1, MAX_PAGES);
-  const system = writerSystemPrompt(doc, rating);
+  const layoutKids = args.layoutKids === true;
+  const layoutCells = args.layoutCells === true;
+  const composed = isComposed(doc);
+  const system = writerSystemPrompt(doc, rating, { ...(layoutKids ? { layoutKids } : {}), ...(layoutCells ? { layoutCells } : {}) });
   const failure = "The writer couldn't produce a usable page plan this time. Please try again.";
   let costUsd: number | undefined;
   let model = '';
@@ -1729,9 +1824,9 @@ export async function writePagePlan(args: {
       system,
       user: userMessage({ instructions: args.instructions, targets, ...(titled ? { title: true } : {}) }),
       schemaName: 'comic_page_plan',
-      schema: titled ? TITLED_PLAN_SCHEMA : PAGE_PLAN_SCHEMA,
+      schema: planSchemaFor(doc, titled),
       validate: (json) => {
-        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes });
+        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes, layoutKids, layoutCells });
         if (titled && check.value) keepTitle(json);
         return check;
       },
@@ -1754,9 +1849,9 @@ export async function writePagePlan(args: {
         system,
         user: userMessage({ instructions: args.instructions, targets: group }),
         schemaName: 'comic_page_plan',
-        schema: PAGE_PLAN_SCHEMA,
+        schema: planSchemaFor(doc),
         validate: (json) => {
-          const check = normalizePlan(json, { doc, targets: group, pageCount, rating, storyFixes });
+          const check = normalizePlan(json, { doc, targets: group, pageCount, rating, storyFixes, layoutKids, layoutCells });
           if (!check.value || !isObject(json)) return { problems: check.problems };
           return { value: { pages: alignToTargets(orderedRawPages(json), group), newCast: asArray(json.newCast).filter(isObject) }, problems: check.problems };
         },
@@ -1769,7 +1864,7 @@ export async function writePagePlan(args: {
       return result.value;
     });
     const combined = { pages: parts.flatMap((p) => p.pages), newCast: parts.flatMap((p) => p.newCast) };
-    const check = normalizePlan(combined, { doc, targets, pageCount, rating, storyFixes });
+    const check = normalizePlan(combined, { doc, targets, pageCount, rating, storyFixes, layoutKids, layoutCells });
     if (!check.value) throw new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true });
     normalized = check.value;
   } else {
@@ -1826,11 +1921,11 @@ export async function writePagePlan(args: {
           outlineCast,
           sourcePages: group.map(page => page.n),
           task:
-            `Step 2 of 2 — write pages ${from}–${to} in full (panels, layout, dialogue), following the outline for those pages exactly ` +
+            `Step 2 of 2 — write pages ${from}–${to} in full (panels, ${composed ? 'beat' : 'layout'}, dialogue), following the outline for those pages exactly ` +
             `and keeping continuity with the pages around them. Return exactly ${group.length} page${group.length > 1 ? 's' : ''}, n = ${from} to ${to}.`
         }),
         schemaName: 'comic_page_plan',
-        schema: PAGE_PLAN_SCHEMA,
+        schema: planSchemaFor(doc),
         validate: (json) => {
           if (!isObject(json)) return { problems: ['Return the requested pages as one JSON object.'] };
           const pages = orderedRawPages(json);
@@ -1840,7 +1935,7 @@ export async function writePagePlan(args: {
             pages.every((page, i) => page.n === from + i) || pages.every((page, i) => page.n === i + 1)
           );
           if (!numbered) return { problems: [`Return pages ${from} to ${to}, each exactly once. Keep each page's events on its outline number.`] };
-          const check = normalizePlan(json, { doc, targets: null, pageCount: group.length, rating, storyFixes });
+          const check = normalizePlan(json, { doc, targets: null, pageCount: group.length, rating, storyFixes, layoutKids, layoutCells });
           // A page with no usable panels would vanish from the book and shift every beat after it: not usable. Its
           // repair keeps every page on its own beat (the outline is binding): never the whole plan's "re-pace" request.
           if (!check.value || check.value.pages.length !== group.length) {
@@ -1861,7 +1956,7 @@ export async function writePagePlan(args: {
       pages: parts.flatMap((p) => p.pages).map((p, i) => ({ ...p, n: i + 1 })),
       newCast: [...outlineResult.value.newCast, ...parts.flatMap((p) => p.newCast)]
     };
-    const check = normalizePlan(combined, { doc, targets: null, pageCount, rating, storyFixes });
+    const check = normalizePlan(combined, { doc, targets: null, pageCount, rating, storyFixes, layoutKids, layoutCells });
     if (!check.value) throw new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true });
     // The outline is binding (its continuity is read by page number): never re-paced by splitting or joining pages.
     if (check.value.pages.length !== pageCount) throw pageCountFailure(pageCount);
@@ -1880,9 +1975,20 @@ export async function writePagePlan(args: {
     : one ? 'two neighbouring pages were joined' : 'the lightest neighbouring pages were joined';
   const repacedNote =
     !targets && written !== pageCount ? `The writer wrote ${written} page${written === 1 ? '' : 's'}, so ${repaced} to make exactly ${pageCount}.` : undefined;
-  const softened = softenPlanPages(enforced, rating);
-  // Pages that page-count enforcement re-made get the same free fit pass (never another writer call).
   const meter = planMeter(doc);
+  // Composition mode: the Director laid out every page in normalizePlan; pages that page-count enforcement re-made (a
+  // split, a join) are laid out now, over the whole book, so no page repeats its neighbour. Free.
+  const laidOut = composed
+    ? composePlanPages(doc, enforced, {
+        targets,
+        kids: layoutKids,
+        cells: layoutCells,
+        meter,
+        only: enforced.filter((p) => !p.composition).map((p) => p.id)
+      })
+    : enforced;
+  const softened = softenPlanPages(laidOut, rating);
+  // Pages that page-count enforcement re-made get the same free fit pass (never another writer call).
   const fixes = new Map(normalized.layoutFixes);
   const before = new Map((targets ?? []).map((t) => [t.id, t.panels.length]));
   const stillUsed = new Set(softened.flatMap(p => p.panels.flatMap(panel => [...panel.castIds, ...panel.lines.map(l => l.speakerId || '')])));
@@ -1897,7 +2003,7 @@ export async function writePagePlan(args: {
     fixes.delete(page.id);
     const fitted = fitPage(doc, page, meter, before.get(page.id));
     if (fitted.fix) fixes.set(page.id, fitted.fix);
-    return fitted.page;
+    return composed ? withoutStaleComposition(doc, fitted.page) : fitted.page;
   });
   // The storybook clamp note is about new pages: only a full plan states it (revised pages keep their count).
   const countNote = revising ? undefined : panelCountNote(doc.format);

@@ -6,7 +6,7 @@
 // IN_ART_LETTERING_NOTE as their reason (§2.2 rule 6), so nobody wonders where they went; effects and the rest work.
 
 import React from 'react';
-import { Hand, MessageCircle, MousePointer2, Shapes, SquareDashed, Type, Zap, ZoomIn } from 'lucide-react';
+import { Hand, LayoutPanelLeft, MessageCircle, MousePointer2, Shapes, SquareDashed, Type, Zap, ZoomIn } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { PRO_TOOLS, type ProTool } from './shortcuts';
 import { ToolButton } from './kit/ToolButton';
@@ -18,6 +18,7 @@ const ICON: Record<ProTool, React.ReactNode> = {
   sfx: <Zap className="h-4 w-4" />,
   shapes: <Shapes className="h-4 w-4" />,
   markup: <SquareDashed className="h-4 w-4" />,
+  frames: <LayoutPanelLeft className="h-4 w-4" />,
   hand: <Hand className="h-4 w-4" />,
   zoom: <ZoomIn className="h-4 w-4" />
 };

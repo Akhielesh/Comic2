@@ -29,7 +29,9 @@ const api = vi.hoisted(() => ({
   loadPublicComic: vi.fn(),
   loadPublicComicBySlug: vi.fn(),
   trackPublicEvent: vi.fn<typeof import('./studioApi').trackPublicEvent>().mockResolvedValue(undefined),
-  reportPublicComic: vi.fn(async () => undefined)
+  reportPublicComic: vi.fn(async () => undefined),
+  // LAY-5: composed pages for the signed-in reader, read once on reaching the end (off unless a test turns them on).
+  fetchCaps: vi.fn(async (_accountId: string) => ({ composedPages: false }) as Awaited<ReturnType<typeof import('./studioApi').fetchCaps>>)
 }));
 vi.mock('./studioApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('./studioApi')>()), ...api }));
 const pdfMock = vi.hoisted(() => ({ exportComicPdf: vi.fn() }));
@@ -837,6 +839,58 @@ describe('PublicComicReader — the End card the host gives', () => {
     it('a member’s own comic is never offered as a look', async () => {
       const card = await originalEndCard(SLUG, { libraryReaderId: 'member' });
       expect(within(card).queryByRole('link', { name: /Start a comic like|Use the look of/ })).toBeNull();
+    });
+  });
+
+  // LAY-5: "Use this page design" joins the look actions when composed pages are on for that reader; the caps are asked
+  // once, on reaching the end, and never for the owner, an embed or a signed-out reader.
+  describe('a Studio Original’s page design (LAY-5)', () => {
+    const DESIGN = "Use West of the Glass Hills's page design";
+    const read = async (slug: string, props: Partial<React.ComponentProps<typeof PublicComicReader>>, embed = false) => {
+      const doc = snapshotDoc((d) => {
+        d.cover.title = 'West of the Glass Hills';
+      });
+      const edition = payload({ slug, visibility: 'public' }, doc);
+      edition.publication.card.title = 'West of the Glass Hills';
+      api.loadPublicComicBySlug.mockResolvedValue(edition);
+      window.history.replaceState(null, '', embed ? `/c/${slug}/embed` : `/c/${slug}`);
+      render(<PublicComicReader source={{ kind: 'slug', slug, ...(embed ? { embed: true } : {}) }} start={{ page: 1 }} {...props} />);
+      const reader = await screen.findByTestId('comic-reader');
+      // Nothing is asked before the end.
+      expect(api.fetchCaps).not.toHaveBeenCalled();
+      fireEvent.keyDown(reader, { key: 'End' });
+      return screen.findByTestId('end-card');
+    };
+
+    it('composed pages on: the third outlined link opens New comic with the book’s page design', async () => {
+      api.fetchCaps.mockResolvedValue({ composedPages: true } as never);
+      const card = await read('DSOriginalWest001', { libraryReaderId: 'member' });
+      const design = await within(card).findByRole('link', { name: DESIGN });
+      expect(design).toHaveAttribute('href', '/?view=dashboard&design=DSOriginalWest001');
+      expect(design.textContent).toBe('Use this page design');
+      expect(design).not.toHaveAttribute('data-primary');
+      expect(api.fetchCaps).toHaveBeenCalledTimes(1);
+      expect(api.fetchCaps).toHaveBeenCalledWith('member');
+      expect(card.querySelectorAll('[data-primary]')).toHaveLength(1);
+    });
+
+    it('composed pages off: the look actions only', async () => {
+      api.fetchCaps.mockResolvedValue({ composedPages: false } as never);
+      const card = await read('DSOriginalWest001', { libraryReaderId: 'member' });
+      await waitFor(() => expect(api.fetchCaps).toHaveBeenCalledTimes(1));
+      expect(within(card).getByRole('link', { name: 'Use the look of West of the Glass Hills' })).toBeInTheDocument();
+      expect(within(card).queryByRole('link', { name: /page design/ })).toBeNull();
+    });
+
+    it('its owner, an embed and a signed-out reader: no page design, and nothing asked', async () => {
+      api.fetchCaps.mockResolvedValue({ composedPages: true } as never);
+      for (const [props, embed] of [[{ libraryReaderId: 'member', isOwner: true }, false], [{ libraryReaderId: 'member' }, true], [{ libraryReaderId: null }, false]] as const) {
+        const card = await read('DSOriginalWest001', props, embed);
+        expect(within(card).queryByRole('link', { name: /page design/ })).toBeNull();
+        expect(api.fetchCaps).not.toHaveBeenCalled();
+        cleanup();
+        await waitFor(() => expect(readerEntryOnTop()).toBe(false));
+      }
     });
   });
 });

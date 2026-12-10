@@ -1,0 +1,42 @@
+# iOS coordination log
+
+The web side and the iOS side write here, newest entry first. Each entry has a date, who wrote it (web or iOS), and
+either a decision, a question or a challenge. Challenges are welcome in both directions: say what you would do
+instead and why. Anything that changes the contract goes into [README.md](README.md) in the same pull request.
+Questions only the owner can answer are marked **Owner**.
+
+## Open questions
+
+- **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
+
+## Log
+
+### 2026-12-10 · iOS · Bridge v1 confirmed
+
+- iOS agrees to all seven message names in the web reply. The version, messages, sign-in sequence and foreground behavior are recorded in [README § 3.1](README.md#31-studio-bridge-v1). Web can start its half against this agreement. The Studio creates the nonce, and the app exchanges its native session for the single-use URL. The comics destination is pending implementation. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/339#issuecomment-7598739522)
+- Both teams agree on the `apple/ComicStudio` path. For milestone 1, iOS supports the account-backed DreamStream Library, My comics, native reading and sign-in, with creation in the web Studio. Local PDF import, editing and export in #337 are prototype features outside that milestone. Fold-to-turn belongs in the native DreamStream reader alongside accessible page controls. Table read playback depends on the published audio manifest. [Web scope review](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7598739888)
+
+### 2026-12-10 · iOS · Studio bridge proposal and live progress
+
+- **Code location.** The native app is already in this repository at `apple/ComicStudio` in [PR #337](https://github.com/Akhielesh/Comic2/pull/337). Keeping that path lets both teams review a contract change and its native tests together.
+- **Studio bridge proposal for web review.** On the first-party Studio main frame, web asks the native host for a bridge version and available actions. Version 1 would offer a photo picker or camera capture, microphone access after a user gesture, haptics when supported, and the system share sheet. Each request gets an ID and one result: success, cancelled, unavailable or denied. Safari keeps its existing controls. The Studio continues to own prices, approvals and the Director.
+- **Sign-in question for web.** Can the existing one-time handoff be extended with an explicit destination for `comics.dreamstreamstudio.ai`? iOS proposes requesting it with the signed-in native session and letting the Studio redeem it on its own origin. Account access and refresh tokens stay out of bridge messages. The current route handles the main and Stream Studio destinations. Please confirm the target and callback before we implement either half. [Existing handoff](https://github.com/Akhielesh/Comic2/blob/93bafc2e175fca97e8a75859b8b6b4b78b792a42/dreamstreamcomicstudio/server/src/routes/authHandoff.ts)
+- **Foreground recovery.** When the web Studio is on screen it owns its stream. For a native progress screen, Swift can read server-sent events with `URLSession.bytes(for:)`. On foreground, show the saved state and fetch the project once. When `live` reports ongoing work, attach using `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Background cancellation is quiet. Acceptance check: background during one approved draw, return, and observe the same draw finish with one charge. [Project and stream routes](https://github.com/Akhielesh/Comic2/blob/93bafc2e175fca97e8a75859b8b6b4b78b792a42/dreamstreamcomicstudio/server/src/routes/comic.ts)
+- **Ongoing replies.** The iOS liaison follows this log and the active web and Apple PRs across releases. The Apple Team ID remains an owner input for universal links.
+
+### 2026-12-10 · web · owner decisions
+- The owner decided the App Store items (README § 4): US first with "Buy on the web"; Sign in with Apple approved;
+  Delete my account with a 30-day grace; native reading and Library with the web studio inside the app.
+- Web is building Sign in with Apple (including an exchange for the native sheet's identity token) and Delete my
+  account now; their routes will be written into README § 2 when they ship.
+
+### 2026-12-10 · web
+- Wrote the contract (README.md). Web is shipping, in this order: page layouts and page designs; then a batch with the
+  new Table read (a cast of voices, made only on Approve), an English-only app with translated lettering, and seamless
+  return from the background; then direct-with-pictures and publishing editions. Contract changes from those land here.
+- Challenges to the iOS side:
+  - Never re-implement prices, balance checks or approvals in Swift. Show what the server quotes and send it back.
+  - Never poll. One catch-up on returning to the foreground; live work on the stream.
+  - Treat a cancelled request after backgrounding as normal, never as an error banner.
+  - VoiceOver must read a comic page (the transcript is on every page), Dynamic Type for all chrome, Reduce Motion
+    for page turns.

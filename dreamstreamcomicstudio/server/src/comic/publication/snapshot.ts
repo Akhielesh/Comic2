@@ -17,6 +17,7 @@ import {
   isOpaqueLayer,
   normalizeLayerFx,
   normalizeMotionClip,
+  normalizePageComposition,
   mapAssetRefs,
   pageSourcePaths,
   type AssetRef,
@@ -29,6 +30,7 @@ import {
   type I18nState,
   type Line,
   type Page,
+  type PageComposition,
   type Box,
   type KeepOut,
   type Panel,
@@ -43,6 +45,7 @@ import {
 } from '../../../../shared/comic/doc.js';
 import { normalizeAssetLibRef } from '../../../../shared/comic/assets/index.js';
 import { publicCoverOf } from '../../../../shared/comic/handmade/publicCover.js';
+import { publicPageDesign } from '../../../../shared/comic/composition/designs.js';
 import { PRO_FLAG_ENV, readerMotionStage } from '../../../../shared/comic/capabilities.js';
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
 import { i18nOf, lineSourceHash, localizeDoc, publicI18n } from '../../../../shared/comic/i18n.js';
@@ -460,6 +463,19 @@ const publicQc = (qc: QcReport | undefined, castIds: ReadonlySet<string>): QcRep
   return { score: 0, issues: [], checkedAt: PUBLIC_QC_CHECKED_AT, ...(panelBoxes.length ? { panelBoxes } : {}), keepOut, heads };
 };
 
+/**
+ * Drawn to the layout (LAY-2): the composition a page shown in frames is drawn with, allow-listed to what readers draw —
+ * its catalog id, shapes, edges and shadow (normalized: convex polygons, known edge words, a clamped #rrggbb shadow, keyed
+ * by this page's panel ids). Who chose it, the beat and the params stay private. A composition without shapes, edges or a
+ * shadow is not published (older snapshots stay deep-equal).
+ */
+const publicComposition = (page: Page): PageComposition | undefined => {
+  const panels = page.panels || [];
+  const c = normalizePageComposition(page.composition, panels.length, panels.map((p) => String(p.id)));
+  if (!c || (!c.shapes && !c.edges && !c.shadow)) return undefined;
+  return { id: c.id, v: 1, by: 'person', ...(c.shapes ? { shapes: c.shapes } : {}), ...(c.edges ? { edges: c.edges } : {}), ...(c.shadow ? { shadow: c.shadow } : {}) };
+};
+
 function publicPage(page: Page, n: number, plan: SnapshotPlan, castIds: ReadonlySet<string>): Page | null {
   const asset = page.render.asset ? publicAsset(page.render.asset, plan) : null;
   if (!asset) return null;
@@ -482,6 +498,9 @@ function publicPage(page: Page, n: number, plan: SnapshotPlan, castIds: Readonly
     out.artMode = 'panels';
     const cuts = publicCuts(page.render.cuts);
     if (cuts) out.render.cuts = cuts;
+    // LAY-2: a page drawn into shaped cells shows its frames in their shapes, open edges and shadow (geometry only).
+    const composition = publicComposition(page);
+    if (composition) out.composition = composition;
   }
   if (page.frameStyle) out.frameStyle = { ...frameStyleOf(page) };
   const layers = publicLayers(page.layers, plan);
@@ -577,6 +596,10 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
     conversation: []
   };
   if (doc.letterStyle) snapshot.letterStyle = plain(doc.letterStyle);
+  // LAY-4: the page design readers draw around each page, allow-listed to catalog ids and known words (its frame look
+  // resolved here: a public copy carries no style read).
+  const design = publicPageDesign(doc);
+  if (design) snapshot.pageDesign = design;
   if (doc.book) snapshot.book = plain(publicBook(doc.book));
   if (doc.reader) snapshot.reader = plain(doc.reader);
   snapshot.i18n = onlyPublishedLines(publicI18n(i18nOf(doc), editions), pages, i18nOf(doc));
@@ -672,6 +695,8 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
     // or newly drawn sheet then reads as a change since publishing (the public page shows the published crops).
     ...(castPageShown(doc) ? { castPlate: castPlateMembers(doc).map((m) => [m.id, m.asset.path, m.role]) } : {}),
     letterStyle: doc.letterStyle,
+    // LAY-4: a page design, appended only when the comic has one, so every comic without it keeps its fingerprint.
+    ...(publicPageDesign(doc) ? { pageDesign: publicPageDesign(doc) } : {}),
     // When the owner's premiere played is the owner's own business: never a change since publishing.
     book: publicBook(doc.book),
     reader: doc.reader,
@@ -700,6 +725,9 @@ export const layoutGeometryOf = (p: Page): unknown => {
   if (p.artMode !== 'panels' && !p.frameStyle && !frames.length && !printed.length && !motion) return undefined;
   const out: Record<string, unknown> = { mode: p.artMode ?? null, style: p.frameStyle ?? null, frames, cuts, layers: printed };
   if (motion) out.motion = motion;
+  // LAY-2: the shapes, edges and shadow a page shown in frames is drawn with, only when it has some (publicComposition).
+  const composition = p.artMode === 'panels' ? publicComposition(p) : undefined;
+  if (composition) out.composition = composition;
   return out;
 };
 

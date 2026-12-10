@@ -30,6 +30,7 @@ import {
   type RenderTarget
 } from '../../../shared/comic/doc.js';
 import type { StudioFocus } from '../../../shared/comic/events.js';
+import { isLayoutQuestion, isLayoutTurn } from '../../../shared/comic/composition/hint.js';
 import { parseDialogue, resolveLineRef, whichLineChoices } from '../../../shared/comic/dialogue/index.js';
 import type { LineRef } from '../../../shared/comic/dialogue/types.js';
 import { LANGUAGES } from '../../../shared/comic/languages.js';
@@ -729,7 +730,25 @@ export function materialGaps(doc: ComicDoc, userText: string, opts: GapOptions =
   if (!plain && !kidsBook && doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
   const drawn = doc.pages.some((p) => p.render.status === 'ready') || doc.cover.render.status === 'ready' || doc.cast.some((c) => c.sheet.status === 'ready');
   if (drawn && COMPLAINT_RE.test(text) && drawIntentOf(text) === 'none') gaps.push('spend_intent');
+  // Page layouts are never a gap (LAY-1, page-compositions.md): the Director lays out each page for its moment and the
+  // DOC SUMMARY's Layouts line says never to ask; ask_user refuses a layout question (layoutAskRefusal below). A person
+  // who wants another layout says so, or taps Layout.
   return gaps;
+}
+
+/** The person asked to choose among layouts themselves ("show me some layout options for page 3"). */
+const LAYOUT_CHOICE_ASK_RE = /\b(?:options?|choices?|choose|pick|show me|which)\b/i;
+
+/**
+ * Layouts are decided, never asked (LAY-1; materialGaps never raises one). ask_user's refusal for a question about page
+ * layouts (isLayoutQuestion: layout words about pages, panels or a layout, never a story question that happens to say
+ * "arrangement" or "splash") on a book that has pages to lay out, unless the person's own turn asked to choose a
+ * layout. The words never depend on the layout tools being offered this turn.
+ */
+export function layoutAskRefusal(doc: Pick<ComicDoc, 'handmade' | 'pages'>, question: string, userText: string): string | undefined {
+  if (doc.handmade || !doc.pages.some((p) => p.panels.length) || !isLayoutQuestion(question)) return undefined;
+  if (isLayoutTurn(userText) && LAYOUT_CHOICE_ASK_RE.test(userText)) return undefined;
+  return 'Decide the layout yourself, never ask: each page already has a layout chosen for its moment. If one needs another, lay it out with the free layout tools when they are offered (set_page_layout, shuffle_layout) and say its name and why in one clause. Layout on the page tile shows the person every other layout.';
 }
 
 const GAP_TEXT: Record<Exclude<MaterialGap, ContradictionGap | DialogueGap>, string> = {

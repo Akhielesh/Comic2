@@ -80,7 +80,7 @@ import { letteringAspect } from '../../../shared/comic/lettering/layout';
 import { panelWords, textUnitFor, unitCount, type TextUnit } from '../../../shared/comic/panelRules';
 import { aspectMismatch, continuityHint } from '../../../shared/comic/book';
 import { effectiveRating, safetyStatusOf, type ContentRating, type SafetyVerdict } from '../../../shared/comic/safety';
-import { ACCENT_SOFT_BG, TONE_CHIP, TONE_FILL, TONE_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
+import { ACCENT_SOFT_BG, TONE_CHIP, TONE_FILL, TONE_SURFACE, TONE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
 import {
   SHOT_LABEL,
   SIZE_LABEL,
@@ -101,6 +101,8 @@ import { useStudioPrices } from '../usage/useStudioPrices';
 import { amountInSentence, compactUsageShare } from '../../../services/costDisplay';
 import type { CardProps } from '../extensions';
 import { FIT_DOT_COLOR, PageWireframe, fitDotOf, wireframeFramesOf, type FitDot } from './PageWireframe';
+import { layoutCaptionOf } from '../../../shared/comic/composition/change';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
 import { CostInsights } from '../insights/CostInsights';
 
 export type BreakdownCardData = Extract<Card, { type: 'breakdown' }>;
@@ -350,8 +352,10 @@ interface Tile {
   status: Status;
   page?: Page;
   summary?: PageSummary;
-  /** Extra words for screen readers after the visible ones (panel count, flags). */
+  /** Extra words for screen readers after the visible ones (panel count, flags, the page's layout and why). */
   extra: string[];
+  /** The page's layout and why (composed books): "Big reveal: one big picture, two small reactions, for the reveal". */
+  layout?: string;
   cost?: { text?: string; spoken: string };
   flag?: string;
   /** Overfull and left out of "Render all" and its quote until fixed or drawn anyway (PD-1). */
@@ -389,7 +393,13 @@ const Thumb: React.FC<{
           <span className="line-clamp-3 break-words text-[12px] font-semibold leading-tight text-[var(--ds-ink)]">{book.cover.title || 'Untitled'}</span>
         </div>
       ) : (
-        <PageWireframe panels={tile.summary?.panels ?? []} aspect={doc.format.pageAspect} detail={width >= TILE_W} frames={tile.page ? wireframeFramesOf(tile.page) : undefined} />
+        <PageWireframe
+          panels={tile.summary?.panels ?? []}
+          aspect={doc.format.pageAspect}
+          detail={width >= TILE_W}
+          frames={tile.page ? wireframeFramesOf(tile.page) : undefined}
+          caption={tile.layout}
+        />
       )}
       {held ? (
         <span className="absolute inset-x-1 bottom-1 inline-flex items-center justify-center gap-1 rounded-md bg-[var(--ds-surface-strong)] px-1 py-0.5 text-[9.5px] text-[var(--ds-ink)]" aria-hidden>
@@ -484,6 +494,8 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   );
   const showCover = !scope.ids && !!doc && (spec.cover ?? (doc.pages.length > 1 || doc.cover.render.status !== 'none'));
 
+  // Kids read the plain layout names and reasons (the Layout sheet's and the plan card's words).
+  const kidsLayouts = doc ? layoutAudienceOf(doc, studio.caps) : false;
   const tiles: Tile[] = useMemo(() => {
     if (!doc || !book) return [];
     const out: Tile[] = [];
@@ -520,6 +532,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
       ]
         .filter(Boolean)
         .join(', ');
+      const layout = layoutCaptionOf(doc, page, kidsLayouts) ?? undefined;
       out.push({
         key: s.id,
         kind: 'page',
@@ -529,12 +542,13 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         summary: s,
         cost: tc,
         flag: flags.length ? flags.join(' · ') : undefined,
-        extra: [held, fit, ...flags].filter(Boolean),
+        extra: [held, fit, ...flags, layout ? `layout: ${layout}` : ''].filter(Boolean),
+        ...(layout ? { layout } : {}),
         ...(heldBack ? { heldBack: true } : {})
       });
     }
     return out;
-  }, [doc, book, showCover, cost]);
+  }, [doc, book, showCover, cost, kidsLayouts]);
 
   // A held-back page opens first: its free fixes are the next thing to do (else the first page, as before).
   const firstPageKey = tiles.find((t) => t.heldBack)?.key ?? tiles.find((t) => t.kind === 'page')?.key ?? tiles[0]?.key ?? '';
@@ -840,6 +854,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         doc={doc}
         page={selected.page}
         s={selected.summary}
+        {...(selected.layout ? { layout: selected.layout } : {})}
         byok={byok}
         inGate={inGate}
         open={detailsOpen}
@@ -1072,7 +1087,9 @@ const PageDetail: React.FC<{
   onEdit(): void;
   onBoard(): void;
   prices?: PriceBook;
-}> = ({ doc, page, s, byok, inGate, open, pro, rating, urlFor, cost, unit, fit, onToggle, pending, disabled, onDraw, onEdit, onBoard, prices }) => {
+  /** The page's layout and why (composed books), shown under its summary. */
+  layout?: string;
+}> = ({ doc, page, s, byok, inGate, open, pro, rating, urlFor, cost, unit, fit, onToggle, pending, disabled, onDraw, onEdit, onBoard, prices, layout }) => {
   const id = `bd-${useId().replace(/:/g, '')}`;
   const tier = doc.settings.quality;
   const override = doc.settings.imageModelOverride;
@@ -1102,6 +1119,11 @@ const PageDetail: React.FC<{
         {fit.heldBack ? <HeldPill className="shrink-0" /> : <StatusPill status={s.status} className="shrink-0" />}
       </div>
       <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-[var(--ds-ink)]">{s.summary || 'No summary yet.'}</p>
+      {layout && (
+        <p data-line="layout" className={cx('mt-1 text-[11.5px] leading-snug text-[var(--ds-muted)]', WRAP_TEXT)}>
+          Layout: {layout}
+        </p>
+      )}
       {pro && s.turnHook && <p className="mt-1 break-words text-[11.5px] text-[var(--ds-muted)]">Page turn: {s.turnHook}</p>}
 
       {fit.heldBack && (

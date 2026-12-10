@@ -14,6 +14,8 @@ import { cubicBezier, decideRelease } from './flipPhysics';
 import { bookToLeaf, leafFrame, type Vec } from './flipGeometry';
 import { cameraDuration, cameraFor, IDENTITY_CAMERA, spotlightRect, type Camera } from './guidedModel';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
+import { itemPlate } from '../board/PagePlate';
+import { plateFocusBox } from '../../../shared/comic/composition/plate';
 import { durationFor, recordBlankTurn, recordTurnPerf, TurnEngine, type EngineEls, type LeafPart } from './leafEngine';
 import { emptyLeafRefs, PageLeaf, type LeafExtraRefs } from './PageLeaf';
 import { playPageTurn } from './paperSound';
@@ -284,9 +286,17 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
     const box = panelBoxesFor(doc, item.page)[focus.panelIndex];
     if (!box) return null;
     const lb = letterbox(slot.w, slot.h, slot.contentAspect);
-    return { box, page: { x: geom1.book.x + slot.x + lb.x, y: geom1.book.y + slot.y + lb.y, w: lb.w, h: lb.h } };
+    const page = { x: geom1.book.x + slot.x + lb.x, y: geom1.book.y + slot.y + lb.y, w: lb.w, h: lb.h };
+    // On a page design's plate (LAY-4) the slot holds the whole plate: the panel is framed in its live rect, together
+    // with the band rows that set its words (the line being read is on screen and out of the spotlight's shade).
+    const a = item.asset;
+    const plate = itemPlate(doc, item, a?.w && a?.h ? a.w / a.h : trim);
+    if (!plate) return { box, page };
+    const routed = new Set(plate.routed);
+    const bandIds = (item.page.panels[focus.panelIndex]?.lines ?? []).map((l) => l.id).filter((id) => routed.has(id));
+    return { box: plateFocusBox(plate, box, bandIds), page };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusKey, fit, items, geom1, doc]);
+  }, [focusKey, fit, items, geom1, doc, trim]);
 
   // An explicit turn or Escape clears manual zoom. Settle back at fit before moving the leaf. While Read to me speaks,
   // the camera rests on the spoken panel instead (and goes home for a turn: the motion is no longer idle).

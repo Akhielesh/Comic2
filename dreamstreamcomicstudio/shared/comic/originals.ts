@@ -49,3 +49,6 @@ export const originalStoryPages = (key: OriginalKey): number => collectionEditio
 const keysBySlug = new Map<string, OriginalKey>(ORIGINAL_KEYS.map((key) => [ORIGINAL_SLUGS[key], key]));
 export const originalKeyForSlug = (slug: string): OriginalKey | undefined => keysBySlug.get(slug);
 export const isOriginalSlug = (slug: string): boolean => keysBySlug.has(slug);
+/** A book's short name as a person says it in a button ("Use Harbor That Listened's page design"): a leading "The" is
+ *  dropped. The Library button, the End card and their tests share it. */
+export const shortTitle = (title: string): string => title.replace(/^The /, '');

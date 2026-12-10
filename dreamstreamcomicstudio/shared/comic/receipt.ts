@@ -114,7 +114,7 @@ const renderKey = (t: RenderTarget | undefined): [string, ReceiptKind] | null =>
 
 const PAGE_PART_OPS = new Set<string>([
   'panel', 'line', 'balloons', 'balloon', 'line_style', 'line_move', 'page_frames', 'page_cuts', 'panels_order',
-  'panel_add', 'panel_remove', 'layer', 'continuity', 'finding', 'motion', 'page_motion'
+  'panel_add', 'panel_remove', 'layer', 'continuity', 'finding', 'motion', 'page_motion', 'page_composition'
 ]);
 const LANGUAGE_OPS = new Set<string>(['edition', 'translation', 'translations', 'edition_text', 'edition_balloon']);
 

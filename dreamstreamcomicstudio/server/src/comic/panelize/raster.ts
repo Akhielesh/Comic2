@@ -1,8 +1,8 @@
 // Raster work for one-panel fixes, region edits and flattening (pro plan §4.4 B8).
-// Region edits are composited below. The remaining K2b stubs keep today's behaviour:
-//   - cropForPanel → null: no `__panel__` reference can be made (a fix_panel job fails before any spend);
-//   - pasteIntoCut → null: nothing is pasted (a fix_panel result is never stored as a page);
-//   - bakeComposition → null.
+//   - cropForPanel: a panel with a little context around it, the exact pixels a one-panel fix sends as Image 1;
+//   - pasteIntoCut: what the model drew for that crop, pasted into exactly the panel of a COPY of the page;
+//   - pasteRegion: a marked edit composited back into its region.
+// All of it runs inside withSharpSlot on bounded rasters. bakeComposition (flatten) is still a K2b stub: null.
 
 import sharp from 'sharp';
 import type { Box } from '../../../../shared/comic/doc.js';
@@ -23,9 +23,19 @@ export interface PanelCropInput {
   context?: number;
 }
 
-/** The panel's crop of the drawing (Image 1 of a panel fix), or null. STUB: null. */
-export async function cropForPanel(_input: PanelCropInput): Promise<string | null> {
-  return null;
+/**
+ * The panel's crop of the drawing (Image 1 of a panel fix): the panel plus `context` on every side, clipped at the page
+ * edge, with the same pixel rounding pasteIntoCut uses. Null when it can't be made (the job then stops before any spend).
+ */
+export async function cropForPanel(input: PanelCropInput): Promise<string | null> {
+  try {
+    const { x, y, w, h } = input.box;
+    // The panel itself must lie on the page: clipping is for the context only, never for a cut that runs off it.
+    if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1.000001 || y + h > 1.000001) return null;
+    return await cropPanelContext(input.dataUrl, panelContextBox(input.box, input.context));
+  } catch {
+    return null;
+  }
 }
 
 export interface PasteInput {
@@ -33,13 +43,34 @@ export interface PasteInput {
   base: string;
   /** What the model drew. */
   drawn: string;
-  /** Where it goes (image-normalized). */
+  /** Where it goes (image-normalized): the panel. */
   box: Box;
+  /** The context the crop was made with (cropForPanel): `drawn` covers box + context, and only the box is pasted. */
+  context?: number;
+  /** The shape asked of the model for that crop ("4:5"); absent = the crop's own pixel shape. */
+  aspect?: string;
 }
 
-/** The base with `drawn` covering `box` (fix_panel: the cut), or null when it can't be made. STUB: null. */
-export async function pasteIntoCut(_input: PasteInput): Promise<string | null> {
-  return null;
+/**
+ * A copy of `base` with the panel replaced by the matching pixels of `drawn` (fix_panel). Only pixels whose centres lie
+ * inside the box change: gutters, borders, every other panel and the page outside stay byte for byte (lossless). Null
+ * when it can't be made (a wrong shape, an unreadable image): the paid job then says the page is unchanged.
+ */
+export async function pasteIntoCut(input: PasteInput): Promise<string | null> {
+  try {
+    const sourceBox = panelContextBox(input.box, input.context);
+    const out = await pasteRegion({
+      base: async () => input.base,
+      drawn: input.drawn,
+      region: input.box,
+      feather: 0,
+      sourceBox,
+      ...(input.aspect ? { sourceAspect: input.aspect } : {})
+    });
+    return out.pasted ? out.dataUrl : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface RegionPasteInput {
@@ -86,9 +117,10 @@ const rasterSize = async (input: ReturnType<typeof sharp>) => {
 };
 
 /** A little local context, clipped at the page edge; never a guessed panel boundary. */
-export const panelContextBox = (box: Box): Box => {
-  const x = Math.max(0, box.x - PANEL_CROP_CONTEXT), y = Math.max(0, box.y - PANEL_CROP_CONTEXT);
-  return { x, y, w: Math.min(1, box.x + box.w + PANEL_CROP_CONTEXT) - x, h: Math.min(1, box.y + box.h + PANEL_CROP_CONTEXT) - y };
+export const panelContextBox = (box: Box, context: number = PANEL_CROP_CONTEXT): Box => {
+  const c = Number.isFinite(context) ? Math.min(0.25, Math.max(0, context)) : PANEL_CROP_CONTEXT;
+  const x = Math.max(0, box.x - c), y = Math.max(0, box.y - c);
+  return { x, y, w: Math.min(1, box.x + box.w + c) - x, h: Math.min(1, box.y + box.h + c) - y };
 };
 
 const pixelBox = (box: Box, width: number, height: number) => {

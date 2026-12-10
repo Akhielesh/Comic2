@@ -612,6 +612,28 @@ characters' identities and outfits, lettering, colors and art style. Do not add 
 outline to the result. Output the full page at the same framing.
 ```
 
+### 6.5a Panel fix (dr-panelfix)
+One panel drawn again in the same hand (`fix_panel`; `docs/features/pro-edit.md` § 11 Fix one panel).
+`prompts.compilePanelFix` is §6.5's bounded-crop branch run as the `'panel'` job (the comic's model one resolution
+step down). The runner cuts the panel's verified rectangle with a little context (`raster.cropForPanel`), so
+References: Image 1 = that crop (`__panel__`, labelled PANEL TO FIX), Image 2 = the whole page for continuity only
+(`__page__`, CURRENT PAGE), then the panel's cast sheets and, when the person's drawings lead, the best drawing
+(`sampleSet`).
+```
+{fix:    "Edit Image 1, a bounded comic panel crop. Change only this: {instruction}"}
+{redraw: "Draw panel {n} in Image 1, a bounded comic panel crop, again as a new take of the same moment: {instruction}"}
+Only change panel {n} inside Image 1: left {l}%, top {t}%, right {r}%, bottom {b}%. Keep the surrounding
+context and framing fixed. Image 2 is the full page for continuity only.
+Continuity context only — previous/next panel {m}: {action}. Do not redraw this neighboring panel.
+Keep everything else exactly as it is … Output only the complete Image 1 crop at the same framing; never
+output the full page or add panels.
+```
+A chip's words are fixed per fix (`shared/comic/panelFix.ts`); "say what's wrong" sends the person's words, screened
+like an edit. The result is pasted back inside the panel's cut only (`raster.pasteIntoCut`), so the gutters, the
+other panels and any overlay lettering keep their pixels; the new version saves with `origin: 'edit'` and
+`parentPath`, and the page check runs again for that panel only (`letterPage {panel}`: balloons untouched, no
+re-panelize). A panel without verified edges is refused before any spend.
+
 ### 6.6 Cover
 ```
 Comic book cover, {aspect} portrait, published-quality. Title lettering at the top:
@@ -675,6 +697,19 @@ to get there:
   a targeted call that failed (a timeout, a provider error) reports that failure: the count was not the problem.
 - Rewrites of chosen pages keep their pages by id and never need the count repair.
 
+**Composed pages (LAY-1).** On a book with a page family (`format.layoutFamily`, set on a new comic where composed
+pages are on for the person, `composedPagesOn`: admins at release; never on an import or a handmade book) the writer no longer writes a row blueprint. It names each page's moment, `beat` (open,
+establish, talk, build, action, reveal, quiet, montage, turn, climax, close), and may name one `composition` from a
+MENU of up to 10 ids that fit the family and the panel count; the row rules are replaced by one pacing line.
+After the plan is written, the chooser (`chooseCompositions`, seeded and repeatable) picks each page's layout for its
+beat under the hard rules (never overfull while a fitting layout exists, never the same page twice in a row by
+`differs`, a rare layout at most once in 4 pages, a page that opens a new place starts on a full-width establishing
+slot, kids in the Picture book, Quiet and Classic families at energy 3 or less), never changes a page the person
+chose, a drawn page, a page drawing now or a page laid out by hand, and writes one plain why clause per page.
+The chooser has no line of its own: the writer's activity line reads "Writing the page plan and its layouts" on a
+composed book. Books with no family keep the legacy prompt byte for
+byte. The full contract: [page-compositions.md](page-compositions.md).
+
 ### 6.8 Director — system prompt essentials
 Persona: a warm, decisive comics editor + art director. Rules:
 1. **Capture first.** Every concrete idea the user states goes into the doc via tools
@@ -692,7 +727,11 @@ Persona: a warm, decisive comics editor + art director. Rules:
 6. Brief replies (≤ 80 words) unless the user asks for depth. No markdown headings.
 Each turn the model receives: compact doc summary (brief, format, style, cast with ids,
 places, page plan headlines + render statuses, spend, open gate), `memory` (older
-conversation summary) and the last 14 messages.
+conversation summary) and the last 14 messages. On a composed book the summary's `Layouts:` line names the family and
+variety and says the Director lays out every page itself and never asks; `ask_user` refuses a layout question unless
+the person asked to choose one, and the three free layout tools (`set_page_layout`, `shuffle_layout`,
+`arrange_book`) answer layout asks in chat with a `layout_change` card and its Undo
+([page-compositions.md](page-compositions.md) §7).
 
 ### 6.9 Vision QC + balloon layout (per rendered page)
 Flash-class vision model, image + page spec → strict JSON:

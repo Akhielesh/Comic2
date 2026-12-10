@@ -98,7 +98,10 @@
     "COMIC_LIBRARY_PRESET_BOARD": "admins",
     // Same hand (docs/features/style-from-drawings.md § Same hand): page 1 that misses the drawings in Exactly pauses the
     // run until the person chooses (owner decision 7). A kill switch: "off" = a note instead, the run goes on; + deploy.
-    "COMIC_STYLE_PAUSE": "all"
+    "COMIC_STYLE_PAUSE": "all",
+    // Composed pages (docs/features/page-compositions.md): compositions, drawing into borderless cells, re-crops.
+    // Admins first (LAY-2); all after the owner's layout eval: off | admins | all; + deploy. Kill switch: "off".
+    "COMIC_COMPOSED_PAGES": "admins"
   },
 
   "d1_databases": [

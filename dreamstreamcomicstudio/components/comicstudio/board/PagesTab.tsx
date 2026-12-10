@@ -16,9 +16,14 @@
 //   • one price per spend: while a page-render approval is open, the header's draw-all and selection and every card
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
-import { bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
+import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
+import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
+import { CellsSweep } from './CellsSweep';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
+import { layoutCaptionOf } from '../../../shared/comic/composition/change';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
@@ -48,16 +53,25 @@ import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, o
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
-import { OVERLINE, STATUS_INK, TONE_TEXT } from '../../chat/studioDesign';
+import { OVERLINE, STATUS_INK, TONE_TEXT, TWO_LINE_TEXT } from '../../chat/studioDesign';
 import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
 import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilities';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
+import { BookLayoutRow } from './BookLayoutRow';
+import { PageDesignRow } from './PageDesignEntry';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
+
+/** Fix one panel (docs/features/pro-edit.md § Fix one panel): the pick layer and its quick fixes load on first use. */
+const PanelPickLayer = React.lazy(() => import('../layout/PanelPickLayer'));
+// The Layout sheet (LAY-1, page-compositions.md): every layout this page can take, free; loads on first open.
+const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
+// Drawn to the layout (LAY-2): the page's notice after a drawing into cells (loose / off); loads when a page has one.
+const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
 
 /** '1' = large cards, '2' = compact cards (two columns on a phone). mobile.md §3.1. */
 export type PagesDensity = '1' | '2';
@@ -259,6 +273,32 @@ export const PageCard: React.FC<{
     studio.openPage(page.id);
   };
   const scriptView = !compact && (status === 'planned' || status === 'empty' || (drawn && showScript));
+  // "Fix a panel": targets over the art, one tap opens that panel's quick fixes (any drawn, servable page card; on a
+  // phone's compact card the fixes open in the bottom sheet).
+  const [picking, setPicking] = useState(false);
+  const canPick = drawn && !blocked && !waiting && !scriptView && page.panels.length > 0;
+  // Open pick mode stays through a fix's drawing (its sheet says "Fixing panel 2"); it never starts on a busy page.
+  const pickOn = picking && canPick;
+  // Its own prefix: an id that starts with the card's would read as another page card (`[id^="board-page-card-"]`).
+  const pickToggleId = `fix-a-panel-${page.id}`;
+  // Escape on a target: focus goes back to the toggle (still there: open pick mode keeps it) before the layer unmounts.
+  const closePick = () => {
+    document.getElementById(pickToggleId)?.focus({ preventScroll: true });
+    setPicking(false);
+  };
+  // "Layout" (composed books, where composed pages are on): the Layout sheet for this page. A drawn page previews and
+  // redraws to a new layout; a drawn page made editable re-crops into another layout with its panel count, free (LAY-2);
+  // a page whose frames were placed by hand on no drawing keeps them (no button).
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const layoutAnchor = useRef<HTMLSpanElement>(null);
+  const composedOn = composedPagesOn(studio.caps);
+  const canLayout = isComposed(doc) && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
+  // "Make panels editable" (free, everyone): a drawn page shown as one picture becomes its panels, looking the same.
+  const editable = !waiting && !blocked ? makeEditableView(doc, page) : null;
+  // Drawn to the layout: the page's word after a drawing into cells (loose: a panel cropped tight; off: as drawn).
+  const cellsNotice = !waiting && !blocked && !!cellsNoticeView(page, studio.caps);
+  // The page's layout and why, in words anyone can read (not only on hover), before it is drawn and after.
+  const layoutCaption = !compact && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
   const press = cardPress(useLongPress({ onLongPress: (info) => onMenu?.(cardOf(info.target)), disabled: !onMenu }));
@@ -303,6 +343,7 @@ export const PageCard: React.FC<{
       srcWidth={blocked ? undefined : () => imageUrl}
       urlForPath={(path, widthPx) => studio.urlFor(path, widthPx ? { width: widthPx } : undefined)}
       alt={`Page ${page.n}`}
+      className={pickOn ? 'isolate' : undefined}
       overlay={
         <RenderOverlay
           status={status}
@@ -317,7 +358,14 @@ export const PageCard: React.FC<{
           compact
         />
       }
-    />
+    >
+      <CellsSweep doc={doc} page={page} caps={studio.caps} />
+      {pickOn && (
+        <Suspense fallback={null}>
+          <PanelPickLayer studio={studio} page={page} byok={byok} {...(prices ? { prices } : {})} compact={compact} onClose={closePick} />
+        </Suspense>
+      )}
+    </ComicPageView>
   );
 
   return (
@@ -418,9 +466,19 @@ export const PageCard: React.FC<{
       {status === 'ready' && page.render.error && !compact && (
         <p className={cx('mt-1.5 px-0.5 text-[11px] [overflow-wrap:anywhere]', TONE_TEXT.warning)}>{page.render.error}</p>
       )}
+      {cellsNotice && (
+        <Suspense fallback={null}>
+          <CellsNotice studio={studio} pageId={page.id} byok={byok} {...(prices ? { prices } : {})} compact={compact} className={compact ? 'mt-1.5' : 'mt-1.5 px-0.5'} />
+        </Suspense>
+      )}
 
       <footer className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-0.5">
         {!scriptView && !compact && page.summary && <p className="mb-1 line-clamp-2 w-full text-[12px] leading-snug text-[var(--ds-muted)]">{page.summary}</p>}
+        {layoutCaption && (
+          <p data-line="layout" title={layoutCaption} className={cx('mb-1 w-full text-[11.5px] leading-snug text-[var(--ds-muted)]', TWO_LINE_TEXT)}>
+            {layoutCaption}
+          </p>
+        )}
         {!compact && fromDrawings > 0 && (
           <p data-line="drawings" className="mb-1 flex w-full items-center gap-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
             <PenLine className="h-3 w-3 shrink-0" aria-hidden />
@@ -474,6 +532,31 @@ export const PageCard: React.FC<{
         {!waiting && (status === 'failed' || status === 'stale' || status === 'planned' || (status === 'ready' && !compact)) && <PriceNote id={priceId}>{cost.quote(price)}</PriceNote>}
         {mismatch && <FitButton studio={studio} target={target} want={mismatch.want} disabled={busy} short={compact} />}
         {!compact && <VersionsButton studio={studio} target={target} label={`Page ${page.n}`} />}
+        {canPick && (pickOn || !busy) && (
+          <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="fix-a-panel" aria-label={pickOn ? `Done fixing panels on page ${page.n}` : `Fix a panel on page ${page.n}`}>
+            {pickOn ? 'Done' : 'Fix a panel'}
+          </GhostButton>
+        )}
+        {editable && !compact && !scriptView && (
+          <GhostButton
+            size="xs"
+            busy={busyKey === 'panels'}
+            disabled={editable.disabled}
+            title={editable.reason ?? editable.hint}
+            aria-label={`${MAKE_EDITABLE} on page ${page.n}, free`}
+            onClick={() => fire('panels', () => studio.act({ type: 'panelize_page', pageId: page.id }))}
+            data-testid="make-editable"
+          >
+            <LayoutGrid className="h-3 w-3" aria-hidden /> {MAKE_EDITABLE}
+          </GhostButton>
+        )}
+        {canLayout && (
+          <span ref={layoutAnchor} className="inline-flex">
+            <GhostButton size="xs" aria-haspopup="dialog" aria-expanded={layoutOpen} aria-label={`Layout for page ${page.n}`} onClick={() => setLayoutOpen(true)} data-testid="page-layout">
+              Layout
+            </GhostButton>
+          </span>
+        )}
         <GhostButton size="xs" aria-haspopup="dialog" aria-label={`Review continuity on page ${page.n}`} onClick={() => setReviewContinuity(true)}>Continuity</GhostButton>
         {letteringEntry && (
           <GhostButton size="xs" onClick={openLettering} aria-label={`Edit lettering on page ${page.n}`} className="ml-auto" data-testid="edit-lettering">
@@ -485,6 +568,11 @@ export const PageCard: React.FC<{
         </GhostButton>
       </footer>
       {reviewContinuity && <ContinuityReview key={`${doc.id}/${page.id}`} studio={studio} doc={doc} page={page} onClose={() => setReviewContinuity(false)} />}
+      {layoutOpen && canLayout && (
+        <Suspense fallback={null}>
+          <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={page.id} byok={byok} {...(prices ? { prices } : {})} />
+        </Suspense>
+      )}
     </Surface>
   );
 };
@@ -978,7 +1066,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
     const coverUsd = redrawPrice(doc, 'cover', byok, prices);
     const writeUsd = planUsd(1, byok, prices);
     // The person's prices (their PriceBook), printed for THIS user (governed users never see dollars).
-    return clipMenuItems(clip, { redrawUsd, coverUsd, canMoveLeft: idx > 0, canMoveRight: idx >= 0 && idx < pages.length - 1, canAddPage: canAddPage(doc, maxPages), pageCount: pages.length }).map(
+    const editable = clip.page ? makeEditableView(doc, clip.page) : null;
+    return clipMenuItems(clip, { redrawUsd, coverUsd, canMoveLeft: idx > 0, canMoveRight: idx >= 0 && idx < pages.length - 1, canAddPage: canAddPage(doc, maxPages), pageCount: pages.length, editable }).map(
       (it) =>
         it.action === 'redraw'
           ? { ...it, meta: cost.quote(redrawUsd) }
@@ -1007,6 +1096,10 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target, mode: 'auto' });
+      case 'panels':
+        // Free: the server says how it went in the chat (and refuses while the page draws).
+        if (!page) return;
+        return void studio.act({ type: 'panelize_page', pageId: page.id });
       case 'duplicate': {
         if (!page) return;
         if (clip.busy) return setNotice(`Page ${page.n} is still drawing — duplicate it when it's done.`);
@@ -1095,6 +1188,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         density={density}
         onDensity={setDensity}
       />
+      <BookLayoutRow studio={studio} doc={doc} />
+      <PageDesignRow studio={studio} doc={doc} />
       {notice && (
         <p role="status" className="rounded-xl bg-[var(--ds-well)] px-3 py-2 text-[12px] text-[var(--ds-ink)]">
           {notice}

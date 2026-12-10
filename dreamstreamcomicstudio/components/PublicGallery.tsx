@@ -20,7 +20,8 @@ import { useComicTheme } from './comicstudio/useComicTheme';
 import { clearLibraryReads, GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryReads, LIBRARY_HISTORY_CHANGED, MEMBER_ORIGINALS_HISTORY_PREFIX, mergeLibraryReads, type DiscoveryComic } from '../services/libraryDiscovery';
 import { flipLike, likeOf, seedLikes, settleLike, uniqueCards, withLike, type LikeMap, type LikeState } from '../services/libraryLikes';
 import { loadStudioOriginals, type StudioOriginalCard } from '../services/studioOriginals';
-import { LOOK_ACTIONS, originalLook, pendingUseLook } from './comicstudio/library/originalLooks';
+import { LOOK_ACTIONS, originalDesign, originalLook, pendingUseLook } from './comicstudio/library/originalLooks';
+import { useComposedPagesCaps, useSeenOnce } from './comicstudio/library/useComposedPagesCaps';
 import { lazyImportWithRetry } from '../services/lazyImportWithRetry';
 import { isOriginalSlug } from '../shared/comic/originals';
 import { filterPublicListing, isPubliclyListed } from '../services/publicListing';
@@ -89,6 +90,11 @@ interface PublicGalleryProps {
      * free, with Undo. Without it (and signed out) the card offers "Start a comic like this" alone.
      */
     onUseLookIn?: (slug: string, projectId: string) => void;
+    /**
+     * "Use this page design" (LAY-5): New comic with the book's page design, layouts and page shape. Signed-in readers
+     * with composed pages on only (the caps are read once, on demand); absent otherwise.
+     */
+    onUseOriginalDesign?: (slug: string) => void;
     /** The reader's comics as App holds them (never fetched here); null while they load. */
     myComics?: readonly Project[] | null;
     /** Kept for its callers; the page has no Back button (the header's lockup goes home). */
@@ -224,8 +230,14 @@ function discoveryComic(project: LibraryCard, like: LikeState): DiscoveryComic |
         liked:like.liked} : null;
 }
 
-export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onRequireAuth, onUseOriginalLook, onUseLookIn, myComics = null }) => {
+export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onRequireAuth, onUseOriginalLook, onUseLookIn, onUseOriginalDesign, myComics = null }) => {
     const { user, loading: authLoading } = useAuth();
+    // "Use this page design" (LAY-5): the caps are read once an Original's look actions come into view (not on a Library
+    // of community comics, nor for rows never scrolled to), and once per account per page session.
+    const designWanted = !!user && !!onUseOriginalDesign;
+    const [watchDesignRow, designRowSeen] = useSeenOnce<HTMLDivElement>();
+    const composedPages = useComposedPagesCaps(user?.id, designWanted && designRowSeen);
+    const canUseDesign = designWanted && composedPages;
     // "Use this look": which book's sheet is open, and the button it sits on (focus goes back there when it closes).
     const [useLook, setUseLook] = useState<{ slug: string; title: string; anchor: HTMLElement | null } | null>(null);
     const useLookAnchor = useMemo(() => ({ current: useLook?.anchor ?? null }), [useLook]);
@@ -641,11 +653,13 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                                       <span className={cn(CHIP, CHIP_VARIANT.filled, 'library-chip whitespace-normal')}>{look.label}</span>
                                       {(look.landscape || look.rtl) && <span className={cn(CHIP, CHIP_VARIANT.outline, 'library-chip whitespace-normal')}>{look.landscape ? 'Landscape' : 'Right to left'}</span>}
                                     </p>
-                                    {/* The book's look actions are one row (LAY-5 adds "Use this page design" to it): "Use this look"
-                                        asks where it goes (signed in), "Start a comic like this" opens New comic led by it. */}
-                                    {onUseOriginalLook && <div className="library-look-actions" data-look-actions="">
+                                    {/* The book's look actions are one row: "Use this look" asks where it goes (signed in), "Start a
+                                        comic like this" opens New comic led by it, "Use this page design" (LAY-5, signed in with
+                                        composed pages) opens it with the book's page design. Stacked full width on a phone. */}
+                                    {onUseOriginalLook && <div className="library-look-actions" data-look-actions="" ref={designWanted && originalDesign(project.slug) ? watchDesignRow : undefined}>
                                       <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.startLabel(project.name)} onClick={() => onUseOriginalLook(project.slug)}><span>Start a comic like <span className="library-look-tail">this<ArrowRight aria-hidden /></span></span></button>
                                       {canUseLook && <button type="button" data-use-look={project.slug} className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.useLabel(project.name)} aria-haspopup="dialog" aria-expanded={useLook?.slug === project.slug} onClick={(event) => setUseLook({ slug: project.slug, title: project.name, anchor: event.currentTarget })}><span>{LOOK_ACTIONS.use}</span></button>}
+                                      {canUseDesign && originalDesign(project.slug) && <button type="button" data-use-design={project.slug} className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.designLabel(project.name)} onClick={() => onUseOriginalDesign?.(project.slug)}><span>{LOOK_ACTIONS.design}</span></button>}
                                     </div>}
                                   </div>}
                                 </> :

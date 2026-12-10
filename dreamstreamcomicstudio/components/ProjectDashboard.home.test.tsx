@@ -15,7 +15,7 @@ vi.mock('../services/supabase', async () => ({ supabase: (await import('../servi
 import { ProjectDashboard } from './ProjectDashboard';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
 import { HOME_START_HELP } from './comicstudio/home/homeModel';
-import { originalLook } from './comicstudio/library/originalLooks';
+import { originalLook, originalDesign } from './comicstudio/library/originalLooks';
 import { addKey, clearAllKeys, recordKeyUsage } from '../services/apiKeys';
 
 const HOUR = 3_600_000;
@@ -110,6 +110,20 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialLookBrief={undefined} />);
     first.rerender(<ProjectDashboard {...first.props} openNewComic initialLookBrief={manga} />);
     expect(idea()).toBe(`A lighthouse keeper finds a map.\n\n${manga}`);
+    expect(first.props.onCreateProject).not.toHaveBeenCalled();
+  });
+
+  it('"Use this page design" after "Start a comic like this" keeps one Format and adds the Design, Layout and Page shape lines (LAY-5)', () => {
+    const look = originalLook('DSOriginalWest001')!.brief;
+    const design = originalDesign('DSOriginalWest001')!.brief;
+    expect(design.split('\n').slice(1)).toEqual(['Design: glass-hills', 'Layout: cinematic', 'Page shape: 16:9']);
+    sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: 'Riders', idea: 'Two riders cross the hills.' }));
+    const first = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialLookBrief: look });
+    const idea = () => (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
+    first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialLookBrief={undefined} />);
+    first.rerender(<ProjectDashboard {...first.props} openNewComic initialLookBrief={design} />);
+    expect(idea().startsWith('Two riders cross the hills.')).toBe(true);
+    for (const label of ['Format', 'Art direction', 'Design', 'Layout', 'Page shape']) expect(idea().match(new RegExp(`^${label}:`, 'gm')), label).toHaveLength(1);
     expect(first.props.onCreateProject).not.toHaveBeenCalled();
   });
 

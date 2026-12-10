@@ -39,6 +39,8 @@ import {
   EyeOff,
   Languages,
   Layers,
+  LayoutGrid,
+  LayoutPanelLeft,
   Lock,
   MessageSquare,
   MousePointer2,
@@ -57,7 +59,11 @@ import {
   WandSparkles,
   X
 } from 'lucide-react';
-import { findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
+import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
+import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
+import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
+import { dockMaxHeight, layoutWords, presentationFor, RAIL_PX } from './layoutPresentation';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
@@ -114,7 +120,7 @@ import {
   renderModelNickname
 } from './boardModel';
 import { panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
-import { panelEditBounds } from '../../../shared/comic/panelEdit';
+import { panelEditBounds, panelShownBox } from '../../../shared/comic/panelEdit';
 import { styleQcExtraUsd } from '../../../shared/comic/plan';
 import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, cx, edgeFadeMask, useClickGuard, useEdgeClip, useElementSize, useFocusTrap } from './ui';
 import type { PatchOptions } from '../types';
@@ -166,6 +172,16 @@ import {
   type EditorLayout,
   type ToolsDetent
 } from '../mobile/editor/editorModel';
+import { PageDesignButton } from './PageDesignEntry';
+
+/** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
+const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
+/** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
+const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
+/** Drawn to the layout (LAY-2): the page's notice after a drawing into cells, loaded when the page has one. */
+const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
+/** Layout mode (LAY-3; docs/features/pro-edit.md § Layout mode): the page's frames by hand, loaded when the mode opens. */
+const LayoutModeLazy = React.lazy(() => import('../layout/LayoutMode'));
 
 type Mode = EditorMode;
 
@@ -867,6 +883,32 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
+  // Page layouts (where composed pages are on): the Layout sheet, on a book the Director lays out, for a page with panels
+  // — a drawn page made editable re-crops into another layout with its panel count, free (LAY-2); frames placed by hand
+  // on no drawing stay as set.
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const layoutAnchor = useRef<HTMLSpanElement>(null);
+  const canLayout = isComposed(doc) && composedPagesOn(studio.caps) && sourcePage.panels.length > 0 && (artModeOf(sourcePage) !== 'panels' || drawn) && !busy;
+  // Layout mode (LAY-3): the page's frames by hand, where its panels are its own (a drawn page in panels, or a page not
+  // drawn yet while it draws into cells). Elsewhere there is no Layout button at all: the Layout sheet stays the way in.
+  const layoutView = useMemo(() => layoutModeOf(doc, sourcePage, studio.caps), [doc, sourcePage, studio.caps]);
+  /** The doc as a Layout gesture leaves it (the page re-crops under the finger); null between gestures. */
+  const [layoutPreview, setLayoutPreview] = useState<ComicDoc | null>(null);
+  /** Where Layout mode's panel bar goes (a dock, a rail or the popover's layer, in the stage, outside the zoom). */
+  const [layoutBarHost, setLayoutBarHost] = useState<HTMLDivElement | null>(null);
+  const [layoutDockRef, layoutDock] = useElementSize<HTMLDivElement>();
+  /** Layout mode's popover docked at the stage's foot (no room beside, above or below the panel): its height, px. */
+  const [layoutPopDockH, setLayoutPopDockH] = useState(0);
+  const layoutBarHostRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      setLayoutBarHost(el);
+      layoutDockRef(el);
+    },
+    [layoutDockRef]
+  );
+  // "Make panels editable" (free, everyone) and the page's word after a drawing into cells (LAY-2).
+  const editable = makeEditableView(doc, sourcePage);
+  const cellsNotice = !!cellsNoticeView(sourcePage, studio.caps);
   // A take that failed the content check is never shown or sent anywhere: it can be redrawn safer,
   // re-checked or swapped for an earlier version — not marked up, AI-edited, fitted or lettered.
   const artBlocked = drawn && !canServeToOwner(sourcePage.render.asset);
@@ -888,6 +930,13 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const lang = isEditionLang(doc, edition) ? edition : undefined;
   const vDoc = useMemo(() => (lang ? editionViewDoc(doc, lang) : doc), [doc, lang]);
   const page = useMemo(() => vDoc.pages.find((p) => p.id === sourcePage.id) ?? sourcePage, [vDoc, sourcePage]);
+  // Layout mode's live preview (LAY-3): the page as the gesture leaves it, in the language shown.
+  const layoutLive = useMemo(
+    () => (mode === 'layout' && layoutPreview ? (lang ? editionViewDoc(layoutPreview, lang) : layoutPreview) : null),
+    [mode, layoutPreview, lang]
+  );
+  const stageDoc = layoutLive ?? vDoc;
+  const stagePage = layoutLive?.pages.find((p) => p.id === sourcePage.id) ?? page;
   const sourceName = languageLabel(doc.format.language);
   const switchOptions = useMemo(() => languageSwitchOptions(doc), [doc]);
   const editionTexts = useMemo(() => {
@@ -1166,6 +1215,23 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     appliedTool.current = t;
     proRef.current.setTool(t);
   };
+  // Layout mode (LAY-3): no balloon is picked and nothing is being added while the frames are in hand.
+  const enterLayout = () => {
+    setMode('layout');
+    setAddKind(null);
+    setTrayOpen(false);
+    selection.clear();
+  };
+  const leaveLayout = () => {
+    setMode('move');
+    setLayoutPreview(null);
+    if (proRef.current.pro && railed) settleTool('select');
+  };
+  // The page stops offering it (drawn as a whole, a Make panels editable undone, the flag off): back to the page.
+  useEffect(() => {
+    if (mode === 'layout' && !layoutView.on) leaveLayout();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, layoutView.on]);
   useEffect(() => {
     if (!pro.pro) {
       appliedTool.current = null;
@@ -1179,6 +1245,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       setMode('markup');
       setAddKind(null);
       setTrayOpen(false);
+      return;
+    }
+    if (t === 'frames') {
+      // Frames (F): Layout mode, where the page offers it (the rail only lists it there).
+      if (layoutView.on) enterLayout();
       return;
     }
     setMode('move');
@@ -1377,6 +1448,13 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         e.stopPropagation();
         setAddKind(null);
         if (proRef.current.pro && isLetteringTool(proRef.current.tool)) settleTool('select');
+      } else if (mode === 'layout') {
+        // Layout mode: its handles and bar step back themselves (a tilt, a corner, an open More, then out); anywhere
+        // else in the editor Esc leaves the mode first, before the editor closes.
+        if (isEditableTarget(e.target) || (e.target as Element | null)?.closest?.('[data-layout-mode]')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        leaveLayout();
       } else if (trayOpen && !isEditableTarget(e.target)) {
         e.preventDefault();
         e.stopPropagation();
@@ -1390,7 +1468,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [addKind, editingLineId, selection, trayOpen, menu]);
+  }, [addKind, editingLineId, selection, trayOpen, menu, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // F6 moves between the selected balloon (or anywhere in the editor) and the open lettering panel, both ways.
   useEffect(() => {
@@ -1463,7 +1541,17 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setPanelN(undefined);
   };
   const selectedPanelBounds = panelN && !region ? panelEditBounds(sourcePage, panelN) : undefined;
+  // Where that panel shows (its frame on a page shown in its frames): the dashed boundary sits there.
+  const selectedPanelShown = panelN && selectedPanelBounds?.ok ? panelShownBox(sourcePage, panelN, selectedPanelBounds.box) : undefined;
+  // The chosen panel ("Where"), for its quick fixes on a drawn, servable page whose edges for it are checked (they say
+  // themselves while it draws). Unchecked edges: the scope line above already says why, once.
+  const fixPanel = panelN && !region && artOk && selectedPanelBounds?.ok === true ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
   const changeMode = (m: Mode) => {
+    if (m === 'layout') {
+      enterLayout();
+      if (pro.pro && railed) settleTool('frames');
+      return;
+    }
     setMode(m);
     setAddKind(null);
     if (m === 'markup') setTrayOpen(false);
@@ -1605,7 +1693,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const tabletInspectorH = tabletInspectorOpen ? proBottomSheetHeight(body.height, TABLET_INSPECTOR_SHARE) : 0;
   const canvasBottomPx = Math.max(stageInset.px, phoneLayersH, tabletInspectorH);
   // The collapsed handle stands on the home-indicator inset: the stage ends at its top.
-  const canvasBottom: number | string = stageInset.handle && canvasBottomPx === stageInset.px ? TOOLS_HANDLE_CSS : canvasBottomPx;
+  const canvasFoot: number | string = stageInset.handle && canvasBottomPx === stageInset.px ? TOOLS_HANDLE_CSS : canvasBottomPx;
+  // Layout mode (LAY-3): its panel bar docks above the foot on phones (the page re-fits above it; the dock takes at most
+  // 40 % of the stage and scrolls inside, so the page keeps the rest), takes a 300 px right rail on a landscape phone wide
+  // enough to keep ≥ 60 % for the page, and floats beside the panel elsewhere.
+  const layoutOn = mode === 'layout' && layoutView.on;
+  const layoutPresentation = presentationFor({ phone: layout.kind === 'phone' || layout.kind === 'phone-landscape', landscape: layout.kind === 'phone-landscape', width: body.width || undefined });
+  const layoutDockH = !layoutOn ? 0 : layoutPresentation === 'dock' ? Math.round(layoutDock.height) : layoutPresentation === 'popover' ? layoutPopDockH : 0;
+  const canvasBottom: number | string = !layoutDockH ? canvasFoot : typeof canvasFoot === 'number' ? canvasFoot + layoutDockH : `calc(${canvasFoot} + ${layoutDockH}px)`;
   // The image variant follows the page's size with NO sheet over the stage: opening the lettering
   // inspector or moving the tools sheet between detents never swaps in (and downloads) a smaller file.
   const restingPageWidth = fitPageToStage({ w: restingStage.width, h: restingStage.height }, aspect, 0);
@@ -1798,9 +1893,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const hint =
     mode === 'markup'
       ? 'Drag on the page to mark what should change.'
-      : addKind
-        ? `${touchWords ? 'Tap' : 'Click'} on the page to place the ${LINE_KIND_LABEL[addKind].toLowerCase()}${touchWords ? '' : ' · Esc cancels'}`
-        : null;
+      : layoutOn
+        ? layoutWords(layoutView.on && layoutView.kids).hint
+        : addKind
+          ? `${touchWords ? 'Tap' : 'Click'} on the page to place the ${LINE_KIND_LABEL[addKind].toLowerCase()}${touchWords ? '' : ' · Esc cancels'}`
+          : null;
   // Inside the canvas: what the current mode wants (phones say it in their row), else the one-time hint. Never under a
   // lettering sheet (it covers the canvas's foot; the hint would only show through it).
   const canvasModeHint = phone || compactInspectorOpen ? null : hint;
@@ -1853,7 +1950,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           onChange={changeMode}
           options={[
             { value: 'move', label: (<><MousePointer2 className="h-3 w-3" aria-hidden /> {overlayLettering ? 'Lettering' : 'View'}</>) },
-            { value: 'markup', label: (<><SquareDashed className="h-3 w-3" aria-hidden /> Mark up</>), disabled: !artOk }
+            { value: 'markup', label: (<><SquareDashed className="h-3 w-3" aria-hidden /> Mark up</>), disabled: !artOk },
+            // LAY-3: only where the page offers it (never a dead button).
+            ...(layoutView.on ? [{ value: 'layout' as const, label: (<><LayoutPanelLeft className="h-3 w-3" aria-hidden /> Layout</>) }] : [])
           ]}
         />
       )}
@@ -1982,7 +2081,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         ref={canvasAreaRef}
         // isolate: the page's own layers (balloons at 1–6) stack inside it, under the canvas hint.
         className={cx('absolute inset-x-0 top-0 isolate', TRANSITION, 'motion-reduce:transition-none')}
-        style={{ bottom: canvasBottom, ...(slide ? { transform: `translateY(${-slide}px)` } : {}) }}
+        style={{ bottom: canvasBottom, ...(layoutOn && layoutPresentation === 'rail' ? { right: RAIL_PX } : {}), ...(slide ? { transform: `translateY(${-slide}px)` } : {}) }}
         data-slide={slide || undefined}
         data-testid="editor-canvas-area"
       >
@@ -1992,7 +2091,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           maxScale={5}
           resetKey={String(zoomReset)}
           onZoomChange={setZoom}
-          suspendOneFinger={mode === 'markup'}
+          suspendOneFinger={mode === 'markup' || layoutOn}
           controls={zoomControlsShown}
           // Pro: the Hand tool pans with one finger or the mouse at any zoom; the Zoom tool zooms on any wheel.
           oneFingerPan={pro.pro && tool === 'hand' ? 'always' : undefined}
@@ -2010,12 +2109,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             >
               <BalloonEditorExtrasContext.Provider value={balloonExtras}>
               <ComicPageView
-                doc={vDoc}
-                page={page}
+                doc={stageDoc}
+                page={stagePage}
                 imageUrl={imageUrl}
-                // The editor's hit layer reaches past the art (44 px halos and handles on edge balloons); the
-                // stage (TouchCanvas) clips, the page box must not.
-                className={letteringEditable ? 'overflow-visible' : undefined}
+                // The editor's hit layer reaches past the art (44 px halos and handles on edge balloons; Layout mode's
+                // grab pills on the page's edge); the stage (TouchCanvas) clips, the page box must not.
+                className={letteringEditable || layoutOn ? 'overflow-visible' : undefined}
                 editable={letteringEditable}
                 onBalloonChange={onBalloonChange}
                 onLetteringOps={apply}
@@ -2053,12 +2152,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                 }
               >
                 <MarkupLayer active={mode === 'markup' && artOk && !busy} region={region} panelN={panelN} shape={markShape} onRegion={markRegion} />
-                {selectedPanelBounds?.ok && (
+                {selectedPanelShown && (
                   <div
                     data-testid="panel-edit-boundary"
                     aria-hidden="true"
                     className="pointer-events-none absolute border-2 border-dashed border-[var(--ds-accent)] ring-1 ring-white"
-                    style={{ left: `${selectedPanelBounds.box.x * 100}%`, top: `${selectedPanelBounds.box.y * 100}%`, width: `${selectedPanelBounds.box.w * 100}%`, height: `${selectedPanelBounds.box.h * 100}%` }}
+                    style={{ left: `${selectedPanelShown.x * 100}%`, top: `${selectedPanelShown.y * 100}%`, width: `${selectedPanelShown.w * 100}%`, height: `${selectedPanelShown.h * 100}%` }}
                   >
                     <span className="absolute left-1 top-1 rounded bg-[var(--ds-surface-strong)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ds-ink)]">Panel {panelN}</span>
                   </div>
@@ -2068,6 +2167,24 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                     <ShapePlaceLayerLazy doc={doc} page={sourcePage} onPlace={placeShape} onRefused={setNotice} />
                   </Suspense>
                 )}
+                {layoutOn && layoutView.on && (
+                  <Suspense fallback={null}>
+                    <LayoutModeLazy
+                      studio={studio}
+                      page={sourcePage}
+                      view={layoutView}
+                      rtl={doc.format.readingDirection === 'rtl'}
+                      pro={pro.pro}
+                      presentation={layoutPresentation}
+                      barHost={layoutBarHost}
+                      byok={byok}
+                      prices={prices}
+                      onPreviewDoc={setLayoutPreview}
+                      onLeave={leaveLayout}
+                      onDockHeight={setLayoutPopDockH}
+                    />
+                  </Suspense>
+                )}
               </ComicPageView>
               </BalloonEditorExtrasContext.Provider>
             </div>
@@ -2075,6 +2192,26 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         </TouchCanvas>
       </div>
       {canvasHint}
+      {layoutOn && (
+        // Layout mode's panel bar (portalled in by the mode): outside the zoomed page, inside the stage.
+        <div
+          ref={layoutBarHostRef}
+          className={cx(
+            'absolute min-w-0',
+            layoutPresentation === 'dock' ? 'inset-x-0 flex flex-col' : layoutPresentation === 'rail' ? 'right-0 top-0' : 'pointer-events-none inset-x-0 top-0'
+          )}
+          style={
+            layoutPresentation === 'rail'
+              ? { bottom: canvasFoot, width: RAIL_PX }
+              : layoutPresentation === 'dock'
+                ? { bottom: canvasFoot, maxHeight: dockMaxHeight(canvasFoot) }
+                : { bottom: canvasFoot }
+          }
+          data-presentation={layoutPresentation}
+          data-no-canvas-gesture
+          data-testid="layout-bar-host"
+        />
+      )}
       {phone && compactInspectorOpen && (
         // The inspector sheet covers the toolbar: keep undo / redo one tap away just above it.
         <div
@@ -2212,6 +2349,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         <p className="mt-1.5 text-[11px] leading-snug text-[var(--ds-muted)]">
           Mark an area for a local edit. The previous version is kept below.
         </p>
+        {fixPanel && (
+          <Suspense fallback={null}>
+            <PanelFixes key={fixPanel.id} studio={studio} pageId={sourcePage.id} panelId={fixPanel.id} byok={byok} {...(prices ? { prices } : {})} className="mt-3 border-t border-[var(--ds-hairline)] pt-3" />
+          </Suspense>
+        )}
       </section>
       <PageObjects doc={doc} page={sourcePage} studio={studio} region={region} onMark={() => changeMode('markup')} />
     </>
@@ -2237,6 +2379,34 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               <span className={cx('shrink-0 font-semibold', TONE_TEXT.success)}>Free</span>
             </GhostButton>
           )}
+          {canLayout && (
+            <span ref={layoutAnchor} className="inline-flex min-w-0">
+              <GhostButton size="sm" aria-expanded={layoutOpen} aria-label={`Layout for page ${sourcePage.n}`} data-testid="editor-layout" onClick={() => setLayoutOpen((o) => !o)} className="min-w-0">
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">Layout</span>
+              </GhostButton>
+            </span>
+          )}
+          {canLayout && layoutOpen && (
+            <Suspense fallback={null}>
+              <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} />
+            </Suspense>
+          )}
+          <PageDesignButton studio={studio} doc={doc} pageId={sourcePage.id} />
+          {editable && (
+            <GhostButton
+              size="sm"
+              busy={busyKey === 'panels'}
+              disabled={editable.disabled}
+              title={editable.reason ?? editable.hint}
+              aria-label={`${MAKE_EDITABLE} on page ${sourcePage.n}, free`}
+              onClick={() => fire('panels', () => studio.act({ type: 'panelize_page', pageId: sourcePage.id }))}
+              className="min-w-0"
+              data-testid="editor-make-editable"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">{MAKE_EDITABLE}</span>
+              <span className="shrink-0 text-[var(--ds-muted)]">Free</span>
+            </GhostButton>
+          )}
           {overlayLettering && drawn && (
             <GhostButton
               size="sm"
@@ -2249,6 +2419,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             </GhostButton>
           )}
         </div>
+        {cellsNotice && (
+          <Suspense fallback={null}>
+            <CellsNotice studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} compact={phone} />
+          </Suspense>
+        )}
         {artOk && mismatch && (
           <div data-testid="aspect-notice" className={`rounded-xl border p-2.5 text-[12px] leading-snug text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>
             <p>
@@ -2480,6 +2655,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       orientation={layout.toolbar === 'rail' ? 'vertical' : 'horizontal'}
       mode={mode}
       onModeChange={changeMode}
+      layout={layoutView.on ? {} : undefined}
       markupDisabled={!artOk || busy}
       canUndo={!!studio.canUndo}
       canRedo={!!studio.canRedo}
@@ -2819,7 +2995,9 @@ export const PageEditor: React.FC<{ studio: StudioController; doc: ComicDoc; pag
     phone: phoneLayout,
     inArt: doc.format.lettering !== 'overlay',
     markupOff: pageArtOk ? undefined : 'Mark up needs a drawing: render this page first.',
-    workspace: proWs.kind
+    workspace: proWs.kind,
+    // LAY-3: the Frames tool (F) only where the page offers Layout mode.
+    frames: layoutModeOf(doc, page, studio.caps).on
   });
   const [stageZoom, setStageZoom] = useState(1);
   // Flag on: warm the Pro view's chunks in the background, so the first switch is instant. Flag off: never.

@@ -3,7 +3,9 @@
 // the cover alone on its side; page 1 opposite the inside cover; lone last page; mixed aspects.
 import { describe, expect, it } from 'vitest';
 import { classifyViewport, SINGLE_SEGMENT, type Segments } from '../mobile/formFactor';
-import type { ReaderItem } from '../reader/readerModel';
+import { readerItems, type ReaderItem } from '../reader/readerModel';
+import { pageSideOf } from '../../../shared/comic/book';
+import { bookOf, createEmptyDoc, DEFAULT_BOOK, emptyRender, type ComicDoc, type Page } from '../../../shared/comic/doc';
 import { bookGeometry, bookViews, decideLayout, firstItemOfView, layoutFor, layoutPrefFrom, letterbox, readerLayout, spreadFits, viewIndexOfItem, type LayoutInput } from './readerLayout';
 
 const A23 = 2 / 3;
@@ -170,5 +172,52 @@ describe('bookGeometry', () => {
     expect(g.book.x + left.x + left.w).toBeLessThanOrEqual(431 + 1e-6);
     expect(g.book.x + right.x).toBeGreaterThanOrEqual(451 - 1e-6);
     expect(g.gap).toBe(20);
+  });
+});
+
+describe('page sides (LAY-4: the page design folio sits on the side the spreads show)', () => {
+  const art = (path: string) => ({ ...emptyRender(), status: 'ready' as const, asset: { path, source: 'generated' as const, at: 1, w: 1000, h: 1500 } });
+  const bookDoc = (o: { cover: boolean; firstPageRight: boolean; cast: boolean; rtl?: boolean }): ComicDoc => {
+    const doc = createEmptyDoc('doc_sides', 'Sides', 1);
+    doc.pages = [1, 2, 3, 4, 5].map((n) => ({ id: `pg_${n}`, n, summary: '', layout: '', panels: [], balloons: [], render: art(`p${n}.png`) }) as unknown as Page);
+    if (o.cover) doc.cover = { ...doc.cover, render: art('cover.png') };
+    doc.book = { ...DEFAULT_BOOK, firstPageRight: o.firstPageRight, castPage: o.cast };
+    doc.cast = o.cast ? ([{ id: 'ch_a', name: 'Ada', tier: 'lead', look: {}, refs: [], sheet: { status: 'ready', history: [], asset: { path: 's.png', source: 'generated', at: 1, w: 800, h: 600 } } }] as unknown as ComicDoc['cast']) : [];
+    if (o.rtl) doc.format = { ...doc.format, readingDirection: 'rtl' };
+    return doc;
+  };
+  /** Each page's side as the spreads lay it out: a pair is [left, right] in a left-to-right book, mirrored in a right-to-left one. */
+  const spreadSides = (doc: ComicDoc): Record<string, 'left' | 'right'> => {
+    const items = readerItems(doc);
+    const rtl = doc.format.readingDirection === 'rtl';
+    const out: Record<string, 'left' | 'right'> = {};
+    for (const view of bookViews(items, 'spread', { firstPageRight: bookOf(doc).firstPageRight })) {
+      view.slots.forEach((slot, i) => {
+        if (slot.kind !== 'item' || items[slot.index]?.kind !== 'page') return;
+        const ltr = view.slots.length === 2 ? (i === 0 ? 'left' : 'right') : 'right';
+        out[items[slot.index].page!.id] = rtl ? (ltr === 'left' ? 'right' : 'left') : ltr;
+      });
+    }
+    return out;
+  };
+  const cases = [
+    { cover: true, firstPageRight: true, cast: false },
+    { cover: true, firstPageRight: false, cast: false },
+    { cover: false, firstPageRight: true, cast: false },
+    { cover: true, firstPageRight: true, cast: true },
+    { cover: true, firstPageRight: false, cast: true },
+    { cover: true, firstPageRight: true, cast: false, rtl: true },
+    { cover: false, firstPageRight: false, cast: true, rtl: true }
+  ];
+  it.each(cases)('cover %#: every page on the side its spread shows', (o) => {
+    const doc = bookDoc(o);
+    const want = spreadSides(doc);
+    for (const page of doc.pages) expect(pageSideOf(doc, page)).toBe(want[page.id]);
+  });
+
+  it('page 1 is a right-hand page only when the spreads put it there', () => {
+    expect(pageSideOf(bookDoc({ cover: true, firstPageRight: true, cast: false }), { id: 'pg_1', n: 1 })).toBe('right');
+    expect(pageSideOf(bookDoc({ cover: true, firstPageRight: false, cast: false }), { id: 'pg_1', n: 1 })).toBe('left');
+    expect(pageSideOf(bookDoc({ cover: true, firstPageRight: true, cast: true }), { id: 'pg_1', n: 1 })).toBe('left');
   });
 });

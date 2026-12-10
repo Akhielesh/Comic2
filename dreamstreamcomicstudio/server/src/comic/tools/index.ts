@@ -19,9 +19,9 @@ import { styleToolGroup } from './style.js';
 import { timelineToolGroup } from './timeline.js';
 // --- history (versions plan §9; H0 stub, H4 replaces it). Listed only while COMIC_HISTORY is on. ---
 import { historyToolGroup, historyToolGroupEnabled } from './history.js';
-// --- Ship 2 (pro plan §4.7; K2b stubs, B10 replaces them). Listed only once their package enables them. ---
+import { layoutToolGroup } from './layout.js';
+// --- Ship 2 (pro plan §4.7; K2b stub, B10 replaces it). Listed only once its package enables it. ---
 import { consistencyToolGroup, consistencyToolGroupEnabled } from './consistency.js';
-import { layoutToolGroup, layoutToolGroupEnabled } from './layout.js';
 
 const registry = createKeyedRegistry<ToolGroup>({
   what: 'tool group',
@@ -41,8 +41,9 @@ const registry = createKeyedRegistry<ToolGroup>({
       modelsToolGroup,
       researchToolGroup,
       styleToolGroup,
+      // Release 4 (layouts): fix_panel now; later layout tools join the same group behind its one `when` regex.
+      layoutToolGroup,
       ...(historyToolGroupEnabled() ? [historyToolGroup] : []),
-      ...(layoutToolGroupEnabled() ? [layoutToolGroup] : []),
       ...(consistencyToolGroupEnabled() ? [consistencyToolGroup] : [])
     ]
   ]

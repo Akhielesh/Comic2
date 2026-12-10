@@ -149,6 +149,8 @@ import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeR
 export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch, SharePatch } from './handmade/ops.js';
 // --- Your drawings lead: who leads the look, the sample strip, the measured hand ---
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
+import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
+import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
@@ -325,7 +327,11 @@ export type DocOp =
   // --- Handmade Books (handmade/ops.ts): client handmade_order / _role / _recipe; server handmade_status / _photo / _flat ---
   | HandmadeOp
   // --- Your drawings lead (style/ops.ts): client style_lead / style_sample; server style_profile ---
-  | StyleSampleOp;
+  | StyleSampleOp
+  // --- Composed pages (composition/ops.ts): a page's composition, layout sentence and sizes together ---
+  | CompositionOp
+  // --- Page designs (composition/designOps.ts): the plate drawn around every page ---
+  | DesignOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -348,7 +354,8 @@ type Quoted = { quotedUsd?: number };
 /** fix: repair what is wrong; redraw: draw the panel again; draw: an empty panel; extend: a reshaped frame. */
 export type FixPanelMode = 'fix' | 'redraw' | 'draw' | 'extend';
 /** SPEND: one panel drawn again on the comic's locked model (one tier down) and put back into a copy of the page. */
-export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box } & Quoted;
+/** `safe`: draw it as the safer take (set by the server's screen on an adapt verdict, or the Director's tool). */
+export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean } & Quoted;
 /** SPEND (text): directions, continuity and scenes for these pages (never story text). */
 export type EnrichPagesAction = { type: 'enrich_pages'; pageIds: string[] } & Quoted;
 /** Free: "Make panels editable". */
@@ -603,6 +610,10 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   ...HANDMADE_CLIENT_OPS,
   // --- Your drawings lead: the drawings lead the look, a drawing starred or hidden (server/src/comic/sanitize/style.ts) ---
   ...STYLE_CLIENT_OPS,
+  // --- Composed pages: a page's composition, catalog ids and bounded numbers only (server/src/comic/sanitize/panels.ts) ---
+  ...COMPOSITION_CLIENT_OPS,
+  // --- Page designs: catalog ids and known words only (server/src/comic/sanitize/panels.ts) ---
+  ...DESIGN_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -1653,7 +1664,7 @@ const LINE_KINDS: readonly LineKind[] = ['speech', 'thought', 'caption', 'sfx', 
 
 /** Page keys only their own ops change (page_frames, layer, continuity, motion / page_motion): the generic `page` op
  *  leaves them alone. */
-const PAGE_OBJECT_KEYS = ['artMode', 'frameStyle', 'layers', 'continuity', 'motion'] as const;
+const PAGE_OBJECT_KEYS = ['artMode', 'frameStyle', 'layers', 'continuity', 'motion', 'composition'] as const;
 
 /** Extra picture sources a page's frames show besides its own drawing (EDITOR_LIMITS.sourcesPerPage). */
 const extraSourceCount = (page: Page): number =>
@@ -2212,8 +2223,13 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       if (!text || doc.brief.notes.includes(text)) return doc;
       return { ...doc, brief: { ...doc.brief, notes: [...doc.brief.notes, text].slice(-40) } };
     }
-    case 'format':
-      return { ...doc, format: { ...doc.format, ...op.patch } };
+    case 'format': {
+      const format = { ...doc.format, ...op.patch };
+      // A page family or variety cleared (null: the Undo of a book's first family, undo.ts prevValues) is absent.
+      if ((format.layoutFamily as unknown) === null) delete format.layoutFamily;
+      if ((format.layoutVariety as unknown) === null) delete format.layoutVariety;
+      return { ...doc, format };
+    }
     case 'settings':
       return { ...doc, settings: { ...doc.settings, ...op.patch } };
     case 'source':
@@ -2529,6 +2545,10 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'style_look':
     case 'style_mix':
       return applyStyleOp(doc, op);
+    case 'page_composition':
+      return applyCompositionOp(doc, op);
+    case 'page_design':
+      return applyDesignOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

@@ -10,6 +10,7 @@ import { fitState, hardFitLimit, needMeter, panelFit, type NeedMeter } from '../
 import { coverCapFor, outlineFill, type LetterPlan } from '../lettering/layout.js';
 import { resolveLetterStyle, type LetterStylePatch } from '../lettering/style.js';
 import { EDITOR_LIMITS } from '../limits.js';
+import { pointInCell } from '../composition/cells.js';
 import type { DocOp } from '../ops.js';
 import { OFF_PANEL_SHOTS } from '../panelRules.js';
 import { frameAffine, pageSpaceQc, upscaleOf } from '../panelize/space.js';
@@ -222,6 +223,25 @@ function facesCheck(doc: ComicDoc, page: Page, scene: PageScene): PageCheck {
         return check('faces', 'look', `A balloon covers ${h.characterId ? `${nameOf(doc, h.characterId)}'s face` : 'a face'} in panel ${h.panel}`, [{ kind: 'balloon', id: b.id }], [
           { key: 'move_clear', label: 'Move it clear', free: true, lineIds: [b.id] }
         ]);
+      }
+    }
+  }
+  // Drawn to the layout (LAY-2): a shaped cell (a slant, a round window) cuts across a face it frames.
+  const shapes = page.composition?.shapes;
+  if (shapes) {
+    for (const f of faces) {
+      const panel = page.panels.find((p) => p.n === f.panel);
+      const shape = panel ? shapes[panel.id] : undefined;
+      const box = panel?.frame?.box;
+      if (!panel || !shape || !box) continue;
+      const corners: [number, number][] = [
+        [f.box.x, f.box.y],
+        [f.box.x + f.box.w, f.box.y],
+        [f.box.x, f.box.y + f.box.h],
+        [f.box.x + f.box.w, f.box.y + f.box.h]
+      ];
+      if (corners.some(([x, y]) => !pointInCell(box, shape, x, y))) {
+        return check('faces', 'look', `Panel ${f.panel}'s ${shape.kind === 'ellipse' ? 'round window' : 'slanted edge'} cuts across a face`, [frameRef(panel.id)], []);
       }
     }
   }

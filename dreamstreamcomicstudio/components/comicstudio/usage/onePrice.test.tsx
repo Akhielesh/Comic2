@@ -47,6 +47,8 @@ const SURFACES: Record<string, string[]> = {
   'comicstudio/conversation/cards/CastCard.tsx': ['estimateDocJobs'],
   'comicstudio/conversation/panels/FormatPanel.tsx': ['redrawQuoteUsd', 'unitPrice', 'estimateDocJobs'],
   'comicstudio/i18n/LanguagesTab.tsx': ['priceOf', 'estimateDocJobs'],
+  // Fix one panel: every quick-fix chip prices the one panel job the server's fix_panel quote prices.
+  'comicstudio/layout/PanelFixes.tsx': ['estimateDocJobs'],
   'comicstudio/refs/refsModel.ts': ['unitPrice'],
   'comicstudio/refs/RefsDrawer.tsx': ['sheetHint'],
   'comicstudio/refs/RefStrip.tsx': ['sheetHint'],

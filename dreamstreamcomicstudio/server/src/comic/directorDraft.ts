@@ -1,11 +1,18 @@
 // A creator explicitly requested one private first draft. The action handler owns the
 // durable reservation and takeover state. The creator approves a single itemized drawing run after the plan is ready.
-import { pageSpecHash, planInputHashOf, type ComicDoc, type Format, type StyleBible } from '../../../shared/comic/doc.js';
+import { pageSpecHash, planInputHashOf, type ComicDoc, type Format, type PageDesignId, type StyleBible } from '../../../shared/comic/doc.js';
 import { styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
 import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
-import type { DocOp } from '../../../shared/comic/ops.js';
+import { LAYOUT_LINE_LABEL, draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines.js';
+import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
+import { familyAllowed } from '../../../shared/comic/composition/change.js';
+import { designable } from '../../../shared/comic/composition/designs.js';
+import { designPickOps } from '../../../shared/comic/composition/designPick.js';
+import { ORIGINAL_DESIGNS, isLibraryDesign } from '../../../shared/comic/composition/originalDesigns.js';
+import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch, startAction } from './jobs.js';
 import { draftStyleRead, drawingsWouldLead } from './style/readRun.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
@@ -91,7 +98,7 @@ const storyOf = (message: string): string => {
   const kept: string[] = [];
   for (const line of lines) {
     // A look line from a gallery Original stays whole (runDirectorDraft reads it).
-    if (/^(?:format|art direction):/i.test(line)) { kept.push(line); continue; }
+    if (/^(?:format|art direction|layout|page shape):/i.test(line)) { kept.push(line); continue; }
     const sentences = line.match(/[^.!?]+(?:[.!?]+|$)/g) || [];
     let joined = sentences.map(storySentence).filter((s): s is string => !!s).join(' ').trim();
     // "A space cat comic, you decide the rest." keeps "A space cat comic".
@@ -269,12 +276,61 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     format.pageAspect = layout[2].toLowerCase() === 'landscape' ? '3:2' : '2:3';
     format.readingDirection = layout[3].toLowerCase() === 'right to left' ? 'rtl' : 'ltr';
   }
+  // "Start a comic like this" (LAY-1): the Original's layout family and its exact page shape, while the idea still has
+  // those lines. Only a known family and a known shape count (shared/comic/composition/draftLines.ts). Where composed
+  // pages are off for this person (composedPagesOn), the lines are ignored and the comic stays Classic, as before.
+  const fam = before.format;
+  let designId: PageDesignId | undefined;
+  if (composedPagesOn(ctx.caps)) {
+    const lines = draftLayoutOf(idea);
+    Object.assign(format, lines);
+    // "Use this page design" (LAY-5): a catalog design on the pages, its words over the art (a design sets them in its
+    // band), and an Original's own family, variety and page shape where no other Layout or Page shape line chose them.
+    // Any other word on the line is ignored and never echoed; a webtoon has no pages to design.
+    designId = draftDesignOf(idea);
+    if (designId && !designable({ handmade: before.handmade, format: { ...fam, ...format } })) designId = undefined;
+    const kids = !!shape || layoutAudienceOf(before, ctx.caps);
+    if (designId) {
+      if (fam.lettering !== 'overlay') format.lettering = 'overlay';
+      const original = isLibraryDesign(designId) ? ORIGINAL_DESIGNS[designId] : undefined;
+      if (original) {
+        // The brief carries the book's family on its Layout line; its variety comes with it (the book's pages are as
+        // steady as they are), and a family another line chose keeps the comic's variety.
+        const family = lines.layoutFamily ?? original.family;
+        if (family === original.family) {
+          format.layoutFamily = family;
+          format.layoutVariety = kids && original.variety === 'bold' ? 'varied' : original.variety;
+        }
+        if (!lines.pageAspect) format.pageAspect = original.aspect;
+      }
+    }
+    // Young voices and kids books stay in the calm families (kidsFamiliesFor), whichever line brought the family: one
+    // that is not for this book is dropped, and the calm default comes in only where the comic's own is not calm either.
+    const kind = format.kind ?? fam.kind;
+    if (format.layoutFamily && !familyAllowed(format.layoutFamily, kids, kind)) {
+      delete format.layoutFamily;
+      delete format.layoutVariety;
+      if (!fam.layoutFamily || !familyAllowed(fam.layoutFamily, true, kind)) Object.assign(format, defaultLayoutFormat(kind, true));
+    }
+    // A kind or a kids book the draft just chose re-picks the layout family the comic was created with (a picture book
+    // lays out like one); a family the person or a layout line chose stays.
+    const createdWith = (kids: boolean) => {
+      const d = defaultLayoutFormat(fam.kind, kids);
+      return fam.layoutFamily === d.layoutFamily && (fam.layoutVariety ?? 'varied') === d.layoutVariety;
+    };
+    if (!format.layoutFamily && fam.layoutFamily && (format.kind || shape) && (createdWith(false) || createdWith(true))) {
+      const next = defaultLayoutFormat(kind, kids);
+      if (next.layoutFamily !== fam.layoutFamily || next.layoutVariety !== fam.layoutVariety) Object.assign(format, next);
+    }
+  }
   // A Studio Original's look on the comic ("Start a comic like this", STY-5) is its look: the brief's "Art direction:" line
   // never becomes a style spec or a colour mode over it.
   const artDirection = before.style.profile?.original ? undefined : lastLine(idea, ART_LINE)?.[1].trim().slice(0, 1200);
   if (artDirection && /\bblack[- ]and[- ]white\b/i.test(artDirection)) format.colorMode = 'bw';
   if (Object.keys(format).length) ops.push({ op: 'format', patch: format });
-  const storyText = idea.split(/\r?\n/).filter(line => !/^(?:format|art direction):/i.test(line)).join(' ').trim();
+  // The design and the lettering its Type pairs with, judged on the comic as the lines above leave it (one batch).
+  if (designId) ops.push(...designPickOps(applyOps(before, ops), designId));
+  const storyText = idea.split(/\r?\n/).filter(line => !/^(?:format|art direction):/i.test(line) && !LAYOUT_LINE_LABEL.test(line)).join(' ').trim();
   const shortIdea = (storyText || idea.trim()).replace(/\s+/g, ' ');
   // A typed idea or script fills an empty source; words from the chat, and the studio's own directions, never become it.
   const savesIdea = !opts.fromChat && !STUDIO_IDEAS.has(idea.trim()) && !before.source.script?.trim();

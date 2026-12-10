@@ -76,6 +76,14 @@ export const traitsOn = (profile: Pick<StyleProfile, 'traits'> | undefined): Sty
 /** The traits the person struck ("Not this"): kept off the pages. */
 export const traitsOff = (profile: Pick<StyleProfile, 'traits'> | undefined): StyleTrait[] => (profile?.traits ?? []).filter((t) => t.off);
 
+/**
+ * LAY-4: the page-design frame look a read's "Panel borders" trait describes (clean, brush, rough, none, soft,
+ * shadow), when the trait is on and its words name one. A page design follows it while the comic's drawings lead
+ * and the person picked no frame look. One rule, defined beside the design catalog (composition/designs.ts, which
+ * designOf calls) so the doc module's frame style never loads the style readers.
+ */
+export { bordersTrait } from '../composition/designs.js';
+
 // ── Status ───────────────────────────────────────────────────────────────────
 
 /** Whether the profile carries a read (for this set or another). */

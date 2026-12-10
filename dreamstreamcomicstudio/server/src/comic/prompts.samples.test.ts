@@ -6,13 +6,16 @@ import { asset, harbourComic, readyRender } from '../../../shared/comic/__fixtur
 import type { ComicDoc, RefAsset, StyleProfile } from '../../../shared/comic/doc.js';
 import { SAMPLE_LABEL, SOURCE_LABEL } from '../../../shared/comic/style/sampleSet.js';
 import { getStylePreset } from '../../../shared/comic/stylePresets.js';
+import { cellsOf } from '../../../shared/comic/composition/cells.js';
 import {
+  CELLS_GUIDE_LINE,
   compileCharacterSheet,
   compileCover,
   compileEdit,
   compilePage,
   compilePlaceSheet,
   DEFAULT_STYLE_SPEC,
+  LAYOUT_REFERENCE_PATH,
   paletteWords,
   SAMPLES_CRAFT,
   SOURCES_CRAFT,
@@ -180,5 +183,19 @@ describe('golden: flag off, or not led — exactly today', () => {
 
   it('no job carries a sample flag when the drawings do not lead', () => {
     for (const job of Object.values(jobsOf(ledComic({ lead: false }), { styleSamples: true }))) expect(job.references.some((r) => r.sample)).toBe(false);
+  });
+});
+
+describe('drawn to the layout (LAY-2): the cells guide on a page its drawings lead', () => {
+  it('takes the guide slot ahead of everything, and never pushes a drawing out', () => {
+    const doc = ledComic({ strength: 'exact', profile: true });
+    const page = doc.pages[2];
+    const plain = compilePage(doc, page, { styleSamples: true });
+    const guided = compilePage(doc, page, { styleSamples: true, layoutGuide: true, cells: cellsOf(doc, page) });
+    expect(guided.references[0].path).toBe(LAYOUT_REFERENCE_PATH);
+    expect(guided.prompt).toContain(CELLS_GUIDE_LINE);
+    const samples = (job: CompiledRenderJob) => job.references.filter((r) => r.sample).map((r) => r.path);
+    expect(samples(guided)).toEqual(samples(plain));
+    expect(samples(guided).length).toBeGreaterThan(0);
   });
 });

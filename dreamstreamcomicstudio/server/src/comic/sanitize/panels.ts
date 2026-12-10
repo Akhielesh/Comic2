@@ -43,12 +43,15 @@
 // is refused (its delete is accepted and the op leaves it as written: PE-0).
 
 import {
+  CUSTOM_COMPOSITION,
   LAYER_BLENDS,
   LAYER_ID_RE,
   PANEL_BORDER_STYLES,
   isKnownLayerKind,
   isOpaqueLayer,
   normalizeLayerFx,
+  normalizePageComposition,
+  normalizePageDesign,
   normalizePageLayer,
   normalizePanelCuts,
   normalizePanelFrame,
@@ -68,10 +71,14 @@ import { normalizeAssetLibRef, sameLibRef } from '../../../../shared/comic/asset
 import { FX_GEN_RE, FX_PARAM_KEY_RE, fxGeneratorFor, fxParamsOf, fxWithinBudget, type FxParamValue, type LayerFx } from '../../../../shared/comic/fx/index.js';
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
 import { sanitizeLetterStylePatch } from '../../../../shared/comic/lettering/style.js';
-import { DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, PRO_PAGE_LIMITS } from '../../../../shared/comic/limits.js';
+import { COMPOSE_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, PRO_PAGE_LIMITS } from '../../../../shared/comic/limits.js';
 import { PRO_EDIT_OPS_PATCHABLE, SAFE_ID_RE, type DocOp, type LayerPatch, type PanelLineHome } from '../../../../shared/comic/ops.js';
 import type { OpSanitizer, SanitizeCtx } from '../extensions.js';
 import { isServerArt } from '../publication/snapshot.js';
+import { compositionById, drawableFor } from '../../../../shared/comic/composition/catalog.js';
+import { cellsOn } from '../../../../shared/comic/composition/cells.js';
+import { composedPagesOn } from '../../../../shared/comic/composition/family.js';
+import { isDrawingNow, suitsBook } from '../../../../shared/comic/composition/choose.js';
 import { StudioError } from '../types.js';
 import { pageOf, safeIdOf, safeText, sanitizeDirection } from './consistency.js';
 import { lineStyleIdOf } from './lettering.js';
@@ -82,6 +89,7 @@ type Op<K extends DocOp['op']> = Extract<DocOp, { op: K }>;
 
 const bad = (message: string) => new StudioError('BAD_REQUEST', message, { status: 400 });
 const conflict = (message: string) => new StudioError('CONFLICT', message, { status: 409 });
+const forbidden = (message: string) => new StudioError('FORBIDDEN', message, { status: 403 });
 const limit = (message: string) => new StudioError('LIMIT', message, { status: 409 });
 const policy = (message: string) => new StudioError('CONTENT_POLICY', message, { status: 409 });
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -347,7 +355,7 @@ export const isServerStampedCuts = (doc: Pick<ComicDoc, 'id'>, page: Pick<Page, 
 export const __resetStampedCutsForTests = (): void => STAMPED_CUTS.clear();
 
 const CUT_STATUSES = ['ok', 'unsure', 'mismatch'] as const;
-const CUT_BY = ['detect', 'vision', 'both', 'user', 'estimate'] as const;
+const CUT_BY = ['detect', 'vision', 'both', 'user', 'estimate', 'guide'] as const;
 
 /** Client cuts: ≤ EDITOR_LIMITS.maxCuts, every box inside the drawing, ids of this page's panels, confidences in [0, 1]. */
 const cutsOf = (page: Page, raw: unknown, ctx: SanitizeCtx): PanelCuts => {
@@ -770,4 +778,89 @@ const layer: OpSanitizer<Op<'layer'>> = {
   }
 };
 
-export const PANELS_SANITIZERS: OpSanitizer[] = [pageFrames, pageCuts, panelsOrder, panelAdd, panelRemove, layer] as OpSanitizer[];
+// ── Composed pages (LAY-1, LAY-2) ──────────────────────────────────────────────
+
+/**
+ * A page's composition: a catalog id the studio can draw with this page's panel count, who chose it, a known beat and
+ * bounded parameters (normalizePageComposition). `restore` (an Undo puts the page's earlier layout back) carries the
+ * page's own sentence, bounded exactly like the `page` op's layout, one known size per panel and, when the layout
+ * planned or re-cropped frames (LAY-2), one frame box (or null) per panel. Nothing else.
+ *
+ * Who may pick (LAY-2, page-compositions.md § Drawn to the layout): a new pick needs composed pages on for this person
+ * (COMIC_COMPOSED_PAGES); a layout drawn into cells (isCellsEntry) also needs a book that can take the layout guide
+ * (cellsOn: lettering over the art, not handmade, a model with a reference slot to spare). An Undo's `restore` puts
+ * back exactly what the page had, whatever the switch says now.
+ */
+const pageComposition: OpSanitizer<Op<'page_composition'>> = {
+  op: 'page_composition',
+  sanitize(doc, op, ctx) {
+    const page = pageOf(doc, op.pageId);
+    if (doc.handmade) throw bad('A handmade book keeps the pages as they were drawn.');
+    // A page drawing now keeps the layout its drawing started with (the art would arrive out of date).
+    if (isDrawingNow(page)) throw conflict(`Page ${page.n} is drawing now, so its layout waits until the drawing is done.`);
+    const undo = op.restore !== undefined && op.restore !== null;
+    // LAY-3: a hand edit's composition (`keep`): only the composition changes, always the person's.
+    const keep = op.keep === true && !undo;
+    let composition: Op<'page_composition'>['composition'] = null;
+    if (op.composition !== null && op.composition !== undefined) {
+      if (!isObject(op.composition)) throw bad('Invalid layout.');
+      if (op.composition.id === CUSTOM_COMPOSITION) {
+        // A page laid out by hand has no catalog entry: only a hand edit (or its Undo) writes it.
+        if (!undo && !keep) throw bad('That layout is not in the studio.');
+      } else {
+        // A hand edit keeps the page's own layout (or makes it 'custom'): never a new pick, which takes the checks below,
+        // so a keep carrying any other id (a stale page, or a pick dressed as a keep) is refused before anything else.
+        if (keep && op.composition.id !== page.composition?.id) throw conflict('The page changed: that is not its layout any more.');
+        const entry = compositionById(op.composition.id);
+        if (!entry || !drawableFor(entry, undo || keep || cellsOn(doc, ctx?.caps))) throw bad('That layout is not in the studio.');
+        if (entry.panels !== page.panels.length) throw conflict('That layout is for a different number of panels.');
+        // A new pick suits the book's kind and page shape (an Undo's `restore` puts back exactly what the page had).
+        if (!undo && !keep && !suitsBook(doc, entry)) throw conflict('That layout is not for this kind of book.');
+      }
+      if (keep && op.composition.by !== 'person') throw bad('Invalid layout.');
+      if (!undo && !composedPagesOn(ctx?.caps)) throw forbidden('Page layouts are not on for this account yet.');
+      const normal = normalizePageComposition(op.composition, page.panels.length, page.panels.map((p) => p.id));
+      if (!normal) throw bad('Invalid layout.');
+      composition = normal;
+    }
+    const out: Op<'page_composition'> = { op: 'page_composition', pageId: page.id, composition, ...(keep ? { keep: true as const } : {}) };
+    if (keep && !composition) throw bad('Nothing to change in the layout.');
+    if (undo) {
+      if (!isObject(op.restore)) throw bad('Invalid layout.');
+      const { layout, sizes, frames } = op.restore as Record<string, unknown>;
+      if (typeof layout !== 'string' || layout.length > COMPOSE_LIMITS.restoreLayoutChars) throw bad('Invalid layout.');
+      if (!Array.isArray(sizes) || sizes.length !== page.panels.length || !sizes.every((s) => PANEL_SIZES.includes(s as PanelSize))) throw conflict('The page changed: its panels are not the ones that layout had.');
+      out.restore = { layout: clipText(storableText(layout), COMPOSE_LIMITS.restoreLayoutChars), sizes: sizes as PanelSize[] };
+      if (frames !== undefined && frames !== null) {
+        if (!Array.isArray(frames) || frames.length !== page.panels.length) throw conflict('The page changed: its panels are not the ones that layout had.');
+        out.restore.frames = frames.map((f) => (f === null ? null : boxIn(f, PRO_PAGE_LIMITS.boxMin, 'panel frame')));
+      }
+    } else if (!composition) throw bad('Nothing to change in the layout.');
+    return out;
+  }
+};
+
+// ── Page designs (LAY-4) ───────────────────────────────────────────────────────
+
+/**
+ * The comic's page design: a catalog id and known words only (normalizePageDesign; never free text), or null for the
+ * page as drawn. A handmade book keeps its own pages and a webtoon scrolls without pages, so neither takes one. A first
+ * design needs composed pages on for this person; once a comic has one, switching always works, and so does an Undo
+ * that puts a cleared design back (`restore`, which only an inverse writes).
+ */
+const pageDesign: OpSanitizer<Op<'page_design'>> = {
+  op: 'page_design',
+  sanitize(doc, op, ctx) {
+    if (doc.handmade) throw bad('A handmade book keeps its pages as they are.');
+    if (op.design === null) return { op: 'page_design', design: null };
+    if (doc.format?.kind === 'webtoon') throw bad('A webtoon scrolls without pages, so it has no page design.');
+    // An Undo putting back the design the comic had (only an inverse marks it) works with designs off, as switching does.
+    const undo = op.restore === true;
+    if (!undo && !doc.pageDesign && !composedPagesOn(ctx?.caps)) throw forbidden('Page designs are not on for this account yet.');
+    const design = normalizePageDesign(op.design);
+    if (!design) throw bad('Invalid page design.');
+    return undo ? { op: 'page_design', design, restore: true } : { op: 'page_design', design };
+  }
+};
+
+export const PANELS_SANITIZERS: OpSanitizer[] = [pageFrames, pageCuts, panelsOrder, panelAdd, panelRemove, layer, pageComposition, pageDesign] as OpSanitizer[];

@@ -63,6 +63,9 @@ import { applyOps, isSpendAction, NON_SPEND_ACTION_TYPES, SAFE_ID_RE, SPEND_ACTI
 import type { PublicComicPayload } from '../../../shared/comic/publication.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
+import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { defaultDesignFor } from '../../../shared/comic/composition/designs.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
@@ -151,8 +154,12 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 
 /** Every action a client may send (single source: shared/comic/ops.ts). */
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
-/** One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card and adopting a picture (STY-4). */
-const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option']);
+/**
+ * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4) and
+ * a quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed), so the tap's own
+ * line says why instead of waiting on a drawing that never starts.
+ */
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -877,7 +884,7 @@ export function actionInputText(doc: ComicDoc, action: StudioAction): string {
   if (!isObject(action)) return '';
   const a = action as Record<string, unknown>;
   if (action.type === 'start_director_draft') return action.idea;
-  if (a.type === 'edit_page') return flatText(a.instruction, ACTION_TEXT_LIMITS.instruction);
+  if (a.type === 'edit_page' || a.type === 'fix_panel') return flatText(a.instruction, ACTION_TEXT_LIMITS.instruction);
   if (a.type === 'plan_pages') return flatText(a.instructions, ACTION_TEXT_LIMITS.instructions);
   if (a.type === 'render_style_options') {
     const known = new Set(
@@ -1242,7 +1249,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   };
 
   const usageFor = deps.usageFor ?? (deps.capsDeps ? undefined : defaultUsageFor);
-  const capsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => {
+  /** Plan, key, role, ceiling and the server flags: everything but the usage read. */
+  const baseCapsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => {
     let caps: StudioCaps;
     try {
       caps = await studioCapsFor(req, { byok }, deps.capsDeps);
@@ -1252,11 +1260,14 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       caps = { ...DEFAULT_CAPS, byok };
     }
     // Comic History (server env COMIC_HISTORY): off adds nothing to the caps.
-    caps = withHistoryCaps(caps, historyRoutesEnabled());
-    // Usage left (percentages only): the header meter and every price the server words for this user.
+    return withHistoryCaps(caps, historyRoutesEnabled());
+  };
+  /** Usage left (percentages only): the header meter and every price the server words for this user. */
+  const withUsage = async (req: Request, caps: StudioCaps): Promise<StudioCaps> => {
     const usage = usageFor && req.user?.id ? await usageFor(req.user.id, caps).catch(() => undefined) : undefined;
     return usage ? { ...caps, usage } : caps;
   };
+  const capsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => withUsage(req, await baseCapsFor(req, byok));
   const fastIntents = deps.fastIntents ?? FAST_INTENTS_ENV;
   const backfill = deps.backfillVariants ?? true;
 
@@ -1342,9 +1353,27 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         doc = applyOps(doc, kindOps);
       }
       const { byok, contextDeps, keys } = keysFor(req);
+      /** This person's caps, read once for the whole request: the doc's start waits only for the base caps, and the
+       *  usage read runs beside the store write. */
+      const baseP = baseCapsFor(req, byok);
+      const capsP = baseP.then((base) => withUsage(req, base));
+      // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
+      // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
+      // exactly as before. An import or a handmade book keeps its own rows (no family).
+      if (!importFrom && body.start === undefined) {
+        const base = await baseP;
+        if (composedPagesOn(base)) {
+          const kids = layoutAudienceOf(doc, base);
+          doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, kids) }]);
+          // LAY-4 (page-compositions.md § Page designs): a new comic's pages get a plate (paper, margins, page
+          // numbers): Picture book for storybooks and young voices, Studio otherwise. Existing comics stay Classic.
+          const design = defaultDesignFor(doc, { composed: true, kids });
+          if (design) doc = applyOps(doc, [{ op: 'page_design', design }]);
+        }
+      }
       // New comic with drawings (style-from-drawings.md § What I learned): the drawings added next lead the look, so
       // nothing picks a preset over them. Only with COMIC_STYLE_SAMPLES on for this person; otherwise ignored.
-      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await capsFor(req, byok))) {
+      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await baseP)) {
         doc = applyOps(doc, withLeadDrafted(doc, [{ op: 'style_lead', lead: 'samples' }]));
       }
       // "Start a comic like this" (STY-5; style-from-drawings.md § Studio Originals as looks): one of the nine published
@@ -1374,7 +1403,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           if (importedPaths.length) void assets().remove(importedPaths).catch(() => undefined);
           throw err;
         });
-      const [caps] = await Promise.all([capsFor(req, byok), created]);
+      const [caps] = await Promise.all([capsP, created]);
       // The comic exists: its look is adopted now, free and with Undo, before the first message. A refusal (a comic
       // whose limit is below the book's) or a failure never blocks creation; the answer says what happened.
       let lookOutcome: { ok: true; title: string } | { ok: false; words: string } | undefined;
@@ -1750,8 +1779,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               throw new StudioError('CONTENT_POLICY', `${ACTION_BLOCKED_MESSAGE}${crisis}`, { status: 422 });
             }
             screenNote = screened.note;
-            // An adapt verdict draws the edit as the safer take (softened wording + the safe-take line).
-            if (screened.decision === 'adapt' && action.type === 'edit_page') action = { ...action, safe: true };
+            // An adapt verdict draws the edit (or the panel fix) as the safer take (softened wording + the safe-take line).
+            if (screened.decision === 'adapt' && (action.type === 'edit_page' || action.type === 'fix_panel')) action = { ...action, safe: true };
           }
           if (action.type === 'start_director_draft') {
             const { idea, expectedRev, offerId, confirmSwitch } = action;
@@ -1779,8 +1808,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
                 origin: 'user',
                 ...(confirmedAt !== undefined ? { runAt: confirmedAt } : {})
               });
-              // A one-tap pick or adoption a rule refused (STY-4): the closing `done` says so, so the tap reports no
-              // success (no Undo toast). Its words are already in the chat or the sheet; never an error banner.
+              // A one-tap pick, adoption or quick fix a rule refused (STY-4, fix_panel): the closing `done` says so, so
+              // the tap reports no success (no Undo toast). Its words are already in the chat or the sheet; never an
+              // error banner.
               const outcome = started.outcome;
               if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
                 refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };

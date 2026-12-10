@@ -14,6 +14,8 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 import {
+  COMPOSED_PAGES_ENV,
+  COMPOSED_PAGES_FLAG_DEFAULT,
   LIVE_FLAG_DEFAULTS,
   PRESET_BOARD_ENV,
   PRESET_BOARD_FLAG_DEFAULT,
@@ -21,12 +23,14 @@ import {
   STYLE_PAUSE_FLAG_DEFAULT,
   STYLE_SAMPLES_ENV,
   STYLE_SAMPLES_FLAG_DEFAULT,
+  composedPagesCapsFromEnv,
   liveCapsFromEnv,
   presetBoardCapsFromEnv,
   presetBoardOn,
   stylePauseCapsFromEnv,
   styleSamplesCapsFromEnv
 } from '../../shared/comic/capabilities';
+import { composedPagesOn } from '../../shared/comic/composition/family';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const FILE = 'docs/infrastructure/ENV_MATRIX.md';
@@ -221,5 +225,36 @@ describe('Same hand (STY-3): COMIC_STYLE_PAUSE, the page-1 pause kill switch', (
     expect(row).toContain('Kill switch');
     expect(row).toContain('a note');
     expect(row).toContain('style-from-drawings.md');
+  });
+});
+
+describe('Composed pages (LAY-2): COMIC_COMPOSED_PAGES', () => {
+  const vars = wranglerVars();
+  const rowOf = (name: string) => text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+
+  it('is admins in production vars and in code (LAY-1 parity), staged off | admins | all, and decides composedPagesOn', () => {
+    expect(COMPOSED_PAGES_ENV).toBe('COMIC_COMPOSED_PAGES');
+    expect(COMPOSED_PAGES_FLAG_DEFAULT).toBe('admins');
+    expect(vars.COMIC_COMPOSED_PAGES).toBe('admins');
+    expect(composedPagesCapsFromEnv(vars, true).composedPages).toBe(true);
+    expect(composedPagesCapsFromEnv(vars, false).composedPages).toBe(false);
+    for (const admin of [true, false]) {
+      expect(composedPagesCapsFromEnv({}, admin).composedPages).toBe(admin);
+      expect(composedPagesCapsFromEnv({ COMIC_COMPOSED_PAGES: 'off' }, admin).composedPages).toBe(false);
+      expect(composedPagesCapsFromEnv({ COMIC_COMPOSED_PAGES: 'all' }, admin).composedPages).toBe(true);
+    }
+    expect(composedPagesOn(composedPagesCapsFromEnv({ COMIC_COMPOSED_PAGES: 'all' }, false))).toBe(true);
+    expect(composedPagesOn({ admin: true } as never)).toBe(false);
+    expect(composedPagesOn(undefined)).toBe(false);
+  });
+
+  it('has exactly one matrix row, which names the stages, production admins, the price and the kill switch', () => {
+    expect(firstCells.filter((c) => c.split(/[\s/→,`]+/).includes('COMIC_COMPOSED_PAGES'))).toHaveLength(1);
+    const row = rowOf('COMIC_COMPOSED_PAGES');
+    for (const stage of ['`off`', '`admins`', '`all`']) expect(row).toContain(stage);
+    expect(row).toContain('**Production: `admins`**');
+    expect(row).toContain('Kill switch');
+    expect(row).toContain('extra references');
+    expect(row).toContain('page-compositions.md');
   });
 });

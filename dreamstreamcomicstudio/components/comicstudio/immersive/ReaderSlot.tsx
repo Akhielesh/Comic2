@@ -3,10 +3,13 @@
 // highlight band (used when this page is a turning back face) and a shade (board lighting, slide
 // recede). The element itself never remounts during a turn; the engine only writes its styles.
 
-import React, { forwardRef, memo, useContext } from 'react';
-import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
+import React, { forwardRef, memo, useContext, useMemo } from 'react';
+import type { AssetRef, ComicDoc, Page } from '../../../shared/comic/doc';
 import { PLATFORM_CEILING } from '../../../shared/comic/safety';
 import { ComicPageView } from '../board/ComicPageView';
+import { PlateLayer, usePagePlate } from '../board/PagePlate';
+import { pageAspectOf } from '../board/balloonGeometry';
+import { withoutBandLines } from '../../../shared/comic/composition/plate';
 import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
 import { SafetyVeil } from '../safety/SafetyVeil';
 import { coverAltOf, isWithheld, type ReaderItem } from '../reader/readerModel';
@@ -283,15 +286,40 @@ const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, i
  * Storyboard mode (dr-storyboard, the owner's reader only): a planned page not drawn yet, letterboxed on the paper like a
  * drawn page: its pencil wireframe, lettered lines and beats, drawn by the page renderer the owner's StoryboardReader
  * puts in StoryboardContext (so no other reader loads it). No image, nothing to fetch.
+ *
+ * With a page design (LAY-4) the planned page sits on its plate, as it will read once drawn: the design's paper, the
+ * running head and page number, and the words band with the real lines it will set (those are not lettered again as
+ * balloons). The slot already has the plate's shape (PagePlate itemPlate).
  */
 const StoryboardContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, item, width, height, contentAspect, letteringAriaHidden, visibleLineIds }) => {
   const slot = useContext(StoryboardContext);
   const box = letterbox(width, height, contentAspect);
-  if (!item.page || !slot) return null;
+  // The plate around the planned page's own shape (PagePlate itemPlate gives the slot this shape); its faces load here.
+  const plate = usePagePlate(doc, item.page as Page, item.page ? pageAspectOf(doc, item.page) : contentAspect, !!item.page);
+  const page = useMemo(() => (item.page && plate ? withoutBandLines(item.page, plate.routed) : item.page), [item.page, plate]);
+  if (!page || !slot) return null;
   const { Page } = slot;
+  if (!plate) {
+    return (
+      <div className="absolute overflow-hidden bg-[var(--ds-reader-paper-back)]" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-storyboard="">
+        <Page doc={doc} page={page} width={box.w} height={box.h} aspect={box.h > 0 ? box.w / box.h : contentAspect} letteringAriaHidden={letteringAriaHidden} visibleLineIds={visibleLineIds} />
+      </div>
+    );
+  }
+  const liveW = box.w * plate.live.w;
+  const liveH = box.h * plate.live.h;
   return (
-    <div className="absolute overflow-hidden bg-[var(--ds-reader-paper-back)]" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-storyboard="">
-      <Page doc={doc} page={item.page} width={box.w} height={box.h} aspect={box.h > 0 ? box.w / box.h : contentAspect} letteringAriaHidden={letteringAriaHidden} visibleLineIds={visibleLineIds} />
+    <div className="absolute overflow-hidden" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-storyboard="" data-design={plate.design.id}>
+      <PlateLayer plate={plate} part="paper" />
+      <div
+        className="absolute overflow-hidden"
+        data-testid="storyboard-live"
+        style={{ left: `${plate.live.x * 100}%`, top: `${plate.live.y * 100}%`, width: `${plate.live.w * 100}%`, height: `${plate.live.h * 100}%` }}
+      >
+        <Page doc={doc} page={page} width={liveW} height={liveH} aspect={liveH > 0 ? liveW / liveH : contentAspect} letteringAriaHidden={letteringAriaHidden} visibleLineIds={visibleLineIds} />
+      </div>
+      <PlateLayer plate={plate} part="furniture" />
+      <PlateLayer plate={plate} part="words" ariaHidden={letteringAriaHidden} visibleLineIds={visibleLineIds} />
     </div>
   );
 };

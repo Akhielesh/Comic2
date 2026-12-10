@@ -12,7 +12,7 @@ import { fakeContext, fakeLayers, fakePath, type DrawCall, type FakeCtx } from '
 import type { SvgNode } from '../lettering/svgMarkup';
 import { drawComposeScene, type ComposeImage } from './composeCanvas';
 import { composeScene, composeSvgNodes, type ComposeScene } from './pageNodes';
-import { fakePathUrl, framedDoc, LAYERS, layeredDoc } from './__fixtures__/composeDocs';
+import { CELL_SHADOW, cellsComposedDoc, fakePathUrl, framedDoc, LAYERS, layeredDoc } from './__fixtures__/composeDocs';
 
 const FAKE_NODES: FxNode[] = vi.hoisted(() => [
   { tag: 'path', d: 'M0 0L1 0L0.5 1Z', fill: '#111111' },
@@ -312,5 +312,41 @@ describe('SVG and canvas draw the same operations (one node tree)', () => {
 
   it('everything at once (every kind, in frames, with a blend): one tree, one order', () => {
     parity(sceneOf([LAYERS.image, LAYERS.sticker, LAYERS.shape, LAYERS.effect, { ...LAYERS.blend, clip: 'pg_1_p2' }], true));
+  });
+});
+
+describe('LAY-2 cells: shaped clips, offset shadows and open edges draw the same in SVG and on the canvas', () => {
+  const scene = () => {
+    const doc = cellsComposedDoc((page) => {
+      page.layers = [{ ...LAYERS.shape, opacity: 1, clip: page.panels[1].id }];
+    });
+    return composeScene(doc, doc.pages[0], { resolve: { rasterUrl: 'https://cdn.test/raster.png' } });
+  };
+
+  it('one tree, one order: shadows first and unclipped, each picture clipped to its cell shape, the feather inside its clip', () => {
+    const s = scene();
+    const ops = parity(s);
+    const doc = cellsComposedDoc();
+    const [a, b, c] = doc.pages[0].panels;
+    const pieces = s.nodes.filter((n): n is Extract<typeof n, { k: 'piece' }> => n.k === 'piece');
+    const clipOf = (id: string) => pieces.find((p) => p.panelId === id)!.clipD;
+    // The slanted cell clips to its polygon, the round window to its ellipse (two arcs).
+    expect(clipOf(a.id)).toMatch(/^M[\d. ]+L[\d. ]+L[\d. ]+L[\d. ]+Z$/);
+    expect(clipOf(b.id)).toContain('A');
+    const images = ops.filter((o) => o.op === 'image');
+    expect(images.find((o) => o.clips[0] === clipOf(a.id))).toBeDefined();
+    expect(images.find((o) => o.clips[0] === clipOf(b.id))).toBeDefined();
+    // The shadow: a fill of the page's colour, outside any clip, drawn before that frame's picture.
+    const shadows = ops.filter((o) => o.op === 'path:fill' && o.paint === CELL_SHADOW.color);
+    expect(shadows.length).toBeGreaterThanOrEqual(2);
+    for (const sh of shadows) expect(sh.clips).toEqual([]);
+    expect(ops.indexOf(shadows[0])).toBeLessThan(ops.indexOf(images[0]));
+    // The open edge: paper strokes inside its frame's clip, translucent, and no border line.
+    const feather = ops.filter((o) => o.op === 'path:stroke' && o.clips[0] === clipOf(c.id));
+    expect(feather.length).toBeGreaterThan(3);
+    expect(feather.some((o) => o.alpha < 1)).toBe(true);
+    // The overlay kept in the round window is clipped to the ellipse, not the frame's rectangle.
+    const overlay = ops.filter((o) => o.op === 'path:fill' && o.paint === '#ffeeaa');
+    expect(overlay[0].clips).toEqual([clipOf(b.id)]);
   });
 });

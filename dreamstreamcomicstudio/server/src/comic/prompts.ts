@@ -55,6 +55,7 @@ import { conflictsWithPageChange, earlierArtwork, mentionsProp, skippedPageSubje
 import { crossesPageScene, itemMatches, resolveContinuity, sceneIndex, type ContinuityState } from '../../../shared/comic/continuity.js';
 import { DIRECTION_DROP_ORDER, directionPhrases } from '../../../shared/comic/directions.js';
 import {
+  aspectRatioOf,
   nearestAspect,
   resolveImageJob,
   type ImageJobKind,
@@ -75,6 +76,7 @@ import {
   type ParsedLayout
 } from '../../../shared/comic/pageGeometry.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
+import { growCells, type Cell } from '../../../shared/comic/composition/cells.js';
 import { withoutMood } from '../../../shared/comic/world/lookLint.js';
 import {
   ALWAYS_ART_AVOID,
@@ -148,6 +150,10 @@ export const DEFAULT_STYLE_SPEC =
 export const REGION_REFERENCE_PATH = '__region__';
 /** A bounded panel and its nearby context; generated locally before any image reservation. */
 export const PANEL_EDIT_REFERENCE_PATH = '__panel_edit__';
+/** A panel fix's Image 1: the panel's crop of the page's current drawing (the runner makes it: raster.cropForPanel). */
+export const PANEL_REFERENCE_PATH = '__panel__';
+/** A panel fix's Image 2: the page's current drawing, for continuity only (the runner loads it). */
+export const PAGE_REFERENCE_PATH = '__page__';
 
 /**
  * Path placeholder for the page layout guide (plan C9; panelize/wireframe.ts renders it from
@@ -158,6 +164,9 @@ export const LAYOUT_REFERENCE_PATH = '__layout__';
 export const LAYOUT_GUIDE_LABEL = 'PAGE LAYOUT GUIDE';
 const LAYOUT_GUIDE_INSTRUCTION =
   'Draw the panel borders exactly on its black lines and keep its white gutters; it shows layout only — never copy its flat fill, and it holds no characters or text.';
+/** Drawn to the layout (LAY-2): the cells guide is grey cells on white, no lines (panelize/wireframe.ts renderCellsGuide). */
+const CELLS_GUIDE_INSTRUCTION =
+  "Paint each grey cell edge to edge with its panel's picture and keep the white around them pure paper; it shows layout only — never copy its flat grey, and it holds no characters or text.";
 
 export const SHOT_TEXT: Record<ShotType, string> = {
   establishing: 'establishing shot (the whole location)',
@@ -1286,6 +1295,12 @@ export interface PageCompileOptions extends CompileOptions {
    */
   layoutGuide?: boolean;
   /**
+   * Drawn to the layout (LAY-2; page-compositions.md § Drawn to the layout): the page's cells (cellsOf), one per panel in
+   * reading order. With `layoutGuide` the guide is the cells guide (grey cells on white, no lines), the panel boxes are
+   * the cells and the layout block takes its cells branch (no borders anywhere). The runner sets it only in cells mode.
+   */
+  cells?: readonly Cell[];
+  /**
    * Redraw closer to your drawings (STY-3): what the page check found drifted, as flag ids only (style/check.ts
    * styleNoteOf made them valid). The prompt says what to correct, in the software's own words, and nothing else changes.
    */
@@ -1319,7 +1334,8 @@ export const planPageReferences = (
   // One object slot, first in the legend (C19) — never a model's ONLY object slot (a legacy-locked
   // comic keeps its style anchor; the layout is still stated in words).
   if (opts.layoutGuide && spec.refs.objects >= 2 && budget.objects > 0 && budget.total > 1) {
-    guide.push({ kind: 'layout', slot: 'object', label: LAYOUT_GUIDE_LABEL, path: LAYOUT_REFERENCE_PATH, instruction: LAYOUT_GUIDE_INSTRUCTION });
+    const cellsGuide = !!opts.cells?.length && opts.cells.length === page.panels.length;
+    guide.push({ kind: 'layout', slot: 'object', label: LAYOUT_GUIDE_LABEL, path: LAYOUT_REFERENCE_PATH, instruction: cellsGuide ? CELLS_GUIDE_INSTRUCTION : LAYOUT_GUIDE_INSTRUCTION });
     budget.objects -= 1;
     budget.total -= 1;
   }
@@ -1664,6 +1680,8 @@ interface PanelBlockContext {
   boxes: Box[];
   /** The layout guide is attached (COMIC_LAYOUT_GUIDE): boxes are named "in the layout guide". */
   guide: boolean;
+  /** The cells guide is attached (LAY-2): each panel is named by its cell, where it sits on the page. */
+  cells?: boolean;
   /** Restate identity anchors in Who (dropped only when the page prompt runs over budget). */
   anchors: boolean;
   /** Colour page: anchors may name palette colours (a black-and-white page states none, like its CAST block). */
@@ -1727,8 +1745,10 @@ const speaksLine = (doc: ComicDoc, panel: Panel, drawn: ReadonlySet<string>, ctx
  */
 const panelBlock = (doc: ComicDoc, page: Page, panel: Panel, i: number, ctx: PanelBlockContext, opts: PageCompileOptions = {}): string => {
   const count = page.panels.length;
-  const where = ctx.boxes[i] ? ` (${boxWhere(ctx.boxes, i)})` : '';
-  const head = `PANEL ${panel.n} of ${count} — box ${i + 1} in the layout${ctx.guide ? ' guide' : ''}${where}.`;
+  const where = ctx.boxes[i] ? ` (${ctx.cells ? cellWhere(ctx.boxes[i]) : boxWhere(ctx.boxes, i)})` : '';
+  const head = ctx.cells
+    ? `PANEL ${panel.n} of ${count} — cell ${i + 1} in the layout guide${where}.`
+    : `PANEL ${panel.n} of ${count} — box ${i + 1} in the layout${ctx.guide ? ' guide' : ''}${where}.`;
 
   const angle = clean(panel.angle);
   const place = findPlace(doc, panel.placeId);
@@ -1837,6 +1857,61 @@ const letteringBlock = (doc: ComicDoc, page: Page): string => {
 
 /** Legend line of the layout guide image (Image 1 when COMIC_LAYOUT_GUIDE is on; plan C9, C19). */
 const LAYOUT_GUIDE_LINE = 'Panel borders: follow the PAGE LAYOUT GUIDE (Image 1) exactly — its black lines are the borders, its white bands the gutters.';
+
+/** The cells guide's legend line (LAY-2): replaces the borders line; nothing on the page is a drawn line. */
+export const CELLS_GUIDE_LINE =
+  "PAGE LAYOUT GUIDE (Image 1): paint each grey cell edge to edge with its panel's picture; keep the white outside the cells pure white paper; draw no borders, frames, lines, text, page numbers or balloons anywhere.";
+/** Faces keep clear of the cut (the cells are cut a little inside where the picture was painted). */
+export const CELLS_FACES_LINE = "Keep faces at least 8% inside a cell's edges and away from slanted edges.";
+
+/** "top, full width" / "bottom right" / "the whole page" — where a cell sits (slanted bands overlap as boxes, so by centre). */
+const cellWhere = (b: Box): string => {
+  if (b.w >= FULL_WIDTH && b.h >= FULL_WIDTH) return 'the whole page';
+  const cy = b.y + b.h / 2;
+  const vert = b.h >= FULL_WIDTH ? 'full height' : cy < 0.36 ? 'top' : cy > 0.64 ? 'bottom' : 'middle';
+  const side = sideOf(b);
+  return side === 'full width' || side === 'center' ? `${vert}, ${side}` : `${vert} ${side}`;
+};
+
+/** "wide 2.1:1" / "tall 1:1.6" / "square" — a cell's shape on the printed page (its box at the page's aspect). */
+const physicalAspect = (b: Box, pageRatio: number): string => {
+  const r = (b.w * pageRatio) / Math.max(1e-6, b.h);
+  const fmt = (v: number) => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+  if (r >= 1.12) return `wide ${fmt(r)}:1`;
+  if (r <= 1 / 1.12) return `tall 1:${fmt(1 / r)}`;
+  return 'square';
+};
+
+/**
+ * Drawn to the layout (LAY-2): one line per cell (where it sits, its shape on the page and how its sides meet the paper)
+ * under the guide's legend line, then where faces go. No blueprint sentence, no measured rows and no borders line: the
+ * cells are the layout and the art is cut out of them.
+ */
+const cellsLayoutBlock = (doc: ComicDoc, page: Page, cells: readonly Cell[], pageRatio: number): string => {
+  const n = page.panels.length;
+  const rtl = doc.format.readingDirection === 'rtl';
+  const order = rtl ? 'right-to-left, top-to-bottom (manga order: panel 1 is at the top right)' : 'left-to-right, top-to-bottom';
+  const boxes = cells.map((c) => c.box);
+  const grown = growCells(cells);
+  const lines = cells.map((c, i) => {
+    const host = grown[i].inset ? cells.findIndex((o, k) => k !== i && o.box.x <= c.box.x + 1e-6 && o.box.y <= c.box.y + 1e-6 && o.box.x + o.box.w >= c.box.x + c.box.w - 1e-6 && o.box.y + o.box.h >= c.box.y + c.box.h - 1e-6) : -1;
+    const where = host >= 0 ? `inside cell ${host + 1}, ${insetCorner(boxes[host], c.box)} corner` : cellWhere(c.box);
+    const edges =
+      host >= 0
+        ? 'straight edges in a white ring of paper'
+        : c.shape?.kind === 'ellipse'
+          ? 'a round window'
+          : c.edge === 'bleed'
+            ? 'runs to the page edge'
+            : c.edge === 'open'
+              ? 'open edges that fade into the paper'
+              : c.edge === 'slant' || c.shape?.kind === 'poly'
+                ? 'slanted edges'
+                : 'straight edges';
+    return `Cell ${i + 1} (panel ${page.panels[i]?.n ?? i + 1}): ${where}; ${physicalAspect(c.box, pageRatio)}; ${edges}.`;
+  });
+  return [n === 1 ? 'PAGE LAYOUT — one picture in one cell:' : `PAGE LAYOUT — ${n} panels in ${n} cells, read ${order}:`, CELLS_GUIDE_LINE, ...lines, CELLS_FACES_LINE].join('\n');
+};
 
 const layoutBlock = (doc: ComicDoc, page: Page, boxes: Box[] = [], guide = false): string => {
   const n = page.panels.length;
@@ -2034,7 +2109,9 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
   const refs = planPageReferences(doc, page, spec, opts.previousPage, opts, appearances);
   const index = indexReferences(refs);
   const guide = refs.some((r) => r.kind === 'layout');
-  const boxes = pageLayoutBoxes(doc, page);
+  // Drawn to the layout (LAY-2): with the cells guide attached the cells are the boxes and the layout block's lines.
+  const cells = guide && opts.cells?.length === page.panels.length ? opts.cells : undefined;
+  const boxes = cells ? cells.map((c) => ({ ...c.box })) : pageLayoutBoxes(doc, page);
 
   const cast = scope.map(c => appearances.get(c.id) ?? c);
   const names = new Map(cast.map((c) => [c.id, castLabel(c)]));
@@ -2079,7 +2156,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
   // Redraw closer (STY-3): only while the drawings lead; the line names what to correct, from flag ids only.
   const closer = drawings && opts.styleNote?.length ? `CLOSER TO THE DRAWINGS — ${styleNoteLine(opts.styleNote, { sources: originalAxesOf(doc.style.profile) })}` : '';
   const build = (anchors: boolean, directionDrop = 0): string => {
-    const ctx: PanelBlockContext = { names, appearances, props, index, boxes, guide, anchors, colors: !bw, fixes, directionDrop };
+    const ctx: PanelBlockContext = { names, appearances, props, index, boxes, guide, ...(cells ? { cells: true } : {}), anchors, colors: !bw, fixes, directionDrop };
     const panelsBlock = ['PANELS:', ...page.panels.map((panel, i) => panelBlock(doc, page, panel, i, ctx, opts))].join('\n');
     return [
       header,
@@ -2092,7 +2169,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
       placeBlock,
       handoff,
       continuity,
-      layoutBlock(doc, page, boxes, guide),
+      cells ? cellsLayoutBlock(doc, page, cells, aspectRatioOf(aspect)) : layoutBlock(doc, page, boxes, guide),
       page.panels.length > 1 ? 'READING SEQUENCE — draw the panels as successive moments in one story. In a continuous scene, keep identities, screen direction, geography, and object state until the action changes them. Show each action or reaction once; on a cut, establish the new time or place.' : '',
       panelsBlock,
       letteringBlock(doc, page),
@@ -2396,7 +2473,8 @@ export const compileStyleOption = (doc: ComicDoc, option: StyleOption, opts: Com
 export const compileEdit = (
   doc: ComicDoc,
   page: Page,
-  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box } & CompileOptions
+  /** `fix`: a panel fix (compilePanelFix) — the 'panel' job, its crop and page made by the runner (`__panel__`, `__page__`). */
+  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' | 'extend' } & CompileOptions
 ): CompiledRenderJob => {
   // Handmade Books: an edit starts from the drawing without the notebook paper (it is laid under the result again),
   // so the lines never double.
@@ -2409,7 +2487,8 @@ export const compileEdit = (
   const asked = sentence(args.instruction);
   if (!asked) throw new StudioError('BAD_REQUEST', 'Say what to change on the page.', { status: 400 });
   const instruction = sentence(safeText(asked, args)) || asked;
-  const resolved = resolveJob(doc, 'edit');
+  const fix = args.fix && args.panelCrop ? args.fix : undefined;
+  const resolved = resolveJob(doc, fix ? 'panel' : 'edit');
   const { spec } = resolved;
   const aspect = args.panelCrop
     ? aspectFromSize(spec, (page.render.asset?.w || 1) * args.panelCrop.w, (page.render.asset?.h || 1) * args.panelCrop.h) || pageAspectFor(doc, spec, page.panels.length)
@@ -2417,8 +2496,8 @@ export const compileEdit = (
   const rating = artRatingFor(doc, args);
 
   const refs: PlannedReference[] = [
-    ...(args.panelCrop ? [{ kind: 'current_page' as const, slot: 'object' as const, label: 'PANEL WITH NEARBY CONTEXT', path: PANEL_EDIT_REFERENCE_PATH, instruction: 'Edit this crop only; return this crop at the same framing.' }] : []),
-    { kind: 'current_page', slot: 'object', label: 'CURRENT PAGE', path: current, instruction: args.panelCrop ? 'Continuity reference only: retain this page’s identities, palette, lighting and linework. Do not output the whole page.' : 'The page to edit.' }
+    ...(args.panelCrop ? [{ kind: 'current_page' as const, slot: 'object' as const, label: fix ? 'PANEL TO FIX' : 'PANEL WITH NEARBY CONTEXT', path: fix ? PANEL_REFERENCE_PATH : PANEL_EDIT_REFERENCE_PATH, instruction: 'Edit this crop only; return this crop at the same framing.' }] : []),
+    { kind: 'current_page', slot: 'object', label: 'CURRENT PAGE', path: fix ? PAGE_REFERENCE_PATH : current, instruction: args.panelCrop ? 'Continuity reference only: retain this page’s identities, palette, lighting and linework. Do not output the whole page.' : 'The page to edit.' }
   ];
   if (args.hasRegion) {
     refs.push({
@@ -2460,8 +2539,9 @@ export const compileEdit = (
   }
   if (sampleHold) refs.push(...labelSamples(pickSamples(sampleSet(doc), 1), spec.refs.style > 0 ? 'style' : 'object', { total: 1, objects: 1 }));
 
+  const regionImage = refs.findIndex((r) => r.path === REGION_REFERENCE_PATH) + 1;
   const where = args.hasRegion
-    ? `The area to change is outlined in red in Image 2${panel ? ` (in panel ${panel.n})` : ''}.`
+    ? `The area to change is outlined in red in Image ${regionImage || 2}${panel ? ` (in panel ${panel.n})` : ''}.`
     : panel
       ? `The change is in panel ${panel.n}, which shows: ${sentence(clip(safeText(panel.action, args), 180))}`
       : '';
@@ -2478,7 +2558,11 @@ export const compileEdit = (
   const keepAppearance = appearances.size ? "characters' identities and the current appearance in the edited area" : "characters' identities and outfits";
   const keepColor = appearances.size ? 'unchanged colors and art style' : 'colors and art style';
   const prompt = [
-    args.panelCrop ? `Edit Image 1, a bounded comic panel crop. Change only this: ${instruction}` : `Edit Image 1, a finished comic page. Change only this: ${instruction}`,
+    fix === 'extend'
+      ? `Panel ${args.panelN} in Image 1, a bounded comic panel crop, has a new shape: draw it again to fill the whole marked box, the same moment with the same characters and place, composed for the new shape. Continue the picture past its old border; any gutter, border or neighbouring art inside the box becomes part of this panel: ${instruction}`
+      : fix === 'redraw'
+      ? `Draw panel ${args.panelN} in Image 1, a bounded comic panel crop, again as a new take of the same moment: ${instruction}`
+      : args.panelCrop ? `Edit Image 1, a bounded comic panel crop. Change only this: ${instruction}` : `Edit Image 1, a finished comic page. Change only this: ${instruction}`,
     bounded,
     where,
     ...(args.panelCrop && panel ? page.panels.filter((other) => Math.abs(other.n - panel.n) === 1).slice(0, 2).map((other) => `Continuity context only — ${other.n < panel.n ? 'previous' : 'next'} panel ${other.n}: ${sentence(clip(safeText(other.action, args), 160))} Do not redraw this neighboring panel.`) : []),
@@ -2498,6 +2582,26 @@ export const compileEdit = (
     .join('\n');
 
   return finishJob(resolved, aspect, prompt, refs);
+};
+
+/**
+ * Fix one panel (fix_panel; docs/features/pro-edit.md § Fix one panel): compileEdit's bounded-crop job run as the
+ * 'panel' job (the comic's model one resolution step down). Image 1 is the panel's crop with a little context
+ * (`__panel__`), Image 2 the whole page for continuity (`__page__`), a marked area outlined on the page next, then the
+ * panel's cast sheets and — when the person's drawings lead — the best drawing (sampleSet), exactly as an edit carries
+ * them. `fix` changes what the words say; `redraw` draws the panel again as a new take (the words, when given, steer it);
+ * `extend` ("Redraw panel N to fit", LAY-3) draws it again to fill its cut grown to the frame's new shape.
+ */
+export const compilePanelFix = (
+  doc: ComicDoc,
+  page: Page,
+  args: { panelN: number; mode: 'fix' | 'redraw' | 'extend'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean } & CompileOptions
+): CompiledRenderJob => {
+  const { panelN, mode, panelBox, panelCrop, hasRegion, instruction: asked, ...opts } = args;
+  const said = sentence(asked ?? '');
+  if (mode === 'fix' && !said) throw new StudioError('BAD_REQUEST', `Say what to fix in panel ${panelN}.`, { status: 400 });
+  const instruction = said || (mode === 'extend' ? 'the same characters, place and action, composed to fill the new shape.' : 'the same characters, place and action, drawn better and true to their sheets.');
+  return compileEdit(doc, page, { ...opts, instruction, panelN, hasRegion: !!hasRegion, panelCrop, panelBox, fix: mode });
 };
 
 // ── Cover (§6.6) ─────────────────────────────────────────────────────────────

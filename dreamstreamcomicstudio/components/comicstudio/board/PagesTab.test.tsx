@@ -10,6 +10,8 @@ import { layoutFitFix } from '../../../shared/comic/layoutFit';
 import { splitHeldBack } from '../../../shared/comic/pagePlanCheck';
 import type { Page } from '../../../shared/comic/doc';
 import { PagesTab, DENSITY_KEY } from './PagesTab';
+import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
+import { layoutCaptionOf } from '../../../shared/comic/composition/change';
 import { byokFromDoc, estimateDraw, estimateOne, pagesForIds, pagesToDraw } from './boardModel';
 import { SAMPLE_NOW, asset, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 
@@ -75,6 +77,29 @@ describe('PagesTab', () => {
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     const states = screen.getAllByTestId('page-card').map((el) => el.getAttribute('data-status'));
     expect(states).toEqual(['ready', 'planned', 'queued', 'rendering', 'stale', 'failed']);
+  });
+
+  it('a composed page says its layout and why on the card, in words anyone can read (kids read the kids words)', () => {
+    const doc = makeSampleDoc((d) => {
+      d.format = { ...d.format, layoutFamily: 'cinematic', layoutVariety: 'varied' };
+      d.pages = withChoices(d.pages, chooseCompositions(d, { family: 'cinematic' }));
+    });
+    const laid = doc.pages.find((p) => p.composition)!;
+    const words = layoutCaptionOf(doc, laid, false)!;
+    expect(words).toBeTruthy();
+    const { unmount } = render(<PagesTab studio={makeStudio(doc)} doc={doc} />);
+    const line = card(laid.n).querySelector('[data-line="layout"]')!;
+    expect(line.textContent).toBe(words);
+    unmount();
+    const young = makeStudio(doc, { caps: { ...DEFAULT_CAPS, youngCreator: true } });
+    render(<PagesTab studio={young} doc={doc} />);
+    expect(card(laid.n).querySelector('[data-line="layout"]')!.textContent).toBe(layoutCaptionOf(doc, laid, true));
+  });
+
+  it('a book with no page family shows no layout line', () => {
+    const studio = makeStudio();
+    render(<PagesTab studio={studio} doc={studio.doc!} />);
+    expect(document.querySelector('[data-line="layout"]')).toBeNull();
   });
 
   it('planned pages show their script — the plan comes before pixels', () => {

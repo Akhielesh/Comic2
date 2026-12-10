@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DocOp } from '../../../shared/comic/ops';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { PageEditor, editActionFor, fitPageToStage, lineKindOps } from './PageEditor';
 import { SAMPLE_NOW, fakeUrlFor, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
@@ -178,6 +179,30 @@ describe('PageEditor', () => {
     // The form resets after sending.
     expect(screen.getByLabelText('What should change?')).toHaveValue('');
     expect(screen.queryByTestId('region-chip')).toBeNull();
+  });
+
+  it('picking a panel offers its quick fixes under the edit (docs/features/pro-edit.md § Fix one panel); a tap redraws only that panel', async () => {
+    const { studio } = open('pg_1', withPanelBounds());
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '3' } });
+    const fixes = await screen.findByTestId('panel-fixes');
+    expect(within(fixes).getByRole('heading', { name: 'Quick fixes · panel 3' })).toBeInTheDocument();
+    fireEvent.click(within(fixes).getByRole('button', { name: 'Fix the hands' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
+    expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', pageId: 'pg_1', panelId: 'pg_1_p3', mode: 'fix', quotedUsd: expect.any(Number) }));
+    // A marked area is a local edit, not a panel fix.
+    fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '' } });
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+  });
+
+  it('a panel without checked edges says why once (the scope line), with no quick fixes repeating it', async () => {
+    open();
+    fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '3' } });
+    const reason = /This panel has no verified rectangular boundary yet/;
+    expect(document.getElementById('pe-panel-scope')).toHaveTextContent(reason);
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    expect(screen.getAllByRole('status').filter((el) => reason.test(el.textContent ?? ''))).toHaveLength(1);
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
   });
 
   it('previews verified panel bounds and sends one panel edit without altering the document', () => {
@@ -875,5 +900,32 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
     const backdrop = document.querySelector<HTMLElement>('[data-editor-layout="desktop"]')!;
     fireEvent.pointerDown(backdrop);
     expect(studio.openPage).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('page layouts in the editor (docs/features/page-compositions.md)', () => {
+  it('a book the Director lays out offers the page’s Layout sheet from Page actions; an older book does not', async () => {
+    // Composed pages are behind COMIC_COMPOSED_PAGES (caps.composedPages; LAY-2).
+    const doc = makeSampleDoc((d) => {
+      d.format = { ...d.format, layoutFamily: 'classic', layoutVariety: 'varied' };
+    });
+    render(<PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_1', caps: { ...DEFAULT_CAPS, composedPages: true } })} doc={doc} pageId="pg_1" />);
+    const button = screen.getByTestId('editor-layout');
+    expect(button).toHaveAccessibleName('Layout for page 1');
+    fireEvent.click(button);
+    expect(await screen.findByTestId('layout-sheet')).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Layouts for page 1' })).toBeInTheDocument();
+  });
+
+  it('an older book (no page family) keeps the editor exactly as it was', () => {
+    open();
+    expect(screen.queryByTestId('editor-layout')).toBeNull();
+  });
+
+  it('without COMIC_COMPOSED_PAGES a laid-out book shows no Layout entry (LAY-2: no composed-page UI with the flag off)', () => {
+    open('pg_1', makeSampleDoc((doc) => {
+      doc.format = { ...doc.format, layoutFamily: 'classic', layoutVariety: 'varied' };
+    }));
+    expect(screen.queryByTestId('editor-layout')).toBeNull();
   });
 });

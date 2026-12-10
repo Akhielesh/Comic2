@@ -458,3 +458,16 @@ comic) becomes the look, a character's picture or a place's picture, free and in
   comic id reaches `pub/`. Logs carry enums only (`comic_source_adopt`, `comic_source_refusal`).
 
 The whole feature: [`style-from-drawings.md` § 23](style-from-drawings.md#23-use-whats-already-yours-reuse-and-refusals-sty-4).
+
+## Page design and the lettering (LAY-4)
+
+The **Page design** sheet (Style tab and Pages tab row "Page design: … · Change", and Page design beside Layout in the
+page editor) dresses every page at once in one of seven designs, each shown as a mini-page of the person's own page 1;
+it is free, and Undo puts it back. A design's **Type** pairs with one balloon lettering look from the one preset list
+(Comic with Classic, Book with Storybook, Editorial with Minimal, Handwritten with Handwritten). When a pick or the
+Type row changes the Type of a book lettered over the art, the lettering look comes in the same change
+(`letter_style` with `keepOverrides: true`), so the person's own lettering tweaks stay and one Undo puts both back.
+A book whose words are drawn into the picture keeps its lettering and its words where they are. Young voices see four
+big cards and no Fine-tune rows. Handmade books and webtoons have no page design.
+
+The whole feature: [`page-compositions.md` § 16](page-compositions.md#16-page-designs-lay-4).

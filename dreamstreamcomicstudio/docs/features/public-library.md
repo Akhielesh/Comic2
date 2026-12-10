@@ -155,22 +155,42 @@ the card's actions are one row of outlined buttons (an ink outline at the contro
 underline): **Start a comic like this** and **Use this look**, side by side where the card has the room and one under
 the other on a phone's card, each a 44 px target, their names saying the book ("Use the look of West
 of the Glass Hills"). Signed out, Start a comic like this stays alone and asks for sign-up first. Held books (Tide,
-Bubble) and member comics have no look actions. LAY-5 adds "Use this page design" to the same row.
+Bubble) and member comics have no look actions. Where composed pages are on for the reader, **Use this page design**
+(LAY-5) is the row's third button.
 
 - **Start a comic like this** opens New comic with the book's brief, and the new comic starts led by the look (its crops
   in Style, Inspired), free, while the idea still holds the look's Art direction line, from the Full form or Make my
-  comic alike (not with drawings of their own in Make my comic, and never for a handmade book).
+  comic alike (not with drawings of their own in Make my comic, and never for a handmade book). The brief also
+  carries the book's page layouts (LAY-1): a `Layout: <family>` line and a `Page shape: <aspect>` line, measured from
+  the Original's own pages (`components/comicstudio/library/originalLooks.ts`; Glass Hills is `Layout: cinematic` and
+  `Page shape: 3:2`). The draft reads both (`shared/comic/composition/draftLines.ts`), so the new comic starts in the
+  same page family and shape; like the other lines, a second Start a comic like this replaces them and the person can
+  edit or delete them first ([page-compositions.md](page-compositions.md) §10).
 - **Use this look** opens one sheet: [New comic], the reader's newest 6 comics and More… (the list the app already
   holds; nothing is fetched). A comic opens and the look is added there, free, with an Undo toast. A popover on tablets
   and desktops, a bottom sheet on phones (two columns held sideways); focus stays in it and goes back to the button.
+- **Use this page design** (LAY-5; [page-compositions.md](page-compositions.md) § 17) opens New comic with the book's
+  page design instead of its look: the brief's format line, then `Design: <key>`, `Layout: <family>` and
+  `Page shape: <w:h>` (ids and a ratio only, never echoed into the story), with no new questions. The new comic wears
+  the book's paper, margins, words and page numbers ("As in <title>"), its layouts and the shape of its art area, free,
+  and can change it in the Page design sheet with Undo. It shows only for a signed-in reader for whom composed pages are
+  on: the Library asks GET `/api/comic/caps` once per account per page session, and only once a published Original's
+  look actions first come into view (one shared IntersectionObserver; a page of members' comics never asks), loading
+  the studio API on demand (never in the Library's first load, never on a timer). Its name says the book ("Use Harbor
+  That Listened's page design"). A look and then a design (or the other way round) leave one line of each label in the
+  brief, and the new comic still starts led by that look: the app keeps the last look apart from the last pick
+  (`withLibraryPick` in `originalLooks.ts`), so a design picked after a look from another book keeps the look's kit.
+- **On a phone** the row stacks, each button the card's full width; wider cards keep the buttons inline.
 
 **The End card.** A published Original read by a signed-in reader who is not its owner ends with the same two actions,
 outlined, in the End card's one row and in place of "Make comics like this". They are links into the app (the reader
 stays read-only and never reads the reader's comics): Start a comic like this opens New comic led by the look
 (`/?view=dashboard&look=<slug>`), and Use this look opens the Library on that book's sheet
-(`/?view=gallery&uselook=<slug>`). Their words and names ("Start a comic like <title>", "Use the look of <title>") are
-in English and the reader's 19 other languages (`i18n/readerStrings.ts`; those 19 wait for a native speaker's
-review).
+(`/?view=gallery&uselook=<slug>`). Where composed pages are on for the reader, a third outlined link, **Use this page
+design**, opens New comic with the book's page design (`/?view=dashboard&design=<slug>`); the reader asks for the caps
+once, when the reader first reaches the last page, never before. Their words and names ("Start a comic like <title>",
+"Use the look of <title>", "Use <title>'s page design") are in English and the reader's 19 other languages
+(`i18n/readerStrings.ts`; those 19 wait for a native speaker's review).
 An embed, the owner, a signed-out reader, a held book and a member's comic keep the End card as before.
 
 ### Downloads on the Studio Originals

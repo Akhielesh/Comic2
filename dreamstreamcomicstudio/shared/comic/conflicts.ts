@@ -35,7 +35,8 @@ export type EntityKey =
   | `order:${string}`
   | `letter:${string}`
   | `motion:${string}`
-  | `page_motion:${string}`;
+  | `page_motion:${string}`
+  | `layout:${string}`;
 
 /** Line fields that are the line's own lettering style, not its words. */
 const STYLE_FIELDS: ReadonlySet<string> = new Set(['style', 'styleId']);
@@ -80,6 +81,7 @@ const letterKeys = (patch: unknown, out: EntityKey[]): void => {
  * - `panel`, `panel_add`, `panel_remove`, `page_panels`, `pages`: the panels (and every line inside a snapshot).
  * - `letter_style`: the lettering scopes it touches (see the header for the reset wildcards).
  * - `motion`: that clip of that page (an upsert or a delete); `page_motion`: that page's camera moves and hold.
+ * - `page_composition`, and `page` with a layout: that page's layout (`layout:<pageId>`).
  */
 export function entityKeys(op: DocOp): EntityKey[] {
   const out: EntityKey[] = [];
@@ -139,6 +141,13 @@ export function entityKeys(op: DocOp): EntityKey[] {
       break;
     case 'page_motion':
       if (str(o.pageId)) out.push(`page_motion:${o.pageId}`);
+      break;
+    // A page's layout (LAY-1): a composition, or the row sentence the layout picker writes.
+    case 'page_composition':
+      if (str(o.pageId)) out.push(`layout:${o.pageId}`);
+      break;
+    case 'page':
+      if (str(o.id) && isObj(o.patch) && (o.patch.layout !== undefined || o.patch.composition !== undefined)) out.push(`layout:${o.id}`);
       break;
     default:
       break;

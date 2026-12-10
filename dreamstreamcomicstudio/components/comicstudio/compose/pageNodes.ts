@@ -25,10 +25,12 @@ import {
   borderMarks,
   COMPOSE_UNIT,
   composePage,
+  featherMarks,
   framePathD,
   layerMatrix,
   pageComposes,
   rectPathD,
+  shadowMarks,
   shapePathD,
   unitRect,
   type BorderMark,
@@ -139,6 +141,10 @@ export type ComposeNode =
       image?: PlacedImage;
       /** An empty frame: the editor shows a dashed hairline placeholder, readers a blank bordered frame. */
       empty?: 'placeholder' | 'blank';
+      /** LAY-2: drawn first, outside the clip (the page's offset shadow under this frame). */
+      under?: BorderMark[];
+      /** LAY-2: drawn after the picture INSIDE the clip (an open edge's paper feather). */
+      inner?: BorderMark[];
       marks: BorderMark[];
     }
   | {
@@ -249,13 +255,17 @@ export function composeScene(doc: ComicDoc, page: Page, opts: ComposeSceneOption
           use(url);
         } else if (!missing.includes(p.path)) missing.push(p.path);
       }
+      const under = shadowMarks(p, aspect);
+      const inner = image ? featherMarks(p, aspect, composition.paper) : [];
       nodes.push({
         k: 'piece',
         panelId: p.panelId,
         n: p.n,
-        clipD: framePathD(p.dst, p.radius, aspect),
+        clipD: framePathD(p.dst, p.radius, aspect, p.shape),
         rect,
         ...(image ? { image } : { empty: opts.guides ? ('placeholder' as const) : ('blank' as const) }),
+        ...(under.length ? { under } : {}),
+        ...(inner.length ? { inner } : {}),
         marks: borderMarks(p, aspect, composition.paper)
       });
       continue;
@@ -273,7 +283,7 @@ export function composeScene(doc: ComicDoc, page: Page, opts: ComposeSceneOption
       kind: layer.kind as 'image' | 'shape' | 'effect',
       guide: o.guide,
       rect,
-      ...(o.clip ? { clipD: framePathD(o.clip.box, o.clip.radius, aspect) } : {}),
+      ...(o.clip ? { clipD: framePathD(o.clip.box, o.clip.radius, aspect, o.clip.shape) } : {}),
       ...(matrix ? { matrix } : {}),
       opacity: clamp01(layer.opacity),
       ...(layer.blend ? { blend: layer.blend } : {}),
@@ -296,7 +306,8 @@ const attrsOfMark = (m: BorderMark): SvgNode['attrs'] => ({
   ...(m.stroke ? { stroke: m.stroke, 'stroke-width': m.strokeW ?? 1 } : {}),
   ...(m.dash ? { 'stroke-dasharray': m.dash.join(' ') } : {}),
   ...(m.stroke && m.join ? { 'stroke-linejoin': m.join } : {}),
-  ...(m.stroke && m.cap ? { 'stroke-linecap': m.cap } : {})
+  ...(m.stroke && m.cap ? { 'stroke-linecap': m.cap } : {}),
+  ...(typeof m.opacity === 'number' && m.opacity < 1 ? { opacity: m.opacity } : {})
 });
 
 const fxNodeSvg = (n: FxNode): SvgNode => {
@@ -358,10 +369,17 @@ export function composeSvgNodes(scene: ComposeScene, idPrefix = 'cp'): SvgNode[]
     }
     if (node.k === 'piece') {
       const id = `${idPrefix}-f-${safe(node.panelId)}`;
-      const children: SvgNode[] = [];
+      const children: SvgNode[] = (node.under ?? []).map((m) => ({ tag: 'path', attrs: { ...attrsOfMark(m), 'data-shadow': 'true' } }));
       if (node.image) {
         defs.push({ tag: 'clipPath', attrs: { id }, children: [{ tag: 'path', attrs: { d: node.clipD } }] });
-        children.push(imageSvg(node.image, { 'clip-path': `url(#${id})` }));
+        if (node.inner?.length) {
+          // The picture and its open edge's feather share the frame's clip (one group).
+          children.push({
+            tag: 'g',
+            attrs: { 'clip-path': `url(#${id})`, 'data-edge': 'open' },
+            children: [imageSvg(node.image), ...node.inner.map((m) => ({ tag: 'path', attrs: attrsOfMark(m) }))]
+          });
+        } else children.push(imageSvg(node.image, { 'clip-path': `url(#${id})` }));
       } else if (node.empty === 'placeholder') {
         children.push({
           tag: 'path',

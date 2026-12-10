@@ -155,6 +155,13 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // A layout change (LAY-1): a status line with before/after pages and Undo; the next turn settles it.
+  {
+    type: 'layout_change',
+    card: { type: 'layout_change', id: 'k_lay', changes: [{ pageId: p1.id, n: 1, before: { layout: 'One full-page splash panel (panel 1).', sizes: ['splash'] }, after: { layout: 'One full-page splash panel (panel 1).', sizes: ['splash'] } }] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
   // Same hand: page 1 missed the drawings in Exactly; Keep going (the server stamps style.pilot 'kept') settles it.
   {
     type: 'style_check',

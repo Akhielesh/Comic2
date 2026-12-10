@@ -20,7 +20,8 @@
 // Links out of /c/* are full navigations (its enforced CSP must not carry over into the app).
 
 import { isOriginalSlug } from '../../shared/comic/originals';
-import { lookActionHrefs, publishedOriginalKey } from './library/originalLooks';
+import { lookActionHrefs, originalDesign, publishedOriginalKey } from './library/originalLooks';
+import { useComposedPagesCaps } from './library/useComposedPagesCaps';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { isProtectedStudioPath, directDisplayUrl, mergeUrls, type UrlEntry } from './signedAssets';
 import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
@@ -434,6 +435,12 @@ const ReaderShell: React.FC<ShellProps> = ({
   // A published Studio Original read by a signed-in reader who is not its owner (STY-5): its look actions in place of
   // register interest. They are links into the app (this page stays read-only and never reads the reader's comics).
   const lookSlug = mode === 'slug' && editorial && !embed && !isOwner && !!libraryReaderId && slug && publishedOriginalKey(slug) ? slug : undefined;
+  // "Use this page design" (LAY-5) joins them when composed pages are on for this reader: the caps are asked once, when
+  // the reader first reaches the last page (the End card follows it), never before and never on a timer.
+  const [reachedEnd, setReachedEnd] = useState(false);
+  useEffect(() => { if (lastPageN > 0 && page >= lastPageN) setReachedEnd(true); }, [page, lastPageN]);
+  const composedPages = useComposedPagesCaps(libraryReaderId, !!lookSlug && reachedEnd);
+  const designSlug = lookSlug && composedPages && originalDesign(lookSlug) ? lookSlug : undefined;
   const endCard = useMemo(
     () => {
       const look = lookSlug ? lookActionHrefs(lookSlug) : undefined;
@@ -444,10 +451,10 @@ const ReaderShell: React.FC<ShellProps> = ({
         // (never for the owner or inside an embed).
         browseLibraryHref: embed ? undefined : LIBRARY_HREF,
         makeLikeThisHref: embed || isOwner ? undefined : comicsUrl('/#register'),
-        ...(look ? { lookActions: { title: sharedTitle, startHref: look.start, useHref: look.use } } : {})
+        ...(look ? { lookActions: { title: sharedTitle, startHref: look.start, useHref: look.use, ...(designSlug ? { designHref: look.design } : {}) } } : {})
       };
     },
-    [boot?.card.creator, embed, isOwner, shareUrl, lookSlug, sharedTitle]
+    [boot?.card.creator, embed, isOwner, shareUrl, lookSlug, designSlug, sharedTitle]
   );
 
   const confirmReadingLanguage = () => {

@@ -210,6 +210,36 @@ describe('ask_user v2', () => {
   });
 });
 
+describe('page layouts are decided, never asked (LAY-1)', () => {
+  it('ask_user refuses a layout question in every voice and points at the free layout tools; the person asking to choose is asked', async () => {
+    for (const voice of ['balanced', 'detailed'] as const) {
+      const ctx = testContext(newSession({ ...plannedDoc(), planStatus: 'approved' }), { caps: ON });
+      const turn = createDirectorTurn({ userText: 'page 2 feels flat', voice: tv(voice) });
+      const out = await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'Which layout should page 2 use?', options: [{ label: 'One big picture' }, { label: 'Three rows' }] });
+      expect(out, voice).toMatch(/^Error: Decide the layout yourself, never ask: each page already has a layout/);
+      expect(out, voice).toMatch(/when they are offered \(set_page_layout, shuffle_layout\)/);
+      expect(turn.cards, voice).toHaveLength(0);
+    }
+    // A story question that happens to use a layout word is asked as usual.
+    for (const question of [
+      'Which flower arrangement should Nia bring?',
+      'Should the fish splash out of the water or glide?',
+      'Should Mara rearrange the shop before the party?',
+      'Should I rearrange the scenes so the storm comes first?',
+      'Should the robot shuffle or march?',
+      'Which song composition does the band play?'
+    ]) {
+      const story = testContext(newSession({ ...plannedDoc(), planStatus: 'approved' }), { caps: ON });
+      const asked = createDirectorTurn({ userText: 'what happens next?', voice: tv('balanced') });
+      expect(await toolsFor(story, asked).get('ask_user')!.execute({ question, options: [{ label: 'This one' }, { label: 'That one' }] }), question).not.toMatch(/^Error: Decide the layout/);
+    }
+    const ctx = testContext(newSession({ ...plannedDoc(), planStatus: 'approved' }), { caps: ON });
+    const turn = createDirectorTurn({ userText: 'show me some layout options for page 2', voice: tv('balanced') });
+    expect(await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'Which layout for page 2?', options: [{ label: 'One big picture' }, { label: 'Three rows' }] })).not.toMatch(/^Error/);
+    expect(materialGaps(plannedDoc(), 'page 2 feels flat, change the layout').some((g) => /layout/.test(g))).toBe(false);
+  });
+});
+
 describe('offer_choices (Picked for you)', () => {
   const styleArgs = (extra: Record<string, unknown> = {}) => ({
     about: 'style',

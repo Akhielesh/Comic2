@@ -18,6 +18,13 @@
 //
 // dr-storyboard (deliberate, flag-independent, refreshed): the Pages tab's header offers "Read the plan" while pages are
 // planned and not drawn yet (the sample has some). Pinned by confidence/storyboardEntryPoints.test.tsx.
+//
+// dr-panelfix (deliberate, flag-independent, refreshed): a drawn page card's footer offers "Fix a panel" (targets over
+// the art, one tap opens that panel's quick fixes). Pinned by layout/PanelFixes.test.tsx.
+//
+// LAY-2 (deliberate, flag-independent, refreshed): a drawn page shown as one picture offers "Make panels editable" (free,
+// for everyone) in the page card's footer and in the editor's Page actions. Pinned by board/cellsModel.test.ts and
+// timeline/BookTimeline.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

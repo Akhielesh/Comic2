@@ -24,6 +24,17 @@ PE-FONTS, PE-SHELL and PE-INSPECT are merged (§6); the parts `compose`, `kit`, 
 controls in the inspector render but stay behind it. The lead decisions taken at the S2b integration are in §10, with
 the invented numbers and designs to review before the flip.
 
+**Release 4, dr-panelfix:** Fix one panel (§11). A drawn panel's quick fixes (hands, match the sheet, closer, brighter,
+an expression, say what's wrong) redraw only that panel in the same hand, with the cost stated, Undo and History. They
+are on the Pages board, in the page editor and through the Director. This is not behind the Pro switch: it is a paid
+image step like an edit.
+
+**Release 4, LAY-3:** Layout mode (§12). In the page editor, beside Lettering and Mark up, in Easy and in Pro: drag the
+lines between panels, their corners and slants, draw a new panel on empty paper, and use the panel bar (Bigger, Split,
+Join, Edge, More). On a drawn page every change re-crops the drawing for free and says honestly whether it still fits;
+"Redraw panel 2 to fit" and "Redraw page 3 to fit" are direct asks with their price. Where composed pages are off for
+the person, the editor is as it was.
+
 Plan: the master plan, Program 2 (§2.1–§2.12). Packages after PE-0: PE-1 (S2) PE-SERVER, PE-COMPOSE, PE-FX,
 PE-MOTION-ENGINE, PE-LETTER, PE-FONTS, PE-SHELL, PE-INSPECT; PE-2 (S3); PE-3 (S4); PE-4 (S5).
 
@@ -406,3 +417,231 @@ over the page and above the zoom controls), `lettering/LetteringInspector.test.t
 - **D15 (a), D16 (b):** the PE-FONTS row in §6.
 - **D17 (a):** §8.
 - **D18 (a):** `docs/features/pro-pages.md` §9 (B1 composition).
+
+## 11. Fix one panel (dr-panelfix, release 4)
+
+**What the person gets.** A drawn panel can be fixed on its own: it is drawn again in the same hand and pasted into a
+copy of the page, a new version. The lettering stays exactly as it was, and Undo puts the earlier take back.
+
+**Where.**
+
+- **Pages board:** a drawn page card has **Fix a panel** (ink, `aria-pressed`). It turns on a layer over the art with
+  one target per panel whose edges are checked (`PanelPickLayer`: a dashed outline and the panel number; keyboard users
+  land on the first target, Escape leaves). A tap opens that panel's quick fixes in a thin host (`PanelFixHost`,
+  `AdaptiveSheet`): a popover anchored to the panel on a tablet or a desktop, a bottom sheet on a phone. Clicks inside
+  the layer never open the editor. Panels without checked edges get no target, and one line says so: "Tap a panel to
+  fix it. Panel 3 can't be fixed on its own yet; open the page to mark an area there." (or "No panel here has checked
+  edges yet…" when none has). Compact cards (a phone's default two columns) have it too, with a short line that leaves
+  the art visible ("Tap a panel.", "Tap a panel. Panel 3: use Edit.", "No checked edges yet. Use Edit to mark an
+  area."); their fixes open in the bottom sheet. Escape on a target leaves pick mode with focus back on the **Fix a
+  panel** button.
+- **Page editor:** choosing a panel under **Where** shows the same quick fixes under the edit box, after "Mark an area
+  for a local edit", when that panel's edges are checked. Otherwise the scope line under **Where** gives
+  `panelEditBounds`'s reason once and no quick fixes show. A marked area stays a local edit (no quick fixes).
+- **Director:** "fix the hands in panel 2 on page 3" offers the `fix_panel` tool (Director group `layout`,
+  `server/src/comic/tools/layout.ts`; its one `when` is a drawn page plus shared `PANEL_FIX_HINT_RE`). A fix the
+  Director starts always waits for Approve (gate reason `redraw`): the card quotes it in the person's money words.
+- **The reader:** no entry here. A tap there turns the page; VIS-1's Panel sheet takes `PanelFixes` as its Fix tab
+  (never two sheets for one tap).
+
+**A page shown in its frames** (`artMode: 'panels'`: drawn into its layout's cells, or made editable). Each frame shows
+its panel's cut of the drawing, so a fix inside that cut is exactly what the frame shows. A panel there can be fixed
+when its cut is confirmed: the layout guide's cuts on a page that followed its cells (ok or loose; page-compositions.md
+§ 11), or cuts the person confirmed. Its target on the board and its dashed outline in the editor sit on the frame the
+person sees (shared `panelShownBox`); the fix changes the cut. Each case that can't is refused in words, with "Mark an
+area" as the way: a shaped cell ("This panel is not rectangular."), a page whose guide said off or whose cuts need
+review, a panel showing its own or a repositioned picture, and cuts the app only estimated, detected or read from the
+page check ("This panel's edges on the drawing aren't confirmed yet."). A page made editable keeps its cuts' source, so
+it is fixable when they were the person's or the guide's.
+
+**The quick fixes** (`components/comicstudio/layout/PanelFixes.tsx`, one self-contained component in a lazy chunk;
+props `studio, pageId, panelId, byok, prices`). The chips come from shared `quickFixesFor` in this order:
+
+| Chip | Mode | Sends |
+|---|---|---|
+| Fix the hands | fix | natural, readable poses with the right number of fingers; nothing else changes |
+| Match Maya to the sheet (the panel's first cast member with a drawn sheet) | fix | face, hair, outfit and colours as on the sheet |
+| Closer shot | redraw | the same moment framed tighter on the main subject |
+| Brighter | fix | lift the lighting and colours; keep the drawing |
+| Change Maya's expression… (the panel's first named cast member) | fix | asks first ("Maya's new expression"), then sends it |
+| Say what's wrong | fix | asks first ("What is wrong in this panel?"), then sends the words |
+
+Kid words come from the person's voice (`useVoice`: "Make Maya look right", "Move in closer", "Tell me what to fix",
+"Fix panel 2", "Only panel 2 changes. The words stay."). Nothing says "child", an age or a name other than the cast's.
+Chips are `GhostButton size="sm"`, at least 44 px tall on coarse pointers. A typed field closes on Escape without
+closing the sheet.
+
+**Cost words.** One line names the price once for every chip (each chip's `aria-describedby` points at it): "Draws only
+panel 2 again, in the same hand. The lettering stays. Each fix: ≈ $0.04." People on DreamStream's allowance read a
+share of their usage, never `$`. The price is shared `estimateDocJobs(doc, panelFixJobs(), {byok, prices})`, the
+same list the server's quote prices (one panel on the comic's model, plus the page check). Ink only: no colour on or
+beside the price or a chip (`PanelFixes.test.tsx` checks every class).
+
+**A tap is the direct ask.** It sends `fix_panel {pageId, panelId, mode, instruction, quotedUsd}` at once. The server's
+pre-spend checks still stop it: the balance check refuses with its words, and a price that moved past the quote, the
+confirm-always setting or the budget opens Approve instead. A tap the server blocks (the balance check, no key, a page
+or panel it can't fix) is reported on the stream's closing `done` as `refused` (`fix_panel` is in the route's
+`REFUSAL_REPORTED`, like the library and pick one-taps), so `act` resolves with its words and the tap's line shows them
+with the chips again.
+
+**States** (`layout/panelFixModel.ts`, pure; read from the doc the studio already streams, with no polling and no
+timers):
+
+| State | Shows |
+|---|---|
+| no fix can start | one quiet line: "Page 1 isn't drawn yet…", "Page 1 is being drawn…", the content-check sentence, or `panelEditBounds`'s own reason ("This panel has no verified rectangular boundary yet. Mark an area inside the panel to edit it safely.") |
+| ready | the chips and the price line |
+| fixing | "Fixing panel 2 · ≈ $0.04", the tapped chip busy, the others waiting |
+| gated | "Waiting for your Approve in the chat." Declined with nothing drawn: the chips come back |
+| failed / refused | the outcome's or the page's new error words; the chips come back. A run that ended without a new drawing (seen drawing, or the page's render touched since the tap while the sheet was closed, e.g. a Stop): "Panel 2 didn't change. Nothing on the page moved; you can try again." |
+| landed | "Panel 2 fixed · ≈ $0.04", **Undo** (free: `restore_render` to the drawing it started from) and **History** (the page's versions); while the page draws something else (another panel's fix) the one busy line instead, with no chips and no Undo |
+| undone | "Back to the earlier take." and the chips again |
+
+The fix in hand is remembered per comic, page and panel while the studio stays open (a module map in the lazy chunk).
+Closing the popover or the sheet keeps Undo. A reload forgets it, and History still has every version. A fix that is
+over for sure (refused, a non-retryable error, or ended without a new drawing) keeps its words only while the page shows
+the drawing it started from, and never reads a later drawing (another panel's fix) as its own. A dropped connection
+keeps its words but lets the doc say whether the fix still draws and lands.
+
+**What the server does** (core spend in `jobs.ts`; `actions/panelFix.ts`, `prompts.ts compilePanelFix`,
+`panelize/raster.ts`):
+
+1. `fixPanelProblem` refuses before any quote:
+   - a page that isn't drawn or whose take is blocked;
+   - mode `draw`, with its reason (`extend`, "Redraw panel N to fit", is §12's: refused with a region, or where
+     shared `extendBox` finds no room to grow);
+   - `fix` without words;
+   - a marked area outside the panel;
+   - a panel without checked edges (`panelEditBounds`, the editor's rule).
+2. The run takes the panel's rectangle from `panelEditBounds`. Image 1 is the crop with a little context
+   (`cropForPanel`, `PANEL_CROP_CONTEXT`) and Image 2 is the whole page for continuity. Then come the panel's cast
+   sheets, and the best drawing (`sampleSet`) when the person's drawings lead, exactly as an edit carries them. It is
+   one prompt, run as the `panel` job.
+3. Before drawing and again before placing, the run checks that the page still shows the same drawing and the same
+   rectangle ("The panel changed before this fix could be placed. Choose it again."). The crop is pasted into exactly
+   that rectangle of a copy of the page (`pasteIntoCut`, no feather) and saved lossless as a new version (origin
+   `edit`, `parentPath` the drawing it started from).
+4. The balloons are left exactly as they were. The new version carries the frame geometry and shape at once
+   (`fixPanelMeta`): the parent's cuts, the parent's stored `aspect` (or none: never the crop's), and a pending report
+   (shared `pendingPanelCheck`: the parent's frames and other panels' entries, first line "Panel 2 was redrawn and
+   hasn't been checked yet. Run a page check to review it."). So panel edges measured only by the page check stay
+   checked for the board's targets, the editor and a second tap. The page check then re-runs once (already in the
+   quote; `letterPage` runs it although the version carries that report) and its report is scoped to that panel
+   (shared `scopePanelCheck` onto the parent's report): the frames and every other panel's entries stay the parent's.
+   It lands only while that version is still the page's drawing.
+5. A failure leaves the page as it was, with the failure's words on it.
+
+The fix's instruction is screened like an edit's (`routes/comic.ts actionInputText`).
+
+**Tests:**
+
+- `layout/PanelFixes.test.tsx`: chips, price words (governed: no `$`), the tap and its quote, the typed field, gated,
+  refused (the shape `act` resolves for the route's `refused`), failed, landed with Undo and History, undone, the
+  board's pick layer and host, Escape's focus, and a phone's compact card.
+- `layout/panelFixModel.test.ts`: the pure states (landed while the page draws again, stopped while the sheet was
+  closed, a finished fix never reading another panel's drawing as its own).
+- `board/PageEditor.test.tsx`: the editor block; a panel without checked edges says why once.
+- `shared/comic/panelEdit.test.ts` § a page shown in its frames: guide and user cuts fixable on rectangular cells, the
+  target on the frame, and every refusal (a shaped cell, off or mismatched cuts, a repositioned or separate picture,
+  estimated, detected or vision cuts). `PanelFixes.test.tsx`: the board's targets on the frames.
+- `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0`.
+- Server: `jobs.panelFix.test.ts` (with edges from the page check alone, a page with no stored shape, and a page shown in
+  its frames: only that panel's pixels change, the page keeps its frames and the guide's cuts, and detected cuts are
+  refused before any spend),
+  `prompts.panelFix.test.ts`, `panelize/raster.test.ts` (golden crop and paste geometry), `routes/comic.routes.test.ts`
+  (a blocked tap's `done` carries `refused`), and shared `panelFix.test.ts` (client quote equals server quote; the
+  pending report).
+
+**Left out on purpose:**
+
+- More than one panel from the UI: one panel per tap. A Director ask about several panels gates each one.
+- Mode `draw`: refused with a reason. Mode `extend` landed with LAY-3 (§12, "Redraw panel N to fit").
+- Guessing a panel's edges: the editor's marked-area edit stays the way to fix a panel without checked edges. On a page
+  shown in its frames that includes cuts the app only estimated, detected or read from the page check: the frame shows
+  them, but nothing confirmed they follow the drawn panel.
+
+## 12. Layout mode (LAY-3, release 4)
+
+**What the person gets.** A page's panels shaped by hand, in the page editor, with every change free and undoable. On a
+drawn page every change re-crops the drawing at once and says honestly whether the panel still fits its picture; only a
+redraw costs anything, and that is the person's own direct ask with its price. The words, the fit rules and the redraws
+are in [page-compositions.md § Shape it by hand](page-compositions.md#12-shape-it-by-hand-lay-3).
+
+**Where it shows** (shared `layoutModeOf`, `shared/comic/editor/handLayout.ts`): a third segment, **Layout**, beside
+Lettering and Mark up, in Easy and in Pro, only where the page's panels are its own to shape:
+
+| Page | Layout mode |
+|---|---|
+| composed pages off for this person (`composedPagesOn`), a handmade book, a page without panels | not offered: the editor is exactly as it was |
+| drawn, shown in its frames (made editable, or drawn into cells that followed) | offered; every change re-crops the drawing for free |
+| not drawn yet, while it draws into its cells for this person (`cellsMode`) | offered; its frames are what gets drawn |
+| not drawn yet otherwise | not offered: the Layout sheet stays the way in |
+| drawn, shown as one picture | not offered: Make panels editable (free) comes first |
+
+Where it is not offered there is no Layout segment, no rail tool and no key: never a dead control. A page that stops
+offering it while the mode is open (Make panels editable undone, the switch turned off) puts the editor back on the page.
+The Pro rail's **Frames** tool (key **F**, `editor/keys.ts`, `shortcuts.ts`, `ToolRail.tsx`) opens the same mode.
+
+**What the hands do** (`components/comicstudio/layout/`, one lazy chunk; `FrameHandles.tsx`, `FrameBar.tsx`,
+`ReachOutline.tsx`, `FitWord.tsx`, `LayoutMode.tsx`):
+
+- **The lines between pictures** are grab pills on each gutter. A drag moves the line, snapping at ⅓ · ½ · ⅔ of the room
+  its pictures share (`GUTTER_DETENTS`, with a hairline tick while dragged). A round tilt handle turns the line into a
+  slant (`slantGutterEdit`, bounded by `COMPOSE_LIMITS.slantMax`; both sides stay convex and the gap never narrows).
+- **The chosen panel's corners** resize it (`resizeFrameEdit`); arrows move it.
+- **Empty paper:** drawing a rectangle there adds a panel, snapped (`addFrameEdit`); a tap only clears the pick.
+- **The panel bar:** Bigger · Split · Join · Edge (Straight, Slant, Open, To the edge) · More (Shadow, Breathing room,
+  Mirror). Shadow is a toggle with one name: `aria-pressed` (and its pressed fill) says whether it is on, so a screen
+  reader hears "Shadow, toggle button, pressed", never a label that changes under it. Pro adds the chosen panel's numbers, X / Y / W / H (`ScrubField`: a scrub previews live and commits once on
+  release). Join picks the next panel in reading order first, then the one before, then any that joins cleanly, and says
+  why when none can ("drawn separately" on a drawn grid).
+- **One gesture, one edit.** The page re-crops under the finger while it moves (a preview doc, never saved), and the
+  release lands as one patch with one "… · Undo" toast on the studio's one undo stack (`timeline/UndoToast`). Every
+  edit is a shared pure edit wrapped by `handEdit`, so a page with a layout becomes the person's own (`custom`, by
+  person) and one Undo puts the frames and the layout back together. A refusal is said in words; nothing half-applies.
+- **Balloons** are not picked or moved while Layout mode is on (the modes take turns); they keep their places.
+- **Offline:** an edit goes through the studio's patch queue, which holds it and sends it when the connection is back.
+- **While the page draws** the handles show but wait: "Page 1 is being drawn. Change its layout when it's done."
+
+**Keyboard and screen readers.** Tab reaches the lines first, then the panels (DOM order). Each line is a `slider`
+("Line between pictures 1 and 2, 48% from the top", ", slanted" once tilted); each panel is a named button ("Panel 2,
+tall, right side") just inside its top-left corner, set in by half a handle so the chosen panel's corner handles and the
+line pills on its edges never cover it (a tap on the button never grabs a corner). Arrows move 1% of the page, Shift + arrow 5%, Page Up / Page Down 5% on a line. Enter cycles a
+line's tilt handle, or a panel's corners (". bottom right corner" …); Esc steps back (a tilt, a corner, an open More)
+and then leaves the mode, never the editor. Nothing in Layout mode animates, so reduced motion changes nothing: every
+change is instant.
+
+**Under a pinch.** The handles sit inside the zoomed page but keep their screen size: each pill, tilt handle, corner and
+panel button is scaled by 1 / the stage's zoom (`useZoom`, as the balloon handles do), so a 44 px target (56 px for kids)
+stays 44 px on screen, and so does its hit area, at any zoom. Zooming in on a small panel gives room to work, never
+bigger handles over its neighbours.
+
+**How it is presented** (`board/layoutPresentation.ts`, outside the lazy folder: the editor reads it before the chunk
+loads):
+
+| Device | The panel bar | Handles |
+|---|---|---|
+| Phone, portrait | docked above the editor's foot and the safe area, at most 40% of the stage above the foot (`dockMaxHeight`; the bar's tools, fit words, redraws and note scroll inside it), so the page always keeps at least 60%; the page re-fits above it | 44 px targets |
+| Phone, landscape | a 300 px right rail where the page keeps at least 60% of the width beside it; otherwise docked | 44 px targets |
+| Tablet | a popover beside the chosen panel (right, then left); where neither side has room (a full-width panel on a portrait tablet), above or below it, whichever has more room, clamped inside the stage; where none has room, docked at the stage's foot with the page re-fitted above it. Never over the panel or its handles (`popoverSpot`) | 44 px targets |
+| Desktop | as on a tablet; a panel under the pointer shows a hairline | 44 px targets |
+| Kids (any device) | Bigger · Split · Join · More (only Edges and Shadow inside More: Breathing room and Mirror stay adult tools), plain words ("The white line between pictures 1 and 2", "Picture 2", "Picture to the edge") | 56 px round handles |
+
+Nothing says "child", an age or a name. No colour sits on or beside a price or a control that spends.
+
+**Tests:** shared `editor/handLayout.test.ts` (each edit, its exact Undo, the slant's convex shapes and gap, shadow and
+breathing room inside their limits, mirror for right-to-left books, the spoken names, the reading-order note, and
+the panelize `cropReach` and `extendBox` rules, the outline grown from the side that moves); client
+`layout/layoutModeModel.test.ts` (tools, kids' words and More, sizes, presentation, the dock's cap, where the popover goes
+on every host, fit words, Split, Bigger and Join), `layout/LayoutMode.test.tsx` (sliders and their spoken values, 1% and 5% steps, one patch and
+one Undo per gesture, Enter and Esc, DOM order, corners, Split, Join's refusal, Edge and More, Pro numbers, a page that
+is drawing, the reading note and Renumber, kids, fit words and the dotted outline agreeing, the redraws (no page ask on a
+page without a layout of its own), a governed person sees no `$`, no colour in the bar, Shadow's one name, handles under
+a pinch, the phone dock's scroll, the editor's Layout segment and where it is absent), `layout/LayoutGallery.test.tsx`, `editor/shell.test.tsx`
+(the F key), `qa/app/scenes/layout-mode.test.tsx`, and `tests/e2e/editor.touch.spec.ts` § Layout mode on touch (handle
+sizes, one patch per drag with no page scroll, a tap that only picks, the phone dock inside the screen; run through the
+release slot, not by this package).
+
+**Left out on purpose:** dragging a panel's body to move it (arrows move it; a drag on a panel picks it, so a finger
+never shifts a panel by accident); free polygons beyond slants (catalog shapes stay catalog-only); a separate pinch zoom
+(the editor's stage zoom serves).

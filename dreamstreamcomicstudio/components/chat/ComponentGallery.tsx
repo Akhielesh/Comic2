@@ -1736,6 +1736,8 @@ const SourceShowcase = React.lazy(() => import('../comicstudio/style/SourceGalle
 const OriginalLooksShowcase = React.lazy(() => import('../comicstudio/style/OriginalLooksGallery'));
 /** Same hand on every page: the Style check (pass, miss, the phone's wipe), Same hand / Drifting tiles, adopted figures. */
 const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandGallery'));
+/** Page layouts: the Layout sheet (undrawn, drawn with Redraw's price, kids), the page family sheet and the layout card in chat (synthetic comic only). */
+const LayoutShowcase = React.lazy(() => import('../comicstudio/layout/LayoutGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1905,6 +1907,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the same hand demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the same hand showcase" />}>
           <SameHandShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Page layouts: every page laid out for its moment. The Layout sheet with the Director’s pick first, each layout’s reason and fit and “Same as page 1”; a drawn page’s Redraw with its price; three big cards for kids; the page family for the whole book, saying what stays; and the layout card in chat with its Undo.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the page layout demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the page layouts showcase" />}>
+          <LayoutShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

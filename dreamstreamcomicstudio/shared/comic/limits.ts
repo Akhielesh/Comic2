@@ -237,3 +237,45 @@ export const PRO_LETTER_LIMITS = {
   namedNameChars: 40
 } as const;
 export type ProLetterLimitKey = keyof typeof PRO_LETTER_LIMITS;
+
+/** Composed pages (LAY-1; docs/features/page-compositions.md): the catalog's bounds and the rules the Director keeps. */
+export const COMPOSE_LIMITS = {
+  /** Owner decision 14: two pages differ when the arrangement differs or any frame edge moves at least this much. */
+  signatureEdge: 0.08,
+  /** A rare composition (a splash, a montage burst) at most once in this many pages (the splash rule, generalized). */
+  rareEvery: 4,
+  /** The writer's MENU of composition ids per plan. */
+  menuIds: 10,
+  /** A page_composition restore carries the page's own sentence back (the `page` op's layout bound). */
+  restoreLayoutChars: 1000,
+  /** Kids books stay at or below this energy (1 calm … 5 explosive). */
+  kidsEnergy: 3,
+  /** The Layout sheet: big cards for kids. */
+  kidsCards: 3,
+  /** A composition's split between tiers. */
+  splitMin: 0.3,
+  splitMax: 0.7,
+  // ── Drawn to the layout (LAY-2) ──
+  /** A shaped cell's polygon: convex, 3 to this many points (frame units). */
+  polyPoints: 8,
+  /** A composition's offset shadow: |dx|, |dy| at most this (page units). */
+  shadowMax: 0.02,
+  /** The cells guide keeps at least this much white paper between neighbouring cells (and around an inset). */
+  guideGapMin: 0.015,
+  /** The cells guide grows each frame by this factor about its centre, so a drawing that drifts a little never shows
+   *  white inside the cut. */
+  fitSlack: 1.08,
+  /** The prompt keeps faces at least this far inside a cell's edges (a share of the cell). */
+  faceInset: 0.08,
+  /** measureCells: a page scoring at least this followed its layout (composed). */
+  cellsOk: 0.85,
+  /** measureCells: at least this is composed with slack ("cropped tight"); below it, the page is shown as drawn. */
+  cellsLoose: 0.6,
+  /** measureCells: the drawing may sit this far off its cells (a share of the page) and still be found. */
+  cellsShift: 0.03,
+  // ── Shape it by hand (LAY-3) ──
+  /** A slanted line between pictures rises at most this much across its length (page units). */
+  slantMax: 0.12,
+  /** Breathing room: at most this much extra white between pictures (page units). */
+  spaceMax: 0.03
+} as const;

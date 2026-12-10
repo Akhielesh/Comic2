@@ -1,4 +1,4 @@
-import { createStyleSource, originalLook, pendingOriginalLook, publishedOriginalKey, rememberOriginalLook } from './components/comicstudio/library/originalLooks';
+import { createStyleSource, libraryPicksFrom, lookBriefOf, originalDesign, originalLook, pendingOriginalPick, publishedOriginalKey, rememberOriginalLook, withLibraryPick, type LibraryPicks } from './components/comicstudio/library/originalLooks';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { clearReaderUrlParams, readerDeepLinkId, setReaderUrlParams } from './services/readerUrl';
 import { assistantChrome } from './services/assistantChrome';
@@ -311,14 +311,19 @@ const App: React.FC = () => {
   const [needsDobCompletion, setNeedsDobCompletion] = useState(false);
   const [hasPromptedDobThisSession, setHasPromptedDobThisSession] = useState(false);
   const [openSecurityPasswordReset, setOpenSecurityPasswordReset] = useState(false);
-  const [lookSlug, setLookSlug] = useState(pendingOriginalLook);
-  const [newComicRequested, setNewComicRequested] = useState(!!lookSlug);
+  // A Library pick for New comic: the book's look ("Start a comic like this") or its page design ("Use this page design",
+  // LAY-5), read once from the address or this tab; and the look the new comic starts in, which a page design picked
+  // after it keeps (libraryPicksFrom / withLibraryPick).
+  const [libraryPicks, setLibraryPicks] = useState<LibraryPicks>(() => libraryPicksFrom(pendingOriginalPick()));
+  const libraryPick = libraryPicks.pick;
+  const [newComicRequested, setNewComicRequested] = useState(!!libraryPick);
   const consumeNewComicRequest = useCallback(() => {
     setNewComicRequested(false);
     rememberOriginalLook();
     const url = new URL(window.location.href);
-    if (url.pathname === '/' && url.searchParams.has('look')) {
+    if (url.pathname === '/' && (url.searchParams.has('look') || url.searchParams.has('design'))) {
       url.searchParams.delete('look');
+      url.searchParams.delete('design');
       window.history.replaceState(window.history.state, '', url);
     }
   }, []);
@@ -496,7 +501,7 @@ const App: React.FC = () => {
   const hasWarnedDobProfileCheckRef = useRef(false);
 
   const handleBackToHome = () => {
-    setLookSlug(undefined);
+    setLibraryPicks({});
     rememberOriginalLook();
     setNewComicRequested(false);
     setCurrentView('home');
@@ -976,7 +981,7 @@ const App: React.FC = () => {
 
   const handleStartCreating = () => {
     // Route through the existing auth/product gate. Opening the form does not create a project.
-    setLookSlug(undefined);
+    setLibraryPicks({});
     rememberOriginalLook();
     handleNavigate('dashboard');
     setNewComicRequested(true);
@@ -1074,7 +1079,7 @@ const App: React.FC = () => {
       // "Start a comic like this" (STY-5): the new comic starts with that Studio Original's real look, free, while the idea
       // still holds the look's Art direction line, from the Full form or Make my comic alike (a handmade book, or Make my
       // comic with drawings of their own, has its own look).
-      const styleSource = createStyleSource(lookSlug, initialIdea, start, drawings?.length ?? 0);
+      const styleSource = createStyleSource(libraryPicks.lookSlug, initialIdea, start, drawings?.length ?? 0);
       const { projectId, doc: created, look } = await createStudioProject({
         title: name.trim() || undefined,
         ...(directorCreationId && initialIdea ? { directorIdea: initialIdea.trim(), creationId: directorCreationId } : {}),
@@ -1483,7 +1488,7 @@ const App: React.FC = () => {
               key={`auth-${authRequest}`}
               initialMode={authInitialMode}
               onModeChange={setAuthInitialMode}
-              returnToOriginal={newComicRequested ? lookSlug : undefined}
+              returnToOriginal={newComicRequested && libraryPick?.kind === 'look' ? libraryPick.slug : undefined}
               returnToWorkspace={currentView === 'images' ? 'images' : currentView === 'chat'
                 ? (new URLSearchParams(window.location.search).get('voice') === '1' ? 'voice' : 'chat') : undefined}
               pendingInviteCode={getPendingInviteCode()}
@@ -1523,12 +1528,21 @@ const App: React.FC = () => {
               onRequireAuth={() => setCurrentView('auth')}
               onUseOriginalLook={(slug) => {
                 if (!originalLook(slug)) return;
-                setLookSlug(slug);
+                setLibraryPicks((now) => withLibraryPick(now, { slug, kind: 'look' }));
                 rememberOriginalLook(slug);
                 if (user) handleNavigate('dashboard');
                 else goToAuth('signup');
                 setNewComicRequested(true);
               }}
+              // "Use this page design" (LAY-5): signed-in readers only; New comic opens with its Design, Layout and Page shape.
+              onUseOriginalDesign={user ? (slug) => {
+                if (!originalDesign(slug)) return;
+                // The look picked before stays: the comic still starts in it (createStyleSource).
+                setLibraryPicks((now) => withLibraryPick(now, { slug, kind: 'design' }));
+                rememberOriginalLook(slug, 'design');
+                handleNavigate('dashboard');
+                setNewComicRequested(true);
+              } : undefined}
               myComics={user && (projectsLoaded || projects.length > 0) ? projects : null}
               onUseLookIn={(slug, projectId) => {
                 const key = publishedOriginalKey(slug);
@@ -1570,8 +1584,8 @@ const App: React.FC = () => {
             <ProjectDashboard
               key={user?.id ?? 'signed-out'}
               accountId={user?.id}
-              comicWorkspace={comicsHost.active || !!lookSlug}
-              initialLookBrief={lookSlug && newComicRequested ? originalLook(lookSlug)?.brief : undefined}
+              comicWorkspace={comicsHost.active || !!libraryPick}
+              initialLookBrief={libraryPick && newComicRequested ? lookBriefOf(libraryPick.slug, libraryPick.kind) : undefined}
               projects={projects}
               projectsLoaded={projectsLoaded}
               openNewComic={newComicRequested}

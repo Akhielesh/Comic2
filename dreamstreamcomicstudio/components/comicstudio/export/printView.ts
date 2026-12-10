@@ -15,6 +15,11 @@
 // page is written exactly as before (compose/legacyGolden.test.tsx). A picture whose link isn't signed yet is left
 // out and said so in the bar's "Not included" list (and PrintResult.skipped); the effect drawings load before the
 // document is written.
+//
+// A page design (LAY-4, page-compositions.md § Page designs) prints the page on its plate: the page box takes the
+// plate's shape, the paper is one SVG under the page, the page (picture, frames, balloons) sits in the plate's live rect
+// exactly as above, and the running head, page number and words band are one SVG over it — the nodes the reader and the
+// downloads draw (shared/comic/composition/plate.ts). A book without a design prints byte for byte as before.
 
 import type { ComicDoc, Page } from '../../../shared/comic/doc';
 import { estimateMeasure, planLettering, type LetterPlan, type Measure } from '../../../shared/comic/lettering/layout';
@@ -23,6 +28,7 @@ import type { FontId } from '../../../shared/comic/lettering/style';
 import { dirOf } from '../../../shared/comic/languages';
 import { libAssetUrl } from '../../../shared/comic/assets/index';
 import { pageComposes } from '../../../shared/comic/panelize/compose';
+import { platePage, plateLayerMarkup, withoutBandLines, type Plate } from '../../../shared/comic/composition/plate';
 import { composeScene, composeSvgNodes, ensureFxDrawings, fxDrawingsPending } from '../compose/pageNodes';
 import { fontFaceCss, preloadFontFiles } from '../lettering/fontLoader';
 import { letteringSvgMarkup, nodesToMarkup } from '../lettering/svgMarkup';
@@ -176,6 +182,28 @@ export const printPicturesNotReady = (doc: ComicDoc, sheets: readonly PrintSheet
     .map((s) => pictureLeftOutNote(s.label));
 };
 
+/** A plate layer as its own SVG over the whole page box (under: the paper; over: furniture and the words band). */
+const plateSvg = (plate: Plate, layer: 'under' | 'over'): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${plate.w} ${plate.h}" preserveAspectRatio="none" data-plate="${layer}"${layer === 'under' ? ' aria-hidden="true"' : ''}>${plateLayerMarkup(plate, layer)}</svg>`;
+
+const pct = (n: number) => Math.round(n * 100000) / 1000;
+
+/** The page as drawn (`inner`) on its plate: paper, the page in the live rect, then furniture and words. */
+const platedMarkup = (plate: Plate, inner: string): string =>
+  `${plateSvg(plate, 'under')}<div class="live" style="left:${pct(plate.live.x)}%;top:${pct(plate.live.y)}%;width:${pct(plate.live.w)}%;height:${pct(plate.live.h)}%">${inner}</div>${plateSvg(plate, 'over')}`;
+
+/** The plate's paper tone (its first node), for the sheet around it. */
+const plateBg = (plate: Plate): string => {
+  const paper = plate.nodes.find((n) => n.kind === 'rect' && n.part === 'paper');
+  return paper?.kind === 'rect' && /^#[0-9a-f]{3,8}$/i.test(paper.fill) ? paper.fill : '#fff';
+};
+
+/** Only a document with a plated page carries these rules (a book without a design prints byte for byte as before). */
+const PLATE_CSS = `
+.page > .live { position: absolute; }
+.live > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
+.live > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }`;
+
 /** Lettering plans for a page sheet (overlay comics only). */
 const pagePlans = (doc: ComicDoc, page: Page, aspect: number, measure: Measure): LetterPlan[] =>
   doc.format.lettering === 'overlay' ? planLettering(doc, page, aspect, measure) : [];
@@ -217,6 +245,7 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
   .sheet { margin: 0; box-shadow: none; zoom: 1 !important; }
 }`;
   const leftOut = [...(opts.skipped ?? [])];
+  let plated = false;
   const body = sheets
     .map((s, i) => {
       const label = escapeHtml(s.label);
@@ -227,13 +256,17 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
         const figureUrl = (path: string) => safeImageUrl(opts.urlFor?.(path));
         return `<section class="sheet" data-kind="plate" data-label="${label}"><div class="frame plate">${plateSvgMarkup(layout, artUrl, `pl${i}`, figureUrl)}</div></section>`;
       }
-      const box = fitBox(widthIn, heightIn, s.aspect);
+      const plate = s.kind === 'page' && s.page ? platePage(doc, s.page, s.aspect, { measure }) : null;
+      if (plate) plated = true;
+      const box = fitBox(widthIn, heightIn, plate ? plate.aspect : s.aspect);
       const url = safeImageUrl(s.imageUrl);
       const alt = s.kind === 'cover' ? `Cover of ${titleText}` : s.label;
       let lettering = '';
       if (s.kind === 'page' && s.page) {
-        const plans = pagePlans(doc, s.page, s.aspect, measure);
-        if (plans.length) lettering = letteringSvgMarkup(plans, { aspect: s.aspect, widthPx: box.w * CSS_PX_PER_IN, idPrefix: `pg${i}`, docLang: lang, ariaHidden: false });
+        // On a plate the band sets its lines; the balloons letter the rest over the live rect.
+        const plans = pagePlans(doc, plate ? withoutBandLines(s.page, plate.routed) : s.page, s.aspect, measure);
+        const artWidthIn = box.w * (plate ? plate.live.w : 1);
+        if (plans.length) lettering = letteringSvgMarkup(plans, { aspect: s.aspect, widthPx: artWidthIn * CSS_PX_PER_IN, idPrefix: `pg${i}`, docLang: lang, ariaHidden: false });
       } else if (s.kind === 'cover') {
         lettering = coverTitleSvgMarkup(doc, s.aspect, measure);
       }
@@ -241,7 +274,11 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
       const composed = s.kind === 'page' && s.page ? composedMarkup(doc, s.page, url, alt, i, opts, origin) : { markup: '', framed: false, missing: false };
       if (composed.missing && !leftOut.includes(pictureLeftOutNote(s.label))) leftOut.push(pictureLeftOutNote(s.label));
       const img = url && !composed.framed ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(coverText ? `${alt}: ${coverText}` : alt)}">` : '';
-      return `<section class="sheet" data-kind="${s.kind}" data-label="${label}"><div class="frame"><div class="page" data-aspect="${round3(s.aspect)}" data-key="${escapeHtml(s.key)}" style="width:${box.w}in;height:${box.h}in">${img}${composed.markup}${lettering}</div></div></section>`;
+      const inner = `${img}${composed.markup}${lettering}`;
+      const plateAttr = plate ? ` data-plate="${plate.design.id}"` : '';
+      // A plated page's sheet is the design's paper edge to edge: the trim around a plate of another shape is paper too.
+      const sheetPaper = plate ? ` style="background:${plateBg(plate)}"` : '';
+      return `<section class="sheet" data-kind="${s.kind}" data-label="${label}"${sheetPaper}><div class="frame"><div class="page" data-aspect="${round3(s.aspect)}" data-key="${escapeHtml(s.key)}"${plateAttr} style="width:${box.w}in;height:${box.h}in">${plate ? platedMarkup(plate, inner) : inner}</div></div></section>`;
     })
     .join('\n');
   const skipped = leftOut.length ? `<span class="muted">Not included: ${escapeHtml(leftOut.join(', '))}</span>` : '';
@@ -252,7 +289,7 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <style>${faceCss}
-${css}</style>
+${css}${plated ? PLATE_CSS : ''}</style>
 </head>
 <body>
 <div class="bar" dir="ltr"><strong>${title}</strong><span class="muted">${sheets.length} ${sheets.length === 1 ? 'page' : 'pages'}</span><button type="button" id="cs-print">Print / Save as PDF</button><span id="cs-status" class="muted" role="status">Preparing pages…</span>${skipped}</div>
@@ -276,6 +313,11 @@ export const decoratePrintDocument = (root: Document, doc: ComicDoc, measure: Me
   const pages = new Map(doc.pages.map((p) => [p.id, p]));
   root.querySelectorAll<HTMLElement>('.sheet').forEach((sheet, i) => {
     const pageEl = sheet.querySelector<HTMLElement>('.page');
+    // A page on its plate is plated again around the picture's real shape (never stretched into the recorded one).
+    if (pageEl?.dataset.plate) {
+      replateSheet(sheet, pageEl, pages.get(pageEl.dataset.key || ''), doc, measure, i);
+      return;
+    }
     const img = pageEl?.querySelector('img');
     if (!pageEl || !img || !(img.naturalWidth > 0 && img.naturalHeight > 0)) return;
     const real = img.naturalWidth / img.naturalHeight;
@@ -302,6 +344,47 @@ export const decoratePrintDocument = (root: Document, doc: ComicDoc, measure: Me
     } else if (kind === 'cover') markup = coverTitleSvgMarkup(doc, real, measure);
     if (markup) pageEl.insertAdjacentHTML('beforeend', markup);
   });
+};
+
+/**
+ * A plated page whose picture turns out to have another shape than recorded: the plate is made again around the real
+ * shape (its paper, live rect, furniture and band), the page box refitted to it and the balloons re-planned in the new
+ * live rect. Idempotent (a page already at its real shape is left alone).
+ */
+const replateSheet = (sheet: HTMLElement, pageEl: HTMLElement, page: Page | undefined, doc: ComicDoc, measure: Measure, i: number): void => {
+  const img = pageEl.querySelector<HTMLImageElement>('.live > img');
+  if (!page || !img || !(img.naturalWidth > 0 && img.naturalHeight > 0)) return;
+  const real = img.naturalWidth / img.naturalHeight;
+  const planned = num(pageEl.dataset.aspect) ?? real;
+  if (Math.abs(Math.log(real / planned)) <= 0.01) return;
+  const plate = platePage(doc, page, real, { measure });
+  const live = pageEl.querySelector<HTMLElement>(':scope > .live');
+  if (!plate || !live) return;
+  const rect = sheet.getBoundingClientRect();
+  let boxWidthPx = 0;
+  if (rect.width > 0 && rect.height > 0) {
+    const box = fitBox(rect.width, rect.height, plate.aspect);
+    pageEl.style.width = `${box.w}px`;
+    pageEl.style.height = `${box.h}px`;
+    boxWidthPx = box.w;
+  }
+  pageEl.dataset.aspect = String(round3(real));
+  pageEl.querySelector(':scope > svg[data-plate="under"]')?.insertAdjacentHTML('afterend', plateSvg(plate, 'under'));
+  pageEl.querySelector(':scope > svg[data-plate="under"]')?.remove();
+  pageEl.querySelector(':scope > svg[data-plate="over"]')?.remove();
+  pageEl.insertAdjacentHTML('beforeend', plateSvg(plate, 'over'));
+  live.style.left = `${pct(plate.live.x)}%`;
+  live.style.top = `${pct(plate.live.y)}%`;
+  live.style.width = `${pct(plate.live.w)}%`;
+  live.style.height = `${pct(plate.live.h)}%`;
+  // The balloons are re-planned at the real aspect in the new live rect; a composed page's overlays stay.
+  live.querySelector(':scope > svg:not([data-compose])')?.remove();
+  const plans = pagePlans(doc, withoutBandLines(page, plate.routed), real, measure);
+  if (plans.length)
+    live.insertAdjacentHTML(
+      'beforeend',
+      letteringSvgMarkup(plans, { aspect: real, widthPx: (boxWidthPx || 672) * plate.live.w, idPrefix: `pgd${i}`, docLang: doc.format.language, ariaHidden: false })
+    );
 };
 
 const waitForImages = (root: Document, timeoutMs: number): Promise<string[]> => {

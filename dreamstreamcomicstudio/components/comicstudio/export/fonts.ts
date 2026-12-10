@@ -15,6 +15,8 @@ import { fontByFamily, resolveLetteringFont } from '../../../shared/comic/letter
 import type { FontId } from '../../../shared/comic/lettering/style';
 import { scriptOf } from '../../../shared/comic/languages';
 import { graphemes } from '../../../shared/comic/textLayout';
+import { designOf } from '../../../shared/comic/composition/designs';
+import { platePage } from '../../../shared/comic/composition/plate';
 import { planCoverTitle } from '../lettering/CoverTitleLayer';
 import { ensureFonts } from '../lettering/fontLoader';
 import { createMeasure, parseFont } from '../lettering/measure';
@@ -85,6 +87,15 @@ export function exportFaces(
         for (const plan of planLettering(doc, page, letteringAspect(doc, page), estimateMeasure)) {
           if (plan.lang) langs.add(plan.lang);
           add(plan.font, plan.fontId, plan.runs.map((r) => r.text).join(' '), plan.lang || lang);
+        }
+      }
+    }
+    // A page design's plate (LAY-4): its running head, page number and words band letter with the design's faces.
+    if (designOf(doc)) {
+      for (const page of doc.pages || []) {
+        if (!page.render?.asset?.path) continue;
+        for (const n of platePage(doc, page, letteringAspect(doc, page), { measure: estimateMeasure })?.nodes ?? []) {
+          if (n.kind === 'text') add(n.font, n.fontId as FontId, n.text, n.lang);
         }
       }
     }

@@ -31,6 +31,29 @@ export const framedDoc = (mutate?: (page: Page, doc: ComicDoc) => void): ComicDo
   return normalizeDoc(doc);
 };
 
+/** LAY-2: the offset shadow of the cells fixture (page fractions of the width). */
+export const CELL_SHADOW = { dx: 0.01, dy: 0.012, color: '#1f1f1f' };
+/** A slanted cell: its frame's top edge, then a bottom edge that runs from 100% down on the left to 80% on the right. */
+export const SLANT_PTS = [0, 0, 1, 0, 1, 0.8, 0, 1];
+
+/**
+ * LAY-2: framedDoc with a cells composition on page 1 (a page drawn into cells and landed in its frames): panel 1 a
+ * slanted polygon, panel 2 the ellipse inscribed in its frame, panel 3 an open edge, and the page's offset shadow.
+ */
+export const cellsComposedDoc = (mutate?: (page: Page, doc: ComicDoc) => void): ComicDoc =>
+  framedDoc((page, doc) => {
+    const [a, b, c] = page.panels;
+    page.composition = {
+      id: 'slant-trio',
+      v: 1,
+      by: 'director',
+      shapes: { [a.id]: { kind: 'poly', pts: [...SLANT_PTS] }, [b.id]: { kind: 'ellipse' } },
+      edges: { [c.id]: 'open' },
+      shadow: { ...CELL_SHADOW }
+    };
+    mutate?.(page, doc);
+  });
+
 /** heist-12p page 1 (as drawn) carrying `layers`. */
 export const layeredDoc = (layers: PageLayer[], framed = false): ComicDoc => {
   const make = framed ? framedDoc : (m: (p: Page, d: ComicDoc) => void) => {

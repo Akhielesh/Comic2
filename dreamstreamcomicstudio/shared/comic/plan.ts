@@ -30,6 +30,7 @@ import {
 } from './doc.js';
 import { needMeter, type FitState, type NeedMeter } from './density.js';
 import { samplesLed, samplesSent } from './style/sampleSet.js';
+import { cellsPlanned } from './composition/cells.js';
 import { canServeToOwner } from './safety.js';
 import { handmadeCheckReadsCover } from './handmade/measured.js';
 import { styleCheckReadsSample } from './style/check.js';
@@ -173,6 +174,16 @@ export interface RenderQuote extends SpendEstimate {
   /** Your drawings lead (style-from-drawings.md): the extra reference images the drawings add over today's plan, priced
    *  at the reference allowance (extraRefsUsd) and appended to `lines` as one line. Absent for any other comic. */
   samples?: RenderQuoteSamples;
+  /** Drawn to the layout (LAY-2; page-compositions.md): one PAGE LAYOUT GUIDE reference per page drawn into cells
+   *  (composition/cells.ts cellsPlanned), at the model's per-reference price, on the one "extra references" line. */
+  cells?: RenderQuoteCells;
+}
+
+export interface RenderQuoteCells {
+  /** Pages of the run drawn into cells (each sends one guide reference). */
+  pages: number;
+  /** The line appended to `lines` (taken as is by the server's re-priced estimate). */
+  line: { label: string; count: number; usd: number };
 }
 
 export interface RenderQuoteSamples {
@@ -287,14 +298,38 @@ export function quoteRenderPages(
   };
   const quoted = opts.anchors?.mode !== 'auto' ? base : withAnchorLines(doc, base, pages, sheets, { ...opts, anchors: opts.anchors, lock });
   // Your drawings lead: the extra reference images they add, on the "extra references" line (any other comic: today's quote).
-  return samplesLed(doc, true) ? withSampleLines(doc, quoted, pages, sheets, cover, { byok: opts.byok, tier: opts.tier, modelOverride: opts.modelOverride, lock }) : quoted;
+  const led = samplesLed(doc, true) ? withSampleLines(doc, quoted, pages, sheets, cover, { byok: opts.byok, tier: opts.tier, modelOverride: opts.modelOverride, lock }) : quoted;
+  // Drawn to the layout (LAY-2): each page drawn into cells sends one guide reference (any other page: today's quote).
+  return withCellsLines(doc, led, pages, { byok: opts.byok, tier: opts.tier, modelOverride: opts.modelOverride, lock });
 }
+
+/**
+ * Drawn to the layout (LAY-2; page-compositions.md § LAY-2): one guide reference per page of the run drawn into cells
+ * (cellsPlanned: a composed page of an overlay book with a guide slot on its model; the flag is assumed on, as the
+ * drawings line assumes the drawings lead), at the model's per-reference price, on the one "extra references" line.
+ * No such page: `q` as it is, byte for byte.
+ */
+export const withCellsLines = <Q extends SpendEstimate>(
+  doc: ComicDoc,
+  q: Q,
+  pages: readonly Page[],
+  o: { byok: boolean; tier: QualityTier; modelOverride?: string; lock?: ImageModelLock }
+): Q & { cells?: RenderQuoteCells } => {
+  if (!pages.length) return q;
+  const spec = resolveImageJob('page', o.tier, o.modelOverride, o.lock).spec;
+  const n = pages.filter((p) => cellsPlanned(doc, p, spec)).length;
+  if (!n) return q;
+  const line = { label: EXTRA_REFS_LABEL, count: n, usd: extraRefsUsd(spec, n, o.byok) };
+  const lines = foldExtraRefs([...q.lines, line]);
+  return { ...q, lines, usd: round4(lines.reduce((sum, l) => sum + l.usd, 0)), cells: { pages: n, line } };
+};
 
 /**
  * Your drawings lead (style-from-drawings.md): an estimate of drawing `pages` (and the `sheets` they need, and the cover)
  * with the extra reference images the drawings add, exactly as quoteRenderPages adds them, so the board's page card,
  * "Draw selected", the timeline and the page editor price what the gate will (boardModel.ts estimateDraw). Tier and
- * override default to the doc's settings, the lock to the doc's own. Any comic the drawings do not lead: `q` as it is.
+ * override default to the doc's settings, the lock to the doc's own. LAY-2: plus the guide reference of each page drawn
+ * into cells. Any comic the drawings do not lead with no page drawn into cells: `q` as it is.
  */
 export const withDrawingsRefs = <Q extends SpendEstimate>(
   doc: ComicDoc,
@@ -302,15 +337,12 @@ export const withDrawingsRefs = <Q extends SpendEstimate>(
   pages: Page[],
   sheets: Character[],
   o: { byok: boolean; tier?: QualityTier; modelOverride?: string; lock?: ImageModelLock | null; cover?: boolean }
-): Q & { samples?: RenderQuoteSamples } =>
-  samplesLed(doc, true)
-    ? withSampleLines(doc, q, pages, sheets, !!o.cover, {
-        byok: o.byok,
-        tier: o.tier ?? doc.settings.quality,
-        modelOverride: o.modelOverride ?? doc.settings.imageModelOverride,
-        lock: lockFor(doc, o.lock)
-      })
-    : q;
+): Q & { samples?: RenderQuoteSamples; cells?: RenderQuoteCells } => {
+  const at = { byok: o.byok, tier: o.tier ?? doc.settings.quality, modelOverride: o.modelOverride ?? doc.settings.imageModelOverride, lock: lockFor(doc, o.lock) };
+  const led = samplesLed(doc, true) ? withSampleLines(doc, q, pages, sheets, !!o.cover, at) : q;
+  // Drawn to the layout (LAY-2): the guide reference of each page drawn into cells, as quoteRenderPages adds it.
+  return withCellsLines(doc, led, pages, at);
+};
 
 /** The style images today's sheet or cover sends on `spec` (prompts.ts styleReferences, without the drawings). */
 const todayStyleRefs = (spec: ImageModelSpec, doc: ComicDoc): number => {

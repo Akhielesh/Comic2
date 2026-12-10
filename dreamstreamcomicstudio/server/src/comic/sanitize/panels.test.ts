@@ -21,6 +21,7 @@ import { StudioError } from '../types.js';
 import { opSanitizerFor } from './index.js';
 import { CONSISTENCY_SANITIZERS } from './consistency.js';
 import { PANELS_SANITIZERS, __resetStampedCutsForTests } from './panels.js';
+import { COMPOSITIONS, drawableFor } from '../../../../shared/comic/composition/catalog.js';
 import { OUTSIDE_IMAGE_MESSAGE, UNPUBLISHABLE_IMAGE_MESSAGE } from './timeline.js';
 
 const NOW = 1_800_000_000_000;
@@ -531,5 +532,179 @@ describe('reviewing saved observations on an owned original drawing', () => {
     page.render.asset!.safety = { quarantined: true, at: NOW };
     rejects(() => sanitize(doc, [op]), 400);
     expect(savedReviewNotes(doc, page)).toEqual([]);
+  });
+});
+
+describe('page_composition (LAY-1)', () => {
+  const composed = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.format = { ...doc.format, layoutFamily: 'cinematic', layoutVariety: 'varied' };
+    return doc;
+  };
+  const pick = (doc: ComicDoc, kinds: (k: readonly string[]) => boolean) =>
+    COMPOSITIONS.find((e) => drawableFor(e) && e.panels === doc.pages[0].panels.length && kinds(e.kinds));
+
+  it('a page drawing now keeps its layout until the drawing is done (409), Undo included', () => {
+    const doc = composed();
+    const entry = pick(doc, (k) => k.includes(doc.format.kind))!;
+    doc.pages[0].render = { ...doc.pages[0].render, status: 'rendering' };
+    const err = rejects(() => sanitize(doc, [{ op: 'page_composition', pageId: doc.pages[0].id, composition: { id: entry.id, v: 1, by: 'person' } }]), 409);
+    expect(err.message).toBe(`Page ${doc.pages[0].n} is drawing now, so its layout waits until the drawing is done.`);
+    rejects(() => sanitize(doc, [{ op: 'page_composition', pageId: doc.pages[0].id, composition: null, restore: { layout: 'rows', sizes: doc.pages[0].panels.map((p) => p.size) } }]), 409);
+  });
+
+  it('a new pick suits the book’s kind; an Undo’s restore puts back what the page had', () => {
+    const doc = { ...composed(), format: { ...composed().format, kind: 'webtoon' as const } };
+    const notStacked = pick(doc, (k) => !k.includes('webtoon'));
+    if (!notStacked) return;
+    const op = { op: 'page_composition', pageId: doc.pages[0].id, composition: { id: notStacked.id, v: 1, by: 'person' } };
+    expect(rejects(() => sanitize(doc, [op]), 409).message).toBe('That layout is not for this kind of book.');
+    const restore = { ...op, restore: { layout: doc.pages[0].layout, sizes: doc.pages[0].panels.map((p) => p.size) } };
+    expect(() => sanitize(doc, [restore])).not.toThrow();
+  });
+});
+
+describe('page_composition (LAY-2: who may pick, cells, Undo frames)', () => {
+  const ON = { ...DEFAULT_CAPS, composedPages: true };
+  /** Page 1 cut to two panels, lettering over the art (a book that can take the cells guide). */
+  const twoPanels = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.format = { ...doc.format, layoutFamily: 'quiet', lettering: 'overlay' };
+    doc.pages[0] = { ...doc.pages[0], panels: doc.pages[0].panels.slice(0, 2) };
+    return doc;
+  };
+  const opFor = (doc: ComicDoc, id: string, extra: Record<string, unknown> = {}) => ({ op: 'page_composition', pageId: doc.pages[0].id, composition: { id, v: 1, by: 'person' }, ...extra });
+  const rowSafeTwo = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 2 && e.kinds.includes('comic'))!;
+
+  it('a new pick needs composed pages on for this person (403 with the switch off)', () => {
+    const doc = twoPanels();
+    const err = rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id)]), 403, 'FORBIDDEN');
+    expect(err.message).toBe('Page layouts are not on for this account yet.');
+    expect(() => sanitize(doc, [opFor(doc, rowSafeTwo.id)], sctx({ caps: ON }))).not.toThrow();
+  });
+
+  it('a layout drawn into cells needs a book that takes the guide: lettering over the art', () => {
+    const doc = twoPanels();
+    expect(() => sanitize(doc, [opFor(doc, 'round-window')], sctx({ caps: ON }))).not.toThrow();
+    const baked = { ...doc, format: { ...doc.format, lettering: 'in_art' as const } };
+    rejects(() => sanitize(baked, [opFor(baked, 'round-window')], sctx({ caps: ON })), 400);
+    // An Undo puts back the cells layout the page had, whatever the switch says now, with its frames.
+    const frames = [{ x: 0.04, y: 0.03, w: 0.92, h: 0.5 }, null];
+    const [out] = sanitize(baked, [opFor(baked, 'round-window', { restore: { layout: baked.pages[0].layout, sizes: baked.pages[0].panels.map((p) => p.size), frames } })]) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', composition: { id: 'round-window' }, restore: { frames } });
+  });
+
+  it('Undo frames are one per panel and inside the page', () => {
+    const doc = twoPanels();
+    const base = { layout: doc.pages[0].layout, sizes: doc.pages[0].panels.map((p) => p.size) };
+    rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id, { restore: { ...base, frames: [null] } })]), 409);
+    rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id, { restore: { ...base, frames: [{ x: 2, y: 0, w: 1, h: 1 }, null] } })]), 400);
+  });
+});
+
+describe('page_design (LAY-4: catalog ids and known words only)', () => {
+  const ON = { ...DEFAULT_CAPS, composedPages: true };
+  const designOp = (design: unknown) => ({ op: 'page_design', design });
+
+  it('a first design needs composed pages on (403 off); once the comic has one, switching and Undo always work', () => {
+    const doc = plannedDoc();
+    expect(rejects(() => sanitize(doc, [designOp({ id: 'studio' })]), 403, 'FORBIDDEN').message).toBe('Page designs are not on for this account yet.');
+    expect(sanitize(doc, [designOp({ id: 'studio' })], sctx({ caps: ON }))).toEqual([{ op: 'page_design', design: { id: 'studio' } }]);
+    const designed = { ...doc, pageDesign: { id: 'studio' as const } };
+    expect(sanitize(designed, [designOp({ id: 'editorial', paper: 'kraft' })])).toEqual([{ op: 'page_design', design: { id: 'editorial', paper: 'kraft' } }]);
+    // Clearing (the Undo of a first design) needs no switch either.
+    expect(sanitize(doc, [designOp(null)])).toEqual([{ op: 'page_design', design: null }]);
+  });
+
+  it('with designs off, Classic and then Undo puts the design back (the inverse is a restore)', () => {
+    const designed = { ...plannedDoc(), pageDesign: { id: 'picturebook' as const, paper: 'kraft' as const } };
+    const cleared = sanitize(designed, [designOp(null)]) as DocOp[];
+    const classic = applyOps(designed, cleared, 2);
+    expect(classic.pageDesign).toBeUndefined();
+    const undo = inverseOps(designed, cleared);
+    expect(undo).toEqual([{ op: 'page_design', design: { id: 'picturebook', paper: 'kraft' }, restore: true }]);
+    const back = applyOps(classic, sanitize(classic, undo as never) as DocOp[], 3);
+    expect(back.pageDesign).toEqual({ id: 'picturebook', paper: 'kraft' });
+    // A first design sent without the inverse's mark still needs designs on.
+    rejects(() => sanitize(classic, [designOp({ id: 'picturebook' })]), 403, 'FORBIDDEN');
+  });
+
+  it('keeps only catalog ids and known words: free text and unknown tweaks are dropped, an unknown id refused', () => {
+    const doc = { ...plannedDoc(), pageDesign: { id: 'studio' as const } };
+    const [out] = sanitize(doc, [designOp({ id: 'picturebook', paper: 'gold leaf', words: 'prose_under', type: '<script>', frames: 'brush', folio: 'outer', head: 'title', note: 'free text', grain: 'yes' })]) as DocOp[];
+    expect(out).toEqual({ op: 'page_design', design: { id: 'picturebook', words: 'prose_under', frames: 'brush', folio: 'outer', head: 'title' } });
+    rejects(() => sanitize(doc, [designOp({ id: 'my-own-design' })]), 400);
+    rejects(() => sanitize(doc, [designOp('studio')]), 400);
+  });
+
+  it('a handmade book keeps its pages, and a webtoon has no page design to wear', () => {
+    const handmade = { ...plannedDoc(), handmade: { v: 1 as const, status: 'collecting' as const, photos: [], order: [], share: { hideByline: true } } };
+    rejects(() => sanitize(handmade, [designOp({ id: 'studio' })], sctx({ caps: ON })), 400);
+    rejects(() => sanitize(handmade, [designOp(null)], sctx({ caps: ON })), 400);
+    const webtoon = plannedDoc();
+    webtoon.format = { ...webtoon.format, kind: 'webtoon' };
+    rejects(() => sanitize(webtoon, [designOp({ id: 'studio' })], sctx({ caps: ON })), 400);
+  });
+
+  it('applies and undoes exactly through the patch path, together with the Type’s lettering preset', () => {
+    const doc = plannedDoc();
+    const ops = sanitize(doc, [designOp({ id: 'story_under', type: 'book' }), { op: 'letter_style', patch: { presetId: 'storybook' } }], sctx({ caps: ON })) as DocOp[];
+    const after = applyOps(doc, ops, 2);
+    expect(after.pageDesign).toEqual({ id: 'story_under', type: 'book' });
+    const back = applyOps(after, inverseOps(doc, ops), 3);
+    expect(back.pageDesign).toBeUndefined();
+    expect(back.letterStyle).toEqual(doc.letterStyle);
+  });
+});
+
+describe('page_composition (LAY-3: a page laid out by hand)', () => {
+  const ON = { ...DEFAULT_CAPS, composedPages: true };
+  const twoPanels = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.format = { ...doc.format, layoutFamily: 'quiet', lettering: 'overlay' };
+    doc.pages[0] = { ...doc.pages[0], panels: doc.pages[0].panels.slice(0, 2) };
+    return doc;
+  };
+  const keepOp = (doc: ComicDoc, composition: Record<string, unknown> | null, extra: Record<string, unknown> = {}) =>
+    ({ op: 'page_composition', pageId: doc.pages[0].id, composition, keep: true, ...extra });
+  const custom = { id: 'custom', v: 1, by: 'person' };
+
+  it('a hand edit keeps the person’s own layout: only with composed pages on, and only as the person’s', () => {
+    const doc = twoPanels();
+    const [out] = sanitize(doc, [keepOp(doc, custom)], sctx({ caps: ON })) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', keep: true, composition: { id: 'custom', by: 'person' } });
+    expect(rejects(() => sanitize(doc, [keepOp(doc, custom)]), 403, 'FORBIDDEN').message).toBe('Page layouts are not on for this account yet.');
+    expect(rejects(() => sanitize(doc, [keepOp(doc, { ...custom, by: 'director' })], sctx({ caps: ON })), 400).message).toBe('Invalid layout.');
+    expect(rejects(() => sanitize(doc, [keepOp(doc, null)], sctx({ caps: ON })), 400).message).toBe('Nothing to change in the layout.');
+  });
+
+  it('a hand edit keeps the page’s own layout: a keep carrying any other catalog id is no pick (409), whatever it is', () => {
+    const doc = twoPanels();
+    const own = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 2 && e.kinds.includes('comic'))!;
+    // Another two-panel layout, even one not for this kind of book or drawn only into cells: never through `keep`.
+    const others = COMPOSITIONS.filter((e) => e.panels === 2 && e.id !== own.id);
+    expect(others.length).toBeGreaterThan(0);
+    doc.pages[0] = { ...doc.pages[0], composition: { id: own.id, v: 1, by: 'director' } };
+    for (const other of others) {
+      const err = rejects(() => sanitize(doc, [keepOp(doc, { id: other.id, v: 1, by: 'person' })], sctx({ caps: ON })), 409);
+      expect(err.message).toBe('The page changed: that is not its layout any more.');
+    }
+    // Its own id (an edge, a shadow, breathing room) and 'custom' (frames moved) still go through.
+    const [mine] = sanitize(doc, [keepOp(doc, { id: own.id, v: 1, by: 'person', shadow: true })], sctx({ caps: ON })) as DocOp[];
+    expect(mine).toMatchObject({ op: 'page_composition', keep: true, composition: { id: own.id, by: 'person' } });
+    expect(() => sanitize(doc, [keepOp(doc, custom)], sctx({ caps: ON }))).not.toThrow();
+    // A page with no layout yet: a keep only ever makes it 'custom'.
+    const bare = twoPanels();
+    rejects(() => sanitize(bare, [keepOp(bare, { id: own.id, v: 1, by: 'person' })], sctx({ caps: ON })), 409);
+  });
+
+  it('nobody picks the hand layout from the catalog; an Undo may put it back', () => {
+    const doc = twoPanels();
+    const pick = { op: 'page_composition', pageId: doc.pages[0].id, composition: custom };
+    expect(rejects(() => sanitize(doc, [pick], sctx({ caps: ON })), 400).message).toBe('That layout is not in the studio.');
+    const undo = { ...pick, restore: { layout: doc.pages[0].layout, sizes: doc.pages[0].panels.map((p) => p.size) } };
+    const [out] = sanitize(doc, [undo]) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', composition: { id: 'custom' } });
+    expect((out as { keep?: true }).keep).toBeUndefined();
   });
 });

@@ -32,6 +32,8 @@ import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, type DocOp, type PanelLi
 import { refsOf } from './refs.js';
 import { invertHandmadeOp } from './handmade/ops.js';
 import { invertStyleOp } from './style/ops.js';
+import { invertCompositionOp } from './composition/ops.js';
+import { invertDesignOp } from './composition/designOps.js';
 import { i18nOf } from './i18n.js';
 
 type Rec = Record<string, unknown>;
@@ -519,6 +521,11 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'style_look':
     case 'style_mix':
       return invertStyleOp(doc, op);
+    // --- Composed pages ---
+    case 'page_composition':
+      return invertCompositionOp(doc, op);
+    case 'page_design':
+      return invertDesignOp(doc, op);
     default:
       return null;
   }

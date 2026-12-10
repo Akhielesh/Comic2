@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOOK_ACTIONS, createStyleSource, lookActionHrefs, lookStyleSource, originalLook, pendingOriginalLook, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLookBrief } from './originalLooks';
+import { LOOK_ACTIONS, createStyleSource, libraryPicksFrom, lookActionHrefs, lookBriefOf, lookStyleSource, originalDesign, originalLook, pendingOriginalLook, pendingOriginalPick, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLibraryPick, withLookBrief } from './originalLooks';
+import { draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines';
+import { ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -98,8 +100,8 @@ describe('withLookBrief: "Start a comic like this" writes its lines into the ide
 
 describe('the look actions an End card links to (STY-5)', () => {
   it('Start a comic like this opens New comic led by the look; Use this look opens the Library sheet', () => {
-    expect(lookActionHrefs('DSOriginalWest001')).toEqual({ start: '/?view=dashboard&look=DSOriginalWest001', use: '/?view=gallery&uselook=DSOriginalWest001' });
-    expect(lookActionHrefs('a b&c')).toEqual({ start: '/?view=dashboard&look=a%20b%26c', use: '/?view=gallery&uselook=a%20b%26c' });
+    expect(lookActionHrefs('DSOriginalWest001')).toEqual({ start: '/?view=dashboard&look=DSOriginalWest001', use: '/?view=gallery&uselook=DSOriginalWest001', design: '/?view=dashboard&design=DSOriginalWest001' });
+    expect(lookActionHrefs('a b&c')).toEqual({ start: '/?view=dashboard&look=a%20b%26c', use: '/?view=gallery&uselook=a%20b%26c', design: '/?view=dashboard&design=a%20b%26c' });
     expect(LOOK_ACTIONS.useLabel('West of the Glass Hills')).toBe('Use the look of West of the Glass Hills');
     expect(LOOK_ACTIONS.startLabel('West of the Glass Hills')).toBe('Start a comic like West of the Glass Hills');
   });
@@ -154,5 +156,63 @@ describe('lookStyleSource: Start a comic like this carries the real look while t
     expect(createStyleSource('DSOriginalWest001', idea, 'simple', 2)).toBeUndefined();
     expect(createStyleSource('DSOriginalWest001', idea, 'handmade')).toBeUndefined();
     expect(createStyleSource(undefined, idea, 'simple')).toBeUndefined();
+  });
+});
+
+describe('Use this page design (LAY-5)', () => {
+  it('writes the format line and the Design, Layout and Page shape lines: ids and page shapes only', () => {
+    const west = originalDesign('DSOriginalWest001')!;
+    // The lines name the book's own design: its title, family and page shape in the one catalog (originalDesigns.ts).
+    expect(ORIGINAL_DESIGNS['glass-hills'].title).toBe('West of the Glass Hills');
+    expect(ORIGINAL_DESIGNS['glass-hills']).toMatchObject({ family: 'cinematic', aspect: '16:9' });
+    expect(west.brief.split('\n')).toEqual([originalLook('DSOriginalWest001')!.brief.split('\n')[0], 'Design: glass-hills', 'Layout: cinematic', 'Page shape: 16:9']);
+    expect(draftDesignOf(west.brief)).toBe('glass-hills');
+    expect(draftLayoutOf(west.brief)).toEqual({ layoutFamily: 'cinematic', pageAspect: '16:9' });
+    expect(originalDesign('DSOriginalFox0001')?.brief).toContain('Design: fox\nLayout: quiet\nPage shape: 2:3');
+    for (const held of ['DSOriginalTide001', 'DSOriginalBubl001', 'nope']) expect(originalDesign(held)).toBeUndefined();
+  });
+
+  it('replaces the look brief\'s Format, Layout and Page shape lines (one of each) and keeps its Art direction', () => {
+    const look = originalLook('DSOriginalWest001')!.brief;
+    const design = originalDesign('DSOriginalWest001')!.brief;
+    const idea = withLookBrief(withLookBrief('A ranger and her map.', look), design);
+    for (const label of ['Format:', 'Layout:', 'Page shape:', 'Design:']) expect(idea.split('\n').filter((l) => l.startsWith(label))).toHaveLength(1);
+    expect(idea).toContain('Art direction:');
+    expect(idea).toContain('Page shape: 16:9');
+    expect(withLookBrief(idea, design)).toBe(idea);
+  });
+
+  it('crosses to New comic by `design=` or this tab, as the design pick; the look stays the look', () => {
+    window.history.replaceState(null, '', '/?view=dashboard&design=DSOriginalWest001');
+    expect(pendingOriginalPick()).toEqual({ slug: 'DSOriginalWest001', kind: 'design' });
+    expect(pendingOriginalLook()).toBeUndefined();
+    window.history.replaceState(null, '', '/');
+    rememberOriginalLook('DSOriginalWest001', 'design');
+    expect(pendingOriginalPick()).toEqual({ slug: 'DSOriginalWest001', kind: 'design' });
+    rememberOriginalLook('DSOriginalWest001');
+    expect(pendingOriginalPick()).toEqual({ slug: 'DSOriginalWest001', kind: 'look' });
+    rememberOriginalLook();
+    expect(pendingOriginalPick()).toBeUndefined();
+  });
+
+  it("a page design picked after a look keeps the look: the comic still starts in it, even from another book", () => {
+    // "Start a comic like this" on West of the Glass Hills, then "Use this page design" on The Fox (as App holds it).
+    let picks = libraryPicksFrom({ slug: 'DSOriginalWest001', kind: 'look' });
+    let idea = withLookBrief('Two riders cross the hills.', lookBriefOf(picks.pick!.slug, picks.pick!.kind)!);
+    picks = withLibraryPick(picks, { slug: 'DSOriginalFox0001', kind: 'design' });
+    expect(picks).toEqual({ pick: { slug: 'DSOriginalFox0001', kind: 'design' }, lookSlug: 'DSOriginalWest001' });
+    idea = withLookBrief(idea, lookBriefOf(picks.pick!.slug, picks.pick!.kind)!);
+    expect(idea).toContain('Design: fox');
+    expect(createStyleSource(picks.lookSlug, idea)).toEqual({ kind: 'original', key: 'glass-hills' });
+    // A new look replaces it; a design alone (or from an End card link) starts with no look of a book.
+    expect(withLibraryPick(picks, { slug: 'DSOriginalFox0001', kind: 'look' })).toEqual({ pick: { slug: 'DSOriginalFox0001', kind: 'look' }, lookSlug: 'DSOriginalFox0001' });
+    expect(libraryPicksFrom({ slug: 'DSOriginalFox0001', kind: 'design' })).toEqual({ pick: { slug: 'DSOriginalFox0001', kind: 'design' }, lookSlug: undefined });
+    expect(libraryPicksFrom(undefined)).toEqual({});
+  });
+
+  it('names the button by the book', () => {
+    expect(LOOK_ACTIONS.design).toBe('Use this page design');
+    expect(LOOK_ACTIONS.designLabel('Four Letters and a Hat Shop')).toBe("Use Four Letters and a Hat Shop's page design");
+    expect(LOOK_ACTIONS.designLabel('The Harbor That Listened')).toBe("Use Harbor That Listened's page design");
   });
 });

@@ -16,18 +16,19 @@
 //  - Images are referenced by storage path (AssetRef.path), never inlined as base64.
 //  - New optional top-level fields are read only through accessors (R9).
 
-import type { LetteringStyle, LetterStylePatch } from './lettering/style.js';
+import type { LetteringPresetId, LetteringStyle, LetterStylePatch } from './lettering/style.js';
 import type { AssessedRating, ContentRating, SafetyCategory, SafetyStatus, SafetyVerdict } from './safety.js';
 import type { PublishRequest, PublicationMirror } from './publication.js';
 import type { StudioMode } from './capabilities.js';
 import { isVoiceChoice, type VoiceChoice } from './voice.js';
-import { DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
+import { BASE_LETTERING_PRESET_IDS, DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
 import { pageContextHash } from './continuity.js';
 import { drawnLookOf } from './style/drawnLook.js';
-import { CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
+import { designFrameStyle } from './composition/designs.js';
+import { COMPOSE_LIMITS, CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
 import { normalizeOutageOption, type OutageOption } from './modelHealth.js';
 import { normalizeComicResearch, type ComicResearchResults } from './research.js';
 import { normalizeCreditCard, type CreditCard } from './credit.js';
@@ -475,6 +476,103 @@ export interface Format {
   colorMode: ColorMode;
   /** BCP-47 language for dialogue (default 'en'). The SOURCE language of every translation. */
   language: string;
+  /** Composed pages (docs/features/page-compositions.md): the family the Director lays pages out in. Absent on older
+   *  comics (today's row layouts, untouched). Normalized, never hashed. */
+  layoutFamily?: LayoutFamilyId;
+  /** How much the Director varies the pages: one family (steady), its family plus Classic (varied), any family (bold). */
+  layoutVariety?: LayoutVariety;
+}
+
+// ── Composed pages (LAY-1; docs/features/page-compositions.md) ──────────────────────────────────────────────────
+
+/** The page's moment: what the Director lays it out for. */
+export const LAYOUT_BEATS = ['open', 'establish', 'talk', 'build', 'action', 'reveal', 'quiet', 'montage', 'turn', 'climax', 'close'] as const;
+export type LayoutBeat = (typeof LAYOUT_BEATS)[number];
+/** The nine composition families (shared/comic/composition/catalog.ts). */
+export const LAYOUT_FAMILY_IDS = ['classic', 'editorial', 'manga', 'cinematic', 'action', 'quiet', 'picturebook', 'webtoon', 'strip'] as const;
+export type LayoutFamilyId = (typeof LAYOUT_FAMILY_IDS)[number];
+export const LAYOUT_VARIETIES = ['steady', 'varied', 'bold'] as const;
+export type LayoutVariety = (typeof LAYOUT_VARIETIES)[number];
+
+/** A composition's free parameters (bounded; COMPOSE_LIMITS): the split between tiers, mirror, the star picture. */
+export interface CompositionParams {
+  /** 0.3–0.7: where the main split sits (a tier's share of the page). */
+  split?: number;
+  mirror?: true;
+  /** 1-based panel that is the star (the hero slot). */
+  hero?: number;
+  /** LAY-3 Breathing room: the extra white between pictures (page units, 0–COMPOSE_LIMITS.spaceMax). */
+  space?: number;
+}
+
+/** LAY-3: the composition id of a page laid out by hand (no catalog entry; its frames are its layout). */
+export const CUSTOM_COMPOSITION = 'custom';
+
+/** A composed cell's shape (LAY-2): a convex polygon in its frame's units (x0,y0,x1,y1,…; 3–8 points), or an ellipse. */
+export type CellShape = { kind: 'poly'; pts: number[] } | { kind: 'ellipse' };
+/** How a cell meets the page: a straight edge (the default), a slanted cut, an open (borderless, fading) edge or a bleed. */
+export type CellEdge = 'straight' | 'slant' | 'open' | 'bleed';
+export const CELL_EDGES: readonly CellEdge[] = ['straight', 'slant', 'open', 'bleed'];
+/** An offset drop shadow under every framed picture of the page (page units; COMPOSE_LIMITS.shadowMax). */
+export interface CellShadow {
+  dx: number;
+  dy: number;
+  /** #rrggbb */
+  color: string;
+}
+
+/**
+ * A page's composition: a catalog id, who chose it (the Director or the person) and the beat it serves. Its "why" line
+ * is written from the catalog and the beat (composition/why.ts), never stored. Absent on older pages. Not hashed: the
+ * page's layout sentence and panel sizes (which are) carry the drawing. LAY-2: a cells composition also stores its
+ * shapes, edges and shadow keyed by panel id (page level, so a `page_frames` from an older tab never strips them).
+ * Zones are LAY-4's and are not written yet.
+ */
+export interface PageComposition {
+  id: string;
+  v: 1;
+  by: 'director' | 'person';
+  beat?: LayoutBeat;
+  params?: CompositionParams;
+  shapes?: Record<string, CellShape>;
+  edges?: Record<string, CellEdge>;
+  shadow?: CellShadow;
+}
+
+// ── LAY-4 page designs: a plate drawn around each page (paper, margins, running head, page number, words under the
+// art). Ids and enums only; the catalog is shared/comic/composition/designs.ts. Never part of any spec hash. ──
+/** The Studio Originals' captured designs (LAY-5): ids equal the publishable Original keys, never a held book's. */
+export type OriginalDesignId = 'orchard' | 'fox' | 'table-nine' | 'harbor' | 'margin' | 'parrots' | 'glass-hills' | 'night-atlas' | 'hat-shop';
+export const ORIGINAL_DESIGN_IDS: readonly OriginalDesignId[] = ['orchard', 'fox', 'table-nine', 'harbor', 'margin', 'parrots', 'glass-hills', 'night-atlas', 'hat-shop'];
+export type PageDesignId = 'studio' | 'classic' | 'picturebook' | 'editorial' | 'story_under' | 'manga_margin' | 'poster' | OriginalDesignId;
+export const PAGE_DESIGN_IDS: readonly PageDesignId[] = ['studio', 'classic', 'picturebook', 'editorial', 'story_under', 'manga_margin', 'poster', ...ORIGINAL_DESIGN_IDS];
+export type PaperId = 'white' | 'cream' | 'newsprint' | 'mist' | 'kraft';
+export const PAPER_IDS: readonly PaperId[] = ['white', 'cream', 'newsprint', 'mist', 'kraft'];
+/** Where the words go: in balloons (today), or into a band under the art (story text, captions, name-tagged lines). */
+export type DesignWords = 'balloons' | 'tagged_strips' | 'prose_under' | 'captions_under';
+export const DESIGN_WORDS: readonly DesignWords[] = ['balloons', 'tagged_strips', 'prose_under', 'captions_under'];
+export type DesignType = 'comic' | 'book' | 'editorial' | 'handwritten';
+export const DESIGN_TYPES: readonly DesignType[] = ['comic', 'book', 'editorial', 'handwritten'];
+export type DesignFrames = 'clean' | 'brush' | 'rough' | 'none' | 'soft' | 'shadow';
+export const DESIGN_FRAMES: readonly DesignFrames[] = ['clean', 'brush', 'rough', 'none', 'soft', 'shadow'];
+export type DesignFolio = 'outer' | 'center' | 'none';
+export const DESIGN_FOLIOS: readonly DesignFolio[] = ['outer', 'center', 'none'];
+export type DesignHead = 'title' | 'title_chapter' | 'none';
+export const DESIGN_HEADS: readonly DesignHead[] = ['title', 'title_chapter', 'none'];
+
+/** A comic's page design: a catalog id and the person's tweaks (each absent = the design's own). */
+export interface PageDesign {
+  id: PageDesignId;
+  paper?: PaperId;
+  grain?: boolean;
+  words?: DesignWords;
+  type?: DesignType;
+  frames?: DesignFrames;
+  folio?: DesignFolio;
+  head?: DesignHead;
+  /** The balloon lettering look the comic had before a design's Type first changed it: picking Classic puts it back
+   *  (a base look id only; never published). */
+  letteringBefore?: LetteringPresetId;
 }
 
 /** Raw material the user supplied (a pasted script, story, or notes). */
@@ -862,6 +960,8 @@ export interface Page {
   /** The page's animation: clips (≤ MOTION_LIMITS.clipsPerPage), a camera move per panel, a hold. Only the `motion` and
    *  `page_motion` ops change it (the generic `page` op strips it). A clip whose target is gone is inert. */
   motion?: PageMotion;
+  /** Composed pages (LAY-1): the composition the page is laid out in (layout and sizes agree with it). */
+  composition?: PageComposition;
 }
 
 // ── Ship 2 (K2a; pro plan §5.2): panels as objects, consistency, staleness parts ─────────────────────────────
@@ -934,13 +1034,16 @@ export interface PanelCut {
   crosses?: true;
 }
 export type PanelCutsStatus = 'ok' | 'unsure' | 'mismatch';
-export type PanelCutsBy = 'detect' | 'vision' | 'both' | 'user' | 'estimate';
+/** 'guide' (LAY-2): measured against the cells a composed page was drawn into (server panelize/cells.ts measureCells). */
+export type PanelCutsBy = 'detect' | 'vision' | 'both' | 'user' | 'estimate' | 'guide';
 export interface PanelCuts {
   status: PanelCutsStatus;
   by: PanelCutsBy;
   at: number;
   /** ≤ EDITOR_LIMITS.maxCuts. */
   cuts: PanelCut[];
+  /** By 'guide': 'loose' (composed with slack: a panel is cropped tight) or 'off' (the page didn't follow its layout and
+   *  is shown as drawn); absent = followed. */
   note?: string;
 }
 
@@ -1785,7 +1888,36 @@ export type Card =
   // --- use what's already yours (STY-4): a picture a rule keeps out, with one sentence and the closest looks ---
   | SourceNoteCard
   // --- same hand on every page (STY-3): page 1 missed the drawings in Exactly; the run waits on the person ---
-  | StyleCheckCard;
+  | StyleCheckCard
+  // Composed pages (LAY-1): what a layout tool changed, before and after, with Undo while the pages are unchanged.
+  | LayoutChangeCard;
+
+/** One page's layout as a layout change left it (numbers, catalog ids and the page's own row sentence). */
+export interface LayoutSnapshot {
+  layout: string;
+  sizes: PanelSize[];
+  composition?: PageComposition;
+  /**
+   * LAY-2: each panel's frame box (null: no frame), only when some panel had one (a cells layout's planned frames, a
+   * page shown in its frames). The card's Undo puts them back with the sentence, so a page is never left with one
+   * layout's frames under another layout's name.
+   */
+  frames?: (Box | null)[];
+}
+
+/** The layout tools' card (set_page_layout, shuffle_layout, arrange_book, set_page_design): before/after mini pages and one Undo. */
+export interface LayoutChangeCard {
+  type: 'layout_change';
+  id: string;
+  changes: { pageId: string; n: number; before: LayoutSnapshot; after: LayoutSnapshot }[];
+  /** arrange_book: the family and variety the book changed to (and from). */
+  family?: { before?: LayoutFamilyId; after: LayoutFamilyId; variety?: LayoutVariety; beforeVariety?: LayoutVariety };
+  /**
+   * set_page_design (LAY-5): the comic's page design before and after (null: Classic, the pages as drawn), and the
+   * balloon lettering look the pick changed with it (its Type's pairing), so the card's Undo puts both back.
+   */
+  design?: { before: PageDesign | null; after: PageDesign | null; letterBefore?: LetteringPresetId; letterAfter?: LetteringPresetId };
+}
 
 /**
  * "Your drawings ↔ Page 1": posted when page 1 of a run missed the drawings in Exactly and the rest paused. `rest`: the
@@ -1941,6 +2073,8 @@ export interface ComicDoc {
   memory?: string;
   /** Always filled by normalizeDoc; read via letterStyleOf(). */
   letterStyle?: LetteringStyle;
+  /** LAY-4: the page design drawn around every page (absent = Classic: the page as drawn, exactly as before). */
+  pageDesign?: PageDesign;
   book?: BookSettings;
   reader?: ReaderSettings;
   /** Newest first, cap MAX_ARCHIVE (oldest unstarred + unreferenced evicted). */
@@ -2172,7 +2306,7 @@ export const normalizePanelFrame = (raw: unknown): PanelFrame | undefined => {
 };
 
 const CUT_STATUSES: readonly PanelCutsStatus[] = ['ok', 'unsure', 'mismatch'];
-const CUT_BY: readonly PanelCutsBy[] = ['detect', 'vision', 'both', 'user', 'estimate'];
+const CUT_BY: readonly PanelCutsBy[] = ['detect', 'vision', 'both', 'user', 'estimate', 'guide'];
 
 /** A well-formed PanelCut (image-normalized box), or undefined. */
 export const normalizePanelCut = (raw: unknown): PanelCut | undefined => {
@@ -2937,7 +3071,127 @@ const normalizePageShip2 = (page: Page): Page => {
     else delete page.motion;
   }
   if (page.balloons.some((b) => isObject(b) && ('rot' in b || 'minH' in b))) page.balloons = page.balloons.map(normalizeBalloonShip2);
+  // Composed pages (LAY-1): only when present (old pages unchanged).
+  if (page.composition !== undefined) {
+    const composition = normalizePageComposition(page.composition, page.panels.length, page.panels.map((p) => p.id));
+    if (composition) page.composition = composition;
+    else delete page.composition;
+  }
   return page;
+};
+
+/** A catalog id's shape (the catalog itself is checked where ids arrive: the sanitizer, the tools, the draft). */
+const COMPOSITION_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
+
+const SHAPE_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const round4n = (v: number) => Math.round(v * 10000) / 10000;
+
+/** A convex polygon (3–COMPOSE_LIMITS.polyPoints points in 0..1), or undefined. Points keep their order. */
+const normalizeCellShape = (raw: unknown): CellShape | undefined => {
+  if (!isObject(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (r.kind === 'ellipse') return { kind: 'ellipse' };
+  if (r.kind !== 'poly' || !Array.isArray(r.pts)) return undefined;
+  const pts = r.pts;
+  if (pts.length % 2 !== 0 || pts.length < 6 || pts.length > 2 * COMPOSE_LIMITS.polyPoints) return undefined;
+  if (!pts.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1)) return undefined;
+  const xy = (pts as number[]).map(round4n);
+  // Convex: every turn has the same sign (collinear turns allowed), and the polygon has area.
+  const n = xy.length / 2;
+  let sign = 0;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = [xy[2 * i], xy[2 * i + 1]];
+    const [bx, by] = [xy[(2 * i + 2) % xy.length], xy[(2 * i + 3) % xy.length]];
+    const [cx, cy] = [xy[(2 * i + 4) % xy.length], xy[(2 * i + 5) % xy.length]];
+    const turn = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+    area += ax * by - bx * ay;
+    if (Math.abs(turn) < 1e-9) continue;
+    const s = Math.sign(turn);
+    if (sign && s !== sign) return undefined;
+    sign = s;
+  }
+  if (Math.abs(area) / 2 < 0.05) return undefined;
+  return { kind: 'poly', pts: xy };
+};
+
+/** Per-panel values kept only for this page's panels (in panel order), or any safe key when the ids are not known. */
+const perPanel = <T>(raw: unknown, panelIds: readonly string[] | undefined, read: (v: unknown) => T | undefined): Record<string, T> | undefined => {
+  if (!isObject(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const keys = panelIds ? panelIds.filter((id) => Object.prototype.hasOwnProperty.call(src, id)) : Object.keys(src).filter((k) => SHAPE_KEY_RE.test(k));
+  const out: Record<string, T> = {};
+  for (const k of keys.slice(0, EDITOR_LIMITS.maxCuts)) {
+    const v = read(src[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+};
+
+/**
+ * A page's composition kept or dropped whole: a well-formed id, v 1, by director or person; a known beat; params
+ * clamped (split 0.3–0.7, hero a panel of this page, mirror only true). LAY-2 shapes / edges / shadow
+ * kept per panel id (convex polygons, known edge words, a clamped #rrggbb shadow). Idempotent; unknown keys go.
+ */
+export const normalizePageComposition = (raw: unknown, panels: number, panelIds?: readonly string[]): PageComposition | undefined => {
+  if (!isObject(raw)) return undefined;
+  const { id, by, beat, params, shapes, edges, shadow } = raw as Record<string, unknown>;
+  if (typeof id !== 'string' || !COMPOSITION_ID_RE.test(id) || (by !== 'director' && by !== 'person')) return undefined;
+  const out: PageComposition = { id, v: 1, by };
+  if (isOneOf(LAYOUT_BEATS, beat)) out.beat = beat;
+  if (isObject(params)) {
+    const p = params as Record<string, unknown>;
+    const next: CompositionParams = {};
+    if (typeof p.split === 'number' && Number.isFinite(p.split)) next.split = Math.round(Math.min(0.7, Math.max(0.3, p.split)) * 100) / 100;
+    if (p.mirror === true) next.mirror = true;
+    if (typeof p.hero === 'number' && Number.isInteger(p.hero) && p.hero >= 1 && p.hero <= Math.max(1, panels)) next.hero = p.hero;
+    if (typeof p.space === 'number' && Number.isFinite(p.space) && p.space > 0) next.space = Math.round(Math.min(COMPOSE_LIMITS.spaceMax, p.space) * 1000) / 1000;
+    if (Object.keys(next).length) out.params = next;
+  }
+  // LAY-2: a cells composition's shapes, edges and shadow (numbers, known words and panel ids only).
+  const shaped = perPanel(shapes, panelIds, normalizeCellShape);
+  if (shaped) out.shapes = shaped;
+  const edged = perPanel(edges, panelIds, (v) => (isOneOf(CELL_EDGES, v) && v !== 'straight' ? v : undefined));
+  if (edged) out.edges = edged;
+  if (isObject(shadow)) {
+    const sh = shadow as Record<string, unknown>;
+    const lim = COMPOSE_LIMITS.shadowMax;
+    const okN = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    if (okN(sh.dx) && okN(sh.dy) && typeof sh.color === 'string' && HEX_COLOR_RE.test(sh.color) && (sh.dx !== 0 || sh.dy !== 0)) {
+      out.shadow = { dx: round4n(Math.max(-lim, Math.min(lim, sh.dx))), dy: round4n(Math.max(-lim, Math.min(lim, sh.dy))), color: sh.color.toLowerCase() };
+    }
+  }
+  return out;
+};
+
+/**
+ * LAY-4: a page design kept only as catalog ids and known words (a stored design is never free text; unknown keys
+ * go). An unknown id drops the whole design (the page is then shown as drawn). Idempotent.
+ */
+export const normalizePageDesign = (raw: unknown): PageDesign | undefined => {
+  if (!isObject(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!isOneOf(PAGE_DESIGN_IDS, r.id)) return undefined;
+  const out: PageDesign = { id: r.id };
+  if (isOneOf(PAPER_IDS, r.paper)) out.paper = r.paper;
+  if (typeof r.grain === 'boolean') out.grain = r.grain;
+  if (isOneOf(DESIGN_WORDS, r.words)) out.words = r.words;
+  if (isOneOf(DESIGN_TYPES, r.type)) out.type = r.type;
+  if (isOneOf(DESIGN_FRAMES, r.frames)) out.frames = r.frames;
+  if (isOneOf(DESIGN_FOLIOS, r.folio)) out.folio = r.folio;
+  if (isOneOf(DESIGN_HEADS, r.head)) out.head = r.head;
+  if (isOneOf(BASE_LETTERING_PRESET_IDS, r.letteringBefore)) out.letteringBefore = r.letteringBefore;
+  return out;
+};
+
+/** The format's layout family and variety kept only when known (absent stays absent: older comics are unchanged). */
+const normalizeFormatLayout = (format: Format): Format => {
+  if (format.layoutFamily === undefined && format.layoutVariety === undefined) return format;
+  const next: Format = { ...format };
+  if (!isOneOf(LAYOUT_FAMILY_IDS, next.layoutFamily)) delete next.layoutFamily;
+  if (!isOneOf(LAYOUT_VARIETIES, next.layoutVariety)) delete next.layoutVariety;
+  return next;
 };
 
 const normalizeLine = (l: Line): Line => {
@@ -3508,7 +3762,7 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   doc.v = COMIC_DOC_VERSION;
   doc.rev = typeof input.rev === 'number' ? input.rev : 0;
   doc.brief = { ...base.brief, ...(input.brief || {}), notes: asArray<string>(input.brief?.notes) };
-  doc.format = { ...DEFAULT_FORMAT, ...(input.format || {}) };
+  doc.format = normalizeFormatLayout({ ...DEFAULT_FORMAT, ...(input.format || {}) });
   doc.source = { ...(input.source || {}) };
   const style = (input.style || {}) as Partial<StyleBible>;
   doc.style = {
@@ -3552,6 +3806,10 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   // ── v5 additions: explicit assignment (R3) ──
   // missing/invalid → { presetId: 'classic' } (NO auto). Load: Pro keys and `named` a newer build stored are kept.
   doc.letterStyle = sanitizeLetteringStyle(input.letterStyle, { keepStoredPro: true });
+  // LAY-4: kept only when well formed (absent stays absent: older comics are unchanged).
+  const pageDesign = normalizePageDesign(input.pageDesign);
+  if (pageDesign) doc.pageDesign = pageDesign;
+  else delete doc.pageDesign;
   doc.book = pickBook(input.book); // storybook plates default is applied only on create / set_format
   doc.reader = pickReader(input.reader);
   doc.archive = asArray<ArchivedVersion>(input.archive).filter(
@@ -3615,8 +3873,13 @@ export const imageModelOf = (doc: ComicDoc): ImageModelLock | undefined => doc.i
 // --- Ship 2 (K2a; pro plan §5.2) ---
 export const scenesOf = (doc: Pick<ComicDoc, 'scenes'>): Scene[] => doc.scenes ?? [];
 export const consistencyOf = (doc: Pick<ComicDoc, 'consistency'>): ConsistencySettings => doc.consistency ?? {};
-/** The page's full frame style (each missing field is its DEFAULT_FRAME_STYLE value). */
-export const frameStyleOf = (page: Pick<Page, 'frameStyle'>): FrameStyle => (page.frameStyle ? { ...DEFAULT_FRAME_STYLE, ...page.frameStyle } : DEFAULT_FRAME_STYLE);
+/**
+ * The page's full frame style: its own stored frame style (each missing field is its DEFAULT_FRAME_STYLE value); else,
+ * with the comic passed, its page design's frame look (LAY-4: border, corners, paper; gutter and margin stay the
+ * defaults, so no stored frame moves); else DEFAULT_FRAME_STYLE. Without a design this is exactly as before.
+ */
+export const frameStyleOf = (page: Pick<Page, 'frameStyle'>, doc?: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format' | 'style'>): FrameStyle =>
+  page.frameStyle ? { ...DEFAULT_FRAME_STYLE, ...page.frameStyle } : designFrameStyle(doc) ?? DEFAULT_FRAME_STYLE;
 /** Every stored overlay of the page, opaque ones included (ids, caps, paths). To draw or list them use knownLayersOf. */
 export const layersOf = (page: Pick<Page, 'layers'>): PageLayer[] => page.layers ?? [];
 /** The page's motion clips (Pro Edit; empty when it has none). */

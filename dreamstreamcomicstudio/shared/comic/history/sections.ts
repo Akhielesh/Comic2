@@ -72,6 +72,7 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   format: 'meta',
   planStatus: 'meta',
   letterStyle: 'meta',
+  pageDesign: 'meta',
   book: 'meta',
   reader: 'meta',
   planInputHash: 'meta',

@@ -13,6 +13,7 @@ import {
   Crop,
   EyeOff,
   Layers,
+  LayoutGrid,
   Plus,
   RefreshCw,
   Sparkles,
@@ -34,6 +35,7 @@ export type ClipAction =
   | 'compare'
   | 'redraw'
   | 'fit'
+  | 'panels'
   | 'duplicate'
   | 'insert'
   | 'write'
@@ -77,6 +79,8 @@ export function clipMenuItems(
     pageCount: number;
     price?: (usd: number) => string;
     writeUsd?: number;
+    /** "Make panels editable" (free; board/cellsModel.ts makeEditableView): shown when given, waiting when disabled. */
+    editable?: { disabled: boolean; reason?: string } | null;
   }
 ): ClipMenuItem[] {
   const price = opts.price ?? failClosedMoney;
@@ -116,6 +120,7 @@ export function clipMenuItems(
   if (clip.versions > 0) items.push({ action: 'versions', label: `Versions (${clip.versions})`, meta: 'Free', icon: icon(Layers), shortcut: 'V' });
   if (clip.versions > 1) items.push({ action: 'compare', label: 'Compare versions…', meta: 'Free', icon: icon(SplitSquareHorizontal) });
   if (clip.mismatch) items.push({ action: 'fit', label: `Fit to ${clip.mismatch.want}`, meta: 'Free', icon: icon(Crop), disabled: clip.busy, reason: busyReason });
+  if (page && opts.editable) items.push({ action: 'panels', label: 'Make panels editable', meta: 'Free', icon: icon(LayoutGrid), disabled: opts.editable.disabled, reason: opts.editable.reason });
   if (page?.panels.length) {
     items.push({
       action: 'redraw',

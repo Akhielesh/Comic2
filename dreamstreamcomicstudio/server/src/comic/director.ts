@@ -8,7 +8,9 @@
 // The director never sees or writes image prompts; the job runner compiles those from
 // the doc. See docs/features/comic-studio-v4.md §6.8.
 
-import { castKindOf, newId, totalPanels, isPageStale, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset } from '../../../shared/comic/doc.js';
+import { compositionOf } from '../../../shared/comic/composition/choose.js';
+import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
+import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type PageDesignId, type RefAsset } from '../../../shared/comic/doc.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
 import { cardSettle, finishingPicks, isPassed, matchChoices, normalizeAnswer, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
 import { STEER_LIMITS, type StudioFocus } from '../../../shared/comic/events.js';
@@ -61,6 +63,9 @@ import { applySimpleDefaults, SIMPLE_START_RULE, simpleStartOf } from './simpleS
 import { proposeWorkPlan, refreshOfferedBook } from './workPlan.js';
 import { quoteStyleRead } from './style/readRun.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
+import { compositionById } from '../../../shared/comic/composition/catalog.js';
+import { LAYOUT_FAMILIES } from '../../../shared/comic/composition/family.js';
+import { designEntry } from '../../../shared/comic/composition/designs.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import { sourceWords as sourceRuleWords } from '../../../shared/comic/style/sourceWords.js';
@@ -354,6 +359,10 @@ function summaryBody(doc: ComicDoc, compact: boolean, book = ''): string {
     `Format: ${f.kind}, ${f.pageCount} page${f.pageCount === 1 ? '' : 's'}, ${f.pageAspect}, panels/page ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, language ${f.language}`
   );
   if (book) lines.push(book);
+  // Composed pages (page-compositions.md): the family, and the rule that layouts are decided, never asked (materialGaps
+  // never raises one). Books without a family read exactly as before.
+  const family = isComposed(doc) ? familyWords(f) : undefined;
+  if (family) lines.push(`Layouts: ${family}. You lay out each page for its moment (free); never ask the person about layouts.`);
 
   const s = doc.style;
   const options = s.options.length ? ` | options: ${s.options.map((o) => `“${clip(o.name, 40)}” ${renderWord(o.render.status)} [${o.id}]`).join(', ')}` : '';
@@ -384,7 +393,8 @@ function summaryBody(doc: ComicDoc, compact: boolean, book = ''): string {
       const a = p.render.status === 'ready' ? p.render.asset : undefined;
       const shape = a && !aspectMatches(f.pageAspect, a.w, a.h) && a.w && a.h ? `, drawn ${aspectFromSize(a.w, a.h)}` : '';
       const status = `[${renderWord(p.render.status, isPageStale(doc, p))}${shape}${typeof p.render.qc?.score === 'number' ? `, qc ${p.render.qc.score.toFixed(2)}` : ''}]`;
-      lines.push(compact ? `- p${p.n} ${status}` : `- p${p.n} ${status} ${clip(p.summary, 110)} (${p.panels.length} panels)`);
+      const laidOut = family ? compositionOf(doc, p) : undefined;
+      lines.push(compact ? `- p${p.n} ${status}` : `- p${p.n} ${status} ${clip(p.summary, 110)} (${p.panels.length} panels${laidOut ? `, ${laidOut.name}` : ''})`);
     }
   } else {
     lines.push('Plan: none yet');
@@ -468,6 +478,20 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       // Studio Original's title). Never a person.
       const looks = (card.looks ?? []).map(lookNameOf).filter(Boolean).join(' / ');
       return `[couldn't use that picture: ${sourceRuleWords(card.code, card.limit)}${looks ? ` closest looks offered: ${looks}` : ''}]`;
+    }
+    case 'layout_change': {
+      // A free layout change (LAY-1): which pages took which composition, by catalog name; the book's family when it moved.
+      const pages = (Array.isArray(card.changes) ? card.changes : [])
+        .slice(0, 8)
+        .map((c) => `page ${c.n} ${compositionById(c.after?.composition?.id ?? '')?.name ?? 'its own layout'}`)
+        .join(', ');
+      const fam = card.family?.after ? `; pages now ${LAYOUT_FAMILIES[card.family.after]?.name ?? card.family.after}${card.family.variety ? `, ${card.family.variety}` : ''}` : '';
+      // LAY-5: a page design change names the catalog labels only (ids and labels, never free text).
+      if (card.design) {
+        const label = (d: { id: string } | null) => (d && PAGE_DESIGN_IDS.includes(d.id as PageDesignId) ? designEntry(d.id as PageDesignId).label : 'Classic (the pages as drawn)');
+        return `[changed the page design (free): ${label(card.design.before)} → ${label(card.design.after)}${pages ? `; layouts: ${pages}` : ''}${fam}${tail}]`;
+      }
+      return `[changed the page layout (free): ${pages || 'no pages'}${fam}${tail}]`;
     }
     case 'draft_offer':
       // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.

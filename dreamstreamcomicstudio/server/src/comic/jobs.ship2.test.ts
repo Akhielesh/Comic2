@@ -19,7 +19,7 @@ import type { PriceBook } from '../../../shared/comic/modelLock.js';
 import { harbourComic } from '../../../shared/comic/__fixtures__/consistencyBooks.js';
 import { ACTION_HANDLERS, CORE_ACTION_TYPES } from './actions/index.js';
 import { ENRICH_USD_PER_PAGE } from './actions/consistency.js';
-import { FIX_PANEL_NOT_AVAILABLE, compileFixPanel, finishFixPanel, fixPanelMeta, fixPanelProblem } from './actions/panelFix.js';
+import { compileFixPanel, finishFixPanel, fixPanelMeta, fixPanelProblem } from './actions/panelFix.js';
 import { boardForCheck } from './consistency/contactSheet.js';
 import { withFindings } from './consistency/findings.js';
 import { runDrawsAnchors, scheduleRun } from './consistency/schedule.js';
@@ -133,6 +133,14 @@ const drawnDoc = (): ComicDoc => {
   doc.cast = doc.cast.map((c) => ({ ...c, sheet: { status: 'ready', asset: drawn(`sheet-${c.id}`), history: [] } }));
   doc.pages[0] = { ...doc.pages[0], render: { status: 'ready', asset: drawn('p1'), history: [], qc: { ...QC }, cuts: CUTS } };
   doc.settings = { ...doc.settings, confirm: 'always' };
+  return doc;
+};
+/** The same frames, confirmed by the person: every panel is a verified rectangle (shared panelEditBounds). */
+const USER_CUTS: PanelCuts = { ...CUTS, by: 'user' };
+/** drawnDoc whose page 1 frames are confirmed, so a panel of it can be fixed. */
+const fixableDoc = (): ComicDoc => {
+  const doc = drawnDoc();
+  doc.pages[0] = { ...doc.pages[0], render: { ...doc.pages[0].render, cuts: USER_CUTS } };
   return doc;
 };
 const spendEntries = (doc: ComicDoc) => doc.spend.entries.filter((e) => e.usd > 0);
@@ -374,12 +382,12 @@ describe('RenderRun honours the schedule (schedule.ts → `after`)', () => {
 });
 
 describe('the new spend actions go through the existing gate (zero paid calls)', () => {
-  it('fix_panel: the stub refuses it before any quote, gate or spend', async () => {
+  it('fix_panel: a panel without verified edges (detector cuts, an old check) is refused before any quote, gate or spend', async () => {
     const session = newSession(drawnDoc());
     const ctx = testContext(session);
     const started = await startAction(ctx, { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: 'Make the scarf red' } as never, { confirmed: true });
     await started.done;
-    expect(started.outcome).toMatchObject({ status: 'blocked', message: FIX_PANEL_NOT_AVAILABLE });
+    expect(started.outcome).toMatchObject({ status: 'blocked', message: expect.stringMatching(/^This panel has no verified rectangular boundary yet\./) });
     expect(session.doc.gate).toBeNull();
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(ctx.billingFake.reserves).toHaveLength(0);
@@ -469,9 +477,8 @@ describe('the new spend actions go through the existing gate (zero paid calls)',
     expect(spendEntries(session.doc)).toEqual([]);
   });
 
-  it('the free actions reach their stubs, which say so and change nothing', async () => {
+  it('the free actions reach their stubs, which say so and change nothing (panelize_page is built: actions/panels.test.ts)', async () => {
     for (const action of [
-      { type: 'panelize_page', pageId: 'pg_1' },
       { type: 'rebind_panels', pageId: 'pg_1', order: [2, 1, 3] },
       { type: 'apply_finding', pageId: 'pg_1', findingId: 'f_1' },
       { type: 'flatten_page', pageId: 'pg_1' }
@@ -494,7 +501,7 @@ describe('the new spend actions go through the existing gate (zero paid calls)',
   });
 });
 
-describe('fix_panel through the run engine (B8 hooks mocked): generated references, paste-back, version meta', () => {
+describe('fix_panel through the run engine (hooks faked): generated references, paste-back, version meta', () => {
   const compiled = (doc: ComicDoc) => {
     const { spec, resolution } = resolveJobFor(runPinOf(doc), 'panel');
     return {
@@ -509,10 +516,11 @@ describe('fix_panel through the run engine (B8 hooks mocked): generated referenc
     };
   };
 
-  it('no panel crop can be made (raster stub): the job fails before any reservation or image call', async () => {
+  it('no panel crop can be made (an unreadable page): the job fails before any reservation or image call', async () => {
     vi.mocked(fixPanelProblem).mockReturnValue(null);
     vi.mocked(compileFixPanel).mockImplementation((doc) => compiled(doc) as never);
-    const doc = drawnDoc();
+    vi.mocked(cropForPanel).mockResolvedValue(null);
+    const doc = fixableDoc();
     doc.settings = { ...doc.settings, confirm: 'never' };
     const session = newSession(doc);
     const ctx = testContext(session);
@@ -532,7 +540,7 @@ describe('fix_panel through the run engine (B8 hooks mocked): generated referenc
     vi.mocked(cropForPanel).mockResolvedValue('data:image/png;base64,CROP');
     vi.mocked(finishFixPanel).mockImplementation(async ({ base }) => `${await base()}#pasted`);
     vi.mocked(fixPanelMeta).mockImplementation((doc) => ({ cuts: doc.pages[0].render.cuts }));
-    const doc = drawnDoc();
+    const doc = fixableDoc();
     doc.settings = { ...doc.settings, confirm: 'never' };
     const session = newSession(doc);
     const ctx = testContext(session);
@@ -545,7 +553,7 @@ describe('fix_panel through the run engine (B8 hooks mocked): generated referenc
     expect(ctx.callsFake.rows.at(-1)).toMatchObject({ kind: 'panel', outcome: 'ok', refs: 2 });
     const page = findPage(session.doc, 'pg_1')!;
     expect(page.render.asset!.path).not.toBe(own('p1'));
-    expect(page.render).toMatchObject({ status: 'ready', origin: 'edit', parentPath: own('p1'), cuts: CUTS, parts: partsOf(session.doc, page) });
+    expect(page.render).toMatchObject({ status: 'ready', origin: 'edit', parentPath: own('p1'), cuts: USER_CUTS, parts: partsOf(session.doc, page) });
     expect(page.render.history.map((v) => v.path)).toContain(own('p1'));
     const entry = session.doc.spend.entries.find((e) => e.label.startsWith('Panel 2 on page 1'))!;
     expect(entry).toMatchObject({ refs: 2, outcome: 'ok' });
@@ -559,7 +567,7 @@ describe('fix_panel through the run engine (B8 hooks mocked): generated referenc
       return { ...c, references: [...c.references, { label: 'Image 3: MAYA', path: own('sheet-gone') }] } as never;
     });
     vi.mocked(cropForPanel).mockResolvedValue('data:image/png;base64,CROP');
-    const doc = drawnDoc();
+    const doc = fixableDoc();
     doc.settings = { ...doc.settings, confirm: 'never' };
     const session = newSession(doc);
     const ctx = testContext(session);
@@ -581,7 +589,7 @@ describe('fix_panel through the run engine (B8 hooks mocked): generated referenc
     });
     vi.mocked(cropForPanel).mockResolvedValue('data:image/png;base64,CROP');
     vi.mocked(finishFixPanel).mockImplementation(async ({ base }) => `${await base()}#pasted`);
-    const doc = drawnDoc();
+    const doc = fixableDoc();
     doc.settings = { ...doc.settings, confirm: 'never' };
     const session = newSession(doc);
     const ctx = testContext(session);
@@ -596,7 +604,7 @@ describe('fix_panel through the run engine (B8 hooks mocked): generated referenc
     vi.mocked(fixPanelProblem).mockReturnValue(null);
     vi.mocked(compileFixPanel).mockImplementation((doc) => compiled(doc) as never);
     vi.mocked(cropForPanel).mockResolvedValue('data:image/png;base64,CROP');
-    const doc = drawnDoc();
+    const doc = fixableDoc();
     doc.settings = { ...doc.settings, confirm: 'never' };
     const session = newSession(doc);
     const ctx = testContext(session);

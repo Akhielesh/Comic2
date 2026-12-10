@@ -284,9 +284,10 @@ their handlers):
 
 | Action | Kind | Where it runs | Today (stub) |
 |---|---|---|---|
-| `fix_panel {pageId, panelId, mode, instruction?, region?}` | spend (image) | core: `jobs.ts startSpend` (quote, gate, budget, lock, preflight, reservation, `RenderRun.panelFix`) | `fixPanelProblem` refuses before any quote: "Fixing a single panel isn't available yet. Nothing was drawn or charged." |
+| `fix_panel {pageId, panelId, mode, instruction?, region?, safe?}` | spend (image) | core: `jobs.ts startSpend` (quote, gate, budget, lock, preflight, reservation, `RenderRun.panelFix`) | **Live (dr-panelfix):** modes `fix` and `redraw` draw one panel again and paste it into a new version of the page (`docs/features/pro-edit.md` §11). `fixPanelProblem` still refuses `draw` and `extend` with their reasons, and a panel without checked edges with the editor's reason |
 | `enrich_pages {pageIds}` | spend (text, `ENRICH_USD_PER_PAGE` = $0.006 a page before the markup) | `actions/consistency.ts`, through the gate like `translate` | a UI click is refused (`NOT_AVAILABLE`, nothing charged). Until the stub declares `unavailable` (below), a director start, or a click on a budget with less than the quote left, still shows its gate card first; approving it is refused the same way |
-| `panelize_page`, `rebind_panels`, `apply_finding`, `flatten_page` | free | `actions/{panels,consistency,editor}.ts` | refused with `NOT_AVAILABLE`, nothing changed |
+| `panelize_page {pageId}` | free | `actions/panels.ts` | **Live (LAY-2), for everyone:** "Make panels editable". A drawn page shown as one picture becomes its panels, looking the same: cuts from the drawing's own cuts, the page check's panel boxes, its white gutters (`panelize/cells.ts gutterScan`) or the layout it was drawn from, committed with the page in its frames as one `'user'` moment (one Undo). Refused while drawing, on a handmade book, with no drawing, or already in frames (`docs/features/page-compositions.md` § Make panels editable) |
+| `rebind_panels`, `apply_finding`, `flatten_page` | free | `actions/{consistency,editor}.ts` | refused with `NOT_AVAILABLE`, nothing changed |
 
 **Refused before any quote.** A registered handler may answer `unavailable(ctx, action)` with its refusal words
 (`jobs.ts PreQuoteCheck`). `runFeatureAction` asks it before the estimate and the gate, and `approveGate` before it
@@ -353,21 +354,21 @@ that keeps today's behaviour:
 
 | Seam | Owner | Stub behaviour |
 |---|---|---|
-| `panelize/raster.ts` `cropForPanel`, `pasteIntoCut`, `pasteRegion`, `bakeComposition`, `REGION_FEATHER`, `PANEL_CROP_CONTEXT` | B8 | `null` (a panel fix fails before any reservation); `pasteRegion` returns the whole edited image (today's edit) |
-| `actions/panelFix.ts` `fixPanelProblem`, `fixPanelJobs`, `compileFixPanel`, `finishFixPanel`, `fixPanelMeta`, `PANEL_FIX_ACTIONS` | B8 | refuses every fix (nothing quoted as runnable) |
+| `panelize/raster.ts` `cropForPanel`, `pasteIntoCut`, `pasteRegion`, `bakeComposition`, `REGION_FEATHER`, `PANEL_CROP_CONTEXT` | B8 | **Filled (dr-panelfix):** `cropForPanel` (a bounded crop of the box plus `PANEL_CROP_CONTEXT`, lossless) and `pasteIntoCut` (the drawn crop pasted into exactly the box of a copy of the page, no feather), with `panelContextBox`; `null` on failure, and a panel fix then fails before any reservation. Still a stub: `bakeComposition` (`null`) |
+| `actions/panelFix.ts` `fixPanelProblem`, `fixPanelJobs`, `compileFixPanel`, `finishFixPanel`, `fixPanelMeta`, `PANEL_FIX_ACTIONS` | B8 | **Filled (dr-panelfix):** the problems before any quote, one panel job (shared `panelFixJobs`), `prompts.ts compilePanelFix`, the paste, and the version's parts and cuts (`pro-edit.md` §11) |
+| `tools/layout.ts` `layoutToolGroup` | LAY | **Filled (dr-panelfix):** the Director's `layout` group, offered only on a turn that names one panel of a drawn page (shared `PANEL_FIX_HINT_RE`): `fix_panel` through the Director's one spend, so it always waits for Approve (gate `redraw`). **LAY-1:** the same group also seats `set_page_layout`, `shuffle_layout` and `arrange_book` (all free, Undo on a `layout_change` card) on a turn about page layouts (shared `LAYOUT_HINT_RE`, a book with pages to lay out, never a handmade book); one `when` for both asks, and each turn gets only the half it named, so a fix-panel turn seats `fix_panel` alone ([`page-compositions.md`](page-compositions.md) §7) |
 | `actions/panels.ts`, `actions/consistency.ts` (`rebind_panels`, `apply_finding`, `enrich_pages`), `actions/editor.ts` | B2, B7, B8 | `NOT_AVAILABLE`, nothing changed or charged |
 | `consistency/contactSheet.ts` `boardForCheck`, `boardImage` | B3 | no board (the page check runs as today) |
 | `consistency/findings.ts` `withFindings` | B3 | the QC report unchanged |
 | `consistency/schedule.ts` `runDrawsAnchors`, `scheduleRun`, `previousPageFor` | B7 (P5-TRUTH filled the run order) | no anchors. `COMIC_RUN_CHAINS` off: today's order (page 1 alone, then the rest and the cover) and the nearest drawn page before. On: scene chains (below) |
-| `panelize/server.ts` `panelizeAfterLetter`, `AUTO_PANELIZE_FLAG` | B2 | no ops (tracked, never awaited by the page job) |
+| `panelize/server.ts` `panelizeAfterLetter`, `AUTO_PANELIZE_FLAG` | B2 | no ops for a page shown as one picture (tracked, never awaited by the page job). LAY-2: on a page cut to its cells by the guide, a cut that clips a face the check found is slid inside the drawn slack (`composition/cells.ts faceSafeCuts`; free, path-guarded) |
 
 Still open for B7: whether settle `stored` may use a predecessor whose safety check is still pending as the next
 page's reference (the stub uses `done`), and `unavailable` on the `enrich_pages` stub (above). For B5: honour
 `board: false`, emit the generated reference paths, list `__region__` after `__page__`, and soften directions and
-continuity on a safe take. For B8, before `fixPanelProblem` stops refusing: `routes/comic.ts actionInputText` screens a
-`fix_panel` instruction like an `edit_page` one (`if (a.type === 'fix_panel') return flatText(a.instruction,
-ACTION_TEXT_LIMITS.instruction);`), with a `comic.routes.test` S15 case (a blocked instruction: 422, nothing drawn).
-Today the stub refuses first, so that text never reaches a prompt and is not screened. For `sanitize/i18n.ts`: shared
+continuity on a safe take. Done for B8 (dr-panelfix): `routes/comic.ts actionInputText` screens a `fix_panel` instruction like an
+`edit_page` one, and its adapt verdict becomes the action's `safe`; `comic.routes.test` has the S15 case (a blocked
+instruction: 422, nothing drawn). For `sanitize/i18n.ts`: shared
 `applyOp` brings back the translated lines of a page in Deleted when removing a language is undone (`lineIdsOf(doc,
 true)` for `translation` and `edition_balloon`), but the server's `findLine` searches live pages only, so that undo is
 still refused ("That line no longer exists.") until it also searches `trashOf(doc)`.

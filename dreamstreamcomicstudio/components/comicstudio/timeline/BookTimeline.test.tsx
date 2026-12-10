@@ -236,6 +236,8 @@ describe('BookTimeline', () => {
     expect(items).toEqual([
       'Open pageEnter',
       'Versions (1)Free',
+      // A drawn page shown as one picture can be made editable, free, for everyone (LAY-2).
+      'Make panels editableFree',
       expect.stringMatching(/^Redraw \(new take\)≈ \$\d+\.\d\d$/),
       'DuplicateFree',
       'Insert blank page afterFree',

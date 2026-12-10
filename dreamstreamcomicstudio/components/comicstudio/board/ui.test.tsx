@@ -199,6 +199,25 @@ describe('RenderOverlay', () => {
       unregister();
     }
   });
+
+  it('the drawing pill wraps a long model name inside itself instead of running past it', () => {
+    const now = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const model = 'studio/reference-sheet-preview-experimental-20261101-a1b2c3';
+    const { unmount } = render(
+      <div className="relative">
+        <RenderOverlay status="rendering" since={now - 12_000} typicalSec={30} model={model} />
+      </div>
+    );
+    expect(screen.getByText(new RegExp(`^Drawing · .* · ${model}`)).className).toMatch(/\[overflow-wrap:anywhere\]/);
+    unmount();
+    render(
+      <div className="relative">
+        <RenderOverlay status="rendering" since={now - 378 * 86_400_000} typicalSec={30} onRefresh={vi.fn()} />
+      </div>
+    );
+    expect(screen.getByText(/Still drawing · much longer than usual/).className).toMatch(/\[overflow-wrap:anywhere\]/);
+  });
 });
 
 // Device-matrix follow-ups (ui-findings 2026-10-29, P2-BOARD): two adjacent 36 px icon buttons stole

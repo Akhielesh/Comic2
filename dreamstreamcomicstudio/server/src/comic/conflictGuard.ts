@@ -146,6 +146,8 @@ const groupOf = (op: DocOp): string => {
       return `panel:${op.panel?.id ?? op.pageId}`;
     case 'page_panels':
       return `page:${op.id}`;
+    case 'page_composition':
+      return `page:${op.pageId}`;
     case 'balloons':
       return `page:${op.pageId}`;
     case 'pages':
@@ -396,10 +398,17 @@ function pageItem(doc: ComicDoc, group: string, ops: DocOp[]): BlockedEdit {
   const label = page ? `page ${page.n}` : 'a page';
   const restyle = ops.every((op) => op.op === 'line_style');
   const layout = ops.every((op) => op.op === 'balloons');
+  const relaid = ops.every((op) => op.op === 'page_composition');
   return {
     where: { ...(page ? { pageId: page.id } : {}), label },
-    mine: restyle ? 'Your look for these lines.' : layout ? 'Your balloons, where you put them.' : 'Your changes on this page.',
-    theirs: restyle ? `Restyle these lines (${styleWords(Object.assign({}, ...ops.map((op) => (op.op === 'line_style' ? op.patch : {}))))}).` : layout ? 'A new balloon layout.' : 'Rewritten panels.',
+    mine: restyle ? 'Your look for these lines.' : layout ? 'Your balloons, where you put them.' : relaid ? 'Your layout for this page.' : 'Your changes on this page.',
+    theirs: restyle
+      ? `Restyle these lines (${styleWords(Object.assign({}, ...ops.map((op) => (op.op === 'line_style' ? op.patch : {}))))}).`
+      : layout
+        ? 'A new balloon layout.'
+        : relaid
+          ? 'A new layout for the page.'
+          : 'Rewritten panels.',
     proposed: ops
   };
 }

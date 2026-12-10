@@ -20,6 +20,7 @@ import { ArrowLeft, ArrowRight, Download, Languages, LibraryBig, RotateCcw, Shar
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { readerOf } from '../../../shared/comic/doc';
 import { dirOf } from '../../../shared/comic/languages';
+import { shortTitle } from '../../../shared/comic/originals';
 import { FONT_DISPLAY, RADIUS_PANEL, RADIUS_ROUND } from '../../chat/studioDesign';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { readerLangTag, readerT, withoutFullStop, type ReaderT } from '../i18n/readerStrings';
@@ -46,7 +47,7 @@ export interface EndCardActions {
    * the row beside the filled one and in place of "Make comics like this" ("Start a comic like this" opens New comic led
    * by the look; "Use this look" opens the Library's sheet on that book). Their names say the book.
    */
-  lookActions?: { title: string; startHref: string; useHref: string };
+  lookActions?: { title: string; startHref: string; useHref: string; designHref?: string };
 }
 
 export interface EndCardProps {
@@ -85,6 +86,8 @@ const copyFor = (t: ReaderT) => ({
   useThisLook: t('useThisLook'),
   startComicLike: (title: string) => t('startComicLike', { title }),
   useLookOf: (title: string) => t('useLookOf', { title }),
+  useThisDesign: t('useThisDesign'),
+  useDesignOf: (title: string) => t('useDesignOf', { title: shortTitle(title) }),
   readAgain: t('readAgain'),
   share: t('share'),
   readIn: (name: string) => t('readIn', { name }),
@@ -170,6 +173,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
   const primary = primaryOf(endCard, copy);
   const startLookHref = safeHref(endCard?.lookActions?.startHref);
   const useLookHref = safeHref(endCard?.lookActions?.useHref);
+  const designHref = safeHref(endCard?.lookActions?.designHref);
   const lookTitle = endCard?.lookActions?.title || title;
   // A signed-in reader of a Studio Original gets its look actions; register interest is for everyone else.
   const makeHref = startLookHref || useLookHref ? undefined : safeHref(endCard?.makeLikeThisHref);
@@ -261,7 +265,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             </a>
           )}
           {(startLookHref || useLookHref) && (
-            // The book's look actions, items of this same row (LAY-5 adds "Use this page design" here).
+            // The book's look actions, items of this same row ("Use this page design" when composed pages are on, LAY-5).
             <div className="contents" data-look-actions="">
               {startLookHref && (
                 <a href={startLookHref} className={OUTLINED} aria-label={copy.startComicLike(lookTitle)}>
@@ -271,6 +275,11 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
               {useLookHref && (
                 <a href={useLookHref} className={OUTLINED} aria-label={copy.useLookOf(lookTitle)}>
                   {copy.useThisLook}
+                </a>
+              )}
+              {designHref && (
+                <a href={designHref} className={OUTLINED} aria-label={copy.useDesignOf(lookTitle)} data-use-design="">
+                  {copy.useThisDesign}
                 </a>
               )}
             </div>

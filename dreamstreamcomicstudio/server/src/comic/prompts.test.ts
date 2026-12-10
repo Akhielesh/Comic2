@@ -15,6 +15,8 @@ import { LETTERING_PRESETS, PRO_LETTERING_PRESETS, type LetteringPresetId } from
 import { getImageModel } from '../../../shared/comic/models.js';
 import { RATING_RULES, SAFE_TAKE_LINE } from '../../../shared/comic/safety.js';
 import {
+  CELLS_FACES_LINE,
+  CELLS_GUIDE_LINE,
   DEFAULT_STYLE_SPEC,
   LAYOUT_REFERENCE_PATH,
   LETTERING_LOOK,
@@ -50,6 +52,7 @@ import {
   synthesizeLayout
 } from './prompts.js';
 import { StudioError } from './types.js';
+import type { Cell } from '../../../shared/comic/composition/cells.js';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -1801,5 +1804,77 @@ describe('P5-TRUTH: prompts with COMIC_STORY_FIXES', () => {
     expect(identityAnchor(rama)).toMatch(/serene calm smile/);
     expect(truth.describeLook(rama, ON)).not.toMatch(/face:/);
     expect(JSON.stringify(rama.look)).toBe(before);
+  });
+});
+
+// ── Drawn to the layout (LAY-2) ──────────────────────────────────────────────
+
+describe('the cells guide (LAY-2: drawn to the layout)', () => {
+  const nine = (): Page =>
+    page(
+      1,
+      Array.from({ length: 9 }, (_, k) =>
+        panel(k + 1, [['a', 'b'], ['b', 'c'], ['a', 'd'], ['e'], ['a', 'f'], ['b'], ['c', 'x'], ['a', 'b', 'c'], ['d']][k], {
+          action: `The courier ducks under the awning of stall ${k + 1}, the ledger clutched to her chest while the crowd surges past.`,
+          lines: [{ id: `ln_${k + 1}`, kind: 'speech', speakerId: 'a', text: `Not here, not yet, keep moving (${k + 1}).` } as Line]
+        })
+      )
+    );
+  const grid: Cell[] = Array.from({ length: 9 }, (_, k) => ({
+    panelId: `pn_${k + 1}`,
+    box: { x: 0.04 + (k % 3) * 0.315, y: 0.04 + Math.floor(k / 3) * 0.315, w: 0.29, h: 0.29 },
+    ...(k === 4 ? { shape: { kind: 'ellipse' as const } } : {}),
+    ...(k === 0 ? { edge: 'bleed' as const } : k === 2 ? { edge: 'open' as const } : k === 6 ? { edge: 'slant' as const } : {})
+  }));
+
+  it('replaces the borders line with the cells legend, one line per cell and where faces go — and fits the budget at nine panels', () => {
+    const doc = crowdedDoc('standard');
+    const on = compilePage(doc, nine(), { layoutGuide: true, cells: grid });
+    expect(on.references[0]).toEqual({ label: 'PAGE LAYOUT GUIDE', path: LAYOUT_REFERENCE_PATH });
+    expect(on.prompt).toContain(
+      "Image 1 — PAGE LAYOUT GUIDE. Paint each grey cell edge to edge with its panel's picture and keep the white around them pure paper; it shows layout only — never copy its flat grey, and it holds no characters or text."
+    );
+    expect(on.prompt).toContain(`PAGE LAYOUT — 9 panels in 9 cells, read left-to-right, top-to-bottom:\n${CELLS_GUIDE_LINE}\nCell 1 (panel 1): top left; `);
+    expect(CELLS_GUIDE_LINE).toBe(
+      "PAGE LAYOUT GUIDE (Image 1): paint each grey cell edge to edge with its panel's picture; keep the white outside the cells pure white paper; draw no borders, frames, lines, text, page numbers or balloons anywhere."
+    );
+    expect(on.prompt).toContain('; runs to the page edge.');
+    expect(on.prompt).toContain('Cell 3 (panel 3): top right; ');
+    expect(on.prompt).toContain('; open edges that fade into the paper.');
+    expect(on.prompt).toContain('Cell 5 (panel 5): middle, center; ');
+    expect(on.prompt).toContain('; a round window.');
+    expect(on.prompt).toContain('; slanted edges.');
+    expect(on.prompt.match(/^Cell \d+ \(panel \d+\): /gm)).toHaveLength(9);
+    expect(on.prompt).toContain(CELLS_FACES_LINE);
+    expect(CELLS_FACES_LINE).toBe("Keep faces at least 8% inside a cell's edges and away from slanted edges.");
+    expect(on.prompt).toContain('PANEL 5 of 9 — cell 5 in the layout guide (middle, center).');
+    // No borders asked for anywhere, no blueprint rows.
+    expect(on.prompt).not.toContain('crisp black panel borders');
+    expect(on.prompt).not.toContain('Panel borders: follow');
+    expect(on.prompt).not.toContain('Measured proportions');
+    expect(legendLabels(on.prompt)).toEqual(on.references.map((r) => r.label));
+    expect(on.prompt.length).toBeLessThanOrEqual(PAGE_PROMPT_CHAR_BUDGET);
+  });
+
+  it('states each cell’s shape on the printed page (its aspect at the page’s), a square as square', () => {
+    const doc = crowdedDoc('standard');
+    const cells: Cell[] = [
+      { panelId: 'pn_1', box: { x: 0.04, y: 0.03, w: 0.92, h: 0.3 } },
+      { panelId: 'pn_2', box: { x: 0.04, y: 0.36, w: 0.3, h: 0.6 } },
+      { panelId: 'pn_3', box: { x: 0.4, y: 0.36, w: 0.56, h: 0.56 * 1 } }
+    ];
+    const pg = page(1, [panel(1, ['a']), panel(2, ['b']), panel(3, ['c'])]);
+    const out = compilePage(doc, pg, { layoutGuide: true, cells }).prompt;
+    expect(out).toMatch(/Cell 1 \(panel 1\): top, full width; wide \d+(\.\d)?:1; straight edges\./);
+    expect(out).toMatch(/Cell 2 \(panel 2\): bottom left; tall 1:\d+(\.\d)?; straight edges\./);
+  });
+
+  it('leaves every other page byte for byte as before: no guide, a guide without cells, cells that do not match the panels', () => {
+    const doc = crowdedDoc('standard');
+    const plain = compilePage(doc, crowdedPage());
+    expect(compilePage(doc, crowdedPage(), { cells: grid.slice(0, 6) })).toEqual(plain);
+    const guided = compilePage(doc, crowdedPage(), { layoutGuide: true });
+    expect(compilePage(doc, crowdedPage(), { layoutGuide: true, cells: grid })).toEqual(guided);
+    expect(guided.prompt).toContain('crisp black panel borders');
   });
 });
