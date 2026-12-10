@@ -15,3 +15,4 @@ export * from './choose.js';
 export * from './draftLines.js';
 export * from './hint.js';
 export * from './change.js';
+export * from './cells.js';

@@ -14,6 +14,8 @@ import {
   COMPOSITIONS,
   compositionBoxes,
   compositionById,
+  compositionCells,
+  pointInCell,
   compositionLayout,
   compositionName,
   defaultLayoutFormat,
@@ -65,7 +67,7 @@ describe('the catalog', () => {
   });
 
   it('writes, for every row-safe entry, direction and parameter, a sentence that parses to its panel count with sizes it keeps', () => {
-    for (const c of COMPOSITIONS.filter(drawableFor)) {
+    for (const c of COMPOSITIONS.filter((x) => drawableFor(x))) {
       for (const rtl of [false, true]) {
         const kind = c.kinds[0];
         for (const params of paramGrid(c.params.mirror, c.params.hero ? heroChoices(c, { kind, rtl }) : [])) {
@@ -103,14 +105,27 @@ describe('the catalog', () => {
               expect(b.x + b.w).toBeLessThanOrEqual(1 + 1e-6);
               expect(b.y + b.h).toBeLessThanOrEqual(1 + 1e-6);
             }
-            // No unintended overlaps: frames keep apart (none of these entries has an inset).
+            // No unintended overlaps: frames keep apart, except a declared inset (one frame inside the other: LAY-2's
+            // bleed + corner) and shaped cells whose bounding frames share rows (LAY-2's slanted bands), whose shapes
+            // themselves never overlap (sampled on a grid).
+            const { shapes } = compositionCells(c, { rtl, aspect, params: split === undefined ? {} : { split } });
             for (let i = 0; i < boxes.length; i++) {
               for (let k = i + 1; k < boxes.length; k++) {
                 const a = boxes[i];
                 const b = boxes[k];
                 const ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
                 const iy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-                expect(ix <= 1e-6 || iy <= 1e-6, `${c.id} ${i}/${k} split ${split}`).toBe(true);
+                if (ix <= 1e-6 || iy <= 1e-6) continue;
+                const inset = (o: Box, n: Box) => n.x >= o.x && n.y >= o.y && n.x + n.w <= o.x + o.w && n.y + n.h <= o.y + o.h;
+                if (inset(a, b) || inset(b, a)) continue;
+                expect(!!shapes[i] && !!shapes[k], `${c.id} ${i}/${k} split ${split}`).toBe(true);
+                for (let gx = 0; gx <= 40; gx++) {
+                  for (let gy = 0; gy <= 40; gy++) {
+                    const x = gx / 40;
+                    const y = gy / 40;
+                    expect(pointInCell(a, shapes[i], x, y) && pointInCell(b, shapes[k], x, y), `${c.id} ${i}/${k} at ${x},${y}`).toBe(false);
+                  }
+                }
               }
             }
           }
@@ -120,7 +135,7 @@ describe('the catalog', () => {
   });
 
   it('never offers two drawable entries one family shares that are the same page (decision 14)', () => {
-    const drawable = COMPOSITIONS.filter(drawableFor);
+    const drawable = COMPOSITIONS.filter((x) => drawableFor(x));
     for (let i = 0; i < drawable.length; i++) {
       for (let j = i + 1; j < drawable.length; j++) {
         const a = drawable[i];

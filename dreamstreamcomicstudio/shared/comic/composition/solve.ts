@@ -2,10 +2,10 @@
 // row blueprint with today's margins, so the boxes are exactly today's), and its frames for any entry at a page aspect.
 // Mirror swaps a span's sides; the star picture ("hero") takes the page's biggest slot. Pure.
 
-import type { Box, ComicKind, CompositionParams, Panel, PanelSize } from '../doc.js';
+import type { Box, CellEdge, CellShape, ComicKind, CompositionParams, Panel, PanelSize } from '../doc.js';
 import { framesFromLayoutText, layoutTextOf, panelsText } from '../editor/layoutText.js';
 import { estimatePanelBoxes } from '../pageGeometry.js';
-import type { CompositionEntry, LayoutSpec, RowSpec } from './catalog.js';
+import { compositionById, isCellsEntry, type CompositionEntry, type LayoutSpec, type RowSpec } from './catalog.js';
 
 export interface SolveContext {
   rtl?: boolean;
@@ -146,6 +146,34 @@ export function compositionLayout(entry: CompositionEntry, ctx: SolveContext = {
   }
   const applied = specWith(spec, ctx.params) as Exclude<LayoutSpec, { mode: 'sentence' }>;
   return { layout: sentenceOf(applied, !!ctx.rtl), sizes: sizesOf(applied) };
+}
+
+/**
+ * LAY-2: the sentence and sizes a cells entry writes on a page: its row-safe fallback's, so the writer, the page hash
+ * and a page drawn without its guide all read one sentence (its frames are the plan the guide draws). Null for any
+ * entry that is not drawn into cells.
+ */
+export function cellsLayout(entry: CompositionEntry, ctx: Pick<SolveContext, 'rtl' | 'kind'> = {}): CompositionLayout | null {
+  if (!isCellsEntry(entry) || !entry.fallback) return null;
+  const fallback = compositionById(entry.fallback);
+  return fallback ? compositionLayout(fallback, { rtl: ctx.rtl, kind: ctx.kind }) : null;
+}
+
+/** The sentence and sizes a composition writes: a row-safe entry its own; with `cells`, a cells entry its fallback's. */
+export const layoutFor = (entry: CompositionEntry, ctx: SolveContext = {}, cells = false): CompositionLayout | null =>
+  compositionLayout(entry, ctx) ?? (cells ? cellsLayout(entry, ctx) : null);
+
+/** A cell's shape mirrored left for right (frame units). */
+const mirrorShape = (s: CellShape | undefined): CellShape | undefined =>
+  s?.kind === 'poly' ? { kind: 'poly', pts: s.pts.map((v, i) => (i % 2 === 0 ? Math.round((1 - v) * 10000) / 10000 : v)) } : s ? { ...s } : undefined;
+
+/** LAY-2: a cells entry's frames with their shapes and edges, in reading order (mirrored as compositionBoxes is). */
+export function compositionCells(entry: CompositionEntry, ctx: SolveContext = {}): { boxes: Box[]; shapes: (CellShape | undefined)[]; edges: (CellEdge | undefined)[] } {
+  const boxes = compositionBoxes(entry, ctx);
+  const flip = !entry.rowSafe && ctx.rtl !== !!ctx.params?.mirror;
+  const shapes = boxes.map((_, i) => (flip ? mirrorShape(entry.shapes?.[i]) : entry.shapes?.[i] ? { ...entry.shapes[i]! } as CellShape : undefined));
+  const edges = boxes.map((_, i) => entry.edges?.[i]);
+  return { boxes, shapes, edges };
 }
 
 const isStackSpec = (entry: CompositionEntry) => entry.layout?.mode === 'stack' || (entry.layout?.mode === 'sentence' && !!entry.layout.webtoon);

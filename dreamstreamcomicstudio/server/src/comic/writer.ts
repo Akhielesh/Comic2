@@ -572,7 +572,7 @@ const ROW_LAYOUT_RULES = [
  * The writer's instructions. `layoutKids` (layoutAudienceOf) keeps a composed book's MENU to calm kids layouts; a book
  * without a layout family gets exactly the prompt it always had.
  */
-export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, opts: { layoutKids?: boolean } = {}): string => {
+export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, opts: { layoutKids?: boolean; layoutCells?: boolean } = {}): string => {
   const slots = characterSlots(doc);
   const language = languageName(doc.format.language);
   const inArt = doc.format.lettering === 'in_art';
@@ -597,7 +597,7 @@ export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, opts: 
     ...splashRule(doc),
     '- Open every scene (a new place or a jump in time) with an establishing panel in a full-width row.',
     '- summary: 1–2 sentences of what happens on the page.',
-    ...(composed ? compositionRules(doc, opts.layoutKids === true) : ROW_LAYOUT_RULES),
+    ...(composed ? compositionRules(doc, opts.layoutKids === true, opts.layoutCells === true) : ROW_LAYOUT_RULES),
     '',
     'PANELS',
     '- One frozen moment per panel. Begin each action with the one thing the panel must show (one short sentence), then add who is where (left/right, foreground/background), doing what, with which expression and key props, plus light or weather when it matters. Present tense, concrete, at most 45 words; call characters by their CAST names. No inner thoughts, backstory, dialogue or "then" sequences — if it can\'t be drawn, it doesn\'t belong in action.',
@@ -1227,6 +1227,8 @@ interface PlanNormalizeContext {
   storyFixes?: boolean;
   /** Composition mode: kids layouts (layoutAudienceOf). */
   layoutKids?: boolean;
+  /** LAY-2: composed pages are drawn into cells for this person (cells.ts cellsOn): cells layouts are on the MENU. */
+  layoutCells?: boolean;
 }
 
 const safePrefilter = (text: string, rating: ContentRating) => {
@@ -1508,7 +1510,7 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
     };
     page.layout = effectiveLayout({ ...page, layout: rawLayout }, doc.format);
     if (composed) {
-      hints.set(page.id, layoutHintOf(raw, page.panels.length));
+      hints.set(page.id, layoutHintOf(raw, page.panels.length, ctx.layoutCells === true));
       unfitted.push({ page, existing: target?.panels.length });
       continue;
     }
@@ -1519,7 +1521,7 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
     pages.push(fitted.page);
   }
   if (composed && unfitted.length) {
-    const laid = composePlanPages(doc, unfitted.map((u) => u.page), { targets, hints, kids: ctx.layoutKids === true, meter });
+    const laid = composePlanPages(doc, unfitted.map((u) => u.page), { targets, hints, kids: ctx.layoutKids === true, cells: ctx.layoutCells === true, meter });
     laid.forEach((page, i) => {
       // A page the fit pass re-lays out so its words fit loses its composition name (never a stale one).
       const fitted = fitPage(doc, page, meter, unfitted[i].existing);
@@ -1748,6 +1750,8 @@ export async function writePagePlan(args: {
   styleSamples?: boolean;
   /** Composition mode: kids layouts (layoutAudienceOf of the doc and the person's caps). */
   layoutKids?: boolean;
+  /** LAY-2: composed pages are drawn into cells for this person (cells.ts cellsOn): cells layouts are on the MENU. */
+  layoutCells?: boolean;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1769,8 +1773,9 @@ export async function writePagePlan(args: {
   if (revising && !targets!.length) throw new StudioError('BAD_REQUEST', 'Those pages are no longer in the plan.', { status: 400 });
   const pageCount = clamp(Math.round(doc.format.pageCount || 1), 1, MAX_PAGES);
   const layoutKids = args.layoutKids === true;
+  const layoutCells = args.layoutCells === true;
   const composed = isComposed(doc);
-  const system = writerSystemPrompt(doc, rating, layoutKids ? { layoutKids } : {});
+  const system = writerSystemPrompt(doc, rating, { ...(layoutKids ? { layoutKids } : {}), ...(layoutCells ? { layoutCells } : {}) });
   const failure = "The writer couldn't produce a usable page plan this time. Please try again.";
   let costUsd: number | undefined;
   let model = '';
@@ -1799,7 +1804,7 @@ export async function writePagePlan(args: {
       schemaName: 'comic_page_plan',
       schema: planSchemaFor(doc, titled),
       validate: (json) => {
-        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes, layoutKids });
+        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes, layoutKids, layoutCells });
         if (titled && check.value) keepTitle(json);
         return check;
       },
@@ -1824,7 +1829,7 @@ export async function writePagePlan(args: {
         schemaName: 'comic_page_plan',
         schema: planSchemaFor(doc),
         validate: (json) => {
-          const check = normalizePlan(json, { doc, targets: group, pageCount, rating, storyFixes, layoutKids });
+          const check = normalizePlan(json, { doc, targets: group, pageCount, rating, storyFixes, layoutKids, layoutCells });
           if (!check.value || !isObject(json)) return { problems: check.problems };
           return { value: { pages: alignToTargets(orderedRawPages(json), group), newCast: asArray(json.newCast).filter(isObject) }, problems: check.problems };
         },
@@ -1837,7 +1842,7 @@ export async function writePagePlan(args: {
       return result.value;
     });
     const combined = { pages: parts.flatMap((p) => p.pages), newCast: parts.flatMap((p) => p.newCast) };
-    const check = normalizePlan(combined, { doc, targets, pageCount, rating, storyFixes, layoutKids });
+    const check = normalizePlan(combined, { doc, targets, pageCount, rating, storyFixes, layoutKids, layoutCells });
     if (!check.value) throw new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true });
     normalized = check.value;
   } else {
@@ -1908,7 +1913,7 @@ export async function writePagePlan(args: {
             pages.every((page, i) => page.n === from + i) || pages.every((page, i) => page.n === i + 1)
           );
           if (!numbered) return { problems: [`Return pages ${from} to ${to}, each exactly once. Keep each page's events on its outline number.`] };
-          const check = normalizePlan(json, { doc, targets: null, pageCount: group.length, rating, storyFixes, layoutKids });
+          const check = normalizePlan(json, { doc, targets: null, pageCount: group.length, rating, storyFixes, layoutKids, layoutCells });
           // A page with no usable panels would vanish from the book and shift every beat after it: not usable. Its
           // repair keeps every page on its own beat (the outline is binding): never the whole plan's "re-pace" request.
           if (!check.value || check.value.pages.length !== group.length) {
@@ -1929,7 +1934,7 @@ export async function writePagePlan(args: {
       pages: parts.flatMap((p) => p.pages).map((p, i) => ({ ...p, n: i + 1 })),
       newCast: [...outlineResult.value.newCast, ...parts.flatMap((p) => p.newCast)]
     };
-    const check = normalizePlan(combined, { doc, targets: null, pageCount, rating, storyFixes, layoutKids });
+    const check = normalizePlan(combined, { doc, targets: null, pageCount, rating, storyFixes, layoutKids, layoutCells });
     if (!check.value) throw new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true });
     // The outline is binding (its continuity is read by page number): never re-paced by splitting or joining pages.
     if (check.value.pages.length !== pageCount) throw pageCountFailure(pageCount);
@@ -1955,6 +1960,7 @@ export async function writePagePlan(args: {
     ? composePlanPages(doc, enforced, {
         targets,
         kids: layoutKids,
+        cells: layoutCells,
         meter,
         only: enforced.filter((p) => !p.composition).map((p) => p.id)
       })

@@ -3,10 +3,11 @@
 // the row specs that become layout sentences (solve.ts). The Classic family is the editor's fifteen page templates
 // (editor/templates.ts is now a view over it, same ids, same sentences). Row-safe entries are drawn today through
 // pageGeometry's row blueprint, so their boxes are exactly today's; the rest (the Originals' editorial pages, the
-// stagger pair) carry a row-safe `fallback` and their own geometry, which only the Originals parity test reads until
-// they can be drawn.
+// stagger pair) carry a row-safe `fallback` and their own geometry. LAY-2: where composed pages are drawn into cells
+// (composition/cells.ts cellsMode), every generated entry without word zones is drawn to its own frames, shapes and
+// edges; the editorial entries that need word zones wait for LAY-4 and are drawn as their fallback.
 
-import type { Box, ComicKind, CompositionParams, LayoutBeat, LayoutFamilyId, PanelSize } from '../doc.js';
+import type { Box, CellEdge, CellShadow, CellShape, ComicKind, CompositionParams, LayoutBeat, LayoutFamilyId, PanelSize } from '../doc.js';
 
 /** One band of a row-safe page, in parseLayout's vocabulary. `tall: 'start'` puts a span's tall panel on the reading
  *  start side (left, or right in right-to-left books); `size` picks the row-weight word. */
@@ -45,8 +46,16 @@ export interface CompositionEntry {
   layout?: LayoutSpec;
   /** Generated entries: frames for a page aspect (width / height), left to right; solve.ts mirrors them. */
   boxes?: (aspect: number, params: CompositionParams) => Box[];
-  /** Generated entries: the row-safe entry drawn in their place. */
+  /** Generated entries: the row-safe entry drawn in their place (and whose sentence and sizes the page carries). */
   fallback?: string;
+  /** LAY-2: the page needs word zones (LAY-4): drawn as its fallback until then, even in cells mode. */
+  zones?: true;
+  /** LAY-2 cells: per slot, a convex polygon in the slot's frame units or an ellipse (absent: the rectangle). */
+  shapes?: readonly (CellShape | undefined)[];
+  /** LAY-2 cells: per slot, how its sides meet the page (absent: straight). */
+  edges?: readonly (CellEdge | undefined)[];
+  /** LAY-2 cells: an offset shadow under every picture of the page. */
+  shadow?: CellShadow;
   /** A splash or a burst: at most once in COMPOSE_LIMITS.rareEvery pages. */
   rare?: true;
   /** Which free parameters apply. */
@@ -90,6 +99,38 @@ const rows = (...r: RowSpec[]): LayoutSpec => ({ mode: 'rows', rows: r });
 /** Tiers of full-width strips (the Originals' editorial pages): side margin, tops and heights in page units. */
 const tiers = (x: number, w: number, bands: [number, number][]): Box[] => bands.map(([y, h]) => ({ x, y, w, h }));
 const splitOf = (p: CompositionParams, fallback: number) => (typeof p.split === 'number' ? p.split : fallback);
+
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
+/**
+ * LAY-2: `n` full-width bands cut apart by slanted lines (each falls `tilt` of the page from the reading start side to
+ * the far side), COMPOSE_LIMITS.guideGapMin-ish white between them. Each band's frame is its bounding box and its shape
+ * the four-sided cell inside it (frame units), so neighbouring frames overlap only where the white gap runs.
+ */
+const slantBands = (n: number, tilt: number): { boxes: Box[]; shapes: CellShape[] } => {
+  const top = 0.03;
+  const bottom = 0.97;
+  const gap = 0.018;
+  const lines = Array.from({ length: n + 1 }, (_, k) => {
+    if (k === 0) return { l: top, r: top };
+    if (k === n) return { l: bottom, r: bottom };
+    const y = top + (k * (bottom - top)) / n;
+    return { l: y + tilt / 2, r: y - tilt / 2 };
+  });
+  const boxes: Box[] = [];
+  const shapes: CellShape[] = [];
+  for (let i = 0; i < n; i++) {
+    const up = i === 0 ? lines[0] : { l: lines[i].l + gap / 2, r: lines[i].r + gap / 2 };
+    const down = i === n - 1 ? lines[n] : { l: lines[i + 1].l - gap / 2, r: lines[i + 1].r - gap / 2 };
+    const y = Math.min(up.l, up.r);
+    const h = Math.max(down.l, down.r) - y;
+    boxes.push({ x: 0.04, y: r4(y), w: 0.92, h: r4(h) });
+    const fy = (v: number) => r4((v - y) / h);
+    shapes.push({ kind: 'poly', pts: [0, fy(up.l), 1, fy(up.r), 1, fy(down.r), 0, fy(down.l)] });
+  }
+  return { boxes, shapes };
+};
+const SLANT_PAIR = slantBands(2, 0.1);
+const SLANT_TRIO = slantBands(3, 0.08);
 
 export const COMPOSITIONS: readonly CompositionEntry[] = [
   // ── Classic: the fifteen page templates (editor/templates.ts), sentences and sizes unchanged ────────────────
@@ -579,6 +620,127 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     why: 'one picture with white around it'
   },
 
+  // ── Drawn into cells (LAY-2; composed pages with cells on, else their fallback) ────────────────────────────────
+  {
+    id: 'slant-pair',
+    families: ['action', 'cinematic'],
+    name: 'Slanted pair',
+    kidName: 'Two pictures with a tilted edge',
+    panels: 2,
+    beats: ['action', 'turn', 'climax'],
+    energy: 4,
+    kinds: PAGE_BOOKS,
+    aspects: 'portrait',
+    rowSafe: false,
+    fallback: 'two-tiers',
+    boxes: () => SLANT_PAIR.boxes.map((b) => ({ ...b })),
+    shapes: SLANT_PAIR.shapes,
+    edges: ['slant', 'slant'],
+    params: {},
+    why: 'two pictures cut apart on a slant, for a sudden turn',
+    kidWhy: 'two pictures with a tilted line between them, for something sudden'
+  },
+  {
+    id: 'slant-trio',
+    families: ['action', 'manga'],
+    name: 'Slanted three',
+    kidName: 'Three pictures with tilted edges',
+    panels: 3,
+    beats: ['action', 'build', 'montage'],
+    energy: 5,
+    kinds: PAGE_BOOKS,
+    aspects: 'portrait',
+    rowSafe: false,
+    fallback: 'three-tiers',
+    boxes: () => SLANT_TRIO.boxes.map((b) => ({ ...b })),
+    shapes: SLANT_TRIO.shapes,
+    edges: ['slant', 'slant', 'slant'],
+    params: {},
+    why: 'three bands cut on a slant, the page tips forward',
+    kidWhy: 'three pictures with tilted lines, so the page feels fast'
+  },
+  {
+    id: 'bleed-reveal',
+    families: ['cinematic', 'quiet'],
+    name: 'Edge to edge + corner',
+    kidName: 'A picture to the edges, a little one in the corner',
+    panels: 2,
+    beats: ['reveal', 'establish', 'climax'],
+    energy: 3,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: false,
+    fallback: 'hero-inset',
+    boxes: () => [
+      { x: 0, y: 0, w: 1, h: 1 },
+      { x: 0.6, y: 0.68, w: 0.34, h: 0.26 }
+    ],
+    edges: ['bleed', undefined],
+    params: {},
+    why: 'one picture runs off every edge, a small one sits in its corner',
+    kidWhy: 'one picture fills the whole page, with a little one in the corner'
+  },
+  {
+    id: 'round-window',
+    families: ['picturebook', 'quiet'],
+    name: 'Wide + round window',
+    kidName: 'A picture and a round window',
+    panels: 2,
+    beats: ['quiet', 'close', 'reveal'],
+    energy: 2,
+    kinds: PAGE_BOOKS,
+    aspects: 'portrait',
+    rowSafe: false,
+    fallback: 'two-tiers',
+    boxes: () => [
+      { x: 0.04, y: 0.03, w: 0.92, h: 0.5 },
+      { x: 0.16, y: 0.56, w: 0.68, h: 0.4 }
+    ],
+    shapes: [undefined, { kind: 'ellipse' }],
+    params: {},
+    why: 'a wide picture, then a close look through a round window',
+    kidWhy: 'a wide picture, then a close look in a round window'
+  },
+  {
+    id: 'shadow-lone',
+    families: ['quiet', 'picturebook'],
+    name: 'One picture, lifted',
+    kidName: 'One picture with a shadow',
+    panels: 1,
+    beats: ['quiet', 'close', 'open'],
+    energy: 1,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: false,
+    fallback: 'full-picture',
+    boxes: () => [{ x: 0.07, y: 0.06, w: 0.84, h: 0.84 }],
+    shadow: { dx: 0.012, dy: 0.014, color: '#1f1f1f' },
+    params: {},
+    why: 'one picture lifted off the paper by its shadow',
+    kidWhy: 'one picture that seems to float above the paper'
+  },
+  {
+    id: 'open-memory',
+    families: ['quiet', 'picturebook'],
+    name: 'Open memories',
+    kidName: 'Two dreamy pictures',
+    panels: 2,
+    beats: ['quiet', 'close', 'turn'],
+    energy: 1,
+    kinds: PAGE_BOOKS,
+    aspects: 'portrait',
+    rowSafe: false,
+    fallback: 'two-tiers',
+    boxes: () => [
+      { x: 0.04, y: 0.04, w: 0.6, h: 0.44 },
+      { x: 0.36, y: 0.52, w: 0.6, h: 0.44 }
+    ],
+    edges: ['open', 'open'],
+    params: {},
+    why: 'two pictures with soft open edges, like a memory',
+    kidWhy: 'two soft pictures without lines, like a dream'
+  },
+
   // ── Editorial (measured from the Studio Originals; drawn as their row-safe fallback for now) ───────────────────
   {
     id: 'shop-window',
@@ -590,6 +752,7 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     kinds: PAGE_BOOKS,
     aspects: 'portrait',
     rowSafe: false,
+    zones: true,
     fallback: 'two-tiers',
     boxes: (_a, p) => {
       const h = Math.min(0.47, 0.8 * splitOf(p, 0.5));
@@ -611,6 +774,7 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     kinds: PAGE_BOOKS,
     aspects: 'portrait',
     rowSafe: false,
+    zones: true,
     fallback: 'two-tiers',
     boxes: (_a, p) => {
       const h = Math.min(0.47, 0.8 * splitOf(p, 0.47));
@@ -633,6 +797,7 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     kinds: PAGE_BOOKS,
     aspects: 'portrait',
     rowSafe: false,
+    zones: true,
     fallback: 'three-tiers',
     boxes: () =>
       tiers(0.04, 0.92, [
@@ -655,6 +820,7 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     kinds: PAGE_BOOKS,
     aspects: 'portrait',
     rowSafe: false,
+    zones: true,
     fallback: 'wide-two-wide',
     boxes: () => [
       { x: 0.025, y: 0.025, w: 0.95, h: 0.27 },
@@ -676,6 +842,7 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     kinds: PAGE_BOOKS,
     aspects: 'landscape',
     rowSafe: false,
+    zones: true,
     fallback: 'side-by-side',
     boxes: () => [
       { x: 0.056, y: 0.025, w: 0.411, h: 0.829 },
@@ -694,6 +861,7 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     kinds: PAGE_BOOKS,
     aspects: 'landscape',
     rowSafe: false,
+    zones: true,
     fallback: 'side-by-side',
     boxes: (aspect) => {
       const w = 0.466;
@@ -877,8 +1045,16 @@ export const CLASSIC_IDS: readonly string[] = COMPOSITIONS.filter((c) => c.famil
 /** The home family of an entry. */
 export const homeFamily = (c: CompositionEntry): LayoutFamilyId => c.families[0];
 export const inFamily = (c: CompositionEntry, f: LayoutFamilyId): boolean => c.families.includes(f);
-/** A composition the studio can draw today (LAY-1: row-safe only). */
-export const drawableFor = (c: CompositionEntry): boolean => c.rowSafe;
+/**
+ * LAY-2: families withdrawn from cells drawing (back to their row-safe fallback) when the layout eval says a family's
+ * pages do not follow their cells (server/scripts/layoutEval.ts). Empty: every family is drawn into cells.
+ */
+export const CELLS_WITHDRAWN: readonly LayoutFamilyId[] = [];
+/** A generated entry drawn into its own cells (LAY-2): not row-safe, no word zones (LAY-4), its family not withdrawn. */
+export const isCellsEntry = (c: CompositionEntry): boolean => !c.rowSafe && !!c.boxes && !c.zones && !CELLS_WITHDRAWN.includes(homeFamily(c));
+/** A composition the studio can draw: row-safe entries always; with `cells` (composition/cells.ts cellsOn) the cells
+ *  entries too. */
+export const drawableFor = (c: CompositionEntry, cells = false): boolean => c.rowSafe || (cells && isCellsEntry(c));
 /** Kinds whose pages are a webtoon stack. */
 export const suitsKind = (c: CompositionEntry, kind: ComicKind): boolean => c.kinds.includes(kind);
 export const suitsAspect = (c: CompositionEntry, aspect: number): boolean =>

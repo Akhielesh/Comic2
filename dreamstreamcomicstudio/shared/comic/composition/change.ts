@@ -52,8 +52,8 @@ export const compositionOpFor = (doc: ComicDoc, page: Page, composition: PageCom
 
 /** The page laid out in catalog entry `entry`, the person's pick (null: not drawable here, another panel count, or not
  *  for this book's kind and page shape). */
-export function pickComposition(doc: ComicDoc, page: Page, entry: CompositionEntry, params?: PageComposition['params']): DocOp | null {
-  if (!drawableFor(entry) || entry.panels !== page.panels.length || !suitsBook(doc, entry)) return null;
+export function pickComposition(doc: ComicDoc, page: Page, entry: CompositionEntry, params?: PageComposition['params'], cells = false): DocOp | null {
+  if (!drawableFor(entry, cells) || entry.panels !== page.panels.length || !suitsBook(doc, entry)) return null;
   const beat = page.composition?.beat;
   return compositionOpFor(doc, page, { id: entry.id, v: 1, by: 'person', ...(beat ? { beat } : {}), ...(params ? { params } : {}) });
 }
@@ -62,7 +62,7 @@ export function pickComposition(doc: ComicDoc, page: Page, entry: CompositionEnt
  * Another layout for these pages (Shuffle, "make page 3 feel like action"): the chooser again, away from what each page
  * has now (`shuffle`), or for a beat. The result is the person's pick. Locked pages are skipped (the caller says why).
  */
-export function rechoosePages(doc: ComicDoc, pageIds: readonly string[], opts: { kids?: boolean; beat?: LayoutBeat; shuffle?: boolean } = {}): CompositionChoice[] {
+export function rechoosePages(doc: ComicDoc, pageIds: readonly string[], opts: { kids?: boolean; beat?: LayoutBeat; shuffle?: boolean; cells?: boolean } = {}): CompositionChoice[] {
   const ids = new Set(pageIds.filter((id) => {
     const p = doc.pages.find((x) => x.id === id);
     return !!p && !layoutLockOf(p);
@@ -77,7 +77,7 @@ export function rechoosePages(doc: ComicDoc, pageIds: readonly string[], opts: {
   }
   const family = doc.format.layoutFamily ?? 'classic';
   // The pages asked about are open again: the person's earlier pick or hand layout there may change.
-  return chooseCompositions(doc, { pageIds: [...ids], reopen: [...ids], avoid, hints, kids: opts.kids, family }).map((c) => ({ ...c, composition: byPerson(c.composition) }));
+  return chooseCompositions(doc, { pageIds: [...ids], reopen: [...ids], avoid, hints, kids: opts.kids, family, cells: opts.cells }).map((c) => ({ ...c, composition: byPerson(c.composition) }));
 }
 
 /** A family the audience may use (kids: Picture book, Quiet, Classic, and a strip's or webtoon's own family). */
@@ -88,9 +88,9 @@ export const familyAllowed = (family: LayoutFamilyId, kids: boolean, kind?: Comi
  * pick, not laid out or cut by hand) laid out again in it: one format op and one page_composition op per page that
  * changes.
  */
-export function familyChangeOps(doc: ComicDoc, family: LayoutFamilyId, variety: LayoutVariety, kids = false): { ops: DocOp[]; choices: CompositionChoice[] } {
+export function familyChangeOps(doc: ComicDoc, family: LayoutFamilyId, variety: LayoutVariety, kids = false, cells = false): { ops: DocOp[]; choices: CompositionChoice[] } {
   const next: ComicDoc = { ...doc, format: { ...doc.format, layoutFamily: family, layoutVariety: variety } };
-  const choices = doc.handmade ? [] : chooseCompositions(next, { kids, family, variety });
+  const choices = doc.handmade ? [] : chooseCompositions(next, { kids, family, variety, cells });
   const formatOp: DocOp = { op: 'format', patch: { layoutFamily: family, layoutVariety: variety } };
   return { ops: [formatOp, ...choices.map((c): DocOp => ({ op: 'page_composition', pageId: c.pageId, composition: c.composition }))], choices };
 }

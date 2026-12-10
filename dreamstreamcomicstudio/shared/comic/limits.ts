@@ -254,5 +254,23 @@ export const COMPOSE_LIMITS = {
   kidsCards: 3,
   /** A composition's split between tiers. */
   splitMin: 0.3,
-  splitMax: 0.7
+  splitMax: 0.7,
+  // ── Drawn to the layout (LAY-2) ──
+  /** A shaped cell's polygon: convex, 3 to this many points (frame units). */
+  polyPoints: 8,
+  /** A composition's offset shadow: |dx|, |dy| at most this (page units). */
+  shadowMax: 0.02,
+  /** The cells guide keeps at least this much white paper between neighbouring cells (and around an inset). */
+  guideGapMin: 0.015,
+  /** The cells guide grows each frame by this factor about its centre, so a drawing that drifts a little never shows
+   *  white inside the cut. */
+  fitSlack: 1.08,
+  /** The prompt keeps faces at least this far inside a cell's edges (a share of the cell). */
+  faceInset: 0.08,
+  /** measureCells: a page scoring at least this followed its layout (composed). */
+  cellsOk: 0.85,
+  /** measureCells: at least this is composed with slack ("cropped tight"); below it, the page is shown as drawn. */
+  cellsLoose: 0.6,
+  /** measureCells: the drawing may sit this far off its cells (a share of the page) and still be found. */
+  cellsShift: 0.03
 } as const;

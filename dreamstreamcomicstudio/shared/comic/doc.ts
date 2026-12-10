@@ -27,7 +27,7 @@ import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
 import { pageContextHash } from './continuity.js';
 import { drawnLookOf } from './style/drawnLook.js';
-import { CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
+import { COMPOSE_LIMITS, CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
 import { normalizeOutageOption, type OutageOption } from './modelHealth.js';
 import { normalizeComicResearch, type ComicResearchResults } from './research.js';
 import { normalizeCreditCard, type CreditCard } from './credit.js';
@@ -502,11 +502,25 @@ export interface CompositionParams {
   hero?: number;
 }
 
+/** A composed cell's shape (LAY-2): a convex polygon in its frame's units (x0,y0,x1,y1,…; 3–8 points), or an ellipse. */
+export type CellShape = { kind: 'poly'; pts: number[] } | { kind: 'ellipse' };
+/** How a cell meets the page: a straight edge (the default), a slanted cut, an open (borderless, fading) edge or a bleed. */
+export type CellEdge = 'straight' | 'slant' | 'open' | 'bleed';
+export const CELL_EDGES: readonly CellEdge[] = ['straight', 'slant', 'open', 'bleed'];
+/** An offset drop shadow under every framed picture of the page (page units; COMPOSE_LIMITS.shadowMax). */
+export interface CellShadow {
+  dx: number;
+  dy: number;
+  /** #rrggbb */
+  color: string;
+}
+
 /**
  * A page's composition: a catalog id, who chose it (the Director or the person) and the beat it serves. Its "why" line
  * is written from the catalog and the beat (composition/why.ts), never stored. Absent on older pages. Not hashed: the
- * page's layout sentence and panel sizes (which are) carry the drawing. Shapes, edges, zones and shadow are LAY-2's
- * and are not written yet.
+ * page's layout sentence and panel sizes (which are) carry the drawing. LAY-2: a cells composition also stores its
+ * shapes, edges and shadow keyed by panel id (page level, so a `page_frames` from an older tab never strips them).
+ * Zones are LAY-4's and are not written yet.
  */
 export interface PageComposition {
   id: string;
@@ -514,6 +528,9 @@ export interface PageComposition {
   by: 'director' | 'person';
   beat?: LayoutBeat;
   params?: CompositionParams;
+  shapes?: Record<string, CellShape>;
+  edges?: Record<string, CellEdge>;
+  shadow?: CellShadow;
 }
 
 /** Raw material the user supplied (a pasted script, story, or notes). */
@@ -975,13 +992,16 @@ export interface PanelCut {
   crosses?: true;
 }
 export type PanelCutsStatus = 'ok' | 'unsure' | 'mismatch';
-export type PanelCutsBy = 'detect' | 'vision' | 'both' | 'user' | 'estimate';
+/** 'guide' (LAY-2): measured against the cells a composed page was drawn into (server panelize/cells.ts measureCells). */
+export type PanelCutsBy = 'detect' | 'vision' | 'both' | 'user' | 'estimate' | 'guide';
 export interface PanelCuts {
   status: PanelCutsStatus;
   by: PanelCutsBy;
   at: number;
   /** ≤ EDITOR_LIMITS.maxCuts. */
   cuts: PanelCut[];
+  /** By 'guide': 'loose' (composed with slack: a panel is cropped tight) or 'off' (the page didn't follow its layout and
+   *  is shown as drawn); absent = followed. */
   note?: string;
 }
 
@@ -2231,7 +2251,7 @@ export const normalizePanelFrame = (raw: unknown): PanelFrame | undefined => {
 };
 
 const CUT_STATUSES: readonly PanelCutsStatus[] = ['ok', 'unsure', 'mismatch'];
-const CUT_BY: readonly PanelCutsBy[] = ['detect', 'vision', 'both', 'user', 'estimate'];
+const CUT_BY: readonly PanelCutsBy[] = ['detect', 'vision', 'both', 'user', 'estimate', 'guide'];
 
 /** A well-formed PanelCut (image-normalized box), or undefined. */
 export const normalizePanelCut = (raw: unknown): PanelCut | undefined => {
@@ -2998,7 +3018,7 @@ const normalizePageShip2 = (page: Page): Page => {
   if (page.balloons.some((b) => isObject(b) && ('rot' in b || 'minH' in b))) page.balloons = page.balloons.map(normalizeBalloonShip2);
   // Composed pages (LAY-1): only when present (old pages unchanged).
   if (page.composition !== undefined) {
-    const composition = normalizePageComposition(page.composition, page.panels.length);
+    const composition = normalizePageComposition(page.composition, page.panels.length, page.panels.map((p) => p.id));
     if (composition) page.composition = composition;
     else delete page.composition;
   }
@@ -3009,13 +3029,59 @@ const normalizePageShip2 = (page: Page): Page => {
 const COMPOSITION_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
 
+const SHAPE_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const round4n = (v: number) => Math.round(v * 10000) / 10000;
+
+/** A convex polygon (3–COMPOSE_LIMITS.polyPoints points in 0..1), or undefined. Points keep their order. */
+const normalizeCellShape = (raw: unknown): CellShape | undefined => {
+  if (!isObject(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (r.kind === 'ellipse') return { kind: 'ellipse' };
+  if (r.kind !== 'poly' || !Array.isArray(r.pts)) return undefined;
+  const pts = r.pts;
+  if (pts.length % 2 !== 0 || pts.length < 6 || pts.length > 2 * COMPOSE_LIMITS.polyPoints) return undefined;
+  if (!pts.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1)) return undefined;
+  const xy = (pts as number[]).map(round4n);
+  // Convex: every turn has the same sign (collinear turns allowed), and the polygon has area.
+  const n = xy.length / 2;
+  let sign = 0;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = [xy[2 * i], xy[2 * i + 1]];
+    const [bx, by] = [xy[(2 * i + 2) % xy.length], xy[(2 * i + 3) % xy.length]];
+    const [cx, cy] = [xy[(2 * i + 4) % xy.length], xy[(2 * i + 5) % xy.length]];
+    const turn = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+    area += ax * by - bx * ay;
+    if (Math.abs(turn) < 1e-9) continue;
+    const s = Math.sign(turn);
+    if (sign && s !== sign) return undefined;
+    sign = s;
+  }
+  if (Math.abs(area) / 2 < 0.05) return undefined;
+  return { kind: 'poly', pts: xy };
+};
+
+/** Per-panel values kept only for this page's panels (in panel order), or any safe key when the ids are not known. */
+const perPanel = <T>(raw: unknown, panelIds: readonly string[] | undefined, read: (v: unknown) => T | undefined): Record<string, T> | undefined => {
+  if (!isObject(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const keys = panelIds ? panelIds.filter((id) => Object.prototype.hasOwnProperty.call(src, id)) : Object.keys(src).filter((k) => SHAPE_KEY_RE.test(k));
+  const out: Record<string, T> = {};
+  for (const k of keys.slice(0, EDITOR_LIMITS.maxCuts)) {
+    const v = read(src[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+};
+
 /**
  * A page's composition kept or dropped whole: a well-formed id, v 1, by director or person; a known beat; params
- * clamped (split 0.3–0.7, hero a panel of this page, mirror only true). Idempotent; unknown keys go.
+ * clamped (split 0.3–0.7, hero a panel of this page, mirror only true). LAY-2 shapes / edges / shadow
+ * kept per panel id (convex polygons, known edge words, a clamped #rrggbb shadow). Idempotent; unknown keys go.
  */
-export const normalizePageComposition = (raw: unknown, panels: number): PageComposition | undefined => {
+export const normalizePageComposition = (raw: unknown, panels: number, panelIds?: readonly string[]): PageComposition | undefined => {
   if (!isObject(raw)) return undefined;
-  const { id, by, beat, params } = raw as Record<string, unknown>;
+  const { id, by, beat, params, shapes, edges, shadow } = raw as Record<string, unknown>;
   if (typeof id !== 'string' || !COMPOSITION_ID_RE.test(id) || (by !== 'director' && by !== 'person')) return undefined;
   const out: PageComposition = { id, v: 1, by };
   if (isOneOf(LAYOUT_BEATS, beat)) out.beat = beat;
@@ -3026,6 +3092,19 @@ export const normalizePageComposition = (raw: unknown, panels: number): PageComp
     if (p.mirror === true) next.mirror = true;
     if (typeof p.hero === 'number' && Number.isInteger(p.hero) && p.hero >= 1 && p.hero <= Math.max(1, panels)) next.hero = p.hero;
     if (Object.keys(next).length) out.params = next;
+  }
+  // LAY-2: a cells composition's shapes, edges and shadow (numbers, known words and panel ids only).
+  const shaped = perPanel(shapes, panelIds, normalizeCellShape);
+  if (shaped) out.shapes = shaped;
+  const edged = perPanel(edges, panelIds, (v) => (isOneOf(CELL_EDGES, v) && v !== 'straight' ? v : undefined));
+  if (edged) out.edges = edged;
+  if (isObject(shadow)) {
+    const sh = shadow as Record<string, unknown>;
+    const lim = COMPOSE_LIMITS.shadowMax;
+    const okN = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    if (okN(sh.dx) && okN(sh.dy) && typeof sh.color === 'string' && HEX_COLOR_RE.test(sh.color) && (sh.dx !== 0 || sh.dy !== 0)) {
+      out.shadow = { dx: round4n(Math.max(-lim, Math.min(lim, sh.dx))), dy: round4n(Math.max(-lim, Math.min(lim, sh.dy))), color: sh.color.toLowerCase() };
+    }
   }
   return out;
 };

@@ -35,13 +35,13 @@ export type LayoutHint = { beat?: LayoutBeat; id?: string };
 const clean = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
 /** The writer's beat and composition hint for one raw page: a known beat; a drawable catalog id with its panel count. */
-export const layoutHintOf = (raw: Record<string, unknown>, panels: number): LayoutHint => {
+export const layoutHintOf = (raw: Record<string, unknown>, panels: number, cells = false): LayoutHint => {
   const beat = clean(raw.beat).toLowerCase();
   const id = clean(raw.composition).toLowerCase();
   const entry = id ? compositionById(id) : undefined;
   return {
     ...((LAYOUT_BEATS as readonly string[]).includes(beat) ? { beat: beat as LayoutBeat } : {}),
-    ...(entry && drawableFor(entry) && entry.panels === panels ? { id: entry.id } : {})
+    ...(entry && drawableFor(entry, cells) && entry.panels === panels ? { id: entry.id } : {})
   };
 };
 
@@ -49,14 +49,14 @@ export const layoutHintOf = (raw: Record<string, unknown>, panels: number): Layo
  * The writer's MENU: at most COMPOSE_LIMITS.menuIds drawable compositions this book can use, for the panel counts its
  * format allows. Home-family shapes first, then one per beat so the menu covers the story's moments. Deterministic.
  */
-export const layoutMenu = (doc: ComicDoc, kids = false): CompositionEntry[] => {
+export const layoutMenu = (doc: ComicDoc, kids = false, cells = false): CompositionEntry[] => {
   const rule = panelCountRule(doc.format);
   const lo = rule.exact ?? rule.min;
   const hi = rule.exact ?? rule.max;
   const seen = new Set<string>();
   const all: CompositionEntry[] = [];
   for (let n = lo; n <= hi; n++) {
-    for (const c of candidatesFor(doc, n, { kids })) {
+    for (const c of candidatesFor(doc, n, { kids, cells })) {
       if (seen.has(c.entry.id)) continue;
       seen.add(c.entry.id);
       all.push(c.entry);
@@ -80,9 +80,9 @@ export const layoutMenu = (doc: ComicDoc, kids = false): CompositionEntry[] => {
 };
 
 /** The composition-mode lines of the writer's PAGES section (they replace the row-vocabulary rule). */
-export const compositionRules = (doc: ComicDoc, kids = false): string[] => {
+export const compositionRules = (doc: ComicDoc, kids = false, cells = false): string[] => {
   const fam = LAYOUT_FAMILIES[doc.format.layoutFamily ?? 'classic'];
-  const menu = layoutMenu(doc, kids);
+  const menu = layoutMenu(doc, kids, cells);
   return [
     `- beat: the page's moment, one of ${LAYOUT_BEATS.join(', ')}. The Director lays out every page for its beat; ${fam.name} pages: ${fam.pacing}.`,
     `- composition: "" (usual: the Director chooses), or one MENU id when the page plainly needs that shape and has its panel count. MENU: ${menu
@@ -107,7 +107,7 @@ export const withoutStaleComposition = (doc: Pick<ComicDoc, 'format'>, page: Pag
 export const composePlanPages = (
   doc: ComicDoc,
   pages: Page[],
-  opts: { targets?: Page[] | null; hints?: ReadonlyMap<string, LayoutHint>; kids?: boolean; meter?: NeedMeter; only?: readonly string[] } = {}
+  opts: { targets?: Page[] | null; hints?: ReadonlyMap<string, LayoutHint>; kids?: boolean; meter?: NeedMeter; only?: readonly string[]; cells?: boolean } = {}
 ): Page[] => {
   const byTarget = new Map((opts.targets ?? []).map((t) => [t.id, t]));
   const kept = pages.map((page) => {
@@ -127,6 +127,6 @@ export const composePlanPages = (
   if (!ids.length) return kept;
   const hints: Record<string, LayoutHint> = {};
   for (const [id, h] of opts.hints ?? []) hints[id] = h;
-  const choices = chooseCompositions({ ...doc, pages: book }, { kids: opts.kids, pageIds: ids, hints, ...(opts.meter ? { meter: opts.meter } : {}) });
+  const choices = chooseCompositions({ ...doc, pages: book }, { kids: opts.kids, pageIds: ids, hints, cells: opts.cells, ...(opts.meter ? { meter: opts.meter } : {}) });
   return withChoices(kept, choices);
 };

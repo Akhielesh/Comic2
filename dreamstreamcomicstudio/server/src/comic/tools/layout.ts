@@ -25,6 +25,7 @@ import { LAYOUT_BEATS, LAYOUT_FAMILY_IDS, LAYOUT_VARIETIES, newId, type ComicDoc
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { COMPOSITIONS, drawableFor, type CompositionEntry } from '../../../../shared/comic/composition/catalog.js';
 import { candidatesFor, compositionOf, suitsBook } from '../../../../shared/comic/composition/choose.js';
+import { cellsOn } from '../../../../shared/comic/composition/cells.js';
 import {
   beatOf,
   entryByWords,
@@ -196,7 +197,7 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       const ops: DocOp[] = [];
       if (named) {
         const entry = entryByWords(named, COMPOSITIONS);
-        if (!entry || !drawableFor(entry)) throw toolArgError(`"${named}" isn't a layout I can draw. ${optionsFor(doc, open[0], kids)}`);
+        if (!entry || !drawableFor(entry, cellsOn(doc, ctx.caps))) throw toolArgError(`"${named}" isn't a layout I can draw. ${optionsFor(doc, open[0], kids)}`);
         // The same pool the chooser and the Layout sheet use: the book's kind and page shape, and calm families for kids.
         if (!suitsBook(doc, entry)) throw toolArgError(`"${compositionName(entry, kids)}" isn't a layout for this ${doc.format.kind === 'webtoon' ? 'webtoon' : doc.format.kind === 'strip' ? 'strip' : 'page shape'}. ${optionsFor(doc, open[0], kids)}`);
         const calmFamilies = kidsFamiliesFor(doc.format.kind);
@@ -206,11 +207,11 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
             refused.push(`${compositionName(entry, kids)} has ${entry.panels} panel${entry.panels === 1 ? '' : 's'}; page ${page.n} has ${page.panels.length}. ${optionsFor(doc, page, kids)}`);
             continue;
           }
-          const op = pickComposition(doc, page, entry, page.composition?.id === entry.id ? page.composition.params : undefined);
+          const op = pickComposition(doc, page, entry, page.composition?.id === entry.id ? page.composition.params : undefined, cellsOn(doc, ctx.caps));
           if (op) ops.push(feel && op.op === 'page_composition' && op.composition ? { ...op, composition: { ...op.composition, beat: feel } } : op);
         }
       } else {
-        for (const c of rechoosePages(doc, open.map((p) => p.id), { kids, beat: feel })) ops.push({ op: 'page_composition', pageId: c.pageId, composition: c.composition });
+        for (const c of rechoosePages(doc, open.map((p) => p.id), { kids, beat: feel, cells: cellsOn(doc, ctx.caps) })) ops.push({ op: 'page_composition', pageId: c.pageId, composition: c.composition });
       }
       if (!ops.length) return [refused.join(' '), named ? '' : `Those pages already have the best layout for ${feel}.`].filter(Boolean).join(' ').trim();
       const { after, note, changed } = commitLayoutChange(ctx, turn, ops, 'Page layout', open.map((p) => p.id));
@@ -235,7 +236,7 @@ export function shuffleLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       if (!page) throw toolArgError(doc.pages.length ? `Pass a page number from 1 to ${doc.pages.length}.` : 'This comic has no pages yet.');
       const lock = layoutLockOf(page);
       if (lock) return layoutLockWords(lock, page.n);
-      const choice = rechoosePages(doc, [page.id], { kids, shuffle: true })[0];
+      const choice = rechoosePages(doc, [page.id], { kids, shuffle: true, cells: cellsOn(doc, ctx.caps) })[0];
       if (!choice) return `Page ${page.n} has only one layout for ${page.panels.length} panel${page.panels.length === 1 ? '' : 's'} in this book. Add or merge a panel, or ask for another page family.`;
       const { after, note, changed } = commitLayoutChange(ctx, turn, [{ op: 'page_composition', pageId: page.id, composition: choice.composition }], 'Shuffle layout', [page.id]);
       const now = changed.length ? `${nowLine(after, after.pages.find((p) => p.id === page.id)!, kids)}. Free; Undo is on the card.` : '';
@@ -270,7 +271,7 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
       if (family && !familyAllowed(family, kids, doc.format.kind))
         return `This book keeps calm pages: pick ${listOf(kidsFamiliesFor(doc.format.kind).map((f) => LAYOUT_FAMILIES[f].name))}.`;
       const kidsVariety = kids && nextVariety === 'bold' ? 'varied' : nextVariety;
-      const { ops, choices } = familyChangeOps(doc, nextFamily, kidsVariety, kids);
+      const { ops, choices } = familyChangeOps(doc, nextFamily, kidsVariety, kids, cellsOn(doc, ctx.caps));
       const familyCard = {
         ...(doc.format.layoutFamily ? { before: doc.format.layoutFamily } : {}),
         after: nextFamily,

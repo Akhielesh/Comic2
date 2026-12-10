@@ -17,11 +17,12 @@ import { needMeter, type NeedMeter } from '../density.js';
 import { hashString } from '../hash.js';
 import { COMPOSE_LIMITS } from '../limits.js';
 import { drawnLayoutBoxes } from '../pageGeometry.js';
-import { COMPOSITIONS, compositionById, drawableFor, inFamily, suitsAspect, suitsKind, type CompositionEntry } from './catalog.js';
+import { COMPOSITIONS, compositionById, drawableFor, inFamily, isCellsEntry, suitsAspect, suitsKind, type CompositionEntry } from './catalog.js';
 import { aspectValue, familiesFor, isComposed, kidsFamiliesFor } from './family.js';
 import { compositionFit } from './fit.js';
 import { differs } from './signature.js';
-import { compositionBoxes, compositionLayout } from './solve.js';
+import { plannedCellsFor } from './ops.js';
+import { cellsLayout, compositionBoxes, compositionLayout, layoutFor } from './solve.js';
 
 /** Hard-rule weights: each dominates everything below it over a whole book (≤ 40 pages × the soft scores). */
 const OVERFULL = 1e7;
@@ -48,6 +49,8 @@ export interface ChooseOptions {
   /** Avoid these composition ids on these pages (Shuffle: a different one). */
   avoid?: Readonly<Record<string, readonly string[]>>;
   meter?: NeedMeter;
+  /** LAY-2: the book's pages are drawn into cells for this person (cells.ts cellsOn): cells entries are candidates. */
+  cells?: boolean;
 }
 
 export interface CompositionChoice {
@@ -55,6 +58,8 @@ export interface CompositionChoice {
   composition: PageComposition;
   layout: string;
   sizes: PanelSize[];
+  /** LAY-2: a cells entry's planned frames (one per panel); absent: a row-safe entry (no frames). */
+  frames?: Box[];
 }
 
 export interface Candidate {
@@ -74,9 +79,10 @@ export const isDrawingNow = (page: Pick<Page, 'render'>): boolean => page.render
 export const isHandLaidOut = (page: Page): boolean => {
   const c = page.composition;
   const entry = c ? compositionById(c.id) : undefined;
-  if (!c || !entry || !drawableFor(entry) || entry.panels !== page.panels.length) return false;
-  const ltr = compositionLayout(entry, { rtl: false, params: c.params });
-  const rtl = compositionLayout(entry, { rtl: true, params: c.params });
+  // A cells entry on a page (LAY-2) is read by its fallback's sentence, whoever's flag put it there.
+  if (!c || !entry || !drawableFor(entry, isCellsEntry(entry)) || entry.panels !== page.panels.length) return false;
+  const ltr = layoutFor(entry, { rtl: false, params: c.params }, true);
+  const rtl = layoutFor(entry, { rtl: true, params: c.params }, true);
   return !!ltr && !!rtl && page.layout !== ltr.layout && page.layout !== rtl.layout;
 };
 
@@ -100,7 +106,7 @@ export const suitsBook = (doc: Pick<ComicDoc, 'format'>, entry: CompositionEntry
 const isRareBoxes = (page: Page): boolean => page.panels.length === 1 || page.panels.some((p) => p.size === 'splash');
 
 /** The drawable compositions for a page's panel count in this book (family, variety, kind, aspect, audience). */
-export function candidatesFor(doc: ComicDoc, n: number, opts: Pick<ChooseOptions, 'kids' | 'family' | 'variety'> = {}): Candidate[] {
+export function candidatesFor(doc: ComicDoc, n: number, opts: Pick<ChooseOptions, 'kids' | 'family' | 'variety' | 'cells'> = {}): Candidate[] {
   const kind = doc.format?.kind ?? 'comic';
   const aspect = aspectValue(doc.format?.pageAspect);
   const rtl = doc.format?.readingDirection === 'rtl';
@@ -111,7 +117,7 @@ export function candidatesFor(doc: ComicDoc, n: number, opts: Pick<ChooseOptions
     const kept = families.filter((f) => calmFamilies.includes(f));
     families = kept.length ? kept : [...calmFamilies];
   }
-  const base = COMPOSITIONS.filter((c) => drawableFor(c) && c.panels === n && suitsKind(c, kind) && suitsAspect(c, aspect));
+  const base = COMPOSITIONS.filter((c) => drawableFor(c, !!opts.cells) && c.panels === n && suitsKind(c, kind) && suitsAspect(c, aspect));
   const calm = (c: CompositionEntry) => !opts.kids || c.energy <= COMPOSE_LIMITS.kidsEnergy;
   let pool = base.filter((c) => calm(c) && families.some((f) => inFamily(c, f)));
   // A family with nothing for this panel count: Classic's (calm first for kids), then anything drawable.
@@ -183,7 +189,7 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
     const hint = opts.hints?.[page.id]?.id;
     const avoid = new Set(opts.avoid?.[page.id] ?? []);
     const newPlace = opensNewPlace(page, pages[i - 1]);
-    const cands = candidatesFor(doc, page.panels.length, { kids: opts.kids, family: opts.family, variety: opts.variety });
+    const cands = candidatesFor(doc, page.panels.length, { kids: opts.kids, family: opts.family, variety: opts.variety, cells: opts.cells });
     if (!cands.length) return { page, fixed: true, cands: [{ cand: null, boxes: drawnLayoutBoxes(doc, page), rare: isRareBoxes(page), cost: 0 }] };
     const scored = cands.map((cand) => {
       const e = cand.entry;
@@ -254,16 +260,27 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
     if (layer.fixed) return;
     const pick = layer.cands[picks[li]]?.cand;
     if (!pick) return;
-    const solved = compositionLayout(pick.entry, { rtl, kind: doc.format.kind, params: pick.params });
+    const solved = layoutFor(pick.entry, { rtl, kind: doc.format.kind, params: pick.params }, !!opts.cells);
     if (!solved) return;
     const beat = beatOf(layer.page, opts);
-    const composition: PageComposition = { id: pick.entry.id, v: 1, by: 'director', ...(beat ? { beat } : {}), ...(pick.params ? { params: { ...pick.params } } : {}) };
     const page = layer.page;
+    const planned = plannedCellsFor(doc, page, pick.entry, pick.params);
+    const composition: PageComposition = {
+      id: pick.entry.id,
+      v: 1,
+      by: 'director',
+      ...(beat ? { beat } : {}),
+      ...(pick.params ? { params: { ...pick.params } } : {}),
+      ...(planned?.shapes ? { shapes: planned.shapes } : {}),
+      ...(planned?.edges ? { edges: planned.edges } : {}),
+      ...(planned?.shadow ? { shadow: planned.shadow } : {})
+    };
     const same =
       page.layout === solved.layout &&
       page.panels.every((p, i) => p.size === solved.sizes[i]) &&
-      JSON.stringify(page.composition ?? null) === JSON.stringify(composition);
-    if (!same) out.push({ pageId: page.id, composition, layout: solved.layout, sizes: solved.sizes });
+      JSON.stringify(page.composition ?? null) === JSON.stringify(composition) &&
+      (!planned || page.panels.every((p, i) => JSON.stringify(p.frame?.box ?? null) === JSON.stringify(planned.boxes[i])));
+    if (!same) out.push({ pageId: page.id, composition, layout: solved.layout, sizes: solved.sizes, ...(planned ? { frames: planned.boxes } : {}) });
   });
   return out;
 }
@@ -275,18 +292,38 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
 export function compositionOf(doc: Pick<ComicDoc, 'format'>, page: Page): CompositionEntry | undefined {
   const c = page.composition;
   const entry = c ? compositionById(c.id) : undefined;
-  if (!c || !entry || !drawableFor(entry) || entry.panels !== page.panels.length) return undefined;
+  if (!c || !entry || entry.panels !== page.panels.length) return undefined;
   if (!suitsBook(doc, entry)) return undefined;
-  const solved = compositionLayout(entry, { rtl: doc.format?.readingDirection === 'rtl', kind: doc.format?.kind, params: c.params });
+  const ctx = { rtl: doc.format?.readingDirection === 'rtl', kind: doc.format?.kind, params: c.params };
+  // LAY-2: a cells entry already on a page is its composition while its fallback's sentence still holds.
+  const solved = drawableFor(entry) ? compositionLayout(entry, ctx) : isCellsEntry(entry) ? cellsLayout(entry, ctx) : null;
   return solved && solved.layout === page.layout ? entry : undefined;
 }
 
-/** Apply choices to pages (the writer's plan, before it is committed): layout, sizes and composition together. */
+/**
+ * Apply choices to pages (the writer's plan, before it is committed): layout, sizes and composition together, and
+ * (LAY-2) a cells entry's planned frames; a row-safe choice on a page that held a cells plan drops its planned frames.
+ */
 export const withChoices = <P extends Page>(pages: readonly P[], choices: readonly CompositionChoice[]): P[] => {
   const by = new Map(choices.map((c) => [c.pageId, c]));
   return pages.map((p) => {
     const c = by.get(p.id);
     if (!c) return p;
-    return { ...p, layout: c.layout, composition: c.composition, panels: p.panels.map((panel, i) => (panel.size === c.sizes[i] ? panel : { ...panel, size: c.sizes[i] })) };
+    const held = p.composition ? compositionById(p.composition.id) : undefined;
+    const dropFrames = !c.frames && !!held && isCellsEntry(held) && artModeOf(p) !== 'panels';
+    return {
+      ...p,
+      layout: c.layout,
+      composition: c.composition,
+      panels: p.panels.map((panel, i) => {
+        let next = panel.size === c.sizes[i] ? panel : { ...panel, size: c.sizes[i] };
+        if (c.frames?.[i]) next = { ...next, frame: { ...(next.frame ?? {}), box: { ...c.frames[i] } } };
+        else if (dropFrames && next.frame) {
+          const { frame: _planned, ...rest } = next;
+          next = rest as typeof next;
+        }
+        return next;
+      })
+    };
   });
 };

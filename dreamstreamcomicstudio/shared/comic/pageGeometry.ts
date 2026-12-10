@@ -10,6 +10,7 @@
 import type { Box, ComicDoc, ComicKind, Format, Page, Panel, PanelSize } from './doc.js';
 // --- Ship 2 (K2a): panels mode reads its frames (artModeOf is pure; doc.ts never imports this module) ---
 import { artModeOf } from './doc.js';
+import { compositionById, isCellsEntry } from './composition/catalog.js';
 
 /** Outer page margin and gutter between panels (fractions of the page). */
 const MARGIN = 0.02;
@@ -395,9 +396,11 @@ export interface LayoutOptions {
  * or disagrees with the panel count the blueprint is synthesized from panel sizes, and a
  * plain grid is the last resort. Mirrors server vision.ts estimatePanelBoxes.
  */
-export const estimatePanelBoxes = (page: Pick<Page, 'panels' | 'layout'>, opts: LayoutOptions = {}): Box[] => {
+export const estimatePanelBoxes = (page: Pick<Page, 'panels' | 'layout'> & Partial<Pick<Page, 'composition' | 'render'>>, opts: LayoutOptions = {}): Box[] => {
   const n = page.panels.length;
   if (!n) return [];
+  const planned = plannedFrameBoxes(page);
+  if (planned) return planned;
   const rtl = (opts.readingDirection || (/\bright[ -]to[ -]left\b/i.test(page.layout || '') ? 'rtl' : 'ltr')) === 'rtl';
   const kind: ComicKind = opts.kind || (/\bstacked vertically\b/i.test(page.layout || '') ? 'webtoon' : 'comic');
   const fits = (p: ParsedLayout | null): p is ParsedLayout => !!p && layoutPanelCount(p) === n && (kind !== 'webtoon' || p.mode === 'stack');
@@ -427,8 +430,28 @@ const validBox = (b: unknown): b is Box => {
  * measured boxes). Equal to estimatePanelBoxes(page) unless the page's layout text contradicts its panel sizes,
  * where the prompt draws the layout synthesized from the sizes — and so do these boxes.
  */
-export const drawnLayoutBoxes = (doc: Pick<ComicDoc, 'format'>, page: Pick<Page, 'panels' | 'layout'>): Box[] =>
+export const drawnLayoutBoxes = (doc: Pick<ComicDoc, 'format'>, page: Pick<Page, 'panels' | 'layout'> & Partial<Pick<Page, 'composition' | 'render'>>): Box[] =>
+  plannedFrameBoxes(page) ??
   estimatePanelBoxes({ panels: page.panels, layout: effectiveLayout(page, doc.format) }, { readingDirection: doc.format.readingDirection, kind: doc.format.kind });
+
+/**
+ * Drawn to the layout (LAY-2; page-compositions.md § LAY-2): a cells composition's planned frames, the panel boxes of a
+ * page that has one with every panel framed and is not drawn on another path (no drawing yet, or a drawing cut to its
+ * cells that followed them: `cuts.by` 'guide', not 'off'). Undefined otherwise, so every other page reads exactly as
+ * before. (A page shown in frames reads its frames through frameBoxesFor already.)
+ */
+export const plannedFrameBoxes = (page: Pick<Page, 'panels'> & Partial<Pick<Page, 'composition' | 'render'>>): Box[] | undefined => {
+  const c = page.composition;
+  if (!c) return undefined;
+  const entry = compositionById(c.id);
+  if (!entry || !isCellsEntry(entry) || entry.panels !== page.panels.length) return undefined;
+  if (!page.panels.every((p) => validBox(p.frame?.box))) return undefined;
+  if (page.render?.asset?.path) {
+    const cuts = page.render.cuts;
+    if (!cuts || cuts.by !== 'guide' || cuts.note === 'off') return undefined;
+  }
+  return page.panels.map((p) => ({ x: round4(p.frame!.box.x), y: round4(p.frame!.box.y), w: round4(p.frame!.box.w), h: round4(p.frame!.box.h) }));
+};
 
 /** Ship 2 (K2a; pro plan §4.3): the page shape the box readers take — artMode is optional (absent = as drawn). */
 export type PanelBoxesPage = Pick<Page, 'panels' | 'layout' | 'render'> & Partial<Pick<Page, 'artMode'>>;

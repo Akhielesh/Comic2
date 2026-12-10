@@ -1,0 +1,180 @@
+// Drawn to the layout (LAY-2; docs/features/page-compositions.md § LAY-2): which composed pages are drawn into
+// borderless cells, what those cells are, and the grown cells the guide paints. A cells page sends one PAGE LAYOUT
+// GUIDE reference (light-grey cells on white paper), is drawn edge to edge into each cell, then cut to its frames exactly
+// (server panelize/cells.ts measures how well the drawing followed). Pure.
+//
+// cellsMode(doc, page, caps) holds when all of these hold:
+//   • the page has a composition (row-safe: its cells are the layout as drawn; a cells entry: every panel is framed);
+//   • the book's lettering is overlay (balloons sit on the cut panels, never painted into the art);
+//   • the book is not handmade;
+//   • the locked model has an object reference slot left for the guide (never its only one, so a style sample or a
+//     character keeps its slot: the prompt compiler's guide rule, prompts.ts planPageReferences);
+//   • COMIC_COMPOSED_PAGES lets this person have composed pages (composedPagesOn).
+
+import type { Box, CellEdge, CellShape, ComicDoc, Page } from '../doc.js';
+import { artModeOf } from '../doc.js';
+import { COMPOSE_LIMITS } from '../limits.js';
+import { lockOf } from '../modelLock.js';
+import { resolveImageJob, type ImageModelSpec } from '../models.js';
+import { drawnLayoutBoxes } from '../pageGeometry.js';
+import { compositionById, isCellsEntry } from './catalog.js';
+import { composedPagesOn } from './family.js';
+
+/** The page job's model for this book (its lock wins; the tier picks the resolution), as the runner resolves it. */
+export const pageSpecOf = (doc: ComicDoc): ImageModelSpec =>
+  resolveImageJob('page', doc.settings.quality, doc.settings.imageModelOverride, lockOf(doc)).spec;
+
+/**
+ * The model has an object slot for the guide that is not its only one, and room for one more image in the book's
+ * reference cap (planPageReferences' guide rule: `spec.refs.objects >= 2` and a total above one).
+ */
+export const guideSlotLeft = (doc: Pick<ComicDoc, 'consistency'>, spec: Pick<ImageModelSpec, 'refs'>, refCap?: number): boolean => {
+  const total = Math.min(spec.refs.total, doc.consistency?.maxRefs ?? spec.refs.total, refCap ?? spec.refs.total);
+  return spec.refs.objects >= 2 && total > 1;
+};
+
+/** A book whose composed pages can be drawn into cells (everything but the flag). */
+export const cellsBook = (doc: ComicDoc, spec: Pick<ImageModelSpec, 'refs'> = pageSpecOf(doc)): boolean =>
+  doc.format?.lettering === 'overlay' && !doc.handmade && guideSlotLeft(doc, spec);
+
+/** Cells pages are on for this person and this book (a cells composition can be picked). */
+export const cellsOn = (doc: ComicDoc, caps: { composedPages?: boolean } | null | undefined, spec?: Pick<ImageModelSpec, 'refs'>): boolean =>
+  composedPagesOn(caps) && cellsBook(doc, spec);
+
+const usable = (b: unknown): b is Box =>
+  !!b && typeof b === 'object' && [(b as Box).x, (b as Box).y, (b as Box).w, (b as Box).h].every((v) => typeof v === 'number' && Number.isFinite(v)) && (b as Box).w > 0 && (b as Box).h > 0;
+const everyFramed = (page: Pick<Page, 'panels'>): boolean => page.panels.length > 0 && page.panels.every((p) => usable(p.frame?.box));
+
+/**
+ * The page's composition is one whose cells are known: a row-safe entry with this page's panel count (its cells are the
+ * layout as drawn), or a cells entry with every panel framed (its planned frames). Doc-derived, so the quote and the
+ * runner read one rule.
+ */
+export const cellsComposition = (page: Pick<Page, 'composition' | 'panels'>): boolean => {
+  const entry = page.composition ? compositionById(page.composition.id) : undefined;
+  if (!entry || entry.panels !== page.panels.length) return false;
+  if (entry.rowSafe) return true;
+  return isCellsEntry(entry) && everyFramed(page);
+};
+
+/** The page would be drawn into cells where composed pages are on (the quote assumes the flag, like the drawings line). */
+export const cellsPlanned = (doc: ComicDoc, page: Page, spec?: Pick<ImageModelSpec, 'refs'>): boolean => cellsComposition(page) && cellsBook(doc, spec);
+
+/** The page is drawn into cells for this person. */
+export const cellsMode = (doc: ComicDoc, page: Page, caps: { composedPages?: boolean } | null | undefined, spec?: Pick<ImageModelSpec, 'refs'>): boolean =>
+  composedPagesOn(caps) && cellsPlanned(doc, page, spec);
+
+/** One cell of a page: its panel, its frame (page units at the book aspect), its shape and how its sides meet the page. */
+export interface Cell {
+  panelId: string;
+  box: Box;
+  shape?: CellShape;
+  edge?: CellEdge;
+}
+
+/**
+ * A page's cells in reading order: the frames when every panel is framed (a cells entry's plan, or a page shown in
+ * frames), else the layout as drawn (drawnLayoutBoxes); shapes and edges from the page's composition.
+ */
+export const cellsOf = (doc: Pick<ComicDoc, 'format'>, page: Page): Cell[] => {
+  const entry = page.composition ? compositionById(page.composition.id) : undefined;
+  const framed = everyFramed(page) && (artModeOf(page) === 'panels' || (!!entry && !entry.rowSafe));
+  const boxes = framed ? page.panels.map((p) => ({ ...p.frame!.box })) : drawnLayoutBoxes(doc, page);
+  const shapes = page.composition?.shapes ?? {};
+  const edges = page.composition?.edges ?? {};
+  return page.panels.map((p, i) => {
+    const cell: Cell = { panelId: p.id, box: boxes[i] ?? { x: 0, y: 0, w: 1, h: 1 } };
+    if (shapes[p.id]) cell.shape = shapes[p.id];
+    if (edges[p.id]) cell.edge = edges[p.id];
+    return cell;
+  });
+};
+
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
+const contains = (a: Box, b: Box) => b.x >= a.x - 1e-6 && b.y >= a.y - 1e-6 && b.x + b.w <= a.x + a.w + 1e-6 && b.y + b.h <= a.y + a.h + 1e-6;
+const spanOverlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0) > 1e-6;
+
+/** A grown cell the guide paints, and whether it sits inside another cell (painted after it, in a white ring). */
+export interface GuideCell extends Cell {
+  /** The cell as planned (its frame). */
+  frame: Box;
+  inset?: true;
+}
+
+/**
+ * The cells the guide paints: each frame grown by COMPOSE_LIMITS.fitSlack about its centre so the drawing runs past the
+ * cut, but never closer than COMPOSE_LIMITS.guideGapMin to a neighbour (half the spare gap each side), never past the
+ * page, and a bleed side to the page edge. A cell inside another (an inset) grows freely and is painted last in a
+ * white ring of guideGapMin. Neighbours already closer than the gap (slanted bands share their bounding rows) do not
+ * grow toward each other.
+ */
+export const growCells = (cells: readonly Cell[]): GuideCell[] => {
+  const gap = COMPOSE_LIMITS.guideGapMin;
+  const grow = (COMPOSE_LIMITS.fitSlack - 1) / 2;
+  return cells.map((cell, i) => {
+    const b = cell.box;
+    const inset = cells.some((o, k) => k !== i && contains(o.box, b) && !contains(b, o.box));
+    const others = cells.filter((o, k) => k !== i && !contains(b, o.box) && !contains(o.box, b));
+    const want = { l: b.w * grow, r: b.w * grow, t: b.h * grow, b: b.h * grow };
+    const room = { l: b.x, r: 1 - (b.x + b.w), t: b.y, b: 1 - (b.y + b.h) };
+    for (const o of others) {
+      const ob = o.box;
+      if (spanOverlap(b.y, b.y + b.h, ob.y, ob.y + ob.h)) {
+        if (ob.x >= b.x + b.w - 1e-6) room.r = Math.min(room.r, Math.max(0, (ob.x - (b.x + b.w) - gap) / 2));
+        if (ob.x + ob.w <= b.x + 1e-6) room.l = Math.min(room.l, Math.max(0, (b.x - (ob.x + ob.w) - gap) / 2));
+        // Overlapping bounding boxes (slanted neighbours): no growth toward each other on the shared rows.
+        if (!(ob.x >= b.x + b.w - 1e-6) && !(ob.x + ob.w <= b.x + 1e-6) && spanOverlap(b.x, b.x + b.w, ob.x, ob.x + ob.w)) {
+          if (ob.y > b.y) room.b = 0;
+          if (ob.y < b.y) room.t = 0;
+        }
+      }
+      if (spanOverlap(b.x, b.x + b.w, ob.x, ob.x + ob.w)) {
+        if (ob.y >= b.y + b.h - 1e-6) room.b = Math.min(room.b, Math.max(0, (ob.y - (b.y + b.h) - gap) / 2));
+        if (ob.y + ob.h <= b.y + 1e-6) room.t = Math.min(room.t, Math.max(0, (b.y - (ob.y + ob.h) - gap) / 2));
+      }
+    }
+    const bleed = cell.edge === 'bleed';
+    const l = bleed && b.x <= 0.02 ? b.x : Math.min(want.l, room.l);
+    const r = bleed && b.x + b.w >= 0.98 ? 1 - (b.x + b.w) : Math.min(want.r, room.r);
+    const t = bleed && b.y <= 0.02 ? b.y : Math.min(want.t, room.t);
+    const bt = bleed && b.y + b.h >= 0.98 ? 1 - (b.y + b.h) : Math.min(want.b, room.b);
+    const box = { x: r4(b.x - l), y: r4(b.y - t), w: r4(b.w + l + r), h: r4(b.h + t + bt) };
+    const out: GuideCell = { ...cell, frame: { ...b }, box };
+    if (inset) out.inset = true;
+    return out;
+  });
+};
+
+/** The physical aspect (width / height) of a cell on a page of `pageAspect` (width / height). */
+export const cellAspect = (box: Box, pageAspect: number): number => (box.w * pageAspect) / Math.max(1e-6, box.h);
+
+/**
+ * The point (page units) lies inside the cell: its frame, cut by its shape (a convex polygon in frame units, or the
+ * ellipse inscribed in the frame). `inset` shrinks the cell by that share of its frame first (faces keep 8% inside).
+ */
+export const pointInCell = (box: Box, shape: CellShape | undefined, x: number, y: number, inset = 0): boolean => {
+  const u = (x - box.x) / Math.max(1e-9, box.w);
+  const v = (y - box.y) / Math.max(1e-9, box.h);
+  if (u < inset || v < inset || u > 1 - inset || v > 1 - inset) return false;
+  if (!shape) return true;
+  if (shape.kind === 'ellipse') {
+    const r = 0.5 - inset;
+    return ((u - 0.5) / r) ** 2 + ((v - 0.5) / r) ** 2 <= 1;
+  }
+  const pts = shape.pts;
+  const n = pts.length / 2;
+  // Area sign of the polygon (either winding), then every edge keeps the point on its inner side by `inset`.
+  let area = 0;
+  for (let i = 0; i < n; i++) area += pts[2 * i] * pts[(2 * i + 3) % pts.length] - pts[(2 * i + 2) % pts.length] * pts[2 * i + 1];
+  const sign = Math.sign(area) || 1;
+  for (let i = 0; i < n; i++) {
+    const ax = pts[2 * i];
+    const ay = pts[2 * i + 1];
+    const bx = pts[(2 * i + 2) % pts.length];
+    const by = pts[(2 * i + 3) % pts.length];
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const side = (sign * ((bx - ax) * (v - ay) - (by - ay) * (u - ax))) / len;
+    if (side < inset) return false;
+  }
+  return true;
+};
