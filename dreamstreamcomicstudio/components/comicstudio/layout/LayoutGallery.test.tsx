@@ -1,6 +1,7 @@
 // Gallery demo "Page layouts" (LAY-1): the Layout sheet undrawn, drawn (on the allowance and on an own key) and for
-// kids, the family sheet and the layout card, on a synthetic comic. Nothing is sent, nothing spends, no colour sits on
-// or beside the price, and people on the allowance never read a $.
+// kids, the family sheet and the layout card, on a synthetic comic; drawn to the layout (LAY-2): the cells sweep, the
+// loose notice and the off notice. Nothing is sent, nothing spends, no colour sits on or beside the price, and people
+// on the allowance never read a $.
 
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtures';
 import { isComposed } from '../../../shared/comic/composition/family';
 import { layoutSheetView } from './layoutModel';
-import { LayoutGallery, layoutGalleryDoc } from './LayoutGallery';
+import { cellsMode, guideVerdictOf } from '../../../shared/comic/composition/cells';
+import { CELLS_DEMO_PAGES, cellsDemoDoc, LayoutGallery, layoutGalleryDoc } from './LayoutGallery';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-gallery' } }) }));
 
@@ -54,6 +56,27 @@ describe('Page layouts gallery demo', () => {
       fireEvent.click(within(root).getByTestId('layout-change-undo'));
     });
     expect(within(root).queryByTestId('layout-change-undo')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('drawn to the layout: a page sweeping its cells, the loose and the off notice, usage words or dollars, no colour', () => {
+    const doc = cellsDemoDoc();
+    expect(doc.pages.map((p) => guideVerdictOf(p)?.status ?? p.render.status)).toEqual(CELLS_DEMO_PAGES.map((p) => (p.state === 'drawing' ? 'rendering' : p.state)));
+    expect(doc.pages.every((p) => cellsMode(doc, p, { composedPages: true }))).toBe(true);
+
+    showUsagePrices(1);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    render(<LayoutGallery />);
+    const root = screen.getByTestId('layout-gallery');
+    expect(within(root).getByTestId('cells-sweep').querySelectorAll('[data-cell]')).toHaveLength(3);
+    const [loose, usage, dollars] = within(root).getAllByTestId('cells-notice');
+    expect(loose.getAttribute('data-kind')).toBe('loose');
+    expect(loose.textContent).toContain('Panel 2 is cropped tight.');
+    expect(usage.getAttribute('data-kind')).toBe('off');
+    expect(within(usage).getByTestId('cells-redraw').textContent).toMatch(/usage/);
+    expect(usage.textContent).not.toContain('$');
+    expect(within(dollars).getByTestId('cells-redraw').textContent).toMatch(/\$\d/);
+    for (const notice of [loose, usage, dollars]) expect(notice.innerHTML).not.toMatch(COLOUR);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

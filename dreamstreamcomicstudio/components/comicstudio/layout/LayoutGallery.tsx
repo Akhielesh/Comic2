@@ -1,7 +1,10 @@
 // Gallery demo "Page layouts" (LAY-1; docs/features/page-compositions.md): a synthetic composed comic's Layout sheet on
 // an undrawn page (the Director's pick first, a "Same as page 1" card), the same sheet on a drawn page (Redraw with its
 // price, in dollars on an own key and as a share of the usage on the allowance), the kids sheet, the family sheet and
-// the layout card in chat with its Undo. Taps change the demo's own copy of the comic; nothing is sent and nothing spends.
+// the layout card in chat with its Undo. Drawn to the layout (LAY-2, with COMIC_COMPOSED_PAGES on): a page drawing into
+// its cells (the making sweep over them), the loose notice (Reframe) and the off notice (Keep it as drawn, free, or
+// Redraw to the layout, priced in usage on the allowance and in dollars on an own key). Taps change the demo's own copy
+// of the comic; nothing is sent and nothing spends.
 
 import React from 'react';
 import type { ComicDoc, Page, Panel } from '../../../shared/comic/doc';
@@ -9,12 +12,16 @@ import { createEmptyDoc, emptyRender } from '../../../shared/comic/doc';
 import { applyOps } from '../../../shared/comic/ops';
 import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
 import { familyChangeOps, layoutChangeCardFor, pickComposition } from '../../../shared/comic/composition/change';
+import { cellsOf, guideCutOps, type CellsStatus } from '../../../shared/comic/composition/cells';
 import { cn } from '../../../lib/utils';
 import { RADIUS_PANEL } from '../../chat/studioDesign';
+import { ComicPageView } from '../board/ComicPageView';
 import { Demo, useGalleryStudio, type Who } from '../style/StyleSamplesGallery';
 import { LayoutPicker } from './LayoutSheet';
 import { FamilyPicker } from './FamilySheet';
 import LayoutChangeChatCard from './LayoutChangeCard';
+import { CellsNotice } from './CellsNotice';
+import { CellsSweep } from './CellsSweep';
 import { layoutSheetView } from './layoutModel';
 
 const ACTIONS = ['Mara reads the map.', 'The boat leans into the wind.', 'A light on the far shore.', 'Everyone looks up.'];
@@ -41,6 +48,76 @@ export const layoutGalleryDoc = (): ComicDoc => {
   const other = layoutSheetView(doc, doc.pages[1]).options.find((o) => !o.pick && !o.current && o.sameAs === null);
   const op = other && pickComposition(doc, doc.pages[0], other.entry);
   return op ? applyOps(doc, [op]) : doc;
+};
+
+// ── Drawn to the layout (LAY-2) ──────────────────────────────────────────────────────────────────────────────────
+
+/** Each page of the cells comic and what its drawing came to: drawn into its cells and checked, or still drawing. */
+export const CELLS_DEMO_PAGES = [
+  { id: 'pg_1', state: 'ok', entry: 'slant-trio', scores: [0.96, 0.93, 0.91] },
+  { id: 'pg_2', state: 'loose', entry: 'offset-trio', scores: [0.94, 0.62, 0.9] },
+  { id: 'pg_3', state: 'off', entry: 'slant-trio', scores: [0.82, 0.31, 0.55] },
+  { id: 'pg_4', state: 'drawing', entry: 'offset-trio', scores: [] }
+] as const satisfies readonly { id: string; state: CellsStatus | 'drawing'; entry: string; scores: readonly number[] }[];
+
+export type CellsDemoState = (typeof CELLS_DEMO_PAGES)[number]['state'];
+
+/**
+ * A four-page comic lettered over the art, each page composed with a cells layout (three panels): page 1 drew into its
+ * cells and fits (shown in its frames), page 2 is loose (panel 2 cropped tight), page 3 is off (shown as drawn) and
+ * page 4 is drawing into its cells now. The guide's verdicts are the ones the server's check writes (guideCutOps).
+ */
+export const cellsDemoDoc = (): ComicDoc => {
+  const base = createEmptyDoc('doc_gallery_cells', 'Harbor Lights', 1);
+  let doc: ComicDoc = { ...base, format: { ...base.format, pageAspect: '2:3', layoutFamily: 'action', layoutVariety: 'bold', lettering: 'overlay' } };
+  doc.pages = CELLS_DEMO_PAGES.map(
+    ({ id }, i) => ({ id, n: i + 1, summary: `Page ${i + 1}.`, layout: '', panels: panelsOf(i + 1, 3), render: emptyRender(), balloons: [] }) as unknown as Page
+  );
+  doc = applyOps(
+    doc,
+    CELLS_DEMO_PAGES.map(({ id, entry }) => ({ op: 'page_composition' as const, pageId: id, composition: { id: entry, v: 1 as const, by: 'person' as const } }))
+  );
+  CELLS_DEMO_PAGES.forEach(({ id, state, scores }, i) => {
+    const page = doc.pages.find((p) => p.id === id)!;
+    if (state === 'drawing') {
+      doc = { ...doc, pages: doc.pages.map((p) => (p.id === id ? { ...p, render: { ...emptyRender(), status: 'rendering', updatedAt: 1 } } : p)) as Page[] };
+      return;
+    }
+    const path = `gallery/drawing-${i + 1}.png`;
+    doc = { ...doc, pages: doc.pages.map((p) => (p.id === id ? { ...p, render: { ...emptyRender(), status: 'ready', asset: { path, source: 'generated', at: 1, w: 1000, h: 1500 } } } : p)) as Page[] };
+    const cells = cellsOf(doc, page);
+    const verdict = { status: state, score: Math.min(...scores), cells: cells.map((c, k) => ({ panelId: c.panelId, score: scores[k], cut: { ...c.box } })) };
+    doc = applyOps(doc, guideCutOps(page, path, cells, verdict, 2));
+  });
+  return { ...doc, gate: null };
+};
+
+/** A demo studio with composed pages on (COMIC_COMPOSED_PAGES). */
+const useComposedStudio = (doc: ComicDoc, who?: Who) => {
+  const base = useGalleryStudio(doc, who);
+  return React.useMemo(() => ({ ...base, caps: { ...base.caps, composedPages: true } }), [base]);
+};
+
+const NoticeDemo: React.FC<{ pageId: string; who?: Who }> = ({ pageId, who }) => {
+  const studio = useComposedStudio(cellsDemoDoc(), who);
+  return (
+    <Frame>
+      <CellsNotice studio={studio} pageId={pageId} byok={who === 'own-key'} />
+    </Frame>
+  );
+};
+
+const SweepDemo: React.FC = () => {
+  const studio = useComposedStudio(cellsDemoDoc());
+  const doc = studio.doc!;
+  const page = doc.pages.find((p) => p.id === 'pg_4')!;
+  return (
+    <Frame className="max-w-[12rem]">
+      <ComicPageView doc={doc} page={page} alt={`Page ${page.n}`} develop={false}>
+        <CellsSweep doc={doc} page={page} caps={studio.caps} />
+      </ComicPageView>
+    </Frame>
+  );
 };
 
 /** The same comic with page 2 drawn. */
@@ -112,6 +189,18 @@ export function LayoutGallery() {
       </Demo>
       <Demo title="The layout card in chat: each page before and after, and Undo.">
         <CardDemo />
+      </Demo>
+      <Demo title="Drawn to the layout: a page drawing into its cells, each one sweeping while it draws.">
+        <SweepDemo />
+      </Demo>
+      <Demo title="A panel came out cropped tight: Reframe opens it in the editor, free.">
+        <NoticeDemo pageId="pg_2" />
+      </Demo>
+      <Demo title="The drawing didn't follow its layout, on the allowance: keep it as drawn (free) or redraw to the layout for a share of the usage.">
+        <NoticeDemo pageId="pg_3" />
+      </Demo>
+      <Demo title="The same on an own key: the redraw in dollars.">
+        <NoticeDemo pageId="pg_3" who="own-key" />
       </Demo>
     </div>
   );
