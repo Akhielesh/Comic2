@@ -96,8 +96,10 @@ const isTrue = (value: unknown) => value === true || value === 'true';
 /**
  * Verify an Apple ID token: Apple's signature (RS256, by key id), issuer, audience (the Services ID on the web, the
  * bundle ID in the app), expiry, a sane issue time, the subject, the nonce when one was sent, and a verified email.
+ * `subjectOnly` is for a second token that only has to name the same person (the native code's): its email, if
+ * any, is not read.
  */
-export async function verifyAppleIdToken(token: unknown, expected: { audience: string; nonce?: string }): Promise<AppleIdClaims> {
+export async function verifyAppleIdToken(token: unknown, expected: { audience: string; nonce?: string; subjectOnly?: boolean }): Promise<AppleIdClaims> {
   if (typeof token !== 'string' || !token || token.length > 8192 || !expected.audience) throw refused();
   const parts = token.split('.');
   if (parts.length !== 3) throw refused();
@@ -113,10 +115,11 @@ export async function verifyAppleIdToken(token: unknown, expected: { audience: s
   if (claims.iss !== APPLE_ISSUER || claims.aud !== expected.audience ||
       typeof claims.exp !== 'number' || claims.exp <= now || (typeof claims.iat === 'number' && claims.iat > now + 300) ||
       typeof sub !== 'string' || !sub || sub.length > 255 ||
-      (expected.nonce !== undefined && claims.nonce !== expected.nonce) ||
-      !isTrue(claims.email_verified) || typeof email !== 'string' || !email.trim() || email.length > 320) {
+      (expected.nonce !== undefined && claims.nonce !== expected.nonce)) {
     throw refused();
   }
+  if (expected.subjectOnly) return { sub, email: '', privateEmail: false };
+  if (!isTrue(claims.email_verified) || typeof email !== 'string' || !email.trim() || email.length > 320) throw refused();
   return { sub, email: email.trim().toLowerCase(), privateEmail: isTrue(claims.is_private_email) };
 }
 

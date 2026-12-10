@@ -80,6 +80,14 @@ describe('Apple ID token verification', () => {
     await expect(verifyAppleIdToken(idToken(claims(), { kid: 'apple-2', key: stranger.privateKey }), expected)).resolves.toMatchObject({ sub: '001234.abcdef' });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+  it('checks only the person on a second token that names them, still with signature, issuer, audience and expiry', async () => {
+    const noEmail = claims({ email: undefined, email_verified: undefined, nonce: undefined });
+    await expect(verifyAppleIdToken(idToken(noEmail), { audience: cfg.services, subjectOnly: true })).resolves.toEqual({ sub: '001234.abcdef', email: '', privateEmail: false });
+    await expect(verifyAppleIdToken(idToken(noEmail), { audience: cfg.services })).rejects.toBeInstanceOf(AppleVerificationError);
+    await expect(verifyAppleIdToken(idToken({ ...noEmail, aud: 'other' }), { audience: cfg.services, subjectOnly: true })).rejects.toBeInstanceOf(AppleVerificationError);
+    await expect(verifyAppleIdToken(idToken({ ...noEmail, exp: now() - 1 }), { audience: cfg.services, subjectOnly: true })).rejects.toBeInstanceOf(AppleVerificationError);
+    await expect(verifyAppleIdToken(idToken(noEmail, { tamper: true }), { audience: cfg.services, subjectOnly: true })).rejects.toBeInstanceOf(AppleVerificationError);
+  });
   it('checks the native nonce as SHA-256 hex and takes Apple-hosted addresses as authoritative', async () => {
     expect(appleNonceHash('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
     expect(['x@privaterelay.appleid.com', 'x@icloud.com', 'x@ME.com', 'x@mac.com'].map(appleEmailAuthoritative)).toEqual([true, true, true, true]);

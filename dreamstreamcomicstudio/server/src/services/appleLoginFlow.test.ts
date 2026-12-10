@@ -91,7 +91,7 @@ describe("the iOS app's exchange", () => {
     const done = await exchangeAppleNative(input);
     expect(h.verify).toHaveBeenNthCalledWith(1, 'identity-token', { audience: 'ai.example.app', nonce: appleNonceHash(nonce) });
     expect(h.exchange).toHaveBeenCalledWith('app', 'code-1');
-    expect(h.verify).toHaveBeenNthCalledWith(2, 'redeemed-token', { audience: 'ai.example.app' });
+    expect(h.verify).toHaveBeenNthCalledWith(2, 'redeemed-token', { audience: 'ai.example.app', subjectOnly: true });
     expect(done).toEqual({ origin: APP_FLOW_ORIGIN, client: 'app', refreshToken: 'refresh-1', authoritativeEmail: true,
       identity: { ...claims, firstName: 'Ada', lastName: 'Lovelace' } });
   });

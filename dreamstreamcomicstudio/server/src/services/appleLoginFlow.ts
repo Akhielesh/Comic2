@@ -118,7 +118,7 @@ export async function exchangeAppleNative(input: NativeAppleSignIn): Promise<App
   }
   const claims = await verifyAppleIdToken(identityToken, { audience: APPLE_BUNDLE_ID, nonce: appleNonceHash(nonce) });
   const tokens = await exchangeAppleCode('app', authorizationCode);
-  const redeemed = await verifyAppleIdToken(tokens.idToken, { audience: APPLE_BUNDLE_ID });
+  const redeemed = await verifyAppleIdToken(tokens.idToken, { audience: APPLE_BUNDLE_ID, subjectOnly: true });
   if (redeemed.sub !== claims.sub) throw new AppleVerificationError('Apple sign-in could not be verified.');
   const firstName = cleanName(input.givenName);
   const lastName = cleanName(input.familyName);
