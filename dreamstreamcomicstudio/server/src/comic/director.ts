@@ -61,6 +61,8 @@ import { applySimpleDefaults, SIMPLE_START_RULE, simpleStartOf } from './simpleS
 import { proposeWorkPlan, refreshOfferedBook } from './workPlan.js';
 import { quoteStyleRead } from './style/readRun.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
+import { compositionById } from '../../../shared/comic/composition/catalog.js';
+import { LAYOUT_FAMILIES } from '../../../shared/comic/composition/family.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import { sourceWords as sourceRuleWords } from '../../../shared/comic/style/sourceWords.js';
@@ -468,6 +470,15 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       // Studio Original's title). Never a person.
       const looks = (card.looks ?? []).map(lookNameOf).filter(Boolean).join(' / ');
       return `[couldn't use that picture: ${sourceRuleWords(card.code, card.limit)}${looks ? ` closest looks offered: ${looks}` : ''}]`;
+    }
+    case 'layout_change': {
+      // A free layout change (LAY-1): which pages took which composition, by catalog name; the book's family when it moved.
+      const pages = (Array.isArray(card.changes) ? card.changes : [])
+        .slice(0, 8)
+        .map((c) => `page ${c.n} ${compositionById(c.after?.composition?.id ?? '')?.name ?? 'its own layout'}`)
+        .join(', ');
+      const fam = card.family?.after ? `; pages now ${LAYOUT_FAMILIES[card.family.after]?.name ?? card.family.after}${card.family.variety ? `, ${card.family.variety}` : ''}` : '';
+      return `[changed the page layout (free): ${pages || 'no pages'}${fam}${tail}]`;
     }
     case 'draft_offer':
       // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.

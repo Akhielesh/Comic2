@@ -322,6 +322,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
   look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
+  layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
   style_check: {
     kind: 'question',
     settles: 'Keep going (page 1 kept), page 1 drawn again and passing with nothing left waiting, End plan, a newer Style check, or moved past once decided',
@@ -600,6 +601,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'research':
     case 'credit':
     case 'source_note':
+    case 'layout_change':
       return passed ? settled('passed') : LIVE;
     default: {
       // Every card type the doc can store has a rule above: a new one does not compile until it gets one here (and in
@@ -1224,6 +1226,12 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'source_note':
       // The reason, as the card said it (the looks it offered are not repeated).
       return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
+    case 'layout_change': {
+      // The pages it laid out (numbers only; the layouts are on the board), or the book's family when it changed.
+      const ns = (Array.isArray(card.changes) ? card.changes : []).map((c) => c?.n).filter((n): n is number => typeof n === 'number');
+      const what = ns.length === 1 ? `page ${ns[0]}` : ns.length ? plural(ns.length, 'page') : 'the pages';
+      return { text: `New layout · ${what}`, tone: 'plain', link: BOARD_LINK };
+    }
     case 'notice': {
       const fixes = Array.isArray(card.fixes) ? card.fixes.length : 0;
       const text = clip(str(card.text), 200) || 'A note';
