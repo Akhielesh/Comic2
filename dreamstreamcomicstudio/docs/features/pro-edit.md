@@ -673,8 +673,10 @@ something lands, so the page and the new effect's handles are in view) around `E
 - A tap: `studio.patch(ops, {undo: true, label: 'Add rain'})`, the new effect selected, a polite status line; the
   footer reads `PRO_FREE_FOOTER`. No price, no colour beside anything.
 
-**Where it opens**: the page editor's page actions, "Effects · Free" beside Layout and Page design, on a drawn page whose
-art the owner may see (`board/EffectsEntry.tsx`, thin; the drawer loads when it opens), on the editor's "Where" panel.
+**Where it opens**: the page editor's page actions, "Effects · Free" beside Layout and Page design (named by those words,
+no separate label), on a drawn page whose art the owner may see (`effectsCanGoOn` in `shared/comic/assets/effects.ts`,
+which the Director asks too; `board/EffectsEntry.tsx`, thin; the drawer loads when it opens), on the editor's "Where"
+panel. The drawer's controls hold still under reduced motion.
 In Pro (`COMIC_PRO_EDITOR_V2`), the assets part is ready: its panel (`AssetsPanel`, the same picker) is the dock's
 Assets tab and the 768 tablet's Assets drawer, and the "Effects & assets" coach tip shows.
 
@@ -688,12 +690,13 @@ would swallow balloon taps): they are selected from the drawer's list or the Pro
 
 **The Director** (`server/src/comic/tools/effects.ts`, group `effects`, all FREE): `add_effect {pages, effect, panel?,
 whole_page?}` (weather without a panel goes in every panel of the page; the others take the panel named, a one-panel page
-needs none; undrawn pages are named and left alone; an effect already there is kept), `remove_effects {pages, panel?,
+needs none; undrawn pages, and pages whose art the safety check holds back, are named and left alone; an effect already
+there is kept; a refusal such as the 12-effect limit is said once, naming every place), `remove_effects {pages, panel?,
 effect?}`, `add_sound_word {page, panel?, word, look?}` (overlay lettering only; painted-in lettering needs a paid redraw,
 which is not this tool). Offered on a turn about effects or sound words (`EFFECT_HINT_RE`, also `GROUP_HINTS.effects`)
 when the book has a drawn page; the rule `EFFECTS_RULE` keeps them free and never a redraw. Each commits through the
-conflict guard with origin director, so the work receipt words it ("Added rain", `shared/comic/receipt.ts`) with its own
-Undo. Summary line: "Effects: p1 panel 2 Rain, …".
+conflict guard with origin director, so the work receipt words it ("Added rain", "Removed 2 effects"; a turn that swaps
+one for another counts both, `shared/comic/receipt.ts`) with its own Undo. Summary line: "Effects: p1 panel 2 Rain, …".
 
 **Every renderer draws them already** (verified): the editor, board and owner reader (`ComicPageView` → `ComposedArt`),
 the immersive reader (`ReaderSlot`), print (`export/printView.ts`) and PNG / PDF / ZIP (`export/rasterize.ts`) compose

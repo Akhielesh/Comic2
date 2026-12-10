@@ -153,6 +153,9 @@ export const OverlayHandles: React.FC<OverlayHandlesProps> = ({ doc, page, layer
               onPointerMove={moveTo}
               onPointerUp={end}
               onPointerCancel={cancel}
+              onLostPointerCapture={(e) => {
+                if (drag.current && e.pointerId === drag.current.pointer) end(e);
+              }}
               title={`Resize from the ${CORNER_WORD[h]}`}
               data-handle={h}
             >

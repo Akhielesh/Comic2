@@ -442,11 +442,10 @@ const pageLabel = (id: string, entries: readonly Entry[], before: ComicDoc, afte
     const name = effectNameOf(l);
     return name ? name[0].toLowerCase() + name.slice(1) : 'an effect';
   };
-  if (fxAdded.length === 1 && !fxGone.length) parts.push(`Added ${fxName1(fxAdded[0])}`);
-  else if (fxGone.length === 1 && !fxAdded.length) parts.push(`Removed ${fxName1(fxGone[0])}`);
-  else if (fxAdded.length) parts.push(`Added ${plural(fxAdded.length, 'effect')}`);
-  else if (fxGone.length) parts.push(`Removed ${plural(fxGone.length, 'effect')}`);
-  else if ([...fxNow].some(([lid, l]) => !same(fxWas.get(lid), l))) parts.push('Effects changed');
+  // One turn can add some and take others off ("swap the rain for snow"): both are said.
+  if (fxAdded.length) parts.push(fxAdded.length === 1 ? `Added ${fxName1(fxAdded[0])}` : `Added ${plural(fxAdded.length, 'effect')}`);
+  if (fxGone.length) parts.push(fxGone.length === 1 ? `Removed ${fxName1(fxGone[0])}` : `Removed ${plural(fxGone.length, 'effect')}`);
+  if (!fxAdded.length && !fxGone.length && [...fxNow].some(([lid, l]) => !same(fxWas.get(lid), l))) parts.push('Effects changed');
   const fields = changedKeys(was, now, ['summary', 'layout', 'chapterTitle'], ['panels', 'render', 'balloons', 'id', 'n', 'layers', 'motion', 'continuity', 'artMode', 'frameStyle']);
   if (fields.includes('summary')) parts.push('New page summary');
   if (fields.includes('layout')) parts.push('Layout changed');

@@ -6,15 +6,14 @@
 import React, { Suspense, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { Page } from '../../../shared/comic/doc';
-import { canServeToOwner } from '../../../shared/comic/safety';
+import { effectsCanGoOn } from '../../../shared/comic/assets/effects';
 import type { StudioController } from '../types';
 import { GhostButton } from './ui';
 
 const EffectsDrawer = React.lazy(() => import('../editor/assets/EffectsDrawer'));
 
 /** The page carries a drawing the owner may see, with panels to put effects in. */
-export const effectsButtonShown = (page: Page | null | undefined): boolean =>
-  !!page && page.render.status === 'ready' && !!page.render.asset?.path && canServeToOwner(page.render.asset) && page.panels.length > 0;
+export const effectsButtonShown = (page: Page | null | undefined): boolean => effectsCanGoOn(page);
 
 export interface EffectsButtonProps {
   studio: StudioController;

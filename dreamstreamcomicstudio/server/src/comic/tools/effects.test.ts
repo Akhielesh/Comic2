@@ -88,6 +88,16 @@ describe('add_effect', () => {
     expect(await add(s, { pages: [2], effect: 'torn paper', whole_page: true })).toBe('Added torn paper to all of page 2. Free — nothing is redrawn; Undo is on the receipt.');
     expect(effectsOn(s.session.doc.pages[1], null).map((l) => tileOfLayer(l)?.id)).toEqual(['torn-paper']);
   });
+
+  it('a page whose art the safety check holds back is named and left alone, as the Effects button hides there', async () => {
+    const doc = bookDoc();
+    doc.pages[1].render.asset = { ...doc.pages[1].render.asset!, safety: { quarantined: true, at: 1 } };
+    const s = setup(doc, 'make it rain on pages 1 and 2');
+    expect(await add(s, { pages: [1, 2], effect: 'rain' })).toBe(
+      'Added rain to page 1 (panels 1, 2 and 3). Free — nothing is redrawn; Undo is on the receipt. The art on page 2 is held back by the safety check, so it was left alone.'
+    );
+    expect(effectsOn(s.session.doc.pages[1])).toEqual([]);
+  });
 });
 
 describe('remove_effects', () => {
@@ -127,6 +137,23 @@ describe('the work receipt', () => {
     const receipt = buildReceipt({ commits: [{ before, ops: added.map((l) => ({ op: 'layer', pageId: 'pg_1', id: l.id, patch: l })) }], doc: s.session.doc });
     expect(receipt?.items.map((i) => i.label)).toEqual(['Added hearts']);
     expect(receipt?.items[0].undo?.length).toBeGreaterThan(0);
+  });
+
+  it('says both when one turn swaps an effect for another', async () => {
+    const s = setup();
+    await add(s, { pages: [1], effect: 'rain', panel: 1 });
+    const before = s.session.doc;
+    const rain = before.pages[0].layers!.find((l) => l.kind === 'effect')!;
+    await add(s, { pages: [1], effect: 'snow', panel: 1 });
+    await remove(s, { pages: [1], effect: 'rain' });
+    const snow = s.session.doc.pages[0].layers!.find((l) => l.kind === 'effect' && l.id !== rain.id)!;
+    const ops = [
+      { op: 'layer' as const, pageId: 'pg_1', id: snow.id, patch: snow },
+      { op: 'layer' as const, pageId: 'pg_1', id: rain.id, patch: null }
+    ];
+    const receipt = buildReceipt({ commits: [{ before, ops }], doc: s.session.doc });
+    // The receipt's own wording: the first change by name, the rest counted (before, the removal went unsaid).
+    expect(receipt?.items.map((i) => i.label)).toEqual(['Added snow and 1 more change']);
   });
 });
 

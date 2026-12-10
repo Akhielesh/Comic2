@@ -28,6 +28,7 @@ import {
   effectTileByWords,
   effectTileOf,
   effectTileOps,
+  effectsCanGoOn,
   effectsOn,
   isSoundFace,
   removeEffectOps,
@@ -52,7 +53,8 @@ const intList = (v: unknown): number[] => {
   const list = Array.isArray(v) ? v.map(int) : [int(v)];
   return [...new Set(list.filter((n): n is number => n !== undefined))].slice(0, 40);
 };
-const drawn = (page: Page): boolean => page.render.status === 'ready' && !!page.render.asset?.path;
+/** Drawn, with art its owner may see (the Effects button's own test): anything else is named and left alone. */
+const drawn = (page: Page): boolean => effectsCanGoOn(page);
 const hasDrawnPage = (doc: ComicDoc): boolean => doc.pages.some(drawn);
 const lower = (s: string): string => (s ? s[0].toLowerCase() + s.slice(1) : s);
 const cap = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -105,7 +107,9 @@ export function addEffectTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
       const tile = tileArg(args.effect);
       if (!tile) throw toolArgError(`Pass one of: ${TILE_IDS.join(', ')}.`);
       const pages = pagesArg(doc, args);
-      const undrawn = pages.filter((p) => !drawn(p)).map((p) => p.n);
+      // Left alone: a page not drawn yet, or one whose art the safety check holds back (said apart: it IS drawn).
+      const held = pages.filter((p) => !drawn(p) && p.render.status === 'ready' && !!p.render.asset?.path).map((p) => p.n);
+      const undrawn = pages.filter((p) => !drawn(p) && !held.includes(p.n)).map((p) => p.n);
       const ops: DocOp[] = [];
       const added = new Map<number, number[] | 'page'>();
       const already: string[] = [];
@@ -134,6 +138,7 @@ export function addEffectTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
       }
       const notes = [
         undrawn.length ? `${undrawn.length === 1 ? `Page ${undrawn[0]} isn't` : `Pages ${list(undrawn.map(String))} aren't`} drawn yet, so ${undrawn.length === 1 ? 'it was' : 'they were'} left alone (effects go over drawn art).` : '',
+        held.length ? `The art on ${held.length === 1 ? `page ${held[0]} is` : `pages ${list(held.map(String))} is`} held back by the safety check, so ${held.length === 1 ? 'it was' : 'they were'} left alone.` : '',
         already.length ? `${cap(list(already))} already ${already.length === 1 ? 'has' : 'have'} ${lower(tile.name)}.` : '',
         ...[...refused].map(([reason, wheres]) => `${reason} (${list(wheres)})`)
       ].filter(Boolean);
@@ -211,7 +216,7 @@ export function addSoundWordTool(ctx: StudioContext, turn: DirectorTurn): Direct
       if (!panel) throw toolArgError(panelN === undefined ? `Which panel of page ${page.n}? It has panels 1–${page.panels.length}.` : `Page ${page.n} has panels 1–${page.panels.length}.`);
       const look = isSoundFace(args.look) ? args.look : 'filled_stroke';
       const r = soundWordOps(doc, page, panel.id, String(args.word ?? ''), look);
-      if (!r.ok) return doc.format.lettering === 'in_art' ? `${r.reason} The words here are painted into the art, so a sound word needs a redraw (paid).` : r.reason;
+      if (!r.ok) return doc.format.lettering === 'in_art' ? `${r.reason} Painting a sound word into the art itself needs a redraw (paid).` : r.reason;
       const g = commitGuarded(ctx, turn, r.ops, r.label);
       if (!g.allowed.length) return g.note;
       const line = r.ops[0];

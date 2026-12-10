@@ -20,6 +20,7 @@ import type { FxParamValue, LayerFx } from '../fx/types.js';
 import { sfxStylePatch } from '../lettering/sfxCatalog.js';
 import { SFX_EFFECTS, type SfxEffect } from '../lettering/style.js';
 import { IN_ART_LETTERING_NOTE } from '../pro/types.js';
+import { canServeToOwner } from '../safety.js';
 
 // ── The tiles ────────────────────────────────────────────────────────────────
 
@@ -124,6 +125,11 @@ export const effectBoxIn = (area: Box, place: EffectPlace): Box => {
 };
 
 // ── Effects on a page ────────────────────────────────────────────────────────
+
+/** A page effects can go on: drawn, with art its owner may see, and panels to keep them in. The Effects button and the
+ *  Director's tools both ask this (an undrawn or held-back page is named and left alone). */
+export const effectsCanGoOn = (page: Pick<Page, 'render' | 'panels'> | null | undefined): boolean =>
+  !!page && page.render.status === 'ready' && !!page.render.asset?.path && canServeToOwner(page.render.asset) && page.panels.length > 0;
 
 /** The effect overlays on a page; `panelId` narrows to one panel's (null: the ones kept to no panel). */
 export const effectsOn = (page: Pick<Page, 'layers'>, panelId?: string | null): PageLayer[] =>

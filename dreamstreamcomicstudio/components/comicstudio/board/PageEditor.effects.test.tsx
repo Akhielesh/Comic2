@@ -39,6 +39,9 @@ describe('the Effects button', () => {
     const doc = makeSampleDoc();
     expect(effectsButtonShown(doc.pages[0])).toBe(true);
     expect(effectsButtonShown(doc.pages[1])).toBe(false);
+    // Art the safety check holds back: no Effects button (the Director's tools leave it alone too).
+    const held = doc.pages[0];
+    expect(effectsButtonShown({ ...held, render: { ...held.render, asset: { ...held.render.asset!, safety: { quarantined: true, at: 1 } } } })).toBe(false);
     const studio = makeStudio(doc, { focusedPageId: 'pg_1' });
     render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
     const button = screen.getAllByTestId('editor-effects')[0];
