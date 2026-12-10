@@ -1490,6 +1490,26 @@ describe('caps (GET/POST projects)', () => {
     expect(admin.caps).toMatchObject({ plan: 'admin', admin: true });
   });
 
+  it('a conditional read (RES-1): the same revision answers in one small line, with caps and what runs; any other gets the comic', async () => {
+    seed();
+    const full = await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json();
+    const rev = full.doc.rev as number;
+    const res = await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-1' });
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const same = await res.json();
+    expect(same).toEqual({ unchanged: true, rev, caps: expect.objectContaining({ plan: 'free' }), live: expect.any(Object) });
+    expect(same).not.toHaveProperty('doc');
+    expect(same).not.toHaveProperty('urls');
+    // An older revision (or a newer one after a restart), or a malformed `since`, gets the whole comic as always.
+    for (const since of [String(rev + 1), 'abc', '-1', '1e3']) {
+      const other = await (await api(`/api/comic/projects/proj-1?since=${since}`, { user: 'user-1' })).json();
+      expect(other.doc?.id, since).toBe('proj-1');
+      expect(other.unchanged, since).toBeUndefined();
+    }
+    // Another account's comic is never answered, conditional or not.
+    expect((await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-2' })).status).toBe(404);
+  });
+
   it('a storybook starts with its free title and end plates; an unknown kind is ignored', async () => {
     const storybook = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Bedtime', kind: 'storybook' } })).json();
     expect(storybook.doc.format.kind).toBe('storybook');

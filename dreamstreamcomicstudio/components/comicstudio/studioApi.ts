@@ -362,7 +362,7 @@ export interface StudioProjectResponse {
   live?: StudioLive;
   /**
    * A conditional read (`since`) found the comic at the revision the studio already holds: `doc` is the studio's own
-   * copy handed back, `urls` is empty (nothing was signed) and `caps` absent (RES-1, the catch-up on return).
+   * copy handed back and `urls` is empty (nothing was signed); caps and live still come (RES-1, the catch-up on return).
    */
   unchanged?: true;
 }
@@ -412,7 +412,7 @@ export async function createStudioProject(input: {
 
 /**
  * GET /projects/:id. With `since` (the revision and doc the studio already holds) it is a conditional read (RES-1):
- * `?since=<rev>`, and a server whose comic is still at that revision answers `{ unchanged: true, rev, live }` without
+ * `?since=<rev>`, and a server whose comic is still at that revision answers `{ unchanged: true, rev, caps, live }` without
  * signing a single link, so a return that finds nothing new costs one small request. The studio's own doc comes back
  * then, marked `unchanged`. An older server ignores `since` and sends the comic as always.
  */
@@ -427,10 +427,10 @@ export async function loadStudioProject(
       { signal: opts.signal }
     );
     const live = liveWorkOf(res?.live);
-    if (since && res?.unchanged === true && res.rev === since.rev) {
-      return { doc: since.doc, urls: {}, unchanged: true, ...(live ? { live } : {}) };
-    }
     const caps = asCaps(res?.caps);
+    if (since && res?.unchanged === true && res.rev === since.rev) {
+      return { doc: since.doc, urls: {}, unchanged: true, ...(caps ? { caps } : {}), ...(live ? { live } : {}) };
+    }
     return { doc: asDoc(res?.doc), urls: asUrls(res?.urls), ...(caps ? { caps } : {}), ...(live ? { live } : {}) };
   } catch (err) {
     throw toStudioApiError(err, 'project');

@@ -1443,7 +1443,18 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     '/projects/:id',
     owned(async (req, res) => {
       const session = await sessionFor(req);
+      // A studio catching up after the person came back (RES-1) asks `since` the revision it shows: when nothing moved,
+      // the answer is one small line (no doc, no signing) with what runs now and the caps (a key added or an allowance
+      // used while away still shows), so a return that finds nothing new costs almost nothing. Any other revision (newer,
+      // or older after a restart) gets the whole comic as always.
+      const since = typeof req.query.since === 'string' && /^\d{1,12}$/.test(req.query.since) ? Number(req.query.since) : undefined;
       const { byok } = keysFor(req);
+      if (since !== undefined && since === session.doc.rev) {
+        const caps = await capsFor(req, byok);
+        res.set('Cache-Control', 'private, no-store');
+        res.json({ unchanged: true, rev: session.doc.rev, caps, live: session.live });
+        return;
+      }
       const [caps, urls] = await Promise.all([capsFor(req, byok), signDisplay(session.doc, session.userId)]);
       // Older images get their 480w/1080w variants in the background (≤ 40, one at a time; once per session).
       if (backfill) {
