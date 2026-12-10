@@ -2,7 +2,8 @@
 // Continue with Apple on the sign-in card (docs/features/sign-in-with-apple.md): hidden until the backend says the
 // owner configured it, Apple's white-with-outline (light) or white (dark) button above Google's, the same verification
 // challenge, the profile step for a new account (Apple's first-time name, the Hide My Email words) and the
-// existing-account way out.
+// existing-account way out. Apple's button and flow load on demand (components/AppleSignInKit.ts): only once the
+// backend says Apple is configured, or when Apple's return is in the address.
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,8 @@ import { BUTTON_VARIANT } from './ds/Button';
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const available = async () => true;
+/** The address Apple's form_post return lands on (the backend's 303 to `/?view=auth#apple_finish=<grant>`). */
+const returningFromApple = () => window.history.replaceState({}, '', '/?view=auth#apple_finish=' + 'g'.repeat(43));
 const page = (props: Partial<React.ComponentProps<typeof AuthPage>> = {}) =>
   render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} {...props} />);
 
@@ -34,6 +37,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   apple.pending.mockReturnValue(null);
   apple.captcha.on = false;
+  sessionStorage.clear();
+  window.history.replaceState({}, '', '/?view=auth');
 });
 afterEach(cleanup);
 
@@ -47,6 +52,9 @@ describe('Continue with Apple', () => {
     await settle();
     expect(screen.queryByRole('button', { name: 'Continue with Apple' })).toBeNull();
     expect(screen.queryByText('Or continue with email')).toBeNull();
+    // Nothing of Apple's flow was loaded or asked: no return is in the address and the tab kept no attempt.
+    expect(apple.pending).not.toHaveBeenCalled();
+    expect(apple.complete).not.toHaveBeenCalled();
   });
 
   it("sits above Google, outlined like it in light and white in dark, and starts with the requested workspace", async () => {
@@ -84,9 +92,9 @@ describe('Continue with Apple', () => {
   it("finishes a new account with Apple's first-time name and says the address is Apple's private relay", async () => {
     apple.pending.mockReturnValue('ready');
     apple.complete.mockResolvedValueOnce({ needsProfile: true, firstName: 'Ada', lastName: 'Lovelace', email: 'x1y2@privaterelay.appleid.com', privateEmail: true });
+    returningFromApple();
     page({ checkAppleAvailability: available });
-    await settle();
-    expect(screen.getByRole('heading', { level: 1, name: 'Finish your Apple signup' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Finish your Apple signup' })).toBeInTheDocument();
     expect(screen.getByText(/Apple is hiding your email\. We will write to you through Apple's private address, x1y2@privaterelay\.appleid\.com\./)).toBeInTheDocument();
     expect(screen.getByLabelText(/^First name/)).toHaveValue('Ada');
     expect(screen.getByLabelText(/^Last name/)).toHaveValue('Lovelace');
@@ -104,9 +112,10 @@ describe('Continue with Apple', () => {
   it('names a verified, shared address plainly and lets the person go back to the other ways in', async () => {
     apple.pending.mockReturnValue('ready');
     apple.complete.mockResolvedValueOnce({ needsProfile: true, firstName: '', lastName: '', email: 'ada@icloud.com', privateEmail: false });
+    // A reload on the profile step: the address no longer holds Apple's return, the tab kept its attempt.
+    sessionStorage.setItem('ds.appleSignIn.attempt', '{}');
     page({ checkAppleAvailability: available });
-    await settle();
-    expect(screen.getByText('Apple verified ada@icloud.com. Complete your profile to open the studio.')).toBeInTheDocument();
+    expect(await screen.findByText('Apple verified ada@icloud.com. Complete your profile to open the studio.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Use another sign-in method' }));
     expect(apple.cancel).toHaveBeenCalledOnce();
     expect(screen.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
@@ -115,15 +124,15 @@ describe('Continue with Apple', () => {
   it('offers the existing account when the address already has one, and says a cancel calmly', async () => {
     apple.pending.mockReturnValue('ready');
     apple.complete.mockRejectedValueOnce(Object.assign(new Error('This email already has an account. Use your existing sign-in method.'), { code: 'email-conflict' }));
+    returningFromApple();
     page({ checkAppleAvailability: available });
-    await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent('This email already has an account.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This email already has an account.');
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with my existing account' }));
     expect(screen.queryByRole('button', { name: 'Sign in with my existing account' })).toBeNull();
     cleanup();
     apple.pending.mockReturnValue('error');
+    window.history.replaceState({}, '', '/?view=auth#apple_error=cancelled');
     page({ checkAppleAvailability: available });
-    await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent('Apple sign-in was cancelled or expired. Try again or use email.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Apple sign-in was cancelled or expired. Try again or use email.');
   });
 });

@@ -7,8 +7,11 @@ import { FRAMED_LINK_MESSAGE, inFrame } from './authLink';
 import { buildApiUrl } from './clientConfig';
 import { getSignupReferralCode } from './memberReferrals';
 import { supabase } from './supabase';
+import { APPLE_ATTEMPT_KEY as KEY } from './appleSignInStatus';
 
-const KEY = 'ds.appleSignIn.attempt';
+// The status probe lives with the first-load checks (services/appleSignInStatus.ts); this module loads on demand.
+export { appleSignInAvailable } from './appleSignInStatus';
+
 interface Attempt { secret: string; at: number; workspace?: AuthWorkspace; referralCode?: string; grant?: string }
 export interface AppleProfile { username: string; firstName: string; lastName?: string; dob: string; acceptedTerms: boolean }
 /** What the profile step shows: Apple's first-time name (if any) and the address, which may be a Hide My Email relay. */
@@ -38,14 +41,6 @@ async function post(path: string, body: unknown) {
     body: JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(20_000),
   });
   return { response, data: await response.json() };
-}
-
-/** True only when the backend has the owner's Apple keys and the sign-in tables (the button is hidden otherwise). */
-export async function appleSignInAvailable(signal: AbortSignal): Promise<boolean> {
-  try {
-    const response = await fetch(buildApiUrl('/api/auth/apple/status'), { signal, cache: 'no-store', redirect: 'error' });
-    return response.ok && (await response.json()).enabled === true;
-  } catch { return false; }
 }
 
 export async function startAppleSignIn(workspace?: AuthWorkspace, captchaToken?: string): Promise<void> {

@@ -5,8 +5,8 @@ import { userFacingErrorMessage } from '../services/apiErrors';
 import React, { useEffect, useRef, useState } from 'react';
 import { cancelGoogleSignIn, completeGoogleSignIn, googleSignInAvailable, pendingGoogleSignIn, startGoogleSignIn, type GoogleProfile } from '../services/googleSignIn';
 import { GoogleAccountProfile, ProviderAccountProfile } from './GoogleAccountProfile';
-import { cancelAppleSignIn, completeAppleSignIn, pendingAppleSignIn, startAppleSignIn, type AppleProfile, type AppleProfilePrompt, type appleSignInAvailable } from '../services/appleSignIn';
-import { AppleSignInButton } from './AppleSignInButton';
+import type { AppleProfile, AppleProfilePrompt } from '../services/appleSignIn';
+import { appleSignInMayBeReturning, type appleSignInAvailable } from '../services/appleSignInStatus';
 import { getSignupReferralCode } from '../services/memberReferrals';
 import type { AuthWorkspace } from '../shared/authWorkspace';
 import { getAuthPersistMode, setAuthPersistMode, supabase } from '../services/supabase';
@@ -47,8 +47,8 @@ interface AuthPageProps {
     returnToOriginal?: string;
     checkGoogleAvailability?: typeof googleSignInAvailable;
     /**
-     * Sign in with Apple's readiness check (services/appleSignIn.ts `appleSignInAvailable`). The app passes it; without
-     * it the page offers no Apple button and asks the backend nothing.
+     * Sign in with Apple's readiness check (services/appleSignInStatus.ts `appleSignInAvailable`). The app passes it;
+     * without it the page offers no Apple button and asks the backend nothing.
      */
     checkAppleAvailability?: typeof appleSignInAvailable;
     /** Optional product invitation to redeem after the email is verified. */
@@ -66,6 +66,10 @@ interface AuthPageProps {
 export const INVITE_CODE = 'inline-block max-w-full [overflow-wrap:anywhere]';
 /** The code itself, inside INVITE_CODE: monospace (the full stop after it keeps the sentence's face). */
 export const INVITE_CODE_TEXT = 'font-mono font-medium';
+
+/** Continue with Apple's button and flow, fetched after first paint and only when needed (components/AppleSignInKit.ts). */
+const loadAppleKit = () => import('./AppleSignInKit');
+type AppleKit = Awaited<ReturnType<typeof loadAppleKit>>;
 
 export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivacy, onOpenTerms, initialMode = 'signin', onModeChange, pendingInviteCode = null, returnToWorkspace, returnToOriginal, checkGoogleAvailability = googleSignInAvailable, checkAppleAvailability }) => {
     const [takenUsername, setTakenUsername] = useState('');
@@ -85,7 +89,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
         });
         return () => request.abort();
     }, [checkGoogleAvailability]);
-    const [appleEnabled, setAppleEnabled] = useState(false);
+    /** Apple's kit once the backend says Apple is configured (the button shows with it); null keeps it hidden. */
+    const [appleKit, setAppleKit] = useState<AppleKit | null>(null);
+    /** The kit as soon as anything loaded it (a returning sign-in loads it without the button), for synchronous calls. */
+    const appleKitRef = useRef<AppleKit | null>(null);
+    const withAppleKit = () => loadAppleKit().then(kit => (appleKitRef.current = kit));
     const [appleProfile, setAppleProfile] = useState<AppleProfilePrompt | null>(null);
     const [appleConflict, setAppleConflict] = useState(false);
     const appleCallbackHandled = useRef(false);
@@ -93,9 +101,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
     useEffect(() => {
         if (!checkAppleAvailability) return;
         const request = new AbortController();
-        void checkAppleAvailability(request.signal).then(enabled => {
-            if (!request.signal.aborted) setAppleEnabled(enabled);
-        });
+        void checkAppleAvailability(request.signal).then(enabled => enabled ? withAppleKit() : null).then(kit => {
+            if (kit && !request.signal.aborted) setAppleKit(kit);
+        }, () => undefined);
         return () => request.abort();
     }, [checkAppleAvailability]);
     /** A provider verified the address and a new account needs its profile: Google's or Apple's, never both. */
@@ -221,7 +229,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
         setError(null);
         setAppleConflict(false);
         try {
-            const result = await completeAppleSignIn(profile);
+            const result = await (await withAppleKit()).completeAppleSignIn(profile);
             if (result.needsProfile === true) {
                 setAppleProfile({ email: result.email, firstName: result.firstName, lastName: result.lastName, privateEmail: result.privateEmail });
             } else {
@@ -237,13 +245,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
         } finally { setAppleLoading(false); }
     };
     useEffect(() => {
+        // Apple's flow loads only when its return may be in the address or the tab kept an attempt.
         const resume = () => {
-            if (appleCallbackHandled.current) return;
-            const pending = pendingAppleSignIn();
-            if (!pending) return;
-            appleCallbackHandled.current = true;
-            if (pending === 'error') setError('Apple sign-in was cancelled or expired. Try again or use email.');
-            else void finishApple();
+            if (appleCallbackHandled.current || !appleSignInMayBeReturning()) return;
+            void withAppleKit().then(kit => {
+                if (appleCallbackHandled.current) return;
+                const pending = kit.pendingAppleSignIn();
+                if (!pending) return;
+                appleCallbackHandled.current = true;
+                if (pending === 'error') setError('Apple sign-in was cancelled or expired. Try again or use email.');
+                else void finishApple();
+            }, () => undefined);
         };
         resume();
         window.addEventListener('hashchange', resume);
@@ -258,7 +270,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
         setAuthPersistMode(rememberMe ? 'local' : 'session');
         try {
             if (turnstileEnabled() && !captchaToken) throw new Error('Please complete the verification challenge.');
-            await startAppleSignIn(returnToWorkspace, captchaToken || undefined);
+            await (await withAppleKit()).startAppleSignIn(returnToWorkspace, captchaToken || undefined);
         } catch (err) {
             setError(userFacingErrorMessage(err, 'Apple sign-in could not start. Try again or continue with email.'));
             setAppleLoading(false);
@@ -528,9 +540,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                         </div>
                     )}
 
-                    {!providerProfile && (googleEnabled || appleEnabled) && (mode === 'signup' || mode === 'signin') && (
+                    {!providerProfile && (googleEnabled || appleKit) && (mode === 'signup' || mode === 'signin') && (
                         <div className="mb-5 flex flex-col gap-3">
-                            {appleEnabled && <AppleSignInButton loading={appleLoading} disabled={isLoading || googleLoading} onClick={() => void handleApple()} />}
+                            {appleKit && <appleKit.AppleSignInButton loading={appleLoading} disabled={isLoading || googleLoading} onClick={() => void handleApple()} />}
                             {googleEnabled && <Button type="button" variant="outline" size="lg" className="w-full" loading={googleLoading} disabled={isLoading || appleLoading} onClick={handleGoogle}>
                                 Continue with Google
                             </Button>}
@@ -540,7 +552,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                     {appleProfile ? (
                         <ProviderAccountProfile provider="Apple" {...appleProfile} maxDob={maxSignupDob} busy={appleLoading} takenUsername={takenUsername} onEditUsername={() => setTakenUsername('')}
                             onSubmit={profile => void finishApple(profile)} onCancel={() => {
-                                cancelAppleSignIn();
+                                appleKitRef.current?.cancelAppleSignIn();
                                 setAppleProfile(null);
                                 chooseSignIn();
                             }} />

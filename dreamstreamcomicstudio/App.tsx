@@ -12,6 +12,8 @@ const LearnHub = lazyImportWithRetry(() => import('./components/LearnHub').then(
 const PublicGallery = lazyImportWithRetry(() => import('./components/PublicGallery').then(module => ({ default: module.PublicGallery })));
 const PublicProfile = lazyImportWithRetry(() => import('./components/PublicProfile').then(module => ({ default: module.PublicProfile })));
 const AccountSettings = lazyImportWithRetry(() => import('./components/AccountSettings').then(module => ({ default: module.AccountSettings })));
+// A sign-in link's landing page (useAuthLinkCallback stays eager and runs the link): only someone opening a link needs it.
+const AuthCallbackPage = lazyImportWithRetry(() => import('./components/AuthCallbackPage').then(module => ({ default: module.AuthCallbackPage })));
 // Signing back in during a deletion's 30 days: the Keep my account / Continue deleting screen (loaded only when signed in).
 const AccountDeletionGate = lazyImportWithRetry(() => import('./components/account/AccountDeletionGate'));
 const PrivacyPolicy = lazyImportWithRetry(() => import('./components/PrivacyPolicy').then(module => ({ default: module.PrivacyPolicy })));
@@ -43,12 +45,11 @@ import { AccountProvider, accountPersonOf, type AccountContextValue } from './co
 import { settingsBackTarget, useAccountSettingsListener, type AccountResume } from './components/account/accountNav';
 import { useProductAccess, PRODUCT_LABELS, type ProductId } from './services/productAccess';
 import { AuthPage } from './components/AuthPage';
-import { AuthCallbackPage } from './components/AuthCallbackPage';
 import { getPrivateProfile, getPublicProject, incrementViewCount } from './services/db';
 import { queueChatSeed, setPendingChatModel } from './services/chatStorage';
 import { getLocalOwner } from './services/localOwner';
 import { captureInviteCodeFromUrl, clearPendingInviteCode, getPendingInviteCode, redeemInvite } from './services/invites';
-import { appleSignInAvailable } from './services/appleSignIn';
+import { appleSignInAvailable } from './services/appleSignInStatus';
 import { persistUiState } from './services/viewState';
 import { isSettingsTab, type SettingsTab } from './components/settingsTabs';
 import {

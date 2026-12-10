@@ -46,6 +46,11 @@ their date of birth and account settings decide it, not how they signed in.
 the client half is `services/appleSignIn.ts`. Each step is Google's (`googleLogin.ts`, `googleSignIn.ts`), which is
 unchanged.
 
+The site's first load carries only two cheap checks (`services/appleSignInStatus.ts`): the status probe, and whether an
+Apple sign-in may be coming back to this tab (Apple's `apple_finish` or `apple_error` in the address, or an attempt the
+tab kept). The button and the flow (`components/AppleSignInKit.ts`) load after first paint, only when the probe says
+Apple is configured or a return may be waiting, so visitors pay nothing for Apple while it stays unconfigured.
+
 1. The tab makes a secret, keeps it in sessionStorage and sends only its SHA-256 (`browserChallenge`) with the
    Turnstile token to `POST /api/auth/apple/start`. The Origin must be one of the exact sign-in origins
    (`LINK_ORIGIN_ALLOWLIST`). The backend saves an encrypted `authorize` row (origin, nonce; 10 minutes) and returns
@@ -56,7 +61,7 @@ unchanged.
    (`/auth/token`, client secret below), the ID token is checked, and an encrypted `complete` row bound to the same
    challenge is saved. The browser is sent (303) to `<origin>/?view=auth#apple_finish=<grant>`; a cancel or any
    failure sends `#apple_error=1`.
-3. The same tab takes the grant out of the address at once and posts it with its secret to
+3. The same tab loads the flow, takes the grant out of the address and posts it with its secret to
    `POST /api/auth/apple/complete`. A bound subject gets `{ tokenHash }`; a new person gets the profile prompt, then
    posts again with the profile; a rejected username or profile returns a fresh grant (422) so they can correct it.
    The grant is consumed atomically before the session is made, so two racing posts never make two sessions.
