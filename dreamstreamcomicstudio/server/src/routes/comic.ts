@@ -63,6 +63,8 @@ import { applyOps, isSpendAction, NON_SPEND_ACTION_TYPES, SAFE_ID_RE, SPEND_ACTI
 import type { PublicComicPayload } from '../../../shared/comic/publication.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
+import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
+import { defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
@@ -1346,9 +1348,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         doc = applyOps(doc, kindOps);
       }
       const { byok, contextDeps, keys } = keysFor(req);
+      /** This person's caps, read once for the whole request. */
+      const capsP = capsFor(req, byok);
+      // Page compositions (LAY-1; page-compositions.md): a new comic gets its layout family by kind and audience, so the
+      // Director lays out each page for its moment. An import or a handmade book keeps its own rows (no family).
+      if (!importFrom && body.start === undefined) {
+        doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, layoutAudienceOf(doc, await capsP)) }]);
+      }
       // New comic with drawings (style-from-drawings.md § What I learned): the drawings added next lead the look, so
       // nothing picks a preset over them. Only with COMIC_STYLE_SAMPLES on for this person; otherwise ignored.
-      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await capsFor(req, byok))) {
+      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await capsP)) {
         doc = applyOps(doc, withLeadDrafted(doc, [{ op: 'style_lead', lead: 'samples' }]));
       }
       // "Start a comic like this" (STY-5; style-from-drawings.md § Studio Originals as looks): one of the nine published
@@ -1378,7 +1387,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           if (importedPaths.length) void assets().remove(importedPaths).catch(() => undefined);
           throw err;
         });
-      const [caps] = await Promise.all([capsFor(req, byok), created]);
+      const [caps] = await Promise.all([capsP, created]);
       // The comic exists: its look is adopted now, free and with Undo, before the first message. A refusal (a comic
       // whose limit is below the book's) or a failure never blocks creation; the answer says what happened.
       let lookOutcome: { ok: true; title: string } | { ok: false; words: string } | undefined;
