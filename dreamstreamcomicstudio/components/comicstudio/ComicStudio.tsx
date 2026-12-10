@@ -111,6 +111,10 @@ import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobi
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
 import { useOpenSettingsRequests } from './openSettings';
 import { useNewComicRequests } from './newComic';
+import { useOpenComicRequests } from './sets/openComic';
+import { isSetDoc } from '../../shared/comic/release/set';
+
+const SeriesStudio = React.lazy(() => import('./sets/SeriesStudio'));
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
 import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/openBench';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
@@ -1120,6 +1124,8 @@ export const ComicStudioShell: React.FC<
   useOpenSettingsRequests(() => setSettingsOpen(true));
   // "Make another" (ClientAction new_comic) starts a new comic the way the side panel's New comic link does.
   useNewComicRequests(panel?.onNewComic);
+  // PUB-2: the new issue after Start issue 2, or an issue from its series page, opens through App's own opener.
+  useOpenComicRequests(panel?.onOpenStudioWork ?? panel?.onOpenProject);
   const [readerOpen, setReaderOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const composerApi = useRef<StudioComposerHandle | null>(null);
@@ -1317,6 +1323,15 @@ export const ComicStudioShell: React.FC<
       return <FatalError message={studio.loadError} onRetry={() => void studio.refresh()} onBack={onBack} retrying={studio.refreshing} />;
     }
     return <StudioSkeleton onBack={onBack} wide={!phone} chrome={phoneChromeVars(ff.layout)} />;
+  }
+
+  // PUB-2: a series is its own page (its issues, + Issue, the series page card), never a comic to plan or draw.
+  if (isSetDoc(doc)) {
+    return (
+      <React.Suspense fallback={<StudioSkeleton onBack={onBack} wide={!phone} chrome={phoneChromeVars(ff.layout)} />}>
+        <SeriesStudio studio={studio} onBack={onBack} projects={panel?.projects} stageRows={panel?.stageRows} onOpen={panel?.onOpenStudioWork ?? panel?.onOpenProject} />
+      </React.Suspense>
+    );
   }
 
   // The stage strip's steps and next step only navigate: a board tab, the open approval or the draft (brought into

@@ -17,6 +17,8 @@ import { useCostFormat } from '../board/costFormat';
 import { PremiereNextSteps } from '../immersive/PremiereNextSteps';
 import type { StudioController } from '../types';
 import { useStudioPrices } from '../usage/useStudioPrices';
+import { StartIssueButton } from '../sets/StartIssue';
+import { seriesOf } from '../../../shared/comic/release/set';
 
 export interface OwnerPremiereStepsProps {
   studio: StudioController;
@@ -65,6 +67,20 @@ export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, 
           : null
       }
       onReadToMe={onReadToMe}
+      startIssue={
+        doc.handmade ? undefined : (
+          <StartIssueButton
+            projectId={doc.id}
+            n={seriesOf(doc) ? undefined : 2}
+            seriesTitle={seriesOf(doc)?.title}
+            kids={kids}
+            faces={doc.cast.filter((c) => c.tier !== 'extra').slice(0, 4).map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }))}
+            variant="ghost"
+            size="sm"
+            onOpened={onLeave}
+          />
+        )
+      }
       onMakeAnother={() => {
         onLeave();
         studio.runClientAction({ type: 'new_comic' });

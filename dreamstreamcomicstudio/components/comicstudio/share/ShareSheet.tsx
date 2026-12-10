@@ -64,6 +64,7 @@ import { WhoTiles } from '../publish/WhoTiles';
 const LookDesigner = React.lazy(() => import('../publish/LookDesigner'));
 const KidsPicturePick = React.lazy(() => import('../publish/KidsPicturePick'));
 const PublishedMoment = React.lazy(() => import('../publish/PublishedMoment'));
+const SeriesShareRow = React.lazy(() => import('../sets/SeriesShareRow'));
 
 export interface ShareSheetProps {
   studio: StudioController;
@@ -417,6 +418,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, defaults.preselectLink, handmade, handmadeKit, check]);
 
+  // PUB-2: an issue's series page follows its publish ("Also update the series page", on), at the issue's visibility or more.
+  const [alsoUpdateSeries, setAlsoUpdateSeries] = useState(true);
+  const [seriesNote, setSeriesNote] = useState<string | null>(null);
   if (!open || !doc || typeof document === 'undefined') return null;
 
   const title = comicTitle(doc);
@@ -490,10 +494,23 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
       return publishComic(doc.id, request);
     });
   // A first publish (never live before) ends on the published moment.
+  const seriesPointer = doc?.memberOf?.[0];
   const publish = (request: PublishRequest) => {
     const first = !published && !view?.slug;
-    void publishSaved(request).then((ok) => ok && first && setMoment(true));
+    void publishSaved(request).then((ok) => {
+      if (ok && first) setMoment(true);
+      if (!ok || !seriesPointer || !alsoUpdateSeries) return;
+      setSeriesNote('Updating the series page…');
+      void import('../sets/seriesApi')
+        .then(({ updateSeriesPage }) => updateSeriesPage(seriesPointer.setId, request.visibility === 'public' ? 'public' : 'unlisted'))
+        .then(() => setSeriesNote(`The ${seriesPointer.title} series page is updated.`))
+        .catch((err: unknown) => setSeriesNote(`The series page wasn’t updated: ${(err as Error)?.message || 'try again from the series.'}`));
+    });
   };
+  const castFaces = (doc?.cast ?? [])
+    .filter((c) => c.tier !== 'extra')
+    .slice(0, 4)
+    .map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
   const kid = audienceOf(studio.caps) === 'kid';
   // Never published (no link, live or paused, and no mirror saying so): the Publish sheet's first-publish form.
   const firstPublish = !published && !suspended && !mirror && !view?.slug;
@@ -728,6 +745,11 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
         </React.Suspense>
       )}
       {linkFirst}
+      {(live || !!seriesPointer) && !publishAs && (
+        <React.Suspense fallback={null}>
+          <SeriesShareRow doc={doc} live={live} kids={kid} faces={castFaces} alsoUpdate={alsoUpdateSeries} onAlsoUpdate={setAlsoUpdateSeries} note={seriesNote} disabled={busy} />
+        </React.Suspense>
+      )}
       {firstPublish ? (
         <WhoTiles value={publishAs} onChange={choose} family={defaults.familyLink} kid={kid} grownUpFirst={defaults.grownUpFirst} disabled={busy} />
       ) : (

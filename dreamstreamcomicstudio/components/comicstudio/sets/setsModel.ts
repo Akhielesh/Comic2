@@ -1,0 +1,68 @@
+// Series in My comics, the side panel and the series studio (PUB-2): pure grouping and words, from the list App already
+// holds and the one stage read (services/comicWorkspaceActivity.ts: each summary's `set` / `series` facts). Never a doc
+// load, never a request of its own.
+
+import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
+import { issuesWord } from '../../../shared/comic/release/set';
+
+export interface SeriesGroup {
+  /** The series project. */
+  setId: string;
+  /** Its issues present in the list, in issue order. */
+  issues: { id: string; n: number }[];
+}
+
+/**
+ * Fold issues under their series: each series appears once (its own project), and its issues leave the top level. An
+ * issue whose series is not in the list (deleted, or not loaded yet) stays on its own, so nothing ever disappears.
+ */
+export function groupSeries<T extends { id: string }>(projects: readonly T[], rows: ReadonlyMap<string, Pick<ComicStageRow, 'set' | 'series'>>): { top: T[]; groups: Map<string, SeriesGroup> } {
+  const present = new Set(projects.map((p) => p.id));
+  const groups = new Map<string, SeriesGroup>();
+  for (const p of projects) {
+    const row = rows.get(p.id);
+    if (row?.set) groups.set(p.id, groups.get(p.id) ?? { setId: p.id, issues: [] });
+  }
+  const folded = new Set<string>();
+  for (const p of projects) {
+    const series = rows.get(p.id)?.series;
+    if (!series || !present.has(series.setId) || !groups.has(series.setId)) continue;
+    groups.get(series.setId)!.issues.push({ id: p.id, n: series.n });
+    folded.add(p.id);
+  }
+  for (const g of groups.values()) g.issues.sort((a, b) => a.n - b.n);
+  return { top: projects.filter((p) => !folded.has(p.id)), groups };
+}
+
+export type IssueStatus = 'draft' | 'drawing' | 'ready' | 'published';
+export const ISSUE_STATUS_WORD: Record<IssueStatus, string> = { draft: 'Draft', drawing: 'Drawing', ready: 'Ready', published: 'Published' };
+
+/** An issue's one status word, from what the list already knows. */
+export function issueStatus(project: { isPublic?: boolean; state?: object } | undefined, row: Pick<ComicStageRow, 'working' | 'stage'> | undefined): IssueStatus {
+  if (project?.isPublic || typeof (project?.state as { shareSlug?: unknown } | undefined)?.shareSlug === 'string') return 'published';
+  if (row?.working) return 'drawing';
+  const stage = row?.stage;
+  if (stage && stage.planned > 0 && stage.drawn >= stage.planned) return 'ready';
+  return 'draft';
+}
+
+/** "3 issues · Issue 3 drawing": the stacked card's line. */
+export function stackLine(count: number, latest?: { n: number; status: IssueStatus }): string {
+  const base = issuesWord(count);
+  if (!latest) return base;
+  return `${base} · Issue ${latest.n} ${ISSUE_STATUS_WORD[latest.status].toLowerCase()}`;
+}
+
+/** Move one id by `delta` places (keyboard Alt+arrows and the handles); the same array when it can't move. */
+export function moveId(order: readonly string[], id: string, delta: number): string[] {
+  const from = order.indexOf(id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= order.length || delta === 0) return [...order];
+  const next = [...order];
+  next.splice(from, 1);
+  next.splice(to, 0, id);
+  return next;
+}
+
+/** "Issue 3 moved to 2" (announced after a move). */
+export const movedWords = (fromN: number, toN: number): string => `Issue ${fromN} moved to ${toN}`;

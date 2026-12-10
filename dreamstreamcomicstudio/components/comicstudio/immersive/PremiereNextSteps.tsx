@@ -3,8 +3,8 @@
 //
 //   - Grown-ups: Share a private link (the normal Share sheet: a read-only link, readers may download), Publish to the
 //     Library (the same sheet's publish, with its PG-13 check), and Make a cover when the cover is not drawn yet (the
-//     board's own cover draw, so the usual Approve rules apply; its price in ink beside the words). Start issue 2 is
-//     not offered.
+//     board's own cover draw, so the usual Approve rules apply; its price in ink beside the words), and Start issue 2
+//     (PUB-2: one free tap, the studio's own button in `startIssue`).
 //   - Young creators and the simple voice: Read it again, Read to me, Make another, in the done chips' one order
 //     (shared/comic/chipPolicy.ts doneSteps): a young creator hears it first, so Read to me leads; simple reads first.
 //     The first step is the filled one. No Library, no prices.
@@ -27,6 +27,8 @@ export interface PremiereNextStepsProps {
   cover?: { price: string; onDraw(): void } | null;
   onReadToMe?: () => void;
   onMakeAnother?: () => void;
+  /** PUB-2: the studio's Start issue 2 / Make book 2 button (free), shown after the other steps. */
+  startIssue?: React.ReactNode;
 }
 
 const ICON = 'h-4 w-4 shrink-0';
@@ -39,7 +41,7 @@ interface KidStep {
   quiet: boolean;
 }
 
-export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voice = 'simple', readAgain, onShare, onPublish, cover, onReadToMe, onMakeAnother }) => {
+export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voice = 'simple', readAgain, onShare, onPublish, cover, onReadToMe, onMakeAnother, startIssue }) => {
   const { filled, outlined, ghost } = END_CARD_RECIPES;
   if (kids) {
     // The done chips' order; a step this reader cannot take (no voice for the book) drops out and the next leads.
@@ -63,6 +65,7 @@ export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voic
             <Icon className={ICON} aria-hidden /> {label}
           </button>
         ))}
+        {startIssue}
       </div>
     );
   }
@@ -90,6 +93,7 @@ export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voic
             <ImagePlus className={ICON} aria-hidden /> Make a cover <span className="tabular-nums">· {cover.price}</span>
           </button>
         )}
+        {startIssue}
       </div>
     </div>
   );

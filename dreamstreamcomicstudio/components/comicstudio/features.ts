@@ -30,6 +30,7 @@ import { feature as lettering } from './lettering/index';
 import { feature as timeline } from './timeline/index';
 import { feature as refs } from './refs/index';
 import { feature as share } from './share/index';
+import { feature as sets } from './sets/index';
 import { feature as safety } from './safety/index';
 import { feature as i18n } from './i18n/index';
 import { feature as immersive } from './immersive/index';
@@ -111,7 +112,7 @@ let cache: Registries | null = null;
 /** Every feature module, in precedence order. */
 export const featureModules = (): readonly FeatureModule[] =>
   [
-    breakdown, lettering, timeline, refs, share, safety, i18n, immersive, library, mobile, usage, models, insights, reliability,
+    breakdown, lettering, timeline, refs, share, sets, safety, i18n, immersive, library, mobile, usage, models, insights, reliability,
     // Handmade Books: the newest feature folder, at the end of the features; only the pro editor's group and History
     // follow it (their own rules: the editor's modules sit right before History, which stays last).
     handmade,
