@@ -105,7 +105,7 @@ export function fixPanelTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
         page: { type: 'integer', description: 'The page number.' },
         panel: { type: 'integer', description: 'The panel number on that page.' },
         instruction: { type: 'string', description: "What to fix, concretely (needed for mode 'fix')." },
-        mode: { type: 'string', enum: ['fix', 'redraw'], description: "'fix' (default) keeps the drawing; 'redraw' draws the same moment again." },
+        mode: { type: 'string', enum: ['fix', 'redraw', 'fit'], description: "'fix' (default) keeps the drawing; 'redraw' draws the same moment again; 'fit' draws it again to fill a frame the person reshaped." },
         safe: { type: 'boolean', description: 'A tamer take.' }
       },
       required: ['page', 'panel']
@@ -120,7 +120,8 @@ export function fixPanelTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
       const panel = panelN === undefined ? undefined : page.panels.find((p) => p.n === panelN);
       if (!panel) throw toolArgError(`Page ${page.n} has panels 1–${page.panels.length}.`);
       const instruction = textArg(args.instruction);
-      const mode = args.mode === 'redraw' ? 'redraw' : 'fix';
+      // 'fit' (LAY-3): "Redraw panel N to fit" a frame reshaped by hand (fix_panel 'extend'); it waits for Approve too.
+      const mode = args.mode === 'redraw' ? 'redraw' : args.mode === 'fit' ? 'extend' : 'fix';
       if (mode === 'fix' && !instruction) throw toolArgError(`Say what to fix in panel ${panel.n}, or use mode 'redraw'.`);
       return directorSpend(
         ctx,

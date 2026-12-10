@@ -169,7 +169,7 @@ Bubble) and member comics have no look actions. Where composed pages are on for 
 - **Use this look** opens one sheet: [New comic], the reader's newest 6 comics and More… (the list the app already
   holds; nothing is fetched). A comic opens and the look is added there, free, with an Undo toast. A popover on tablets
   and desktops, a bottom sheet on phones (two columns held sideways); focus stays in it and goes back to the button.
-- **Use this page design** (LAY-5; [page-compositions.md](page-compositions.md) § 16) opens New comic with the book's
+- **Use this page design** (LAY-5; [page-compositions.md](page-compositions.md) § 17) opens New comic with the book's
   page design instead of its look: the brief's format line, then `Design: <key>`, `Layout: <family>` and
   `Page shape: <w:h>` (ids and a ratio only, never echoed into the story), with no new questions. The new comic wears
   the book's paper, margins, words and page numbers ("As in <title>"), its layouts and the shape of its art area, free,

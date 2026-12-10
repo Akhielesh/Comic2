@@ -43,6 +43,7 @@
 // is refused (its delete is accepted and the op leaves it as written: PE-0).
 
 import {
+  CUSTOM_COMPOSITION,
   LAYER_BLENDS,
   LAYER_ID_RE,
   PANEL_BORDER_STYLES,
@@ -798,20 +799,32 @@ const pageComposition: OpSanitizer<Op<'page_composition'>> = {
     // A page drawing now keeps the layout its drawing started with (the art would arrive out of date).
     if (isDrawingNow(page)) throw conflict(`Page ${page.n} is drawing now, so its layout waits until the drawing is done.`);
     const undo = op.restore !== undefined && op.restore !== null;
+    // LAY-3: a hand edit's composition (`keep`): only the composition changes, always the person's.
+    const keep = op.keep === true && !undo;
     let composition: Op<'page_composition'>['composition'] = null;
     if (op.composition !== null && op.composition !== undefined) {
       if (!isObject(op.composition)) throw bad('Invalid layout.');
-      const entry = compositionById(op.composition.id);
-      if (!entry || !drawableFor(entry, undo || cellsOn(doc, ctx?.caps))) throw bad('That layout is not in the studio.');
-      if (entry.panels !== page.panels.length) throw conflict('That layout is for a different number of panels.');
-      // A new pick suits the book's kind and page shape (an Undo's `restore` puts back exactly what the page had).
-      if (!undo && !suitsBook(doc, entry)) throw conflict('That layout is not for this kind of book.');
+      if (op.composition.id === CUSTOM_COMPOSITION) {
+        // A page laid out by hand has no catalog entry: only a hand edit (or its Undo) writes it.
+        if (!undo && !keep) throw bad('That layout is not in the studio.');
+      } else {
+        // A hand edit keeps the page's own layout (or makes it 'custom'): never a new pick, which takes the checks below,
+        // so a keep carrying any other id (a stale page, or a pick dressed as a keep) is refused before anything else.
+        if (keep && op.composition.id !== page.composition?.id) throw conflict('The page changed: that is not its layout any more.');
+        const entry = compositionById(op.composition.id);
+        if (!entry || !drawableFor(entry, undo || keep || cellsOn(doc, ctx?.caps))) throw bad('That layout is not in the studio.');
+        if (entry.panels !== page.panels.length) throw conflict('That layout is for a different number of panels.');
+        // A new pick suits the book's kind and page shape (an Undo's `restore` puts back exactly what the page had).
+        if (!undo && !keep && !suitsBook(doc, entry)) throw conflict('That layout is not for this kind of book.');
+      }
+      if (keep && op.composition.by !== 'person') throw bad('Invalid layout.');
       if (!undo && !composedPagesOn(ctx?.caps)) throw forbidden('Page layouts are not on for this account yet.');
       const normal = normalizePageComposition(op.composition, page.panels.length, page.panels.map((p) => p.id));
       if (!normal) throw bad('Invalid layout.');
       composition = normal;
     }
-    const out: Op<'page_composition'> = { op: 'page_composition', pageId: page.id, composition };
+    const out: Op<'page_composition'> = { op: 'page_composition', pageId: page.id, composition, ...(keep ? { keep: true as const } : {}) };
+    if (keep && !composition) throw bad('Nothing to change in the layout.');
     if (undo) {
       if (!isObject(op.restore)) throw bad('Invalid layout.');
       const { layout, sizes, frames } = op.restore as Record<string, unknown>;

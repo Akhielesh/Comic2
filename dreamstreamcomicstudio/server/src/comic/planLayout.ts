@@ -5,7 +5,8 @@
 // call, no image. Books without a family never come here: their prompt, schema and layouts are as before.
 
 import type { ComicDoc, LayoutBeat, Page } from '../../../shared/comic/doc.js';
-import { LAYOUT_BEATS } from '../../../shared/comic/doc.js';
+import { CUSTOM_COMPOSITION, LAYOUT_BEATS } from '../../../shared/comic/doc.js';
+import { cellsComposition } from '../../../shared/comic/composition/cells.js';
 import { COMPOSE_LIMITS } from '../../../shared/comic/limits.js';
 import { panelCountRule } from '../../../shared/comic/panelRules.js';
 import type { NeedMeter } from '../../../shared/comic/density.js';
@@ -99,6 +100,8 @@ export const compositionRules = (doc: ComicDoc, kids = false, cells = false): st
  */
 export const withoutStaleComposition = (doc: Pick<ComicDoc, 'format'>, page: Page): Page => {
   if (!page.composition || compositionOf(doc, page)) return page;
+  // LAY-3: a page laid out by hand keeps its layout while every panel still has its frame.
+  if (page.composition.id === CUSTOM_COMPOSITION && cellsComposition(page)) return page;
   const { composition: stale, ...rest } = page;
   const entry = compositionById(stale.id);
   if (!entry || entry.rowSafe || page.artMode === 'panels' || !page.panels.some((p) => !!p.frame)) return rest;

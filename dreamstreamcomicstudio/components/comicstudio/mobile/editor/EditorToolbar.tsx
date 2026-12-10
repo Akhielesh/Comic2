@@ -1,7 +1,7 @@
 // The page editor's thumb-zone toolbar on phones (mobile.md §5.6): a bottom bar in portrait, a vertical
 // rail on the stage's left edge in landscape.
 //
-//   [Move | Mark up] · Undo · Redo · Lettering · Tools
+//   [Move | Mark up (| Layout)] · Undo · Redo · Lettering · Tools
 //
 // "Lettering" opens the lettering tray (add Speech / Thought / Caption / SFX, Tidy, Fix edges, show or
 // hide the lettering) — or, when balloons are selected, brings their inspector back. "Tools" opens the
@@ -12,16 +12,17 @@
 // The buttons size to their labels (flex-auto: a content basis, the spare room shared), so "Mark up" and
 // "Lettering" read in full at 320 px (DC-0 #10); a label only truncates on a screen narrower than that.
 // Pro (PE-SHELL, agent-editor plan C9): a "Layers" button opens the Layers sheet when the Layers part is mounted.
+// LAY-3: a third mode, "Layout" (shape the panels by hand), only where the page offers it (`layout` set).
 
 import React from 'react';
-import { Cloud, Eye, EyeOff, Layers, MessageCircle, MousePointer2, PanelBottomOpen, Redo2, Sparkles, Square, SquareDashed, Type, Undo2, Wand2, Zap } from 'lucide-react';
+import { Cloud, Eye, EyeOff, Layers, LayoutPanelLeft, MessageCircle, MousePointer2, PanelBottomOpen, Redo2, Sparkles, Square, SquareDashed, Type, Undo2, Wand2, Zap } from 'lucide-react';
 import type { LineKind } from '../../../../shared/comic/doc';
 
 import { FOCUS_RING, TONE_CHIP_ON_ART, TONE_TEXT } from '../../../chat/studioDesign';
 
 
 import { cn } from '../../../../lib/utils';
-export type EditorMode = 'move' | 'markup';
+export type EditorMode = 'move' | 'markup' | 'layout';
 
 export interface LetteringTrayProps {
   addKind: LineKind | null;
@@ -42,6 +43,8 @@ export interface EditorToolbarProps {
   onModeChange(mode: EditorMode): void;
   /** Mark up needs a drawing. */
   markupDisabled?: boolean;
+  /** LAY-3: the page offers Layout mode (absent = no third button, today's bar). */
+  layout?: { label?: string };
   canUndo: boolean;
   canRedo: boolean;
   undoLabel?: string;
@@ -205,6 +208,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   mode,
   onModeChange,
   markupDisabled,
+  layout,
   canUndo,
   canRedo,
   undoLabel,
@@ -250,6 +254,16 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           disabled={markupDisabled}
           onClick={() => onModeChange('markup')}
         />
+        {layout && (
+          <BarButton
+            vertical={vertical}
+            role="radio"
+            checked={mode === 'layout'}
+            label={layout.label || 'Layout'}
+            icon={<LayoutPanelLeft className="h-4 w-4" aria-hidden />}
+            onClick={() => onModeChange('layout')}
+          />
+        )}
       </div>
       <span aria-hidden className={cn('shrink-0 bg-[var(--ds-hairline)]', vertical ? 'my-0.5 h-px w-8' : 'mx-0.5 my-2 w-px')} />
       <BarButton vertical={vertical} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} short="Undo" icon={<Undo2 className="h-4 w-4" aria-hidden />} disabled={!canUndo} onClick={onUndo} />

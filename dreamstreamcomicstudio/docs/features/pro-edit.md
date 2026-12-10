@@ -29,6 +29,12 @@ an expression, say what's wrong) redraw only that panel in the same hand, with t
 are on the Pages board, in the page editor and through the Director. This is not behind the Pro switch: it is a paid
 image step like an edit.
 
+**Release 4, LAY-3:** Layout mode (§12). In the page editor, beside Lettering and Mark up, in Easy and in Pro: drag the
+lines between panels, their corners and slants, draw a new panel on empty paper, and use the panel bar (Bigger, Split,
+Join, Edge, More). On a drawn page every change re-crops the drawing for free and says honestly whether it still fits;
+"Redraw panel 2 to fit" and "Redraw page 3 to fit" are direct asks with their price. Where composed pages are off for
+the person, the editor is as it was.
+
 Plan: the master plan, Program 2 (§2.1–§2.12). Packages after PE-0: PE-1 (S2) PE-SERVER, PE-COMPOSE, PE-FX,
 PE-MOTION-ENGINE, PE-LETTER, PE-FONTS, PE-SHELL, PE-INSPECT; PE-2 (S3); PE-3 (S4); PE-4 (S5).
 
@@ -492,7 +498,8 @@ keeps its words but lets the doc say whether the fix still draws and lands.
 
 1. `fixPanelProblem` refuses before any quote:
    - a page that isn't drawn or whose take is blocked;
-   - mode `draw` or `extend`, with its reason;
+   - mode `draw`, with its reason (`extend`, "Redraw panel N to fit", is §12's: refused with a region, or where
+     shared `extendBox` finds no room to grow);
    - `fix` without words;
    - a marked area outside the panel;
    - a panel without checked edges (`panelEditBounds`, the editor's rule).
@@ -533,5 +540,90 @@ The fix's instruction is screened like an edit's (`routes/comic.ts actionInputTe
 **Left out on purpose:**
 
 - More than one panel from the UI: one panel per tap. A Director ask about several panels gates each one.
-- Modes `draw` and `extend`: refused with a reason. LAY-3 adds extend.
+- Mode `draw`: refused with a reason. Mode `extend` landed with LAY-3 (§12, "Redraw panel N to fit").
 - Guessing a panel's edges: the editor's marked-area edit stays the way to fix a panel without checked edges.
+
+## 12. Layout mode (LAY-3, release 4)
+
+**What the person gets.** A page's panels shaped by hand, in the page editor, with every change free and undoable. On a
+drawn page every change re-crops the drawing at once and says honestly whether the panel still fits its picture; only a
+redraw costs anything, and that is the person's own direct ask with its price. The words, the fit rules and the redraws
+are in [page-compositions.md § Shape it by hand](page-compositions.md#12-shape-it-by-hand-lay-3).
+
+**Where it shows** (shared `layoutModeOf`, `shared/comic/editor/handLayout.ts`): a third segment, **Layout**, beside
+Lettering and Mark up, in Easy and in Pro, only where the page's panels are its own to shape:
+
+| Page | Layout mode |
+|---|---|
+| composed pages off for this person (`composedPagesOn`), a handmade book, a page without panels | not offered: the editor is exactly as it was |
+| drawn, shown in its frames (made editable, or drawn into cells that followed) | offered; every change re-crops the drawing for free |
+| not drawn yet, while it draws into its cells for this person (`cellsMode`) | offered; its frames are what gets drawn |
+| not drawn yet otherwise | not offered: the Layout sheet stays the way in |
+| drawn, shown as one picture | not offered: Make panels editable (free) comes first |
+
+Where it is not offered there is no Layout segment, no rail tool and no key: never a dead control. A page that stops
+offering it while the mode is open (Make panels editable undone, the switch turned off) puts the editor back on the page.
+The Pro rail's **Frames** tool (key **F**, `editor/keys.ts`, `shortcuts.ts`, `ToolRail.tsx`) opens the same mode.
+
+**What the hands do** (`components/comicstudio/layout/`, one lazy chunk; `FrameHandles.tsx`, `FrameBar.tsx`,
+`ReachOutline.tsx`, `FitWord.tsx`, `LayoutMode.tsx`):
+
+- **The lines between pictures** are grab pills on each gutter. A drag moves the line, snapping at ⅓ · ½ · ⅔ of the room
+  its pictures share (`GUTTER_DETENTS`, with a hairline tick while dragged). A round tilt handle turns the line into a
+  slant (`slantGutterEdit`, bounded by `COMPOSE_LIMITS.slantMax`; both sides stay convex and the gap never narrows).
+- **The chosen panel's corners** resize it (`resizeFrameEdit`); arrows move it.
+- **Empty paper:** drawing a rectangle there adds a panel, snapped (`addFrameEdit`); a tap only clears the pick.
+- **The panel bar:** Bigger · Split · Join · Edge (Straight, Slant, Open, To the edge) · More (Shadow, Breathing room,
+  Mirror). Shadow is a toggle with one name: `aria-pressed` (and its pressed fill) says whether it is on, so a screen
+  reader hears "Shadow, toggle button, pressed", never a label that changes under it. Pro adds the chosen panel's numbers, X / Y / W / H (`ScrubField`: a scrub previews live and commits once on
+  release). Join picks the next panel in reading order first, then the one before, then any that joins cleanly, and says
+  why when none can ("drawn separately" on a drawn grid).
+- **One gesture, one edit.** The page re-crops under the finger while it moves (a preview doc, never saved), and the
+  release lands as one patch with one "… · Undo" toast on the studio's one undo stack (`timeline/UndoToast`). Every
+  edit is a shared pure edit wrapped by `handEdit`, so a page with a layout becomes the person's own (`custom`, by
+  person) and one Undo puts the frames and the layout back together. A refusal is said in words; nothing half-applies.
+- **Balloons** are not picked or moved while Layout mode is on (the modes take turns); they keep their places.
+- **Offline:** an edit goes through the studio's patch queue, which holds it and sends it when the connection is back.
+- **While the page draws** the handles show but wait: "Page 1 is being drawn. Change its layout when it's done."
+
+**Keyboard and screen readers.** Tab reaches the lines first, then the panels (DOM order). Each line is a `slider`
+("Line between pictures 1 and 2, 48% from the top", ", slanted" once tilted); each panel is a named button ("Panel 2,
+tall, right side"). Arrows move 1% of the page, Shift + arrow 5%, Page Up / Page Down 5% on a line. Enter cycles a
+line's tilt handle, or a panel's corners (". bottom right corner" …); Esc steps back (a tilt, a corner, an open More)
+and then leaves the mode, never the editor. Nothing in Layout mode animates, so reduced motion changes nothing: every
+change is instant.
+
+**Under a pinch.** The handles sit inside the zoomed page but keep their screen size: each pill, tilt handle, corner and
+panel button is scaled by 1 / the stage's zoom (`useZoom`, as the balloon handles do), so a 44 px target (56 px for kids)
+stays 44 px on screen, and so does its hit area, at any zoom. Zooming in on a small panel gives room to work, never
+bigger handles over its neighbours.
+
+**How it is presented** (`board/layoutPresentation.ts`, outside the lazy folder: the editor reads it before the chunk
+loads):
+
+| Device | The panel bar | Handles |
+|---|---|---|
+| Phone, portrait | docked above the editor's foot and the safe area, at most 40% of the stage above the foot (`dockMaxHeight`; the bar's tools, fit words, redraws and note scroll inside it), so the page always keeps at least 60%; the page re-fits above it | 44 px targets |
+| Phone, landscape | a 300 px right rail where the page keeps at least 60% of the width beside it; otherwise docked | 44 px targets |
+| Tablet | a popover beside the chosen panel (right, then left); where neither side has room (a full-width panel on a portrait tablet), above or below it, whichever has more room, clamped inside the stage; where none has room, docked at the stage's foot with the page re-fitted above it. Never over the panel or its handles (`popoverSpot`) | 44 px targets |
+| Desktop | as on a tablet; a panel under the pointer shows a hairline | 44 px targets |
+| Kids (any device) | Bigger · Split · Join · More (only Edges and Shadow inside More: Breathing room and Mirror stay adult tools), plain words ("The white line between pictures 1 and 2", "Picture 2", "Picture to the edge") | 56 px round handles |
+
+Nothing says "child", an age or a name. No colour sits on or beside a price or a control that spends.
+
+**Tests:** shared `editor/handLayout.test.ts` (each edit, its exact Undo, the slant's convex shapes and gap, shadow and
+breathing room inside their limits, mirror for right-to-left books, the spoken names, the reading-order note, and
+the panelize `cropReach` and `extendBox` rules, the outline grown from the side that moves); client
+`layout/layoutModeModel.test.ts` (tools, kids' words and More, sizes, presentation, the dock's cap, where the popover goes
+on every host, fit words, Split, Bigger and Join), `layout/LayoutMode.test.tsx` (sliders and their spoken values, 1% and 5% steps, one patch and
+one Undo per gesture, Enter and Esc, DOM order, corners, Split, Join's refusal, Edge and More, Pro numbers, a page that
+is drawing, the reading note and Renumber, kids, fit words and the dotted outline agreeing, the redraws (no page ask on a
+page without a layout of its own), a governed person sees no `$`, no colour in the bar, Shadow's one name, handles under
+a pinch, the phone dock's scroll, the editor's Layout segment and where it is absent), `layout/LayoutGallery.test.tsx`, `editor/shell.test.tsx`
+(the F key), `qa/app/scenes/layout-mode.test.tsx`, and `tests/e2e/editor.touch.spec.ts` § Layout mode on touch (handle
+sizes, one patch per drag with no page scroll, a tap that only picks, the phone dock inside the screen; run through the
+release slot, not by this package).
+
+**Left out on purpose:** dragging a panel's body to move it (arrows move it; a drag on a panel picks it, so a finger
+never shifts a panel by accident); free polygons beyond slants (catalog shapes stay catalog-only); a separate pinch zoom
+(the editor's stage zoom serves).

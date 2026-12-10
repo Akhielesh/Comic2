@@ -64,4 +64,12 @@ describe('withoutStaleComposition', () => {
     expect(out.composition).toBeUndefined();
     expect(out.panels).toBe(shown.panels);
   });
+
+  it('a page laid out by hand keeps its layout while every panel has its frame (LAY-3)', () => {
+    const doc = pageAs('slant-pair');
+    const hand: Page = { ...doc.pages[0], composition: { id: 'custom', v: 1, by: 'person' } };
+    expect(withoutStaleComposition(doc, { ...hand, layout: REFIT })).toEqual({ ...hand, layout: REFIT });
+    const lost: Page = { ...hand, layout: REFIT, panels: hand.panels.map((p, i) => (i === 0 ? { ...p, frame: undefined } : p)) };
+    expect(withoutStaleComposition(doc, lost).composition).toBeUndefined();
+  });
 });

@@ -656,3 +656,55 @@ describe('page_design (LAY-4: catalog ids and known words only)', () => {
     expect(back.letterStyle).toEqual(doc.letterStyle);
   });
 });
+
+describe('page_composition (LAY-3: a page laid out by hand)', () => {
+  const ON = { ...DEFAULT_CAPS, composedPages: true };
+  const twoPanels = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.format = { ...doc.format, layoutFamily: 'quiet', lettering: 'overlay' };
+    doc.pages[0] = { ...doc.pages[0], panels: doc.pages[0].panels.slice(0, 2) };
+    return doc;
+  };
+  const keepOp = (doc: ComicDoc, composition: Record<string, unknown> | null, extra: Record<string, unknown> = {}) =>
+    ({ op: 'page_composition', pageId: doc.pages[0].id, composition, keep: true, ...extra });
+  const custom = { id: 'custom', v: 1, by: 'person' };
+
+  it('a hand edit keeps the person’s own layout: only with composed pages on, and only as the person’s', () => {
+    const doc = twoPanels();
+    const [out] = sanitize(doc, [keepOp(doc, custom)], sctx({ caps: ON })) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', keep: true, composition: { id: 'custom', by: 'person' } });
+    expect(rejects(() => sanitize(doc, [keepOp(doc, custom)]), 403, 'FORBIDDEN').message).toBe('Page layouts are not on for this account yet.');
+    expect(rejects(() => sanitize(doc, [keepOp(doc, { ...custom, by: 'director' })], sctx({ caps: ON })), 400).message).toBe('Invalid layout.');
+    expect(rejects(() => sanitize(doc, [keepOp(doc, null)], sctx({ caps: ON })), 400).message).toBe('Nothing to change in the layout.');
+  });
+
+  it('a hand edit keeps the page’s own layout: a keep carrying any other catalog id is no pick (409), whatever it is', () => {
+    const doc = twoPanels();
+    const own = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 2 && e.kinds.includes('comic'))!;
+    // Another two-panel layout, even one not for this kind of book or drawn only into cells: never through `keep`.
+    const others = COMPOSITIONS.filter((e) => e.panels === 2 && e.id !== own.id);
+    expect(others.length).toBeGreaterThan(0);
+    doc.pages[0] = { ...doc.pages[0], composition: { id: own.id, v: 1, by: 'director' } };
+    for (const other of others) {
+      const err = rejects(() => sanitize(doc, [keepOp(doc, { id: other.id, v: 1, by: 'person' })], sctx({ caps: ON })), 409);
+      expect(err.message).toBe('The page changed: that is not its layout any more.');
+    }
+    // Its own id (an edge, a shadow, breathing room) and 'custom' (frames moved) still go through.
+    const [mine] = sanitize(doc, [keepOp(doc, { id: own.id, v: 1, by: 'person', shadow: true })], sctx({ caps: ON })) as DocOp[];
+    expect(mine).toMatchObject({ op: 'page_composition', keep: true, composition: { id: own.id, by: 'person' } });
+    expect(() => sanitize(doc, [keepOp(doc, custom)], sctx({ caps: ON }))).not.toThrow();
+    // A page with no layout yet: a keep only ever makes it 'custom'.
+    const bare = twoPanels();
+    rejects(() => sanitize(bare, [keepOp(bare, { id: own.id, v: 1, by: 'person' })], sctx({ caps: ON })), 409);
+  });
+
+  it('nobody picks the hand layout from the catalog; an Undo may put it back', () => {
+    const doc = twoPanels();
+    const pick = { op: 'page_composition', pageId: doc.pages[0].id, composition: custom };
+    expect(rejects(() => sanitize(doc, [pick], sctx({ caps: ON })), 400).message).toBe('That layout is not in the studio.');
+    const undo = { ...pick, restore: { layout: doc.pages[0].layout, sizes: doc.pages[0].panels.map((p) => p.size) } };
+    const [out] = sanitize(doc, [undo]) as DocOp[];
+    expect(out).toMatchObject({ op: 'page_composition', composition: { id: 'custom' } });
+    expect((out as { keep?: true }).keep).toBeUndefined();
+  });
+});

@@ -470,4 +470,4 @@ Type row changes the Type of a book lettered over the art, the lettering look co
 A book whose words are drawn into the picture keeps its lettering and its words where they are. Young voices see four
 big cards and no Fine-tune rows. Handmade books and webtoons have no page design.
 
-The whole feature: [`page-compositions.md` § 15](page-compositions.md#15-page-designs-lay-4).
+The whole feature: [`page-compositions.md` § 16](page-compositions.md#16-page-designs-lay-4).

@@ -14,11 +14,17 @@
 //                     hold while the page check runs once, scoped to this panel, for the price the quote already holds)
 // A panel is fixed only inside a verified rectangle (shared panelEditBounds: user-confirmed cuts or a measured
 // rectangle); anything else is refused here with the editor's own reason, before any spend.
+// "Redraw panel N to fit" (mode 'extend', LAY-3; page-compositions.md § Shape it by hand): a panel whose frame was
+// reshaped by hand past its drawing is drawn again into its cut grown to the frame's shape (shared extendBox: inside
+// the drawing, clear of every other panel's cut). The paste goes into exactly that rectangle and the new version's cut
+// for the panel becomes it, so the frame shows its whole picture again (panelFixBounds is the one box rule).
 
-import type { Box, ComicDoc, VersionMeta } from '../../../../shared/comic/doc.js';
+import type { Box, ComicDoc, Page, VersionMeta } from '../../../../shared/comic/doc.js';
 import { findPage } from '../../../../shared/comic/doc.js';
 import type { ImageJobKind } from '../../../../shared/comic/models.js';
-import { panelEditBounds } from '../../../../shared/comic/panelEdit.js';
+import { panelEditBounds, type PanelEditBounds } from '../../../../shared/comic/panelEdit.js';
+import { extendBox } from '../../../../shared/comic/panelize/reach.js';
+import { nameCutsOp } from '../../../../shared/comic/editor/scene.js';
 import { PANEL_FIX_SAYS, panelFixJobs, pendingPanelCheck } from '../../../../shared/comic/panelFix.js';
 import { partsOf } from '../../../../shared/comic/parts.js';
 import { canServeToOwner } from '../../../../shared/comic/safety.js';
@@ -44,6 +50,19 @@ const inside = (inner: Box, outer: Box): boolean =>
   inner.w > 0 && inner.h > 0 && inner.x >= outer.x - 0.0005 && inner.y >= outer.y - 0.0005 &&
   inner.x + inner.w <= outer.x + outer.w + 0.0005 && inner.y + inner.h <= outer.y + outer.h + 0.0005;
 
+/**
+ * The rectangle of the page's drawing this fix crops, draws and pastes into: the panel's verified rectangle
+ * (panelEditBounds), or for "Redraw panel N to fit" its cut grown to the frame's shape (extendBox).
+ */
+export function panelFixBounds(doc: ComicDoc, page: Page, action: Pick<FixPanelAction, 'mode' | 'panelId'>): PanelEditBounds {
+  if (action.mode === 'extend') {
+    const r = extendBox(doc, page, action.panelId);
+    return r.ok === false ? { ok: false, reason: r.reason } : { ok: true, box: r.box };
+  }
+  const panel = page.panels.find((p) => p.id === action.panelId);
+  return panel ? panelEditBounds(page, panel.n) : { ok: false, reason: 'That panel is no longer on the page.' };
+}
+
 /** Why this fix can't run now (a sentence for the user), or null. Pure: the doc as it is. */
 export function fixPanelProblem(doc: ComicDoc, action: FixPanelAction): string | null {
   const page = findPage(doc, action.pageId);
@@ -55,10 +74,10 @@ export function fixPanelProblem(doc: ComicDoc, action: FixPanelAction): string |
   // Reference gate (safety.md §3.2): a blocked or quarantined take is never sent to a model, not even to fix it.
   if (!canServeToOwner(asset)) return PANEL_FIX_SAYS.notServable(page.n);
   if (action.mode === 'draw') return `Panel ${panel.n} already has art. Fix it or draw it again instead. Nothing was drawn or charged.`;
-  if (action.mode === 'extend') return `Redrawing a panel to a new shape isn't available yet. Nothing was drawn or charged.`;
-  if (action.mode !== 'fix' && action.mode !== 'redraw') return 'Say how to fix the panel.';
+  if (action.mode !== 'fix' && action.mode !== 'redraw' && action.mode !== 'extend') return 'Say how to fix the panel.';
   if (action.mode === 'fix' && !words(action.instruction)) return `Say what to fix in panel ${panel.n}.`;
-  const bounds = panelEditBounds(page, panel.n);
+  if (action.mode === 'extend' && action.region !== undefined) return `Redrawing panel ${panel.n} to fit takes the whole panel. Nothing was drawn or charged.`;
+  const bounds = panelFixBounds(doc, page, action);
   if (bounds.ok === false) return bounds.reason;
   if (action.region !== undefined && (!finiteBox(action.region) || !inside(action.region, bounds.box))) {
     return `Mark an area inside panel ${panel.n}.`;
@@ -85,7 +104,7 @@ export function compileFixPanel(doc: ComicDoc, action: FixPanelAction, opts: Fix
   const page = findPage(doc, action.pageId);
   const panel = page?.panels.find((p) => p.id === action.panelId);
   if (!page || !panel) throw new StudioError('BAD_REQUEST', 'That panel is no longer on the page.', { status: 400 });
-  const mode = action.mode === 'redraw' ? 'redraw' : 'fix';
+  const mode = action.mode === 'redraw' ? 'redraw' : action.mode === 'extend' ? 'extend' : 'fix';
   const { panelBox, panelCrop, hasRegion, ...compile } = opts;
   return compilePanelFix(doc, page, { ...compile, panelN: panel.n, mode, instruction: words(action.instruction), panelBox, panelCrop, hasRegion: !!hasRegion });
 }
@@ -113,7 +132,7 @@ export interface FixPanelFinishInput {
 export async function finishFixPanel(input: FixPanelFinishInput): Promise<string | null> {
   const page = findPage(input.doc, input.action.pageId);
   const panel = page?.panels.find((p) => p.id === input.action.panelId);
-  const bounds = page && panel ? panelEditBounds(page, panel.n) : undefined;
+  const bounds = page && panel ? panelFixBounds(input.doc, page, input.action) : undefined;
   const box = input.box ?? (bounds?.ok ? bounds.box : undefined);
   if (!box) return null;
   const base = await input.base();
@@ -128,20 +147,35 @@ export async function finishFixPanel(input: FixPanelFinishInput): Promise<string
  * the frames it measured stay, so the panel's checked edges hold from the moment the fix lands. The page check that
  * runs next (letterPage `panel`) replaces that report with its scoped reading.
  */
-export function fixPanelMeta(doc: ComicDoc, action: FixPanelAction): Partial<VersionMeta> {
+export function fixPanelMeta(doc: ComicDoc, action: FixPanelAction, box?: Box): Partial<VersionMeta> {
   const page = findPage(doc, action.pageId);
   const panel = page?.panels.find((p) => p.id === action.panelId);
   if (!page || !panel) return {};
   const parent = page.render;
+  const cuts = action.mode === 'extend' && box ? extendedCuts(page, panel.id, box) : parent.cuts;
   const mine = partsOf(doc, page).panels?.[panel.id];
   const parts = parent.parts
     ? { ...parent.parts, panels: { ...(parent.parts.panels ?? {}), ...(mine ? { [panel.id]: mine } : {}) } }
     : undefined;
   return {
-    ...(parent.cuts ? { cuts: parent.cuts } : {}),
+    ...(cuts ? { cuts } : {}),
     // Always set (undefined clears it): the compiled job's shape is the crop's, which versionMeta wrote first.
     aspect: parent.aspect,
     parts,
     qc: pendingPanelCheck(parent.qc, panel.n)
   };
+}
+
+/**
+ * "Redraw panel N to fit": the parent's cuts with this panel's cut moved to the rectangle it was drawn into (every cut
+ * named by the panel that shows it first, so no picture slides to another panel). Undefined when the page has no cuts.
+ */
+function extendedCuts(page: Page, panelId: string, box: Box): VersionMeta['cuts'] {
+  const named = nameCutsOp(page);
+  const cuts = named && named.op === 'page_cuts' ? named.cuts : page.render.cuts;
+  if (!cuts) return undefined;
+  const ownIndex = cuts.cuts.findIndex((c) => c.panelId === panelId);
+  const index = ownIndex >= 0 ? ownIndex : cuts.cuts.some((c) => c.panelId) ? -1 : page.panels.findIndex((p) => p.id === panelId);
+  if (index < 0 || !cuts.cuts[index]) return cuts;
+  return { ...cuts, cuts: cuts.cuts.map((c, i) => (i === index ? { ...c, panelId, box: { ...box } } : c)) };
 }

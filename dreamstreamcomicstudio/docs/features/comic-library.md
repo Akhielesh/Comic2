@@ -46,7 +46,7 @@ in the title drawn on the cover.
 
 ## The Studio Originals' page designs (LAY-5)
 
-The nine "As in <title>" page designs ([page-compositions.md](page-compositions.md) § 16) are not library images and
+The nine "As in <title>" page designs ([page-compositions.md](page-compositions.md) § 17) are not library images and
 spend nothing: `scripts/ops/measureOriginalLayouts.ts` measures the published Originals' own pages locally with `sharp`
 ($0, no model and no key), reading `server/assets/originals/` and never writing there. It writes numbers only (paper
 tone, margins, word rows, furniture and page number positions; no pixels and no words) to

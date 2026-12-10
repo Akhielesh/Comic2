@@ -3,12 +3,15 @@
 // price, in dollars on an own key and as a share of the usage on the allowance), the kids sheet, the family sheet and
 // the layout card in chat with its Undo. Drawn to the layout (LAY-2, with COMIC_COMPOSED_PAGES on): a page drawing into
 // its cells (the making sweep over them), the loose notice (Reframe) and the off notice (Keep it as drawn, free, or
-// Redraw to the layout, priced in usage on the allowance and in dollars on an own key). Taps change the demo's own copy
-// of the comic; nothing is sent and nothing spends. Page designs (LAY-4): the Page design sheet over a drawn page 1, each
-// card a mini-page of it in that design, with the Fine-tune rows; the four big cards young voices see; and a book
-// lettered into its pictures, where the words stay put (no Words row). From the Library (LAY-5): the sheet with an
-// Original's design on the pages ("As in Hat Shop", then "Use its layouts too"), and the layout card in chat after the
-// Director's set_page_design (page 1 before and after on its paper, Undo).
+// Redraw to the layout, priced in usage on the allowance and in dollars on an own key). Shape it by hand (LAY-3): Layout
+// mode on a drawn page shown in its frames (the lines, the chosen panel's corners, the bar, the fit words), a panel
+// reshaped past its drawing with "Redraw panel 2 to fit" priced in usage and in dollars, the kids' bar and a page that
+// reads out of order with its free Renumber. Page designs (LAY-4): the Page design sheet over a drawn page 1, each card a
+// mini-page of it in that design, with the Fine-tune rows; the four big cards young voices see; and a book lettered into
+// its pictures, where the words stay put (no Words row). From the Library (LAY-5): the sheet with an Original's design on
+// the pages ("As in Hat Shop", then "Use its layouts too"), and the layout card in chat after the Director's
+// set_page_design (page 1 before and after on its paper, Undo). Taps change the demo's own copy of the comic; nothing is
+// sent and nothing spends.
 
 import React from 'react';
 import type { ComicDoc, Page, Panel } from '../../../shared/comic/doc';
@@ -31,6 +34,8 @@ import { PageDesignPicker } from './PageDesignSheet';
 import { DESIGN_DEMO_IMAGES, designGalleryDoc } from './designGalleryDoc';
 import { designChangeOf, designPickOps } from '../../../shared/comic/composition/designPick';
 import type { PageDesign } from '../../../shared/comic/doc';
+import { LayoutMode } from './LayoutMode';
+import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
 
 const ACTIONS = ['Mara reads the map.', 'The boat leans into the wind.', 'A light on the far shore.', 'Everyone looks up.'];
 
@@ -189,6 +194,84 @@ const DesignDemo: React.FC<{ kids?: boolean; inArt?: boolean; design?: PageDesig
   );
 };
 
+// ── Shape it by hand (LAY-3) ─────────────────────────────────────────────────────────────────────────────────────
+
+/** A wide panel over two, with gutters: the frames of the drawn page and the drawing's cuts (the drawing fills the page). */
+const HAND_BOXES = [
+  { x: 0.03, y: 0.03, w: 0.94, h: 0.45 },
+  { x: 0.03, y: 0.52, w: 0.45, h: 0.45 },
+  { x: 0.52, y: 0.52, w: 0.45, h: 0.45 }
+];
+export type HandDemoState = 'fits' | 'reshaped' | 'order';
+
+/**
+ * A one-page comic drawn and shown in its frames (artMode 'panels', its panels' edges confirmed). `reshaped`: the line
+ * between the rows moved up, so panels 2 and 3 are taller than they were drawn (each needs a redraw to fit); `order`:
+ * panels 2 and 3 swapped places, so the page reads panel 3 first.
+ */
+export const handLayoutDemoDoc = (state: HandDemoState = 'fits'): ComicDoc => {
+  const base = createEmptyDoc('doc_gallery_hand_layout', 'Harbor Lights', 1);
+  const frames = HAND_BOXES.map((b) => ({ ...b }));
+  if (state === 'reshaped') {
+    frames[0] = { ...frames[0], h: 0.3 };
+    frames[1] = { ...frames[1], y: 0.37, h: 0.6 };
+    frames[2] = { ...frames[2], y: 0.37, h: 0.6 };
+  }
+  if (state === 'order') [frames[1], frames[2]] = [frames[2], frames[1]];
+  const panels = panelsOf(1, 3).map((p, i) => ({ ...p, frame: { box: frames[i] } }));
+  const page = {
+    id: 'pg_1',
+    n: 1,
+    summary: 'Page 1.',
+    layout: '',
+    artMode: 'panels',
+    panels,
+    render: {
+      ...emptyRender(),
+      status: 'ready',
+      asset: { path: 'gallery/hand-layout-1.png', source: 'generated', at: 1, w: 1000, h: 1500 },
+      cuts: { status: 'ok', by: 'user', at: 1, cuts: panels.map((p, i) => ({ panelId: p.id, drawn: i + 1, box: { ...HAND_BOXES[i] }, conf: 1 })) }
+    },
+    balloons: []
+  } as unknown as Page;
+  return { ...base, format: { ...base.format, pageAspect: '2:3', pageCount: 1 }, pages: [page], gate: null };
+};
+
+const HandDemo: React.FC<{ state?: HandDemoState; who?: Who; kids?: boolean; panelN?: number | null }> = ({ state = 'fits', who, kids, panelN = 2 }) => {
+  const base = useComposedStudio(handLayoutDemoDoc(state), who);
+  const studio = React.useMemo(() => (kids ? { ...base, caps: { ...base.caps, youngCreator: true as const } } : base), [base, kids]);
+  const [host, setHost] = React.useState<HTMLDivElement | null>(null);
+  const [preview, setPreview] = React.useState<ComicDoc | null>(null);
+  const doc = studio.doc!;
+  const page = doc.pages[0];
+  const shown = preview ?? doc;
+  const view = layoutModeOf(doc, page, studio.caps);
+  const panelId = panelN ? (page.panels.find((p) => p.n === panelN)?.id ?? null) : null;
+  return (
+    <Frame className="p-0">
+      <div className="mx-auto w-full max-w-[16rem] p-3 pb-6">
+        <ComicPageView doc={shown} page={shown.pages[0]} alt={`Page ${page.n}`} develop={false} className="isolate overflow-visible">
+          {view.on && (
+            <LayoutMode
+              studio={studio}
+              page={page}
+              view={view}
+              rtl={false}
+              presentation="dock"
+              barHost={host}
+              byok={who === 'own-key'}
+              onPreviewDoc={setPreview}
+              onLeave={() => undefined}
+              initialPanelId={panelId}
+            />
+          )}
+        </ComicPageView>
+      </div>
+      <div ref={setHost} className="min-w-0" />
+    </Frame>
+  );
+};
+
 const HAT_SHOP: PageDesign = { id: 'hat-shop' };
 
 /** The layout card after the Director's set_page_design: Studio → As in Hat Shop on page 1, with Undo. */
@@ -253,6 +336,21 @@ export function LayoutGallery() {
       </Demo>
       <Demo title="The layout card after the Director's set_page_design: page 1 before and after on its paper, and Undo.">
         <DesignChangeDemo />
+        </Demo>
+      <Demo title="Shape it by hand: Layout mode on a drawn page. Drag a line between pictures or a corner; the page re-crops its drawing, free, with Undo.">
+        <HandDemo />
+      </Demo>
+      <Demo title="A panel made taller than it was drawn, on the allowance: it needs a redraw to fit, and Redraw panel 2 to fit says its share of the usage.">
+        <HandDemo state="reshaped" />
+      </Demo>
+      <Demo title="The same on an own key: the redraw in dollars.">
+        <HandDemo state="reshaped" who="own-key" />
+      </Demo>
+      <Demo title="For kids: big round handles, Bigger · Split · Join, and plain words.">
+        <HandDemo kids />
+      </Demo>
+      <Demo title="Panels that now read out of order: a soft note and a free Renumber.">
+        <HandDemo state="order" panelN={null} />
       </Demo>
     </div>
   );

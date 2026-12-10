@@ -56,6 +56,8 @@ export type QaQuery = Partial<{
   hf: 'route';
   /** The person draws on their own key: dollars, and the header's wider wallet chip (qa/ComicQaApp.tsx). */
   byok: boolean;
+  /** surface=app scenes that have a kids version (`layout-mode`, `layout-sheet`): '1' shows it. */
+  kids: '0' | '1';
 }>;
 
 /** One app scene as the harness publishes it (window.__QA_APP_SCENES__). */

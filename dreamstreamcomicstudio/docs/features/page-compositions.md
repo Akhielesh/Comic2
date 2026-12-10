@@ -6,7 +6,10 @@ beat), says why in one plain clause, and never asks the person to choose. The pe
 layout for free from its **Layout** sheet, change the whole book's **page family** in one tap, or ask in chat; every
 change has an exact Undo. Only redrawing an already drawn page to a new layout costs anything, and that is the
 person's own direct ask with its price. Since LAY-2 a composed page is drawn into its layout's borderless cells, cut
-exactly to its frames, and says honestly whether the drawing followed (§ 11, Drawn to the layout).
+exactly to its frames, and says honestly whether the drawing followed (§ 11, Drawn to the layout). Since LAY-3 the
+person can shape a page by hand in the page editor's Layout mode, and a drawn page says honestly whether each reshaped
+panel still fits its drawing (§ 12, Shape it by hand). Since LAY-4 a comic can wear a page design around its pictures
+(§ 16, Page designs), and since LAY-5 the nine Studio Originals' own pages are designs too (§ 17).
 
 Code: `shared/comic/composition/` (the catalog, the chooser, the op and the change), `server/src/comic/planLayout.ts`
 and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card; loaded lazily).
@@ -216,7 +219,7 @@ A Studio Original's brief also carries `Layout: <family>` and `Page shape: <aspe
 reads only a known family and a known page shape, sets `format.layoutFamily` and `pageAspect` where composed pages are
 on for the person (`composedPagesOn`; off, both lines are ignored and the comic stays Classic), and never echoes either
 line into the story. See `public-library.md`. "Use this page design" (LAY-5) brings a `Design: <key>` line with the
-book's own page shape instead (§ 16).
+book's own page shape instead (§ 17).
 
 ## 11. Drawn to the layout (LAY-2)
 
@@ -331,7 +334,100 @@ prompt, measures every page with `measureCells`, and reports ok, loose and off p
 to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses without `--spend`, without that key, or in CI
 (`layoutEval.test.ts` tests the refusals only). It has not been run for this package; `all` waits on it.
 
-## 12. Gallery and QA
+## 12. Shape it by hand (LAY-3)
+
+The page editor's **Layout** mode (the controls, keys and devices: [pro-edit.md § 12](pro-edit.md#12-layout-mode-lay-3-release-4))
+lets the person move the lines between pictures, slant them, resize and add panels, and change edges, the shadow,
+breathing room and mirror. Every change is free and has an exact Undo; on a drawn page it re-crops the drawing at once.
+
+### Where
+
+Only where composed pages are on for the person (`composedPagesOn`), on a book that is not handmade, and only where the
+page's panels are its own to shape (`layoutModeOf`, `shared/comic/editor/handLayout.ts`): a drawn page shown in its
+frames, or a page not drawn yet while it draws into its cells (`cellsMode`: its frames are what gets drawn). A drawn page
+shown as one picture first needs **Make panels editable** (free); any other undrawn page keeps the Layout sheet. Where
+Layout mode is not offered there is no button for it at all.
+
+### The edits (shared, pure)
+
+`shared/comic/editor/handLayout.ts` wraps the frame engine (`editor/frames.ts`: gutter drag, corner resize, split, join,
+add a frame, bigger) and adds its own:
+
+| Edit | What it does | Bounds |
+|---|---|---|
+| Move a line (`handGutterDragEdit`) | moves the line between pictures; snaps at ⅓ · ½ · ⅔ of the room its pictures share; a slanted line keeps its tilt | every frame keeps `frameMin` |
+| Slant a line (`slantGutterEdit`) | both sides become convex four-point shapes in `composition.shapes`; the boxes grow to hold them; 0 straightens | rise ≤ `COMPOSE_LIMITS.slantMax` (0.12 of the page); the gap never narrows below the current gap or `guideGapMin`; a frame slanted on the other axis refuses in words |
+| Edge (`edgeEdit`) | Straight · Slant · Open · To the edge (`composition.edges`; Straight removes); To the edge pushes that side of a frame on the margin out to the page edge | that side only |
+| Shadow (`shadowEdit`) | the page's offset shadow on or off | `COMPOSE_LIMITS.shadowMax` |
+| Breathing room (`breatheEdit`) | levels 0–3 set `params.space` (0, 0.01, 0.02, 0.03): every inner line widens, frames shrink on their inner sides only, the outer margins stay | `COMPOSE_LIMITS.spaceMax`; refuses where a frame would go below `frameMin` |
+| Mirror (`mirrorEdit`) | frames and shapes flipped left for right; `params.mirror` toggled | — |
+
+Every edit returns one `EditResult` whose ops carry the frames (`page_frames`) and the composition together, so one Undo
+puts both back. The composition is written by a new form of the existing op: `page_composition` with `keep: true` sets
+the composition only (sentence, sizes and frames stay; the edit's own `page_frames` shapes them), always `by: 'person'`,
+so the chooser leaves the page alone; its inverse is the existing restore form. A frame that moves makes the page's
+layout the person's own: the composition id becomes `custom` (`CUSTOM_COMPOSITION`, no catalog entry; shapes and edges
+kept for the panels that survive, and a slant on a panel whose box changed is dropped with its partner, said in the
+toast: "Panel 2 is straight again."). Edges and shadow keep the id; breathing room and mirror keep it with their
+params where the frames are what the page shows or draws. The server's sanitizer takes the `keep` form only
+from the person, with composed pages on, for the page's own composition id or `custom`: a `keep` carrying any other id
+(a stale page, or a pick dressed as a keep) is refused (409, "The page changed: that is not its layout any more.")
+before the catalog is read, so it never skips the drawable and suits-this-book checks a new pick takes; `custom` is
+never a pick of its own. A `custom` page with every panel framed draws into its own frames (`cellsComposition`, `cellsOf`,
+`plannedFrameBoxes`), and the writer's fit pass keeps it (`planLayout.ts withoutStaleComposition`).
+
+Data added: `CompositionParams.space` (Breathing room; normalized, never hashed), the `custom` id, `COMPOSE_LIMITS.slantMax`
+and `spaceMax`, and `CompositionOp.keep`. No SQL.
+
+### Fit words on a drawn page ($0)
+
+`shared/comic/panelize/reach.ts` `cropReach(doc, page, panelId, box?, hold?)` reads how much of the panel's drawn
+picture a frame at `box` still shows, with the person's fit ignored (the re-crop's rule):
+
+- **Fits the drawing** when at least 80% of the picture stays (`RECROP_KEEP`, the line LAY-2's re-crop words use);
+  otherwise **Needs a redraw to fit**. Kids: "The picture fits" / "Needs drawing again to fit".
+- **May look soft** once the crop is enlarged past `EDITOR_LIMITS.upscaleSoft` (1.5×).
+- While a frame is being changed, a dotted outline shows the largest frame that still fits, read from the frame as the
+  finger leaves it and grown from the side that moves: the sides the gesture holds stay put (`reachHoldOf`: a line
+  dragged below a panel holds its top, a corner holds the opposite corner; an axis where both sides move is read around
+  its middle). The frame lies inside the outline exactly while the fit word says it fits, so **Beyond this needs a
+  redraw** (kids: "Past this, the picture needs drawing again") shows exactly when the word says **Needs a redraw to
+  fit**, never one without the other. The words follow the finger; nothing is saved until the release.
+
+Without a panel picked, the page says which panels no longer fit ("Panel 1 needs a redraw to fit.").
+
+### Redraw to fit (direct asks)
+
+Two asks, each the person's own direct ask: it starts at once and states its cost, and the server's balance check still
+stops it (a fresher price, the confirm-always setting or the budget open Approve instead: "Waiting for your Approve in
+the chat."). Prices in ink only, never a colour on or beside them or the button; people on DreamStream's allowance read
+a share of their usage, never `$`.
+
+- **Redraw panel 2 to fit · price** (kids: "Draw picture 2 again to fit"): `fix_panel {mode: 'extend', quotedUsd}`, one
+  panel job on the comic's model plus the page check, the same price list as the quick fixes (`panelFixJobs`). The
+  server (`actions/panelFix.ts panelFixBounds`) grows the panel's cut to its frame's shape inside the drawing and clear of
+  every other panel's cut (shared `extendBox`). A frame that already fits, a page not shown in its frames, no room to
+  grow and a marked area ("Redrawing panel 2 to fit takes the whole panel.") are refused in words before any spend.
+  The crop, the paste and every recheck use that box; the instruction is written by the server ("composed for the new
+  shape"); the new version's cut for the panel becomes the box, so the frame shows its whole picture again. The
+  lettering stays, and the earlier take stays in the page's History.
+- **Redraw page 3 to fit · price** (kids: "Draw page 3 again to fit"): `render_pages {pageIds, force, followFrames,
+  quotedUsd}`, offered only where this page draws into its frames: `cellsMode` for the page (`layoutModeOf`'s
+  `cellsPage`: cells pages on for this person and book, and the page has a layout of its own, a catalog cells entry or
+  `custom`), so the redraw draws the layout shown: a `followFrames` redraw of a page in cells mode draws its cells from
+  its current frames (`jobs.ts`). A book that could take cells is not enough: a drawn page with no layout of its own
+  (its frames moved by a checks quick fix or an older edit) redraws from its row sentence, so it is offered only the
+  panel ask, and its page quote is never computed. Elsewhere only the panel ask is offered.
+- **The Director** can ask for the panel redraw too (`fix_panel` mode `fit`, mapped to `extend`); like every fix the
+  Director starts, it waits for Approve.
+
+### Reading order
+
+After an edit, when the frames now read in another order than their numbers (straight frames, so a slant never reads as
+a jump; right-to-left books read right to left), a soft note says so: "Readers may read panel 3 before panel 2", with
+**Renumber the panels** (free, one `panels_order` op, Undo; kids: "Fix the order"). Nothing is renumbered by itself.
+
+## 13. Gallery and QA
 
 - Gallery: Settings → Gallery → Comic Studio, "Page layouts" (`layout/LayoutGallery.tsx`): the sheet undrawn, drawn on
   the allowance and on an own key, for kids, the family sheet and the layout card; LAY-2: a page drawing into its cells
@@ -342,8 +438,16 @@ to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses withou
 - QA scene `composed-page` (`qa/app/scenes/composed-page.tsx`, LAY-2): `?surface=app&scene=composed-page` shows the
   board's page cards for a cells comic (ok, loose, off and drawing); `state=ok|loose|off|drawing` shows one, and
   `who=key` prices in dollars. Keep, Redraw, Make panels editable and Undo are recorded in `window.__qaOps`.
+- Gallery, LAY-3: "Shape it by hand" demos in `LayoutGallery.tsx` (`handLayoutDemoDoc`): a drawn page whose panels fit,
+  a reshaped panel that needs a redraw on the allowance and on an own key, the kids' bar, and the reading-order note.
+- QA scene `layout-mode` (`qa/app/scenes/layout-mode.tsx`, LAY-3): `?surface=app&scene=layout-mode` opens Layout mode on
+  a drawn page with panel 2 chosen; `state=fits|reshaped|order`, `who=allowance|key`, `kids=1`, `pick=0` (none chosen).
+  The bar takes the device's presentation (a dock on a phone, at most 40% of the stage; a right rail on a landscape
+  phone; a popover beside, above or below the chosen panel elsewhere, docked at the stage's foot when none has room);
+  Done leaves and a button opens it again. Edits and redraws are recorded in `window.__qaOps`; nothing reaches the
+  network.
 
-## 13. Tests
+## 14. Tests
 
 - `shared/comic/composition/`: `catalog.test.ts` (catalog properties, the solver, `differs`), `choose.test.ts` (the
   chooser: hard rules, kids, sticky pages, determinism), `change.test.ts` (the change, its caption and Undo, draft
@@ -377,11 +481,28 @@ to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses withou
   `CellsNotice.test.tsx`, `layoutModel.test.ts` and `LayoutSheet.test.tsx` (the re-crop, and Redraw to fit without
   cells), `LayoutGallery.test.tsx`; in `board/`: `cellsModel.test.ts`, `CellsSweep.test.tsx`, `PageEditor.test.tsx` (no
   Layout without the switch); `tests/config/layoutLazyGuard.test.ts` (the lazy folder), `timeline/BookTimeline.test.tsx` (the menu item) and `qa/app/scenes/composed-page.test.tsx`.
+- LAY-3: `shared/comic/editor/handLayout.test.ts` (every edit and its exact Undo, slants convex with at most eight
+  points and the gap kept, shadow and breathing room inside their limits, mirror and right-to-left reading, a composed
+  page becoming the person's own, a custom page drawing into its frames, `cropReach` inside, at the edge, beyond and upscaled, `extendBox`,
+  the outline grown from the side that moves and agreeing with the fit word, `cellsPage` per page, the reading-order
+  note and its Renumber, the spoken names), `server/src/comic/sanitize/panels.test.ts` (the `keep` form and `custom`; a
+  `keep` with any other catalog id refused), `planLayout.test.ts` (a custom page kept), `jobs.panelFix.test.ts` (Redraw panel to fit: the price
+  stated, the grown box that becomes the cut, the refusals before any spend, the Director's waiting for Approve), in `components/comicstudio/layout/`: `layoutModeModel.test.ts`, `LayoutMode.test.tsx`
+  (fit words and the dotted outline agreeing, the two redraws with their quotes, no page ask on a page without a layout
+  of its own, Approve, no `$` for a governed person, no colour, the kids' More, the Shadow toggle's one name, handles
+  under a pinch, the phone dock's scroll), `layoutModeModel.test.ts` (where the popover goes, the dock's cap),
+  `LayoutGallery.test.tsx`;
+  `editor/shell.test.tsx` (the F key), `qa/app/scenes/layout-mode.test.tsx`, and `tests/e2e/editor.touch.spec.ts`
+  § Layout mode on touch (written; run through the release slot).
 
-## 14. Left out, and why
+## 15. Left out, and why
 
-- A Layout mode (LAY-3). Nothing is stubbed for it in the UI. (Page designs, the paper, furniture and words under the
-  art, are § 15.)
+- Page designs, the paper, furniture and words under the art (LAY-4), are § 16; the Originals' own designs (LAY-5)
+  are § 17.
+- Layout mode (LAY-3): free polygons beyond slants (catalog shapes stay catalog-only); dragging a panel's body to move
+  it (arrows move it, a drag picks it); a separate pinch zoom (the editor's stage zoom serves); balloons are not edited
+  while Layout mode is on. "Redraw page N to fit" is offered only where this page draws into its frames; elsewhere a
+  reshaped panel is redrawn on its own.
 - Drawn borders are found on straight sides only, not on slanted or round ones: they are rare in a borderless guide,
   and the faces rule keeps faces away from those edges.
 - A rough or brush border on a shaped cell draws as a plain outline; an open edge's feather is stacked strokes, not a
@@ -393,7 +514,7 @@ to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses withou
   carry it.
 - A page laid out from chat is marked as the person's (`by: 'person'`), so the chooser keeps it.
 
-## 15. Page designs (LAY-4)
+## 16. Page designs (LAY-4)
 
 A **page design** is how every page of a comic looks around its picture: the paper, the margins, a running head, the
 page number and, for the word designs, a band of text under the art. It is chosen from real mini-pages of the
@@ -565,7 +686,7 @@ art, a handmade book, a failed save); `qa/app/scenes/page-design.test.tsx`. The 
   band through its Page design button instead.
 - **No cross-fade on a card tap:** the pages change at once.
 
-## 16. The Originals' page designs (LAY-5)
+## 17. The Originals' page designs (LAY-5)
 
 The nine published Studio Originals' own pages join the page designs: their paper, margins, where their words sit,
 their type and their page numbers, each labelled **"As in <title>"** (owner decision 11). A person can take one three

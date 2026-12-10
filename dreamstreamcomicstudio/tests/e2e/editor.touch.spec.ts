@@ -5,6 +5,11 @@
 // page (data-zoom ≈ 2) and a drag at 2× is zoom-proof (Δx ≈ 30/pageWidth); a second finger mid-drag
 // cancels with NO op; a 500 ms long-press opens the context sheet. One behaviour per test, so a known
 // failure (allowlist.json knownTestFailures) never hides a regression in its neighbours.
+//
+// Layout mode on touch (LAY-3; docs/features/pro-edit.md § Layout mode), over the `layout-mode` app scene: the line
+// between pictures and the chosen panel's corners are at least 44 px (56 px for kids); dragging a line 40 px sends
+// exactly ONE patch and never pans the page; a corner drag sends one patch; a tap on a panel picks it without an edit;
+// on a phone in portrait the bar docks under the page, inside the viewport, above the safe area.
 
 import { test, expect } from './helpers/harness';
 import { Touch, type Pt } from './helpers/touch';
@@ -241,5 +246,79 @@ test.describe('balloons on touch', () => {
     expect(beforeX, 'the balloon has a stored position').not.toBeNull();
     // 60 screen px at 2× is 30 px of the UNZOOMED page.
     if (typeof moved[0].patch.x === 'number' && beforeX !== null) expect(Math.abs(moved[0].patch.x - beforeX - 30 / pageBox0.width)).toBeLessThanOrEqual(0.02);
+  });
+});
+
+type LayoutPatch = { op: string; pageId?: string; panelId?: string };
+const layoutPatches = (ops: Array<{ kind: string; payload?: unknown }>): LayoutPatch[][] =>
+  ops.filter((o) => o.kind === 'patch').map((o) => ((o.payload as { ops?: LayoutPatch[] })?.ops || []));
+
+test.describe('Layout mode on touch', () => {
+  test.beforeEach(async ({ device }) => {
+    test.skip(!device.hasTouch, 'touch devices only');
+  });
+
+  test('the handles are big enough to grab: 44 px, 56 px for kids', async ({ qa, page }) => {
+    await qa.open({ surface: 'app', scene: 'layout-mode' });
+    const sliders = page.getByRole('slider');
+    expect(await sliders.count(), 'the lines between pictures are sliders').toBeGreaterThan(0);
+    for (const loc of [sliders.first(), page.getByTestId('layout-corner').first(), page.getByTestId('layout-frame-button').first()]) {
+      const b = (await loc.boundingBox())!;
+      expect(Math.min(b.width, b.height), 'a 44 px target').toBeGreaterThanOrEqual(44);
+    }
+    await qa.open({ surface: 'app', scene: 'layout-mode', kids: '1' });
+    const kid = (await page.getByRole('slider').first().boundingBox())!;
+    expect(Math.min(kid.width, kid.height), 'a 56 px target for kids').toBeGreaterThanOrEqual(56);
+  });
+
+  test('dragging a line 40 px sends one patch and never pans the page', async ({ qa, page }) => {
+    const touch = new Touch(page);
+    test.skip(!(await touch.supported()), 'one-finger drags through CDP need Chromium');
+    await qa.open({ surface: 'app', scene: 'layout-mode' });
+    const line = page.locator('[role="slider"][aria-orientation="vertical"]').first();
+    const before = (await line.getAttribute('aria-valuenow')) ?? '';
+    const b = (await line.boundingBox())!;
+    const scrollY0 = await page.evaluate(() => window.scrollY);
+    await qa.clearOps();
+    await touch.drag(center(b), { x: center(b).x, y: center(b).y - 40 }, { steps: 10 });
+    await qa.settle(300);
+    const sent = layoutPatches(await qa.ops());
+    expect(sent, 'exactly one patch for one drag').toHaveLength(1);
+    expect(sent[0].some((op) => op.op === 'page_frames'), 'the drag moved the frames beside the line').toBe(true);
+    expect(await line.getAttribute('aria-valuenow'), 'the line moved').not.toBe(before);
+    expect(await page.evaluate(() => window.scrollY), 'the page did not pan under the drag').toBe(scrollY0);
+    await expect(page.getByRole('button', { name: /Undo/ })).toBeVisible();
+  });
+
+  test('a corner drag resizes the chosen panel with one patch; a tap on a panel picks it, no edit', async ({ qa, page }) => {
+    const touch = new Touch(page);
+    test.skip(!(await touch.supported()), 'one-finger drags through CDP need Chromium');
+    await qa.open({ surface: 'app', scene: 'layout-mode' });
+    const corner = page.locator('[data-testid="layout-corner"][data-handle="ne"]');
+    const c = (await corner.boundingBox())!;
+    await qa.clearOps();
+    await touch.drag(center(c), { x: center(c).x - 30, y: center(c).y + 30 }, { steps: 10 });
+    await qa.settle(300);
+    expect(layoutPatches(await qa.ops()), 'one patch for one corner drag').toHaveLength(1);
+
+    await qa.clearOps();
+    const first = page.locator('[data-testid="layout-frame"]').first();
+    const f = (await first.boundingBox())!;
+    await touch.tap({ x: f.x + f.width * 0.7, y: f.y + f.height * 0.6 });
+    await qa.settle(200);
+    expect(layoutPatches(await qa.ops()), 'a tap never edits').toHaveLength(0);
+    await expect(page.locator('[data-testid="layout-frame-button"][aria-pressed="true"]').first()).toHaveAttribute('aria-label', /^Panel 1, /);
+  });
+
+  test('on a phone in portrait the bar docks under the page, inside the viewport', async ({ qa, page, device }) => {
+    test.skip(device.viewport.width >= 600 || device.viewport.width > device.viewport.height, 'phones in portrait');
+    await qa.open({ surface: 'app', scene: 'layout-mode' });
+    const bar = page.getByTestId('layout-bar');
+    await expect(bar).toHaveAttribute('data-presentation', 'dock');
+    await bar.scrollIntoViewIfNeeded();
+    const b = (await bar.boundingBox())!;
+    const vh = page.viewportSize()?.height ?? 0;
+    expect(b.y + b.height, 'the bar ends inside the viewport').toBeLessThanOrEqual(vh);
+    await qa.check('app', 'layout-mode-dock', { checks: ['overflow', 'offscreen', 'hit-target', 'hover-only', 'safe-area'] });
   });
 });

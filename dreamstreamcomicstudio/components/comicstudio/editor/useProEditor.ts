@@ -293,6 +293,8 @@ export interface ProEditorOptions {
   markupOff?: string;
   /** How the Pro view lays out this window (proWorkspaceFor): which panels a coach card can point at. Default: phone ? 'phone' : 'docked'. */
   workspace?: ProWorkspaceLayout['kind'];
+  /** LAY-3: the page offers Layout mode (the Frames tool, F); absent or false: no Frames tool on the rail. */
+  frames?: boolean;
 }
 
 export function useProEditor(studio: Pick<StudioController, 'caps' | 'mode' | 'setMode'>, opts: ProEditorOptions, readArg?: (id: ProEditPartId) => ProPartModule): ProEditorState {
@@ -324,7 +326,7 @@ export function useProEditor(studio: Pick<StudioController, 'caps' | 'mode' | 's
   const toggleView = useCallback(() => setView(view === 'pro' ? 'easy' : 'pro'), [setView, view]);
 
   const parts = useMemo(() => mountedParts(on, motion, read), [on, motion, read]);
-  const tools = useMemo(() => PRO_TOOL_IDS.filter((id) => id !== 'shapes' || parts.compose), [parts.compose]);
+  const tools = useMemo(() => PRO_TOOL_IDS.filter((id) => (id !== 'shapes' || parts.compose) && (id !== 'frames' || !!opts.frames)), [parts.compose, opts.frames]);
   const disabled = useMemo(() => {
     const out: Partial<Record<ProTool, string>> = {};
     if (opts.inArt) for (const t of PRO_TOOL_IDS) if (isLetteringTool(t)) out[t] = IN_ART_LETTERING_NOTE;

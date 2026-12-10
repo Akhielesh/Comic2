@@ -611,4 +611,4 @@ reader and Book stage, the board's pages and the public reader (`ComicPageView` 
 - **Where the page is drawn plain.** The page editor and Comic History's compare view draw the page as drawn (`plain`),
   so editing and change outlines stay in page coordinates.
 
-The whole feature: [`page-compositions.md` § 15](page-compositions.md#15-page-designs-lay-4).
+The whole feature: [`page-compositions.md` § 16](page-compositions.md#16-page-designs-lay-4).

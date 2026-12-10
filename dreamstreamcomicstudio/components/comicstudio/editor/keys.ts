@@ -5,13 +5,16 @@
 
 import type { StudioSelection } from '../types';
 
-export type ProTool = 'select' | 'text' | 'balloon' | 'sfx' | 'shapes' | 'markup' | 'hand' | 'zoom';
+export type ProTool = 'select' | 'text' | 'balloon' | 'sfx' | 'shapes' | 'markup' | 'frames' | 'hand' | 'zoom';
 
-/** Each tool's single key, in rail order: V select · T text · B balloon · S sound effect · U shapes · M mark up · H hand · Z zoom. */
-export const PRO_TOOL_KEYS: Readonly<Record<ProTool, string>> = { select: 'V', text: 'T', balloon: 'B', sfx: 'S', shapes: 'U', markup: 'M', hand: 'H', zoom: 'Z' };
+/**
+ * Each tool's single key, in rail order: V select · T text · B balloon · S sound effect · U shapes · M mark up · F frames
+ * (Layout mode, LAY-3: only where the page offers it) · H hand · Z zoom.
+ */
+export const PRO_TOOL_KEYS: Readonly<Record<ProTool, string>> = { select: 'V', text: 'T', balloon: 'B', sfx: 'S', shapes: 'U', markup: 'M', frames: 'F', hand: 'H', zoom: 'Z' };
 
 /** The tool ids in rail order. */
-export const PRO_TOOL_IDS: readonly ProTool[] = ['select', 'text', 'balloon', 'sfx', 'shapes', 'markup', 'hand', 'zoom'];
+export const PRO_TOOL_IDS: readonly ProTool[] = ['select', 'text', 'balloon', 'sfx', 'shapes', 'markup', 'frames', 'hand', 'zoom'];
 
 /** The line kind a lettering tool places (Text = a caption box, Balloon = speech, Sound effect = SFX). */
 export const TOOL_LINE_KIND = { text: 'caption', balloon: 'speech', sfx: 'sfx' } as const;

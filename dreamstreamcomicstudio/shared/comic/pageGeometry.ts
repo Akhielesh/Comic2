@@ -9,7 +9,7 @@
 
 import type { Box, ComicDoc, ComicKind, Format, Page, Panel, PanelSize } from './doc.js';
 // --- Ship 2 (K2a): panels mode reads its frames (artModeOf is pure; doc.ts never imports this module) ---
-import { artModeOf } from './doc.js';
+import { artModeOf, CUSTOM_COMPOSITION } from './doc.js';
 import { compositionById, isCellsEntry } from './composition/catalog.js';
 
 /** Outer page margin and gutter between panels (fractions of the page). */
@@ -443,9 +443,12 @@ export const drawnLayoutBoxes = (doc: Pick<ComicDoc, 'format'>, page: Pick<Page,
 export const plannedFrameBoxes = (page: Pick<Page, 'panels'> & Partial<Pick<Page, 'composition' | 'render'>>): Box[] | undefined => {
   const c = page.composition;
   if (!c) return undefined;
-  const entry = compositionById(c.id);
-  if (!entry || !isCellsEntry(entry) || entry.panels !== page.panels.length) return undefined;
-  if (!page.panels.every((p) => validBox(p.frame?.box))) return undefined;
+  // LAY-3: a page laid out by hand ('custom') plans its own frames, as a cells entry does.
+  if (c.id !== CUSTOM_COMPOSITION) {
+    const entry = compositionById(c.id);
+    if (!entry || !isCellsEntry(entry) || entry.panels !== page.panels.length) return undefined;
+  }
+  if (!page.panels.length || !page.panels.every((p) => validBox(p.frame?.box))) return undefined;
   if (page.render?.asset?.path) {
     const cuts = page.render.cuts;
     if (!cuts || cuts.by !== 'guide' || cuts.note === 'off') return undefined;

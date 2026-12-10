@@ -157,6 +157,12 @@ const planFollowups = (ctx: Ctx, ops: DocOp[]): DocOp[] => {
   return out;
 };
 
+/** LAY-3 (editor/handLayout.ts): the plan follow-ups of `ops` on this page (none on a drawn page). */
+export const framePlanFollowups = (doc: ComicDoc, page: Page, ops: DocOp[]): DocOp[] => {
+  const ctx = ctxOf(doc, page);
+  return typeof ctx === 'string' ? [] : planFollowups(ctx, ops);
+};
+
 const finish = (ctx: Ctx, ops: DocOp[], label: string, notes: string[] = []): EditResult => {
   const all = ops.filter(Boolean);
   if (!all.length) return refuse(NOTHING_TO_CHANGE);
@@ -200,7 +206,8 @@ export interface Gutter {
   to: number;
 }
 
-interface Item {
+/** A frame by panel id (gutter maths). */
+export interface Item {
   id: string;
   box: Box;
 }
@@ -261,7 +268,7 @@ export function guttersOf(doc: ComicDoc, page: Page): Gutter[] {
 }
 
 /** Move a gutter by `delta` (clamped so every frame keeps EDITOR_LIMITS.frameMin), detents optional. */
-function dragGutter(items: Item[], g: Gutter, delta: number, detents: boolean): { items: Item[]; d: number } | string {
+export function dragGutter(items: Item[], g: Gutter, delta: number, detents: boolean): { items: Item[]; d: number } | string {
   const axis = g.axis;
   const size = (b: Box) => (axis === 'x' ? b.w : b.h);
   const before = items.filter((it) => g.before.includes(it.id));
