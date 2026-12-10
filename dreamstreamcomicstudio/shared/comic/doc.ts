@@ -903,7 +903,31 @@ export interface Panel {
   frame?: PanelFrame;
   /** Per-panel art direction (lens, light, staging…). */
   direction?: PanelDirection;
+  /**
+   * VIS-1 (docs/features/direct.md): what the person chose for this panel in the Panel sheet (the camera, the light,
+   * who is in it and how they act). The Director and the writer keep these fields unless a turn names the panel
+   * (server/src/comic/direct/userSet.ts). Never hashed, not in parts, never published.
+   */
+  userSet?: PanelUserSet;
 }
+
+/** The parts of a panel the person set by hand (VIS-1). Only `true` is stored; an empty set is no set. */
+export interface PanelUserSet {
+  camera?: true;
+  mood?: true;
+  people?: true;
+}
+
+export const PANEL_USER_SET_KEYS = ['camera', 'mood', 'people'] as const;
+
+/** A well-formed PanelUserSet (only its three keys, only `true`), or undefined when nothing is set. */
+export const panelUserSetOf = (raw: unknown): PanelUserSet | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: PanelUserSet = {};
+  for (const k of PANEL_USER_SET_KEYS) if (o[k] === true) out[k] = true;
+  return Object.keys(out).length ? out : undefined;
+};
 
 /** A lettered balloon placed on a page (overlay lettering). Coordinates are page-normalized 0..1. */
 export interface Balloon {
@@ -3042,6 +3066,12 @@ const normalizePanelShip2 = (panel: Panel): Panel => {
     const direction = normalizePanelDirection(panel.direction);
     if (direction) panel.direction = direction;
     else delete panel.direction;
+  }
+  // VIS-1: only when present (an older panel stays exactly as it was).
+  if (panel.userSet !== undefined) {
+    const userSet = panelUserSetOf(panel.userSet);
+    if (userSet) panel.userSet = userSet;
+    else delete panel.userSet;
   }
   return panel;
 };

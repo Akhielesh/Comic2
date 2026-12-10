@@ -97,6 +97,7 @@ import {
   normalizePageLayer,
   normalizePanelCuts,
   normalizePanelDirection,
+  panelUserSetOf,
   normalizePanelFrame,
   normalizeScene,
   normalizeUnitBox,
@@ -355,7 +356,8 @@ type Quoted = { quotedUsd?: number };
 export type FixPanelMode = 'fix' | 'redraw' | 'draw' | 'extend';
 /** SPEND: one panel drawn again on the comic's locked model (one tier down) and put back into a copy of the page. */
 /** `safe`: draw it as the safer take (set by the server's screen on an adapt verdict, or the Director's tool). */
-export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean } & Quoted;
+/** `picks` (VIS-1): the Panel sheet's vocabulary pick ids for a redraw of the panel's plan changes (shared/comic/direct). */
+export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean; picks?: string[] } & Quoted;
 /** SPEND (text): directions, continuity and scenes for these pages (never story text). */
 export type EnrichPagesAction = { type: 'enrich_pages'; pageIds: string[] } & Quoted;
 /** Free: "Make panels editable". */
@@ -1921,6 +1923,8 @@ const applyPanelAdd = (doc: ComicDoc, op: Extract<DocOp, { op: 'panel_add' }>): 
   if (frame) panel.frame = frame;
   const direction = raw.direction === undefined ? undefined : normalizePanelDirection(raw.direction);
   if (direction) panel.direction = direction;
+  const userSet = raw.userSet === undefined ? undefined : panelUserSetOf(raw.userSet);
+  if (userSet) panel.userSet = userSet;
   const panels = page.panels.map((p) => (moved.size && p.lines.some((l) => moved.has(l.id)) ? { ...p, lines: p.lines.filter((l) => !moved.has(l.id)) } : p));
   panels.splice(clampInt(op.index ?? panels.length, 0, panels.length, panels.length), 0, panel);
   const nextPage: Page = { ...page, panels: renumberPanels(panels) };
@@ -2102,7 +2106,13 @@ const applyFinding = (doc: ComicDoc, op: Extract<DocOp, { op: 'finding' }>): Com
  *  (null clears it). Other keys merge exactly as before. */
 const mergePanelPatch = (panel: Panel, patch: Partial<Omit<Panel, 'lines'>>): Panel => {
   const merged = { ...panel, ...patch } as Panel;
-  if (!isObject(patch) || (!('frame' in patch) && !('direction' in patch))) return merged;
+  if (!isObject(patch) || (!('frame' in patch) && !('direction' in patch) && !('userSet' in patch))) return merged;
+  // VIS-1: what the person set by hand; null (an Undo back to nothing) or an empty set removes it.
+  if ('userSet' in patch) {
+    const userSet = panelUserSetOf(patch.userSet);
+    if (userSet) merged.userSet = userSet;
+    else delete merged.userSet;
+  }
   if ('frame' in patch) {
     if (panel.frame === undefined) delete merged.frame;
     else merged.frame = panel.frame;
