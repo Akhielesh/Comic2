@@ -15,14 +15,43 @@
 //                       FREE — the next best layout for an undrawn page.
 //   arrange_book {family?, variety?}
 //                       FREE — the book's page family and variety; every page the Director laid out follows.
+//   set_page_design {original? | design?, paper?, words?, type?, frames?, folio?, head?, layouts?}
+//                       FREE (LAY-5) — the page design: a Studio Original's ("laid out like Hat Shop", the same page_design
+//                       op as the Page design sheet's "From the Library" row) or a Studio design, with tweaks; `layouts`
+//                       also gives the book the Original's page family. Offered with composed pages on, on a book that
+//                       can wear a design, on a turn about the page design or naming an Original (DESIGN_HINT_RE,
+//                       kitTitleIn). Owner-only through the existing auth: the Director acts only in the owner's own
+//                       studio session. A held title answers "isn't out yet" with the closest published one; a book that
+//                       isn't ours answers in one sentence with the closest Studio design, never repeating its name.
 // Each free tool commits page_composition (and a format op) with origin 'director' through the conflict guard, posts
 // one layout_change card (before/after, one Undo) and answers with the layout's name and why. A page drawing now, a drawn
 // page or one with hand-cut frames is refused in words; a named layout must suit the book's kind and page shape (a
 // webtoon stacks, a strip is one row); kids keep calm layouts (layoutAudienceOf, kidsFamiliesFor, COMPOSE_LIMITS).
 
 import { PANEL_FIX_HINT_RE } from '../../../../shared/comic/panelFix.js';
-import { LAYOUT_BEATS, LAYOUT_FAMILY_IDS, LAYOUT_VARIETIES, newId, type ComicDoc, type LayoutFamilyId, type LayoutVariety, type Page } from '../../../../shared/comic/doc.js';
-import type { DocOp } from '../../../../shared/comic/ops.js';
+import {
+  DESIGN_FOLIOS,
+  DESIGN_FRAMES,
+  DESIGN_HEADS,
+  DESIGN_TYPES,
+  DESIGN_WORDS,
+  LAYOUT_BEATS,
+  LAYOUT_FAMILY_IDS,
+  LAYOUT_VARIETIES,
+  newId,
+  PAGE_DESIGN_IDS,
+  PAPER_IDS,
+  type ComicDoc,
+  type LayoutFamilyId,
+  type LayoutVariety,
+  type Page,
+  type PageDesignId
+} from '../../../../shared/comic/doc.js';
+import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
+import { designable, designEntry, KIDS_DESIGN_IDS, wordsCanMove } from '../../../../shared/comic/composition/designs.js';
+import { currentDesignId, designChangeOf, designPickOps, type DesignPickTweaks } from '../../../../shared/comic/composition/designPick.js';
+import { isLibraryDesign, ORIGINAL_DESIGNS } from '../../../../shared/comic/composition/originalDesigns.js';
+import { HELD_TITLES, kitTitleIn } from '../../../../shared/comic/originalStyles.js';
 import { COMPOSITIONS, drawableFor, type CompositionEntry } from '../../../../shared/comic/composition/catalog.js';
 import { candidatesFor, compositionOf, suitsBook } from '../../../../shared/comic/composition/choose.js';
 import { cellsOn } from '../../../../shared/comic/composition/cells.js';
@@ -38,10 +67,10 @@ import {
   pickComposition,
   rechoosePages
 } from '../../../../shared/comic/composition/change.js';
-import { familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
+import { composedPagesOn, familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
 import { COMPOSE_LIMITS } from '../../../../shared/comic/limits.js';
 import { compositionFit, fitWord } from '../../../../shared/comic/composition/fit.js';
-import { isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
+import { isDesignTurn, isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
 import { layoutAudienceOf } from '../../../../shared/comic/composition/audience.js';
 import { compositionName, whyLine } from '../../../../shared/comic/composition/why.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
@@ -297,10 +326,148 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
   );
 }
 
+// ── Page designs (LAY-5) ─────────────────────────────────────────────────────
+
+/** The set_page_design rule (only while the design half is offered). */
+export const PAGE_DESIGN_RULE =
+  "PAGE DESIGN: The paper, margins, where the words sit, the type and the page numbers are the page design. When the person asks for the pages to look like, or be laid out like, a Studio Original (\"laid out like Hat Shop\", \"make the pages look like The Fox Who Borrowed Tomorrow\") or for a page design by name, call set_page_design: original (the title as they said it) or design (an id), plus any tweaks; layouts:true when they also want its page layouts. Free; say it in one line, Undo is on the card. An Original's drawing style is use_image {original} (\"like Harbor\" alone, or its style or look); the page design never changes the drawings. A book that is not one of ours: still call set_page_design with original as said; it answers with the closest Studio design. Never repeat that book's name.";
+
+type TweakKey = keyof DesignPickTweaks;
+const TWEAK_ENUMS: ReadonlyArray<readonly [TweakKey, readonly string[]]> = [
+  ['paper', PAPER_IDS],
+  ['words', DESIGN_WORDS],
+  ['type', DESIGN_TYPES],
+  ['frames', DESIGN_FRAMES],
+  ['folio', DESIGN_FOLIOS],
+  ['head', DESIGN_HEADS]
+];
+
+/** The tweaks a call names (catalog ids only; words stay in balloons when they are drawn into the art). */
+const tweaksOf = (args: Record<string, unknown>, doc: ComicDoc): DesignPickTweaks => {
+  const out: Record<string, unknown> = {};
+  for (const [key, ids] of TWEAK_ENUMS) if (typeof args[key] === 'string' && ids.includes(args[key] as string)) out[key] = args[key];
+  if (typeof args.grain === 'boolean') out.grain = args.grain;
+  if (!wordsCanMove(doc)) delete out.words;
+  return out as DesignPickTweaks;
+};
+
+/** The Original a call names: its key, or its title (short forms read as "like <words>"); held books apart. */
+const originalOf = (raw: string): ReturnType<typeof kitTitleIn> => {
+  const key = raw.trim().toLowerCase().replace(/\s+/g, '-');
+  if (isLibraryDesign(key)) return { key };
+  return kitTitleIn(raw) ?? kitTitleIn(`like ${raw}`);
+};
+
+/** The Studio design nearest a book that is not ours, from words about it (never its name). */
+const closestStudioDesign = (words: string, kids: boolean): PageDesignId => {
+  const pick: PageDesignId = /\b(?:manga|anime|sh[oō]nen|sh[oō]jo|right[- ]to[- ]left)\b/i.test(words)
+    ? 'manga_margin'
+    : /\b(?:picture ?books?|story ?books?|bedtime|fairy ?tales?|kids?)\b/i.test(words)
+      ? 'picturebook'
+      : /\b(?:newspaper|magazine|editorial|journal)\b/i.test(words)
+        ? 'editorial'
+        : /\b(?:poster|graphic|bold)\b/i.test(words)
+          ? 'poster'
+          : /\b(?:novels?|prose|illustrated)\b/i.test(words)
+            ? 'story_under'
+            : kids
+              ? 'picturebook'
+              : 'studio';
+  return kids && !KIDS_DESIGN_IDS.includes(pick) ? 'picturebook' : pick;
+};
+
+/** "a page design" in words: an Original's "as in <title>", a Studio design's name. */
+const designWords = (id: PageDesignId): string => (isLibraryDesign(id) ? `the pages of ${ORIGINAL_DESIGNS[id].title}` : designEntry(id).label);
+
+/** set_page_design: an Original's or a Studio design, with tweaks and (for an Original) its layouts. */
+export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
+  return defineTool(
+    'set_page_design',
+    'free',
+    "Set the PAGE DESIGN (paper, margins, where the words sit, type, page numbers): a Studio Original's by title (\"laid out like Hat Shop\") or a Studio design by id, with optional tweaks; layouts:true also lays the pages out like the Original. Never changes the drawings. Instant, with Undo.",
+    {
+      type: 'object',
+      properties: {
+        original: { type: 'string', description: 'A Studio Original by its title as the person said it (or its key).' },
+        design: { type: 'string', enum: [...PAGE_DESIGN_IDS], description: 'A page design by id, when no Original is named.' },
+        paper: { type: 'string', enum: [...PAPER_IDS] },
+        words: { type: 'string', enum: [...DESIGN_WORDS], description: 'Where the words sit.' },
+        type: { type: 'string', enum: [...DESIGN_TYPES] },
+        frames: { type: 'string', enum: [...DESIGN_FRAMES] },
+        folio: { type: 'string', enum: [...DESIGN_FOLIOS], description: 'Page numbers.' },
+        head: { type: 'string', enum: [...DESIGN_HEADS], description: 'The running head.' },
+        layouts: { type: 'boolean', description: "Also lay the pages out like the Original (its page family)." }
+      }
+    },
+    (args) => {
+      const doc = ctx.session.doc;
+      if (!designable(doc))
+        return doc.handmade ? 'This book is drawn by hand, page by page, so its pages keep their own design.' : 'A webtoon scrolls as one long strip, so it has no page design.';
+      const kids = layoutAudienceOf(doc, ctx.caps);
+      const said = typeof args.original === 'string' ? args.original.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+      let id: PageDesignId | undefined;
+      if (said) {
+        const hit = originalOf(said);
+        if (hit?.held) {
+          const closest = HELD_TITLES[hit.key].closest;
+          return `That Studio Original isn't out yet. The closest is the page design of ${ORIGINAL_DESIGNS[closest].title}: say if you'd like it.`;
+        }
+        if (!hit || !isLibraryDesign(hit.key)) {
+          const near = closestStudioDesign(`${said} ${turn.userText || ''}`, kids);
+          return `That book isn't one of ours, so I can't copy its pages; the closest Studio design is ${designEntry(near).label}: ${designEntry(near).summary} Say if you'd like it.`;
+        }
+        id = hit.key;
+      } else if ((PAGE_DESIGN_IDS as readonly string[]).includes(String(args.design))) id = args.design as PageDesignId;
+      const tweaks = tweaksOf(args, doc);
+      const target = id ?? currentDesignId(doc);
+      if (!id && !Object.keys(tweaks).length) throw toolArgError(`Name an Original (original) or a design (${PAGE_DESIGN_IDS.join(', ')}), or a tweak.`);
+      if (target === 'classic' && Object.keys(tweaks).length) throw toolArgError('Classic is the page as drawn: pick a design first, then tweak it.');
+      let ops = designPickOps(doc, target, tweaks);
+      // "Use its layouts too": the Original's page family (calm families only for young voices), same batch, one Undo.
+      const o = isLibraryDesign(target) ? ORIGINAL_DESIGNS[target] : undefined;
+      const variety = o && kids && o.variety === 'bold' ? 'varied' : o?.variety;
+      const familyOk = !!o && familyAllowed(o.family, kids, doc.format.kind);
+      const sameFamily = !!o && doc.format.layoutFamily === o.family && (doc.format.layoutVariety ?? 'varied') === variety;
+      let pageIds: string[] = [];
+      let familyCard: Parameters<typeof layoutChangeCardFor>[4];
+      if (args.layouts === true && o && variety && familyOk && !sameFamily) {
+        const fam = familyChangeOps(applyOps(doc, ops), o.family, variety, kids, cellsOn(doc, ctx.caps));
+        ops = [...ops, ...fam.ops];
+        pageIds = fam.choices.map((c) => c.pageId);
+        familyCard = {
+          ...(doc.format.layoutFamily ? { before: doc.format.layoutFamily } : {}),
+          after: o.family,
+          variety,
+          ...(doc.format.layoutVariety ? { beforeVariety: doc.format.layoutVariety } : {})
+        };
+      }
+      if (!ops.length) return `The pages already wear ${designWords(target)}.`;
+      const before = doc;
+      // The design and the lettering its Type brings stand or fall together (one Undo).
+      const g = commitGuarded(ctx, turn, ops, 'Page design', { unitOf: (op) => (op.op === 'page_design' || op.op === 'letter_style' ? 'design' : undefined) });
+      const designDone = g.allowed.some((op) => op.op === 'page_design');
+      const familyDone = !!familyCard && g.allowed.some((op) => op.op === 'format');
+      const committed = new Set(g.allowed.flatMap((op) => (op.op === 'page_composition' ? [op.pageId] : [])));
+      const card = layoutChangeCardFor(newId('card'), before, g.after, pageIds.filter((p) => committed.has(p)), familyDone ? familyCard : undefined, designDone ? designChangeOf(before, g.after) : undefined);
+      if (card) turn.cards.push(card);
+      if (!designDone && !familyDone) return g.note || 'Nothing changed.';
+      const now = target === 'classic' ? 'The pages are back to Classic, the page as drawn' : `The pages now wear ${designWords(target)}: ${designEntry(target).summary.replace(/\.$/, '')}`;
+      const layouts = familyDone && o ? `, laid out ${LAYOUT_FAMILIES[o.family].name}` : '';
+      const offer =
+        o && !familyDone && familyOk && !sameFamily && args.layouts !== true ? ` Its pages are laid out ${LAYOUT_FAMILIES[o.family].name}: say "use its layouts too" for those.` : '';
+      const noLayouts = o && args.layouts === true && !familyOk ? ` Its ${LAYOUT_FAMILIES[o.family].name} layouts aren't for this book, so the pages keep theirs.` : '';
+      return [`${now}${layouts}. Free; Undo is on the card.${offer}${noLayouts}`, g.note].filter(Boolean).join(' ').trim();
+    }
+  );
+}
+
 /** A turn that names one panel of a drawn page. */
 const panelFixTurn = (doc: ComicDoc, text: string): boolean => hasDrawnPage(doc) && PANEL_FIX_HINT_RE.test(text);
 /** A turn about page layouts on a book that has some. */
 const layoutTurn = (doc: ComicDoc, text: string): boolean => layoutable(doc) && isLayoutTurn(text);
+/** A turn about the page design (or naming a Studio Original) on a book that can wear one, with composed pages on. */
+const designTurn = (ctx: StudioContext, text: string): boolean =>
+  composedPagesOn(ctx.caps) && designable(ctx.session.doc) && (isDesignTurn(text) || !!kitTitleIn(text));
 
 /** The book's family and each page's layout by name (the summary line while the group is offered). */
 export const layoutSummaryLines = (doc: ComicDoc): string[] => {
@@ -320,30 +487,56 @@ export const layoutSummaryLines = (doc: ComicDoc): string[] => {
  * tools, so neither ask spends the other's seats under MAX_TOOLS_PER_TURN (a fix-panel turn trims nothing it did not
  * trim before LAY-1). A turn that names neither (the group seated some other way) gets every half the book can use.
  */
-const groupHalves = (doc: ComicDoc, text: string): { fix: boolean; layout: boolean } => {
+type Halves = { fix: boolean; layout: boolean; design: boolean };
+const groupHalves = (ctx: StudioContext, text: string): Halves => {
+  const doc = ctx.session.doc;
   const fix = panelFixTurn(doc, text);
   const layout = layoutTurn(doc, text);
-  return fix || layout ? { fix, layout } : { fix: hasDrawnPage(doc), layout: layoutable(doc) };
+  const design = designTurn(ctx, text);
+  return fix || layout || design ? { fix, layout, design } : { fix: hasDrawnPage(doc), layout: layoutable(doc), design: false };
 };
 /** The halves offered on the context's current turn, so the prompt rules name only tools the turn carries. */
-const offeredHalves = new WeakMap<StudioContext, { fix: boolean; layout: boolean }>();
+const offeredHalves = new WeakMap<StudioContext, Halves>();
+
+/** The page design the pages wear (the summary line while the design half is offered). */
+const designSummaryLine = (doc: ComicDoc): string => {
+  const id = currentDesignId(doc);
+  return `Page design: ${designEntry(id).label}${id === 'classic' ? ' (the page as drawn)' : ''}`;
+};
 
 export const layoutToolGroup: ToolGroup = {
   id: 'layout',
   priority: 40,
-  when: (ctx, turn) => panelFixTurn(ctx.session.doc, turn.userText || '') || layoutTurn(ctx.session.doc, turn.userText || ''),
+  when: (ctx, turn) =>
+    panelFixTurn(ctx.session.doc, turn.userText || '') || layoutTurn(ctx.session.doc, turn.userText || '') || designTurn(ctx, turn.userText || ''),
   tools: (ctx, turn) => {
-    const halves = groupHalves(ctx.session.doc, turn.userText || '');
+    const halves = groupHalves(ctx, turn.userText || '');
     offeredHalves.set(ctx, halves);
     return [
       ...(halves.fix ? [fixPanelTool(ctx, turn)] : []),
-      ...(halves.layout ? [setPageLayoutTool(ctx, turn), shuffleLayoutTool(ctx, turn), arrangeBookTool(ctx, turn)] : [])
+      ...(halves.layout ? [setPageLayoutTool(ctx, turn), shuffleLayoutTool(ctx, turn), arrangeBookTool(ctx, turn)] : []),
+      ...(halves.design ? [setPageDesignTool(ctx, turn)] : [])
     ];
   },
   promptRules: (doc, ctx) => {
-    const halves = (ctx ? offeredHalves.get(ctx) : undefined) ?? { fix: hasDrawnPage(doc), layout: layoutable(doc) };
-    return [halves.fix ? FIX_PANEL_RULE : '', halves.layout ? LAYOUT_RULE : ''].filter(Boolean).join('\n') || undefined;
+    const halves = (ctx ? offeredHalves.get(ctx) : undefined) ?? { fix: hasDrawnPage(doc), layout: layoutable(doc), design: false };
+    return [halves.fix ? FIX_PANEL_RULE : '', halves.layout ? LAYOUT_RULE : '', halves.design ? PAGE_DESIGN_RULE : ''].filter(Boolean).join('\n') || undefined;
   },
-  summaryLines: (doc, turn) => (groupHalves(doc, turn?.userText || '').layout ? layoutSummaryLines(doc) : []),
-  activity: { fix_panel: 'Fixing a panel', set_page_layout: 'Laying out the page', shuffle_layout: 'Trying another layout', arrange_book: 'Arranging the pages' }
+  // The flag is not in reach here (summary lines read the doc and the turn): the design line rides on the design words,
+  // and is only a line of context when the flag is off.
+  summaryLines: (doc, turn) => {
+    const text = turn?.userText || '';
+    const design = designable(doc) && (isDesignTurn(text) || !!kitTitleIn(text));
+    const fix = panelFixTurn(doc, text);
+    const layout = layoutTurn(doc, text);
+    const layoutHalf = fix || layout || design ? layout : layoutable(doc);
+    return [...(layoutHalf ? layoutSummaryLines(doc) : []), ...(design ? [designSummaryLine(doc)] : [])];
+  },
+  activity: {
+    fix_panel: 'Fixing a panel',
+    set_page_layout: 'Laying out the page',
+    shuffle_layout: 'Trying another layout',
+    arrange_book: 'Arranging the pages',
+    set_page_design: 'Setting the page design'
+  }
 };

@@ -119,7 +119,7 @@ import { recentCommitsOf } from './session.js';
 import { LINE_TARGET_SCHEMA, balloonAtPosition, blockedLineIds, commitGuarded, lineIdsOfOp, sanitizeLetteringOps, styleArgsToPatch } from './tools/lettering.js';
 import { MODEL_ASK_RE } from './tools/models.js';
 import { PANEL_FIX_HINT_RE } from '../../../shared/comic/panelFix.js';
-import { LAYOUT_HINT_RE } from '../../../shared/comic/composition/hint.js';
+import { DESIGN_HINT_RE, LAYOUT_HINT_RE } from '../../../shared/comic/composition/hint.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, layoutAskRefusal, materialGaps, nothingNextSteps } from './replies.js';
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
@@ -2942,8 +2942,9 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
     'i'
   ),
   // A named panel's art ("fix panel 2 on page 3", "the hands in the last panel") or the pages' layouts ("shuffle page 2",
-  // "make the pages more cinematic"): the layout group's own two lists, joined.
-  layout: new RegExp(`${PANEL_FIX_HINT_RE.source}|${LAYOUT_HINT_RE.source}`, 'i'),
+  // "make the pages more cinematic") or the page design ("laid out like Hat Shop", LAY-5): the layout group's own lists,
+  // joined (a Studio Original's title alone is read by the group's `when`, originalStyles kitTitleIn).
+  layout: new RegExp(`${PANEL_FIX_HINT_RE.source}|${LAYOUT_HINT_RE.source}|${DESIGN_HINT_RE.source}`, 'i'),
   // `left` only as "what's left / pages left / left to draw": a bare `left` ("top left") made breakdown hot on balloon moves.
   breakdown: new RegExp(String.raw`\b(?:${BREAKDOWN_WORDS})\b|^(?![\s\S]*${PAGE_ACTION})[\s\S]*\b(?:pages?|panels?)\b`, 'i'),
   // models.md §3.8: a model ask ("just switch it to GPT") also wakes the timeline ("switch"); the models group must stay

@@ -45,3 +45,16 @@ const LAYOUT_SUBJECT_RE = /\b(?:layouts?|laid out|pages?|panels?|spreads?)\b/i;
  * panels or a layout. "How should Mara lay out the garden?" is a story question.
  */
 export const isLayoutQuestion = (text: string | undefined): boolean => isLayoutTurn(text) && LAYOUT_SUBJECT_RE.test(text ?? '');
+
+/**
+ * Words that make a turn about the page design (LAY-5; page-compositions.md § The Originals' designs): "a different page
+ * design", "laid out like Hat Shop", "lay it out like The Fox Who Borrowed Tomorrow", "make the pages look like
+ * Harbor", "cream paper", "page numbers". The layout group's design half reads this with a Studio Original's title
+ * (originalStyles kitTitleIn); "make it look like a dragon" is a drawing ask, so "look like" counts only after pages,
+ * the book or the comic.
+ */
+export const DESIGN_HINT_RE =
+  /\b(?:page[- ]designs?|laid out like|lay(?:ing)?\b[^.?!\n]{0,24}?\bout like|(?:pages?|book|comic) (?:to |should |could |would )?looks? like|(?:cream|white|newsprint|kraft|mist) paper|page numbers?|running heads?)\b/i;
+
+/** A turn about the page design (the words above). */
+export const isDesignTurn = (text: string | undefined): boolean => !!text && DESIGN_HINT_RE.test(text);

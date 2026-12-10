@@ -1900,7 +1900,7 @@ export interface LayoutSnapshot {
   frames?: (Box | null)[];
 }
 
-/** The layout tools' card (set_page_layout, shuffle_layout, arrange_book): before/after mini pages and one Undo. */
+/** The layout tools' card (set_page_layout, shuffle_layout, arrange_book, set_page_design): before/after mini pages and one Undo. */
 export interface LayoutChangeCard {
   type: 'layout_change';
   id: string;

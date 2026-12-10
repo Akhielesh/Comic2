@@ -42,11 +42,24 @@ const baseLookOf = (doc: ComicDoc): LetteringPresetId | undefined => {
   return (BASE_LETTERING_PRESET_IDS as readonly string[]).includes(id) ? id : undefined;
 };
 
+/** Fine-tune choices named with a pick (the Director's set_page_design): everything a design stores but its id and the
+ *  remembered lettering. */
+export type DesignPickTweaks = Omit<PageDesign, 'id' | 'letteringBefore'>;
+
 /** A tapped card (or a named design): the design as the catalog has it (Classic clears it), and the lettering its Type
  *  pairs with. The first design remembers the comic's own lettering look (manga, noir…), so Classic puts that back
- *  rather than the comic default; a look the person changed since (not the paired one any more) is theirs and stays. */
-export function designPickOps(doc: ComicDoc, id: PageDesignId): DocOp[] {
-  if (id === currentDesignId(doc)) return [];
+ *  rather than the comic default; a look the person changed since (not the paired one any more) is theirs and stays.
+ *  Tweaks (LAY-5, set_page_design) ride on the pick; naming the design the pages already wear keeps its stored tweaks
+ *  and adds these (nothing when that changes nothing). */
+export function designPickOps(doc: ComicDoc, id: PageDesignId, tweaks: DesignPickTweaks = {}): DocOp[] {
+  const tweaked = Object.values(tweaks).some((v) => v !== undefined);
+  if (id === currentDesignId(doc)) {
+    if (id === 'classic' || !tweaked || !doc.pageDesign) return [];
+    const { id: _same, ...kept } = doc.pageDesign;
+    const design = designWith(id, { ...kept, ...tweaks });
+    if (JSON.stringify(design) === JSON.stringify(doc.pageDesign)) return [];
+    return [{ op: 'page_design', design }, ...pairedLettering(doc, typeOf(doc), typeOf(withDesign(doc, design)))];
+  }
   // Remembered only when it is not the comic default (Classic's own pairing brings that back anyway).
   const own = baseLookOf(doc);
   const before = doc.pageDesign ? doc.pageDesign.letteringBefore : own !== TYPE_PRESET.comic ? own : undefined;
@@ -60,7 +73,7 @@ export function designPickOps(doc: ComicDoc, id: PageDesignId): DocOp[] {
         : pairedLettering(doc, from, 'comic');
     return [{ op: 'page_design', design: null }, ...back];
   }
-  const design = designWith(id, before ? { letteringBefore: before } : {});
+  const design = designWith(id, { ...tweaks, ...(before ? { letteringBefore: before } : {}) });
   return [{ op: 'page_design', design }, ...pairedLettering(doc, typeOf(doc), typeOf(withDesign(doc, design)))];
 }
 
