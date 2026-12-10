@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
 import { resolveContinuity } from '../../../shared/comic/continuity.js';
 import { longStorySource } from './storySource.js';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
@@ -17,6 +18,7 @@ import {
   mergeRevisedPages,
   normalizePlan,
   parseJsonText,
+  planSchemaFor,
   proposeStyleDirections,
   writePagePlan,
   writerSystemPrompt,
@@ -80,6 +82,9 @@ const rawPage = (n: number, panels: Record<string, unknown>[], over: Record<stri
 });
 
 const plan = (pages: unknown[], newCast: unknown[] = []) => ({ pages, newCast });
+
+/** sha256 of writerSystemPrompt(baseDoc()): the prompt of a book without a page family (LAY-1 leaves it byte for byte). */
+const LEGACY_PROMPT_SHA256 = '96bdb1e2de023dafffcd9e4b8f3cc88876a29acb964c737720f882edd2af14a2';
 
 // ── Schema & prompt ──────────────────────────────────────────────────────────
 
@@ -1540,5 +1545,89 @@ describe('P5-TRUTH: crowd lines with COMIC_STORY_FIXES', () => {
     // Another character's praise is fine.
     const other = cheer([{ kind: 'shout', speakerId: 'Hanuman', text: 'Glory to Rama!' }]);
     expect(normalizePlan(other, { doc: hanumanDoc(), targets: null, pageCount: 1, storyFixes: true }).value!.speakerNotes).toBeUndefined();
+  });
+});
+
+// ── Composed pages (LAY-1; docs/features/page-compositions.md) ─────────────────────────────────────────────────────
+
+describe('composed pages: the writer names each page’s moment and the Director lays it out', () => {
+  const composed = (patch: (d: ComicDoc) => void = () => undefined) =>
+    baseDoc((d) => {
+      d.format.layoutFamily = 'cinematic';
+      d.format.layoutVariety = 'varied';
+      d.format.pageCount = 3;
+      patch(d);
+    });
+
+  it('a book without a page family keeps its prompt byte for byte and its schema', () => {
+    // The legacy prompt, pinned: any change here changes what every existing book's writer is told.
+    const legacy = writerSystemPrompt(baseDoc());
+    expect(createHash('sha256').update(legacy).digest('hex')).toBe(LEGACY_PROMPT_SHA256);
+    expect(planSchemaFor(baseDoc())).toBe(PAGE_PLAN_SCHEMA);
+    expect(planSchemaFor(baseDoc(), true)).toBe(TITLED_PLAN_SCHEMA);
+    expect(legacy).toContain('- layout: a row blueprint covering every panel in reading order');
+  });
+
+  it('a composed book asks for a beat (and rarely a MENU id) instead of rows, and the prompt grows less than 15%', () => {
+    const legacy = writerSystemPrompt(composed((d) => delete d.format.layoutFamily));
+    const prompt = writerSystemPrompt(composed());
+    expect(prompt).not.toContain('- layout: a row blueprint');
+    expect(prompt).toMatch(/- beat: the page's moment, one of /);
+    expect(prompt).toMatch(/- composition: "" \(usual: the Director chooses\), or one MENU id/);
+    expect(prompt.length / legacy.length).toBeLessThan(1.15);
+    const schema = JSON.stringify(planSchemaFor(composed()));
+    expect(schema).toContain('"beat"');
+    expect(schema).toContain('"composition"');
+    expect(schema).not.toContain('"layout"');
+    const walk = (node: unknown, path: string) => {
+      if (!node || typeof node !== 'object') return;
+      const n = node as Record<string, unknown>;
+      if (n.type === 'object') {
+        expect(n.additionalProperties, path).toBe(false);
+        expect([...(n.required as string[])].sort(), path).toEqual(Object.keys(n.properties as object).sort());
+        for (const [k, v] of Object.entries(n.properties as object)) walk(v, `${path}.${k}`);
+      }
+      if (n.type === 'array') walk(n.items, `${path}[]`);
+    };
+    walk(planSchemaFor(composed(), true), 'composed');
+  });
+
+  it('a manga book reading right to left loses the row-writing line too', () => {
+    const prompt = writerSystemPrompt(composed((d) => ((d.format.kind = 'manga'), (d.format.readingDirection = 'rtl'))));
+    expect(prompt).toContain('Reading order is RIGHT-TO-LEFT: the first panel of a row is on the right.');
+    expect(prompt).not.toContain('Write tall-panel rows as');
+  });
+
+  it('normalizePlan lays out every page from its beat, never two the same in a row, and keeps a MENU hint that fits', () => {
+    const doc = composed();
+    const three = (n: number, over: Record<string, unknown> = {}) =>
+      rawPage(n, [1, 2, 3].map((k) => rawPanel({ n: k, size: k === 1 ? 'wide' : 'medium', shot: k === 1 ? 'wide' : 'medium' })), { beat: 'talk', composition: '', ...over });
+    const check = normalizePlan(plan([three(1, { beat: 'quiet' }), three(2, { beat: 'action' }), three(3, { beat: 'reveal' })]), { doc, targets: null, pageCount: 3 });
+    expect(check.problems).toEqual([]);
+    const pages = check.value!.pages;
+    expect(pages).toHaveLength(3);
+    for (const p of pages) {
+      expect(p.composition?.by, `p${p.n}`).toBe('director');
+      expect(p.layout, `p${p.n}`).not.toBe('');
+    }
+    expect(pages.map((p) => p.composition?.beat)).toEqual(['quiet', 'action', 'reveal']);
+    for (let i = 1; i < pages.length; i++) expect(pages[i].composition!.id === pages[i - 1].composition!.id && pages[i].layout === pages[i - 1].layout, `p${i + 1}`).toBe(false);
+  });
+
+  it('a page the person laid out keeps their layout when a revision returns it with the same panel count', () => {
+    const doc = composed();
+    const first = normalizePlan(
+      plan([1, 2, 3].map((n) => rawPage(n, [1, 2, 3].map((k) => rawPanel({ n: k })), { beat: 'talk', composition: '' }))),
+      { doc, targets: null, pageCount: 3 }
+    ).value!.pages;
+    const planned: ComicDoc = { ...doc, pages: first };
+    const mine = first[1].composition!.id === 'three-rows' ? first[0].composition!.id : first[1].composition!.id;
+    const target: Page = { ...first[1], composition: { id: mine, v: 1, by: 'person' } };
+    const revised = normalizePlan(plan([rawPage(2, [1, 2, 3].map((k) => rawPanel({ n: k })), { beat: 'action', composition: '' })]), {
+      doc: { ...planned, pages: planned.pages.map((p) => (p.id === target.id ? target : p)) },
+      targets: [target],
+      pageCount: 1
+    }).value!.pages[0];
+    expect(revised.composition).toMatchObject({ id: mine, by: 'person' });
   });
 });
