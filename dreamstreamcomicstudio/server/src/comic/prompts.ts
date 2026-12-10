@@ -55,6 +55,7 @@ import { conflictsWithPageChange, earlierArtwork, mentionsProp, skippedPageSubje
 import { crossesPageScene, itemMatches, resolveContinuity, sceneIndex, type ContinuityState } from '../../../shared/comic/continuity.js';
 import { DIRECTION_DROP_ORDER, directionPhrases } from '../../../shared/comic/directions.js';
 import {
+  aspectRatioOf,
   nearestAspect,
   resolveImageJob,
   type ImageJobKind,
@@ -75,6 +76,7 @@ import {
   type ParsedLayout
 } from '../../../shared/comic/pageGeometry.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
+import { growCells, type Cell } from '../../../shared/comic/composition/cells.js';
 import { withoutMood } from '../../../shared/comic/world/lookLint.js';
 import {
   ALWAYS_ART_AVOID,
@@ -162,6 +164,9 @@ export const LAYOUT_REFERENCE_PATH = '__layout__';
 export const LAYOUT_GUIDE_LABEL = 'PAGE LAYOUT GUIDE';
 const LAYOUT_GUIDE_INSTRUCTION =
   'Draw the panel borders exactly on its black lines and keep its white gutters; it shows layout only — never copy its flat fill, and it holds no characters or text.';
+/** Drawn to the layout (LAY-2): the cells guide is grey cells on white, no lines (panelize/wireframe.ts renderCellsGuide). */
+const CELLS_GUIDE_INSTRUCTION =
+  "Paint each grey cell edge to edge with its panel's picture and keep the white around them pure paper; it shows layout only — never copy its flat grey, and it holds no characters or text.";
 
 export const SHOT_TEXT: Record<ShotType, string> = {
   establishing: 'establishing shot (the whole location)',
@@ -1290,6 +1295,12 @@ export interface PageCompileOptions extends CompileOptions {
    */
   layoutGuide?: boolean;
   /**
+   * Drawn to the layout (LAY-2; page-compositions.md § Drawn to the layout): the page's cells (cellsOf), one per panel in
+   * reading order. With `layoutGuide` the guide is the cells guide (grey cells on white, no lines), the panel boxes are
+   * the cells and the layout block takes its cells branch (no borders anywhere). The runner sets it only in cells mode.
+   */
+  cells?: readonly Cell[];
+  /**
    * Redraw closer to your drawings (STY-3): what the page check found drifted, as flag ids only (style/check.ts
    * styleNoteOf made them valid). The prompt says what to correct, in the software's own words, and nothing else changes.
    */
@@ -1323,7 +1334,8 @@ export const planPageReferences = (
   // One object slot, first in the legend (C19) — never a model's ONLY object slot (a legacy-locked
   // comic keeps its style anchor; the layout is still stated in words).
   if (opts.layoutGuide && spec.refs.objects >= 2 && budget.objects > 0 && budget.total > 1) {
-    guide.push({ kind: 'layout', slot: 'object', label: LAYOUT_GUIDE_LABEL, path: LAYOUT_REFERENCE_PATH, instruction: LAYOUT_GUIDE_INSTRUCTION });
+    const cellsGuide = !!opts.cells?.length && opts.cells.length === page.panels.length;
+    guide.push({ kind: 'layout', slot: 'object', label: LAYOUT_GUIDE_LABEL, path: LAYOUT_REFERENCE_PATH, instruction: cellsGuide ? CELLS_GUIDE_INSTRUCTION : LAYOUT_GUIDE_INSTRUCTION });
     budget.objects -= 1;
     budget.total -= 1;
   }
@@ -1668,6 +1680,8 @@ interface PanelBlockContext {
   boxes: Box[];
   /** The layout guide is attached (COMIC_LAYOUT_GUIDE): boxes are named "in the layout guide". */
   guide: boolean;
+  /** The cells guide is attached (LAY-2): each panel is named by its cell, where it sits on the page. */
+  cells?: boolean;
   /** Restate identity anchors in Who (dropped only when the page prompt runs over budget). */
   anchors: boolean;
   /** Colour page: anchors may name palette colours (a black-and-white page states none, like its CAST block). */
@@ -1731,8 +1745,10 @@ const speaksLine = (doc: ComicDoc, panel: Panel, drawn: ReadonlySet<string>, ctx
  */
 const panelBlock = (doc: ComicDoc, page: Page, panel: Panel, i: number, ctx: PanelBlockContext, opts: PageCompileOptions = {}): string => {
   const count = page.panels.length;
-  const where = ctx.boxes[i] ? ` (${boxWhere(ctx.boxes, i)})` : '';
-  const head = `PANEL ${panel.n} of ${count} — box ${i + 1} in the layout${ctx.guide ? ' guide' : ''}${where}.`;
+  const where = ctx.boxes[i] ? ` (${ctx.cells ? cellWhere(ctx.boxes[i]) : boxWhere(ctx.boxes, i)})` : '';
+  const head = ctx.cells
+    ? `PANEL ${panel.n} of ${count} — cell ${i + 1} in the layout guide${where}.`
+    : `PANEL ${panel.n} of ${count} — box ${i + 1} in the layout${ctx.guide ? ' guide' : ''}${where}.`;
 
   const angle = clean(panel.angle);
   const place = findPlace(doc, panel.placeId);
@@ -1841,6 +1857,61 @@ const letteringBlock = (doc: ComicDoc, page: Page): string => {
 
 /** Legend line of the layout guide image (Image 1 when COMIC_LAYOUT_GUIDE is on; plan C9, C19). */
 const LAYOUT_GUIDE_LINE = 'Panel borders: follow the PAGE LAYOUT GUIDE (Image 1) exactly — its black lines are the borders, its white bands the gutters.';
+
+/** The cells guide's legend line (LAY-2): replaces the borders line; nothing on the page is a drawn line. */
+export const CELLS_GUIDE_LINE =
+  "PAGE LAYOUT GUIDE (Image 1): paint each grey cell edge to edge with its panel's picture; keep the white outside the cells pure white paper; draw no borders, frames, lines, text, page numbers or balloons anywhere.";
+/** Faces keep clear of the cut (the cells are cut a little inside where the picture was painted). */
+export const CELLS_FACES_LINE = "Keep faces at least 8% inside a cell's edges and away from slanted edges.";
+
+/** "top, full width" / "bottom right" / "the whole page" — where a cell sits (slanted bands overlap as boxes, so by centre). */
+const cellWhere = (b: Box): string => {
+  if (b.w >= FULL_WIDTH && b.h >= FULL_WIDTH) return 'the whole page';
+  const cy = b.y + b.h / 2;
+  const vert = b.h >= FULL_WIDTH ? 'full height' : cy < 0.36 ? 'top' : cy > 0.64 ? 'bottom' : 'middle';
+  const side = sideOf(b);
+  return side === 'full width' || side === 'center' ? `${vert}, ${side}` : `${vert} ${side}`;
+};
+
+/** "wide 2.1:1" / "tall 1:1.6" / "square" — a cell's shape on the printed page (its box at the page's aspect). */
+const physicalAspect = (b: Box, pageRatio: number): string => {
+  const r = (b.w * pageRatio) / Math.max(1e-6, b.h);
+  const fmt = (v: number) => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+  if (r >= 1.12) return `wide ${fmt(r)}:1`;
+  if (r <= 1 / 1.12) return `tall 1:${fmt(1 / r)}`;
+  return 'square';
+};
+
+/**
+ * Drawn to the layout (LAY-2): one line per cell (where it sits, its shape on the page and how its sides meet the paper)
+ * under the guide's legend line, then where faces go. No blueprint sentence, no measured rows and no borders line: the
+ * cells are the layout and the art is cut out of them.
+ */
+const cellsLayoutBlock = (doc: ComicDoc, page: Page, cells: readonly Cell[], pageRatio: number): string => {
+  const n = page.panels.length;
+  const rtl = doc.format.readingDirection === 'rtl';
+  const order = rtl ? 'right-to-left, top-to-bottom (manga order: panel 1 is at the top right)' : 'left-to-right, top-to-bottom';
+  const boxes = cells.map((c) => c.box);
+  const grown = growCells(cells);
+  const lines = cells.map((c, i) => {
+    const host = grown[i].inset ? cells.findIndex((o, k) => k !== i && o.box.x <= c.box.x + 1e-6 && o.box.y <= c.box.y + 1e-6 && o.box.x + o.box.w >= c.box.x + c.box.w - 1e-6 && o.box.y + o.box.h >= c.box.y + c.box.h - 1e-6) : -1;
+    const where = host >= 0 ? `inside cell ${host + 1}, ${insetCorner(boxes[host], c.box)} corner` : cellWhere(c.box);
+    const edges =
+      host >= 0
+        ? 'straight edges in a white ring of paper'
+        : c.shape?.kind === 'ellipse'
+          ? 'a round window'
+          : c.edge === 'bleed'
+            ? 'runs to the page edge'
+            : c.edge === 'open'
+              ? 'open edges that fade into the paper'
+              : c.edge === 'slant' || c.shape?.kind === 'poly'
+                ? 'slanted edges'
+                : 'straight edges';
+    return `Cell ${i + 1} (panel ${page.panels[i]?.n ?? i + 1}): ${where}; ${physicalAspect(c.box, pageRatio)}; ${edges}.`;
+  });
+  return [n === 1 ? 'PAGE LAYOUT — one picture in one cell:' : `PAGE LAYOUT — ${n} panels in ${n} cells, read ${order}:`, CELLS_GUIDE_LINE, ...lines, CELLS_FACES_LINE].join('\n');
+};
 
 const layoutBlock = (doc: ComicDoc, page: Page, boxes: Box[] = [], guide = false): string => {
   const n = page.panels.length;
@@ -2038,7 +2109,9 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
   const refs = planPageReferences(doc, page, spec, opts.previousPage, opts, appearances);
   const index = indexReferences(refs);
   const guide = refs.some((r) => r.kind === 'layout');
-  const boxes = pageLayoutBoxes(doc, page);
+  // Drawn to the layout (LAY-2): with the cells guide attached the cells are the boxes and the layout block's lines.
+  const cells = guide && opts.cells?.length === page.panels.length ? opts.cells : undefined;
+  const boxes = cells ? cells.map((c) => ({ ...c.box })) : pageLayoutBoxes(doc, page);
 
   const cast = scope.map(c => appearances.get(c.id) ?? c);
   const names = new Map(cast.map((c) => [c.id, castLabel(c)]));
@@ -2083,7 +2156,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
   // Redraw closer (STY-3): only while the drawings lead; the line names what to correct, from flag ids only.
   const closer = drawings && opts.styleNote?.length ? `CLOSER TO THE DRAWINGS — ${styleNoteLine(opts.styleNote, { sources: originalAxesOf(doc.style.profile) })}` : '';
   const build = (anchors: boolean, directionDrop = 0): string => {
-    const ctx: PanelBlockContext = { names, appearances, props, index, boxes, guide, anchors, colors: !bw, fixes, directionDrop };
+    const ctx: PanelBlockContext = { names, appearances, props, index, boxes, guide, ...(cells ? { cells: true } : {}), anchors, colors: !bw, fixes, directionDrop };
     const panelsBlock = ['PANELS:', ...page.panels.map((panel, i) => panelBlock(doc, page, panel, i, ctx, opts))].join('\n');
     return [
       header,
@@ -2096,7 +2169,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
       placeBlock,
       handoff,
       continuity,
-      layoutBlock(doc, page, boxes, guide),
+      cells ? cellsLayoutBlock(doc, page, cells, aspectRatioOf(aspect)) : layoutBlock(doc, page, boxes, guide),
       page.panels.length > 1 ? 'READING SEQUENCE — draw the panels as successive moments in one story. In a continuous scene, keep identities, screen direction, geography, and object state until the action changes them. Show each action or reaction once; on a cut, establish the new time or place.' : '',
       panelsBlock,
       letteringBlock(doc, page),
