@@ -1,11 +1,12 @@
-# Page layouts: every page laid out for its moment (LAY-1)
+# Page layouts: every page laid out for its moment (LAY-1, LAY-2)
 
 Comic Studio release 4 ("layouts"), package LAY-1. The Director lays out each page of a new comic for what happens on
 it (a wide view to open a scene, one big picture for a reveal, quick cuts for action, room to breathe for a quiet
 beat), says why in one plain clause, and never asks the person to choose. The person can see and change any page's
 layout for free from its **Layout** sheet, change the whole book's **page family** in one tap, or ask in chat; every
 change has an exact Undo. Only redrawing an already drawn page to a new layout costs anything, and that is the
-person's own direct ask with its price.
+person's own direct ask with its price. Since LAY-2 a composed page is drawn into its layout's borderless cells, cut
+exactly to its frames, and says honestly whether the drawing followed (§ 11, Drawn to the layout).
 
 Code: `shared/comic/composition/` (the catalog, the chooser, the op and the change), `server/src/comic/planLayout.ts`
 and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card; loaded lazily).
@@ -17,8 +18,9 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
   (`composedPagesOn(caps)`, owner decisions 12 and 22: admins at release), a new comic gets its family when it is
   created (`POST /api/comic/projects`, `defaultLayoutFormat(kind, kids)`). Where they are off, a new comic stays Classic
   exactly as before (no family, today's plan and rows). The create waits only for the person's base caps (plan, role,
-  flags) before the store write; the usage read runs beside the write. LAY-2's `composedPages` cap
-  (COMIC_COMPOSED_PAGES, off | admins | all) takes over this one switch.
+  flags) before the store write; the usage read runs beside the write. Since LAY-2 the switch is its own cap,
+  `caps.composedPages` (COMIC_COMPOSED_PAGES, `off | admins | all`, admins at release;
+  `docs/infrastructure/ENV_MATRIX.md`), read by `composedPagesOn(caps)` everywhere LAY-1 read the admin gate.
 
   | Kind | Family, variety |
   |------|-----------------|
@@ -102,8 +104,9 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
 ## 5. The Layout sheet
 
 **Where it opens.** The **Layout** button on a page's card on the Pages tab, and **Layout** in the editor's Page
-actions. Both show only on a composed book, for a page with panels that are not drawn panel by panel and that is not
-drawing (a page that starts drawing while the sheet is open shows "Page 3 is drawing now, so its layout waits. Ask
+actions. Both show only where composed pages are on for the person (LAY-2: before, any composed book showed them), on
+a composed book, for a page with panels that are not placed by hand on no drawing (a drawn page shown in its frames
+re-crops, § 11) and that is not drawing (a page that starts drawing while the sheet is open shows "Page 3 is drawing now, so its layout waits. Ask
 again when the drawing is done." and no cards). It is a popover under the button on tablets and desktops and a bottom sheet on phones (`AdaptiveSheet`), and
 it loads on first use.
 
@@ -211,15 +214,124 @@ reads only a known family and a known page shape, sets `format.layoutFamily` and
 on for the person (`composedPagesOn`; off, both lines are ignored and the comic stays Classic), and never echoes either
 line into the story. See `public-library.md`.
 
-## 11. Gallery and QA
+## 11. Drawn to the layout (LAY-2)
+
+Comic Studio release 4, package LAY-2. Where composed pages are on, a composed page is drawn into its layout's
+borderless cells and cut exactly to its frames. Each drawing is checked against its cells for free, and the page says
+honestly how it went: ok, loose or off. "Make panels editable" is free for everyone.
+
+**The switch.** `COMIC_COMPOSED_PAGES` (`caps.composedPages`, `shared/comic/capabilities.ts`; `off | admins | all`,
+admins at release). Off: no new layout can be picked (the sanitizer refuses a new `page_composition` with 403; an
+Undo's `restore` still puts back exactly what the page had), drawing is today's byte for byte, and no Layout button,
+notice, sweep or re-crop shows. Pages already drawn keep their frames. "Make panels editable" is not behind it.
+
+**Which pages** (`shared/comic/composition/cells.ts`). `cellsMode(doc, page, caps)` is the switch and `cellsPlanned`:
+a page whose composition is known for its panel count (a row-safe entry, whose cells are the layout as drawn, or a
+cells entry, whose cells are its planned frames), in a book lettered over the art, not handmade, whose page model still
+has a reference slot for the guide after the comic's own references (`guideSlotLeft`). The guide takes the 'guide' slot
+of STY-1's order (guide, characters, samples, places, previous page, earlier art) and never pushes a style sample out.
+Every other page draws exactly as before.
+
+**Cells entries** (`catalog.ts` `isCellsEntry`): Stagger pair, Offset two + wide, Lone picture, Slanted pair, Slanted
+three, Edge to edge + corner, Wide + round window, One picture, lifted (a shadow) and Open memories. They can be drawn only in cells
+mode (`drawableFor(entry, cells)`); each names a row-safe fallback with the same panel count, whose sentence the page
+keeps (the page hash and a page drawn without its guide read one sentence). A family listed in `CELLS_WITHDRAWN`
+(empty at release) draws from its fallbacks. Picking one (`page_composition`, `composition/ops.ts`) plans each panel's
+frame and keys its shape (a polygon or an ellipse), its edges (slanted, open, to the page edge) and the page's shadow by
+panel id. Its inverse is exact (the frames go and the sentence and sizes come back).
+
+**The guide and the prompt** (server). `panelize/wireframe.ts` `renderCellsGuide` draws light grey cells on white paper
+with no lines: polygons, ellipses, bleeds to the page edge, insets inside a white ring, each cell grown a little about
+its centre so a drawing that drifts slightly is still found (`COMPOSE_LIMITS`). It is sent as the PAGE LAYOUT GUIDE
+reference whatever `COMIC_LAYOUT_GUIDE` says, and never stored. The cells branch of `prompts.ts` `layoutBlock` says to
+draw into the grey cells, gives one line per cell (where it is, its shape on the page, straight, slanted, open or to the
+edge) and the faces rule (a face stays 8% inside its cell's edge); the crisp-borders line goes. Every other page's
+prompt is byte for byte as before. If the guide cannot be drawn, or no slot is left after the compile, the page is
+compiled from its fallback sentence and the job goes on.
+
+**The check** (`panelize/cells.ts` `measureCells`, $0, numbers only). A small grey copy of the drawing; per cell,
+picture just inside its edge and white paper just outside the grown cell, with a shift search of 3% of the page and a
+drawn-border inset on straight sides. A cell's score is the lower of the two and the page's is its lowest cell: ok at
+0.85 or more, loose at 0.6 or more, else off. It never throws (on an internal error the page commits as it would have
+before LAY-2) and logs `comic_cells_measured {status, score, family, cells}`.
+
+**The commit** (`jobs.ts`, in the render's own commit: one moment, one Undo). Ok and loose land with `page_cuts` by
+`'guide'` on the new drawing (path-guarded; loose notes `'loose'`) and `page_frames` (`artMode: 'panels'`, the planned
+cells). Off lands with the cuts noted `'off'` and the page stays one picture, as drawn, and the chat says "Page 3 didn't
+follow its layout, so it's shown as drawn and wasn't redrawn. Keep it, or redraw it to the layout from the page."
+Nothing is retried and nothing more is spent. After the page check, `panelizeAfterLetter` slides a guide cut that clips
+a face the check found inside the drawn slack (`faceSafeCuts`; free, path-guarded).
+
+**What the person sees** (`components/comicstudio/layout/`, `cellsModel.ts` holds every word):
+- While a cells page draws, its card shows its cells over it, each with the making sweep (`CellsSweep`; decoration only,
+  under the card's status words, no timer of its own; never in the reader).
+- **Ok:** nothing to say. The page shows in its cells.
+- **Loose:** "Panel 2 is cropped tight." · **Reframe** (free) opens the page in the editor on that panel. The note goes
+  once that panel is reframed or the cuts are edited.
+- **Off:** "Page 3 didn't follow its layout. It's shown as drawn, and nothing more was spent." · **Keep it as drawn**
+  (free: the guide's cuts are cleared, with Undo) · **Redraw to the layout · price**. The redraw is the person's own
+  direct ask (`render_pages` with `force` and its quote): it starts on the tap and states its cost, and the balance
+  check and a stale price still stop it at Approve ("Waiting for your Approve in the chat.").
+- The notice (`CellsNotice`, loaded lazily) is ink only: no colour on its words, its price or its buttons, and people on
+  DreamStream's allowance read a share of their usage, never $ or cents. On a phone it is a full-width card with 44 px
+  buttons; wider, one quiet row. It is a `role="status"` and every button is reachable by keyboard.
+
+### Make panels editable
+
+`panelize_page` (`server/src/comic/actions/panels.ts`; free, for everyone, not behind the switch): a drawn page shown as
+one picture becomes its panels and looks the same. The cuts come from, best first, the drawing's own cuts (one per
+panel), the page check's panel boxes, the drawing's white gutters (`panelize/cells.ts` `gutterScan`), else the layout
+it was drawn from. One commit (server-stamped cuts on this drawing, path-guarded, and the page shown in its frames)
+with origin `'user'`: one Undo puts it back as one picture. Refused while the page draws, on a handmade book, with no
+drawing, or when its panels are already editable (`makeEditableView` hides the button in exactly those cases and shows
+it waiting, with its reason, while the page draws). Ways in: the page card, the board's page menu ("Make panels
+editable · Free") and the editor's Page actions (a phone shows them in its Tools sheet).
+
+### Re-crop
+
+On a drawn page shown in its frames (made editable, or drawn into cells that followed), the Layout sheet lists the
+layouts with its panel count, the page's own first. Each card says **Fits the drawing** or **Needs a redraw to fit**
+(`recropKeep`: every new frame keeps at least 80% of its panel's drawn picture; fits sort first). A tap re-crops for
+free: one `page_composition` op that moves only the frames, with the Undo toast ("Page 2 is re-cropped as Big
+reveal."). Shuffle prefers the next layout that fits. After a layout that needs a redraw, **Redraw page 2 to fit this
+layout · price** (`render_pages` with `force` and its quote) is the only spend. Kids read "Page 2 is drawn. Pick a new
+look and the picture is cut to it, free."
+
+### Readers, print and exports
+
+`compose/pageNodes.ts` `composeScene` draws a cell's shape (`framePathD` with the shape), slanted and polygon borders,
+an open edge's paper feather (stacked strokes inside the clip) and the shadow (a fill under the frame) the same in the
+editor, the readers, print, PDF and image exports (`compose/parity.test.ts`, `compose/cells.test.ts`). A published
+snapshot carries only what readers draw (the shapes, edges and shadow keyed by panel); who chose the layout, its beat
+and its settings stay private, and a page without shapes publishes exactly as before.
+
+### Cost
+
+One extra reference image per page drawn into cells (the guide), on the quote's existing "extra references" line
+(`plan.ts` `quoteRenderPages`, `q.cells`; the client and the server read the same rule) inside the one Approve. The
+check, the face reframes, Keep it as drawn, a re-crop and Make panels editable are free. After the switch is turned off,
+a planned page may quote one reference it no longer sends (inside the stale-quote tolerance).
+
+### The eval
+
+`server/scripts/layoutEval.ts` (dev only) draws each cells family on each candidate model with the real guide and
+prompt, measures every page with `measureCells`, and reports ok, loose and off per model and family, with the families
+to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses without `--spend`, without that key, or in CI
+(`layoutEval.test.ts` tests the refusals only). It has not been run for this package; `all` waits on it.
+
+## 12. Gallery and QA
 
 - Gallery: Settings → Gallery → Comic Studio, "Page layouts" (`layout/LayoutGallery.tsx`): the sheet undrawn, drawn on
-  the allowance and on an own key, for kids, the family sheet and the layout card.
+  the allowance and on an own key, for kids, the family sheet and the layout card; LAY-2: a page drawing into its cells
+  (the sweep), the loose notice, and the off notice on the allowance and on an own key (`cellsDemoDoc`).
 - QA scene `layout-sheet` (`qa/app/scenes/layout-sheet.tsx`): `?surface=app&scene=layout-sheet` with `page=drawn`,
   `who=key`, `kids=1`, `view=family`, `view=card` and `open=0`. Nothing reaches the network; taps are recorded in
   `window.__qaOps`.
+- QA scene `composed-page` (`qa/app/scenes/composed-page.tsx`, LAY-2): `?surface=app&scene=composed-page` shows the
+  board's page cards for a cells comic (ok, loose, off and drawing); `state=ok|loose|off|drawing` shows one, and
+  `who=key` prices in dollars. Keep, Redraw, Make panels editable and Undo are recorded in `window.__qaOps`.
 
-## 12. Tests
+## 13. Tests
 
 - `shared/comic/composition/`: `catalog.test.ts` (catalog properties, the solver, `differs`), `choose.test.ts` (the
   chooser: hard rules, kids, sticky pages, determinism), `change.test.ts` (the change, its caption and Undo, draft
@@ -239,11 +351,27 @@ line into the story. See `public-library.md`.
   `qa/app/scenes/layout-sheet.test.tsx`, `board/PagesTab.test.tsx` and `breakdown/BreakdownCard.test.tsx` (the
   visible layout line, kids words, none on a book without a family), and the registry tests (`features.test.tsx`,
   `seams.test.tsx`).
+- LAY-2: `shared/comic/composition/cells.test.ts` (which pages, the op's frames, shapes, edges and exact inverse, the
+  guide cells, the quote's guide reference, ok/loose/off and their ops, the faces check and face-safe reframes,
+  `recropKeep`), `catalog.test.ts`, `server/src/comic/panelize/cells.test.ts` (`measureCells` and `gutterScan` on
+  synthetic drawings), `jobs.cells.test.ts` (one commit with the cuts by guide, off as drawn with its notice and never
+  retried, the gate's guide reference, a redraw's cuts, the switch off drawing from the row sentence), `prompts.test.ts` and `prompts.samples.test.ts` (the cells branch, classic pages byte for
+  byte, the guide never pushing a sample out), `actions/panels.test.ts` (Make panels editable: its seeds, one moment,
+  its refusals), `sanitize/panels.test.ts` (the switch, cells books, Undo), `publication/snapshot.ship2.test.ts`,
+  `routes/comic.routes.test.ts`, `tests/config/envMatrix.test.ts`, `server/scripts/layoutEval.test.ts` (its refusals),
+  `components/comicstudio/compose/cells.test.ts` and `parity.test.ts`, and in `components/comicstudio/layout/`:
+  `cellsModel.test.ts`, `CellsNotice.test.tsx`, `CellsSweep.test.tsx`, `layoutModel.test.ts` and
+  `LayoutSheet.test.tsx` (the re-crop), `LayoutGallery.test.tsx`; `board/PageEditor.test.tsx` (no Layout without the
+  switch), `timeline/BookTimeline.test.tsx` (the menu item) and `qa/app/scenes/composed-page.test.tsx`.
 
-## 13. Left out, and why
+## 14. Left out, and why
 
-- Drawing the non-row-safe layouts (editorial generators, slants, shapes, edges, zones, shadows), a Layout mode and
-  page design: LAY-2 and later. Nothing is stubbed for them in the UI.
+- Zones and page design (furniture, captions placed by layout: LAY-4) and a Layout mode (LAY-3). Nothing is stubbed
+  for them in the UI.
+- Drawn borders are found on straight sides only, not on slanted or round ones: they are rare in a borderless guide,
+  and the faces rule keeps faces away from those edges.
+- A rough or brush border on a shaped cell draws as a plain outline; an open edge's feather is stacked strokes, not a
+  true blur (the same in every renderer).
 - The chooser does not run again by itself after a page is added, split, merged or moved: those ops stay as they were.
   The person can Shuffle or ask for the pages to be arranged again.
 - The preview lives in the sheet; nothing ghosts over the page itself on hover.

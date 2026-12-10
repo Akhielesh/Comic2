@@ -286,7 +286,8 @@ their handlers):
 |---|---|---|---|
 | `fix_panel {pageId, panelId, mode, instruction?, region?, safe?}` | spend (image) | core: `jobs.ts startSpend` (quote, gate, budget, lock, preflight, reservation, `RenderRun.panelFix`) | **Live (dr-panelfix):** modes `fix` and `redraw` draw one panel again and paste it into a new version of the page (`docs/features/pro-edit.md` §11). `fixPanelProblem` still refuses `draw` and `extend` with their reasons, and a panel without checked edges with the editor's reason |
 | `enrich_pages {pageIds}` | spend (text, `ENRICH_USD_PER_PAGE` = $0.006 a page before the markup) | `actions/consistency.ts`, through the gate like `translate` | a UI click is refused (`NOT_AVAILABLE`, nothing charged). Until the stub declares `unavailable` (below), a director start, or a click on a budget with less than the quote left, still shows its gate card first; approving it is refused the same way |
-| `panelize_page`, `rebind_panels`, `apply_finding`, `flatten_page` | free | `actions/{panels,consistency,editor}.ts` | refused with `NOT_AVAILABLE`, nothing changed |
+| `panelize_page {pageId}` | free | `actions/panels.ts` | **Live (LAY-2), for everyone:** "Make panels editable". A drawn page shown as one picture becomes its panels, looking the same: cuts from the drawing's own cuts, the page check's panel boxes, its white gutters (`panelize/cells.ts gutterScan`) or the layout it was drawn from, committed with the page in its frames as one `'user'` moment (one Undo). Refused while drawing, on a handmade book, with no drawing, or already in frames (`docs/features/page-compositions.md` § Make panels editable) |
+| `rebind_panels`, `apply_finding`, `flatten_page` | free | `actions/{consistency,editor}.ts` | refused with `NOT_AVAILABLE`, nothing changed |
 
 **Refused before any quote.** A registered handler may answer `unavailable(ctx, action)` with its refusal words
 (`jobs.ts PreQuoteCheck`). `runFeatureAction` asks it before the estimate and the gate, and `approveGate` before it
@@ -360,7 +361,7 @@ that keeps today's behaviour:
 | `consistency/contactSheet.ts` `boardForCheck`, `boardImage` | B3 | no board (the page check runs as today) |
 | `consistency/findings.ts` `withFindings` | B3 | the QC report unchanged |
 | `consistency/schedule.ts` `runDrawsAnchors`, `scheduleRun`, `previousPageFor` | B7 (P5-TRUTH filled the run order) | no anchors. `COMIC_RUN_CHAINS` off: today's order (page 1 alone, then the rest and the cover) and the nearest drawn page before. On: scene chains (below) |
-| `panelize/server.ts` `panelizeAfterLetter`, `AUTO_PANELIZE_FLAG` | B2 | no ops (tracked, never awaited by the page job) |
+| `panelize/server.ts` `panelizeAfterLetter`, `AUTO_PANELIZE_FLAG` | B2 | no ops for a page shown as one picture (tracked, never awaited by the page job). LAY-2: on a page cut to its cells by the guide, a cut that clips a face the check found is slid inside the drawn slack (`composition/cells.ts faceSafeCuts`; free, path-guarded) |
 
 Still open for B7: whether settle `stored` may use a predecessor whose safety check is still pending as the next
 page's reference (the stub uses `done`), and `unavailable` on the `enrich_pages` stub (above). For B5: honour
