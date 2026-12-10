@@ -1,0 +1,49 @@
+// Gallery demo "Review my comic" (dr-eye; docs/features/comic-studio-v4.md § Review my comic): the Director's notes
+// card, wide and at 320 px, with its live notes, a free fix, "Look closer" and the Set aside fold. Synthetic notes only;
+// the buttons change this demo and nothing else (the QA scene `review` shows the whole screen with the device frames).
+
+import React, { useState } from 'react';
+import type { DirectorNote } from '../../../shared/comic/directorNotes';
+import { cn } from '../../../lib/utils';
+import { MUTED, RADIUS_PANEL } from '../../chat/studioDesign';
+import { Demo } from '../style/StyleSamplesGallery';
+import { DirectorNotesCard } from './DirectorNotesCard';
+import { DEMO_NOTES } from './reviewDemo';
+
+const useDemoNotes = () => {
+  const [notes, setNotes] = useState<DirectorNote[]>(DEMO_NOTES);
+  const [said, setSaid] = useState('');
+  return {
+    notes,
+    said,
+    onDismiss: (note: DirectorNote, dismissed: boolean) => setNotes((all) => all.map((n) => (n.key === note.key ? { ...n, dismissed } : n))),
+    onShow: (note: DirectorNote) => setSaid(`Shows page ${note.target.page ?? 'the cover'} in the phone, tablet and desktop frames.`),
+    onFix: (note: DirectorNote) => setSaid(`${note.fix?.label}: free, with Undo.`),
+    onLook: (page: number) => setSaid(`Sends “Look closer at page ${page}” to the Director, whose reply says what the look cost.`)
+  };
+};
+
+const Panel: React.FC<{ width?: number }> = ({ width }) => {
+  const demo = useDemoNotes();
+  return (
+    <div className={cn('min-w-0 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', RADIUS_PANEL)} style={width ? { width, maxWidth: '100%' } : undefined}>
+      <DirectorNotesCard notes={demo.notes} onDismiss={demo.onDismiss} onShow={demo.onShow} onFix={demo.onFix} onLook={demo.onLook} headingLevel={3} />
+      <p className={cn('m-0 mt-2 min-h-5 text-[12px]', MUTED)} role="status" aria-live="polite">
+        {demo.said}
+      </p>
+    </div>
+  );
+};
+
+const ReviewGallery: React.FC = () => (
+  <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_320px]">
+    <Demo title="The Director’s notes: majors first, each with Show me, a free fix where there is one, Look closer and Set aside">
+      <Panel />
+    </Demo>
+    <Demo title="The same card on a 320 px phone">
+      <Panel width={320} />
+    </Demo>
+  </div>
+);
+
+export default ReviewGallery;

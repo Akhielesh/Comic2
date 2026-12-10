@@ -83,7 +83,7 @@ describe('pageProof', () => {
 
   it('an undrawn or held-back page has no notes', () => {
     expect(pageProof(doc, { ...page, render: { ...page.render, status: 'none', asset: undefined } } as Page)).toEqual([]);
-    expect(pageProof(doc, { ...page, render: { ...page.render, withheld: true } } as Page)).toEqual([]);
+    expect(pageProof(doc, { ...page, render: { ...page.render, withheld: true } } as unknown as Page)).toEqual([]);
   });
 
   it('a spread-shaped page is a wide page on a phone', () => {

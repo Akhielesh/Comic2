@@ -29,7 +29,7 @@
 // duplicate homes (docs/design/clean-and-smooth.md, C2).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, PartyPopper, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, ListChecks, PartyPopper, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
@@ -72,6 +72,8 @@ import { GhostButton, InlineField, PrimaryButton, Segmented, Surface, SwitchRow,
 // "Read the plan" (dr-storyboard): the owner's Storyboard reader loads on first use (its wireframes, panel sheet and
 // Approve page are nobody else's download).
 const StoryboardReader = React.lazy(() => import('../confidence/StoryboardReader'));
+// Review my comic (dr-eye): the free whole-comic review, its own chunk on first use.
+const ReviewScreen = React.lazy(() => import('../review/ReviewScreen'));
 // "Replay premiere" (fn-premiere): "Your comic is ready" again, loaded only when asked for.
 const PremiereLayer = React.lazy(() => import('../premiere/PremiereLayer'));
 
@@ -246,6 +248,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const voice = useVoice(studio);
   // "Read the plan": the owner's Storyboard reader (every planned page, drawn or not, in the real reader).
   const [storyboard, setStoryboard] = useState(false);
+  // "Review my comic" (dr-eye): the free review screen over the studio.
+  const [reviewing, setReviewing] = useState(false);
   const sheetAnchor = useRef<HTMLSpanElement>(null);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -546,6 +550,11 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <Expand className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read full screen</span>
       </PrimaryButton>
       {planOffered && readPlanButton(dense ? 'dense' : 'wide')}
+      {drawn && (
+        <GhostButton size="sm" onClick={() => setReviewing(true)} aria-label="Review my comic" title="The studio's notes on the whole comic and how it reads on a phone, a tablet and a desktop. Free." data-action="review-comic">
+          <ListChecks className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Review</span>
+        </GhostButton>
+      )}
       {canTableRead && (
         <GhostButton size="sm" onClick={openTableRead} aria-label="Table read" title="Hear it read aloud on this device and flag lines to fix" data-action="table-read">
           <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Table read</span>
@@ -843,6 +852,11 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       {replay && (
         <React.Suspense fallback={null}>
           <PremiereLayer doc={doc} urlFor={studio.urlFor} onRead={readPremiere} onClose={() => setReplay(false)} />
+        </React.Suspense>
+      )}
+      {reviewing && (
+        <React.Suspense fallback={null}>
+          <ReviewScreen studio={studio} doc={doc} onClose={() => setReviewing(false)} />
         </React.Suspense>
       )}
       {storyboard && (
