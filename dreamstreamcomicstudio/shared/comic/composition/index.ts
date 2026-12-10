@@ -13,3 +13,5 @@ export * from './fit.js';
 export * from './ops.js';
 export * from './choose.js';
 export * from './draftLines.js';
+export * from './hint.js';
+export * from './change.js';

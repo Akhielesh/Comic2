@@ -1,0 +1,160 @@
+// One layout change, the same everywhere (LAY-1; docs/features/page-compositions.md): the Layout sheet, the family
+// sheet and the Director's layout tools build their ops, their card and their Undo here, so a page laid out by a tap
+// and one laid out in chat are the same change with the same exact inverse. Pure.
+
+import type { ComicDoc, LayoutBeat, LayoutChangeCard, LayoutFamilyId, LayoutSnapshot, LayoutVariety, Page, PageComposition } from '../doc.js';
+import { artModeOf, LAYOUT_BEATS } from '../doc.js';
+import type { DocOp } from '../ops.js';
+import { compositionById, drawableFor, type CompositionEntry } from './catalog.js';
+import { chooseCompositions, isStickyPage, type CompositionChoice } from './choose.js';
+import { KIDS_FAMILIES } from './family.js';
+import { solvedFor } from './ops.js';
+
+/** Why a page's layout can't change here (null: it can). Drawn pages change only through a redraw; hand-cut frames in
+ *  the editor. */
+export type LayoutLock = 'drawn' | 'frames' | 'empty' | null;
+
+export const layoutLockOf = (page: Page): LayoutLock =>
+  page.render?.asset?.path ? 'drawn' : artModeOf(page) === 'panels' ? 'frames' : page.panels.length ? null : 'empty';
+
+/** The words for a lock, page by number. */
+export const layoutLockWords = (lock: Exclude<LayoutLock, null>, n: number): string =>
+  lock === 'drawn'
+    ? `Page ${n} is drawn, so its layout stays. Open Layout on its tile to see another and redraw the page to it.`
+    : lock === 'frames'
+      ? `Page ${n}'s frames were placed by hand in the editor, so its layout stays as you set it.`
+      : `Page ${n} has no panels yet.`;
+
+/** A page's layout as it is now (the card's before/after and the exact Undo). */
+export const snapshotOf = (page: Page): LayoutSnapshot => ({
+  layout: page.layout,
+  sizes: page.panels.map((p) => p.size),
+  ...(page.composition ? { composition: { ...page.composition, ...(page.composition.params ? { params: { ...page.composition.params } } : {}) } } : {})
+});
+
+/** A beat named in words ("action", "a quiet moment") or as the enum. */
+export const beatOf = (raw: unknown): LayoutBeat | undefined => {
+  const t = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!t) return undefined;
+  if ((LAYOUT_BEATS as readonly string[]).includes(t)) return t as LayoutBeat;
+  return LAYOUT_BEATS.find((b) => new RegExp(`\\b${b}`).test(t));
+};
+
+/** A page's own composition marked the person's (the sheet and the person's asks in chat). */
+const byPerson = (c: PageComposition): PageComposition => ({ ...c, by: 'person' });
+
+/** The doc as the chooser should see it for pages the person asked about: their earlier picks are open again. */
+const reopened = (doc: ComicDoc, pageIds: ReadonlySet<string>): ComicDoc => ({
+  ...doc,
+  pages: doc.pages.map((p) => (pageIds.has(p.id) && p.composition?.by === 'person' && !layoutLockOf(p) ? { ...p, composition: { ...p.composition, by: 'director' } } : p))
+});
+
+/** The one op that lays a page out in `composition` (null when the catalog can't draw it on this page). */
+export const compositionOpFor = (doc: ComicDoc, page: Page, composition: PageComposition): DocOp | null =>
+  solvedFor(doc, page, composition) ? { op: 'page_composition', pageId: page.id, composition } : null;
+
+/** The page laid out in catalog entry `entry`, the person's pick. */
+export function pickComposition(doc: ComicDoc, page: Page, entry: CompositionEntry, params?: PageComposition['params']): DocOp | null {
+  if (!drawableFor(entry) || entry.panels !== page.panels.length) return null;
+  const beat = page.composition?.beat;
+  return compositionOpFor(doc, page, { id: entry.id, v: 1, by: 'person', ...(beat ? { beat } : {}), ...(params ? { params } : {}) });
+}
+
+/**
+ * Another layout for these pages (Shuffle, "make page 3 feel like action"): the chooser again, away from what each page
+ * has now (`shuffle`), or for a beat. The result is the person's pick. Locked pages are skipped (the caller says why).
+ */
+export function rechoosePages(doc: ComicDoc, pageIds: readonly string[], opts: { kids?: boolean; beat?: LayoutBeat; shuffle?: boolean } = {}): CompositionChoice[] {
+  const ids = new Set(pageIds.filter((id) => {
+    const p = doc.pages.find((x) => x.id === id);
+    return !!p && !layoutLockOf(p);
+  }));
+  if (!ids.size) return [];
+  const view = reopened(doc, ids);
+  const avoid: Record<string, string[]> = {};
+  const hints: Record<string, { beat?: LayoutBeat }> = {};
+  for (const id of ids) {
+    const page = view.pages.find((p) => p.id === id)!;
+    if (opts.shuffle && page.composition?.id) avoid[id] = [page.composition.id];
+    if (opts.beat) hints[id] = { beat: opts.beat };
+  }
+  const family = doc.format.layoutFamily ?? 'classic';
+  return chooseCompositions(view, { pageIds: [...ids], avoid, hints, kids: opts.kids, family, rechoose: true }).map((c) => ({ ...c, composition: byPerson(c.composition) }));
+}
+
+/** A family the audience may use (kids: Picture book, Quiet, Classic). */
+export const familyAllowed = (family: LayoutFamilyId, kids: boolean): boolean => !kids || KIDS_FAMILIES.includes(family);
+
+/**
+ * The book's family and variety changed, and every page the Director laid out (undrawn, not the person's pick, not
+ * hand-cut) laid out again in it: one format op and one page_composition op per page that changes.
+ */
+export function familyChangeOps(doc: ComicDoc, family: LayoutFamilyId, variety: LayoutVariety, kids = false): { ops: DocOp[]; choices: CompositionChoice[] } {
+  const next: ComicDoc = { ...doc, format: { ...doc.format, layoutFamily: family, layoutVariety: variety } };
+  const choices = doc.handmade ? [] : chooseCompositions(next, { kids, family, variety, rechoose: true });
+  const formatOp: DocOp = { op: 'format', patch: { layoutFamily: family, layoutVariety: variety } };
+  return { ops: [formatOp, ...choices.map((c): DocOp => ({ op: 'page_composition', pageId: c.pageId, composition: c.composition }))], choices };
+}
+
+/** The pages a family change leaves as they are, counted for the reply ("2 drawn pages and 1 you chose keep theirs"). */
+export function keptPages(doc: ComicDoc): { drawn: number; chosen: number; frames: number } {
+  let drawn = 0;
+  let chosen = 0;
+  let frames = 0;
+  for (const p of doc.pages) {
+    const lock = layoutLockOf(p);
+    if (lock === 'drawn') drawn += 1;
+    else if (lock === 'frames') frames += 1;
+    else if (isStickyPage(p) && p.composition?.by === 'person') chosen += 1;
+  }
+  return { drawn, chosen, frames };
+}
+
+/** The card for a change: each page whose layout moved, before and after; `family` for a family change. */
+export function layoutChangeCardFor(id: string, before: ComicDoc, after: ComicDoc, pageIds: readonly string[], family?: LayoutChangeCard['family']): LayoutChangeCard | null {
+  const changes: LayoutChangeCard['changes'] = [];
+  for (const pageId of pageIds) {
+    const a = before.pages.find((p) => p.id === pageId);
+    const b = after.pages.find((p) => p.id === pageId);
+    if (!a || !b) continue;
+    const was = snapshotOf(a);
+    const now = snapshotOf(b);
+    if (JSON.stringify(was) === JSON.stringify(now)) continue;
+    changes.push({ pageId, n: b.n, before: was, after: now });
+  }
+  if (!changes.length && !family) return null;
+  return { type: 'layout_change', id, changes, ...(family ? { family } : {}) };
+}
+
+const sameSnapshot = (page: Page, snap: LayoutSnapshot): boolean => JSON.stringify(snapshotOf(page)) === JSON.stringify(snap);
+
+/** The card's Undo is still exact: every page is as the change left it (and the family too). */
+export const layoutChangeIsCurrent = (doc: ComicDoc, card: LayoutChangeCard): boolean =>
+  card.changes.every((c) => {
+    const page = doc.pages.find((p) => p.id === c.pageId);
+    return !!page && sameSnapshot(page, c.after);
+  }) &&
+  (!card.family || (doc.format.layoutFamily === card.family.after && (card.family.variety === undefined || doc.format.layoutVariety === card.family.variety)));
+
+/** The ops that put a change back exactly (the card's Undo). A family the book never had is cleared (null). */
+export function undoLayoutChange(card: LayoutChangeCard): DocOp[] {
+  const ops: DocOp[] = card.changes.map((c) => ({
+    op: 'page_composition',
+    pageId: c.pageId,
+    composition: c.before.composition ?? null,
+    restore: { layout: c.before.layout, sizes: [...c.before.sizes] }
+  }));
+  if (card.family) {
+    const patch = { layoutFamily: card.family.before ?? null, layoutVariety: card.family.beforeVariety ?? null } as unknown as Partial<ComicDoc['format']>;
+    ops.unshift({ op: 'format', patch });
+  }
+  return ops;
+}
+
+/** The catalog entry a name or id means ("big-reveal", "Big reveal"), for this page's panel count when given. */
+export const entryByWords = (words: unknown, entries: readonly CompositionEntry[]): CompositionEntry | undefined => {
+  if (typeof words !== 'string') return undefined;
+  const key = words.trim().toLowerCase().replace(/[\s_]+/g, '-');
+  if (!key) return undefined;
+  return compositionById(key) ?? entries.find((e) => e.name.toLowerCase().replace(/\s+/g, '-') === key || (e.kidName ?? '').toLowerCase().replace(/\s+/g, '-') === key);
+};

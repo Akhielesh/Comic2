@@ -2218,8 +2218,13 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       if (!text || doc.brief.notes.includes(text)) return doc;
       return { ...doc, brief: { ...doc.brief, notes: [...doc.brief.notes, text].slice(-40) } };
     }
-    case 'format':
-      return { ...doc, format: { ...doc.format, ...op.patch } };
+    case 'format': {
+      const format = { ...doc.format, ...op.patch };
+      // A page family or variety cleared (null: the Undo of a book's first family, undo.ts prevValues) is absent.
+      if ((format.layoutFamily as unknown) === null) delete format.layoutFamily;
+      if ((format.layoutVariety as unknown) === null) delete format.layoutVariety;
+      return { ...doc, format };
+    }
     case 'settings':
       return { ...doc, settings: { ...doc.settings, ...op.patch } };
     case 'source':

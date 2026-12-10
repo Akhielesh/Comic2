@@ -6287,8 +6287,9 @@ export const sanitizeFormatPatch = (raw: unknown): Partial<Format> =>
       colorMode: (v) => oneOf(v, COLOR_MODES),
       language: (v) => (typeof v === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(v.trim()) ? v.trim() : undefined),
       // Composed pages (page-compositions.md): the family the Director lays pages out in and how much it varies them.
-      layoutFamily: (v) => oneOf(v, LAYOUT_FAMILY_IDS),
-      layoutVariety: (v) => oneOf(v, LAYOUT_VARIETIES)
+      // null clears them: the Undo of a book's first family (its inverse, undo.ts prevValues).
+      layoutFamily: (v) => (v === null ? CLEAR : oneOf(v, LAYOUT_FAMILY_IDS)),
+      layoutVariety: (v) => (v === null ? CLEAR : oneOf(v, LAYOUT_VARIETIES))
     },
     'format'
   ) as Partial<Format>;
