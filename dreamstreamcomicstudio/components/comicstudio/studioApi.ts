@@ -349,6 +349,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.presetBoard === true) caps.presetBoard = true;
   // Composed pages (page-compositions.md; LAY-2): only a literal `true` offers compositions, re-crops and their notices.
   if (v.composedPages === true) caps.composedPages = true;
+  // Table read (TR-1): only a literal `true` offers the cast recording (the device's Read to me is always there).
+  if (v.tableRead === true) caps.tableRead = true;
   return caps;
 };
 

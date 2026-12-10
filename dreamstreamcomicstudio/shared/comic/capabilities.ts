@@ -72,6 +72,8 @@ export interface StudioCaps {
   // --- Your drawings lead (style-from-drawings.md; STY-1). Optional: absent = off (an older server) ---
   /** A comic's own drawings can lead its look (COMIC_STYLE_SAMPLES, off | admins | all). */
   styleSamples?: boolean;
+  /** Table read (TR-1): the cast records the script after Approve (COMIC_TABLE_READ, off | admins | all). Absent = off. */
+  tableRead?: boolean;
   /**
    * A preset look's preview joins the comic as an inspiration sample ("Use this look" in Style; STY-5,
    * COMIC_LIBRARY_PRESET_BOARD, off | admins | all). Absent = off: presets apply their words only, as before.
@@ -331,6 +333,21 @@ export const stylePauseCapsFromEnv = (env: Readonly<Record<string, string | unde
 
 /** A page-1 miss pauses the run for these caps (absent = off: a note only). */
 export const stylePauseOn = (caps: Pick<StudioCaps, 'stylePause'> | null | undefined): boolean => caps?.stylePause === true;
+
+// --- Table read (docs/features/table-read.md; TR-1) ---
+
+/** The kill switch of the cast Table read (owner decision 23). Nothing ever spends without Approve either way. */
+export const TABLE_READ_ENV = 'COMIC_TABLE_READ';
+/** Unset = everyone. */
+export const TABLE_READ_FLAG_DEFAULT: FlagStage = 'all';
+
+/** caps.tableRead for one user, from the server env (access.ts studioCapsFor). */
+export const tableReadCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'tableRead'>> => ({
+  tableRead: stageAllows(parseFlagStage(env[TABLE_READ_ENV], TABLE_READ_FLAG_DEFAULT), isAdmin)
+});
+
+/** The cast Table read is offered for these caps (absent = off: an older server; the device's Read to me stays). */
+export const tableReadOn = (caps: Pick<StudioCaps, 'tableRead'> | null | undefined): boolean => caps?.tableRead === true;
 
 // --- Composed pages (page-compositions.md § Drawn to the layout; LAY-2) ---
 

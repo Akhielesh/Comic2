@@ -64,6 +64,8 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   directorDraft: 'excluded',
   // A plan of work is a forward-only record of approved spending: a restore never rewinds it.
   workPlan: 'excluded',
+  // The Table read is the owner's recordings and cast (TR-1): forward-only, a restore never rewinds it.
+  tableRead: 'excluded',
   id: 'excluded',
   createdAt: 'excluded',
   updatedAt: 'excluded',

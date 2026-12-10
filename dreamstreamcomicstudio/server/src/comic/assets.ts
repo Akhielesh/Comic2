@@ -37,8 +37,7 @@ import {
   isReferencePath,
   PRIVATE_DRAFT_PREFIX,
   isPublicationPath,
-  isQuarantinePath
-} from './storagePaths.js';
+  isQuarantinePath, buildAudioPath } from './storagePaths.js';
 import { MAX_INPUT_PIXELS, MAX_REGION_PASTE_PIXELS, MAX_SOURCE_EDGE, SHARP_INPUT, withSharpSlot } from './imageMeasure.js';
 import { sniffImageType } from '../services/sharpGuard.js';
 import { fitToAspect as deriveFitToAspect } from './derive.js';
@@ -1526,6 +1525,19 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     evictPath(await bucketOf(path), path);
   };
 
+  /** Table read (TR-1): one recorded line, a real WAV (RIFF/WAVE bytes), into the private audio lane. */
+  const saveAudio: NonNullable<AssetStore['saveAudio']> = async ({ userId, projectId, wav }) => {
+    if (!Buffer.isBuffer(wav) || wav.byteLength < 44 || wav.byteLength > MAX_GENERATED_BYTES) {
+      throw new StudioError('BAD_REQUEST', 'That recording is empty or too large to store.', { status: 413 });
+    }
+    if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+      throw new StudioError('BAD_REQUEST', 'Only WAV recordings can be stored.', { status: 415 });
+    }
+    const path = buildAudioPath(userId, projectId, crypto.randomUUID());
+    await upload(path, wav, { contentType: 'audio/wav' });
+    return { path };
+  };
+
   const removePrefix: AssetStore['removePrefix'] = async (prefix) => {
     // Only a whole publication folder (pub/<22-char key>/) may be swept — never a user lane.
     if (typeof prefix !== 'string' || !/^pub\/[A-Za-z0-9]{22}\/$/.test(prefix)) {
@@ -1574,6 +1586,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     remove,
     copyObject,
     putObject,
+    saveAudio,
     removePrefix
   };
 }

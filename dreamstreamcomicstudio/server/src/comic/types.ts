@@ -275,6 +275,11 @@ export interface AssetStore {
   /** Server-side copy (any bucket → the public pub/ lane). */
   copyObject(srcPath: string, dstPath: string): Promise<void>;
   putObject(path: string, buffer: Buffer, contentType: string, cacheControl?: string): Promise<void>;
+  /**
+   * Table read (TR-1): store one recorded line (a WAV) in the PRIVATE bucket under u/<user>/p/<project>/audio/. Optional:
+   * a store without it cannot keep a table read, and the run says so before any paid call.
+   */
+  saveAudio?(args: { userId: string; projectId: string; wav: Buffer }): Promise<{ path: string }>;
   /** Delete every object under a prefix (pub/<key>/ cleanup); returns the count removed. */
   removePrefix(prefix: string): Promise<number>;
   /**

@@ -41,6 +41,7 @@ import { FX_GEN_RE, FX_PARAM_KEY_RE, type FxParamValue, type LayerFx } from './f
 import { normalizeAssetLibRef } from './assets/index.js';
 import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
 import type { HandmadeBook } from './handmade/types.js';
+import { normalizeTableRead, tableReadPaths, type TableReadState } from './tableReadState.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -1455,7 +1456,7 @@ export interface Settings {
   voice?: VoiceChoice;
 }
 
-export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read';
+export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read' | 'table_read';
 // Safety checks are platform-paid (decisions-final #10): they never create a SpendEntry.
 
 export interface SpendEntry {
@@ -1536,7 +1537,8 @@ export type ClientAction =
   // storyboard: "Read the plan" (dr-storyboard), the owner's Storyboard mode: planned pages read before they are drawn.
   // premiere (fn-premiere): "Your comic is ready" → Read it: the cover intro once more, then the owner's next steps on
   // the End card. Only the premiere layer sends it (never the server).
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean }
+  // tableRead (TR-1): open the Read tab's Table read sheet (the cast, the cost and Approve); the Director's chip sends it.
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean; tableRead?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
@@ -1947,7 +1949,9 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Handmade Books: reading the book's words, and its storyboard (small text steps); one page drawn again ---
   'handmade_read', 'handmade_plan', 'handmade_redraw',
   // --- Your drawings lead: the style read (a small text step) ---
-  'read_style'
+  'read_style',
+  // --- Table read: the cast records the script (only after Approve), and lines done again (a small direct ask) ---
+  'table_read', 'table_read_redo'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1983,7 +1987,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'skip_finishing',
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
-  'adopt_figure', 'adopt_figure_undo', 'style_keep'
+  'adopt_figure', 'adopt_figure_undo', 'style_keep',
+  // --- Table read: picking another voice for someone in the cast (free; the lines it reads become changed) ---
+  'table_read_voice'
 ]);
 
 export type RenderTarget =
@@ -2100,6 +2106,9 @@ export interface ComicDoc {
   /** A photographed handmade book (handmade/types.ts). Private: never in a public snapshot, never rewound by History.
    *  Absent on every other comic. */
   handmade?: HandmadeBook;
+  /** Table read (owner decision 23; tableRead.ts): the cast's voices and each edition's recorded lines. Owner-only: never
+   *  in a public snapshot, never rewound by History. Absent until the owner swaps a voice or approves a recording. */
+  tableRead?: TableReadState;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -3847,6 +3856,12 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     if (book) doc.handmade = book;
     else delete doc.handmade;
   }
+  // --- Table read: absent stays absent; a malformed state is dropped, never guessed ---
+  if (input.tableRead !== undefined) {
+    const tableRead = normalizeTableRead(input.tableRead);
+    if (tableRead) doc.tableRead = tableRead;
+    else delete doc.tableRead;
+  }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);
 };
@@ -4288,6 +4303,8 @@ export const collectAssetPaths = (doc: ComicDoc): string[] => {
   // Ship 2 (K2a): frame sources and image overlays are GC-protected on live and trashed pages (guide-only ones too).
   doc.pages.forEach((p) => pageSourcePaths(p).forEach((path) => out.add(path)));
   trashOf(doc).forEach((t) => pageSourcePaths(t.page).forEach((path) => out.add(path)));
+  // Table read: every recorded line (the owner's reader signs them through /urls; GC keeps them).
+  tableReadPaths(doc).forEach((path) => out.add(path));
   return [...out];
 };
 

@@ -4,6 +4,10 @@
 //                        paper texture, ambient colour, End-card credits, inside-cover dedication,
 //                        whether the reader opens with Read to me ready (fn-readaloud)              → `reader`
 //   set_chapter          mark (or clear) a chapter start on a page (scrubber marks, End-card list) → `page {chapterTitle}`
+//   offer_table_read     offer the cast Table read (TR-1, owner decision 23): ONE chip that opens the Read tab's Table read
+//                        sheet, where the person sees the cast, the length and the cost and approves it themselves. It
+//                        never records or spends anything, and it is refused while an approval, an unapproved plan of
+//                        work or a draft is open, or before the story is settled.
 //
 // Both are FREE (software settings: no spend, no gate, no redraw) and never change a page's spec hash.
 // Phase gate: the comic has a page plan. Readers' settings and chapter marks are part of planning the
@@ -12,7 +16,9 @@
 // Results are honest sentences that say exactly what changed (or that nothing needed to), so the
 // director always has something visible to tell the user.
 
-import { creatorTurnOf, readAloudOf, readerOf, DEFAULT_READER, DEFAULT_TURN, type ComicDoc, type Page, type ReaderSettings } from '../../../../shared/comic/doc.js';
+import { creatorTurnOf, readAloudOf, readerOf, DEFAULT_READER, DEFAULT_TURN, type ComicDoc, type NextStep, type Page, type ReaderSettings } from '../../../../shared/comic/doc.js';
+import { tableReadOn } from '../../../../shared/comic/capabilities.js';
+import { tableReadOffered, tableReadStatus } from '../../../../shared/comic/tableRead.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
@@ -192,13 +198,48 @@ function setChapterTool(ctx: StudioContext): DirectorTool {
   );
 }
 
+/** The chip the Director offers (it opens the sheet; the person approves there). */
+export const TABLE_READ_STEP: NextStep = { label: 'Hear a table read', client: { type: 'open_reader', tableRead: true } };
+
+/** Why the Director may not offer a Table read now, or null. */
+export const tableReadOfferBlocked = (ctx: StudioContext): string | null => {
+  const doc = ctx.session.doc;
+  if (!tableReadOn(ctx.caps)) return 'The cast Table read isn’t available, so don’t offer it. Read to me (the device’s own voice, free) is always in the reader.';
+  if (!tableReadOffered(doc)) return 'Not yet: a Table read comes once the story is settled (the page plan approved, or a page drawn). Don’t offer it now.';
+  if (doc.gate?.status === 'open') return 'Not now: an approval is waiting for the person. Offer the Table read after it is answered.';
+  if (doc.workPlan?.status === 'proposed') return 'Not now: the plan of work is waiting for Approve. Offer the Table read after it is answered.';
+  if (doc.directorDraft?.status === 'planning' || doc.directorDraft?.status === 'review') return 'Not now: the draft is still being written or reviewed.';
+  return null;
+};
+
+function offerTableReadTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
+  return defineTool(
+    'offer_table_read',
+    'free',
+    'Offer a Table read: a cast of AI voices (a narrator and one voice per character) performs the finished script so the person can hear how it plays. Use when the person asks to hear the story, the script, the dialogue or a read-through, or once a story is settled and hearing it would help. It only adds a chip that opens the Table read sheet (the cast, the length and the cost, and Approve): it never records or spends anything. Only the person starts a recording.',
+    { type: 'object', properties: {}, additionalProperties: false },
+    () => {
+      const blocked = tableReadOfferBlocked(ctx);
+      if (blocked) return blocked;
+      if (!turn.nextSteps.some((s) => s.label === TABLE_READ_STEP.label) && turn.nextSteps.length < DOC_LIMITS.nextSteps) turn.nextSteps.push(TABLE_READ_STEP);
+      const status = tableReadStatus(ctx.session.doc);
+      const state = status.current.length && !status.changed.length && !status.missing.length
+        ? 'Their table read is already recorded and up to date: the chip opens it to listen.'
+        : status.current.length
+          ? `${status.changed.length + status.missing.length} lines changed since the last table read: the sheet offers to record only those, with the cost.`
+          : `It would be ${status.script.length} lines read by ${status.cast.length} voices.`;
+      return `Offered: a "${TABLE_READ_STEP.label}" chip opens the Table read sheet, where the person sees the cast, the length and the cost and approves it themselves. ${state} Say so in one sentence; never say it is recording.`;
+    }
+  );
+}
+
 export const readerToolGroup: ToolGroup = {
   id: 'reader',
   priority: 70,
   when: (ctx: StudioContext) => ctx.session.doc.pages.length > 0,
-  tools: (ctx: StudioContext, _turn: DirectorTurn): DirectorTool[] => [setReaderOptionsTool(ctx), setChapterTool(ctx)],
+  tools: (ctx: StudioContext, turn: DirectorTurn): DirectorTool[] => [setReaderOptionsTool(ctx), setChapterTool(ctx), ...(tableReadOfferBlocked(ctx) === null ? [offerTableReadTool(ctx, turn)] : [])],
   promptRules: () =>
-    'READER (free): how the finished comic reads — page-turn style (flip / paper curl / slide / fade), paper texture, ambient colour, End-card credits, an inside-cover dedication and whether it opens with Read to me ready — is set with set_reader_options; chapter marks with set_chapter. Confirm every change in one visible sentence.',
+    'READER (free): how the finished comic reads — page-turn style (flip / paper curl / slide / fade), paper texture, ambient colour, End-card credits, an inside-cover dedication and whether it opens with Read to me ready — is set with set_reader_options; chapter marks with set_chapter. Confirm every change in one visible sentence. TABLE READ: when the person wants to hear the story performed, offer_table_read adds the chip to the sheet; you never start a recording and never say one is running.',
   summaryLines: (doc: ComicDoc) => {
     const lines: string[] = [];
     const changed = describeReader(readerOf(doc), doc.format.kind);
@@ -209,6 +250,7 @@ export const readerToolGroup: ToolGroup = {
   },
   activity: {
     set_reader_options: 'Setting up the reader',
-    set_chapter: 'Marking a chapter'
+    set_chapter: 'Marking a chapter',
+    offer_table_read: 'Offering a table read'
   }
 };

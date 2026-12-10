@@ -24,6 +24,7 @@ import type { ContentRating } from '../../../shared/comic/safety.js';
 import type { ToolSpec } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import type { RunActionOptions, StartedAction } from './jobs.js';
+import type { SpendPayer } from './creditCheck.js';
 import type { DirectorTurn } from './tools.js';
 import { StudioError, type StudioContext } from './types.js';
 
@@ -140,6 +141,11 @@ export interface ActionHandler<A extends StudioAction = StudioAction> {
    * or spend (pro plan §5.3). null / undefined = it can run.
    */
   unavailable?(ctx: StudioContext, action: A): string | null | undefined;
+  /**
+   * Optional: who pays this spend when it is not the text route (the balance check, jobs.ts textCreditShort). The Table
+   * read records on the Gemini key, so its balance is that key's (or the allowance). null: no payer to check.
+   */
+  payer?(ctx: StudioContext): SpendPayer | null;
 }
 
 // ── Client patch sanitizers ──────────────────────────────────────────────────

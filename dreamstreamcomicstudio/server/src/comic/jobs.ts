@@ -1630,7 +1630,9 @@ export async function runFeatureAction(ctx: StudioContext, handler: ActionHandle
  * first. null = go (fits, or unknown).
  */
 async function textCreditShort(ctx: StudioContext, opts: RunActionOptions, action: GatedSpend, estimate: SpendEstimate): Promise<StartedAction | null> {
-  const payer = textPayerOf(ctx.keys);
+  // A feature that pays on another route names its payer (the Table read records on the Gemini key).
+  const handler = actionHandlerFor(action.type);
+  const payer = handler?.payer ? handler.payer(ctx) : textPayerOf(ctx.keys);
   if (!payer || !(estimate.usd > 0)) return null;
   const budget = await creditBudgetFor(ctx, payer, { needUsd: estimate.usd, heldUsd: heldUsdFor(ctx.session, payer) });
   if (!budget.known || fitsBudget(budget, estimate.usd)) return null;
