@@ -169,6 +169,7 @@ import {
   type EditorLayout,
   type ToolsDetent
 } from '../mobile/editor/editorModel';
+import { PageDesignButton } from './PageDesignEntry';
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
 const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
@@ -2276,6 +2277,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} />
             </Suspense>
           )}
+          <PageDesignButton studio={studio} doc={doc} />
           {editable && (
             <GhostButton
               size="sm"

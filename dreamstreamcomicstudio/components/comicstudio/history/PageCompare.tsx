@@ -159,6 +159,8 @@ export const PageCompare: React.FC<PageCompareProps> = ({
         imageUrl={urlFor(page.render.asset?.path, { width: 720 })}
         hideLettering={!lettering}
         editable={false}
+        // The page as drawn (no page design): the changed outlines are in the page's own coordinates.
+        plain
         alt={`Page ${page.n}, ${which === 'then' ? thenLabel : nowLabel}`}
         overlay={which === 'now' && boxes.length ? <ChangedOutlines boxes={boxes} /> : undefined}
       />

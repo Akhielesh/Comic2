@@ -37,6 +37,7 @@ import { EmptyIllustration, ImageFrame, VIEW_MAX_W, VersionsButton, frameSources
 import { hasImage, isBusy, jobModel, quoteStyleOptions, sheetVisualStatus, studioByok } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
+import { PageDesignRow } from './PageDesignEntry';
 import { Chip, ConfirmStrip, EmptyHint, GhostButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Surface, cx, useClickGuard } from './ui';
 
 export const STYLE_DIRECTIONS = 3;
@@ -370,6 +371,9 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
           </div>
         )}
       </Surface>
+
+      {/* LAY-4: the page design (paper, margins, page numbers, where the words go), free with Undo. */}
+      <PageDesignRow studio={studio} doc={doc} className="px-1" />
 
       {/* With the person's drawings on, the tile above is Style's strip (every picture, the drawer for the rest). */}
       {samplesOn ? (

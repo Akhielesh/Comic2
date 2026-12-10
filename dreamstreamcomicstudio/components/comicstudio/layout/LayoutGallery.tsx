@@ -4,7 +4,9 @@
 // the layout card in chat with its Undo. Drawn to the layout (LAY-2, with COMIC_COMPOSED_PAGES on): a page drawing into
 // its cells (the making sweep over them), the loose notice (Reframe) and the off notice (Keep it as drawn, free, or
 // Redraw to the layout, priced in usage on the allowance and in dollars on an own key). Taps change the demo's own copy
-// of the comic; nothing is sent and nothing spends.
+// of the comic; nothing is sent and nothing spends. Page designs (LAY-4): the Page design sheet over a drawn page 1, each
+// card a mini-page of it in that design, with the Fine-tune rows; the four big cards young voices see; and a book
+// lettered into its pictures, where the words stay put (no Words row).
 
 import React from 'react';
 import type { ComicDoc, Page, Panel } from '../../../shared/comic/doc';
@@ -23,6 +25,8 @@ import LayoutChangeChatCard from './LayoutChangeCard';
 import { CellsNotice } from './CellsNotice';
 import { CellsSweep } from '../board/CellsSweep';
 import { layoutSheetView } from './layoutModel';
+import { PageDesignPicker } from './PageDesignSheet';
+import { DESIGN_DEMO_IMAGES, designGalleryDoc } from './designGalleryDoc';
 
 const ACTIONS = ['Mara reads the map.', 'The boat leans into the wind.', 'A light on the far shore.', 'Everyone looks up.'];
 
@@ -169,6 +173,18 @@ const CardDemo: React.FC = () => {
   ) : null;
 };
 
+/** The Page design sheet over the demo's drawn page 1 (composed pages on; young voices: four big cards). */
+const DesignDemo: React.FC<{ kids?: boolean; inArt?: boolean }> = ({ kids, inArt }) => {
+  const doc = React.useMemo(() => designGalleryDoc({ design: kids ? null : { id: 'story_under' }, inArt }), [kids, inArt]);
+  const base = useGalleryStudio(doc, 'allowance', undefined, DESIGN_DEMO_IMAGES);
+  const studio = React.useMemo(() => ({ ...base, caps: { ...base.caps, composedPages: true, ...(kids ? { youngCreator: true as const } : {}) } }), [base, kids]);
+  return (
+    <Frame className="max-w-[34rem]">
+      <PageDesignPicker studio={studio} />
+    </Frame>
+  );
+};
+
 export function LayoutGallery() {
   return (
     <div className="grid min-w-0 gap-5" data-testid="layout-gallery">
@@ -201,6 +217,15 @@ export function LayoutGallery() {
       </Demo>
       <Demo title="The same on an own key: the redraw in dollars.">
         <NoticeDemo pageId="pg_3" who="own-key" />
+      </Demo>
+      <Demo title="Page design: every card is page 1 in that design (paper, margins, page numbers, words under the art). Fine-tune changes the design on the pages; free, with Undo.">
+        <DesignDemo />
+      </Demo>
+      <Demo title="Page design for young voices: four big cards, Picture book first, no fine-tune rows.">
+        <DesignDemo kids />
+      </Demo>
+      <Demo title="Words lettered into the pictures stay there: the designs dress the paper and margins, and there is no Words row.">
+        <DesignDemo inArt />
       </Demo>
     </div>
   );

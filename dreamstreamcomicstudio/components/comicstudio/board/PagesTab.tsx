@@ -61,6 +61,7 @@ import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
 import { BookLayoutRow } from './BookLayoutRow';
+import { PageDesignRow } from './PageDesignEntry';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
@@ -1187,6 +1188,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         onDensity={setDensity}
       />
       <BookLayoutRow studio={studio} doc={doc} />
+      <PageDesignRow studio={studio} doc={doc} />
       {notice && (
         <p role="status" className="rounded-xl bg-[var(--ds-well)] px-3 py-2 text-[12px] text-[var(--ds-ink)]">
           {notice}
