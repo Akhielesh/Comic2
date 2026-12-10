@@ -46,6 +46,7 @@ import { getPrivateProfile, getPublicProject, incrementViewCount } from './servi
 import { queueChatSeed, setPendingChatModel } from './services/chatStorage';
 import { getLocalOwner } from './services/localOwner';
 import { captureInviteCodeFromUrl, clearPendingInviteCode, getPendingInviteCode, redeemInvite } from './services/invites';
+import { appleSignInAvailable } from './services/appleSignIn';
 import { persistUiState } from './services/viewState';
 import { isSettingsTab, type SettingsTab } from './components/settingsTabs';
 import {
@@ -1492,6 +1493,7 @@ const App: React.FC = () => {
               returnToWorkspace={currentView === 'images' ? 'images' : currentView === 'chat'
                 ? (new URLSearchParams(window.location.search).get('voice') === '1' ? 'voice' : 'chat') : undefined}
               pendingInviteCode={getPendingInviteCode()}
+              checkAppleAvailability={appleSignInAvailable}
               onLoginSuccess={() => {
                 if (pendingReaderTarget) {
                   const target = pendingReaderTarget;

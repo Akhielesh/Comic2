@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+// Continue with Apple on the sign-in card (docs/features/sign-in-with-apple.md): hidden until the backend says the
+// owner configured it, Apple's black-or-white button above Google's, the same verification challenge, the profile
+// step for a new account (Apple's first-time name, the Hide My Email words) and the existing-account way out.
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(), signOut: vi.fn() }));
+const apple = vi.hoisted(() => ({ start: vi.fn(), pending: vi.fn(), complete: vi.fn(), cancel: vi.fn(), captcha: { on: false } }));
+vi.mock('../services/supabase', () => ({
+  supabase: { auth, rpc: vi.fn() },
+  getAuthPersistMode: () => 'local',
+  setAuthPersistMode: vi.fn(),
+  getAuthRedirectUrl: () => 'https://dreamstreamstudio.ai/auth/callback'
+}));
+vi.mock('../services/googleSignIn', () => ({ googleSignInAvailable: vi.fn(async () => false), startGoogleSignIn: vi.fn(), pendingGoogleSignIn: () => null, completeGoogleSignIn: vi.fn(), cancelGoogleSignIn: vi.fn() }));
+vi.mock('../services/appleSignIn', () => ({ appleSignInAvailable: vi.fn(), startAppleSignIn: apple.start, pendingAppleSignIn: apple.pending, completeAppleSignIn: apple.complete, cancelAppleSignIn: apple.cancel }));
+vi.mock('./Turnstile', () => ({ Turnstile: () => null, resetTurnstile: vi.fn() }));
+vi.mock('../services/clientConfig', () => ({ turnstileEnabled: () => apple.captcha.on, buildApiUrl: (p: string) => p }));
+
+import { AuthPage } from './AuthPage';
+import { googleSignInAvailable } from '../services/googleSignIn';
+import { APPLE_BUTTON } from './AppleSignInButton';
+
+const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const available = async () => true;
+const page = (props: Partial<React.ComponentProps<typeof AuthPage>> = {}) =>
+  render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} {...props} />);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  apple.pending.mockReturnValue(null);
+  apple.captcha.on = false;
+});
+afterEach(cleanup);
+
+describe('Continue with Apple', () => {
+  it('is absent until the app passes the check and the backend says Apple is configured', async () => {
+    page();
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Continue with Apple' })).toBeNull();
+    cleanup();
+    page({ checkAppleAvailability: async () => false });
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Continue with Apple' })).toBeNull();
+    expect(screen.queryByText('Or continue with email')).toBeNull();
+  });
+
+  it("sits above Google in Apple's ink-on-paper colours and starts with the requested workspace", async () => {
+    vi.mocked(googleSignInAvailable).mockResolvedValueOnce(true);
+    page({ initialMode: 'signup', returnToWorkspace: 'voice', checkAppleAvailability: available });
+    const button = await screen.findByRole('button', { name: 'Continue with Apple' });
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
+    expect(button.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const cls of APPLE_BUTTON.split(' ')) expect(button.className.split(/\s+/)).toContain(cls);
+    expect(button.className).not.toContain('--ds-on-accent');
+    expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('Or continue with email')).toBeInTheDocument();
+    fireEvent.click(button);
+    await settle();
+    expect(apple.start).toHaveBeenCalledWith('voice', undefined);
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to Apple…');
+    expect(google).toBeDisabled();
+  });
+
+  it('asks for the verification challenge first, exactly as Google does', async () => {
+    apple.captcha.on = true;
+    page({ checkAppleAvailability: available });
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue with Apple' }));
+    await settle();
+    expect(apple.start).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the verification challenge.');
+  });
+
+  it("finishes a new account with Apple's first-time name and says the address is Apple's private relay", async () => {
+    apple.pending.mockReturnValue('ready');
+    apple.complete.mockResolvedValueOnce({ needsProfile: true, firstName: 'Ada', lastName: 'Lovelace', email: 'x1y2@privaterelay.appleid.com', privateEmail: true });
+    page({ checkAppleAvailability: available });
+    await settle();
+    expect(screen.getByRole('heading', { level: 1, name: 'Finish your Apple signup' })).toBeInTheDocument();
+    expect(screen.getByText(/Apple is hiding your email\. We will write to you through Apple's private address, x1y2@privaterelay\.appleid\.com\./)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^First name/)).toHaveValue('Ada');
+    expect(screen.getByLabelText(/^Last name/)).toHaveValue('Lovelace');
+    expect(screen.queryByRole('radiogroup', { name: 'Sign in or join' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue with Apple' })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'ada_l' } });
+    fireEvent.change(screen.getByLabelText(/^Date of birth/), { target: { value: '2000-03-14' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I accept the Terms/ }));
+    apple.complete.mockResolvedValueOnce({ needsProfile: false, destination: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await settle();
+    expect(apple.complete).toHaveBeenLastCalledWith({ firstName: 'Ada', lastName: 'Lovelace', username: 'ada_l', dob: '2000-03-14', acceptedTerms: true });
+  });
+
+  it('names a verified, shared address plainly and lets the person go back to the other ways in', async () => {
+    apple.pending.mockReturnValue('ready');
+    apple.complete.mockResolvedValueOnce({ needsProfile: true, firstName: '', lastName: '', email: 'ada@icloud.com', privateEmail: false });
+    page({ checkAppleAvailability: available });
+    await settle();
+    expect(screen.getByText('Apple verified ada@icloud.com. Complete your profile to open the studio.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use another sign-in method' }));
+    expect(apple.cancel).toHaveBeenCalledOnce();
+    expect(screen.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+  });
+
+  it('offers the existing account when the address already has one, and says a cancel calmly', async () => {
+    apple.pending.mockReturnValue('ready');
+    apple.complete.mockRejectedValueOnce(Object.assign(new Error('This email already has an account. Use your existing sign-in method.'), { code: 'email-conflict' }));
+    page({ checkAppleAvailability: available });
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('This email already has an account.');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with my existing account' }));
+    expect(screen.queryByRole('button', { name: 'Sign in with my existing account' })).toBeNull();
+    cleanup();
+    apple.pending.mockReturnValue('error');
+    page({ checkAppleAvailability: available });
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('Apple sign-in was cancelled or expired. Try again or use email.');
+  });
+});
