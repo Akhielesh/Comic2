@@ -45,6 +45,7 @@ export type EmailTemplateName =
   | 'access-requested'
   | 'welcome'
   | 'signin-alert'
+  | 'account-deletion'
   | 'auth-confirm-signup'
   | 'auth-magic-link'
   | 'auth-recovery'
@@ -78,6 +79,8 @@ export const TEMPLATE_KIND: Record<EmailTemplateName, EmailKind> = {
   'access-requested': 'essential',
   welcome: 'essential',
   'signin-alert': 'essential',
+  // The one notice a deletion request sends: when it becomes permanent and how to cancel (owner decision 29).
+  'account-deletion': 'essential',
   'auth-confirm-signup': 'essential',
   'auth-magic-link': 'essential',
   'auth-recovery': 'essential',
@@ -115,6 +118,8 @@ export const SENDER_ROLE: Record<EmailTemplateName, SenderRole> = {
   'access-requested': 'notifications',
   welcome: 'hello',
   'signin-alert': 'notifications',
+  // Replies reach a person: someone who did not ask for this needs help, not a no-reply box.
+  'account-deletion': 'notifications',
   'auth-confirm-signup': 'no-reply',
   'auth-magic-link': 'no-reply',
   'auth-recovery': 'no-reply',
@@ -339,6 +344,30 @@ const signinAlert: Renderer = (params, brand) => {
     content: heading('New sign-in') + paragraph(escapeHtml(intro)) + (details.length ? infoBox(details.map(escapeHtml).join('<br/>')) : '') +
       paragraph(next) + button('Review your account', url) + linkFallback(url) + muted(`If you cannot sign in, contact ${escapeHtml(brand.supportEmail)}.`),
     text: [intro, details.join('\n'), next, `Review your account: ${url}`, `If you cannot sign in, contact ${brand.supportEmail}.`].filter(Boolean).join('\n\n')
+  };
+};
+
+/**
+ * Sent once when someone asks to delete their account (owner decision 29; docs/features/account-deletion.md). Says what
+ * already happened (signed out, public comics hidden), the day it becomes permanent (`purgeDate`, words the server
+ * formats from the UTC day) and the one way to cancel: sign back in and choose Keep my account (`signInUrl`). Plain,
+ * no receipt pixel, nothing to sell.
+ */
+const accountDeletion: Renderer = (params, brand) => {
+  const date = (params.purgeDate || '').trim() || 'in 30 days';
+  const on = /^in /.test(date) ? date : `on ${date}`;
+  const intro = `You asked us to delete your ${brand.productName} account. You were signed out everywhere, and your public comics and share links stopped working.`;
+  const when = `Your account and everything in it will be permanently deleted ${on}. After that it can’t be brought back.`;
+  const cancel = 'Changed your mind? Sign back in before then and choose Keep my account: everything comes back as it was.';
+  const url = params.signInUrl && safeUrl(params.signInUrl) !== '#' ? params.signInUrl : brand.appUrl;
+  const notYou = `If you didn’t ask for this, sign in now and choose Keep my account, then change your password. You can also contact ${brand.supportEmail}.`;
+  return {
+    subject: `Your ${brand.productName} account will be deleted ${on}`,
+    preheader: 'Sign back in before then to keep it.',
+    content: heading('Your account is set to be deleted') + paragraph(greetName(params)) + paragraph(escapeHtml(intro)) +
+      infoBox(escapeHtml(when)) + paragraph(escapeHtml(cancel)) + button('Sign in to keep my account', url) + linkFallback(url) +
+      muted(escapeHtml(notYou)),
+    text: [greetNameText(params), intro, when, cancel, `Sign in to keep my account: ${url}`, notYou].join('\n\n')
   };
 };
 
@@ -653,6 +682,7 @@ const RENDERERS: Record<EmailTemplateName, Renderer> = {
   'access-requested': accessRequested,
   welcome,
   'signin-alert': signinAlert,
+  'account-deletion': accountDeletion,
   'auth-confirm-signup': authConfirmSignup,
   'auth-magic-link': authMagicLink,
   'auth-recovery': authRecovery,
@@ -673,7 +703,7 @@ const RENDERERS: Record<EmailTemplateName, Renderer> = {
  * admin preview and Postmark product updates keep only those on our own origins and always leave
  * out bodyHtml (./links.ts). Auth-hook extras: codeFirst (auth-magic-link),
  * emailChangeStep / currentEmail / bothRequired (auth-email-change), notice / email / oldEmail /
- * oldPhone / phone / provider / factorType (auth-security-notice).
+ * oldPhone / phone / provider / factorType (auth-security-notice), purgeDate / signInUrl (account-deletion).
  */
 // Receipt controls never turn authentication or marketing campaign templates into tracking surfaces.
 const safeReceiptUrl = (value?: string): string | undefined => {
@@ -701,7 +731,8 @@ export const renderEmail = (
     'access-requested': 'You received this receipt because this address was submitted on the Comic Studio interest form.',
     'newsletter-confirm': 'You received this message because someone requested product updates for this address.',
     'beta-invite': 'You received this invitation because the sender selected this address.',
-    'auth-invite': 'You received this invitation because the sender selected this address.'
+    'auth-invite': 'You received this invitation because the sender selected this address.',
+    'account-deletion': 'You received this notice because someone asked to delete the account that uses this address.'
   };
   const footerNotice = marketing ? `You subscribed to ${brand.productName} updates.` : reasons[name] ?? `This is a required ${brand.productName} account notification.`;
   const granted = name === 'beta-invite' ? parseStudioIds(params.studios) : [];
