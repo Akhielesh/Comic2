@@ -1,0 +1,281 @@
+// The cast Table read on the server (TR-1; owner decision 23). The voice provider is always a fake: never a paid call.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
+import type { ComicDoc } from '../../../../shared/comic/doc.js';
+import { tableReadStatus } from '../../../../shared/comic/tableRead.js';
+import { startAction } from '../jobs.js';
+import { fakeBilling, newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
+import { recoveryOps } from '../session.js';
+import { createDirectorTurn } from '../tools.js';
+import { readerToolGroup } from '../tools/reader.js';
+import type { StudioKeys } from '../types.js';
+import { quoteTableRead, resetAudioStoreCheckForTests, setTableReadDepsForTests, TABLE_READ_LEASE_MS } from './run.js';
+import { parseVoiceAnswer, voicePrompt, VoiceError } from './voice.js';
+import { pcmToWav, toWav, wavDurationMs } from './wav.js';
+
+const CAPS: StudioCaps = { ...DEFAULT_CAPS, tableRead: true };
+const PLATFORM: StudioKeys = { gemini: { key: 'gem-test', byok: false } };
+
+/** One second of silence as the provider sends it (24 kHz, 16-bit mono PCM), with its usage. */
+const PCM = Buffer.alloc(48_000);
+const answer = () => ({
+  candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: PCM.toString('base64') } }] } }],
+  usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 25 }
+});
+const ok = () => new Response(JSON.stringify(answer()), { status: 200, headers: { 'content-type': 'application/json' } });
+
+const settledDoc = (): ComicDoc => {
+  const doc = plannedDoc();
+  doc.planStatus = 'approved';
+  return doc;
+};
+
+let calls: { body: { contents: { parts: { text: string }[] }[]; generationConfig: { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: string } } } } } }[];
+const fetchWith = (reply: (i: number) => Response | Promise<Response>) =>
+  vi.fn(async (_url: unknown, init?: { body?: string }) => {
+    calls.push({ body: JSON.parse(String(init?.body)) });
+    return reply(calls.length - 1);
+  }) as unknown as typeof fetch;
+
+const setup = (opts: { doc?: ComicDoc; keys?: StudioKeys; caps?: StudioCaps; billing?: ReturnType<typeof fakeBilling> } = {}) => {
+  const session = newSession(opts.doc ?? settledDoc());
+  const billing = opts.billing ?? fakeBilling();
+  const ctx = testContext(session, { keys: opts.keys ?? PLATFORM, caps: opts.caps ?? CAPS, billing });
+  return { session, ctx, billing };
+};
+
+const record = async (ctx: ReturnType<typeof setup>['ctx'], extra: Record<string, unknown> = {}) => {
+  const lang = ctx.session.doc.format.language;
+  const quotedUsd = quoteTableRead(ctx, lang).usd;
+  const started = await startAction(ctx, { type: 'table_read', lang, quotedUsd, ...extra } as never, { confirmed: true });
+  await started.done;
+  return started;
+};
+
+beforeEach(() => {
+  calls = [];
+  resetAudioStoreCheckForTests();
+  setTableReadDepsForTests({ fetch: fetchWith(() => ok()), sleep: async () => undefined });
+  for (const level of ['info', 'warn', 'log', 'error'] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
+});
+afterEach(() => {
+  setTableReadDepsForTests(null);
+  vi.restoreAllMocks();
+});
+
+describe('Table read: only the person’s Approve starts it', () => {
+  it('refuses a Director turn, a plan step and an unconfirmed ask: nothing reserved, nothing voiced', async () => {
+    const { ctx, billing } = setup();
+    const lang = ctx.session.doc.format.language;
+    const quotedUsd = quoteTableRead(ctx, lang).usd;
+    const director = await startAction(ctx, { type: 'table_read', lang, quotedUsd }, { confirmed: true, collectCard: () => undefined });
+    expect(director.outcome).toMatchObject({ status: 'blocked' });
+    const plan = await startAction(ctx, { type: 'table_read', lang, quotedUsd }, { confirmed: true, planStep: true });
+    expect(plan.outcome).toMatchObject({ status: 'blocked' });
+    expect(billing.reserves).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+    expect(ctx.session.doc.tableRead).toBeUndefined();
+  });
+
+  it('a price that grew past the quote asks again (no recording)', async () => {
+    const doc = settledDoc();
+    // Long lines, so the read costs more than the one-cent tolerance of a stale quote.
+    for (const page of doc.pages) for (const panel of page.panels) for (const line of panel.lines) line.text = 'and then the long night went on '.repeat(40).trim();
+    const { ctx, billing } = setup({ doc });
+    expect(quoteTableRead(ctx, 'en').usd).toBeGreaterThan(0.02);
+    const out = await startAction(ctx, { type: 'table_read', lang: 'en', quotedUsd: 0.000001 }, { confirmed: true });
+    expect(out.outcome.status).toBe('gated');
+    expect(billing.reserves).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('an own-key person without a Gemini key of their own is told why, and nothing is spent', async () => {
+    const { ctx, billing } = setup({ caps: { ...CAPS, byok: true } });
+    const out = await startAction(ctx, { type: 'table_read', lang: 'en', quotedUsd: 1 }, { confirmed: true });
+    expect(out.outcome).toMatchObject({ status: 'blocked' });
+    expect(out.outcome.message).toMatch(/Gemini key/);
+    expect(billing.reserves).toHaveLength(0);
+  });
+
+  it('the kill switch and an unsettled story offer nothing', async () => {
+    const off = setup({ caps: { ...CAPS, tableRead: false } });
+    expect((await startAction(off.ctx, { type: 'table_read', lang: 'en', quotedUsd: 1 }, { confirmed: true })).outcome.status).toBe('blocked');
+    const draft = plannedDoc();
+    const early = setup({ doc: draft });
+    expect((await startAction(early.ctx, { type: 'table_read', lang: 'en', quotedUsd: 1 }, { confirmed: true })).outcome.message).toMatch(/settled/);
+  });
+});
+
+describe('Table read: recording', () => {
+  it('records every line once, in voices that stay, charges what was used and says so', async () => {
+    const { ctx, billing } = setup();
+    const before = tableReadStatus(ctx.session.doc);
+    expect(before.missing).toHaveLength(5); // title, tagline, one line on each of three pages
+    const started = await record(ctx);
+    expect(started.outcome.status).toBe('started');
+    const doc = ctx.session.doc;
+    const after = tableReadStatus(doc);
+    expect(after.current).toHaveLength(5);
+    expect(after.changed).toHaveLength(0);
+    expect(calls).toHaveLength(5);
+    expect(billing.settled).toHaveLength(5);
+    // The cast it recorded with is stored: Maya keeps her voice from now on.
+    expect(doc.tableRead?.cast.c_maya).toBe(before.cast.find((m) => m.id === 'c_maya')?.voice);
+    expect(doc.tableRead?.editions.en.run).toBeUndefined();
+    const spend = doc.spend.entries.find((e) => e.kind === 'table_read');
+    expect(spend?.usd).toBeGreaterThan(0);
+    expect(spend?.estimated).toBe(false);
+    const last = doc.conversation[doc.conversation.length - 1];
+    expect(last.text).toMatch(/table read is ready/);
+    expect(last.nextSteps?.[0]?.client).toEqual({ type: 'open_reader', tableRead: true });
+    // Each line was acted: a shout or a whisper is told so, the narrator reads the title.
+    expect(calls[0].body.contents[0].parts[0].text).toMatch(/^Announce the title/);
+  });
+
+  it('records again only what changed, and removes the old recording', async () => {
+    const { ctx } = setup();
+    await record(ctx);
+    const oldPath = ctx.session.doc.tableRead!.editions.en.clips.ln_2_2.path;
+    calls = [];
+    ctx.session.commit([{ op: 'line', pageId: 'pg_2', panelId: 'pn_2_2', id: 'ln_2_2', patch: { text: 'Hold the gate!' } } as never]);
+    const status = tableReadStatus(ctx.session.doc);
+    expect(status.changed).toEqual(['ln_2_2']);
+    await record(ctx);
+    expect(calls).toHaveLength(1);
+    const clip = ctx.session.doc.tableRead!.editions.en.clips.ln_2_2;
+    expect(clip.path).not.toBe(oldPath);
+    expect(ctx.assetsFake.removed).toContain(oldPath);
+    expect(tableReadStatus(ctx.session.doc).changed).toHaveLength(0);
+    // Up to date: nothing is called, nothing is spent.
+    calls = [];
+    const again = await record(ctx);
+    expect(again.outcome.status).toBe('nothing');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('a line the provider refuses costs nothing and is named; a transient error is tried again', async () => {
+    setTableReadDepsForTests({
+      fetch: fetchWith((i) => (i === 0 ? new Response('busy', { status: 503 }) : i === 2 ? new Response('no', { status: 400 }) : ok())),
+      sleep: async () => undefined
+    });
+    const { ctx, billing } = setup();
+    await record(ctx);
+    const status = tableReadStatus(ctx.session.doc);
+    expect(status.current).toHaveLength(4);
+    expect(status.missing).toHaveLength(1);
+    expect(billing.released).toContain('voice_failed');
+    const last = ctx.session.doc.conversation[ctx.session.doc.conversation.length - 1];
+    expect(last.text).toMatch(/1 line could not be recorded/);
+  });
+
+  it('Stop keeps the lines already being voiced and starts no more; only those count', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    setTableReadDepsForTests({ fetch: fetchWith(async () => (await gate, ok())), sleep: async () => undefined });
+    const { ctx, billing } = setup();
+    const lang = ctx.session.doc.format.language;
+    const started = await startAction(ctx, { type: 'table_read', lang, quotedUsd: quoteTableRead(ctx, lang).usd }, { confirmed: true });
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    ctx.session.abort.abort();
+    release();
+    await started.done;
+    expect(calls).toHaveLength(3);
+    expect(billing.settled).toHaveLength(3);
+    expect(tableReadStatus(ctx.session.doc).current).toHaveLength(3);
+    const last = ctx.session.doc.conversation[ctx.session.doc.conversation.length - 1];
+    expect(last.text).toMatch(/Stopped after 3 of 5 lines/);
+  });
+
+  it('no more credit stops the run and keeps what was recorded', async () => {
+    const { ctx } = setup({ billing: fakeBilling(2) });
+    await record(ctx);
+    expect(calls.length).toBeLessThanOrEqual(2);
+    expect(tableReadStatus(ctx.session.doc).current.length).toBe(calls.length);
+    const last = ctx.session.doc.conversation[ctx.session.doc.conversation.length - 1];
+    expect(last.text).toMatch(/no more credit/);
+  });
+
+  it('storage that refuses audio stops the run before any paid call', async () => {
+    const { ctx, billing } = setup();
+    ctx.assetsFake.saveAudio = async () => {
+      throw new Error('mime type audio/wav is not supported');
+    };
+    await record(ctx);
+    expect(billing.reserves).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+    expect(ctx.session.doc.conversation.at(-1)?.text).toMatch(/can’t save its recordings yet/);
+  });
+
+  it('Do these lines again records only those lines, as a small direct ask', async () => {
+    const { ctx } = setup();
+    await record(ctx);
+    calls = [];
+    const keys = ['ln_1_2'];
+    const started = await startAction(ctx, { type: 'table_read_redo', lang: 'en', keys, quotedUsd: quoteTableRead(ctx, 'en', keys).usd }, { confirmed: true });
+    await started.done;
+    expect(calls).toHaveLength(1);
+    expect(ctx.session.doc.conversation.at(-1)?.text).toMatch(/Recorded 1 line again/);
+  });
+
+  it('a voice picked for someone is theirs (free), and their lines become changed', async () => {
+    const { ctx } = setup();
+    await record(ctx);
+    const maya = tableReadStatus(ctx.session.doc).cast.find((m) => m.id === 'c_maya')!;
+    const other = ['Puck', 'Kore', 'Fenrir'].find((v) => v !== maya.voice && !tableReadStatus(ctx.session.doc).cast.some((m) => m.voice === v))!;
+    const out = await startAction(ctx, { type: 'table_read_voice', id: 'c_maya', voice: other }, { confirmed: true });
+    expect(out.outcome.status).toBe('done');
+    expect(ctx.session.doc.tableRead?.cast.c_maya).toBe(other);
+    expect(tableReadStatus(ctx.session.doc).changed.sort()).toEqual(['ln_1_2', 'ln_2_2']);
+    // Someone else's voice is refused (everyone sounds different).
+    const taken = tableReadStatus(ctx.session.doc).cast.find((m) => m.id === 'c_arjun')!.voice;
+    expect((await startAction(ctx, { type: 'table_read_voice', id: 'c_maya', voice: taken }, { confirmed: true })).outcome.status).toBe('blocked');
+  });
+
+  it('a restart after the lease ends the run and keeps every recorded line', () => {
+    const doc = settledDoc();
+    doc.tableRead = { cast: {}, editions: { en: { clips: {}, run: { total: 5, done: 2, failed: 0, leaseUntil: 1000 } } } };
+    expect(recoveryOps(doc, { now: 1000 + TABLE_READ_LEASE_MS, allInFlight: true })).toContainEqual({ op: 'table_read', patch: { lang: 'en', run: null } });
+  });
+});
+
+describe('Table read: the Director only offers it', () => {
+  it('offer_table_read adds the chip to the sheet and records nothing', async () => {
+    const { ctx, billing } = setup();
+    const turn = createDirectorTurn({ userText: 'can I hear it read?' });
+    const tool = readerToolGroup.tools(ctx, turn).find((t) => t.spec.function.name === 'offer_table_read');
+    expect(tool).toBeDefined();
+    const said = await tool!.execute({});
+    expect(said).toMatch(/approves it themselves/);
+    expect(turn.nextSteps.map((s) => s.client)).toContainEqual({ type: 'open_reader', tableRead: true });
+    expect(billing.reserves).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('is not offered with an approval open, or with the switch off', () => {
+    const open = setup();
+    open.session.doc.gate = { id: 'g1', status: 'open' } as never;
+    const names = readerToolGroup.tools(open.ctx, createDirectorTurn()).map((t) => t.spec.function.name);
+    expect(names).not.toContain('offer_table_read');
+    const off = setup({ caps: { ...CAPS, tableRead: false } });
+    expect(readerToolGroup.tools(off.ctx, createDirectorTurn()).map((t) => t.spec.function.name)).not.toContain('offer_table_read');
+  });
+});
+
+describe('Table read audio and provider answers', () => {
+  it('PCM becomes a WAV of the right length; a WAV is kept as it is', () => {
+    const wav = pcmToWav(PCM, 24_000);
+    expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(wavDurationMs(wav)).toBe(1000);
+    expect(toWav(PCM, 'audio/L16;codec=pcm;rate=24000')?.ms).toBe(1000);
+    expect(toWav(wav, 'audio/wav')?.wav).toBe(wav);
+    expect(toWav(Buffer.alloc(0), 'audio/wav')).toBeNull();
+  });
+
+  it('reads the audio and usage, and names an answer with no audio', () => {
+    const r = parseVoiceAnswer(answer());
+    expect(r.audio.length).toBe(PCM.length);
+    expect(r).toMatchObject({ promptTokens: 30, audioTokens: 25 });
+    expect(() => parseVoiceAnswer({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] })).toThrow(VoiceError);
+    expect(voicePrompt('Whisper, quietly and close.', ' Over here ')).toBe('Whisper, quietly and close: Over here');
+  });
+});

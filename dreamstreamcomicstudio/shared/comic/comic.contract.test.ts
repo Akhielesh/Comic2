@@ -2026,6 +2026,7 @@ describe('Ship 2 contract (K2a)', () => {
       // A page design (LAY-4): book metadata, like the lettering style.
       pageDesign: { id: 'story_under' },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
+      tableRead: { cast: { narrator: 'Sulafat' }, editions: {} },
       // A plan of work (excluded: a forward-only record of approved spending).
       workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 }
     });

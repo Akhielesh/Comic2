@@ -1,0 +1,111 @@
+// The cast Table read in the reader (TR-1): a line with a recording plays it through the one speech owner (never over
+// the device's voice), at the person's speed, the next line fetched ahead; a recording that will not play falls back
+// to the device's voice.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { resetSpeechForTests, speak } from '../../../services/speech';
+import type { BookView } from './readerLayout';
+import type { ReaderEvent } from './readerMachine';
+import type { NarrationLine, NarrationVoice } from './narration';
+import { useNarration, type UseNarrationArgs } from './useNarration';
+
+type FakeAudio = { src: string; playbackRate: number; volume: number; onended: (() => void) | null; onerror: (() => void) | null; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> };
+const audios: FakeAudio[] = [];
+const spoken: { text: string; onend?: () => void }[] = [];
+const fetched: string[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal('Audio', class {
+    src = '';
+    playbackRate = 1;
+    volume = 1;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    play = vi.fn(() => Promise.resolve());
+    pause = vi.fn();
+    constructor() {
+      audios.push(this as unknown as FakeAudio);
+    }
+  });
+  vi.stubGlobal('speechSynthesis', { getVoices: () => [], speak: vi.fn((u: { text: string }) => spoken.push(u)), cancel: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (fetched.push(url), new Response(new Blob(['RIFF']), { status: 200 }))));
+  URL.createObjectURL = vi.fn((b: Blob) => `blob:${b.size}`) as unknown as typeof URL.createObjectURL;
+  URL.revokeObjectURL = vi.fn();
+  audios.length = 0;
+  spoken.length = 0;
+  fetched.length = 0;
+  resetSpeechForTests();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const L = (id: string, text: string): NarrationLine => ({ id: `1:${id}`, itemIndex: 1, lineId: id, kind: 'speech', text });
+const SCRIPT = [L('a', 'Wait for me!'), L('b', 'Too slow'), L('c', 'Hush')];
+const VIEWS = [{ key: 'v1', items: [1], slots: [] }, { key: 'end', items: [], slots: [] }] as unknown as BookView[];
+const VOICES: NarrationVoice[] = [{ name: 'Ava', lang: 'en-US', localService: true, default: true }];
+const CLIPS: Record<string, string> = { a: 'https://signed/a.wav', b: 'https://signed/b.wav' };
+
+const setup = (over: Partial<UseNarrationArgs<NarrationVoice>> = {}) => {
+  const dispatch = vi.fn<(e: ReaderEvent) => void>();
+  const args: UseNarrationArgs<NarrationVoice> = {
+    script: SCRIPT,
+    voices: VOICES,
+    lang: 'en',
+    speed: 1.25,
+    views: VIEWS,
+    view: 0,
+    layout: 'single',
+    phase: 'reading',
+    settled: true,
+    dispatch,
+    clipFor: (line) => (line.lineId && CLIPS[line.lineId] ? { key: line.lineId, url: CLIPS[line.lineId] } : undefined),
+    ...over
+  };
+  return renderHook(() => useNarration(args));
+};
+
+describe('useNarration with the cast’s recordings', () => {
+  it('plays the recording at the person’s speed, fetches the next ahead, then moves on', async () => {
+    const hook = setup();
+    act(() => hook.result.current.play());
+    const player = audios[0];
+    expect(player.src).toBe('https://signed/a.wav');
+    expect(player.playbackRate).toBe(1.25);
+    expect(spoken).toHaveLength(0);
+    expect(fetched).toContain('https://signed/b.wav');
+    await act(async () => player.onended?.());
+    expect(hook.result.current.line?.lineId).toBe('b');
+  });
+
+  it('a line with no recording is read by the device’s voice; the device speaking stops the recording', async () => {
+    const hook = setup();
+    act(() => hook.result.current.play());
+    await act(async () => audios[0].onended?.());
+    await act(async () => audios[0].onended?.());
+    expect(hook.result.current.line?.lineId).toBe('c');
+    expect(spoken.map((u) => u.text)).toEqual(['Hush']);
+    // One owner: speech started by anyone stops the clip player.
+    const again = setup();
+    act(() => again.result.current.play());
+    const player = audios[0];
+    act(() => void speak([{ text: 'Listen', lang: 'en' }]));
+    expect(player.pause).toHaveBeenCalled();
+  });
+
+  it('a recording that will not play falls back to the device’s voice for that line', async () => {
+    const hook = setup();
+    act(() => hook.result.current.play());
+    await act(async () => audios[0].onerror?.());
+    expect(spoken.map((u) => u.text)).toEqual(['Wait for me!']);
+    expect(hook.result.current.line?.lineId).toBe('a');
+  });
+
+  it('with no device voice, a line the cast did not record is skipped', async () => {
+    const hook = setup({ voices: [] });
+    act(() => hook.result.current.play());
+    await act(async () => audios[0].onended?.());
+    await act(async () => audios[0].onended?.());
+    expect(spoken).toHaveLength(0);
+    expect(hook.result.current.status).toBe('idle');
+  });
+});
