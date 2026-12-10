@@ -51,6 +51,8 @@ export interface LayoutModeProps {
   /** The doc as a gesture leaves it (the page view re-crops live); null when the gesture ends. */
   onPreviewDoc?(doc: ComicDoc | null): void;
   onLeave(): void;
+  /** The panel chosen as the mode opens (the gallery and the QA scene open on one); none by default. */
+  initialPanelId?: string | null;
 }
 
 type Preview = { r: EditOk; panelId?: string };
@@ -58,12 +60,12 @@ type Preview = { r: EditOk; panelId?: string };
 const POPOVER_W = 288;
 const GAP = 8;
 
-export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave }) => {
+export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId }) => {
   const doc = studio.doc;
   const { kids, drawn, compose } = view;
   const words = layoutWords(kids);
   const edit = useTimelineEdit(studio);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => (initialPanelId && page.panels.some((p) => p.id === initialPanelId) ? initialPanelId : null));
   const [handle, setHandle] = useState<Handle | undefined>(undefined);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [notice, setNotice] = useState<string>('');

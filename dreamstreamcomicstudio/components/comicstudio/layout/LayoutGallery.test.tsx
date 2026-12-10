@@ -1,7 +1,8 @@
 // Gallery demo "Page layouts" (LAY-1): the Layout sheet undrawn, drawn (on the allowance and on an own key) and for
 // kids, the family sheet and the layout card, on a synthetic comic; drawn to the layout (LAY-2): the cells sweep, the
-// loose notice and the off notice. Nothing is sent, nothing spends, no colour sits on or beside the price, and people
-// on the allowance never read a $.
+// loose notice and the off notice; shape it by hand (LAY-3): Layout mode on a drawn page, a panel reshaped past its
+// drawing with its redraw in usage and in dollars, the kids' bar and the reading-order note. Nothing is sent, nothing
+// spends, no colour sits on or beside the price, and people on the allowance never read a $.
 
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +11,9 @@ import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtu
 import { isComposed } from '../../../shared/comic/composition/family';
 import { layoutSheetView } from './layoutModel';
 import { cellsMode, guideVerdictOf } from '../../../shared/comic/composition/cells';
-import { CELLS_DEMO_PAGES, cellsDemoDoc, LayoutGallery, layoutGalleryDoc } from './LayoutGallery';
+import { CELLS_DEMO_PAGES, cellsDemoDoc, handLayoutDemoDoc, LayoutGallery, layoutGalleryDoc } from './LayoutGallery';
+import { layoutModeOf, readingOrderNote } from '../../../shared/comic/editor/handLayout';
+import { fitViewOf } from './layoutModeModel';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-gallery' } }) }));
 
@@ -77,6 +80,36 @@ describe('Page layouts gallery demo', () => {
     expect(usage.textContent).not.toContain('$');
     expect(within(dollars).getByTestId('cells-redraw').textContent).toMatch(/\$\d/);
     for (const notice of [loose, usage, dollars]) expect(notice.innerHTML).not.toMatch(COLOUR);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('shape it by hand: Layout mode on a drawn page, a reshaped panel’s redraw in usage or dollars, kids, the order note', () => {
+    const fits = handLayoutDemoDoc();
+    expect(layoutModeOf(fits, fits.pages[0], { composedPages: true })).toMatchObject({ on: true, drawn: true });
+    expect(fits.pages[0].panels.map((p) => fitViewOf(fits, fits.pages[0], p.id, false)?.fits)).toEqual([true, true, true]);
+    const reshaped = handLayoutDemoDoc('reshaped');
+    expect(fitViewOf(reshaped, reshaped.pages[0], reshaped.pages[0].panels[1].id, false)?.fits).toBe(false);
+    const order = handLayoutDemoDoc('order');
+    expect(readingOrderNote(order, order.pages[0])?.text).toBe('Readers may read panel 3 before panel 2');
+
+    showUsagePrices(1);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    render(<LayoutGallery />);
+    const root = screen.getByTestId('layout-gallery');
+    const modes = within(root).getAllByTestId('layout-mode');
+    expect(modes).toHaveLength(5);
+    const bars = within(root).getAllByTestId('layout-bar');
+    expect(bars).toHaveLength(5);
+    const [plain, usage, dollars, kids, ordered] = bars;
+    expect(within(plain).getByTestId('layout-fit-word').textContent).toBe('Panel 2 · Fits the drawing');
+    expect(within(usage).getByTestId('layout-fit-word').textContent).toBe('Panel 2 · Needs a redraw to fit');
+    expect(within(usage).getByTestId('layout-redraw-panel').textContent).toMatch(/^Redraw panel 2 to fit · .*usage/);
+    expect(usage.textContent).not.toContain('$');
+    expect(within(dollars).getByTestId('layout-redraw-panel').textContent).toMatch(/\$\d/);
+    expect(kids.getAttribute('data-kids')).toBe('true');
+    expect(Array.from(kids.querySelectorAll('[data-tool]')).map((b) => b.getAttribute('data-tool'))).toEqual(['bigger', 'split', 'join', 'more']);
+    expect(within(ordered).getByTestId('layout-order-note').textContent).toContain('Readers may read panel 3 before panel 2');
+    for (const bar of bars) expect(bar.innerHTML).not.toMatch(COLOUR);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
