@@ -87,6 +87,18 @@ export function libraryLayoutsOffer(doc: ComicDoc, kids: boolean): { id: Origina
   return { id, family: o.family, variety: o.variety, title: o.title };
 }
 
+/** A design's name in a sentence: an Original's is "the pages of Hat Shop" (its card says "As in Hat Shop"). */
+export const designNameOf = (id: PageDesignId): string => (isLibraryDesign(id) ? `the pages of ${ORIGINAL_DESIGNS[id].title}` : designEntry(id).label);
+
+/** The page design row of the layout card in chat (LAY-5, set_page_design): page 1 before and after, and their names
+ *  ("As in Hat Shop", "Studio"; Classic for the pages as drawn). Undefined when the change left the design alone. */
+export function designChangeRow(doc: ComicDoc, card: { design?: { before: PageDesign | null; after: PageDesign | null } }): { before: { label: string; doc: ComicDoc }; after: { label: string; doc: ComicDoc } } | undefined {
+  const d = card.design;
+  if (!d) return undefined;
+  const side = (design: PageDesign | null) => ({ label: designEntry(design?.id ?? 'classic').label, doc: withDesign(doc, design) });
+  return { before: side(d.before), after: side(d.after) };
+}
+
 /** The cards, in the catalog's order (young voices: Picture book, Studio, Classic and Poster, big). */
 export function designChoices(doc: ComicDoc, kids: boolean): DesignChoice[] {
   const now = currentDesignId(doc);

@@ -161,3 +161,80 @@ describe('PageDesignPicker', () => {
     expect(await screen.findByText("That design didn't save. Try again.")).toBeTruthy();
   });
 });
+
+describe('From the Library (LAY-5)', () => {
+  const library = () => screen.getByRole('radiogroup', { name: 'From the Library' });
+  const books = () => within(library()).getAllByRole('radio');
+  const book = (id: string) => books().find((c) => c.getAttribute('data-design') === id)!;
+
+  it('lists the nine Originals, each "As in <title>", in their own group; no price', () => {
+    render(<PageDesignPicker studio={studioFor(designGalleryDoc({ design: { id: 'studio' } }))} />);
+    expect(books().map((c) => c.getAttribute('data-design'))).toEqual(['orchard', 'fox', 'table-nine', 'harbor', 'margin', 'parrots', 'glass-hills', 'night-atlas', 'hat-shop']);
+    const labels = books().map((c) => c.getAttribute('aria-label') ?? '');
+    expect(labels.every((t) => /^As in /.test(t))).toBe(true);
+    expect(books().every((c) => (c.textContent ?? '').includes('As in '))).toBe(true);
+    expect(labels.some((t) => t.startsWith('As in Four Letters and a Hat Shop, '))).toBe(true);
+    expect(labels.join(' ')).not.toMatch(/Tide|Bubble/);
+    expect(books().filter((c) => c.getAttribute('aria-checked') === 'true')).toHaveLength(0);
+    // One tab stop per group: the catalog's card on the pages, and the Library's first.
+    expect(books().filter((c) => c.tabIndex === 0)).toEqual([book('orchard')]);
+    expect(within(book('harbor')).getByTestId('design-mini').getAttribute('data-design')).toBe('harbor');
+    expect(screen.getByTestId('library-designs').textContent).not.toMatch(/\$\s?\d|cents?\b/i);
+    expect(screen.queryByTestId('library-layouts-too')).toBeNull();
+  });
+
+  it('a tap dresses every page in that Original’s design: one patch with Undo, said in words', () => {
+    const studio = studioFor(designGalleryDoc({ design: { id: 'studio' } }));
+    render(<PageDesignPicker studio={studio} />);
+    fireEvent.click(book('hat-shop'));
+    expect(calls(studio)).toHaveLength(1);
+    const [ops, opts] = calls(studio)[0];
+    expect(ops[0]).toEqual({ op: 'page_design', design: { id: 'hat-shop' } });
+    expect(opts?.label).toBe('Undo page design');
+    expect(screen.getByRole('status').textContent).toBe('Every page now wears the pages of Four Letters and a Hat Shop.');
+  });
+
+  it('arrows stay within the Library row', () => {
+    const studio = studioFor(designGalleryDoc({ design: { id: 'studio' } }));
+    render(<PageDesignPicker studio={studio} />);
+    book('orchard').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(book('fox'));
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(book('hat-shop'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(book('orchard'));
+    expect(calls(studio)).toHaveLength(0);
+  });
+
+  it('with an Original’s design on the pages: its card is checked and focused, and "Use its layouts too" sets its family (free, Undo)', () => {
+    const studio = studioFor(designGalleryDoc({ design: { id: 'harbor' } }));
+    render(<PageDesignPicker studio={studio} autoFocus />);
+    expect(document.activeElement).toBe(book('harbor'));
+    expect(book('harbor').getAttribute('aria-checked')).toBe('true');
+    const too = screen.getByTestId('library-layouts-too');
+    expect(too.textContent).toBe('Use its layouts too');
+    expect(too.getAttribute('aria-label')).toBe('Use the layouts of The Harbor That Listened too: Cinematic');
+    fireEvent.click(too);
+    const [ops, opts] = calls(studio)[0];
+    expect(ops[0]).toEqual({ op: 'format', patch: { layoutFamily: 'cinematic', layoutVariety: 'steady' } });
+    expect(ops.slice(1).every((o) => o.op === 'page_composition')).toBe(true);
+    expect(opts?.label).toBe('Undo page family');
+    expect(screen.getByRole('status').textContent).toBe('The pages are now laid out Cinematic.');
+  });
+
+  it('no layouts offer once the book wears that family already', () => {
+    const doc = designGalleryDoc({ design: { id: 'harbor' } });
+    doc.format = { ...doc.format, layoutFamily: 'cinematic', layoutVariety: 'steady' };
+    render(<PageDesignPicker studio={studioFor(doc)} />);
+    expect(screen.queryByTestId('library-layouts-too')).toBeNull();
+  });
+
+  it('young voices see all nine too, with kind words', () => {
+    const studio = studioFor(designGalleryDoc({ design: { id: 'picturebook' } }), { ...COMPOSED, youngCreator: true });
+    render(<PageDesignPicker studio={studio} />);
+    expect(books()).toHaveLength(9);
+    expect(screen.getByTestId('library-designs').textContent).toContain('Pages like the books in the Library.');
+    expect(screen.getByTestId('page-design-picker').textContent).not.toMatch(/child|kid|years? old/i);
+  });
+});

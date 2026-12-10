@@ -7,6 +7,9 @@
 //     back). Arrows move between the cards. Classic is the pages as drawn.
 //   • Tweak rows (DesignTweaks) change the design on the pages: free, at once, with Undo.
 //   • Young voices (layoutAudienceOf) see four big cards, Picture book first, and no tweak rows.
+//   • "From the Library" (LAY-5): the nine Studio Originals' own designs, each card "As in <title>" (a snap-scrolling
+//     row on a phone, a grid wider). A pick is free with Undo, then "Use its layouts too" gives the book that Original's
+//     page family (the same ops as the Page family sheet; free, its own Undo). Young voices see all nine too.
 //   • A handmade book or a webtoon has no design (the entry points do not show; the sheet says so if reached).
 //
 // Free and ink only: no price, no spend control, no hue (the paper swatches are the comic's own colour). No timers and
@@ -14,15 +17,18 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
-import { designable, designEntry } from '../../../shared/comic/composition/designs';
+import { designable } from '../../../shared/comic/composition/designs';
 import type { PageDesignId } from '../../../shared/comic/doc';
 import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
 import { MUTED, OVERLINE } from '../../chat/studioDesign';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { StudioController } from '../types';
 import { DesignCard } from './DesignCard';
 import { DesignTweaks } from './DesignTweaks';
-import { designChoices, designPickOps, designTweakOps, previewPageOf, withDesign, type TweakKey, type DesignTweaks as Tweaks } from './designModel';
+import { designChoices, designNameOf, designPickOps, designTweakOps, libraryChoices, libraryLayoutsOffer, previewPageOf, withDesign, type TweakKey, type DesignTweaks as Tweaks } from './designModel';
+import { familyPreview } from './layoutModel';
+import { LAYOUT_FAMILIES } from '../../../shared/comic/composition/family';
 
 /** The sheet's words, plain or for young voices (never "child", an age or a name). */
 export const designCopy = (kids: boolean) => ({
@@ -34,7 +40,12 @@ export const designCopy = (kids: boolean) => ({
   tweaked: 'The page design changed.',
   failed: "That design didn't save. Try again.",
   none: 'A handmade book keeps its own pages, and a webtoon scrolls without pages, so neither has a page design.',
-  tweaks: 'Fine-tune'
+  tweaks: 'Fine-tune',
+  library: 'From the Library',
+  libraryLead: kids ? 'Pages like the books in the Library.' : 'The Studio Originals’ own pages: their paper, margins, words and page numbers.',
+  layoutsToo: 'Use its layouts too',
+  layoutsToLabel: (title: string, family: string) => `Use the layouts of ${title} too: ${family}`,
+  layoutsDone: (family: string) => `The pages are now laid out ${family}.`
 });
 
 export interface PageDesignPickerProps {
@@ -49,6 +60,10 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
   const kids = doc ? layoutAudienceOf(doc, studio.caps) : false;
   const choices = useMemo(() => (doc ? designChoices(doc, kids) : []), [doc, kids]);
   const previews = useMemo(() => (doc ? choices.map((c) => withDesign(doc, c.design)) : []), [doc, choices]);
+  const library = useMemo(() => (doc ? libraryChoices(doc, kids) : []), [doc, kids]);
+  const libraryPreviews = useMemo(() => (doc ? library.map((c) => withDesign(doc, c.design)) : []), [doc, library]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const libraryId = useId();
   const page = useMemo(() => (doc ? previewPageOf(doc) : null), [doc]);
   const [note, setNote] = useState<string | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
@@ -57,7 +72,8 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
 
   useEffect(() => {
     if (!autoFocus) return;
-    groupRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus({ preventScroll: true });
+    const root = rootRef.current;
+    (root?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? root?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]'))?.focus({ preventScroll: true });
     // Once, when the sheet opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -69,7 +85,7 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
   const pick = (id: PageDesignId) => {
     const ops = designPickOps(doc, id);
     if (!ops.length) return;
-    setNote(copy.done(designEntry(id).label));
+    setNote(copy.done(designNameOf(id)));
     void studio.patch(ops, { label: 'Undo page design', onFailed: () => setNote(copy.failed) });
   };
   const tweak = <K extends TweakKey>(key: K, value: Tweaks[K]) => {
@@ -80,11 +96,22 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
     void studio.patch(ops, { label: 'Undo page design', coalesce: `page-design-${key}`, onFailed: () => setNote(copy.failed) });
   };
   const tabbable = choices.find((c) => c.current)?.id ?? choices[0]?.id;
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const radios = Array.from(groupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []);
+  const libraryTabbable = library.find((c) => c.current)?.id ?? library[0]?.id;
+  const offer = libraryLayoutsOffer(doc, kids);
+  const layoutsToo = () => {
+    if (!offer) return;
+    const { ops } = familyPreview(doc, offer.family, offer.variety, kids);
+    if (!ops.length) return;
+    setNote(copy.layoutsDone(LAYOUT_FAMILIES[offer.family].name));
+    void studio.patch(ops, { label: 'Undo page family', onFailed: () => setNote(copy.failed) });
+  };
+  // Arrows move within the group the focus is in (the catalog's designs, or the Library's).
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const group = e.currentTarget;
+    const radios = Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]'));
     const at = radios.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
-    const rtl = getComputedStyle(groupRef.current!).direction === 'rtl';
+    const rtl = getComputedStyle(group).direction === 'rtl';
     const fwd = rtl ? 'ArrowLeft' : 'ArrowRight';
     const back = rtl ? 'ArrowRight' : 'ArrowLeft';
     let next = -1;
@@ -95,11 +122,12 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
     if (next < 0) return;
     e.preventDefault();
     radios[next].focus({ preventScroll: false });
+    radios[next].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   };
   const designed = choices.some((c) => c.current && c.id !== 'classic');
 
   return (
-    <div className={cn('flex min-w-0 flex-col gap-3', className)} data-testid="page-design-picker" data-kids={kids || undefined}>
+    <div ref={rootRef} className={cn('flex min-w-0 flex-col gap-3', className)} data-testid="page-design-picker" data-kids={kids || undefined}>
       <p id={leadId} className={cn('m-0 text-[12.5px] leading-snug', MUTED)}>
         {copy.lead}
       </p>
@@ -127,6 +155,48 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
       <p id={keysId} className="sr-only">
         {copy.keys}
       </p>
+      {library.length > 0 && (
+        <section aria-labelledby={libraryId} className="flex min-w-0 flex-col gap-2 border-t border-[var(--ds-hairline)] pt-3" data-testid="library-designs">
+          <p id={libraryId} className={cn('m-0', OVERLINE)}>
+            {copy.library}
+          </p>
+          <p className={cn('m-0 text-[12.5px] leading-snug', MUTED)}>{copy.libraryLead}</p>
+          {/* A phone: one row that snaps card by card; wider: a grid like the designs above. */}
+          <div
+            role="radiogroup"
+            aria-labelledby={libraryId}
+            aria-describedby={keysId}
+            className="-mx-1 flex min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0"
+            onKeyDown={onKeyDown}
+          >
+            {library.map((c, i) => (
+              <div key={c.id} className="w-[42%] min-w-[8.5rem] shrink-0 snap-start sm:w-auto sm:min-w-0">
+                <DesignCard
+                  choice={c}
+                  preview={libraryPreviews[i]}
+                  page={page}
+                  urlFor={studio.urlFor}
+                  kids={kids}
+                  tabbable={c.id === libraryTabbable}
+                  onPick={() => pick(c.id)}
+                />
+              </div>
+            ))}
+          </div>
+          {offer && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={layoutsToo}
+              aria-label={copy.layoutsToLabel(offer.title, LAYOUT_FAMILIES[offer.family].name)}
+              className="w-full self-start sm:w-auto"
+              data-testid="library-layouts-too"
+            >
+              {copy.layoutsToo}
+            </Button>
+          )}
+        </section>
+      )}
       {!kids && designed && (
         <section aria-label={copy.tweaks} className="flex min-w-0 flex-col gap-2 border-t border-[var(--ds-hairline)] pt-3">
           <p className={cn('m-0', OVERLINE)}>{copy.tweaks}</p>
