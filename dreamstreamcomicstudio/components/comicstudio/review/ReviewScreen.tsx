@@ -5,10 +5,13 @@
 // swipe and the notes follow them.
 //
 // Close: the X, Escape or the system Back (one Back layer). Focus is held inside while open and goes back to what
-// opened it. Nothing here spends: Set aside is a free patch, a fix is a free studio action or a tab, and "Look closer"
-// sends the person's own message to the Director, whose reply states its small cost.
+// opened it. The screen spends nothing on its own: Set aside is a free patch, a fix is a free studio action, free ops or
+// a tab, "Fix panel N" opens that panel's quick fixes under its note (the Pages board's own, each with its price, and a
+// fix starts only on a tap), and "Look closer" sends the person's own message to the Director, whose reply states its
+// small cost. Look closer and a fix that opens a tab hand over to the studio: the review closes (and its host with it,
+// onLeave), the chat comes forward, and a message the studio could not take right now waits in the message box.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { ComicDoc } from '../../../shared/comic/doc';
@@ -19,21 +22,36 @@ import { IconButton, useFocusTrap } from '../board/ui';
 import { useBackLayer } from '../mobile/backStack';
 import { useFormFactor } from '../mobile/useFormFactor';
 import type { StudioController } from '../types';
+import { actOutcomeOf } from '../actOutcome';
+import { composeInStudio, keepRefusedInComposer } from '../conversation/composerBus';
+import { studioByok } from '../board/boardModel';
+import { useStudioPrices } from '../usage/useStudioPrices';
 import { DeviceFrames } from './DeviceFrames';
 import { DirectorNotesCard } from './DirectorNotesCard';
-import { dismissOps, fixRunOf, lookCloserText } from './reviewModel';
+import { dismissOps, fixRunOf, lookCloserText, REVIEW_FAILED } from './reviewModel';
+
+// One panel's quick fixes (dr-panelfix), loaded when a "Fix panel N" opens.
+const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
+
+/** One panel's quick fixes under its note: the person's price sheet is read only once a "Fix panel N" opens. */
+const ReviewPanelFix: React.FC<{ studio: StudioController; doc: ComicDoc; pageId: string; panelId: string }> = ({ studio, doc, pageId, panelId }) => {
+  const prices = useStudioPrices(studio);
+  return <PanelFixes studio={studio} pageId={pageId} panelId={panelId} byok={studioByok(studio, doc)} {...(prices ? { prices } : {})} autoFocus />;
+};
 
 export interface ReviewScreenProps {
-  studio: Pick<StudioController, 'patch' | 'act' | 'send' | 'runClientAction' | 'urlFor'>;
+  studio: StudioController;
   doc: ComicDoc;
   onClose(): void;
+  /** The review hands over to the studio (Look closer, a fix that opens a tab): the host closes too (the share sheet). */
+  onLeave?(): void;
   /** Where the frames open (0 = the cover; default the first page with a note, else the cover). */
   initialPage?: number;
   /** Notes computed elsewhere (the gallery, a QA scene); default directorNotes(doc). */
   notes?: readonly DirectorNote[];
 }
 
-export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose, initialPage, notes: given }) => {
+export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose, onLeave, initialPage, notes: given }) => {
   const notes = useMemo(() => given ?? directorNotes(doc), [given, doc]);
   const firstNoted = notes.find((n) => !n.dismissed && n.target.page)?.target.page;
   const [page, setPage] = useState<number>(initialPage ?? firstNoted ?? 0);
@@ -67,23 +85,41 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const run = async (note: DirectorNote, work: () => Promise<unknown> | unknown, done?: string) => {
+  /** Runs a free change; true when it was saved. A failure (a thrown error, a refused act, a save the server could not
+   *  confirm) says so in the live region and never claims "Done". */
+  const run = async (note: DirectorNote, work: (failed: () => void) => Promise<unknown> | unknown, done?: string): Promise<boolean> => {
     setBusyKey(note.key);
     setNotice('');
+    let failed = false;
+    const fail = () => {
+      failed = true;
+      setNotice(REVIEW_FAILED);
+    };
     try {
-      await work();
-      if (done) setNotice(done);
+      await work(fail);
     } catch {
-      setNotice('That could not be done just now. Nothing changed; try again in a moment.');
+      fail();
     } finally {
       setBusyKey(null);
     }
+    if (!failed && done) setNotice(done);
+    return !failed;
+  };
+
+  /** Hand over to the studio: the review (and its host) close, and the chat comes forward without taking focus. */
+  const leave = () => {
+    onClose();
+    onLeave?.();
   };
 
   const onDismiss = (note: DirectorNote, dismissed: boolean) => {
     const ops = dismissOps(doc, note, dismissed);
-    if (!ops.length) return;
-    return run(note, () => studio.patch(ops, { label: dismissed ? 'Set a note aside' : 'Bring a note back' }), dismissed ? 'Set aside. It comes back if that changes.' : 'Brought back.');
+    if (!ops.length) return false;
+    return run(
+      note,
+      (fail) => studio.patch(ops, { label: dismissed ? 'Set a note aside' : 'Bring a note back', onFailed: fail }),
+      dismissed ? 'Set aside. It comes back if that changes.' : 'Brought back.'
+    );
   };
   const onShow = (note: DirectorNote) => {
     setPage(note.target.page ?? 0);
@@ -94,18 +130,36 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
     const fix = fixRunOf(note);
     if (!fix) return;
     if (fix.kind === 'client') {
-      onClose();
+      leave();
       studio.runClientAction(fix.action);
       return;
     }
-    return run(note, () => studio.act(fix.action), 'Done. Undo is in the studio.');
+    if (fix.kind === 'patch') return void run(note, (fail) => studio.patch(fix.ops, { label: fix.label, onFailed: fail }), 'Done. Undo is in the studio.');
+    return void run(
+      note,
+      async (fail) => {
+        const outcome = actOutcomeOf(await studio.act(fix.action));
+        if (outcome && !outcome.ok) fail();
+      },
+      'Done. Undo is in the studio.'
+    );
   };
   const onLook = (n: number) => {
-    onClose();
-    void studio.send(lookCloserText(n));
+    const text = lookCloserText(n);
+    leave();
+    // The chat comes forward (on a phone it is the other view); a message the studio can't take right now (the Director
+    // is busy and Up next is off or full, the comic isn't ready) waits in the message box instead of being lost.
+    composeInStudio({ focus: false });
+    void keepRefusedInComposer(studio.send(text), text);
   };
+  const renderPanelFix = (note: DirectorNote) =>
+    note.panelFix ? (
+      <Suspense fallback={<p className={cn('m-0 text-[12px]', MUTED)}>Loading the fixes…</p>}>
+        <ReviewPanelFix studio={studio} doc={doc} pageId={note.panelFix.pageId} panelId={note.panelFix.panelId} />
+      </Suspense>
+    ) : null;
 
-  const notesCard = <DirectorNotesCard notes={notes} onDismiss={onDismiss} onShow={onShow} onFix={onFix} onLook={onLook} busyKey={busyKey} />;
+  const notesCard = <DirectorNotesCard notes={notes} onDismiss={onDismiss} onShow={onShow} onFix={onFix} onLook={onLook} renderPanelFix={renderPanelFix} busyKey={busyKey} />;
 
   return (
     <div

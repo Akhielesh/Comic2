@@ -940,7 +940,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
       </div>
       {reviewing && (
         <React.Suspense fallback={null}>
-          <ReviewScreen studio={studio} doc={doc} onClose={() => setReviewing(false)} />
+          {/* Look closer and a fix that opens a tab hand over to the studio: the sheet closes with the review, so the
+              reply (and the tab) are in sight. */}
+          <ReviewScreen studio={studio} doc={doc} onClose={() => setReviewing(false)} onLeave={onClose} />
         </React.Suspense>
       )}
     </div>,

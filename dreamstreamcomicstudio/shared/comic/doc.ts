@@ -21,7 +21,7 @@ import type { AssessedRating, ContentRating, SafetyCategory, SafetyStatus, Safet
 import type { PublishRequest, PublicationMirror } from './publication.js';
 import type { StudioMode } from './capabilities.js';
 import { isVoiceChoice, type VoiceChoice } from './voice.js';
-import { normalizeNoteQuiet, type NoteQuiet } from './noteQuiet.js';
+import { normalizeNoteQuiet, noteKeyOf, type NoteQuiet } from './noteQuiet.js';
 import { BASE_LETTERING_PRESET_IDS, DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
@@ -2029,6 +2029,12 @@ export interface Msg {
    * on replies that changed nothing.
    */
   receipt?: Receipt;
+  /**
+   * The key of the studio note this Director reply brought up (dr-eye, shared/comic/noticed.ts: its NOTICED line), with
+   * its "Not now" chips or without them (a reply that also asks something carries none): the Director does not bring
+   * it up again for a few messages. Absent on every other message.
+   */
+  noticed?: string;
 }
 
 export const DIRECTOR_DRAFT_IDEA_LIMIT = 200_000;
@@ -3671,6 +3677,7 @@ const normalizeMsg = (m: Msg): Msg => {
     if (receipt) msg.receipt = receipt;
     else delete msg.receipt;
   }
+  if (m.noticed !== undefined && !noteKeyOf(m.noticed)) delete msg.noticed;
   return msg;
 };
 

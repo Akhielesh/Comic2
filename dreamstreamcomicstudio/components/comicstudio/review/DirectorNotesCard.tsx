@@ -1,11 +1,13 @@
 // The Director's notes on the whole comic (dr-eye; docs/features/comic-studio-v4.md § Review my comic): the ranked notes
 // from what the studio already stored (shared/comic/directorNotes.ts), each with Show me (in the device frames), a
-// one-tap free fix where there is one, "Look closer at page N" (a direct ask to the Director, who states its small
-// cost) and Set aside / Bring back (the #311 pattern: a note comes back when what it is about changes). Free; nothing on
-// this card spends. Keyboard: every action is a button; after Set aside, focus moves to the next note (or the heading).
+// one-tap free fix where there is one, "Fix panel N" for a page check about one panel (it opens that panel's quick
+// fixes under the note, the host's renderPanelFix: each shows its price and starts only on a tap), "Look closer at page
+// N" (a direct ask to the Director, who states its small cost) and Set aside / Bring back (the #311 pattern: a note
+// comes back when what it is about changes). The card itself spends nothing. Keyboard: every action is a button; after
+// Set aside, focus moves to the next note (or the heading), and stays put when the save failed.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Eye, MapPin, Sparkles } from 'lucide-react';
+import { AlertTriangle, Eye, MapPin, Paintbrush, Sparkles } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, HEADING, INK, MUTED, OVERLINE, TONE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
 import { GhostButton } from '../board/ui';
@@ -14,14 +16,16 @@ import { notesSummary, SOURCE_WORDS } from './reviewModel';
 
 export interface DirectorNotesCardProps {
   notes: readonly DirectorNote[];
-  /** Set a note aside (true) or bring it back (false); the host patches the comic. */
-  onDismiss?(note: DirectorNote, dismissed: boolean): void | Promise<void>;
+  /** Set a note aside (true) or bring it back (false); the host patches the comic. `false` = it was not saved. */
+  onDismiss?(note: DirectorNote, dismissed: boolean): void | boolean | Promise<void | boolean>;
   /** Show the note in the device frames (its page). */
   onShow?(note: DirectorNote): void;
   /** The note's free fix (fixRunOf). */
   onFix?(note: DirectorNote): void | Promise<void>;
   /** "Look closer at page N": a message to the Director. */
   onLook?(page: number): void;
+  /** A note's panel quick fixes (note.panelFix), shown under it while its "Fix panel N" is open. */
+  renderPanelFix?(note: DirectorNote): React.ReactNode;
   /** A note whose action is running (its buttons wait). */
   busyKey?: string | null;
   /** The heading's level inside the host (default 2). */
@@ -31,7 +35,7 @@ export interface DirectorNotesCardProps {
 
 const DEVICE_WORDS: Record<string, string> = { phone: 'phone', tablet: 'tablet', desktop: 'desktop' };
 
-export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onDismiss, onShow, onFix, onLook, busyKey, headingLevel = 2, className }) => {
+export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onDismiss, onShow, onFix, onLook, renderPanelFix, busyKey, headingLevel = 2, className }) => {
   const id = useId();
   const live = notes.filter((n) => !n.dismissed);
   const aside = notes.filter((n) => n.dismissed);
@@ -39,6 +43,8 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
   const headingRef = useRef<HTMLHeadingElement>(null);
   // After Set aside / Bring back the pressed row moves lists: focus follows to a stable place once the notes update.
   const [focusAfter, setFocusAfter] = useState<{ key: string; next?: string; dismissed: boolean } | null>(null);
+  // The note whose panel fixes are open (one at a time).
+  const [fixOpen, setFixOpen] = useState<string | null>(null);
   useEffect(() => {
     if (!focusAfter) return;
     const moved = notes.find((n) => n.key === focusAfter.key);
@@ -55,7 +61,9 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
     if (!onDismiss) return;
     const at = list.findIndex((n) => n.key === note.key);
     const next = (list[at + 1] ?? list[at - 1])?.key;
-    await onDismiss(note, value);
+    const saved = await onDismiss(note, value);
+    // A save that failed rolls the note back: nothing moved, so focus stays on the button.
+    if (saved === false) return;
     setFocusAfter({ key: note.key, ...(next ? { next } : {}), dismissed: value });
   };
 
@@ -64,6 +72,9 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
     const textId = `${id}-${note.key}`;
     const busy = busyKey === note.key;
     const page = note.target.page;
+    const panelFix = renderPanelFix && note.panelFix && !note.dismissed ? note.panelFix : null;
+    const fixesId = `${id}-${note.key}-fixes`;
+    const fixesOpen = !!panelFix && fixOpen === note.key;
     return (
       <li key={note.key} className="grid min-w-0 gap-1.5 border-t border-[var(--ds-hairline-soft)] py-3 first:border-t-0" data-note={note.key}>
         <p className={cn('m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5', OVERLINE)}>
@@ -87,7 +98,20 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
           {onFix && note.fix && !note.dismissed ? (
             <GhostButton size="xs" aria-describedby={textId} disabled={busy} busy={busy} onClick={() => void onFix(note)} data-note-fix={note.fix.kind}>
               <Sparkles className="h-3 w-3" aria-hidden /> {note.fix.label}
-              {note.fix.kind === 'relayout' ? <span className={MUTED}> · Free</span> : null}
+              {note.fix.kind === 'relayout' || note.fix.kind === 'ops' ? <span className={MUTED}> · Free</span> : null}
+            </GhostButton>
+          ) : null}
+          {panelFix ? (
+            <GhostButton
+              size="xs"
+              aria-describedby={textId}
+              aria-expanded={fixesOpen}
+              aria-controls={fixesId}
+              disabled={busy}
+              onClick={() => setFixOpen(fixesOpen ? null : note.key)}
+              data-note-panel-fix={panelFix.panel}
+            >
+              <Paintbrush className="h-3 w-3" aria-hidden /> Fix panel {panelFix.panel}
             </GhostButton>
           ) : null}
           {onLook && note.lookPage && !note.dismissed ? (
@@ -108,6 +132,11 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
             </GhostButton>
           ) : null}
         </div>
+        {fixesOpen && panelFix ? (
+          <div id={fixesId} className="min-w-0 border-t border-[var(--ds-hairline-soft)] pt-2" data-testid="note-panel-fixes">
+            {renderPanelFix!(note)}
+          </div>
+        ) : null}
       </li>
     );
   };

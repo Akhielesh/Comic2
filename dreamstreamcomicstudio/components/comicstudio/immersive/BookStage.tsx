@@ -13,6 +13,7 @@ import { FLIP_DECODE_MS, FLIP_SWIPE_PX } from '../reader/pageFlip';
 import { cubicBezier, decideRelease } from './flipPhysics';
 import { bookToLeaf, leafFrame, type Vec } from './flipGeometry';
 import { cameraDuration, cameraFor, IDENTITY_CAMERA, spotlightRect, type Camera } from './guidedModel';
+import { FOLLOW_MAX_ZOOM } from '../../../shared/comic/guidedCamera';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { itemPlate } from '../board/PagePlate';
 import { plateFocusBox } from '../../../shared/comic/composition/plate';
@@ -80,8 +81,8 @@ export interface BookStageProps {
   focus?: { itemIndex: number; panelIndex: number } | null;
 }
 
-/** How close Guided View comes to a spoken panel: enough to read it, never so close the page is lost. */
-export const FOLLOW_MAX_ZOOM = 2.2;
+/** How close Guided View comes to a spoken panel (shared/comic/guidedCamera.ts: the phone proof reads the same cap). */
+export { FOLLOW_MAX_ZOOM };
 
 const INTERACTIVE = 'button, a, input, select, textarea, label, [role="button"], [data-no-turn]';
 const DRAG_SLOP = 6;

@@ -4,11 +4,15 @@
 //
 //   look_at_pages {pages?, cover?}
 //                 Up to LOOK_LIMIT drawn pages (or the cover) per turn as 768 px previews. The pictures join the
-//                 Director's next call (turn.lookImages, sent by director.ts right after the round's tool results), so
-//                 they ride the Director's own billed call and its balance check. The answer carries what the studio
-//                 already knows about each page: its page check notes, who wears and holds what there (the continuity
-//                 ledger), and its phone proof. The person asked directly, so it starts at once; the reply ends with
-//                 one line saying what the look cost (lookCostLine), in their own money words.
+//                 Director's next call (takeLookImages, sent by director.ts right after the round's tool results), so
+//                 they ride the Director's own billed calls and their balance check. They stay in the turn's transcript,
+//                 so every later call of the turn carries them too: each call that does adds one more sending of them
+//                 to the look's price (lookCallSent). The answer carries what the studio already knows about each page:
+//                 its page check notes, who wears and holds what there (the continuity ledger), and its phone proof.
+//                 The person asked directly, so it starts at once; the reply ends with one line saying what the look
+//                 cost (lookCostLine), in their own money words, and only when a call really carried the pictures (a
+//                 turn that ends on a question, a failure or a Stop before the next call sent nothing, and says so by
+//                 saying nothing).
 //   set_continuity {page, who, field, value}
 //                 FREE — what someone wears, carries or is marked with from that page on (the ledger the next drawings
 //                 follow), with a receipt and its Undo.
@@ -42,8 +46,6 @@ import { logger } from '../../lib/logger.js';
 export const LOOK_LIMIT = 2;
 /** The preview edge the pictures are sent at (the same as the turn's attachments). */
 export const LOOK_EDGE = 768;
-/** The look's pictures stay in the turn's later calls: it is priced as this many calls. */
-export const LOOK_CALLS = 2;
 
 export const LOOK_RULE =
   "LOOK: look_at_pages shows you a drawn page (at most 2 a turn) because the person asked how it looks. Look only at what they named (or the page they have open); never look again on your own. Say what you see in plain words, then fix: free first (set_line / edit_panel_text for words, arrange_balloons for balloons, fit_render for a drawing that doesn't fit its frame, set_continuity for what someone wears or carries), each with its receipt. A fix that redraws (fix_panel for one panel, edit_page for the page) is quoted and waits for their Approve: say its price and stop. Never claim you saw something the picture doesn't show.";
@@ -60,15 +62,17 @@ const directorModel = (ctx: StudioContext): string => {
 };
 
 /**
- * What looking at `count` pages costs, charged (the platform markup unless it is their own key): each picture's input
- * tokens at the Director model's input price, for LOOK_CALLS calls. Unknown prices fall back to the flash model's.
+ * What sending `count` pages' pictures costs, charged (the platform markup unless it is their own key): each picture's
+ * input tokens at the Director model's input price, once per call that carries them (`calls`, default 1). Unknown
+ * prices fall back to the flash model's.
  */
-export const estimateLookUsd = (count: number, opts: { model: string; byok: boolean; aspect?: number }): number => {
-  if (!(count > 0)) return 0;
+export const estimateLookUsd = (count: number, opts: { model: string; byok: boolean; aspect?: number; calls?: number }): number => {
+  const calls = opts.calls ?? 1;
+  if (!(count > 0) || !(calls > 0)) return 0;
   const aspect = opts.aspect && opts.aspect > 0 ? opts.aspect : 2 / 3;
   const w = aspect >= 1 ? LOOK_EDGE : Math.round(LOOK_EDGE * aspect);
   const h = aspect >= 1 ? Math.round(LOOK_EDGE / aspect) : LOOK_EDGE;
-  const tokens = imageTokensFor(opts.model, w, h) * LOOK_CALLS * count;
+  const tokens = imageTokensFor(opts.model, w, h) * calls * count;
   const provider = estimateTextCostUsd(opts.model, tokens, 0) ?? estimateTextCostUsd('google/gemini-3.8-flash', tokens, 0) ?? 0;
   return provider * (opts.byok ? 1 : PLATFORM_MARKUP);
 };
@@ -94,14 +98,52 @@ export const lookCostLine = (labels: readonly string[], usd: number, view: CostV
 
 // ── The tool ─────────────────────────────────────────────────────────────────
 
-/** What this turn looked at (labels for the cost line) and what it cost. */
+/** A set of pictures and what one call that carries them costs. */
+interface LookBatch {
+  labels: string[];
+  /** One sending of these pictures, charged. */
+  perCallUsd: number;
+}
+
+/** What this turn looked at, and what the calls that carried the pictures cost. */
 export interface TurnLook {
+  /** Every page this turn asked to see (the limit counts these). */
+  looked: string[];
+  /** Pictures queued for the next round's message (turn.lookImages), not in the transcript yet. */
+  pending: LookBatch;
+  /** Pictures in the transcript: every later call carries them. */
+  carried: LookBatch;
+  /** The pages that really went out on a call, and what those calls cost. */
   labels: string[];
   usd: number;
 }
 const looks = new WeakMap<DirectorTurn, TurnLook>();
-/** The turn's look, read by director.ts for the reply's cost line. */
+const emptyLook = (): TurnLook => ({ looked: [], pending: { labels: [], perCallUsd: 0 }, carried: { labels: [], perCallUsd: 0 }, labels: [], usd: 0 });
+/** The turn's look, read by director.ts for the reply's cost line (labels and usd: only what calls really carried). */
 export const turnLookOf = (turn: DirectorTurn): TurnLook | undefined => looks.get(turn);
+
+/**
+ * The queued pictures, for the message director.ts adds after the round's tool results; from here on they are in the
+ * transcript and every later call carries them. Clears turn.lookImages.
+ */
+export const takeLookImages = (turn: DirectorTurn): MessagePart[] => {
+  const parts = turn.lookImages ?? [];
+  turn.lookImages = [];
+  const look = looks.get(turn);
+  if (look && parts.length && look.pending.labels.length) {
+    look.carried = { labels: [...look.carried.labels, ...look.pending.labels], perCallUsd: look.carried.perCallUsd + look.pending.perCallUsd };
+    look.pending = { labels: [], perCallUsd: 0 };
+  }
+  return parts;
+};
+
+/** One Director call went out carrying the pictures in the transcript: it adds one sending of them to the look's cost. */
+export const lookCallSent = (turn: DirectorTurn): void => {
+  const look = looks.get(turn);
+  if (!look || !look.carried.labels.length) return;
+  look.usd += look.carried.perCallUsd;
+  for (const l of look.carried.labels) if (!look.labels.includes(l)) look.labels.push(l);
+};
 
 /** Drawn art the owner may be shown (never a held-back or blocked drawing). */
 const seeable = (render: RenderState | undefined): boolean =>
@@ -149,9 +191,9 @@ export function lookAtPagesTool(ctx: StudioContext, turn: DirectorTurn): Directo
     },
     async (args) => {
       const doc = ctx.session.doc;
-      const so = looks.get(turn) ?? { labels: [], usd: 0 };
-      const left = LOOK_LIMIT - so.labels.length;
-      if (left <= 0) return `Refused: you already looked at ${LOOK_LIMIT} this turn (${so.labels.join(', ')}). Answer from what you saw.`;
+      const so = looks.get(turn) ?? emptyLook();
+      const left = LOOK_LIMIT - so.looked.length;
+      if (left <= 0) return `Refused: you already looked at ${LOOK_LIMIT} this turn (${so.looked.join(', ')}). Answer from what you saw.`;
       const asked = (Array.isArray(args.pages) ? args.pages : args.pages !== undefined ? [args.pages] : []).map(intArg).filter((n): n is number => n !== undefined);
       const wanted: ({ kind: 'page'; page: Page } | { kind: 'cover' })[] = [];
       const skipped: string[] = [];
@@ -159,11 +201,13 @@ export function lookAtPagesTool(ctx: StudioContext, turn: DirectorTurn): Directo
         const page = doc.pages.find((p) => p.n === n);
         if (!page) skipped.push(`page ${n} doesn't exist`);
         else if (!seeable(page.render)) skipped.push(`page ${n} isn't drawn${page.render.withheld ? ' (held back)' : ''}`);
-        else if (!so.labels.includes(`page ${n}`)) wanted.push({ kind: 'page', page });
+        else if (so.looked.includes(`page ${n}`)) skipped.push(`page ${n} was already looked at this turn (answer from what you saw)`);
+        else wanted.push({ kind: 'page', page });
       }
       if (args.cover === true) {
         if (seeable(doc.cover.render)) {
-          if (!so.labels.includes('the cover')) wanted.push({ kind: 'cover' });
+          if (so.looked.includes('the cover')) skipped.push('the cover was already looked at this turn (answer from what you saw)');
+          else wanted.push({ kind: 'cover' });
         } else skipped.push("the cover isn't drawn");
       }
       if (!wanted.length) {
@@ -175,6 +219,9 @@ export function lookAtPagesTool(ctx: StudioContext, turn: DirectorTurn): Directo
       const parts: MessagePart[] = [];
       const facts: string[] = [];
       const seen: string[] = [];
+      const byok = spendIsByok(ctx.keys);
+      const model = directorModel(ctx);
+      let perCallUsd = 0;
       for (const w of taken) {
         const render = w.kind === 'page' ? w.page.render : doc.cover.render;
         const label = w.kind === 'page' ? `page ${w.page.n}` : 'the cover';
@@ -183,6 +230,8 @@ export function lookAtPagesTool(ctx: StudioContext, turn: DirectorTurn): Directo
           parts.push({ type: 'text', text: `${label[0].toUpperCase()}${label.slice(1)} as drawn (${LOOK_EDGE} px preview):` });
           parts.push({ type: 'image_url', image_url: { url } });
           seen.push(label);
+          const a = render.asset;
+          perCallUsd += estimateLookUsd(1, { model, byok, ...(a?.w && a?.h ? { aspect: a.w / a.h } : {}) });
           if (w.kind === 'page') {
             const lines = pageFacts(doc, w.page);
             facts.push(`PAGE ${w.page.n}${render.status === 'stale' ? ' (drawn, out of date with its script)' : ''}: ${lines.length ? lines.join(' | ') : 'no stored notes'}`);
@@ -193,9 +242,7 @@ export function lookAtPagesTool(ctx: StudioContext, turn: DirectorTurn): Directo
         }
       }
       if (!seen.length) return `Nothing to look at: ${skipped.join('; ')}.`;
-      const byok = spendIsByok(ctx.keys);
-      const usd = estimateLookUsd(seen.length, { model: directorModel(ctx), byok });
-      looks.set(turn, { labels: [...so.labels, ...seen], usd: so.usd + usd });
+      looks.set(turn, { ...so, looked: [...so.looked, ...seen], pending: { labels: [...so.pending.labels, ...seen], perCallUsd: so.pending.perCallUsd + perCallUsd } });
       turn.lookImages = [...(turn.lookImages ?? []), ...parts];
       logger.info('comic_director_look', { projectId: ctx.projectId, count: seen.length });
       return [

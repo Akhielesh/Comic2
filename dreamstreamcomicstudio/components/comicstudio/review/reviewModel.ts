@@ -1,6 +1,8 @@
 // Review my comic (dr-eye; docs/features/comic-studio-v4.md § Review my comic): what each note's buttons do, pure so
 // the card, the screen, the QA scene and the tests share one answer. Nothing here spends: Dismiss is a free patch, a fix
-// is a free studio action or a tab, and "Look closer" is a message the person sends (the Director states its small cost).
+// is a free studio action, free ops or a tab, and "Look closer" is a message the person sends (the Director states its
+// small cost). The one paid way on, "Fix panel N", is the Pages board's own panel fixes (PanelFixes): each chip shows
+// its price and starts only on the person's tap.
 
 import type { ClientAction, ComicDoc } from '../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
@@ -31,15 +33,19 @@ export const dismissOps = (doc: ComicDoc, note: DirectorNote, dismissed: boolean
 };
 
 /** A note's one-tap free fix: a studio action (no Director turn, nothing spent) or a place in the studio. */
-export type NoteFixRun = { kind: 'act'; action: StudioAction } | { kind: 'client'; action: ClientAction };
+export type NoteFixRun = { kind: 'act'; action: StudioAction } | { kind: 'patch'; ops: DocOp[]; label: string } | { kind: 'client'; action: ClientAction };
 
 export const fixRunOf = (note: DirectorNote): NoteFixRun | null => {
   const fix = note.fix;
   if (!fix) return null;
   if (fix.kind === 'relayout') return { kind: 'act', action: { type: 'relayout_balloons', pageId: fix.pageId } };
   if (fix.kind === 'languages') return { kind: 'client', action: { type: 'open_tab', tab: 'languages', review: { lang: fix.lang, ...(fix.lineId ? { lineId: fix.lineId } : {}) } } };
+  if (fix.kind === 'ops') return fix.ops.length ? { kind: 'patch', ops: fix.ops, label: fix.label } : null;
   return { kind: 'client', action: { type: 'open_tab', tab: 'cast' } };
 };
+
+/** The calm line for a free change the studio could not save (nothing changed, and nothing says "Done"). */
+export const REVIEW_FAILED = 'That could not be done just now. Nothing changed; try again in a moment.';
 
 /** The message "Look closer at page N" sends: the Director's look gate reads it as a direct ask to look at that page. */
 export const lookCloserText = (page: number): string => `Look closer at page ${page} and tell me what you see.`;

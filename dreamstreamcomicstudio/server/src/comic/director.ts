@@ -21,9 +21,9 @@ import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { chipPolicy, isBlockingCard } from '../../../shared/comic/chipPolicy.js';
-import { noticedMentioned, noticedOf, type Noticed } from '../../../shared/comic/noticed.js';
+import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noticed } from '../../../shared/comic/noticed.js';
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
-import { lookCostLine, turnLookOf } from './tools/look.js';
+import { lookCallSent, lookCostLine, takeLookImages, turnLookOf } from './tools/look.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
@@ -1045,25 +1045,32 @@ async function directorTurnBody(
   // Governed users never see a dollar amount, not even in the live draft (the committed message
   // goes through governDollars below): their stream is governed chunk by chunk, holding back a
   // tail that may still be growing into an amount. A dollar view streams the model's text as is.
+  // With a NOTICED line offered, the stream is held the same way so its mark (noticed.ts) never shows: the tail that
+  // may still grow into the mark waits for the next piece, and the mark itself is taken out.
+  const holdStream = cost.governed || !!noticed;
   let held = '';
   const flushHeld = (final: boolean) => {
     if (!held) return;
     let out = held;
     held = '';
     if (!final) {
-      const growing = GROWING_AMOUNT_RE.exec(out);
-      if (growing) {
-        held = out.slice(growing.index);
-        out = out.slice(0, growing.index);
+      let cut = out.length;
+      if (cost.governed) {
+        const growing = GROWING_AMOUNT_RE.exec(out);
+        if (growing) cut = growing.index;
       }
+      if (noticed) cut = Math.min(cut, noticedMarkTail(out));
+      held = out.slice(cut);
+      out = out.slice(0, cut);
     }
-    if (out && !ctx.signal.aborted) emitDelta(governDollars(out, cost.view));
+    if (noticed) out = stripNoticedMark(out);
+    if (out && !ctx.signal.aborted) emitDelta(cost.governed ? governDollars(out, cost.view) : out);
   };
   const onDelta = (t: string) => {
     if (!t || ctx.signal.aborted) return;
     if (streamedChars === 0 && (spoken.length || heard)) emitDelta('\n\n');
     streamedChars += t.length;
-    if (!cost.governed) {
+    if (!holdStream) {
       emitDelta(t);
       return;
     }
@@ -1103,6 +1110,8 @@ async function directorTurnBody(
         signal: ctx.signal
       });
       flushHeld(true);
+      // A look's pictures rode this call (dr-eye): it counts toward what the look cost.
+      lookCallSent(turn);
       const said = (result.text || '').trim();
       if (said) spoken.push(said);
       const calls = allowTools ? result.toolCalls || [] : [];
@@ -1176,10 +1185,8 @@ async function directorTurnBody(
         messages.push({ role: 'tool', tool_call_id: call.id, content });
       }
       // look_at_pages (dr-eye): the pages the person asked about, as one message after the round's tool results.
-      if (turn.lookImages?.length) {
-        messages.push({ role: 'user', content: [{ type: 'text', text: '(The drawn pages you asked to look at.)' }, ...turn.lookImages] });
-        turn.lookImages = [];
-      }
+      const lookParts = takeLookImages(turn);
+      if (lookParts.length) messages.push({ role: 'user', content: [{ type: 'text', text: '(The drawn pages you asked to look at.)' }, ...lookParts] });
       if (ctx.signal.aborted) throw new StudioError('CANCELLED', 'Cancelled.', { status: 499 });
       // ask_user ends the turn: the question and its chips are the reply.
       if (turn.askedUser) break;
@@ -1226,6 +1233,10 @@ async function directorTurnBody(
 
   const after = session.doc;
   let text = spoken.join('\n\n').trim();
+  // NOTICED (dr-eye): the model's own mark is the one sure sign its words brought the note up (the studio's book clause
+  // and the look's cost line come later and never count). The mark itself never reaches the reply.
+  const noticedSaid = !!noticed && hasNoticedMark(text);
+  text = stripNoticedMark(text);
   const cards = [...turn.cards];
   // A provider refusal of the director turn (or a written refusal with no tool work) gets the
   // deterministic, warm redirect — never an error wall, never a strike (providers over-block horror).
@@ -1394,9 +1405,6 @@ async function directorTurnBody(
   // More (simple-creation.md § More): the first sentences show and the rest waits behind More. A sentence with a price,
   // a failure or a safety change always shows; shown + ' ' + more is the whole (already governed) reply.
   let more = '';
-  // Whether the model's own words brought the NOTICED note up (before the studio adds its book clause or the look's
-  // cost line, which may name a page too).
-  const noticedSaid = !!noticed && !!text && noticedMentioned(text, noticed, ctx.session.doc);
   if (text && !cancelled) {
     const shaped = shapeReply(text, tv.profile.shown);
     text = shaped.text;
@@ -1447,7 +1455,9 @@ async function directorTurnBody(
     // this voice shows (shared/comic/chipPolicy.ts).
     ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: after }) } : {}),
     ...(nextSteps.length ? { nextSteps } : {}),
-    ...(receipt ? { receipt } : {})
+    ...(receipt ? { receipt } : {}),
+    // The note this reply brought up, chips or not: it waits a few messages before it can come up again.
+    ...(noticed && noticedSaid && !cancelled ? { noticed: noticed.key } : {})
   };
   const ops = [{ op: 'message' as const, msg: final }];
   session.commit(ops);

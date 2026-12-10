@@ -5,7 +5,7 @@ export const DEMO_NOTES: DirectorNote[] = [
   {
     key: 'qc:pg_2:f1', hash: 'h1', source: 'page_check', severity: 'major', dismissed: false,
     text: "Page 2: Panel 3 · Nila's raincoat is green here; her sheet has it yellow.",
-    target: { pageId: 'pg_2', page: 2, panel: 3 }, lookPage: 2
+    target: { pageId: 'pg_2', page: 2, panel: 3 }, lookPage: 2, panelFix: { pageId: 'pg_2', panelId: 'pn_2_3', panel: 3 }
   },
   {
     key: 'proof:overflow:pg_4', hash: 'h2', source: 'device', severity: 'major', dismissed: false,

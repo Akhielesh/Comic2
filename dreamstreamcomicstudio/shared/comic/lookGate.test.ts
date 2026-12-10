@@ -12,7 +12,13 @@ describe('isLookTurn', () => {
     'is the cover art too dark?',
     'p3 balloons look cramped',
     'does this page look consistent with the last one?',
-    'is Maya on-model on page 3?'
+    'is Maya on-model on page 3?',
+    'Look closer at page 3 and tell me what you see.',
+    "how's the cover looking?",
+    'what do you think of page 5?',
+    'take a quick look at pages 2 and 4',
+    'any problems with page 6?',
+    'review page 2 for me'
   ])('looks on %s', (text) => {
     expect(isLookTurn(text)).toBe(true);
   });
@@ -27,6 +33,14 @@ describe('isLookTurn', () => {
     'swap pages 2 and 3 and move the balloon up',
     'the hands look wrong', // no page named, nothing open
     'write a funnier line for Maya',
+    // A change asked in look words, a check of the words, a text error: none is an ask to look.
+    'make page 3 look scarier',
+    'is there a way to make page 3 look darker?',
+    "fix the error in page 2's caption",
+    'check the spelling on page 4',
+    'can you proofread page 2?',
+    'change the look of page 3 to noir',
+    'what do you think about adding a dragon to page 3?',
     ''
   ])('does not look on %s', (text) => {
     expect(isLookTurn(text)).toBe(false);
@@ -35,6 +49,9 @@ describe('isLookTurn', () => {
   it('an open page counts as named', () => {
     expect(isLookTurn('the hands look wrong', { focusPage: true })).toBe(true);
     expect(isLookTurn('make it longer', { focusPage: true })).toBe(false);
+    // "I see" is not an ask to look, even with a page open.
+    expect(isLookTurn('I see, make it night', { focusPage: true })).toBe(false);
+    expect(isLookTurn('see you tomorrow', { focusPage: true })).toBe(false);
   });
 
   it('never throws on odd input', () => {

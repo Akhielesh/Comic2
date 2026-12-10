@@ -7,6 +7,7 @@ import type { ComicDoc, Page } from '../../../shared/comic/doc.js';
 import { runDirectorTurn, summarizeDocForDirector } from './director.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { startAction } from './jobs.js';
+import { NOTICED_MARK } from '../../../shared/comic/noticed.js';
 
 const PNG = 'data:image/png;base64,UEFHRQ==';
 const toolCall = (id: string, name: string, args: unknown) => ({ id, name, arguments: JSON.stringify(args) });
@@ -53,6 +54,46 @@ describe('look_at_pages in a turn', () => {
     expect(reply.text).toMatch(/Looking at page 2 cost <1¢\.$/);
   });
 
+  it('says nothing about a cost when the turn ends on a question before any call carried the picture', async () => {
+    const doc = drawnDoc();
+    const session = newSession(doc);
+    const llm = scriptedLlm({
+      director: [
+        {
+          toolCalls: [toolCall('l1', 'look_at_pages', { pages: [2] }), toolCall('q1', 'ask_user', { question: 'Which panel bothers you?', options: [{ label: 'Panel 1' }, { label: 'Panel 2' }] })]
+        }
+      ]
+    });
+    const ctx = testContext(session, { llm });
+    seed(ctx, doc);
+    await runDirectorTurn(ctx, { text: 'how does page 2 look?', attachments: [] });
+    expect(llm.calls).toHaveLength(1);
+    const reply = session.doc.conversation[session.doc.conversation.length - 1];
+    expect(reply.text).not.toMatch(/Looking at|cost|¢/);
+  });
+
+  it('a look whose picture rides several calls says what all of them cost', async () => {
+    // Every call after the look carries its picture again, and each one is counted (look.test pins the sum).
+    const doc = drawnDoc();
+    const session = newSession(doc);
+    const llm = scriptedLlm({
+      director: [
+        { toolCalls: [toolCall('l1', 'look_at_pages', { pages: [2] })] },
+        { toolCalls: [toolCall('r1', 'read_pages', { pages: [2] })] },
+        { toolCalls: [toolCall('r2', 'read_pages', { pages: [1] })] },
+        { text: 'Page 2 reads well.' }
+      ]
+    });
+    const ctx = testContext(session, { llm });
+    seed(ctx, doc);
+    await runDirectorTurn(ctx, { text: 'how does page 2 look?', attachments: [] });
+    // Three calls after the look carried its picture.
+    const carrying = llm.calls.filter((c) => JSON.stringify(c.messages).includes(PNG));
+    expect(carrying).toHaveLength(3);
+    const reply = session.doc.conversation[session.doc.conversation.length - 1];
+    expect(reply.text).toMatch(/Looking at page 2 cost <1¢\.$/);
+  });
+
   it('is never offered on a turn that does not ask how it looks', async () => {
     const doc = drawnDoc();
     const session = newSession(doc);
@@ -69,16 +110,34 @@ describe('NOTICED', () => {
     expect(s.trim().split('\n').pop()).toBe('NOTICED (free): Page 2: something.');
   });
 
-  it('a reply that brings it up carries Not now and Don\'t mention again', async () => {
+  it('a reply that brings it up (its mark) carries Not now and Don\'t mention again; the mark never shows', async () => {
     const doc = drawnDoc(true);
     const session = newSession(doc);
-    const llm = scriptedLlm({ director: [{ text: 'Title updated. One thing I noticed: on page 2 Maya’s coat drifts from her sheet.' }] });
+    const deltas: string[] = [];
+    session.subscribe((e) => {
+      if (e.type === 'delta') deltas.push(e.text);
+    });
+    const llm = scriptedLlm({ director: [{ text: `Title updated. One thing I noticed: on page 2 Maya’s coat drifts from her sheet. ${NOTICED_MARK}` }] });
     const ctx = testContext(session, { llm });
     await runDirectorTurn(ctx, { text: 'call it The Lantern', attachments: [] });
-    expect(String(llm.calls[0].messages[0].content).trim().split('\n').some((l) => l.startsWith('NOTICED'))).toBe(true);
+    expect(String(llm.calls[0].messages[0].content).trim().split('\n').some((l) => l.startsWith('NOTICED') && l.includes(NOTICED_MARK))).toBe(true);
     const reply = session.doc.conversation[session.doc.conversation.length - 1];
     const labels = (reply.nextSteps || []).map((s) => s.label);
     expect(labels).toEqual(expect.arrayContaining(['Not now', "Don't mention again"]));
+    expect(reply.text).toMatch(/drifts from her sheet\.$/);
+    expect(reply.text).not.toContain('noticed]');
+    expect(deltas.join('')).not.toContain('[[');
+    expect(reply.noticed).toBe('qc:' + doc.pages[1].id + ':f1');
+  });
+
+  it('words that name the page without the mark are not a mention: no chips', async () => {
+    const doc = drawnDoc(true);
+    const session = newSession(doc);
+    const llm = scriptedLlm({ director: [{ text: 'Page 2 is now at night.' }] });
+    await runDirectorTurn(testContext(session, { llm }), { text: 'make page 2 night', attachments: [] });
+    const reply = session.doc.conversation[session.doc.conversation.length - 1];
+    expect((reply.nextSteps || []).some((s) => s.label === 'Not now')).toBe(false);
+    expect(reply.noticed).toBeUndefined();
   });
 
   it('a reply that leaves it out carries no chips for it', async () => {
@@ -88,6 +147,24 @@ describe('NOTICED', () => {
     await runDirectorTurn(testContext(session, { llm }), { text: 'call it The Lantern', attachments: [] });
     const reply = session.doc.conversation[session.doc.conversation.length - 1];
     expect((reply.nextSteps || []).some((s) => s.label === 'Not now')).toBe(false);
+  });
+
+  it('a mention under an open question carries no chips but still keeps the note quiet next turn', async () => {
+    const doc = drawnDoc(true);
+    const session = newSession(doc);
+    const llm = scriptedLlm({
+      director: [
+        {
+          text: `Which title do you like? One more thing: Maya’s coat drifts on page 2. ${NOTICED_MARK}`,
+          toolCalls: [toolCall('q1', 'ask_user', { question: 'Which title?', options: [{ label: 'The Lantern' }, { label: 'Night Market' }] })]
+        }
+      ]
+    });
+    await runDirectorTurn(testContext(session, { llm }), { text: 'give me title ideas', attachments: [] });
+    const reply = session.doc.conversation[session.doc.conversation.length - 1];
+    expect((reply.nextSteps || []).some((s) => s.label === 'Not now')).toBe(false);
+    expect(reply.noticed).toBe('qc:' + doc.pages[1].id + ':f1');
+    expect(reply.text).not.toContain('noticed]');
   });
 
   it('the studio\'s own look line naming the page is not a mention', async () => {

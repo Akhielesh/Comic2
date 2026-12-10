@@ -1,7 +1,8 @@
 // The real reader in a phone, a tablet and a desktop frame (dr-eye; docs/features/comic-studio-v4.md § Review my comic).
 // Each frame lays the reader out at the device's own size (375 × 667, 820 × 1180, 1440 × 900 CSS px) and scales the
 // whole frame to fit its column, so what shows is what that screen shows. Read-only: no share, report, download or
-// full screen. Side by side on wide screens; on a phone the frames sit in one swipeable row with a dot per frame.
+// full screen, and paging or a layout pick in a frame is never remembered (the owner's own place and layout stay).
+// Side by side on wide screens; on a phone the frames sit in one swipeable row with a dot per frame.
 
 import React, { useCallback, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
@@ -50,6 +51,8 @@ const DeviceFrame: React.FC<FrameProps> = ({ device, doc, urlFor, page, marked }
               autoFocus={false}
               zoomable={false}
               chrome="docked"
+              fullscreenControl={false}
+              rememberReading={false}
               layout={device === 'phone' ? 'single' : 'auto'}
               className="h-full w-full"
             />

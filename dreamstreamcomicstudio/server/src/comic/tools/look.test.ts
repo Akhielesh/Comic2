@@ -6,7 +6,7 @@ import type { ComicDoc, Page } from '../../../../shared/comic/doc.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { createDirectorTurn } from '../tools.js';
 import { costViewFor, DOLLAR_VIEW } from '../costText.js';
-import { estimateLookUsd, LOOK_LIMIT, lookCostLine, lookCostWords, lookToolGroup, turnLookOf } from './look.js';
+import { estimateLookUsd, LOOK_LIMIT, lookCallSent, lookCostLine, lookCostWords, lookToolGroup, takeLookImages, turnLookOf } from './look.js';
 import { resolveContinuity } from '../../../../shared/comic/continuity.js';
 
 const PNG = 'data:image/png;base64,UEFHRQ==';
@@ -62,9 +62,40 @@ describe('look_at_pages', () => {
     expect(out).toMatch(/PAGE 2/);
     expect(out).toMatch(/do not state a price/);
     expect(turn.lookImages?.filter((p) => p.type === 'image_url')).toHaveLength(1);
-    expect(turnLookOf(turn)).toMatchObject({ labels: ['page 2'] });
-    expect(turnLookOf(turn)!.usd).toBeGreaterThan(0);
+    // Asked for, not sent yet: nothing is charged until a call carries the picture.
+    expect(turnLookOf(turn)).toMatchObject({ looked: ['page 2'], labels: [], usd: 0 });
     expect(ctx.imagesFake.calls).toHaveLength(0);
+  });
+
+  it('costs one sending of the pictures per call that carries them, and nothing when no call does', async () => {
+    const doc = drawnDoc();
+    const { ctx, turn } = setup(doc, 'look at page 2');
+    await lookTool(ctx, turn).execute({ pages: [2] });
+    // A call before the pictures join the transcript carries nothing.
+    lookCallSent(turn);
+    expect(turnLookOf(turn)).toMatchObject({ labels: [], usd: 0 });
+    const parts = takeLookImages(turn);
+    expect(parts.filter((p) => p.type === 'image_url')).toHaveLength(1);
+    expect(turn.lookImages).toEqual([]);
+    const once = estimateLookUsd(1, { model: 'google/gemini-3.8-flash', byok: false, aspect: 832 / 1248 });
+    lookCallSent(turn);
+    expect(turnLookOf(turn)!.labels).toEqual(['page 2']);
+    const firstUsd = turnLookOf(turn)!.usd;
+    expect(firstUsd).toBeGreaterThan(0);
+    // Four calls carried the picture: four sendings of it.
+    lookCallSent(turn);
+    lookCallSent(turn);
+    lookCallSent(turn);
+    expect(turnLookOf(turn)!.usd).toBeCloseTo(firstUsd * 4, 10);
+    expect(estimateLookUsd(1, { model: 'google/gemini-3.8-flash', byok: false, aspect: 832 / 1248, calls: 4 })).toBeCloseTo(once * 4, 10);
+  });
+
+  it('a page already looked at this turn says so instead of an empty answer', async () => {
+    const doc = drawnDoc();
+    const { ctx, turn } = setup(doc, 'look at page 2');
+    const tool = lookTool(ctx, turn);
+    await tool.execute({ pages: [2] });
+    expect(await tool.execute({ pages: [2] })).toBe('Nothing to look at: page 2 was already looked at this turn (answer from what you saw).');
   });
 
   it(`looks at no more than ${LOOK_LIMIT} a turn, across calls`, async () => {
@@ -73,7 +104,7 @@ describe('look_at_pages', () => {
     const tool = lookTool(ctx, turn);
     const out = await tool.execute({ pages: [1, 2, 3] });
     expect(out).toMatch(/Over the limit of 2 a turn: page 3/);
-    expect(turnLookOf(turn)!.labels).toEqual(['page 1', 'page 2']);
+    expect(turnLookOf(turn)!.looked).toEqual(['page 1', 'page 2']);
     expect(await tool.execute({ pages: [3] })).toMatch(/^Refused: you already looked at 2/);
   });
 

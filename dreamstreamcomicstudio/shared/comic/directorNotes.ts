@@ -8,13 +8,16 @@
 // through settings.notes.dismissed (noteQuiet.ts).
 
 import type { ComicDoc, Page } from './doc.js';
+import type { DocOp } from './ops.js';
 import { hashString } from './hash.js';
+import { canServeToOwner } from './safety.js';
+import { panelEditBounds } from './panelEdit.js';
 import { savedReviewNotes, currentDrawingCheck, type DrawingCheck } from './reviewNotes.js';
 import { lintLook } from './world/lookLint.js';
 import { lintContinuity } from './continuity.js';
 import { translationProblems } from './translationProblems.js';
 import { languageSpec } from './languages.js';
-import { deviceProof, type DeviceId, type DeviceProofNote, type DeviceProofOptions } from './deviceProof.js';
+import { bookShapeProof, deviceProof, type DeviceId, type DeviceProofNote, type DeviceProofOptions } from './deviceProof.js';
 
 export type DirectorNoteSource = 'page_check' | 'look' | 'continuity' | 'language' | 'device';
 
@@ -24,8 +27,21 @@ export type DirectorNoteFix =
   | { kind: 'relayout'; pageId: string; label: string }
   /** Open the Languages tab's review of that edition, at its first line. */
   | { kind: 'languages'; lang: string; lineId?: string; label: string }
-  /** Open the cast member's card (the look lint shows there, with its own fixes). */
-  | { kind: 'cast'; castId: string; label: string };
+  /** Open the Cast tab, where the cast member's card shows the look lint with its own fixes. */
+  | { kind: 'cast'; castId: string; label: string }
+  /** Free ops (Layout mode's "Renumber the panels" for a page whose panels read out of order), with Undo. */
+  | { kind: 'ops'; pageId: string; label: string; ops: DocOp[] };
+
+/**
+ * A page check about one panel of a drawn page whose edges are checked: that panel's quick fixes (fix_panel, the
+ * Pages board's "Fix a panel"). Each fix shows its price and starts on the person's tap; nothing spends before it.
+ */
+export interface DirectorNotePanelFix {
+  pageId: string;
+  panelId: string;
+  /** panel.n */
+  panel: number;
+}
 
 export interface DirectorNote {
   key: string;
@@ -39,6 +55,8 @@ export interface DirectorNote {
   /** The frames it shows on (phone proof only). */
   devices?: DeviceId[];
   fix?: DirectorNoteFix;
+  /** "Fix panel N" (paid, quoted on its chips): a page check about one panel that can be redrawn on its own. */
+  panelFix?: DirectorNotePanelFix;
   /** "Look closer at page N": a direct ask to the Director to look at the drawn page (a small cost it states). */
   lookPage?: number;
   /** A page check's own dismissal (the #311 `finding` op); absent for the other sources. */
@@ -59,7 +77,7 @@ const drawnPage = (page: Page): boolean => !!page.render?.asset?.path && (page.r
 /** Rank: major first, then by source (what the reader sees first), then page order. */
 const SOURCE_RANK: Record<DirectorNoteSource, number> = { page_check: 0, device: 1, continuity: 2, look: 3, language: 4 };
 
-const DEVICE_RANK: Record<DeviceProofNote['kind'], number> = { overflow: 0, guided_order: 1, small_type: 2, sfx_contrast: 3, wide_page: 4 };
+const DEVICE_RANK: Record<DeviceProofNote['kind'], number> = { overflow: 0, reading_order: 1, small_type: 2, sfx_contrast: 3, wide_page: 4 };
 
 /** How a QC finding reads as major: a stored severity, or a structured check of a character not matching. */
 const QC_MAJOR = /\b(?:does(?:n'?t| not) match|missing|wrong|extra (?:arm|hand|finger|leg)|deformed|unreadable|cut off)\b/i;
@@ -77,7 +95,11 @@ export function directorNotes(doc: ComicDoc, opts: DirectorNotesOptions = {}): D
   if (!doc || !Array.isArray(doc.pages)) return [];
   const dismissedAt = doc.settings?.notes?.dismissed ?? {};
   const out: DirectorNote[] = [];
+  const seen = new Set<string>();
   const push = (note: Omit<DirectorNote, 'dismissed'> & { dismissed?: boolean }) => {
+    // One note per key (the list's React keys, a dismissal and a snooze each name exactly one note).
+    if (seen.has(note.key)) return;
+    seen.add(note.key);
     out.push({ ...note, dismissed: note.dismissed ?? dismissedAt[note.key] === note.hash });
   };
   const pages = [...doc.pages].sort((a, b) => a.n - b.n);
@@ -90,6 +112,8 @@ export function directorNotes(doc: ComicDoc, opts: DirectorNotesOptions = {}): D
     for (const note of savedReviewNotes(doc, page)) {
       const stored = note.issueIndex === undefined ? findings.find((f) => f.id === note.id) : undefined;
       const major = stored ? stored.severity === 'major' : QC_MAJOR.test(note.text);
+      const panel = stored && stored.panel > 0 ? page.panels.find((p) => p.n === stored.panel) : undefined;
+      const panelFix = panel && canServeToOwner(page.render.asset) && panelEditBounds(page, panel.n).ok ? { pageId: page.id, panelId: panel.id, panel: panel.n } : undefined;
       push({
         key: keyOf('qc', page.id, note.issueIndex === undefined ? note.id : `i${note.issueIndex}`),
         hash: h([check?.path, check?.checkedAt, note.text]),
@@ -98,6 +122,7 @@ export function directorNotes(doc: ComicDoc, opts: DirectorNotesOptions = {}): D
         text: `Page ${page.n}: ${note.text}`,
         target: { pageId: page.id, page: page.n, ...(stored && stored.panel > 0 ? { panel: stored.panel } : {}) },
         lookPage: page.n,
+        ...(panelFix && !note.readOnly ? { panelFix } : {}),
         ...(check ? { finding: { pageId: page.id, id: note.id, ...(note.issueIndex !== undefined ? { issueIndex: note.issueIndex } : {}), check, dismissed: note.dismissed } } : {}),
         dismissed: note.dismissed,
         ...(note.readOnly ? { readOnly: true } : {})
@@ -117,10 +142,17 @@ export function directorNotes(doc: ComicDoc, opts: DirectorNotesOptions = {}): D
         text: p.text,
         target: { pageId: p.pageId, page: p.page, ...(p.panel ? { panel: p.panel } : {}), ...(p.lineIds.length ? { lineIds: p.lineIds } : {}) },
         devices: p.devices,
-        ...(p.kind === 'overflow' || p.kind === 'small_type' ? { fix: { kind: 'relayout' as const, pageId: p.pageId, label: 'Re-place the balloons' } } : {}),
+        ...(p.kind === 'overflow' || p.kind === 'small_type'
+          ? { fix: { kind: 'relayout' as const, pageId: p.pageId, label: 'Re-place the balloons' } }
+          : p.fix
+            ? { fix: { kind: 'ops' as const, pageId: p.pageId, label: p.fix.label, ops: p.fix.ops } }
+            : {}),
         lookPage: p.page
       });
     }
+    // A landscape book: one note for the book, never one per page.
+    const book = bookShapeProof(doc);
+    if (book) push({ key: keyOf('proof', book.kind), hash: h([book.kind, doc.format?.pageAspect]), source: 'device', severity: book.severity, text: book.text, target: {}, devices: book.devices });
   }
 
   // The continuity ledger.
@@ -133,7 +165,9 @@ export function directorNotes(doc: ComicDoc, opts: DirectorNotesOptions = {}): D
   for (const issue of continuity) {
     const page = pages.find((p) => p.id === issue.pageId);
     push({
-      key: keyOf('cont', issue.pageId, issue.kind, issue.castId ?? issue.prop),
+      // The words name who and what (two fields of one character, two holders of one item, two props gone): they make
+      // each issue its own note.
+      key: keyOf('cont', issue.pageId, issue.kind, h(issue.text).slice(0, 8), issue.castId ?? issue.prop),
       hash: h(issue.text),
       source: 'continuity',
       severity: issue.severity,
@@ -159,7 +193,7 @@ export function directorNotes(doc: ComicDoc, opts: DirectorNotesOptions = {}): D
         severity: f.rule === 'contradiction' ? 'major' : 'minor',
         text: `${(c.name || 'A character').trim()}: ${f.text}`,
         target: { castId: c.id },
-        fix: { kind: 'cast', castId: c.id, label: `Open ${(c.name || 'their').trim()}'s card` }
+        fix: { kind: 'cast', castId: c.id, label: 'Open the Cast tab' }
       });
     }
   }

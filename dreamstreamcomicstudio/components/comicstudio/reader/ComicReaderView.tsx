@@ -151,6 +151,12 @@ export interface ComicReaderViewProps {
    */
   fullscreenControl?: boolean;
   /**
+   * Remember where the reader was and the layout picked (default true): the saved place behind "Continue from page N"
+   * and the layout choice every reader of this device opens with. A preview of the reader (Review my comic's device
+   * frames) passes false, so paging through it never moves the owner's own place.
+   */
+  rememberReading?: boolean;
+  /**
    * Host notices (an export status, a draft-edition line) laid over the bottom of the page area, below
    * the toolbar: for a host whose pane is too short to stack them above the reader (the studio Read tab
    * at a compact height), so they never push the toolbar out of the pane. The reader's own notices join
@@ -386,6 +392,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   onDownload,
   readerDownload,
   fullscreenControl = true,
+  rememberReading = true,
   overlay,
   showDrawnStatus = false,
   theirPages
@@ -659,7 +666,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     if (p === pref) return;
     turnRef.current?.cancel();
     setPref(p);
-    writeLayoutPref(p);
+    if (rememberReading) writeLayoutPref(p);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -810,10 +817,10 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
         settled.current = true;
         return;
       }
-      if (key) writePosition(doc.id, { key, at: Date.now() });
+      if (key && rememberReading) writePosition(doc.id, { key, at: Date.now() });
       if (urlSync && !immersiveOn) urlSync.schedule({ p: n, ...(syncLanguageInUrl && lang && !sameLanguage(lang, doc.format.language) ? { lang } : {}) });
     },
-    [doc.id, urlSync, immersiveOn, syncLanguageInUrl, lang, doc.format.language]
+    [doc.id, urlSync, immersiveOn, syncLanguageInUrl, lang, doc.format.language, rememberReading]
   );
   useEffect(() => {
     if (settledN === null) {

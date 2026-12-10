@@ -1,6 +1,7 @@
 // Gallery demo "Review my comic" (dr-eye; docs/features/comic-studio-v4.md § Review my comic): the Director's notes
-// card, wide and at 320 px, with its live notes, a free fix, "Look closer" and the Set aside fold. Synthetic notes only;
-// the buttons change this demo and nothing else (the QA scene `review` shows the whole screen with the device frames).
+// card, wide and at 320 px, with its live notes, a free fix, "Fix panel N" (the panel's quick fixes open under the
+// note; here a line stands in for them), "Look closer" and the Set aside fold. Synthetic notes only; the buttons change
+// this demo and nothing else (the QA scene `review` shows the whole screen with the device frames).
 
 import React, { useState } from 'react';
 import type { DirectorNote } from '../../../shared/comic/directorNotes';
@@ -27,7 +28,17 @@ const Panel: React.FC<{ width?: number }> = ({ width }) => {
   const demo = useDemoNotes();
   return (
     <div className={cn('min-w-0 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', RADIUS_PANEL)} style={width ? { width, maxWidth: '100%' } : undefined}>
-      <DirectorNotesCard notes={demo.notes} onDismiss={demo.onDismiss} onShow={demo.onShow} onFix={demo.onFix} onLook={demo.onLook} headingLevel={3} />
+      <DirectorNotesCard
+        notes={demo.notes}
+        onDismiss={demo.onDismiss}
+        onShow={demo.onShow}
+        onFix={demo.onFix}
+        onLook={demo.onLook}
+        renderPanelFix={(note) => (
+          <p className={cn('m-0 text-[12px]', MUTED)}>Panel {note.panelFix?.panel}’s quick fixes open here, as on the Pages board: each shows its price and starts only on a tap.</p>
+        )}
+        headingLevel={3}
+      />
       <p className={cn('m-0 mt-2 min-h-5 text-[12px]', MUTED)} role="status" aria-live="polite">
         {demo.said}
       </p>
@@ -37,7 +48,7 @@ const Panel: React.FC<{ width?: number }> = ({ width }) => {
 
 const ReviewGallery: React.FC = () => (
   <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_320px]">
-    <Demo title="The Director’s notes: majors first, each with Show me, a free fix where there is one, Look closer and Set aside">
+    <Demo title="The Director’s notes: majors first, each with Show me, a free fix where there is one, Fix panel N, Look closer and Set aside">
       <Panel />
     </Demo>
     <Demo title="The same card on a 320 px phone">

@@ -36,6 +36,34 @@ describe('DirectorNotesCard', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('data-note-first')).toBe('proof:overflow:pg_4'));
   });
 
+  it('a Set aside that did not save leaves focus on the button (nothing moved)', async () => {
+    const onDismiss = vi.fn(async () => false);
+    render(<DirectorNotesCard notes={DEMO_NOTES} onDismiss={onDismiss} onShow={() => undefined} />);
+    const button = screen.getAllByRole('button', { name: 'Set aside' })[1];
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(onDismiss).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('"Fix panel N" opens and closes that note\'s panel fixes; nothing shows until it is tapped', () => {
+    const note = { ...DEMO_NOTES[0], panelFix: { pageId: 'pg_2', panelId: 'pn_3', panel: 3 } };
+    const renderPanelFix = vi.fn(() => <p>Quick fixes here</p>);
+    render(<DirectorNotesCard notes={[note]} renderPanelFix={renderPanelFix} />);
+    expect(renderPanelFix).not.toHaveBeenCalled();
+    const toggle = screen.getByRole('button', { name: 'Fix panel 3' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toHaveTextContent('Quick fixes here');
+    fireEvent.click(toggle);
+    expect(screen.queryByText('Quick fixes here')).toBeNull();
+    // A note set aside, or a host without panel fixes, shows no toggle.
+    cleanup();
+    render(<DirectorNotesCard notes={[{ ...note, dismissed: true }]} renderPanelFix={renderPanelFix} />);
+    expect(screen.queryByRole('button', { name: 'Fix panel 3' })).toBeNull();
+  });
+
   it('the fix, Show me and Look closer call their hosts', () => {
     const onFix = vi.fn();
     const onLook = vi.fn();
@@ -63,6 +91,11 @@ describe('reviewModel', () => {
     expect(fixRunOf(DEMO_NOTES[1])).toEqual({ kind: 'act', action: { type: 'relayout_balloons', pageId: 'pg_4' } });
     expect(fixRunOf(DEMO_NOTES[2])).toEqual({ kind: 'client', action: { type: 'open_tab', tab: 'languages', review: { lang: 'es', lineId: 'ln_4' } } });
     expect(fixRunOf(DEMO_NOTES[0])).toBeNull();
+    // The cast note's fix opens the Cast tab (its label says so).
+    expect(fixRunOf({ ...DEMO_NOTES[0], fix: { kind: 'cast', castId: 'c1', label: 'Open the Cast tab' } })).toEqual({ kind: 'client', action: { type: 'open_tab', tab: 'cast' } });
+    // Free ops (Renumber the panels) are a patch with their label.
+    const ops = [{ op: 'panels_order' as const, pageId: 'pg_2', order: ['b', 'a'] }];
+    expect(fixRunOf({ ...DEMO_NOTES[0], fix: { kind: 'ops', pageId: 'pg_2', label: 'Renumber the panels', ops } })).toEqual({ kind: 'patch', ops, label: 'Renumber the panels' });
   });
   it('"Look closer" passes the Director\'s look gate', () => {
     expect(isLookTurn(lookCloserText(3))).toBe(true);
