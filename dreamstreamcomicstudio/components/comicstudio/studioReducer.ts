@@ -23,7 +23,7 @@ import { applyOps, CLIENT_PATCHABLE_OPS, isKnownDocOp, type DocOp } from '../../
 // --- history (versions plan §11; H0) ---
 import { opActor } from '../../shared/comic/history/touched';
 import type { VersionRow } from '../../shared/comic/history/types';
-import { STEER_LIMITS, hasLiveWork, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../shared/comic/events';
+import { STEER_LIMITS, hasLiveWork, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../shared/comic/events';
 import { getRender, renderTargetKey, type AssetRef, type ComicDoc, type Msg, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
 import type { ActivityItem, BoardTab, PendingAttachment, StudioPresence } from './types';
 // --- live agent: the visible message queue (agent-editor plan §3 A1) ---
@@ -95,7 +95,16 @@ export interface PendingUserMessage {
    * tail — and no failed bubble shows.
    */
   requeue?: { notes: QueuedNote[]; at: 'head' | 'tail' };
+  /**
+   * Its stream dropped quietly before the server's copy of the message arrived (RES-1: a phone that slept, a network
+   * change): it still reads "sending" until the catch-up read says whether it went. There → the bubble goes; not there
+   * and no turn running → it fails calmly, with Try again.
+   */
+  awaitingSync?: true;
 }
+
+/** A message whose stream dropped before the server's copy came back, and the catch-up read does not have it. */
+export const NOT_SENT_COPY = "This didn't reach the Director. Try again.";
 
 /** The live queue ("Up next", plan §3 A1): notes typed while the director works, and why they wait. */
 export interface QueueState {
@@ -292,9 +301,11 @@ export const initialStudioState = (): StudioState => ({
 export type StudioReducerAction =
   | { type: 'load_start' }
   | { type: 'load_success'; doc: ComicDoc; urls?: Record<string, string>; now: number }
+  /** The comic as this tab last saw it (live/studioSnapshot.ts), shown while the first read is on its way (RES-1). */
+  | { type: 'load_snapshot'; doc: ComicDoc }
   | { type: 'load_error'; message: string }
   | { type: 'refresh_start' }
-  | { type: 'refresh_success'; doc: ComicDoc; urls?: Record<string, string>; now: number }
+  | { type: 'refresh_success'; doc: ComicDoc; urls?: Record<string, string>; now: number; live?: StudioLive }
   | { type: 'refresh_error'; message?: string }
   | { type: 'stream_start'; streamId: string; kind: StreamKind; actionType?: string; now: number }
   | { type: 'stream_event'; streamId: string; event: StudioEvent; now: number }
@@ -855,6 +866,9 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
       if (error === failure) error = null; // shown on the bubble instead
     } else if (action.aborted) {
       pendingMessage = { ...pendingMessage, status: 'failed', error: 'Stopped before it was sent.' };
+    } else if (action.lost) {
+      // Dropped quietly before the server's copy came back (RES-1): the catch-up read says whether it went.
+      pendingMessage = { ...pendingMessage, awaitingSync: true };
     } else {
       pendingMessage = null;
     }
@@ -973,6 +987,33 @@ const adoptStreams = (state: StudioState, action: Extract<StudioReducerAction, {
   });
 };
 
+// ── Coming back: a message whose stream dropped before its echo (RES-1) ──────
+
+const notSent = (pending: PendingUserMessage): PendingUserMessage => {
+  const { awaitingSync: _waiting, ...rest } = pending;
+  return { ...rest, status: 'failed', error: NOT_SENT_COPY };
+};
+
+/**
+ * The catch-up read answers a bubble that was waiting to hear whether it went: the server has a new message with its
+ * words → it went (the bubble goes, the server's copy shows); a turn is still running → it may still arrive (the attach
+ * brings it); neither → it did not go.
+ */
+const settleAwaiting = (
+  pending: PendingUserMessage | null,
+  before: ComicDoc | null,
+  after: ComicDoc,
+  live: StudioLive | undefined
+): PendingUserMessage | null => {
+  if (!pending?.awaitingSync) return pending;
+  const known = new Set((before?.conversation ?? []).map((m) => m.id));
+  const words = pending.text.trim();
+  const arrived = after.conversation.some((m) => m.role === 'user' && !known.has(m.id) && (m.text || '').trim() === words);
+  if (arrived) return null;
+  if (live?.turn) return pending;
+  return notSent(pending);
+};
+
 // ── Reducer ──────────────────────────────────────────────────────────────────
 
 export const studioReducer = (state: StudioState, action: StudioReducerAction): StudioState => {
@@ -984,6 +1025,7 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         ...state,
         base: action.doc,
         loading: false,
+        refreshing: false,
         loadError: null,
         urls: mergeUrls(state.urls, action.urls, action.now),
         behindRev: action.doc.rev,
@@ -992,9 +1034,14 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         ...(state.quietSync ? { quietSync: undefined } : {})
       });
     case 'load_error':
-      return { ...state, loading: false, loadError: action.message || 'This comic could not be opened.' };
+      return { ...state, loading: false, refreshing: false, loadError: action.message || 'This comic could not be opened.' };
     case 'refresh_start':
       return { ...state, refreshing: true };
+    case 'load_snapshot':
+      // Shown at once while the first read revalidates it; that read (load_success) replaces it.
+      // `refreshing` says the read that revalidates it is on its way (load_success or load_error ends it).
+      if (!state.loading || state.base) return state;
+      return withView({ ...state, base: action.doc, loading: false, loadError: null, refreshing: true, behindRev: action.doc.rev });
     case 'refresh_success': {
       const current = state.base;
       // Never regress: a stream may have applied newer ops while the GET was in flight.
@@ -1003,6 +1050,7 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
       return withView({
         ...state,
         ...(state.errorCode === 'SYNC_READ' ? { error: null, errorCode: null } : {}),
+        pendingMessage: settleAwaiting(state.pendingMessage, current, base, action.live),
         base,
         refreshing: false,
         loading: false,
@@ -1019,6 +1067,8 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
     case 'refresh_error':
       return {
         ...state,
+        // The catch-up gave up: a message still waiting to hear whether it went did not go, as far as anyone can tell.
+        ...(action.message && state.pendingMessage?.awaitingSync ? { pendingMessage: notSent(state.pendingMessage) } : {}),
         refreshing: false,
         syncDue: false,
         ...(state.quietSync ? { quietSync: undefined } : {}),

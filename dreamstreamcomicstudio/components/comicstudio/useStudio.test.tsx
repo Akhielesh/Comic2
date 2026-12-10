@@ -493,14 +493,19 @@ describe('useStudio — staying in sync', () => {
     expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
   });
 
-  it('a lost connection says so and resyncs', async () => {
+  it('a lost connection is no error (owner decision 25, RES-1): it resyncs quietly and the action reads as lost, not failed', async () => {
     const { result } = await setup();
-    act(() => void result.current.act({ type: 'render_cover' }));
+    let outcome: unknown;
+    act(() => void result.current.act({ type: 'render_cover' }).then((o) => (outcome = o)));
     api.loadStudioProject.mockResolvedValue({ doc: makeSampleDoc({ rev: 6 }), urls: {} });
     await act(async () => lastStream().reject(new StudioApiError('connection_lost', 'Connection lost — resyncing.')));
-    expect(result.current.error).toBe('Connection lost — resyncing.');
+    expect(result.current.error).toBeNull();
     await waitFor(() => expect(api.loadStudioProject).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.doc?.rev).toBe(6));
+    expect(result.current.error).toBeNull();
+    // A card's sequence stops there (ok false), with no words to show.
+    expect(outcome).toMatchObject({ ok: false, lost: true, aborted: false });
+    expect((outcome as { error?: string }).error).toBeUndefined();
   });
 
   it('follows the work on the board unless the user just picked a tab', async () => {

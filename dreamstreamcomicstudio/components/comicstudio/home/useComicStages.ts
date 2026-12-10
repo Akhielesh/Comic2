@@ -4,10 +4,12 @@
 // WORK_FOCUS_REFRESH_MS after the last read (a run on another device): the same moments the side panel's Your comics
 // beside it reads again, so the grid and the panel change together. Never on a timer, never one request per card. The
 // last answer stays while a new one runs, so cards never flicker, and this tab remembers it: coming back to the view
-// paints the cards at once and reads again behind them.
+// paints the cards at once and reads again behind them. A return is the resume coordinator's (services/resume.ts,
+// RES-1), in its `later` lane, so it never races the studio's own catch-up.
 
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { loadComicStages, type ComicStageRow } from '../../../services/comicWorkspaceActivity';
+import { onReturn } from '../../../services/resume';
 import type { CardStageStatus } from './homeModel';
 import { WORK_CHANGED_EVENT, WORK_FOCUS_REFRESH_MS } from './workspaceTaskTarget';
 
@@ -87,12 +89,10 @@ export function useComicStages(accountId: string | undefined, projectsLoaded: bo
       }
     };
     window.addEventListener(WORK_CHANGED_EVENT, changed);
-    document.addEventListener('visibilitychange', shown);
-    window.addEventListener('focus', shown);
+    const offReturn = onReturn(shown, { lane: 'later' });
     return () => {
       window.removeEventListener(WORK_CHANGED_EVENT, changed);
-      document.removeEventListener('visibilitychange', shown);
-      window.removeEventListener('focus', shown);
+      offReturn();
       window.clearTimeout(delayed);
     };
   }, [accountId]);

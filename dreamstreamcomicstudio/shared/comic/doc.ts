@@ -1562,6 +1562,11 @@ export interface NextStep {
   client?: ClientAction;
   /** Price badge; 0 renders as "Free". */
   usd?: number;
+  /**
+   * With `say`: the message continues the Director turn that stopped part-way on these words (RES-1, dr-resume item 1;
+   * the failed reply's Try again). The client sends it as `resume: true`; the director adds its RESUME line.
+   */
+  resume?: true;
 }
 
 /** The nine cells of a panel or a page (agent-editor plan §3 B1 `Pos9`; the director's balloon positions). */

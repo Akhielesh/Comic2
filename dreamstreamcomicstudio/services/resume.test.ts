@@ -142,6 +142,16 @@ describe('lanes', () => {
     expect(later).not.toHaveBeenCalled();
   });
 
+  it('with no urgent read under way (no studio open), soon and later run at once, in order', () => {
+    const order: string[] = [];
+    onReturn(() => void order.push('later'), { lane: 'later' });
+    onReturn(() => void order.push('soon'), { lane: 'soon' });
+    onReturn(() => void order.push('urgent, nothing to read'), { lane: 'urgent' });
+    hide();
+    show();
+    expect(order).toEqual(['urgent, nothing to read', 'soon', 'later']);
+  });
+
   it('a handler that throws never stops the others; unsubscribe stops it', () => {
     const a = vi.fn(() => {
       throw new Error('boom');

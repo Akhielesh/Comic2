@@ -18,8 +18,11 @@
 // Callers: useStudio (the board, its readers), useHistory (the moment list and one moment's book) and the owner preview
 // (PublicComicReader ProjectReader). `renew` gets the due paths and may return the ones it asked for (the others stay due
 // for the next look); what it calls is the caller's.
+// A return is the resume coordinator's (services/resume.ts, RES-1), in its `soon` lane: after the studio's catch-up read
+// has settled, so links that read already re-signed are not asked for twice, and nothing races a backend still waking.
 
 import { useCallback, useEffect, useRef } from 'react';
+import { onReturn } from '../../services/resume';
 import {
   isProtectedStudioPath,
   PRIVATE_INPUT_LOOK_MS,
@@ -108,7 +111,7 @@ export function usePrivateUrlRenewal(
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     let lastInput = -Infinity;
-    const onReturn = () => look('return');
+    const back = () => look('return');
     const onInput = () => {
       const now = Date.now();
       if (now - lastInput < PRIVATE_INPUT_LOOK_MS) return;
@@ -117,14 +120,10 @@ export function usePrivateUrlRenewal(
     };
     const input: AddEventListenerOptions = { capture: true, passive: true };
     const inputs = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
-    document.addEventListener('visibilitychange', onReturn);
-    window.addEventListener('focus', onReturn);
-    window.addEventListener('online', onReturn);
+    const offReturn = onReturn(back, { lane: 'soon' });
     for (const type of inputs) window.addEventListener(type, onInput, input);
     return () => {
-      document.removeEventListener('visibilitychange', onReturn);
-      window.removeEventListener('focus', onReturn);
-      window.removeEventListener('online', onReturn);
+      offReturn();
       for (const type of inputs) window.removeEventListener(type, onInput, input);
     };
   }, [look]);

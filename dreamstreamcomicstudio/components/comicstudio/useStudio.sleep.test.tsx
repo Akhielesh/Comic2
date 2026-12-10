@@ -37,7 +37,8 @@ vi.mock('../../contexts/AuthContext', async (importOriginal) => {
 });
 
 import { StudioApiError } from './studioApi';
-import { ATTACH_MAX_BREAKS, useStudio } from './useStudio';
+import { ATTACH_MAX_BREAKS, SYNC_UNREACHABLE_COPY, useStudio } from './useStudio';
+import { WAKE_DELAYS_MS } from '../../services/resume';
 import { studioReducer, initialStudioState, type StudioState } from './studioReducer';
 
 const U = '11111111-1111-4111-8111-111111111111';
@@ -83,8 +84,11 @@ const idleMinutes = async (n: number) => {
   for (let i = 0; i < n; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
 };
 const loaded = async (result: { current: ReturnType<typeof useStudio> }) => {
-  for (let i = 0; i < 20 && !result.current.doc; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  // A comic opened again shows what this tab last saw at once (RES-1, live/studioSnapshot.ts) while its read revalidates
+  // it (`refreshing`): loaded means that read has answered.
+  for (let i = 0; i < 20 && (!result.current.doc || result.current.refreshing); i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(10); });
   expect(result.current.doc).not.toBeNull();
+  expect(result.current.refreshing).toBe(false);
 };
 
 beforeEach(() => {
@@ -426,7 +430,7 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     hook.unmount();
   });
 
-  it('a dropped attach whose resync fails (offline, a deploy) still shows no error line; the next return reads again', async () => {
+  it('a dropped attach whose resync meets a waking backend tries again quietly (RES-1): no error line, then it reattaches', async () => {
     api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
     const hook = renderHook(() => useStudio('proj_1'));
     await loaded(hook.result);
@@ -436,18 +440,15 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
     expect(hook.result.current.error).toBeNull();
-    await idleMinutes(30); // and nothing retries on a clock
-    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-      await vi.advanceTimersByTimeAsync(10);
-    });
+    // One quiet try again after the first wait (a bounded backoff, not a clock): the comic, and the attach is back.
+    await act(async () => { await vi.advanceTimersByTimeAsync(WAKE_DELAYS_MS[0]); });
     expect(api.loadStudioProject).toHaveBeenCalledTimes(3);
+    expect(hook.result.current.error).toBeNull();
     expect(attaches()).toHaveLength(2);
     hook.unmount();
   });
 
-  it('a resync after a revision gap that fails is not retried in a loop (it waits for the next gap or return)', async () => {
+  it('a resync whose backend stays down is tried a bounded number of times, then one calm line with Try again; never a loop', async () => {
     const doc = idleDoc();
     api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: false, jobs: 1 } }));
     const hook = renderHook(() => useStudio('proj_1'));
@@ -455,11 +456,24 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     const s = attaches()[0];
     // A server that is down answers after a moment (as over a network), so each failed read is its own render.
     api.loadStudioProject.mockImplementation(
-      () => new Promise((_resolve, reject) => setTimeout(() => reject(new StudioApiError('server', 'The server is restarting.')), 50))
+      () => new Promise((_resolve, reject) => setTimeout(() => reject(new StudioApiError('server', 'The server is restarting.', { status: 503 })), 50))
     );
     act(() => s.emit({ type: 'hello', rev: doc.rev + 3, turnId: 'attach_1' })); // work landed between the read and the attach
     for (let i = 0; i < 120; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    // The first load, then one catch-up: its first try and one more per wait.
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2 + WAKE_DELAYS_MS.length);
+    expect(hook.result.current.error).toBe(SYNC_UNREACHABLE_COPY);
+    expect(hook.result.current.errorCode).toBe('SYNC_READ');
+    await idleMinutes(30); // and nothing retries on a clock
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2 + WAKE_DELAYS_MS.length);
+    // The person's return reads again.
+    api.loadStudioProject.mockImplementation(async () => ({ doc: { ...doc, rev: doc.rev + 3 }, urls: {}, live: { turn: false, jobs: 0 } }));
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(3 + WAKE_DELAYS_MS.length);
+    expect(hook.result.current.error).toBeNull();
     hook.unmount();
   });
 

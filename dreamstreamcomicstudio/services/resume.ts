@@ -7,14 +7,16 @@
 // backend still waking up (a 503, or a fetch the OS had not reconnected yet). Each failure became its own error.
 //
 // What this module does:
-//   - One set of page listeners (visibilitychange, pagehide, pageshow, freeze, resume, blur, focus, online, offline).
+//   - One set of page listeners (visibilitychange, pagehide, pageshow, freeze, resume, blur, focus, online).
 //     A RETURN is: the tab visible again, a page restored from the back/forward cache (pageshow `persisted`), a frozen
 //     page resumed, the network back, or focus after a real absence (a blur of FOCUS_RETURN_MIN_MS; a focus with no
-//     blur seen counts). Everything a waking browser sends within RETURN_COLLAPSE_MS is one return.
+//     blur seen counts). Everything a waking browser sends within RETURN_COLLAPSE_MS of the end of an absence is that
+//     one return.
 //   - Lanes. `urgent` handlers run at once (the studio's one catch-up read). `soon` handlers run once every urgent
 //     handler's promise has settled (renewing art the catch-up did not already renew). `later` handlers run
 //     LATER_GAP_MS after that (side panel, usage, My comics, dashboards, notifications), so non-urgent reads never race
-//     the read that matters. Hiding again cancels any lane not yet run. Each handler runs at most once per return.
+//     the read that matters. With no urgent read under way (no studio open) there is nothing to space them from, and
+//     they run at once, in order. Hiding again cancels any lane not yet run. Each handler runs at most once per return.
 //   - The quiet window (`isQuiet`): while the page is hidden, until the urgent lane has settled after a return, and for
 //     QUIET_TAIL_MS after the page was last hidden. A request that fails, a stream that drops or an image that will not
 //     load in it is the browser waking up, never an error to show (apiClient, appStatus and the studio's streams ask).
@@ -79,6 +81,8 @@ interface State {
   shownAt: number;
   blurAt: number | null;
   lastReturnAt: number;
+  /** The latest return ended a real absence (hidden, frozen, away from the window): its burst collapses into it. */
+  lastReturnAway: boolean;
   /** The urgent lane of the latest return has not settled yet. */
   settling: boolean;
   /** Bumped by every return and every hide: a lane of an older run does not start. */
@@ -97,6 +101,7 @@ const fresh = (): State => ({
   shownAt: -Infinity,
   blurAt: null,
   lastReturnAt: -Infinity,
+  lastReturnAway: false,
   settling: false,
   run: 0,
   timers: new Set(),
@@ -165,14 +170,18 @@ const comeBack = (cause: ReturnCause): void => {
     return;
   }
   const wasAway = s.awaySince !== null;
+  const hadAbsence = wasAway || s.blurAt !== null;
   s.awaySince = null;
   s.blurAt = null;
   if (wasAway) {
     s.shownAt = t;
     each(s.show);
   }
-  if (t - s.lastReturnAt < RETURN_COLLAPSE_MS) return;
+  // The rest of the burst a real absence ends with (visible, then focus, online, pageshow…) is that same return. A
+  // signal that follows a return with no absence before it (a network blip while looking) is its own.
+  if (s.lastReturnAway && t - s.lastReturnAt < RETURN_COLLAPSE_MS) return;
   s.lastReturnAt = t;
+  s.lastReturnAway = hadAbsence;
   const run = ++s.run;
   const info: ReturnInfo = { cause, awayMs: Math.max(0, away), online: deviceOnline(), at: t };
   s.settling = true;
@@ -189,8 +198,12 @@ const comeBack = (cause: ReturnCause): void => {
       if (run === s.run && !pageAway()) runLane('later', info);
     });
   };
+  // Nothing urgent is reading (no studio open, or its catch-up had nothing to do): nothing to space the others from, so
+  // they run now, in order.
   if (!urgent.length) {
-    void Promise.resolve().then(next);
+    s.settling = false;
+    runLane('soon', info);
+    runLane('later', info);
     return;
   }
   later(SOON_MAX_WAIT_MS, next);
@@ -380,4 +393,8 @@ export function __resetResumeForTests(): void {
   s.teardown?.();
   shared.clear();
   s = fresh();
+}
+
+if (import.meta.env.MODE === 'test') {
+  (globalThis as { __resetResumeForTests?: () => void }).__resetResumeForTests = __resetResumeForTests;
 }
