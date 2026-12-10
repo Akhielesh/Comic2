@@ -471,3 +471,15 @@ A book whose words are drawn into the picture keeps its lettering and its words 
 big cards and no Fine-tune rows. Handmade books and webtoons have no page design.
 
 The whole feature: [`page-compositions.md` § 16](page-compositions.md#16-page-designs-lay-4).
+
+## Direct any panel with pictures (VIS-1)
+
+Any panel can be directed with pictures instead of prompts: the camera (nine shots, six angles, a lens behind More), the
+light (twelve moods, this panel or the whole page) and each person's face, pose, gaze, spot and what they hold. One
+**Panel sheet** is the way in: the Pages board's **Change a panel** (a target on every panel of a drawn page), the page
+editor's **Camera, mood and people** on each panel, and the storyboard's **Direct this panel**. Every pick is one free
+edit with its own Undo. On a drawn page the bar says the panel changed and offers **Redraw panel N** at its price (one
+`fix_panel` redraw of only that panel); dr-panelfix's quick fixes are the sheet's Fix tab. The Director and the writer
+keep the person's picks (USER-SET) unless a turn names that panel. Kids get three tabs of big pictures and a Magic row.
+
+The whole feature: [`direct.md`](direct.md).

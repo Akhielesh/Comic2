@@ -48,7 +48,7 @@ export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
           {people.map((c) => (
             <GhostButton key={c.id} size="sm" aria-pressed={who === c.id} onClick={() => setWho(c.id)} className={PRESSED}>
               <span className="max-w-[12rem] truncate">{c.name}</span>
-              {!drawn.has(c.id) && <span className={cn('font-normal', MUTED)}>· heard</span>}
+              {!drawn.has(c.id) && <span className={cn('font-normal', MUTED)}>· not drawn</span>}
             </GhostButton>
           ))}
         </div>

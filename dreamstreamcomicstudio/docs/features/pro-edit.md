@@ -26,7 +26,8 @@ the invented numbers and designs to review before the flip.
 
 **Release 4, dr-panelfix:** Fix one panel (§11). A drawn panel's quick fixes (hands, match the sheet, closer, brighter,
 an expression, say what's wrong) redraw only that panel in the same hand, with the cost stated, Undo and History. They
-are on the Pages board, in the page editor and through the Director. This is not behind the Pro switch: it is a paid
+are the Panel sheet's Fix tab on the Pages board (VIS-1, [direct.md](direct.md)), in the page editor and through the
+Director. This is not behind the Pro switch: it is a paid
 image step like an edit.
 
 **Release 4, LAY-3:** Layout mode (§12). In the page editor, beside Lettering and Mark up, in Easy and in Pro: drag the
@@ -427,24 +428,21 @@ copy of the page, a new version. The lettering stays exactly as it was, and Undo
 
 **Where.**
 
-- **Pages board:** a drawn page card has **Fix a panel** (ink, `aria-pressed`). It turns on a layer over the art with
-  one target per panel whose edges are checked (`PanelPickLayer`: a dashed outline and the panel number; keyboard users
-  land on the first target, Escape leaves). A tap opens that panel's quick fixes in a thin host (`PanelFixHost`,
-  `AdaptiveSheet`): a popover anchored to the panel on a tablet or a desktop, a bottom sheet on a phone. Clicks inside
-  the layer never open the editor. Panels without checked edges get no target, and one line says so: "Tap a panel to
-  fix it. Panel 3 can't be fixed on its own yet; open the page to mark an area there." (or "No panel here has checked
-  edges yet…" when none has). Compact cards (a phone's default two columns) have it too, with a short line that leaves
-  the art visible ("Tap a panel.", "Tap a panel. Panel 3: use Edit.", "No checked edges yet. Use Edit to mark an
-  area."); their fixes open in the bottom sheet. Escape on a target leaves pick mode with focus back on the **Fix a
-  panel** button.
+- **Pages board:** a drawn page card has **Change a panel** (VIS-1; it was "Fix a panel"). It turns on a layer over
+  the art with a target on every panel (`PanelPickLayer`). A tap opens that panel's Panel sheet, and these quick fixes
+  are its **Fix** tab ([direct.md](direct.md)); the thin host that showed them alone (`PanelFixHost`) is gone. A panel
+  without checked edges can still be directed for free; its Fix tab gives `panelEditBounds`'s reason once, with **Open
+  the page** to mark an area there. Clicks inside the layer never open the editor, and Escape on a target leaves pick
+  mode with focus back on **Change a panel**. Compact cards (a phone's default two columns) have it too ("Tap a
+  panel."), with the sheet as a bottom sheet.
 - **Page editor:** choosing a panel under **Where** shows the same quick fixes under the edit box, after "Mark an area
   for a local edit", when that panel's edges are checked. Otherwise the scope line under **Where** gives
   `panelEditBounds`'s reason once and no quick fixes show. A marked area stays a local edit (no quick fixes).
 - **Director:** "fix the hands in panel 2 on page 3" offers the `fix_panel` tool (Director group `layout`,
   `server/src/comic/tools/layout.ts`; its one `when` is a drawn page plus shared `PANEL_FIX_HINT_RE`). A fix the
   Director starts always waits for Approve (gate reason `redraw`): the card quotes it in the person's money words.
-- **The reader:** no entry here. A tap there turns the page; VIS-1's Panel sheet takes `PanelFixes` as its Fix tab
-  (never two sheets for one tap).
+- **The reader:** no entry here. A tap there turns the page. The owner's storyboard (planned pages) has "Direct this
+  panel" instead (VIS-1); a planned panel has nothing drawn to fix.
 
 **The quick fixes** (`components/comicstudio/layout/PanelFixes.tsx`, one self-contained component in a lazy chunk;
 props `studio, pageId, panelId, byok, prices`). The chips come from shared `quickFixesFor` in this order:
@@ -514,7 +512,9 @@ keeps its words but lets the doc say whether the fix still draws and lands.
    that rectangle of a copy of the page (`pasteIntoCut`, no feather) and saved lossless as a new version (origin
    `edit`, `parentPath` the drawing it started from).
 4. The balloons are left exactly as they were. The new version carries the frame geometry and shape at once
-   (`fixPanelMeta`): the parent's cuts, the parent's stored `aspect` (or none: never the crop's), and a pending report
+   (`fixPanelMeta`): the parent's cuts, the parent's stored `aspect` (or none: never the crop's), the parent's parts
+   with only this panel's entry made current when the redraw drew its plan (VIS-1's Redraw panel N; a fix that repairs
+   the drawing keeps the parent's entry, [direct.md § 5](direct.md#5-up-to-date-after-a-redraw)), and a pending report
    (shared `pendingPanelCheck`: the parent's frames and other panels' entries, first line "Panel 2 was redrawn and
    hasn't been checked yet. Run a page check to review it."). So panel edges measured only by the page check stay
    checked for the board's targets, the editor and a second tap. The page check then re-runs once (already in the
@@ -529,11 +529,11 @@ The fix's instruction is screened like an edit's (`routes/comic.ts actionInputTe
 
 - `layout/PanelFixes.test.tsx`: chips, price words (governed: no `$`), the tap and its quote, the typed field, gated,
   refused (the shape `act` resolves for the route's `refused`), failed, landed with Undo and History, undone, the
-  board's pick layer and host, Escape's focus, and a phone's compact card.
+  board's Change a panel layer and the Panel sheet's Fix tab, Escape's focus, and a phone's compact card.
 - `layout/panelFixModel.test.ts`: the pure states (landed while the page draws again, stopped while the sheet was
   closed, a finished fix never reading another panel's drawing as its own).
 - `board/PageEditor.test.tsx`: the editor block; a panel without checked edges says why once.
-- `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0`.
+- `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0` (the Panel sheet opens on its Fix tab).
 - Server: `jobs.panelFix.test.ts` (with edges from the page check alone, and a page with no stored shape),
   `prompts.panelFix.test.ts`, `panelize/raster.test.ts` (golden crop and paste geometry), `routes/comic.routes.test.ts`
   (a blocked tap's `done` carries `refused`), and shared `panelFix.test.ts` (client quote equals server quote; the

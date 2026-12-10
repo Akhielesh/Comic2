@@ -968,3 +968,23 @@ Full contract: `docs/features/page-compositions.md` §7.
 - **Tests:** `server/src/comic/tools/layout.compositions.test.ts` (the tools, the `when` and the halves, refusals,
   kids, the card), `server/src/comic/askLess.test.ts` (`layoutAskRefusal`), `shared/comic/conflicts.test.ts`
   (`layout:<pageId>`), `shared/comic/settle.turns.test.ts` (the card's summary).
+
+## 18. The person's panel picks (VIS-1, USER-SET)
+
+Full contract: `docs/features/direct.md` §6.
+
+- **What is marked.** A pick in the Panel sheet sets `Panel.userSet` (`camera`, `mood`, `people`: only `true`). It is
+  plan data only: never hashed, never in the parts, never published.
+- **The summary line.** The Director reads one line after the focus line: "USER-SET (the person chose these in the
+  Panel sheet; keep them unless they name that panel): p1 panel 2 camera, mood; …" (`server/src/comic/direct/userSet.ts
+  userSetLine`). Nothing when no panel is marked.
+- **The commit guard.** `directorTurnBody` records the turn (`session.directing`: the person's words and focus). On a
+  Director commit (`origin: 'director'`), `respectUserSet` strips the protected fields from ops on marked panels the turn
+  did not name (camera: shot, angle and the direction's lens; mood: the mood and the direction's light; people: the cast
+  list, the direction's cast and off-panel voices), and logs `comic_userset_kept {projectId, n}`. A turn names a panel by
+  its focus, "page N panel M", "panel M on page N", or "panel M" with one page in focus or a one-page book. The person's
+  own edits, the sheet and other origins are never filtered.
+- **Re-plans.** The writer's `normalizePlan` carries `userSet` (and so the marked fields) across a re-plan of the same
+  page unless the Director's turn targeted that panel (`userSetTargets`).
+- **Tests:** `server/src/comic/direct/direct.server.test.ts` (targeting, the guard on a real StudioSession commit, the
+  writer carry, the summary line).

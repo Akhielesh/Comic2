@@ -171,7 +171,7 @@ export function respectUserSet(ops: DocOp[], doc: Pick<ComicDoc, 'pages'>, turn:
   return { ops: out, kept };
 }
 
-/** "USER-SET (keep unless the person names the panel): p3 panel 2 camera, mood; p4 panel 1 people". '' when none. */
+/** "USER-SET (the person chose these in the Panel sheet; …): p3 panel 2 camera, mood; p4 panel 1 people"; empty when none. */
 export function userSetLine(doc: Pick<ComicDoc, 'pages'>, max = 12): string {
   const items: string[] = [];
   for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {

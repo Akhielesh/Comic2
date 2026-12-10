@@ -1,0 +1,164 @@
+# Direct any panel with pictures (VIS-1)
+
+**What the person gets.** Any panel can be directed by tapping pictures instead of writing prompts: how close the
+camera is, where it looks from, the light, and each person's face, pose, gaze, spot and what they hold. Every pick is
+one free edit of the plan with its own Undo. On a page not drawn yet that is all there is to it. On a drawn page the
+pick is saved to the plan and the panel says it changed; "Redraw panel N" draws only that panel again, in the same hand,
+at the price it shows.
+
+## 1. The Panel sheet: one way in, three doors
+
+The Panel sheet (`components/comicstudio/layout/direct/`) is the one surface. It lives in the lazy `layout/` folder, so
+`tests/config/layoutLazyGuard.test.ts` already holds that nothing outside that folder loads it except through
+`React.lazy`, and `layout/direct/directOwnerOnly.test.ts` pins who may import it.
+
+| Where | How it opens |
+|---|---|
+| Pages board | A drawn page card's **Change a panel** (it replaced dr-panelfix's "Fix a panel"). A target over **every** panel (the checked rectangle where `panelEditBounds` has one, otherwise the best rectangle the page knows, `panelBoxesFor`); a tap opens the sheet beside it. Escape on a target leaves pick mode with focus back on the button. |
+| Page editor | Each panel's Camera `<details>` became one **Camera, mood and people** button (with the shot, angle and mood in words beside it). It opens the sheet beside the button; focus goes back to it on close. |
+| Storyboard reader | The panel caption's sheet keeps the beat and lines and gains **Direct this panel** where the studio's own controller is at hand (the owner's Read tab). The sheet's body is drawn inside the reader, so its keys never turn the page. Every pick on a planned panel is free. |
+
+Never in a public, shared or embedded reader (`directOwnerOnly.test.ts` scans PublicComicReader, ComicReader,
+ComicReaderView and ImmersiveReader).
+
+**Presentation** (`PanelSheet.tsx`, `AdaptiveSheet` with `panel`): a popover beside the panel or button on desktops and
+fine-pointer tablets, a side sheet on touch tablets, a bottom sheet on phones (half, then full). Previous and next move
+the sheet to the page's other panels without closing it.
+
+**LAY-3 Layout mode.** While Layout mode is on, the page editor's stage belongs to Layout mode: a tap on a panel
+selects its frame and never opens the Panel sheet. The inspector's "Camera, mood and people" button still works. (The
+sheet adds no tap handler to the editor's stage at all.)
+
+## 2. What is on it
+
+`DirectPanel.tsx`: "Page N · Panel M" with previous/next and Close, the tabs (icon and one word; reopens on the tab used
+last in this visit), the tab's picture tiles, and the bottom bar. The tiles are `components/ds/PresetGrid` radiogroups
+(arrow keys move and choose, one Tab stop), drawn with ink pictograms (`library/procedural/DirectGlyphs.tsx`,
+`currentColor`, no colour). The panel's current value carries the word **Now**; the checked tile is the person's pick
+(**Auto** while the Director chooses).
+
+| Tab | Pictures |
+|---|---|
+| Camera | Auto + 9 shots (Far away, Wide, Whole body, Waist up, Close-up, Eyes only, Over the shoulder, Detail, Through their eyes); a Farther ◀ ▶ Closer stepper; Auto + 6 angles (Eye level, From below, From above, Bird's-eye, Worm's-eye, Tilted); the lens behind **More** (only lenses that suit the shot, `SHOT_LENSES`) |
+| Mood | Auto + 12 lights (Daylight, Golden hour, Sunrise, Blue hour, Night, Moonlight, Lamplight, Neon, Storm, Fog, Spooky, Backlit); **This panel · All of page N**; **Add weather · Free** opens fn-effects' Effects drawer on this panel (drawn pages whose art may be shown) |
+| People | The panel's cast as chips (someone in the panel but not drawn, like a point-of-view viewer, reads "not drawn"); **Add someone**; per person Face (12), Pose (16), Looking (Anywhere, At us, Left, Right, Up, Down, At ‹another person in the panel›), Where (a 3 × 3 stage, back to front and left to right; arrow keys move them), Holding (the book's objects, or Nothing) and "‹Name› isn't in this panel" |
+| Fix | dr-panelfix's `PanelFixes`, unchanged; on a page not drawn yet, or a panel without checked edges, its own quiet line and **Open the page** |
+
+One `lintDirections` issue for the panel shows as a quiet line with its free fix where one exists: a lens that fights
+the shot ("Use a wide lens · free"), two people in one spot ("Let Leo stand anywhere · free"), directed but not drawn
+("Add Maya · free").
+
+**Keys** (fine pointers, never while typing): 1-9 the shots, Shift+1-6 the angles (by `event.code`, so every keyboard
+layout works), M the Mood tab, [ and ] the previous and next panel.
+
+## 3. One pick, one free edit
+
+`shared/comic/direct/ops.ts directEdit(doc, {pageId, panelId}, change)` turns one tile into one `panel` op (the shot,
+angle, mood, direction, cast list) plus `userSet`, with the exact inverse for Undo (`editOf`). The sheet sends it with
+`studio.patch(ops, {undo: true, label, coalesce: 'direct:<panelId>:<kind>'})`: the toast and the bar's **Undo** name it
+("Close-up on panel 2", "Maya laughing in panel 2", "Night on page 1"), and two quick steps on one row merge into one
+Undo. A pick that would change nothing is refused in words ("It's already that shot.") and nothing is sent. A drawn page
+is never redrawn by a pick.
+
+The vocabulary (`shared/comic/direct/vocab.ts`) is one list for the tiles, the prompt and the picks: each shot and light
+has a label, a kid word, the words stored in the plan and the checkable sentence the prompt uses.
+
+## 4. The bottom bar and Redraw panel N
+
+`directModel.ts directBarOf` (pure) says the panel's state in words:
+
+| State | Line | Spend control |
+|---|---|---|
+| not drawn | "Saved to the plan · free" | none |
+| drawn, matches | "Drawn · matches the plan" | none |
+| drawn, changed | "Changed since drawn · 2 changes · needs a redraw" (a page drawn before per-panel parts: "the page changed") | **Redraw panel 2 · ≈ $0.04** |
+| changed, edges not checked | the same line and `panelEditBounds`'s reason | **Open the page** (mark an area there) |
+| drawing | "Page 3 is being drawn. Changes wait until it finishes." | none; tiles read-only |
+| held back by the safety check | "Saved to the plan · free. … redraw the page safer from the board." | none |
+
+**Redraw panel N** is a `GhostButton` in ink with the price in muted ink beside it (no colour on or beside a price). The
+price is shared `estimateDocJobs(doc, panelFixJobs(), {byok, prices})`, the same list the server quotes; people on
+DreamStream's allowance read a share of their usage, never `$` (`useCostFormat`). A tap is the person's direct ask: it
+sends `fix_panel {mode: 'redraw', instruction, picks, quotedUsd}` at once, and the server's balance check, a fresher
+price or the budget still stop it at Approve.
+
+- `instruction` is `compileChangeInstruction` (`shared/comic/direct/instruction.ts`): only what changed in this panel,
+  in checkable words ("Change only this panel: CLOSE-UP: head and shoulders fill the panel. Light: NIGHT: dark sky …
+  Same moment and the same people; keep the line style, the colours and everything outside the panel."), at most 1200
+  characters.
+- `picks` are the vocabulary ids those changes name (`shot:close_up`, `mood:night`, `face:laughing`, …). The server keeps
+  only known ids (`sanitizePicks`, at most 16) and logs them with the run (`comic_direct_redraw`: project, picks, count,
+  mode; no words).
+
+The run is dr-panelfix's run model (`layout/panelFixModel.ts`, one remembered run per panel, now with listeners so the
+Fix tab and the bar show the same run): "Redrawing panel 2 · price", "Waiting for your Approve in the chat.", the
+failure's words, or "Panel 2 redrawn · price" with **Earlier take · free** (`restore_render`) and **History**. No timers
+and no requests of its own: the doc the studio already streams says how it went.
+
+## 5. Up to date after a redraw
+
+`shared/comic/direct/redrawMeta.ts panelRedrawMeta`, used by the server's `fixPanelMeta`: a one-panel redraw that drew
+the panel's plan (mode `redraw` with picks: `actions/panelFix.ts coversPlan`) replaces only that panel's entry in the
+version's parts with its current fingerprint, so every other panel keeps its own reasons. The version takes today's
+spec hash only when nothing is left out of date; otherwise it keeps the parent's, with exactly the remaining reasons. A
+parent drawn before parts existed stays without: one panel never certifies the others. A fix that repairs the drawing
+as it is ("Fix the hands", the Director's own redraws, "Redraw panel N to fit") keeps the parent's entry, so a plan
+change it did not draw still reads as a change.
+
+## 6. The person's picks stay theirs (USER-SET)
+
+`Panel.userSet?: { camera?: true; mood?: true; people?: true }` marks what the person chose in the sheet
+(`shared/comic/doc.ts panelUserSetOf`; normalized on load and in `mergePanelPatch`; the server's `panel` op sanitizer
+accepts it, clearable). It is never hashed (pageSpecHash and planInputHash read fields explicitly), never in the parts,
+never published (the snapshot copies panel fields one by one).
+
+- **The Director** sees one summary line ("USER-SET (the person chose these in the Panel sheet; keep them unless they
+  name that panel): p1 panel 2 camera, mood; …"). Its commits go through `respectUserSet`
+  (`server/src/comic/direct/userSet.ts`): on a marked panel the turn did not name, a Director op loses the protected
+  fields (camera: the shot, the angle and the direction's lens; mood: the mood and the direction's light; people: who is
+  in the panel, each person's direction and the off-panel voices), logged as `comic_userset_kept`. A turn
+  that names the panel ("page 1 panel 2 …", "panel 2" with the page in focus, a focus on that panel) may change it.
+- **The writer** carries the marks across a re-plan (`carryUserSet` in `normalizePlan`), unless the Director's turn
+  targeted that panel.
+- **The prompt** (`prompts.ts panelBlock`): a panel whose camera the person set says its camera in the vocabulary's
+  checkable words (the shot's sentence and the angle's), and a set mood says "Light: <sentence>." instead of a loose
+  mood word. Panels the person never touched keep today's words byte for byte.
+
+## 7. The big-picture variant
+
+`shared/comic/direct/profile.ts controlsProfile`: `kidsControlsOf` is LAY's `layoutAudienceOf` (an account ceiling of
+PG or below, a kids book, a young creator, or the simple voice where it is on), and a test pins that they agree. That
+variant has three tabs (**Camera · Faces · Light**), at most four tiles a row (three on phones), 56 px tiles, kid words
+of at most two, no lens, scope, stage or holding, no Fix tab, and a **Magic** row of four one-tap changes
+(`suggest.ts nextTweaksFor`: Zoom in or out, Night time or Sunny day, Make it funny or Big smile, and one more light it
+does not have yet). Zero questions and no age words.
+
+## 8. Gallery, QA, tests
+
+- Gallery: "Direct a panel" (`layout/direct/DirectGallery.tsx`, lazy in `ComponentGallery.tsx`): a planned panel, a
+  drawn one that changed, and the big-picture variant on a synthetic comic, with a real local undo stack.
+- QA scene `direct` (`qa/app/scenes/direct.tsx`): `&state=planned|drawn|changed`, `&who=key|allowance|kids`,
+  `&tab=camera|mood|people|fix`. The `panel-fixes` scene now opens the same sheet on its Fix tab.
+- Tests: `shared/comic/direct/direct.test.ts` (vocabulary, one tile one change, Undo round trip, labels and refusals,
+  userSet never hashed, instruction and picks, redraw meta, the audience matrix, the Magic row);
+  `server/src/comic/direct/direct.server.test.ts` (prompt lines, targeting, respectUserSet on Director commits, the
+  writer carry, the summary line, `coversPlan` and `fixPanelMeta`, the sanitizer); `layout/direct/DirectPanel.test.tsx`
+  (tabs and radiogroups, a pick and its Undo, keys, every bar state, what Redraw sends, no `$` for governed people, no
+  colour, the big pictures, the gallery); `layout/direct/directOwnerOnly.test.ts`; `layout/PanelFixes.test.tsx` (the
+  board's Change a panel); `board/PageEditor.test.tsx`; `confidence/StoryboardReader.test.tsx`;
+  `qa/app/scenes/direct.test.tsx`.
+
+## 9. Left out on purpose
+
+- Shift-click several panels, hover previews and a docked "Panel" tab in fx-editor's aside: the sheet is the one
+  surface for now; the docked aside needs its own layout work.
+- A 40% ink ghost of the new framing over a drawn panel: the words "Changed since drawn" and the pictograms say it; a
+  ghost needs per-panel framing geometry the page check doesn't return.
+- PlanCard mini pages: PlanCard has no per-panel pictures; its "Read the plan" opens the storyboard, where every panel
+  opens the sheet.
+- A "This scene" mood scope and an accent swatch: most comics have no scene record. Mood tiles are ink pictograms and
+  words, never hue swatches (colour never replaces a word, and the tiles stay right in both themes).
+- `edit_page` picks: the sheet never sends `edit_page`; one-panel redraws are `fix_panel`.
+- The editor's page-wide "Edit with AI" box stays where it is (it edits regions and whole pages); a panel's "Say what's
+  wrong" is in the Fix tab.
+- Stage left and right are as drawn (not mirrored for right-to-left books).
