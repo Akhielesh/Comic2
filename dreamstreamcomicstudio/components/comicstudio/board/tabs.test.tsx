@@ -137,7 +137,7 @@ describe('StoryTab', () => {
     expect(screen.getByRole('radio', { name: /^PG-13:/ })).toBeDisabled();
   });
 
-  it('summarizes the format, the language by its own name plus its editions', () => {
+  it('summarizes the format, the language plus its editions, each named in English (the app stays English)', () => {
     const studio = makeStudio();
     render(<StoryTab studio={studio} doc={studio.doc!} />);
     const format = screen.getByRole('group', { name: 'Format summary' });
@@ -145,7 +145,7 @@ describe('StoryTab', () => {
     const withEditions = makeSampleDoc((d) => {
       d.i18n = { editions: { te: edition('te'), hi: edition('hi') }, glossary: [] };
     });
-    expect(languageChipText(withEditions).label).toBe('English · తెలుగు, हिन्दी');
+    expect(languageChipText(withEditions)).toEqual({ label: 'English · Telugu, Hindi', title: 'Written in English; editions: Telugu, Hindi' });
   });
 
   it('the language chip opens the Languages tab when there is dialogue to translate', () => {
@@ -728,7 +728,7 @@ describe('ReaderTab', () => {
     const studio = makeStudio(doc);
     render(<ReaderTab studio={studio} doc={doc} />);
     const group = screen.getByRole('radiogroup', { name: 'Reading language' });
-    fireEvent.click(within(group).getByRole('radio', { name: /తెలుగు/ }));
+    fireEvent.click(within(group).getByRole('radio', { name: /Telugu/ }));
     // Untranslated lines are shown honestly in the original language.
     expect(screen.getByText(/still shown in English — not translated yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Share & export' }));

@@ -6,7 +6,8 @@ import React from 'react';
 import { CheckCircle2, Globe, LoaderCircle } from 'lucide-react';
 import type { Card } from '../../../shared/comic/doc';
 import { editionProgress, editionReadiness, i18nOf } from '../../../shared/comic/i18n';
-import { dirOf, languageSpec } from '../../../shared/comic/languages';
+import { languageSpec } from '../../../shared/comic/languages';
+import { LanguageName } from './LanguageName';
 import type { CardProps } from '../extensions';
 import { TONE_TEXT } from '../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../conversation/ui';
@@ -42,8 +43,7 @@ export const TranslationCard: React.FC<CardProps<TranslationCardData>> = ({ card
           <li key={lang} className="min-w-0">
             <div className="flex min-w-0 items-baseline justify-between gap-3">
               <span className="min-w-0 truncate text-[13.5px] font-semibold text-[var(--ds-ink)]">
-                <span lang={lang} dir={dirOf(lang)}>{spec.endonym}</span>
-                {spec.endonym !== spec.english && <span className="ml-1.5 text-[12px] font-normal text-[var(--ds-muted)]">{spec.english}</span>}
+                <LanguageName code={lang} ownClassName="ml-1.5 text-[12px] font-normal text-[var(--ds-muted)]" />
               </span>
               <span className="shrink-0 text-[12px] tabular-nums text-[var(--ds-muted)]">{exists ? `${p.done}/${p.total}` : 'not started'}</span>
             </div>

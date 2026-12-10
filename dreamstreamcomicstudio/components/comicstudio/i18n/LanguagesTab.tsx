@@ -26,6 +26,8 @@ import { FOCUS_RING, OVERLINE, STATUS_EDGE, TONE_TEXT } from '../../chat/studioD
 import { EmptyHint, GhostButton, PrimaryButton, SectionTitle, Surface, cx } from '../board/ui';
 import type { StudioController } from '../types';
 import { GlossaryDrawer } from './GlossaryDrawer';
+import { LanguageName } from './LanguageName';
+import { languageName, ownLanguageName } from '../../../shared/appLanguage';
 import { TranslationReview } from './TranslationReview';
 
 const REGISTERS: { id: TranslationRegister; label: string }[] = [
@@ -95,8 +97,7 @@ function LanguagePicker({ doc, exclude, onPick }: { doc: ComicDoc; exclude: Set<
               title={l.english}
               className={`inline-flex min-h-[36px] max-w-full items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 text-[13px] text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:min-h-[44px] motion-reduce:transition-none`}
             >
-              <span lang={l.code} dir={dirOf(l.code)} className="break-words">{l.endonym}</span>
-              {l.endonym !== l.english && <span className="text-[11.5px] text-[var(--ds-muted)]">{l.english}</span>}
+              <LanguageName code={l.code} className="break-words" ownClassName="text-[11.5px] text-[var(--ds-muted)]" />
             </button>
           ))}
         </div>
@@ -150,8 +151,16 @@ function SourceLanguage({ studio, doc }: { studio: StudioController; doc: ComicD
         <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 py-1.5 text-[13px]">
           <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--ds-accent)]" aria-hidden />
           <span className="min-w-0 truncate">
-            Written in <strong lang={source?.code} dir={dirOf(source?.code)}>{source?.endonym || doc.format.language}</strong>
-            {source && source.endonym !== source.english ? ` (${source.english})` : ''}
+            Written in <strong>{languageName(doc.format.language)}</strong>
+            {source && ownLanguageName(source.code) ? (
+              <>
+                {' ('}
+                <span lang={source.code} dir={dirOf(source.code)}>
+                  {ownLanguageName(source.code)}
+                </span>
+                {')'}
+              </>
+            ) : null}
           </span>
         </span>
         <GhostButton size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="coarse:h-11">
@@ -171,7 +180,7 @@ function SourceLanguage({ studio, doc }: { studio: StudioController; doc: ComicD
               <option value="">Choose…</option>
               {LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.endonym === l.english ? l.english : `${l.endonym} — ${l.english}`}
+                  {l.endonym === l.english ? l.english : `${l.english} — ${l.endonym}`}
                 </option>
               ))}
             </select>
@@ -345,8 +354,7 @@ function EditionRow({ studio, doc, lang, quote, quoteLoading, onReview }: { stud
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1">
           <p className="min-w-0 break-words text-[15px] font-semibold text-[var(--ds-ink)]">
-            <span lang={lang} dir={dirOf(lang)}>{spec.endonym}</span>
-            {spec.endonym !== spec.english && <span className="ml-1.5 text-[12.5px] font-normal text-[var(--ds-muted)]">{spec.english}</span>}
+            <LanguageName code={lang} ownClassName="ml-1.5 text-[12.5px] font-normal text-[var(--ds-muted)]" />
           </p>
           <div className="mt-1.5 flex items-center gap-2">
             <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--ds-well-strong)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${spec.english}: ${pct}% translated`}>
@@ -574,7 +582,7 @@ export const LanguagesTab: React.FC<{ studio: StudioController }> = ({ studio })
                   const q = addQuote.quote?.perLanguage.find((x) => x.lang === code);
                   return (
                     <span key={code} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--ds-raised)] py-1 pl-3 pr-1 text-[13px] shadow-sm">
-                      <span lang={code} dir={dirOf(code)} className="break-words">{s.endonym}</span>
+                      <span className="break-words">{languageName(code)}</span>
                       {q && <span className="text-[11.5px] tabular-nums text-[var(--ds-muted)]">{cost.approx(q.usd)}</span>}
                       <button type="button" aria-label={`Remove ${s.english}`} onClick={() => setPending((p) => p.filter((x) => x !== code))} className={`inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11`}>
                         <X className="h-3.5 w-3.5" aria-hidden />

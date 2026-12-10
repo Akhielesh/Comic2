@@ -74,7 +74,7 @@ const openSheet = () => {
   return screen.getByTestId('share-export-sheet');
 };
 
-const pickTelugu = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /తెలుగు/ }));
+const pickTelugu = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /Telugu/ }));
 
 describe('ReaderTab exports', () => {
   it('PDF: the source doc + the picked edition’s lang, and the font notice is shown (never swallowed)', async () => {

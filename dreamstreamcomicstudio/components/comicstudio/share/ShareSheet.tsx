@@ -44,7 +44,7 @@ import { ShareLinkCard } from './ShareLinkCard';
 import { ShareStats } from './ShareStats';
 import { ReleaseKit } from './ReleaseKit';
 import { withVia } from './shareTargets';
-import { comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageEndonyms, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
+import { comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageNameList, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
 import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 import { useFormFactor } from '../mobile/useFormFactor';
@@ -142,7 +142,7 @@ const PLAIN_UPDATE_BTN = cx('min-h-[44px] px-3 font-semibold text-[var(--ds-ink)
  * punctuation around it. `short` is the button label: past two names it is a count, and the full list sits beside it.
  */
 const Names: React.FC<{ langs: readonly string[]; short?: boolean }> = ({ langs, short }) => {
-  const names = languageEndonyms(langs);
+  const names = languageNameList(langs);
   if (short && names.length > 2) return <>{languageNames(langs)}</>;
   return (
     <>

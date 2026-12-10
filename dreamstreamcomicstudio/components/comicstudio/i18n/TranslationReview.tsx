@@ -24,6 +24,8 @@ import { FIELD, OVERLINE, STATUS_EDGE, STATUS_INK, STATUS_SURFACE, TONE_TEXT } f
 import { GhostButton, Segmented, cx } from '../board/ui';
 import type { StudioController } from '../types';
 import { LanguageSwitch } from './LanguageSwitch';
+import { LanguageName } from './LanguageName';
+import { languageName } from '../../../shared/appLanguage';
 import { cssFontFamily } from './scriptFonts';
 
 export interface TranslationReviewProps {
@@ -309,7 +311,7 @@ export const TranslationReview: React.FC<TranslationReviewProps> = ({ studio, la
   const editionOptions = Object.keys(i18nOf(doc).editions)
     .map((code) => languageSpec(code))
     .filter((s): s is NonNullable<typeof s> => !!s)
-    .map((s) => ({ code: s.code, label: s.endonym, title: s.english }));
+    .map((s) => ({ code: s.code, label: languageName(s.code), title: languageName(s.code) }));
 
   const onListKey = (e: React.KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
@@ -330,8 +332,7 @@ export const TranslationReview: React.FC<TranslationReviewProps> = ({ studio, la
           Languages
         </GhostButton>
         <h3 className="min-w-0 truncate text-[15px] font-semibold text-[var(--ds-ink)]">
-          <span lang={lang} dir={dirOf(lang)}>{spec?.endonym}</span>
-          {spec && spec.endonym !== spec.english && <span className="ml-1.5 text-[13px] font-normal text-[var(--ds-muted)]">{spec.english}</span>}
+          <LanguageName code={lang} ownClassName="ml-1.5 text-[13px] font-normal text-[var(--ds-muted)]" />
         </h3>
         {editionOptions.length > 1 && <LanguageSwitch options={editionOptions} value={lang} onChange={onLangChange} label="Review language" className="ml-auto" />}
       </div>
