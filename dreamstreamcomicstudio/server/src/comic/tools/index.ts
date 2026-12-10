@@ -20,6 +20,7 @@ import { timelineToolGroup } from './timeline.js';
 // --- history (versions plan §9; H0 stub, H4 replaces it). Listed only while COMIC_HISTORY is on. ---
 import { historyToolGroup, historyToolGroupEnabled } from './history.js';
 import { layoutToolGroup } from './layout.js';
+import { lookToolGroup } from './look.js';
 // --- Ship 2 (pro plan §4.7; K2b stub, B10 replaces it). Listed only once its package enables it. ---
 import { consistencyToolGroup, consistencyToolGroupEnabled } from './consistency.js';
 
@@ -43,6 +44,7 @@ const registry = createKeyedRegistry<ToolGroup>({
       styleToolGroup,
       // Release 4 (layouts): fix_panel now; later layout tools join the same group behind its one `when` regex.
       layoutToolGroup,
+      lookToolGroup,
       ...(historyToolGroupEnabled() ? [historyToolGroup] : []),
       ...(consistencyToolGroupEnabled() ? [consistencyToolGroup] : [])
     ]

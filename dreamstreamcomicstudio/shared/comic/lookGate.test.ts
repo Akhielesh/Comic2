@@ -8,10 +8,11 @@ describe('isLookTurn', () => {
     'how does page 2 look',
     'the hands on page 4 look wrong',
     'Check pages 2 and 5 for mistakes',
-    "something's off with the cover",
+    "something looks off with the cover",
     'is the cover art too dark?',
     'p3 balloons look cramped',
-    'does this page look consistent with the last one?'
+    'does this page look consistent with the last one?',
+    'is Maya on-model on page 3?'
   ])('looks on %s', (text) => {
     expect(isLookTurn(text)).toBe(true);
   });
@@ -21,6 +22,9 @@ describe('isLookTurn', () => {
     'make page 2 the climax',
     'draw the cover',
     'translate it into Hindi',
+    'delete page 4 and fix the speech bubble',
+    'restore the previous version of page 2, the faces were more consistent',
+    'swap pages 2 and 3 and move the balloon up',
     'the hands look wrong', // no page named, nothing open
     'write a funnier line for Maya',
     ''

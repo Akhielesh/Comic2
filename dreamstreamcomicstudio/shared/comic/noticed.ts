@@ -83,3 +83,21 @@ export function noticedOf(doc: ComicDoc, opts: { voice?: Voice; notes?: readonly
   const line = `NOTICED (free, from the studio's own checks): ${words} Mention it in one short sentence at the very end of your reply only when this reply asks no question and quotes no spend; offer the fix in words. The studio adds "Not now" and "Don't mention again". Never call it a problem with the person's work; never say it again once they answer.`;
   return { key: note.key, hash: note.hash, note, line, steps: noticedSteps(note.key, note.hash) };
 }
+
+/**
+ * Whether a reply brought the NOTICED note up (its page, the cast member or the edition by name), so its two chips sit
+ * under words that explain them. A reply that left it out gets no chips, and the note may come up on a later turn.
+ */
+export const noticedMentioned = (text: string, noticed: Pick<Noticed, 'note'>, doc: Pick<ComicDoc, 'cast'>): boolean => {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  const t = text.toLowerCase();
+  const { target } = noticed.note;
+  if (typeof target.page === 'number' && new RegExp(`\\b(?:page|p\\.?)\\s?${target.page}\\b`).test(t)) return true;
+  const name = target.castId ? doc.cast.find((c) => c.id === target.castId)?.name?.trim().toLowerCase() : '';
+  if (name && t.includes(name)) return true;
+  if (target.lang) {
+    const lang = noticed.note.text.split(' edition')[0]?.trim().toLowerCase();
+    if (lang && t.includes(lang)) return true;
+  }
+  return false;
+};

@@ -47,7 +47,9 @@ export type ToolGroupId =
   // --- Ship 2 (pro plan §4.7; B10) ---
   | 'layout' | 'consistency' | 'research'
   // --- STY-4 (style-from-drawings.md § Reuse and refusals): find_images, use_image ---
-  | 'style';
+  | 'style'
+  // --- dr-eye (comic-studio-v4.md § The Director's eye): look_at_pages, set_continuity ---
+  | 'look';
 
 export interface ToolGroup {
   id: ToolGroupId;

@@ -20,7 +20,9 @@ import { unitPrice } from '../../../shared/comic/plan.js';
 import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
-import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
+import { chipPolicy, isBlockingCard } from '../../../shared/comic/chipPolicy.js';
+import { noticedMentioned, noticedOf, type Noticed } from '../../../shared/comic/noticed.js';
+import { lookCostLine, turnLookOf } from './tools/look.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
@@ -296,7 +298,7 @@ export function summarizeDocForDirector(
   doc: ComicDoc,
   byok = false,
   extraLines: readonly string[] = [],
-  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook; voice?: Voice; book?: BookShape | null } = {}
+  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook; voice?: Voice; book?: BookShape | null; noticed?: string } = {}
 ): string {
   // Prices in the user's terms: a governed user's director never even sees a dollar figure to repeat.
   const c = opts.cost ?? costFormatter();
@@ -329,6 +331,8 @@ export function summarizeDocForDirector(
   }
   const open = opts.userText !== undefined ? openQuestionsLine(doc, opts.userText, { contradictions: opts.contradictions === true, focus: opts.focus, ...(opts.voice ? { voice: opts.voice } : {}) }) : '';
   if (open) tail.push(open);
+  // NOTICED (dr-eye, shared/comic/noticed.ts): at most one line, always the very last of the tail.
+  if (opts.noticed) tail.push(clip(opts.noticed, 600));
   const tailText = tail.join('\n');
 
   const room = SUMMARY_CHAR_BUDGET - tailText.length - 1;
@@ -949,9 +953,18 @@ async function directorTurnBody(
   const modelLines = await modelFactLines(ctx, doc, userText, { drawIntent: turn.drawIntent });
   const prices = await pricesSoon;
   const viewing = viewingLine(doc, ctx.hint, input.focus);
+  // What the studio noticed in its own stored checks (dr-eye): one line at the summary tail, never on a side question.
+  let noticed: Noticed | null = null;
+  if (!side) {
+    try {
+      noticed = noticedOf(doc, { voice: tv.voice });
+    } catch (err) {
+      logger.warn('comic_director_noticed_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}), ...(noticed ? { noticed: noticed.line } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
@@ -1158,6 +1171,11 @@ async function directorTurnBody(
           else pageReadResults.set(content, call.id);
         }
         messages.push({ role: 'tool', tool_call_id: call.id, content });
+      }
+      // look_at_pages (dr-eye): the pages the person asked about, as one message after the round's tool results.
+      if (turn.lookImages?.length) {
+        messages.push({ role: 'user', content: [{ type: 'text', text: '(The drawn pages you asked to look at.)' }, ...turn.lookImages] });
+        turn.lookImages = [];
       }
       if (ctx.signal.aborted) throw new StudioError('CANCELLED', 'Cancelled.', { status: 499 });
       // ask_user ends the turn: the question and its chips are the reply.
@@ -1380,6 +1398,15 @@ async function directorTurnBody(
   }
   // The book's clause always shows (never folded behind More): it names what changed and that the card changes it.
   if (bookClause) text = [text, bookClause].filter(Boolean).join(' ');
+  // A look the person asked for states what it cost (dr-eye), whatever else happened: never folded, never in dollars
+  // for a governed person.
+  const looked = turnLookOf(turn);
+  const lookLine = looked ? lookCostLine(looked.labels, looked.usd, cost.view) : '';
+  if (lookLine) text = [text, lookLine].filter(Boolean).join(' ');
+  // NOTICED's two free chips, under a reply that brought it up and asks nothing open.
+  if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, ctx.session.doc)) && noticedMentioned(text, noticed, ctx.session.doc)) {
+    pushNextSteps(turn, noticed.steps);
+  }
   text = [heard, text, sourceLine].filter(Boolean).join('\n\n');
   // Honest retry chips for renders this turn started that already failed.
   const run = runOutcome(after, turn);

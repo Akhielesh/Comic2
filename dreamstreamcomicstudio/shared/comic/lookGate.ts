@@ -4,7 +4,7 @@
 
 /** Words about how a page looks: an ask to look, or something visibly wrong. */
 export const LOOK_HINT_RE =
-  /\b(?:look(?:s|ing)?(?:\s+at)?|see|check|review|inspect|examine|(?:how|what)(?:\s+(?:do|does|did))?\s+(?:it|this|that|they|page\s*\d+|the cover)\s+look|ugly|wrong|off|weird|odd|strange|messy|blurry|blurred|fuzzy|cramped|crowded|cluttered|cut\s+off|hard\s+to\s+read|readable|legible|hands?|fingers?|faces?|eyes|expression|colou?rs?|lighting|too\s+(?:dark|bright)|balloons?|bubbles?|consistent|on[- ]model|mistakes?|errors?|glitch(?:es)?|artifacts?|problems?|issues?)\b/i;
+  /\b(?:look(?:s|ing)?(?:\s+at)?|see|check|review|inspect|examine|ugly|wrong|weird|odd|strange|messy|blurry|blurred|fuzzy|cramped|crowded|cluttered|cut\s+off|hard\s+to\s+read|readable|legible|too\s+(?:dark|bright|busy)|on[- ]model|mistakes?|errors?|glitch(?:es)?|artifacts?|problems?|issues?)\b/i;
 
 /** The message names a page or the cover ("page 3", "p.3", "pages 2 and 4", "this page", "the cover"). */
 export const PAGE_NAME_RE = /\b(?:pages?\s*#?\d+|p\.?\s?\d+|(?:this|that|the\s+(?:first|last|next|previous))\s+page|the\s+cover|cover\s+(?:art|page|image))\b/i;
