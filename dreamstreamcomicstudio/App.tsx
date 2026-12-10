@@ -12,6 +12,8 @@ const LearnHub = lazyImportWithRetry(() => import('./components/LearnHub').then(
 const PublicGallery = lazyImportWithRetry(() => import('./components/PublicGallery').then(module => ({ default: module.PublicGallery })));
 const PublicProfile = lazyImportWithRetry(() => import('./components/PublicProfile').then(module => ({ default: module.PublicProfile })));
 const AccountSettings = lazyImportWithRetry(() => import('./components/AccountSettings').then(module => ({ default: module.AccountSettings })));
+// Signing back in during a deletion's 30 days: the Keep my account / Continue deleting screen (loaded only when signed in).
+const AccountDeletionGate = lazyImportWithRetry(() => import('./components/account/AccountDeletionGate'));
 const PrivacyPolicy = lazyImportWithRetry(() => import('./components/PrivacyPolicy').then(module => ({ default: module.PrivacyPolicy })));
 const TermsOfService = lazyImportWithRetry(() => import('./components/TermsOfService').then(module => ({ default: module.TermsOfService })));
 const SharedViewer = lazyImportWithRetry(() => import('./components/SharedViewer').then(module => ({ default: module.SharedViewer })));
@@ -1762,6 +1764,12 @@ const App: React.FC = () => {
               }}
               inStudio={effectiveView === 'comicstudio'}
             />
+          </Suspense>
+        )}
+
+        {user && (
+          <Suspense fallback={null}>
+            <AccountDeletionGate key={user.id} />
           </Suspense>
         )}
 

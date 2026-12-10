@@ -85,6 +85,7 @@ function renderPreviews() {
     { name: 'auth-email-change', id: 'auth-email-change-current', group: 'Sign-in and accounts', label: 'Approve from the current address', params: { bothRequired: '1', emailChangeStep: 'current' } },
     { name: 'auth-reauthentication', group: 'Sign-in and accounts', label: 'Verify a sensitive action' },
     { name: 'signin-alert', group: 'Security notices', label: 'New sign-in alert' },
+    { name: 'account-deletion', group: 'Security notices', label: 'Account set to be deleted', params: { purgeDate: 'January 9, 2027' } },
     { name: 'auth-security-notice', group: 'Security notices', label: 'Password changed', params: { notice: 'password_changed' } },
     { name: 'auth-security-notice', id: 'notice-email-changed', group: 'Security notices', label: 'Email address changed', params: { notice: 'email_changed', oldEmail: account } },
     { name: 'auth-security-notice', id: 'notice-phone-changed', group: 'Security notices', label: 'Phone number changed', params: { notice: 'phone_changed', oldPhone: '+1 202-555-0141', phone: '+1 202-555-0142' } },
