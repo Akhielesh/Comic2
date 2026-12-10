@@ -152,6 +152,7 @@ import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } 
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
 import { normalizeReleaseCard, type ReleaseCard } from './release/card.js';
+import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, type SeriesPointer } from './release/set.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
@@ -161,7 +162,7 @@ export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVa
 export type RefPatchKey = 'label' | 'note' | 'caption' | 'subject' | 'quality' | 'dhash' | 'path' | 'w' | 'h' | 'original' | 'crop' | 'variants';
 export type RefPatch = { [K in RefPatchKey]?: K extends 'path' | 'w' | 'h' ? RefAsset[K] : RefAsset[K] | null };
 /** `book` op patch: blurb/credits may be null (cleared; the undo inverse of a first blurb sends null). */
-export type BookPatch = Partial<Omit<BookSettings, 'blurb' | 'credits'>> & { blurb?: string | null; credits?: string[] | null };
+export type BookPatch = Partial<Omit<BookSettings, 'blurb' | 'credits' | 'previously'>> & { blurb?: string | null; credits?: string[] | null; previously?: PreviouslyPlate | null };
 /** Longest doc.planInputHash the plan_input_hash op stores. */
 export const PLAN_INPUT_HASH_MAX = 128;
 export type DocSafetyPatch = {
@@ -266,6 +267,10 @@ export type DocOp =
   // ── Safety & publication (server-only) ──
   | { op: 'safety'; patch: DocSafetyPatch }
   | { op: 'publication'; value: PublicationMirror | null }
+  /** PUB-2 (server only): a series project's membership, or null to clear it. */
+  | { op: 'set'; value: ComicSet | null }
+  /** PUB-2 (server only): the series this issue belongs to, or null when it left. */
+  | { op: 'member_of'; value: SeriesPointer[] | null }
 
   // ── Planning (server-only) ──
   /** Writer input fingerprint (jobs.planPages commits planInputHashOf(after) with the pages op): a string sets
@@ -639,6 +644,8 @@ export const INVERTIBLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([..
 export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
   'director_draft', 'work_plan', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
   'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
+  // --- PUB-2: series membership (sets/service.ts) ---
+  'set', 'member_of',
   // --- history ---
   'history_restore',
   // --- Handmade Books: the book's start, what an upload's cleanup found, a stored flat ---
@@ -2508,6 +2515,22 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
         return next;
       }
       return isPublicationMirror(op.value) ? { ...doc, publication: op.value } : doc;
+    }
+    case 'set': {
+      const set = op.value === null ? null : normalizeSet(op.value);
+      if (set) return { ...doc, set };
+      if (!doc.set) return doc;
+      const next = { ...doc };
+      delete next.set;
+      return next;
+    }
+    case 'member_of': {
+      const memberOf = op.value === null ? null : normalizeMemberOf(op.value);
+      if (memberOf) return { ...doc, memberOf };
+      if (!doc.memberOf) return doc;
+      const next = { ...doc };
+      delete next.memberOf;
+      return next;
     }
     case 'image_model': {
       const lock = normalizeImageModelLock(op.lock);

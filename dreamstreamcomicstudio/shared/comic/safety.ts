@@ -201,6 +201,8 @@ export const publishableText = (doc: ComicDoc, langs?: string[]): string => {
   // PUB-1: the cover's kicker and badge (drawn on the published cover) and the link card's line (drawn on its preview
   // image). Empty when absent, so a doc without them keeps its exact text (and its cached check).
   parts.push(str(doc.cover.kicker), doc.cover.badge?.kind === 'text' ? str(doc.cover.badge.text) : '', str(doc.release?.card?.line));
+  // PUB-2: a series issue's "Previously…" plate. Pushed only when there is one, so every other doc keeps its exact text.
+  if (doc.book?.previously?.on && doc.book.previously.text) parts.push(str(doc.book.previously.text));
   const editions = i18nOf(doc).editions;
   for (const lang of [...(langs || [])].sort()) {
     const e = editions[lang];

@@ -658,6 +658,8 @@ export function snapshotPaths(snapshot: ComicDoc): string[] {
     for (const v of a.variants || []) if (v?.path) out.add(v.path);
   };
   add(snapshot.cover?.render?.asset);
+  // PUB-2: a series page's issue covers (its own pub/<key>/m/ copies).
+  for (const m of snapshot.series?.members || []) if (m?.cover?.path) out.add(m.cover.path);
   // Meet the cast: the published crops (only ever pub/ copies: buildSnapshot sets nothing else on a public sheet).
   for (const c of snapshot.cast || []) if (c.sheet?.status === 'ready') add(c.sheet.asset);
   for (const p of snapshot.pages || []) {

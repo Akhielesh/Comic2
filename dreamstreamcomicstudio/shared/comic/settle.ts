@@ -41,6 +41,7 @@ import { castPageShown } from './finish.js';
 import { hasRead, lookName } from './style/traits.js';
 import { sourceWords } from './style/sourceWords.js';
 import { styleCheckPlanEnded, styleRestWaits } from './style/check.js';
+import { nextIssueCardLabel } from './release/set.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -326,6 +327,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
   release_look: { kind: 'status', settles: 'moved past (its Undo stays while the comic still has the look it made; its line names the look)' },
+  next_issue: { kind: 'status', settles: 'moved past (its one free tap starts the next issue or makes the series; its line says which)' },
   style_check: {
     kind: 'question',
     settles: 'Keep going (page 1 kept), page 1 drawn again and passing with nothing left waiting, End plan, a newer Style check, or moved past once decided',
@@ -606,6 +608,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'source_note':
     case 'layout_change':
     case 'release_look':
+    case 'next_issue':
       return passed ? settled('passed') : LIVE;
     default: {
       // Every card type the doc can store has a rule above: a new one does not compile until it gets one here (and in
@@ -1230,6 +1233,9 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'source_note':
       // The reason, as the card said it (the looks it offered are not repeated).
       return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
+    case 'next_issue':
+      // PUB-2: the series card's one tap, in its own words.
+      return { text: card.mode === 'series' ? 'Series · make it a series' : `Series · ${nextIssueCardLabel(card).toLowerCase()}`, tone: 'plain' };
     case 'release_look': {
       // The look it made, in catalog words (template, preset) and the person's own short lines.
       const words = releaseLookWords(normalizeReleaseLook(card.after));

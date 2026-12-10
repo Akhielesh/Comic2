@@ -24,6 +24,7 @@
 
 import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
 import { normalizeCoverBadge, normalizeKicker, RELEASE_LIMITS } from '../../../shared/comic/release/card.js';
+import { refuseSetDoc } from './sets/guard.js';
 import { isMastheadPreset } from '../../../shared/comic/lettering/masthead.js';
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
@@ -1551,6 +1552,8 @@ async function startActionScoped(ctx: StudioContext, action: StudioAction, opts:
   if (!action || typeof action !== 'object' || typeof (action as { type?: unknown }).type !== 'string') {
     throw badRequest('Unknown action.');
   }
+  // PUB-2: a series is never planned, drawn or directed (sets/guard.ts).
+  refuseSetDoc(ctx.session.doc);
   // Feature actions (contract §12.1) go through the registry; core types never do. Ship 2 (pro plan §5.3): fix_panel is
   // an image spend on the core pipeline (quote, gate, budget, lock, preflight, reservation); panelize_page,
   // rebind_panels, apply_finding, flatten_page and enrich_pages are registered handlers (enrich_pages through the gate).
@@ -6635,6 +6638,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
     if (!isObject(raw) || typeof raw.op !== 'string') throw badRequest('Invalid change.');
     const kind = raw.op as DocOp['op'];
     if (!CLIENT_PATCHABLE_OPS.has(kind)) throw badRequest(`“${kind}” can't be changed directly.`);
+    // PUB-2: a series changes only its words and settings (sets/guard.ts), never pages, cast or look.
+    refuseSetDoc(doc, kind);
     const id = (v: unknown, what: string) => {
       if (typeof v !== 'string' || !SAFE_ID.test(v)) throw badRequest(`Invalid ${what} id.`);
       return v;

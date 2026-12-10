@@ -128,6 +128,14 @@ export function snapshotImagePaths(doc: Record<string, unknown>): string[] | nul
   if (isRecord(doc.cover) && !add(doc.cover.render)) return null;
   if (!Array.isArray(doc.pages)) return null;
   for (const page of doc.pages) if (!isRecord(page) || !add(page.render)) return null;
+  // PUB-2: a series page's issue covers (its own pub/<key>/m/ copies; the prefix check below covers them too).
+  if (isRecord(doc.series) && Array.isArray(doc.series.members)) {
+    for (const m of doc.series.members) {
+      if (!isRecord(m) || m.cover === undefined) continue;
+      if (!isRecord(m.cover) || typeof m.cover.path !== 'string') return null;
+      out.push(m.cover.path);
+    }
+  }
   return out;
 }
 

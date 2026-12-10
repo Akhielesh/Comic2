@@ -53,6 +53,7 @@ import { newAssetKey, newSlug } from './ids.js';
 import { ogHash, renderOgCard, dominantColor, ratingMeta, scriptsCovered, type OgRenderInput } from './ogImage.js';
 import { renderTemplateCard, sourceKey, templateOgHash } from './ogTemplates.js';
 import { releaseCardOf } from '../../../../shared/comic/release/card.js';
+import { isSetDoc } from '../../../../shared/comic/release/set.js';
 import { cardLayout, type CardSource } from '../../../../shared/comic/release/cardLayout.js';
 import { cardInputOf, cardMeta, cardTemplateReady } from '../../../../shared/comic/release/cardInput.js';
 import { estimateMeasure } from '../../../../shared/comic/lettering/layout.js';
@@ -429,6 +430,7 @@ const withSource = (source: string, requested: readonly string[]): string[] => [
 
 /** Live readiness from the doc (no network, no spend): drives the sheet and the publish card. */
 export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: PublishRequest): Promise<PublishReadiness> {
+  if (isSetDoc(doc)) return (await import('../sets/refresh.js')).seriesReadiness(ctx, doc, req);
   const rating = ratingOf(ctx, doc);
   const exclude = new Set(req?.excludePageIds || []);
   const pages = (doc.pages || []).filter((p) => !exclude.has(p.id));
@@ -932,6 +934,13 @@ async function refuseIfHeldMeanwhile(ctx: StudioContext, row: PublicationRow, al
 
 /** Publish or update. Throws PublishError with an honest message on every refusal; nothing changes on a refusal. */
 export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
+  if (isSetDoc(ctx.session.doc)) return (await seriesPublisher())(ctx, rawReq);
+  const outcome = await publishComic(ctx, rawReq);
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return outcome;
+}
+
+async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
   const req = parsePublishRequest(rawReq);
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
@@ -1165,6 +1174,25 @@ function publishedArtDoc(doc: ComicDoc, row: PublicationRow & { assetKey: string
 }
 
 export async function updatePublication(ctx: StudioContext, rawPatch: PublicationSettingsPatch): Promise<PublicationOwnerView> {
+  if (isSetDoc(ctx.session.doc)) {
+    // A series page has no snapshot pages to re-point: a settings change republishes it with the new settings.
+    const patch = parseSettingsPatch(rawPatch);
+    const row = await deps().store.get(ctx.projectId, ctx.userId);
+    if (!row || !isLiveish(row)) throw notFound();
+    const req: PublishRequest = {
+      visibility: patch.visibility ?? row.visibility,
+      allowDownload: patch.allowDownload ?? row.allowDownload,
+      allowEmbed: patch.allowEmbed ?? row.allowEmbed,
+      showCreator: patch.showCreator ?? row.showCreator
+    };
+    return (await (await seriesPublisher())(ctx, req)).view;
+  }
+  const view = await updateComicPublication(ctx, rawPatch);
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return view;
+}
+
+async function updateComicPublication(ctx: StudioContext, rawPatch: PublicationSettingsPatch): Promise<PublicationOwnerView> {
   const patch = parseSettingsPatch(rawPatch);
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
@@ -1249,6 +1277,13 @@ const rekey = <T>(value: T, from: string, to: string): T => JSON.parse(JSON.stri
 
 /** New slug AND new asset prefix; the old link 404s as soon as the row commits; old objects are deleted. */
 export async function regenerateLink(ctx: StudioContext): Promise<PublicationOwnerView> {
+  const view = await regenerateLinkOf(ctx);
+  // A new link: the series page lists the issue's new slug (or, for a series, every issue points at the new one).
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return view;
+}
+
+async function regenerateLinkOf(ctx: StudioContext): Promise<PublicationOwnerView> {
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
     const d = deps();
@@ -1307,6 +1342,13 @@ export async function regenerateLink(ctx: StudioContext): Promise<PublicationOwn
 
 /** Idempotent. The slug dies, the snapshot and copies are deleted; stats are kept. Re-publishing mints a NEW slug. */
 export async function unpublish(ctx: StudioContext): Promise<PublicationOwnerView> {
+  const view = await unpublishOf(ctx);
+  // The issue leaves its series page at once (or, for a series, every issue drops its link to the page).
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return view;
+}
+
+async function unpublishOf(ctx: StudioContext): Promise<PublicationOwnerView> {
   return withLock(ctx, async () => {
     const d = deps();
     const row = await d.store.get(ctx.projectId, ctx.userId);
@@ -1398,6 +1440,8 @@ export async function removePublicationObjects(projectId: string): Promise<void>
     }
     const removed = await (await d.assets()).removePrefix(`pub/${row.assetKey}/`);
     logger.info('comic_publication_objects_removed', { projectId, removed, status: row.status === 'live' ? 'suspended' : row.status });
+    // A held issue leaves its series page at once (its copied cover first): readers never see it there again.
+    await refreshSeriesOf(projectId, row.userId);
   } catch (err) {
     logger.warn('comic_publication_takedown_failed', { projectId, message: (err as Error)?.message });
   }
@@ -1487,3 +1531,23 @@ export const assistantNotice = (text: string, tone: 'success' | 'info' | 'warn' 
 });
 
 export { ogUrlOf, isLiveish };
+
+// ── PUB-2: what the series module (sets/refresh.ts) shares with the publish flow ──
+export { deps as publicationDeps, buildView, mirrorOps, pubPathsOfCard, withLock, listingOf, coverUrlPath, HELD_MESSAGE, refuseIfHeldMeanwhile };
+
+/**
+ * After a comic's public state changed (publish, update, new link, unpublish, a takedown): its series page and its own
+ * "Issue 2 of 4" pointer follow (sets/refresh.ts). Best effort: a failed refresh is logged and never undoes the publish;
+ * the series page simply keeps its last good copy until the next change.
+ */
+async function refreshSeriesOf(projectId: string, userId: string, doc?: ComicDoc): Promise<void> {
+  try {
+    const { refreshSetsOf } = await import('../sets/refresh.js');
+    await refreshSetsOf(projectId, userId, doc);
+  } catch (err) {
+    logger.warn('comic_series_refresh_failed', { projectId, message: (err as Error)?.message });
+  }
+}
+
+/** A series project publishes its series page (sets/refresh.ts publishSeries), never pages. */
+const seriesPublisher = async () => (await import('../sets/refresh.js')).publishSeries;

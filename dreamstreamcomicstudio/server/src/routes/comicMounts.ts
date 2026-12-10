@@ -35,6 +35,7 @@ import { comicModelLabRouter } from './comicModelLab.js';
 import { comicModelStatusRouter } from './comicModelStatus.js';
 import { comicModelsRouter } from './comicModels.js';
 import { comicPublicationRouter } from './comicPublication.js';
+import { comicSetsRouter } from './comicSets.js';
 import { comicRefsRouter } from './comicRefs.js';
 import { comicModerationRouter, comicReportRouter, comicSafetyRouter } from './comicSafety.js';
 import { comicStorageAdminRouter } from './comicStorageAdmin.js';
@@ -87,7 +88,7 @@ const EARLY_REFUSALS: ReadonlySet<number> = new Set([401, 429]);
 /** Path segments that are routes, never ids (kept verbatim in the logged pattern). */
 const STATIC_SEGMENTS: ReadonlySet<string> = new Set([
   'api', 'comic', 'moderation', 'comic-cases', 'public', 'library', 's', 'report', 'admin', 'storage', 'migrate-refs', 'projects',
-  'stream', 'publication', 'regenerate', 'refs', 'inbox', 'crop', 'translation-quote', 'safety-review', 'urls', 'cancel', 'runs',
+  'stream', 'publication', 'regenerate', 'next-issue', 'sets', 'set', 'members', 'leave-sets', 'refs', 'inbox', 'crop', 'translation-quote', 'safety-review', 'urls', 'cancel', 'runs',
   'step', 'quote', 'assets', 'reject', 'publish', 'manifest', 'appeal', 'og', 'embed', 'tail', 'steer',
   'models', 'catalog', 'trends', 'status', 'lab',
   // --- history ---
@@ -204,6 +205,10 @@ export function mountComicOwnerRoutes(app: Express, deps: ComicOwnerMountDeps): 
   // Per-route limits for the feature owner routes (exact paths only).
   app.use('/api/comic/projects/:id/refs', requireActive, ...deps.limits.upload);
   app.use('/api/comic/projects/:id/publication', requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
+  // PUB-2: series (Start issue N, membership, leave before a delete): free, owner-only, counted like publishing.
+  for (const path of ['/api/comic/projects/:id/next-issue', '/api/comic/projects/:id/set/members', '/api/comic/projects/:id/leave-sets', '/api/comic/sets']) {
+    app.use(path, requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
+  }
   app.use('/api/comic/projects/:id/translation-quote', deps.textRateLimit, ...deps.limits.translateQuote);
   app.use('/api/comic/projects/:id/safety-review', deps.textRateLimit);
   // W-M model routes. The Model Lab is admin-only (its guards sit on the exact prefix, before anything else can
@@ -218,6 +223,7 @@ export function mountComicOwnerRoutes(app: Express, deps: ComicOwnerMountDeps): 
     '/api/comic',
     ...(deps.featureRouters ?? [
       comicPublicationRouter,
+      comicSetsRouter,
       comicRefsRouter,
       comicI18nRouter,
       comicSafetyRouter,

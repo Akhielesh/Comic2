@@ -43,6 +43,17 @@ import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
 import type { HandmadeBook } from './handmade/types.js';
 import { normalizeCoverBadge, normalizeCoverSource, normalizeKicker, normalizeRelease, type CoverBadge, type CoverSource, type ReleaseState } from './release/card.js';
 import { isMastheadPreset, type MastheadPresetId } from './lettering/masthead.js';
+import {
+  normalizeMemberOf,
+  normalizePreviously,
+  normalizeSet,
+  type ComicSet,
+  type PreviouslyPlate,
+  type PublicSeries,
+  type NextIssueCard,
+  type PublicSeriesPointer,
+  type SeriesPointer
+} from './release/set.js';
 import type { ReleaseLookCard } from './release/look.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
@@ -1270,6 +1281,11 @@ export interface BookSettings {
    * premiere plays once per comic; Replay in the Read tab never writes it. Absent on every older comic.
    */
   premieredAt?: number;
+  /**
+   * PUB-2: the "Previously…" plate after the title page of a series issue: on, with its text (≤ 300; issue N-1's blurb
+   * or logline when the issue was started). Stored only when set; absent on every other comic.
+   */
+  previously?: PreviouslyPlate;
 }
 export const DEFAULT_BOOK: BookSettings = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true };
 
@@ -1904,7 +1920,9 @@ export type Card =
   // Composed pages (LAY-1): what a layout tool changed, before and after, with Undo while the pages are unchanged.
   | LayoutChangeCard
   // Releases (PUB-1): the Director's design_release change to the cover look and the link card, with Undo.
-  | ReleaseLookCard;
+  | ReleaseLookCard
+  // Series (PUB-2): the Director's start_next_issue / add_to_series card, one free tap.
+  | NextIssueCard;
 
 /** One page's layout as a layout change left it (numbers, catalog ids and the page's own row sentence). */
 export interface LayoutSnapshot {
@@ -2118,6 +2136,14 @@ export interface ComicDoc {
   handmade?: HandmadeBook;
   /** PUB-1: how the comic is released (the link card's design). Owner-only; the server draws the card from it. */
   release?: ReleaseState;
+  /** PUB-2: a series project's membership (server-written; its pages stay []). Absent on every comic. */
+  set?: ComicSet;
+  /** PUB-2: the series this issue belongs to (server-written; at most one). Private: the snapshot gets a public pointer. */
+  memberOf?: SeriesPointer[];
+  /** PUB-2, PUBLIC SNAPSHOTS ONLY: a series page's issue cards (sets/publish.ts). Never on a live doc. */
+  series?: PublicSeries;
+  /** PUB-2, PUBLIC SNAPSHOTS ONLY: an issue's link to its series page (sets/refresh.ts). Never on a live doc. */
+  issueOf?: PublicSeriesPointer;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -3726,7 +3752,8 @@ export const pickBook = (raw: unknown): BookSettings => {
     uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim,
     // Kept only when on / set, so a comic that never used them stores (and hashes) exactly what it did before.
     ...(b.castPage === true ? { castPage: true } : {}),
-    ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {})
+    ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {}),
+    ...(normalizePreviously(b.previously) ? { previously: normalizePreviously(b.previously)! } : {})
   };
 };
 
@@ -3870,6 +3897,17 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     const release = normalizeRelease(input.release);
     if (release) doc.release = release;
     else delete doc.release;
+  }
+  // --- PUB-2: series membership; absent stays absent, malformed is dropped ---
+  if (input.set !== undefined) {
+    const set = normalizeSet(input.set);
+    if (set) doc.set = set;
+    else delete doc.set;
+  }
+  if (input.memberOf !== undefined) {
+    const memberOf = normalizeMemberOf(input.memberOf);
+    if (memberOf) doc.memberOf = memberOf;
+    else delete doc.memberOf;
   }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);

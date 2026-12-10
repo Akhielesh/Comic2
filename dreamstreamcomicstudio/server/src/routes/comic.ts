@@ -124,6 +124,7 @@ import { createSupabaseDocStore, sanitizePublicDoc } from '../comic/store.js';
 import { ANALYZE_SOURCE_MIN_CHARS, buildTurnToolset, createDirectorTurn } from '../comic/tools.js';
 import { toolGroups } from '../comic/tools/index.js';
 import { StudioError, type AssetStore, type DocStore } from '../comic/types.js';
+import { refuseSetDoc } from '../comic/sets/guard.js';
 // --- history (versions plan §3.3, §11; H0 seams). Only through the owner history route modules, never the history
 //     engine modules directly: this file also holds the public reader router (§12). ---
 import { historyActionOff, historyRoutesEnabled, rememberTurnTimeZone } from './comicHistory.js';
@@ -1599,6 +1600,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // A re-sent action ("wait and retry") was confirmed earlier: its messages say when (Msg.runAt), on this clock.
     const confirmedAt = request.kind === 'action' && request.confirmedAgoMs ? Date.now() - request.confirmedAgoMs : undefined;
     const session = await sessionFor(req);
+    // PUB-2: a series page has no Director turn, draft or action (sets/guard.ts).
+    refuseSetDoc(session.doc);
     const shape: Pick<RefusalLog, 'kind' | 'action'> =
       request.kind === 'message' ? { kind: 'message' } : { kind: 'action', action: request.action.type };
     const restricted = moderationOf(res) === 'restricted';

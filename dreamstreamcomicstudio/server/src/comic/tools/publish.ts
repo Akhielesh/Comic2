@@ -29,6 +29,7 @@ import { cardTemplateReady } from '../../../../shared/comic/release/cardInput.js
 import { releaseLookOf, releaseLookOps, releaseLookWords, sameReleaseLook, type ReleaseLook } from '../../../../shared/comic/release/look.js';
 import { titleIdeas } from '../../../../shared/comic/finish.js';
 import { commitGuarded } from './lettering.js';
+import { isSetDoc, nextIssueCardLabel, seriesOf } from '../../../../shared/comic/release/set.js';
 
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const langName = (l: string) => languageSpec(l)?.english || l;
@@ -91,7 +92,8 @@ export const publishPromptRules = (young = false): string =>
     '- RELEASE (design_release, propose_release_copy — free): offer ONE next step that fits this book (a title look, a kicker, a badge, or a link-card design), never a menu. A plain ask ("make the title gold", "use the quote card") is applied at once with design_release; the card it shows has Undo. Never ask a question to publish or design: no ask_user, no option chips.',
     young
       ? '- COPY: words on a cover or a card name a character, a place or a moment from THIS book; short, plain words; no sales words, no links, @names or prices; nothing from the last part of the story. Call propose_release_copy first; design_release refuses a line that breaks these rules.'
-      : '- COPY: words on a cover or a card name a character, a place or a moment from THIS book; no hype or sales words ("epic", "must-read"); no links, @names or prices; no spoilers from the last 40% of the story. Call propose_release_copy for the facts and offer at most 3 lines; design_release refuses a line that breaks these rules.'
+      : '- COPY: words on a cover or a card name a character, a place or a moment from THIS book; no hype or sales words ("epic", "must-read"); no links, @names or prices; no spoilers from the last 40% of the story. Call propose_release_copy for the facts and offer at most 3 lines; design_release refuses a line that breaks these rules.',
+    '- SERIES (start_next_issue, add_to_series — free cards): "make a part 2", "what happens next?" once the book is done → start_next_issue (one card, no question). You never start an issue yourself; the person taps.'
   ].join('\n');
 
 const str = (v: unknown, max = 40): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -497,7 +499,40 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
     }
   );
 
-  return [publishComic, getShareLink, unpublishComic, updatePublicationTool, designRelease, proposeReleaseCopy];
+  // ── PUB-2: series (free card tools; the person's one tap does the work, never the Director) ──
+  const kidsWords = (): boolean => youngPersonIn(young, doc()) || ctx.caps?.simple === true;
+  const startNextIssueTool = defineTool(
+    'start_next_issue',
+    'free',
+    'Offer to start the next issue of this comic ("make a part 2", "what happens next?" once it is done): one free card the person taps. Issue 2 keeps the cast, look, lettering and page design, and you will know the story so far there. Never spends; nothing happens until they tap.',
+    { type: 'object', properties: {} },
+    async () => {
+      const d = doc();
+      if (isSetDoc(d)) return 'This is a series page: use its “+ Issue” instead.';
+      if (d.handmade) return 'A handmade book can’t start a series yet. Say so kindly; they can start a new comic.';
+      const pointer = seriesOf(d);
+      const card: Card = { type: 'next_issue', id: newId('card'), mode: 'start', ...(pointer ? { seriesTitle: pointer.title } : { n: 2 }), ...(kidsWords() ? { kids: true as const } : {}) };
+      turn.cards.push(card);
+      return `Card shown: “${nextIssueCardLabel(card)}” (free). Tapping it makes the next issue with the same cast, look, lettering and page design, and opens it. Say that in one short line; nothing happens until they tap.`;
+    }
+  );
+  const addToSeriesTool = defineTool(
+    'add_to_series',
+    'free',
+    'Offer to make this comic issue 1 of a series (its own series page, with Next issue for readers), without starting a new issue yet. One free card the person taps. If it is already in a series, say which.',
+    { type: 'object', properties: {} },
+    async () => {
+      const d = doc();
+      if (isSetDoc(d)) return 'This is already a series page.';
+      const pointer = seriesOf(d);
+      if (pointer) return `This comic is already issue ${pointer.n} of “${pointer.title}”. Offer start_next_issue instead if they want more.`;
+      if (d.handmade) return 'A handmade book can’t join a series yet.';
+      turn.cards.push({ type: 'next_issue', id: newId('card'), mode: 'series', ...(kidsWords() ? { kids: true as const } : {}) });
+      return 'Card shown: “Make it a series” (free). Nothing happens until they tap.';
+    }
+  );
+
+  return [publishComic, getShareLink, unpublishComic, updatePublicationTool, designRelease, proposeReleaseCopy, startNextIssueTool, addToSeriesTool];
 }
 
 export const publishToolGroup: ToolGroup = {
@@ -516,6 +551,8 @@ export const publishToolGroup: ToolGroup = {
     unpublish_comic: 'Preparing the unpublish card…',
     update_publication: 'Preparing the link settings…',
     design_release: 'Changing the release look…',
-    propose_release_copy: 'Reading the book for release lines…'
+    propose_release_copy: 'Reading the book for release lines…',
+    start_next_issue: 'Preparing the next issue card…',
+    add_to_series: 'Preparing the series card…'
   }
 };

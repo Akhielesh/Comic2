@@ -226,6 +226,22 @@ const assertQuarantinable = (path: string): void => {
   }
 };
 
+/**
+ * PUB-2 ("Start issue 2"): where a copy of an owner's image goes in another of their comics, or null when it may not be
+ * copied. Only `u/<user>/p/<from>/(ref|img)/<name>` qualifies; the copy keeps the lane (ref stays ref, art stays art) and
+ * the name's private-bucket prefix, under `<to>`, with `newId`. Never q/, pub/, tmp, the library (shared, not copied),
+ * another user's or another comic's lane.
+ */
+export const copyIntoComicPath = (path: string, args: { userId: string; from: string; to: string }, newId: string): string | null => {
+  if (!isSafeStoragePath(path) || !args.userId || !args.from || !args.to || args.from === args.to) return null;
+  const user = sanitizeSegment(args.userId);
+  const m = /^u\/([^/]+)\/p\/([^/]+)\/(ref|img)\/([^/]+)$/.exec(path);
+  if (!m || m[1] !== user || m[2] !== sanitizeSegment(args.from) || isVariantPath(path)) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(newId) || !/^[A-Za-z0-9_-]+$/.test(args.to)) return null;
+  const prefix = m[4].startsWith(PRIVATE_DRAFT_PREFIX) ? PRIVATE_DRAFT_PREFIX : '';
+  return `u/${user}/p/${sanitizeSegment(args.to)}/${m[3]}/${prefix}${newId}.webp`;
+};
+
 /** Size-variant path for an asset path: `<base>_w480.webp` (any source extension is dropped). */
 export const variantPathFor = (path: string, width: number): string => `${path.replace(/\.[A-Za-z0-9]{1,5}$/, '')}_w${width}.webp`;
 
@@ -1365,6 +1381,30 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     return ref;
   };
 
+  const copyIntoComic: NonNullable<AssetStore['copyIntoComic']> = async (asset, { userId, from, to }) => {
+    if (asset?.path && isLibraryPath(asset.path)) return asset;
+    const dst = asset?.path ? copyIntoComicPath(asset.path, { userId, from, to }, crypto.randomUUID()) : null;
+    if (!dst) throw new StudioError('BAD_REQUEST', 'That image can’t be copied into another comic.', { status: 400 });
+    await copy(asset.path, dst);
+    await register({ userId, projectId: to, path: dst, bytes: 0, width: asset.w, height: asset.h, source: asset.source || 'upload' });
+    // The size variants sit at their deterministic sibling paths: copied there too (a missing one is made again later).
+    const variants: AssetVariant[] = [];
+    for (const v of asset.variants || []) {
+      if (!v?.path || v.path !== variantPathFor(asset.path, v.w)) continue;
+      const vDst = variantPathFor(dst, v.w);
+      try {
+        await copy(v.path, vDst);
+        variants.push({ path: vDst, w: v.w, h: v.h });
+      } catch {
+        /* a variant is a speed-up: the original size is shown instead */
+      }
+    }
+    const out = { ...asset, path: dst } as typeof asset;
+    if (variants.length) out.variants = variants;
+    else delete out.variants;
+    return out;
+  };
+
   const ensureVariants: AssetStore['ensureVariants'] = async (asset) => {
     const path = asset?.path;
     if (!path || !canHaveVariants(path)) return [];
@@ -1580,6 +1620,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     cropRef,
     fitToAspect,
     cropArt,
+    copyIntoComic,
     ensureVariants,
     quarantine,
     restoreQuarantined,
@@ -1773,6 +1814,26 @@ export function createMemoryAssetStore(): MemoryAssetStore {
       const out = nextPath(userId, projectId);
       const variants = await storeBuffer(out, encoded.buffer, encoded.w);
       return { path: out, source: 'derived', at: Date.now(), w: encoded.w, h: encoded.h, derivedFrom: path, ...(variants.length ? { variants } : {}) };
+    },
+    async copyIntoComic(asset, { userId, from, to }) {
+      if (asset?.path && isLibraryPath(asset.path)) return asset;
+      counter += 1;
+      const dst = asset?.path ? copyIntoComicPath(asset.path, { userId, from, to }, `00000000-0000-4000-9000-${counter.toString(16).padStart(12, '0')}`) : null;
+      if (!dst) throw new StudioError('BAD_REQUEST', 'That image can’t be copied into another comic.', { status: 400 });
+      const data = files.get(asset.path);
+      if (!data) throw new StudioError('NOT_FOUND', 'That image is missing from storage.', { status: 404 });
+      files.set(dst, data);
+      const variants: AssetVariant[] = [];
+      for (const v of asset.variants || []) {
+        const hit = v?.path === variantPathFor(asset.path, v.w) ? files.get(v.path) : undefined;
+        if (!hit) continue;
+        files.set(variantPathFor(dst, v.w), hit);
+        variants.push({ path: variantPathFor(dst, v.w), w: v.w, h: v.h });
+      }
+      const out = { ...asset, path: dst } as typeof asset;
+      if (variants.length) out.variants = variants;
+      else delete out.variants;
+      return out;
     },
     async ensureVariants(asset) {
       if (!asset?.path || !canHaveVariants(asset.path)) return [];

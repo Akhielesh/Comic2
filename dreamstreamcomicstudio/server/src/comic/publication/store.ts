@@ -54,7 +54,32 @@ export interface PublicationBackend extends PublicationStore {
    * takes their pub/ copies down if the takedown at hold time did not. Optional for test doubles.
    */
   suspendedKeys?(limit: number, olderThanMs: number): Promise<string[]>;
+  /**
+   * PUB-2: change a live row's snapshot (and card and safety, when given) only if it is still the publication that was
+   * read — same slug, asset key and published revision — so a series refresh never overwrites a newer publish. False when
+   * the row moved on (the caller reads it again). Optional for test doubles (none: series pages are not refreshed).
+   */
+  patchIf?(projectId: string, userId: string, expect: PatchExpect, patch: { snapshot: ComicDoc; card?: PublicationRow['card']; safety?: Record<string, unknown> }): Promise<boolean>;
 }
+
+/** What a conditional patch expects the row to still be (patchIf). */
+export interface PatchExpect {
+  slug: string;
+  assetKey: string;
+  publishedRev: number;
+}
+
+/**
+ * PUB-2: the series keys a listing row carries (state.setKind/setCount on a series, state.seriesSlug/issueN on an issue).
+ * Written or deleted EXPLICITLY on every mirror, so a value a client forged on its own private row never survives a publish.
+ */
+export interface SeriesMirror {
+  setKind?: 'series';
+  setCount?: number;
+  seriesSlug?: string;
+  issueN?: number;
+}
+export const SERIES_MIRROR_KEYS = ['setKind', 'setCount', 'seriesSlug', 'issueN'] as const;
 
 /** The published listing text (source language) a public gallery row shows. */
 export interface PublishedListing {
@@ -78,6 +103,8 @@ export interface MirrorArgs {
    * the publish gate's rating on publish, null on unpublish, undefined = leave it as it is.
    */
   contentRating?: ContentRating | null;
+  /** PUB-2: the series keys (absent: every series key is removed from the row). */
+  series?: SeriesMirror;
 }
 
 /** Thrown by upsert when the slug (or asset key) collides; the caller mints a new one and retries. */
@@ -285,14 +312,14 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
       return { exists: !!row, forcedPrivate: row?.is_forced_private === true };
     },
 
-    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating }) {
+    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating, series }) {
       const db = admin();
       const { data, error } = await db.from('projects').select('state').eq('id', projectId).eq('user_id', userId).maybeSingle();
       if (error) throw unavailable(error, 'save');
       if (!data) throw new StudioError('NOT_FOUND', "That comic doesn't exist or you don't have access to it.", { status: 404 });
       // jsonb-safe: the published title/blurb and the stored state it is merged into (a NUL or lone
       // surrogate in either would make the mirror — and so the publish — fail).
-      const state = jsonbSafe(mirrorState(isRecord((data as { state?: unknown }).state) ? ((data as { state: Record<string, unknown> }).state) : {}, { isPublic, shareSlug, publicCover, publishedAt, listing }));
+      const state = jsonbSafe(mirrorState(isRecord((data as { state?: unknown }).state) ? ((data as { state: Record<string, unknown> }).state) : {}, { isPublic, shareSlug, publicCover, publishedAt, listing, series }));
       const patch: Record<string, unknown> = { is_public: isPublic, state };
       if (isPublic && listing) patch.name = jsonbSafeText(listingName(listing.name));
       const rating = ratingColumn(contentRating);
@@ -306,6 +333,24 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
         ({ error: updateError } = await db.from('projects').update(patch).eq('id', projectId).eq('user_id', userId));
       }
       if (updateError) throw unavailable(updateError, 'save');
+    },
+
+    async patchIf(projectId, userId, expect, patch) {
+      const payload: Record<string, unknown> = { snapshot: jsonbSafe(patch.snapshot), updated_at: iso(now()) };
+      if (patch.card) payload.card = jsonbSafe(patch.card);
+      if (patch.safety) payload.safety = jsonbSafe(patch.safety);
+      const { data, error } = await admin()
+        .from('comic_publications')
+        .update(payload)
+        .eq('project_id', projectId)
+        .eq('user_id', userId)
+        .eq('status', 'live')
+        .eq('slug', expect.slug)
+        .eq('asset_key', expect.assetKey)
+        .eq('published_rev', expect.publishedRev)
+        .select('id');
+      if (error) throw unavailable(error, 'save');
+      return Array.isArray(data) && data.length > 0;
     },
 
     async publicUsername(userId) {
@@ -374,9 +419,20 @@ export const listingName = (title: string): string => (String(title || '').repla
 /** The listing-state mirror for a visibility change (pure; shared by both stores). */
 export function mirrorState(
   existing: Record<string, unknown>,
-  m: { isPublic: boolean; shareSlug: string | null; publicCover: string | null; publishedAt: number | null; listing?: PublishedListing }
+  m: { isPublic: boolean; shareSlug: string | null; publicCover: string | null; publishedAt: number | null; listing?: PublishedListing; series?: SeriesMirror }
 ): Record<string, unknown> {
   const state: Record<string, unknown> = { ...existing };
+  // PUB-2: the series keys are the server's alone: set from this publish, or removed (a forged one never survives).
+  for (const key of SERIES_MIRROR_KEYS) delete state[key];
+  const s = m.series;
+  if (s?.setKind === 'series') {
+    state.setKind = 'series';
+    if (Number.isInteger(s.setCount) && (s.setCount as number) >= 0) state.setCount = s.setCount;
+  }
+  if (s?.seriesSlug && SLUG_RE.test(s.seriesSlug) && Number.isInteger(s.issueN) && (s.issueN as number) >= 1) {
+    state.seriesSlug = s.seriesSlug;
+    state.issueN = s.issueN;
+  }
   if (m.shareSlug && SLUG_RE.test(m.shareSlug)) state.shareSlug = m.shareSlug;
   else delete state.shareSlug;
   if (m.publicCover && m.publicCover.startsWith('pub/')) state.publicCover = m.publicCover;
@@ -491,17 +547,24 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
       const p = projects.get(projectId);
       return { exists: !!p && p.userId === userId, forcedPrivate: !!p?.forcedPrivate };
     },
-    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating }) {
+    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating, series }) {
       const p = projects.get(projectId);
       if (!p || p.userId !== userId) throw new StudioError('NOT_FOUND', 'missing', { status: 404 });
       p.isPublic = isPublic && !p.forcedPrivate;
-      p.state = jsonbSafe(mirrorState(p.state, { isPublic, shareSlug, publicCover, publishedAt, listing }));
+      p.state = jsonbSafe(mirrorState(p.state, { isPublic, shareSlug, publicCover, publishedAt, listing, series }));
       if (isPublic && listing) p.name = jsonbSafeText(listingName(listing.name));
       const rating = ratingColumn(contentRating);
       if (rating !== undefined) p.contentRating = rating;
     },
     async publicUsername() {
       return 'maya_draws';
+    },
+    async patchIf(projectId, userId, expect, patch) {
+      const row = rows.get(projectId);
+      if (!row || row.userId !== userId || row.status !== 'live' || row.slug !== expect.slug || row.assetKey !== expect.assetKey || row.publishedRev !== expect.publishedRev) return false;
+      rows.set(projectId, cloneJson(jsonbSafe({ ...row, snapshot: patch.snapshot, ...(patch.card ? { card: patch.card } : {}), ...(patch.safety ? { safety: patch.safety } : {}), updatedAt: Date.now() })));
+      store.upserts += 1;
+      return true;
     },
     async orphanKeys() {
       return [];
