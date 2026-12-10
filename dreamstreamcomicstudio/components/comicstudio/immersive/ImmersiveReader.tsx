@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { bookOf, creatorTurnOf, readAloudOf, readerOf, type AssetRef, type ComicDoc } from '../../../shared/comic/doc';
+import { issueHudLine, readPublicPointer } from '../../../shared/comic/release/set';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { unlockSpeech, useSpeechVoices, voiceFor } from '../../../services/speech';
 import { SpokenLineContext } from '../board/BalloonLayer';
@@ -766,6 +767,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   // A turn closes it (it belonged to the page before), keeping the focus in the reader.
   useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
+  // PUB-2: an issue of a series says so under its title ("Moon Pirates · Issue 2 of 4", "2/4" under 360 px; English).
+  const seriesPointer = readPublicPointer(doc.issueOf);
+  const seriesLine = seriesPointer ? issueHudLine(seriesPointer, ff.width < 360) : undefined;
 
   const [announce, setAnnounce] = useState('');
   const urlSync = useMemo(() => createUrlSync(300), []);
@@ -1197,7 +1201,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           title={title}
           titleLang={titleLang}
           counter={counter}
-          chapter={chapter?.title}
+          chapter={chapter?.title ?? seriesLine}
           note={storyboard ? storyboardViewNote(items, current?.items ?? []) : undefined}
           compact={ff.widthClass === 'compact'}
           language={language}

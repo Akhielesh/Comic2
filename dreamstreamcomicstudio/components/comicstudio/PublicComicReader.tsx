@@ -61,6 +61,9 @@ import { copyText } from './share/useShareCapabilities';
 import { LIBRARY_HREF } from './share/shareModel';
 import { usePublicComic, type ShareBoot } from './share/usePublicComic';
 import { loadPublicComic } from './studioApi';
+import { useNextIssue } from './reader/sets/seriesReader';
+
+const SeriesPage = React.lazy(() => import('./reader/sets/SeriesPage'));
 
 export type PublicComicSource =
   | { kind: 'slug'; slug: string; embed?: boolean }
@@ -441,10 +444,14 @@ const ReaderShell: React.FC<ShellProps> = ({
   useEffect(() => { if (lastPageN > 0 && page >= lastPageN) setReachedEnd(true); }, [page, lastPageN]);
   const composedPages = useComposedPagesCaps(libraryReaderId, !!lookSlug && reachedEnd);
   const designSlug = lookSlug && composedPages && originalDesign(lookSlug) ? lookSlug : undefined;
+  // PUB-2: an issue of a series fills the End card's "Next: Issue 3" once the reader reaches its last two pages (the
+  // series page is read once, on that event; never on a timer).
+  const nextIssue = useNextIssue(doc, lastPageN > 0 && page >= lastPageN - 1);
   const endCard = useMemo(
     () => {
       const look = lookSlug ? lookActionHrefs(lookSlug) : undefined;
       return {
+        ...(nextIssue && !embed ? { nextIssue } : {}),
         authorName: boot?.card.creator,
         shareUrl,
         // The End card's one filled button when there is nothing to read next, and register interest beside it
@@ -454,7 +461,7 @@ const ReaderShell: React.FC<ShellProps> = ({
         ...(look ? { lookActions: { title: sharedTitle, startHref: look.start, useHref: look.use, ...(designSlug ? { designHref: look.design } : {}) } } : {})
       };
     },
-    [boot?.card.creator, embed, isOwner, shareUrl, lookSlug, designSlug, sharedTitle]
+    [boot?.card.creator, embed, isOwner, shareUrl, lookSlug, designSlug, sharedTitle, nextIssue]
   );
 
   const confirmReadingLanguage = () => {
@@ -818,6 +825,14 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
   const bootStart = pc.boot?.page !== undefined && start.page === undefined ? { ...start, page: pc.boot.page } : start;
   const { track: rawTrack } = pc;
   const track = useCallback((type: 'view' | 'complete' | 'share', lang?: string, channel?: ShareChannel) => rawTrack(type, channel, lang), [rawTrack]);
+  // PUB-2: a series link is its series page (its issues, Start or Continue, Follow), never a reader of its own.
+  if (pc.data?.doc?.series) {
+    return (
+      <React.Suspense fallback={null}>
+        <SeriesPage doc={pc.data.doc} urls={pc.data.urls ?? null} slug={slug} rating={pc.data.publication?.rating} />
+      </React.Suspense>
+    );
+  }
   return (
     <ReaderShell
       mode="slug"
