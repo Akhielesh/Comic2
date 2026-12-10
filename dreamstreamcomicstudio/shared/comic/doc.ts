@@ -1988,8 +1988,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
   'adopt_figure', 'adopt_figure_undo', 'style_keep',
-  // --- Table read: picking another voice for someone in the cast (free; the lines it reads become changed) ---
-  'table_read_voice'
+  // --- Table read: picking another voice for someone in the cast (free; the lines it reads become changed), and Stop on
+  //     the sheet (stops only the recording) ---
+  'table_read_voice', 'table_read_stop'
 ]);
 
 export type RenderTarget =

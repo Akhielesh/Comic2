@@ -37,13 +37,14 @@ export interface TableReadView {
   cast: { member: TableReadCastMember; voice: TableReadVoice | undefined; choices: TableReadVoice[] }[];
 }
 
-/** The sheet's view of an edition (byok: the person's own key, so no markup in the quote). */
-export const tableReadView = (doc: ComicDoc, lang: string, opts: { byok?: boolean; now?: number } = {}): TableReadView => {
+/** The sheet's view of an edition (byok: the person's own key, so no markup in the quote; model: the server's voice
+ *  model, caps.tableReadModel, so the quote matches what the server charges). */
+export const tableReadView = (doc: ComicDoc, lang: string, opts: { byok?: boolean; model?: string; now?: number } = {}): TableReadView => {
   const status = tableReadStatus(doc, lang);
   const pending = status.changed.length + status.missing.length;
   const running = tableReadRunning(doc, status.lang, opts.now);
   const state: TableReadState = running ? 'recording' : !status.current.length ? 'offer' : pending ? 'changed' : 'ready';
-  const usd = estimateTableRead(pendingWork(status), { byok: !!opts.byok }).usd;
+  const usd = estimateTableRead(pendingWork(status), { byok: !!opts.byok, ...(opts.model ? { model: opts.model } : {}) }).usd;
   const cast = status.cast.map((member) => {
     const c = doc.cast.find((x) => x.id === member.id);
     return { member, voice: tableReadVoice(member.voice), choices: voiceChoices(member, status.cast, c ? castHints(c) : { age: 'adult' }) };
@@ -61,16 +62,19 @@ export const tableReadView = (doc: ComicDoc, lang: string, opts: { byok?: boolea
 };
 
 /** The quote of "Do these lines again" for these flagged line keys (they must have a recording to redo). */
-export const redoQuote = (doc: ComicDoc, lang: string, keys: readonly string[], byok: boolean): { keys: string[]; usd: number } => {
+export const redoQuote = (doc: ComicDoc, lang: string, keys: readonly string[], byok: boolean, model?: string): { keys: string[]; usd: number } => {
   const status = tableReadStatus(doc, lang);
   const recorded = new Set(Object.keys(doc.tableRead?.editions[status.lang]?.clips ?? {}));
   const want = new Set(keys.filter((k) => recorded.has(k)));
   const inOrder = status.script.filter((l) => want.has(l.key)).map((l) => l.key);
-  return { keys: inOrder, usd: estimateTableRead(pendingWork(status, inOrder), { byok, redo: true }).usd };
+  return { keys: inOrder, usd: estimateTableRead(pendingWork(status, inOrder), { byok, redo: true, ...(model ? { model } : {}) }).usd };
 };
 
 /** The cast Table read is offered for this comic and person (the flag, a settled story). */
 export const tableReadAvailable = (doc: ComicDoc | null | undefined, caps: StudioController['caps']): boolean => !!doc && caps?.tableRead === true && tableReadOffered(doc);
+
+/** Nothing can record a table read for this person (the server said no voice key): the sheet says why, nothing paid. */
+export const tableReadNoKey = (caps: StudioController['caps']): boolean => caps?.tableReadKey === false;
 
 /**
  * The reader's lookup: the current recording of a spoken line in this edition, with a playable URL from the studio's

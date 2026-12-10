@@ -171,5 +171,6 @@ the line is there).
 expected audio out (`TTS_SECONDS_MARGIN` 1.25 over the reading time, `TTS_AUDIO_TOKENS_PER_SECOND` 25), at the voice
 model's rates (`ttsRatesPerM`: gemini-3.8-flash-tts is $0.50/$9 per million tokens until 2027-01-01, then $1/$18; an
 unknown model as the dearest, $1/$20), × PLATFORM_MARKUP unless BYOK. The sheet's Approve, Update N lines and Do these
-lines again quote it; the server re-quotes with its own model and the stale-quote rule applies. Each recorded line
+lines again quote it with the server's voice model (`caps.tableReadModel` when `COMIC_TTS_MODEL` names one), so the
+quote matches; the server re-quotes with that model and the stale-quote rule applies. Each recorded line
 settles to the tokens it used (`ttsCallUsd`). See [table-read.md](table-read.md).

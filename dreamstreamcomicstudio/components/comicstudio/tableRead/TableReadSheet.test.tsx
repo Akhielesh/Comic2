@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
-import { tableReadStatus } from '../../../shared/comic/tableRead';
+import { NO_KEY_GOVERNED, NO_KEY_OWN, tableReadStatus } from '../../../shared/comic/tableRead';
 import type { StudioController } from '../types';
-import { TableReadSheet } from './TableReadSheet';
+import { TABLE_READ_COPY, TableReadSheet } from './TableReadSheet';
 import { clipLookup, redoQuote, tableReadView } from './tableReadModel';
 
 afterEach(cleanup);
@@ -30,9 +30,10 @@ const doc = (): ComicDoc => {
   return d;
 };
 
-const studioWith = (governed: boolean) => {
-  const act = vi.fn(async () => ({ ok: true, gated: false }));
-  const caps = { ...DEFAULT_CAPS, tableRead: true, byok: !governed, ...(governed ? { usage: { governed: true, pctPerStandardPage: 2 } } : {}) };
+type Outcome = { ok: boolean; gated: boolean; aborted?: boolean; retryable?: boolean; error?: string; refused?: boolean };
+const studioWith = (governed: boolean, opts: { outcome?: Outcome; caps?: Record<string, unknown> } = {}) => {
+  const act = vi.fn(async (_action: unknown) => ({ aborted: false, retryable: false, ...(opts.outcome ?? { ok: true, gated: false }) }));
+  const caps = { ...DEFAULT_CAPS, tableRead: true, tableReadKey: true, byok: !governed, ...(governed ? { usage: { governed: true, pctPerStandardPage: 2 } } : {}), ...opts.caps };
   return { studio: { act, caps, byok: !governed, urlFor: () => undefined } as unknown as StudioController, act };
 };
 
@@ -82,6 +83,73 @@ describe('TableReadSheet', () => {
     expect(screen.getByTestId('table-read-sheet').getAttribute('data-state')).toBe('ready');
     fireEvent.click(screen.getByRole('button', { name: /Listen/ }));
     expect(listen).toHaveBeenCalled();
+  });
+});
+
+describe('TableReadSheet: what a tap comes back with', () => {
+  it('a refusal (not enough credit, no voice key) shows in one line on the sheet', async () => {
+    const { studio } = studioWith(true, { outcome: { ok: false, gated: false, refused: true, error: 'Not enough of your usage is left for this step.' } });
+    render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    expect(await screen.findByTestId('table-read-problem')).toHaveTextContent('Not enough of your usage is left for this step.');
+    expect(screen.getByTestId('table-read-sheet').getAttribute('data-state')).toBe('offer');
+  });
+
+  it('a spend that waits for an approval in the chat says so on the sheet', async () => {
+    const { studio } = studioWith(false, { outcome: { ok: true, gated: true } });
+    render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    expect(await screen.findByTestId('table-read-problem')).toHaveTextContent(TABLE_READ_COPY.gated);
+  });
+
+  it('quotes with the voice model the server records with, so the quote binds', () => {
+    const model = 'gemini-unknown-tts';
+    const { studio, act } = studioWith(false, { caps: { tableReadModel: model } });
+    render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    const atModel = tableReadView(doc(), 'en', { byok: true, model }).usd;
+    expect(atModel).toBeGreaterThan(tableReadView(doc(), 'en', { byok: true }).usd);
+    expect(act).toHaveBeenCalledWith({ type: 'table_read', lang: 'en', quotedUsd: atModel });
+  });
+
+  it('Stop stops only the recording (never the session-wide cancel)', async () => {
+    const d = doc();
+    d.tableRead = { cast: {}, editions: { en: { clips: {}, run: { total: 3, done: 1, failed: 0, leaseUntil: Date.now() + 60_000 } } } };
+    const { studio, act } = studioWith(false);
+    render(<TableReadSheet studio={studio} doc={d} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(act).toHaveBeenCalledWith({ type: 'table_read_stop' });
+    expect(act).not.toHaveBeenCalledWith({ type: 'cancel' });
+    expect(await screen.findByText(TABLE_READ_COPY.stopping)).toBeInTheDocument();
+  });
+});
+
+describe('TableReadSheet: nothing can record for this person', () => {
+  it('says why in one line, offers nothing paid, and keeps the free reading on this device', () => {
+    const { studio, act } = studioWith(true, { caps: { tableReadKey: false } });
+    const listen = vi.fn();
+    render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={listen} deviceVoice />);
+    expect(screen.getByTestId('table-read-sheet').getAttribute('data-state')).toBe('no_key');
+    expect(screen.getByTestId('table-read-no-key')).toHaveTextContent(NO_KEY_GOVERNED);
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    expect(screen.getByTestId('table-read-sheet').textContent).not.toMatch(/\$|cents?/);
+    fireEvent.click(screen.getByRole('button', { name: TABLE_READ_COPY.readHere }));
+    expect(listen).toHaveBeenCalled();
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it('an own-key person is told to add a Gemini key; a device with no voice offers no reading button', () => {
+    const { studio } = studioWith(false, { caps: { tableReadKey: false } });
+    render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    expect(screen.getByTestId('table-read-no-key')).toHaveTextContent(NO_KEY_OWN);
+    expect(screen.queryByRole('button', { name: TABLE_READ_COPY.readHere })).toBeNull();
+  });
+
+  it('young and simple creators read plain words', () => {
+    const { studio } = studioWith(true);
+    render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} simple />);
+    expect(screen.getAllByText(TABLE_READ_COPY.titleSimple).length).toBeGreaterThan(0);
+    expect(screen.getByText(TABLE_READ_COPY.introSimple)).toBeInTheDocument();
   });
 });
 

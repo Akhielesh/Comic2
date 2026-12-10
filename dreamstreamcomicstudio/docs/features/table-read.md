@@ -11,9 +11,12 @@ Director, or as a step of a plan of work.
   drawn (`shared/comic/tableRead.ts` `tableReadOffered`). The sheet is `components/comicstudio/tableRead/TableReadSheet.tsx`.
 - **The Director** may offer it with `offer_table_read` (the reader tool group, `server/src/comic/tools/reader.ts`). The
   tool only adds one chip, "Hear a table read" (`open_reader {tableRead: true}`), which opens the sheet. It is not
-  offered while an approval, an unapproved plan of work or a draft is open, before the story is settled, or with the
-  flag off. It never records and never spends.
+  offered while an approval, an unapproved plan of work or a draft is open, before the story is settled, when no voice
+  key can record for this person, or with the flag off. It never records and never spends.
 - The run's end message carries an "Open Table read" chip (the same client action).
+- **Young and simple creators** read plain words everywhere it is offered: the Read tab's button is "Hear your story"
+  (its title "Hear your story read by a cast of voices"), the sheet's title and intro are plain, and both chips read
+  "Hear your story".
 - With `COMIC_TABLE_READ` off (the kill switch; default `all`, `caps.tableRead`), the Table read button is the device's
   free Read to me with "Flag this line", exactly as before.
 
@@ -24,10 +27,19 @@ Director, or as a step of a plan of work.
 | offer | The cast: each member's name and their voice in two plain words ("Mira — bright, lively"), with a short list of other voices to pick from (free: `table_read_voice`; no preview call and no sample assets, words only). "N lines · about M minutes · K voices" (the edition named when it is not the comic's own language), the cost through `useCostFormat` (a share of usage for DreamStream's allowance, never $ or cents), **Approve** (ink) and **Not now**. "Nothing is recorded until you approve." |
 | ready | "Your table read is ready" and **Listen**. |
 | changed | "N lines changed since it was recorded. Only those are recorded again." **Update N lines · cost** and **Listen** (unchanged lines play the cast; changed ones the device's voice). |
-| recording | "Recording the table read — 34 of 120 lines" with a progress bar (the doc's run, kept current by the attach stream; no timer) and **Stop**. |
+| recording | "Recording the table read — 34 of 120 lines" with a progress bar (the doc's run, kept current by the attach stream; no timer) and **Stop**, which stops only the recording (`table_read_stop`), never a Director turn or the pages drawing beside it. |
+| no key | Nothing can record for this person (`caps.tableReadKey` false: an own-key person without a Gemini key, or no platform Gemini key for DreamStream's allowance). One calm line says why ("A Table read needs a Gemini key: add yours in Settings → API keys…", or "The voice cast isn't available right now…" for the allowance), nothing paid is offered, and the free reading stays: **Read it aloud on this device** (the device's voice with Flag this line), or **Listen** to a recording made before. |
 
 Young and simple voices read "Hear your story read by a cast of voices." A refusal from the server (no voice provider,
-the story not settled) shows in one calm line, and nothing is spent.
+the story not settled, not enough credit) comes back on the tap itself (the stream's closing `done` carries `refused`
+for `table_read` and `table_read_redo`, `routes/comic.ts` `REFUSAL_REPORTED`) and shows in one calm line on the sheet;
+nothing is spent. A spend that must wait for an approval in the chat (a price that grew past the quote, a spending
+limit) says so on the sheet: "This waits for your approval in the chat, with its cost."
+
+**Who can record** is the server's own rule (`tableReadKeyOf`), sent with the caps the studio loads
+(`caps.tableReadKey`, `withTableReadKey` in `routes/comic.ts`'s caps). **The quote** uses the voice model the server
+records with: `COMIC_TTS_MODEL`, when it names one, reaches the client as `caps.tableReadModel`, so the price the sheet
+binds is the price the server checks (no stale-quote approval for a dearer model).
 
 ## Casting and acting (shared/comic/tableRead.ts)
 
@@ -54,17 +66,26 @@ the story not settled) shows in one calm line, and nothing is spent.
   (`ActionHandler.payer`).
 - `table_read_redo {lang, keys, quotedUsd}`: "Do these lines again" on the flags strip under the reader (flagged lines
   the cast recorded, at most 40). A small direct ask that states its cost and starts at once; the balance check still
-  stops it.
+  stops it. Only the flags heard in the edition on screen are offered (a flag remembers its edition), and they leave
+  the strip only once the redo ran: a refusal (no credit, no key) or a wait for an approval keeps them, with the reason
+  on the strip.
 - `table_read_voice {id, voice}`: free.
+- `table_read_stop`: free. Stop on the sheet stops only the recording running in this session (its own
+  `AbortController`). The session's Stop (the activity line, `cancel`) stops it too, along with everything else.
 - The run stores the cast with a 5-minute lease, holds the quote as spend under way, checks once per process that
   storage takes a recording (a tenth of a second of silence; storage that refuses stops the run before any paid call),
   then voices up to 3 lines at a time: reserve, voice (retried twice with back-off on 429, 5xx, a dropped connection or
-  a time-out), settle to what the line used, store its WAV, and land its clip on the doc (four at a time, renewing the
-  lease). Progress is the live line. **Stop** lets the lines already being voiced finish and keeps them; nothing new
-  starts and only what was made counts. A line the provider refuses costs nothing and is named ("2 lines could not be
-  recorded just now; Table read offers them again"). No more credit stops the run and keeps what was recorded. A
-  restart after the lease ends the run (`session.ts` `recoveryOps`) and keeps every recorded line. A re-recorded line's
-  old audio is removed.
+  a time-out), settle to what the line used, store its WAV, and land its clip on the doc (four at a time). Every line
+  outcome, landed or failed, renews the lease once less than half of it is left (no timer), so a slow or failing
+  stretch never lets it lapse while the run still works. Progress is the live line. **Stop** lets the lines already
+  being voiced finish and keeps them; nothing new starts and only what was made counts. A line the provider refuses
+  costs nothing and is named ("2 lines could not be recorded just now; Table read offers them again"). No more credit
+  stops the run and keeps what was recorded. A restart after the lease ends the run (`session.ts` `recoveryOps`) and
+  keeps every recorded line. A re-recorded line's old audio is removed.
+- **Tidy**: at a run's end and on a voice pick, recordings nothing reads any more go (`staleTableReadClips`): the clips
+  of lines gone from an edition's script and every clip of an edition the comic no longer has; their files are removed
+  once the doc no longer names them. Lines on trashed pages keep theirs (a restored page finds them). A deleted line
+  brought back later is simply recorded again when the owner approves.
 - One spend entry per run (`kind: 'table_read'`, "Table read: 34 lines"), and one assistant message.
 
 ## The voice provider (server/src/comic/tableRead/voice.ts)
@@ -88,13 +109,16 @@ applied, the run says "The Table read can't save its recordings yet" before any 
 
 ## Listening
 
-Listen opens the owner's reader reading aloud (`ImmersiveReader.tableRead.clipFor`); with only the plan, the plan reader
-(`StoryboardReader`) opens instead. Read to me's machinery stays: the narration bar, the guided camera, the spoken
+Listen opens the owner's reader reading aloud (`ImmersiveReader.tableRead.clipFor`). While any planned page is still to
+draw, the plan reader (`StoryboardReader`) opens instead, so the whole recorded script plays, not only the drawn pages;
+once every page is drawn the normal reader plays it. Plain "Read the plan" stays as it was (the device's reading, no
+flags): only a reader opened to listen has the recording and Flag this line. Read to me's machinery stays: the narration bar, the guided camera, the spoken
 balloon, right to left, Skip sound effects, Space and Media Session. A line with a current recording plays it through
 `services/speech.ts` `playClip`: one shared audio element (unlocked inside the first tap for iOS) in the same owner slot
 as the device's speech, so the cast and the device voice never talk over each other. The speed is the playback rate
 (the pitch kept). The next line is fetched ahead (`preloadClip`, a blob URL). A line with no current recording is read
-by the device's voice, or skipped where the device has none; a recording that will not play falls back the same way. A
+by the device's voice, or skipped where the device has no voice for its language (never read by a voice of another
+language); a recording that will not play falls back the same way. A
 reader opened to listen waits until the recordings are signed. Recordings are signed only while such a reader is open.
 "Flag this line" stays; Send to the Director stays.
 
@@ -118,4 +142,9 @@ the Director, a plan step and the kill switch; the stale quote; no own Gemini ke
 refused line, transient retries, Stop, no credit, storage refusing, Do these lines again, a voice pick, recovery,
 `offer_table_read`, WAV and provider answers), `components/comicstudio/tableRead/TableReadSheet.test.tsx` (the sheet's
 states, governed people see no $, Approve sends the price shown, the clip lookup),
-`components/comicstudio/immersive/useNarration.clips.test.ts` (playback rate, preload, the one owner, fallbacks).
+`components/comicstudio/immersive/useNarration.clips.test.ts` (playback rate, preload, the one owner, fallbacks, an
+edition the device cannot speak), `components/comicstudio/board/ReaderTab.castTableRead.test.tsx` (Listen on a partly
+drawn book plays the plan reader, plain Read the plan has no flags, a refused redo keeps its flags, flags of another
+edition, no voice key, plain words), `server/src/routes/comic.routes.test.ts` (a refused Approve and redo come back on
+the closing `done`; `caps.tableReadKey`). The server tests also pin Stop on the sheet leaving the session alone, the
+lease renewed through a failing stretch, the tidy at a run's end, the key and model caps, and the plain chip.

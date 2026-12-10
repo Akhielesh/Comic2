@@ -17,7 +17,7 @@
 // - The owner's cast Table read (TR-1): a line with a current recording (`clipFor`) plays that recording instead of the
 //   device's voice, through the same one owner (services/speech playClip), at the person's speed; the next line's
 //   recording is fetched ahead. A line with none (changed since, or not recorded) is read by the device's voice, or
-//   skipped when this device has none; a recording that fails to play falls back the same way.
+//   skipped when this device has no voice for its language; a recording that fails to play falls back the same way.
 //
 // The only timer is the wordless-page hold: a local UI timeout, cleared on every change, pause, stop and unmount.
 
@@ -237,12 +237,13 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
         }
       };
     }
-    // No recording and no voice on this device: the line is skipped (the cast reads the rest).
-    if (a.clipFor && !a.voices.length) {
+    const sound = lineVoice(line, a.voices, a.lang, a.speed);
+    // No recording and no device voice for this line's language (an edition the device cannot speak): the line is
+    // skipped, never read by a voice of another language; the cast reads the rest.
+    if (a.clipFor && !sound.voice) {
       setIndex(index + 1);
       return;
     }
-    const sound = lineVoice(line, a.voices, a.lang, a.speed);
     const pieces = speechChunks(line.text, 220, line.lang || a.lang).map((text) => ({
       text,
       lang: sound.lang,

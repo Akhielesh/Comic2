@@ -10,14 +10,13 @@
 // anything else (a refused line, a bad key) is not.
 
 import { GEMINI_BASE_URL } from '../../config.js';
+import { ttsModelFromEnv } from '../../../../shared/comic/capabilities.js';
 import { TTS_MODEL_DEFAULT } from '../../../../shared/comic/priceBook.js';
 import { StudioError } from '../types.js';
 
-/** The voice model (COMIC_TTS_MODEL overrides; read per call, never at import). */
-export const ttsModel = (env: Record<string, string | undefined> = process.env): string => {
-  const m = (env.COMIC_TTS_MODEL || '').trim().replace(/^google\//, '');
-  return /^[a-z0-9][a-z0-9.-]{2,80}$/i.test(m) ? m : TTS_MODEL_DEFAULT;
-};
+/** The voice model (COMIC_TTS_MODEL overrides; read per call, never at import). The same rule sets caps.tableReadModel,
+ *  so the sheet quotes the model the server records with. */
+export const ttsModel = (env: Record<string, string | undefined> = process.env): string => ttsModelFromEnv(env) ?? TTS_MODEL_DEFAULT;
 
 /** One line to voice. */
 export interface VoiceRequest {

@@ -7,7 +7,8 @@
 //   offer_table_read     offer the cast Table read (TR-1, owner decision 23): ONE chip that opens the Read tab's Table read
 //                        sheet, where the person sees the cast, the length and the cost and approves it themselves. It
 //                        never records or spends anything, and it is refused while an approval, an unapproved plan of
-//                        work or a draft is open, or before the story is settled.
+//                        work or a draft is open, before the story is settled, or when no voice key can record for this
+//                        person. Young and simple creators get the chip in plain words ("Hear your story").
 //
 // Both are FREE (software settings: no spend, no gate, no redraw) and never change a page's spec hash.
 // Phase gate: the comic has a page plan. Readers' settings and chapter marks are part of planning the
@@ -26,6 +27,8 @@ import { sanitizeCtxFor, sanitizePatchOps } from '../jobs.js';
 import { prefilterText } from '../safety/index.js';
 import type { DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
+import { tableReadKeyOf } from '../tableRead/run.js';
+import { voiceFor } from '../voice.js';
 import { READER_TURN_STYLES, cleanReaderText, sanitizeReaderPatch } from '../sanitize/reader.js';
 
 const FREE_NOTE = 'Free — done by the editor, no AI cost.';
@@ -200,12 +203,21 @@ function setChapterTool(ctx: StudioContext): DirectorTool {
 
 /** The chip the Director offers (it opens the sheet; the person approves there). */
 export const TABLE_READ_STEP: NextStep = { label: 'Hear a table read', client: { type: 'open_reader', tableRead: true } };
+/** The same chip in plain words, for young and simple creators. */
+export const TABLE_READ_STEP_PLAIN: NextStep = { label: 'Hear your story', client: { type: 'open_reader', tableRead: true } };
+
+/** The chip for this person's voice. */
+export const tableReadStepFor = (ctx: StudioContext): NextStep => {
+  const voice = voiceFor(ctx, ctx.session.doc);
+  return voice === 'young' || voice === 'simple' ? TABLE_READ_STEP_PLAIN : TABLE_READ_STEP;
+};
 
 /** Why the Director may not offer a Table read now, or null. */
 export const tableReadOfferBlocked = (ctx: StudioContext): string | null => {
   const doc = ctx.session.doc;
   if (!tableReadOn(ctx.caps)) return 'The cast Table read isn’t available, so don’t offer it. Read to me (the device’s own voice, free) is always in the reader.';
   if (!tableReadOffered(doc)) return 'Not yet: a Table read comes once the story is settled (the page plan approved, or a page drawn). Don’t offer it now.';
+  if (!tableReadKeyOf(ctx)) return 'No voice key can record a Table read for this person, so don’t offer it. Read to me (the device’s own voice, free) is always in the reader.';
   if (doc.gate?.status === 'open') return 'Not now: an approval is waiting for the person. Offer the Table read after it is answered.';
   if (doc.workPlan?.status === 'proposed') return 'Not now: the plan of work is waiting for Approve. Offer the Table read after it is answered.';
   if (doc.directorDraft?.status === 'planning' || doc.directorDraft?.status === 'review') return 'Not now: the draft is still being written or reviewed.';
@@ -221,14 +233,15 @@ function offerTableReadTool(ctx: StudioContext, turn: DirectorTurn): DirectorToo
     () => {
       const blocked = tableReadOfferBlocked(ctx);
       if (blocked) return blocked;
-      if (!turn.nextSteps.some((s) => s.label === TABLE_READ_STEP.label) && turn.nextSteps.length < DOC_LIMITS.nextSteps) turn.nextSteps.push(TABLE_READ_STEP);
+      const step = tableReadStepFor(ctx);
+      if (!turn.nextSteps.some((s) => s.client?.type === 'open_reader' && s.client.tableRead) && turn.nextSteps.length < DOC_LIMITS.nextSteps) turn.nextSteps.push(step);
       const status = tableReadStatus(ctx.session.doc);
       const state = status.current.length && !status.changed.length && !status.missing.length
         ? 'Their table read is already recorded and up to date: the chip opens it to listen.'
         : status.current.length
           ? `${status.changed.length + status.missing.length} lines changed since the last table read: the sheet offers to record only those, with the cost.`
           : `It would be ${status.script.length} lines read by ${status.cast.length} voices.`;
-      return `Offered: a "${TABLE_READ_STEP.label}" chip opens the Table read sheet, where the person sees the cast, the length and the cost and approves it themselves. ${state} Say so in one sentence; never say it is recording.`;
+      return `Offered: a "${step.label}" chip opens the Table read sheet, where the person sees the cast, the length and the cost and approves it themselves. ${state} Say so in one sentence; never say it is recording.`;
     }
   );
 }

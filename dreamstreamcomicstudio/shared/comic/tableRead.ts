@@ -19,13 +19,13 @@
 import type { ComicDoc, Line, LineKind, Page } from './doc.js';
 import { castPageShown, castPlateMembers } from './finish.js';
 import { hashString, stableStringify } from './hash.js';
-import { localizeDoc } from './i18n.js';
+import { i18nOf, localizeDoc } from './i18n.js';
 import { sameLanguage } from './languages.js';
 import { panelBoxesFor } from './pageGeometry.js';
 import { panelReadingOrder } from './readingOrder.js';
 
 export * from './tableReadState.js';
-import { NARRATOR, NARRATOR_VOICE, VOICE_CHOICES, type TableReadRun } from './tableReadState.js';
+import { NARRATOR, NARRATOR_VOICE, VOICE_CHOICES, type TableReadPatch, type TableReadRun } from './tableReadState.js';
 
 /** How a voice sits: its range, and whether it reads young, grown or older (casting hints, never shown). */
 export interface TableReadVoice {
@@ -76,6 +76,10 @@ export const TABLE_READ_VOICES: readonly TableReadVoice[] = [
 const VOICE_BY_ID = new Map(TABLE_READ_VOICES.map((v) => [v.id, v]));
 export const tableReadVoice = (id: unknown): TableReadVoice | undefined => (typeof id === 'string' ? VOICE_BY_ID.get(id) : undefined);
 
+
+/** Why nothing can record a table read for this person (caps.tableReadKey false; the server's refusal says the same). */
+export const NO_KEY_GOVERNED = 'The voice cast isn’t available right now. Read to me still reads your comic aloud with this device’s voice, free.';
+export const NO_KEY_OWN = 'A Table read needs a Gemini key: add yours in Settings → API keys. Read to me still reads your comic aloud with this device’s voice, free.';
 
 // ── The script ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -349,4 +353,39 @@ export const lengthWords = (seconds: number): string => {
 export const pendingWork = (status: TableReadStatus, keys?: readonly string[]): { chars: number; seconds: number }[] => {
   const want = keys ? new Set(keys) : new Set([...status.changed, ...status.missing]);
   return status.script.filter((l) => want.has(l.key)).map((l) => ({ chars: l.text.length + l.direction.length, seconds: lineSeconds(l.text) }));
+};
+
+/**
+ * Recordings nothing reads any more: the clips of lines gone from an edition's script (a line deleted, a tagline
+ * cleared, a line moved to another speaker keeps its key and is only "changed"), and every clip of an edition the comic
+ * no longer has. Lines on trashed pages keep theirs (a restored page finds them). An edition still recording is left
+ * alone. One patch per edition, and the storage paths to remove once the patches are committed (the run's end and a
+ * voice pick tidy with it, tableRead/run.ts).
+ */
+export const staleTableReadClips = (doc: ComicDoc, now: number = Date.now()): { patches: TableReadPatch[]; paths: string[] } => {
+  const patches: TableReadPatch[] = [];
+  const paths: string[] = [];
+  const state = doc.tableRead;
+  if (!state) return { patches, paths };
+  const source = doc.format.language || 'en';
+  const editions = i18nOf(doc).editions;
+  let trashed: Set<string> | null = null;
+  for (const [lang, edition] of Object.entries(state.editions)) {
+    if (edition.run && edition.run.leaseUntil > now) continue;
+    const kept = sameLanguage(lang, source) || Object.prototype.hasOwnProperty.call(editions, lang);
+    let live: Set<string> | null = null;
+    const clips: Record<string, null> = {};
+    for (const [key, clip] of Object.entries(edition.clips)) {
+      if (kept) {
+        live ??= new Set(tableReadScript(doc, lang).map((l) => l.key));
+        if (live.has(key)) continue;
+        trashed ??= new Set((doc.trash ?? []).flatMap((t) => t.page.panels.flatMap((p) => p.lines.map((l) => l.id))));
+        if (trashed.has(key)) continue;
+      }
+      clips[key] = null;
+      paths.push(clip.path);
+    }
+    if (Object.keys(clips).length) patches.push({ lang, clips, ...(kept ? {} : { run: null }) });
+  }
+  return { patches, paths };
 };

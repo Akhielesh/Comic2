@@ -509,6 +509,9 @@ export type StudioAction =
   | { type: 'style_keep'; pageId: string }
   /** Table read: another voice for the narrator or a character (free; the lines it reads become changed). */
   | { type: 'table_read_voice'; id: string; voice: string }
+  /** Table read: Stop on the sheet stops only the recording (free; the lines already being voiced finish and count). The
+   *  session's own Stop (cancel) still stops it too. */
+  | { type: 'table_read_stop' }
   /**
    * Free: the family's words become the comic's source (the platform text check runs first). `secondLook` asks for a
    * second opinion on words the check stopped (the appeal's daily cap applies). `noTitle` confirms the words without the

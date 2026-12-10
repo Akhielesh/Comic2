@@ -100,6 +100,19 @@ describe('useNarration with the cast’s recordings', () => {
     expect(hook.result.current.line?.lineId).toBe('a');
   });
 
+  it('an edition this device cannot speak: the lines the cast did not record are skipped, never read in another language', async () => {
+    // English voices only, a Telugu edition: "a" has a recording, "b" and "c" do not.
+    const te = SCRIPT.map((l) => ({ ...l }));
+    const hook = setup({ script: te, lang: 'te' });
+    act(() => hook.result.current.play());
+    expect(audios[0].src).toBe('https://signed/a.wav');
+    await act(async () => audios[0].onended?.());
+    // "b" has a recording too (CLIPS): it plays; "c" has none and no Telugu voice: skipped.
+    await act(async () => audios[0].onended?.());
+    expect(spoken).toHaveLength(0);
+    expect(hook.result.current.status).toBe('idle');
+  });
+
   it('with no device voice, a line the cast did not record is skipped', async () => {
     const hook = setup({ voices: [] });
     act(() => hook.result.current.play());

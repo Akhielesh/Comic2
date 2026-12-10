@@ -1,6 +1,6 @@
 // The cast Table read on the server (TR-1; owner decision 23). The voice provider is always a fake: never a paid call.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
+import { DEFAULT_CAPS, tableReadCapsFromEnv, type StudioCaps } from '../../../../shared/comic/capabilities.js';
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import { tableReadStatus } from '../../../../shared/comic/tableRead.js';
 import { startAction } from '../jobs.js';
@@ -9,8 +9,8 @@ import { recoveryOps } from '../session.js';
 import { createDirectorTurn } from '../tools.js';
 import { readerToolGroup } from '../tools/reader.js';
 import type { StudioKeys } from '../types.js';
-import { quoteTableRead, resetAudioStoreCheckForTests, setTableReadDepsForTests, TABLE_READ_LEASE_MS } from './run.js';
-import { parseVoiceAnswer, voicePrompt, VoiceError } from './voice.js';
+import { quoteTableRead, resetAudioStoreCheckForTests, setTableReadDepsForTests, TABLE_READ_LEASE_MS, withTableReadKey } from './run.js';
+import { parseVoiceAnswer, ttsModel, voicePrompt, VoiceError } from './voice.js';
 import { pcmToWav, toWav, wavDurationMs } from './wav.js';
 
 const CAPS: StudioCaps = { ...DEFAULT_CAPS, tableRead: true };
@@ -186,6 +186,70 @@ describe('Table read: recording', () => {
     expect(last.text).toMatch(/Stopped after 3 of 5 lines/);
   });
 
+  it('Stop on the sheet stops only the recording: the session (a Director turn, the pages drawing) is left alone', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    setTableReadDepsForTests({ fetch: fetchWith(async () => (await gate, ok())), sleep: async () => undefined });
+    const { ctx, billing } = setup();
+    const lang = ctx.session.doc.format.language;
+    const started = await startAction(ctx, { type: 'table_read', lang, quotedUsd: quoteTableRead(ctx, lang).usd }, { confirmed: true });
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    const stop = await startAction(ctx, { type: 'table_read_stop' }, { confirmed: true, origin: 'user' });
+    expect(stop.outcome.status).toBe('done');
+    // The session's own Stop was never pulled: a turn in flight and the pages drawing carry on.
+    expect(ctx.session.abort.signal.aborted).toBe(false);
+    release();
+    await started.done;
+    expect(calls).toHaveLength(3);
+    expect(billing.settled).toHaveLength(3);
+    expect(ctx.session.doc.conversation.at(-1)?.text).toMatch(/Stopped after 3 of 5 lines/);
+    // Nothing records now: Stop says so plainly.
+    expect((await startAction(ctx, { type: 'table_read_stop' }, { confirmed: true })).outcome.status).toBe('nothing');
+  });
+
+  it('a slow or failing stretch renews the lease: every line outcome does once half of it is gone', async () => {
+    const t0 = Date.now();
+    let now = t0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    let first!: () => void;
+    let rest!: () => void;
+    const firstGate = new Promise<void>((r) => (first = r));
+    const restGate = new Promise<void>((r) => (rest = r));
+    // Every line fails (nothing lands, so nothing is flushed for clips), and the first one only after 3 minutes.
+    setTableReadDepsForTests({ fetch: fetchWith(async (i) => (await (i === 0 ? firstGate : restGate), new Response('no', { status: 400 }))), sleep: async () => undefined });
+    const { ctx } = setup();
+    const lang = ctx.session.doc.format.language;
+    const started = await startAction(ctx, { type: 'table_read', lang, quotedUsd: quoteTableRead(ctx, lang).usd }, { confirmed: true });
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    expect(ctx.session.doc.tableRead?.editions[lang]?.run?.leaseUntil).toBe(t0 + TABLE_READ_LEASE_MS);
+    now = t0 + 3 * 60_000;
+    first();
+    await vi.waitFor(() => expect(ctx.session.doc.tableRead?.editions[lang]?.run?.leaseUntil).toBe(now + TABLE_READ_LEASE_MS));
+    expect(ctx.session.doc.tableRead?.editions[lang]?.run?.failed).toBe(1);
+    rest();
+    await started.done;
+    expect(ctx.session.doc.tableRead?.editions[lang]?.run).toBeUndefined();
+  });
+
+  it('recordings nothing reads any more go at the run’s end: a deleted line’s, a removed edition’s', async () => {
+    const { ctx } = setup();
+    await record(ctx);
+    const gone = ctx.session.doc.tableRead!.editions.en.clips.ln_2_2.path;
+    const orphan = 'u/u1/p/proj/audio/orphan_fr.wav';
+    ctx.session.commit([
+      { op: 'table_read', patch: { lang: 'fr', clips: { ln_1_2: { hash: 'abcdef12', path: orphan, ms: 900, at: 1 } } } },
+      { op: 'line', pageId: 'pg_2', panelId: 'pn_2_2', id: 'ln_2_2', patch: null } as never,
+      { op: 'line', pageId: 'pg_1', panelId: 'pn_1_2', id: 'ln_1_2', patch: { text: 'A new first line.' } } as never
+    ]);
+    await record(ctx);
+    const after = ctx.session.doc.tableRead!;
+    expect(after.editions.en.clips.ln_2_2).toBeUndefined();
+    expect(after.editions.fr).toBeUndefined();
+    expect(ctx.assetsFake.removed).toEqual(expect.arrayContaining([gone, orphan]));
+    // Every line still in the script keeps its recording.
+    expect(tableReadStatus(ctx.session.doc).current).toHaveLength(4);
+  });
+
   it('no more credit stops the run and keeps what was recorded', async () => {
     const { ctx } = setup({ billing: fakeBilling(2) });
     await record(ctx);
@@ -238,6 +302,27 @@ describe('Table read: recording', () => {
   });
 });
 
+describe('Table read: who can record, and with which model', () => {
+  it('caps say whether a voice key can record for this person (the run’s own rule)', () => {
+    expect(withTableReadKey(CAPS, PLATFORM).tableReadKey).toBe(true);
+    // An own-key person with only an OpenRouter key: nothing can record.
+    expect(withTableReadKey({ ...CAPS, byok: true }, { openrouter: { key: 'sk-or-own', byok: true } }).tableReadKey).toBe(false);
+    expect(withTableReadKey({ ...CAPS, byok: true }, { gemini: { key: 'gem-own', byok: true } }).tableReadKey).toBe(true);
+    // DreamStream's allowance with no platform Gemini key.
+    expect(withTableReadKey(CAPS, { openrouter: { key: 'sk-or-platform', byok: false } }).tableReadKey).toBe(false);
+    // The switch off: nothing said about keys.
+    expect(withTableReadKey({ ...CAPS, tableRead: false }, PLATFORM)).not.toHaveProperty('tableReadKey');
+  });
+
+  it('the server env’s voice model reaches the caps, so the sheet quotes what the server charges', () => {
+    expect(tableReadCapsFromEnv({}, false)).toEqual({ tableRead: true });
+    expect(tableReadCapsFromEnv({ COMIC_TTS_MODEL: 'google/gemini-x-tts' }, false)).toEqual({ tableRead: true, tableReadModel: 'gemini-x-tts' });
+    expect(ttsModel({ COMIC_TTS_MODEL: 'google/gemini-x-tts' })).toBe('gemini-x-tts');
+    expect(tableReadCapsFromEnv({ COMIC_TTS_MODEL: 'bad model!' }, false)).toEqual({ tableRead: true });
+    expect(tableReadCapsFromEnv({ COMIC_TABLE_READ: 'off', COMIC_TTS_MODEL: 'gemini-x-tts' }, false)).toEqual({ tableRead: false });
+  });
+});
+
 describe('Table read: the Director only offers it', () => {
   it('offer_table_read adds the chip to the sheet and records nothing', async () => {
     const { ctx, billing } = setup();
@@ -249,6 +334,19 @@ describe('Table read: the Director only offers it', () => {
     expect(turn.nextSteps.map((s) => s.client)).toContainEqual({ type: 'open_reader', tableRead: true });
     expect(billing.reserves).toHaveLength(0);
     expect(calls).toHaveLength(0);
+  });
+
+  it('young and simple creators get the chip in plain words', async () => {
+    const { ctx } = setup({ caps: { ...CAPS, simple: true, youngCreator: true } });
+    const turn = createDirectorTurn({ userText: 'read it to me' });
+    const tool = readerToolGroup.tools(ctx, turn).find((t) => t.spec.function.name === 'offer_table_read');
+    await tool!.execute({});
+    expect(turn.nextSteps.map((s) => s.label)).toContain('Hear your story');
+  });
+
+  it('is not offered when no voice key can record for this person', () => {
+    const { ctx } = setup({ keys: { openrouter: { key: 'sk-or-test', byok: false } } });
+    expect(readerToolGroup.tools(ctx, createDirectorTurn()).map((t) => t.spec.function.name)).not.toContain('offer_table_read');
   });
 
   it('is not offered with an approval open, or with the switch off', () => {

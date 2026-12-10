@@ -13,10 +13,13 @@
 // spend under way, the storage is checked once with a tenth of a second of silence (storage that refuses audio stops
 // the run before any paid call), then up to TABLE_READ_CONCURRENCY lines at a time: reserve → voice (retried with
 // back-off on a transient error) → settle to what the line used → store its WAV → its clip lands on the doc (a few at a
-// time, with the run's lease renewed). Progress is the live line ("Recording the table read — 34 of 120 lines", the
-// attach stream; no timer). Stop lets the lines already being voiced finish and keeps them; nothing new starts, and only
+// time). The run's lease is renewed as lines land or fail, whenever less than half of it is left, so a slow or failing
+// stretch never lets it lapse while the run still works. Progress is the live line ("Recording the table read — 34 of
+// 120 lines", the attach stream; no timer). Stop on the sheet (table_read_stop) stops only this recording; the session's
+// own Stop stops it too. Either way the lines already being voiced finish and are kept; nothing new starts, and only
 // what was made is charged. A line that fails costs nothing and is named; a restart after the lease ends the run
-// (session.ts recoveryOps) and keeps every line already recorded. A re-recorded line's old audio is removed.
+// (session.ts recoveryOps) and keeps every line already recorded. A re-recorded line's old audio is removed, and at the
+// run's end the recordings nothing reads any more (deleted lines, removed editions: staleTableReadClips) go too.
 //
 // Privacy: logs carry counts and enums only, never a line's words, a name or a path.
 
@@ -25,13 +28,16 @@ import type { StudioAction } from '../../../../shared/comic/ops.js';
 import type { SpendEstimate } from '../../../../shared/comic/models.js';
 import { PLATFORM_MARKUP } from '../../../../shared/comic/models.js';
 import { estimateTableRead, TTS_AUDIO_TOKENS_PER_SECOND, TTS_PROMPT_TOKENS, TTS_SECONDS_MARGIN, ttsCallUsd } from '../../../../shared/comic/priceBook.js';
-import { tableReadOn } from '../../../../shared/comic/capabilities.js';
+import { tableReadOn, type StudioCaps } from '../../../../shared/comic/capabilities.js';
 import { i18nOf } from '../../../../shared/comic/i18n.js';
 import { sameLanguage } from '../../../../shared/comic/languages.js';
 import {
+  NO_KEY_GOVERNED,
+  NO_KEY_OWN,
   lengthWords,
   lineSeconds,
   pendingWork,
+  staleTableReadClips,
   tableReadOffered,
   tableReadStatus,
   voiceOfLine,
@@ -44,7 +50,7 @@ import { logger } from '../../lib/logger.js';
 import { costFormatter, costViewFor, governCard, governDollars } from '../costText.js';
 import type { SpendPayer } from '../creditCheck.js';
 import { holdPendingSpend, type RunActionOptions, type StartedAction } from '../jobs.js';
-import { StudioError, type BillingReservation, type ResolvedKey, type StudioContext } from '../types.js';
+import { StudioError, type BillingReservation, type ResolvedKey, type StudioContext, type StudioKeys } from '../types.js';
 import { voiceFor } from '../voice.js';
 import { ttsModel, VoiceError, voiceLine, type VoiceResult } from './voice.js';
 import { silentWav, toWav } from './wav.js';
@@ -80,9 +86,21 @@ export const resetAudioStoreCheckForTests = (): void => {
   audioStoreOk = false;
 };
 
-/** Recordings running now, per session (a double tap or a second device never records, or pays, twice). */
-const running = new WeakMap<object, string>();
+/**
+ * Recordings running now, per session (a double tap or a second device never records, or pays, twice), each with its
+ * own Stop: the sheet's Stop ends only the recording, never a Director turn or the pages drawing beside it.
+ */
+const running = new WeakMap<object, { lang: string; stop: AbortController }>();
 export const tableReadRunningHere = (ctx: Pick<StudioContext, 'session'>): boolean => running.has(ctx.session);
+
+/** Stop on the Table read sheet (table_read_stop): the recording running in this session stops (the lines already being
+ *  voiced finish and count). False when nothing records here. */
+export const stopTableRead = (ctx: Pick<StudioContext, 'session'>): boolean => {
+  const run = running.get(ctx.session);
+  if (!run) return false;
+  run.stop.abort();
+  return true;
+};
 
 const finished = (outcome: StartedAction['outcome']): StartedAction => ({ outcome, done: Promise.resolve() });
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -96,6 +114,13 @@ export const tableReadKeyOf = (ctx: Pick<StudioContext, 'keys' | 'caps'>): Resol
   if (!costViewFor(ctx.caps).governed && !ctx.caps?.admin && !gemini.byok) return null;
   return gemini;
 };
+
+/**
+ * caps.tableReadKey for this request's keys (routes/comic.ts adds it to every caps it sends): whether anything can
+ * record, so the sheet says why in one line and offers nothing paid when nothing can (the same rule as the run's).
+ */
+export const withTableReadKey = (caps: StudioCaps, keys: StudioKeys): StudioCaps =>
+  caps.tableRead ? { ...caps, tableReadKey: tableReadKeyOf({ keys, caps }) !== null } : caps;
 
 /** Who pays (the balance check's payer, jobs.ts textCreditShort): the Gemini key that records. */
 export const tableReadPayer = (ctx: Pick<StudioContext, 'keys' | 'caps'>): SpendPayer | null => {
@@ -111,9 +136,6 @@ export const editionOf = (doc: ComicDoc, lang: unknown): string | null => {
   if (sameLanguage(lang, source)) return source;
   return Object.prototype.hasOwnProperty.call(i18nOf(doc).editions, lang) ? lang : null;
 };
-
-const NO_KEY_GOVERNED = 'The voice cast isn’t available right now. Read to me still reads your comic aloud with this device’s voice, free.';
-const NO_KEY_OWN = 'A Table read needs a Gemini key: add yours in Settings → API keys. Read to me still reads your comic aloud with this device’s voice, free.';
 
 /** Why a table read cannot run at all (checked before any quote, gate or spend), or null. */
 export const tableReadUnavailable = (ctx: Pick<StudioContext, 'session' | 'caps' | 'keys'>, action?: { lang?: unknown }): string | null => {
@@ -154,15 +176,19 @@ const activity = (ctx: StudioContext) => {
   };
 };
 
-/** The sheet opens from this chip (open_reader {tableRead}): Listen, or try the rest again. */
-const SHEET_STEP: NextStep = { label: 'Open Table read', client: { type: 'open_reader', tableRead: true } };
+/** The sheet opens from this chip (open_reader {tableRead}): Listen, or try the rest again. Plain words for young and
+ *  simple creators. */
+const sheetStep = (ctx: StudioContext): NextStep => {
+  const voice = voiceFor(ctx, ctx.session.doc);
+  return { label: voice === 'young' || voice === 'simple' ? 'Hear your story' : 'Open Table read', client: { type: 'open_reader', tableRead: true } };
+};
 
 /** One assistant message for the run's end (always its own: the sheet started it, never a Director turn). */
 const say = (ctx: StudioContext, opts: RunActionOptions, text: string, tone: 'info' | 'warn' | 'success', runAt?: number) => {
   const view = costViewFor(opts.caps ?? ctx.caps);
   const words = governDollars(plainCopy(text, voiceFor(ctx, ctx.session.doc)), view);
   const card: Card = governCard({ type: 'notice', id: newId('card'), tone, text: words }, view);
-  const msg: Msg = { id: newId('msg'), role: 'assistant', text: words, at: Date.now(), cards: [card], nextSteps: [SHEET_STEP], ...(runAt ? { runAt } : {}) };
+  const msg: Msg = { id: newId('msg'), role: 'assistant', text: words, at: Date.now(), cards: [card], nextSteps: [sheetStep(ctx)], ...(runAt ? { runAt } : {}) };
   ctx.session.commit([{ op: 'message', msg }], { origin: 'job' });
   return words;
 };
@@ -198,6 +224,19 @@ const checkAudioStore = async (ctx: StudioContext): Promise<boolean> => {
   }
 };
 
+/**
+ * Drop the recordings nothing reads any more (shared staleTableReadClips: deleted lines, removed editions; lines on
+ * trashed pages keep theirs) and remove their files once the doc no longer names them. At a run's end and on a voice pick.
+ */
+export const tidyTableRead = (ctx: Pick<StudioContext, 'session' | 'assets' | 'projectId'>): void => {
+  const { patches, paths } = staleTableReadClips(ctx.session.doc);
+  if (!patches.length) return;
+  ctx.session.commit(patches.map((patch) => ({ op: 'table_read' as const, patch })), { origin: 'job', label: 'Table read tidy' });
+  // Counts only.
+  logger.info('comic_table_read_tidy', { projectId: ctx.projectId, clips: paths.length });
+  if (paths.length) void ctx.assets.remove(paths).catch(() => undefined);
+};
+
 /** Validate and refuse what only the person's Approve may start. Null = go. */
 const refusal = (ctx: StudioContext, opts: RunActionOptions): StartedAction | null => {
   // The Director never starts a recording, a plan of work never carries one, and nothing runs without the person's tap.
@@ -223,6 +262,8 @@ export async function runTableRead(ctx: StudioContext, action: TableReadAction |
   const redo = action.type === 'table_read_redo';
   const keys = redo ? redoKeys(status, Array.isArray(action.keys) ? action.keys : []) : [...status.changed, ...status.missing];
   if (!keys.length) {
+    // Up to date (a line was only deleted, say): what nothing reads any more goes now.
+    tidyTableRead(ctx);
     return finished({ status: 'nothing', message: redo ? 'Those lines aren’t in this edition’s script any more. Nothing was spent.' : 'Your table read is up to date. Nothing was spent.', nextSteps: [] });
   }
   const model = ttsModel();
@@ -232,16 +273,25 @@ export async function runTableRead(ctx: StudioContext, action: TableReadAction |
   const want = new Set(keys);
   const lines = status.script.filter((l) => want.has(l.key));
   const runAt = opts.runAt ?? Date.now();
-  running.set(ctx.session, lang);
+  const own = new AbortController();
+  running.set(ctx.session, { lang, stop: own });
   // The cast it records with is the cast from now on (a character keeps their voice), with the run's lease.
   const castPatch: Record<string, string> = {};
   for (const m of status.cast) castPatch[m.id] = m.voice;
   const total = lines.length;
   const counts = { done: 0, failed: 0, attempts: 0, ms: 0 };
-  const lease = () => ({ total, done: counts.done, failed: counts.failed, leaseUntil: Date.now() + TABLE_READ_LEASE_MS });
+  let leaseUntil = 0;
+  const lease = () => {
+    leaseUntil = Date.now() + TABLE_READ_LEASE_MS;
+    return { total, done: counts.done, failed: counts.failed, leaseUntil };
+  };
+  /** Less than half the lease is left: the next line outcome renews it (no timer). */
+  const leaseLow = () => leaseUntil - Date.now() < TABLE_READ_LEASE_MS / 2;
   ctx.session.commit([{ op: 'table_read', patch: { cast: castPatch, lang, run: lease() } }], { origin: 'job', label: 'Start the table read' });
   const release = holdPendingSpend(ctx.session, quote.usd);
-  const signal = ctx.session.abort.signal;
+  // The session's Stop (cancel with no turn in flight) or the sheet's own Stop (table_read_stop).
+  const sessionSignal = ctx.session.abort.signal;
+  const stopped = () => sessionSignal.aborted || own.signal.aborted;
   const charged = { usd: 0, estimated: false };
   type Ended = 'done' | 'stopped' | 'billing' | 'store' | 'failed';
   let ended: Ended = 'done' as Ended;
@@ -251,10 +301,12 @@ export async function runTableRead(ctx: StudioContext, action: TableReadAction |
   const live$ = activity(ctx);
   const progressLabel = () => `Recording the table read — ${counts.done} of ${plural(total, 'line')}`;
 
+  /** Commit the lines that landed with the run's progress and a fresh lease (always at the end; mid-run when a few lines
+   *  wait or the lease runs low). */
   const flush = (final = false) => {
     const clips = { ...pending };
     for (const k of Object.keys(pending)) delete pending[k];
-    if (!Object.keys(clips).length && !final) return;
+    if (!Object.keys(clips).length && !final && !leaseLow()) return;
     const before = ctx.session.doc.tableRead?.editions[lang]?.clips ?? {};
     for (const [k, c] of Object.entries(clips)) if (before[k] && before[k].path !== c.path) replaced.push(before[k].path);
     ctx.session.commit([{ op: 'table_read', patch: { lang, clips, run: final ? null : lease() } }], { origin: 'job', label: 'Table read lines' });
@@ -293,7 +345,6 @@ export async function runTableRead(ctx: StudioContext, action: TableReadAction |
     counts.done += 1;
     counts.ms += sound.ms;
     live$.progress(progressLabel());
-    if (Object.keys(pending).length >= FLUSH_EVERY) flush();
   };
 
   const work = (async () => {
@@ -306,7 +357,7 @@ export async function runTableRead(ctx: StudioContext, action: TableReadAction |
       let next = 0;
       const worker = async () => {
         while (next < lines.length && ended === 'done') {
-          if (signal.aborted) {
+          if (stopped()) {
             ended = 'stopped';
             return;
           }
@@ -321,16 +372,19 @@ export async function runTableRead(ctx: StudioContext, action: TableReadAction |
             counts.failed += 1;
             logger.warn('comic_table_read_line_failed', { projectId: ctx.projectId, transient: err instanceof VoiceError ? err.transient : undefined, status: err instanceof VoiceError ? err.status : undefined, code: (err as StudioError)?.code });
           }
+          // Every line outcome, landed or failed: a few clips waiting, or the lease running low, commit (and renew).
+          if (Object.keys(pending).length >= FLUSH_EVERY || leaseLow()) flush();
         }
       };
       await Promise.all(Array.from({ length: Math.min(TABLE_READ_CONCURRENCY, lines.length) }, worker));
-      if (ended === 'done' && signal.aborted && counts.done + counts.failed < total) ended = 'stopped';
+      if (ended === 'done' && stopped() && counts.done + counts.failed < total) ended = 'stopped';
       if (ended === 'done' && counts.failed && !counts.done) ended = 'failed';
     } finally {
       running.delete(ctx.session);
       release();
       try {
         flush(true);
+        tidyTableRead(ctx);
       } catch (err) {
         logger.warn('comic_table_read_flush_failed', { projectId: ctx.projectId, code: (err as StudioError)?.code ?? 'error' });
       }

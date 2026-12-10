@@ -17,7 +17,7 @@ import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, type SteerR
 import { getImageModel, type ImageModelSpec, type TierPreset } from '../../shared/comic/models';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { StudioActOutcome } from './types';
-import { DEFAULT_CAPS, sanitizeStudioUsage, type StudioCaps } from '../../shared/comic/capabilities';
+import { DEFAULT_CAPS, isTtsModelId, sanitizeStudioUsage, type StudioCaps } from '../../shared/comic/capabilities';
 import { anchorKindsOf } from '../../shared/comic/anchors';
 import { MAX_ALTERNATIVES } from '../../shared/comic/limits';
 import { CONTENT_RATINGS, type ContentRating } from '../../shared/comic/safety';
@@ -351,6 +351,10 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.composedPages === true) caps.composedPages = true;
   // Table read (TR-1): only a literal `true` offers the cast recording (the device's Read to me is always there).
   if (v.tableRead === true) caps.tableRead = true;
+  // Whether a voice key can record it for this person (false: the sheet says why and offers nothing paid), and the voice
+  // model the server records with when it is not the default (the sheet quotes that model's rates).
+  if (typeof v.tableReadKey === 'boolean') caps.tableReadKey = v.tableReadKey;
+  if (isTtsModelId(v.tableReadModel)) caps.tableReadModel = v.tableReadModel;
   return caps;
 };
 
