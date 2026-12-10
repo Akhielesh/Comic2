@@ -1,0 +1,48 @@
+# Comic Studio on iPhone, iPhone Duo, iPad and Mac
+
+Device research and implementation plan, December 10, 2026.
+
+## What the hardware lets the reader do
+
+An iPhone Duo can turn a comic page through a physical gesture. SwiftUI’s `onHingeChange` reports the previous and current hinge context. A device with a hinge reports closed, partially open or fully open, and continuous angle changes. UIKit exposes the same input through `UIHingeInteraction`. Use this input while the reader is visible. Core Motion’s accelerometer and gyroscope measure the motion of the device and are unnecessary for this interaction. The relevant public platform is iOS 27.1 and its app frameworks. [Apple’s hinge demonstration](https://developer.apple.com/videos/play/tech-talks/111464/) · [DeviceHinge](https://developer.apple.com/documentation/swiftui/devicehinge)
+
+The outer OLED is 5.4 inches, and the folding inner OLED is 7.6 inches. Both support adaptive refresh up to 120 Hz. Apple also lists Apple Pencil (USB-C) support. Those dimensions matter for lettering and touch targets. SwiftUI lays out in points in the current window, so physical pixel dimensions make poor breakpoints. Recheck text size and pane width at every size, including when another app shares the inner display. [Duo specifications](https://www.apple.com/iphone-duo/specs/) · [Apple’s app preparation guide](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo)
+
+The outer display has a compact horizontal size class. The full inner display has regular horizontal and vertical size classes. System bars can move to a vertical edge. Use safe areas, available window geometry, and the fold’s reserved division region to keep speech bubbles, page numbers and buttons readable. `ArrangementView` can separate art from controls as the device changes pose. Apple’s documented simultaneous use of the outer display is a camera capture accessory for an active full-screen camera session. A comic reader should follow the active display, with its place already saved. [Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo) · [Adaptive layouts](https://developer.apple.com/videos/play/tech-talks/111463/) · [Scene accessories](https://developer.apple.com/videos/play/tech-talks/111464/)
+
+## What other developers have shipped
+
+| App | Observed behavior | Decision for Comic Studio |
+| --- | --- | --- |
+| Panels | Its October release uses the full inner display and resumes on the outer display at the same location. Its announced full-page-plus-selected-panel mode has a draggable divider. | Preserve the selected page through every display change. Prototype a panel magnifier as a separate reading mode after the basic reader ships. [Developer release notes](https://www.panels.app/blog/iphoneduo) |
+| KakaoPage and WEBTOON | Apple shows book-like Split View in KakaoPage and a larger comic canvas in WEBTOON. | Keep a paginated comic’s spreads distinct from continuous vertical strips. Each format needs its own reading position. [Apple’s developer showcase](https://www.apple.com/newsroom/2026/10/developers-bring-incredible-new-app-experiences-to-iphone-duo/) |
+| Deck-Man and MLB | Closing Deck-Man starts the selected tape. Partly folding MLB places the game above its statistics. | A physical gesture can mean an action in one context, and a pose can organize content in another. Reserve a fold-turn for an explicitly enabled reader. Consider art above and editing controls below in the tabletop editor. [Apple’s developer showcase](https://www.apple.com/newsroom/2026/10/developers-bring-incredible-new-app-experiences-to-iphone-duo/) |
+| Readium | Its Swift navigator groups pages into spreads while accounting for cover placement, reading direction and an unpaired last page. | Test the cover, last page and manga direction independently. Carry reading position across layout changes. [Readium source](https://github.com/readium/swift-toolkit/blob/4a52c7f2f7d31ffa75432c773fcc5465fd0dd7bb/Sources/Navigator/EPUB/EPUBSpread.swift#L136-L219) |
+
+## One book across screens
+
+| Situation | Reading experience to build |
+| --- | --- |
+| Standard iPhone or Duo outer display | One readable page. Swipe or use labeled previous/next controls. The same Library, Studio, page picker and saved place remain available. |
+| Duo inner display, open flat or held like a book | Where both pages fit, show facing pages. Keep lettering clear of the fold. Preserve the exact selected page if the reader returns to one page. Only an intentional turn changes the stored position. |
+| Duo partly folded with the hinge horizontal | Keep critical content outside the curved region. Test art above and the page strip or editor controls below. Entering tabletop mode should leave the bookmark untouched. |
+| iPad, including a narrow shared window | Use the same reading model. When the window permits, give the editor a live full-page preview next to the selected panel’s controls. Keep editing state through resize. Pencil drawing is a later creator feature. Detect capabilities for each accessory and device. |
+| Mac | Start from the shared UIKit/SwiftUI application through Mac Catalyst. Reuse the local book format and the published-link contract. Verify keyboard navigation, focus, menus, window resizing and Files interactions before distribution. |
+
+### The fold gesture
+
+Proposed interaction for the first prototype: turn on fold-to-turn in the reader, settle the device near flat, gently fold it toward yourself, then return it toward the starting position. The artwork responds to the movement. A completed cycle advances once. An ordinary open from the outer screen, a full close, an interrupted gesture and a change of window or scene preserve reading position. At the last page, stay there. Use the same next-page destination as the on-screen control, including the next spread when facing pages are visible.
+
+The hinge signal is high level. Apple leaves angle precision and the rate of intermediate updates to the system. Use a tolerance, a separate return threshold and a single commit point. Validate on a physical Duo with people who hold the phone at different resting angles. Thresholds and feel are prototype decisions. Reduce Motion should keep direct navigation available and suppress the decorative 3D tilt. Provide a button and VoiceOver label for every navigation action. [Hinge angle documentation](https://developer.apple.com/documentation/swiftui/devicehinge/angle) · [Apple accessibility motion guidance](https://developer.apple.com/design/human-interface-guidelines/motion)
+
+## Build sequence and acceptance checks
+
+1. **Local reader and creator.** Open the bundled comic, move pages, import a PDF, create or edit a panel, save, reopen and export. Exercise both iPhone and iPad. Keep the same local document and page identifiers across form factors.
+2. **Duo reading prototype.** Enable the SDK 27.1+ integration on supported devices. Test closed, opening, flat, book, tabletop, full close, rapid reversals, app interruption and Split View. Verify that one deliberate gesture commits once, rotating does not advance, and opening an editor leaves the draft and reading position intact. Repeat with Reduce Motion and VoiceOver. Device Hub can simulate poses. A physical Duo is needed to judge ergonomics. [Xcode and Device Hub](https://developer.apple.com/iphone-duo/prepare/)
+3. **Match the web reader.** The current first bridge previews a shared publication, then opens the full web reader. Next, implement the published snapshot renderer and preserve withheld pages, edition, language, right-to-left order, cover numbering and revocation. Match web behavior for tap, edge drag, keyboard, reduced motion, strips and spread selection. Compare both clients against the same non-personal fixtures. [Publication contract](https://github.com/Akhielesh/Comic2/blob/Dreamstrream-v1/dreamstreamcomicstudio/shared/comic/publication.ts) · [Web reader input](https://github.com/Akhielesh/Comic2/blob/Dreamstrream-v1/dreamstreamcomicstudio/components/comicstudio/immersive/readerInput.ts)
+4. **Account continuity and creator parity.** Agree with Claude on a stable book, edition and page locator. Use the signed-in web account for progress and draft sync across platforms, with version checks for offline edits and an explicit conflict path. Verify that reading on iPhone, opening on iPad, editing offline, and returning to the web preserves the right book, page and draft. Then connect the web Director, cost approval and publishing. Keep private projects within the existing authorization model.
+5. **Apple release.** Validate keyboard and pointer on iPad and Mac, Pencil on supported hardware, and accessible text and input sizes. Run the current SDK on a physical iPhone, Duo and iPad. Configure the Apple signing team and production bundle identifier, test migrations with real device storage, then distribute a TestFlight build. Publish to the store as a separate release decision.
+
+## Coordination with the web build
+
+Production is `Dreamstrream-v1`. The web team’s published development branch is `claude/gifted-volta-qdhhor`. The reference for this increment is web commit `d6b19ac`, which merged #335. Post reader contract changes and test fixtures in the Apple draft PR and link them from the web handoff so either team can reproduce a difference. [Web working plan](https://github.com/Akhielesh/Comic2/blob/Dreamstrream-v1/dreamstreamcomicstudio/docs/plan/comic-studio-plan.md) · [Web handoff](https://github.com/Akhielesh/Comic2/pull/335#issuecomment-7597834746)
