@@ -5,7 +5,7 @@ import { ReaderLanguagePicker } from './ReaderLanguagePicker';
 import { LanguageSwitch } from './LanguageSwitch';
 
 const options = [
-  { code: 'en', label: 'English', native: 'English', status: 'ready' as const },
+  { code: 'en', label: 'English', status: 'ready' as const },
   { code: 'te', label: 'Telugu', native: 'తెలుగు', status: 'ready' as const },
   { code: 'ur', label: 'Urdu', native: 'اردو', status: 'ready' as const }
 ];

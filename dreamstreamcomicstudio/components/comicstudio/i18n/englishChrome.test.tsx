@@ -191,3 +191,40 @@ describe.each(EDITIONS)('every reader stays English in the $lang edition', (e) =
     expectEnglishChrome(container as HTMLElement, []);
   });
 });
+
+describe('the comic’s own words beyond its lettering keep its language (a Hindi comic read in Hindi)', () => {
+  const STARS = ['आशा', 'रवि'];
+  const CREDITS = 'कहानी और चित्र: आशा';
+  const DEDICATION = 'मेरी दादी के लिए';
+  /** A Hindi-source book: its cast's names, its credits line and its dedication are the creator's own Hindi words. */
+  const hindiDoc = (): ComicDoc =>
+    makeSampleDoc((d) => {
+      d.format.language = 'hi';
+      d.cover.render = { status: 'ready', history: [], asset: { path: 'u/cover.png', source: 'generated', at: 0, w: 1000, h: 1500 } };
+      d.pages.forEach((p, i) => {
+        p.render = { status: 'ready', history: [], asset: { path: `u/p${i + 1}.png`, source: 'generated', at: 0, w: 1000, h: 1500 } };
+      });
+      d.cast = d.cast.map((c, i) => (i < STARS.length ? { ...c, name: STARS[i] } : c));
+      d.reader = { ...d.reader, credits: CREDITS, dedication: DEDICATION };
+    });
+
+  it('the End card: Starring names and the credits line say Hindi inside the English sentence', () => {
+    const doc = hindiDoc();
+    render(<EndCard doc={doc} titleLang="hi" chapterLang="hi" endCard={{ browseLibraryHref: '/?view=gallery' }} active={false} chapters={[]} onReadAgain={() => undefined} dense={false} />);
+    const card = screen.getByTestId('end-card');
+    expect(card).toHaveAttribute('lang', 'en');
+    const starring = within(card).getByText((_, el) => el?.tagName === 'P' && el.textContent === `Starring ${STARS.join(', ')}`);
+    for (const name of STARS) expect(within(starring).getByText(name)).toHaveAttribute('lang', 'hi');
+    expect(within(card).getByText(CREDITS)).toHaveAttribute('lang', 'hi');
+    expectEnglishChrome(card, [...STARS, CREDITS]);
+  });
+
+  it('the inline reader: the dedication on the inside cover says Hindi', () => {
+    render(<ComicReaderView doc={hindiDoc()} urlFor={fakeUrlFor} initialMode="spread" />);
+    const reader = screen.getByTestId('comic-reader');
+    fireEvent.keyDown(reader, { key: 'ArrowRight' });
+    const endpaper = screen.getByTestId('endpaper-front');
+    expect(within(endpaper).getByText(DEDICATION)).toHaveAttribute('lang', 'hi');
+    expectEnglishChrome(reader, [DEDICATION]);
+  });
+});

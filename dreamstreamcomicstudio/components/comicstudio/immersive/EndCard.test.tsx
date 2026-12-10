@@ -29,7 +29,7 @@ const NEXT_ISSUE: NonNullable<EndCardActions['nextIssue']> = {
 const LANGUAGE: ReaderLanguageSlot = {
   current: 'en',
   options: [
-    { code: 'en', label: 'English', native: 'English', status: 'ready' },
+    { code: 'en', label: 'English', status: 'ready' },
     { code: 'hi', label: 'Hindi', native: 'हिन्दी', status: 'ready' }
   ],
   onChange: () => undefined

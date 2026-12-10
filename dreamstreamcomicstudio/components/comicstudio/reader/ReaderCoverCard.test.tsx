@@ -83,7 +83,7 @@ it('the language choice is English: each edition by its English name, its own na
   const choice = {
     current: 'hi',
     options: [
-      { code: 'en', label: 'English', native: 'English' },
+      { code: 'en', label: 'English' },
       { code: 'hi', label: 'Hindi', native: 'हिन्दी' }
     ],
     onChange: vi.fn()

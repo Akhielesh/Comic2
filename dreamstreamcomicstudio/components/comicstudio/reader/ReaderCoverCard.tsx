@@ -174,7 +174,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
                 {/* English first, the language's own name beside it (an <option> holds text only, so it is not tagged). */}
                 {languageChoice.options.map(({ code, label, native }) => (
                   <option key={code} value={code}>
-                    {native && native !== label ? `${label} (${native})` : label}
+                    {native ? `${label} (${native})` : label}
                   </option>
                 ))}
               </select>

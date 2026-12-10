@@ -91,6 +91,29 @@ const castDoc = (n: number, aspect: ComicDoc['format']['pageAspect'] = '2:3'): C
 const within = (inner: { x: number; y: number; w: number; h: number }, outer: { width: number; height: number }) =>
   inner.x >= 0 && inner.y >= 0 && inner.x + inner.w <= outer.width + 0.5 && inner.y + inner.h <= outer.height + 0.5;
 
+describe('plate words say their language (owner decision 24: a plate sits in English chrome)', () => {
+  it('the comic’s own words carry the comic’s language; the plate’s fixed words are English, in the view and in print', () => {
+    const doc = castDoc(2);
+    doc.format = { ...doc.format, language: 'ja' };
+    doc.cast = doc.cast.map((c, i) => ({ ...c, name: ['ハナ', 'ケン'][i] }));
+    const layout = plateLayout(doc, 'cast');
+    expect(layout.texts.map((t) => [t.lines.join(' '), t.lang])).toEqual([
+      ['Meet the cast', 'en'],
+      ['ケン', 'ja'],
+      ['Lead', 'en'],
+      ['ハナ', 'ja'],
+      ['Support', 'en']
+    ]);
+    const { container } = render(<PlateView doc={doc} kind="cast" />);
+    const langOf = (text: string) => [...container.querySelectorAll('text')].find((t) => t.textContent === text)?.getAttribute('lang');
+    expect([langOf('Meet the cast'), langOf('ハナ')]).toEqual(['en', 'ja']);
+    const markup = new DOMParser().parseFromString(plateSvgMarkup(layout), 'image/svg+xml');
+    const printed = [...markup.querySelectorAll('text')].map((t) => [t.textContent, t.getAttribute('lang')]);
+    expect(printed).toContainEqual(['ケン', 'ja']);
+    expect(printed).toContainEqual(['Meet the cast', 'en']);
+  });
+});
+
 describe('Meet the cast plate', () => {
   it('lays out a heading and one framed figure per member (leads first), names and role words under them', () => {
     const layout = plateLayout(castDoc(3), 'cast');

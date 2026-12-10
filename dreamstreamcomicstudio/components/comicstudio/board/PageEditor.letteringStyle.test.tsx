@@ -70,7 +70,7 @@ describe('page editor › Lettering style', () => {
     });
     const studio = open(doc);
     expect(within(letteringSection()).queryByText(EDITION_LETTERING_NOTE)).toBeNull();
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /తెలుగు/ }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /Telugu/ }));
     const section = letteringSection();
     const radios = within(within(section).getByRole('radiogroup', { name: 'Lettering style' })).getAllByRole('radio');
     expect(radios.every((r) => (r as HTMLButtonElement).disabled)).toBe(true);

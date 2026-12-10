@@ -5,8 +5,8 @@
 // Beside it, an outlined "Make comics like this" (register interest; the host leaves it out for the owner and in
 // embeds). Everything else (Read again, Share, another language, Download) is a ghost row. Focus lands on the
 // heading when the reader arrives here. Its words are the app's (English, owner decision 24) in every edition: only the
-// comic's own words on it (the title, chapter names) are in the comic's language, and say so. The End card is a page:
-// its focus ring is the paper's
+// comic's own words on it (the title, the cast's names, a credits line the creator wrote, chapter names) are in the
+// comic's language, and say so. The End card is a page: its focus ring is the paper's
 // (--ds-reader-focus, ≥ 4.5:1 on the paper in both themes), never the app accent, and it takes no colour.
 //
 // The Up next / next-issue card is drawn here, not with components/ds/ComicCard (variant "end"), on purpose:
@@ -60,7 +60,10 @@ export interface EndCardProps {
   endCard?: EndCardActions;
   active: boolean;
   chapters: { n: number; title: string }[];
-  /** The language chapter names are written in (the comic's own: they are never translated). */
+  /**
+   * The language of the comic's own words that are never translated (chapter names, the cast's names, the credits line
+   * the creator wrote): the comic's source language, which the edition on screen may not be.
+   */
   chapterLang?: string;
   language?: ReaderLanguageSlot;
   onReadAgain(): void;
@@ -81,7 +84,8 @@ export interface EndCardProps {
 const copyFor = (t: ReaderT) => ({
   theEnd: withoutFullStop(t('theEnd')),
   createdBy: (name: string) => t('createdBy', { name }),
-  starring: (names: string) => t('starring', { names }),
+  /** "Starring {names}" around the names, split on the placeholder so any word order holds. */
+  starring: t('starring').split('{names}') as [string, string?],
   upNext: t('upNext'),
   readNext: t('readNext'),
   nextIssue: (label: string) => t('nextIssue', { label }),
@@ -168,8 +172,12 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
     if (active) heading.current?.focus({ preventScroll: true });
   }, [active]);
   const reader = readerOf(doc);
-  const credits = reader.credits || (endCard?.authorName ? copy.createdBy(endCard.authorName) : undefined);
+  // The creator's own credits line is the comic's words; "Created by {name}" is the app's sentence around a name.
+  const ownCredits = reader.credits;
+  const credits = ownCredits || (endCard?.authorName ? copy.createdBy(endCard.authorName) : undefined);
   const stars = doc.cast.filter((c) => c.tier === 'lead' || c.tier === 'support').map((c) => c.name).filter(Boolean);
+  const ownDir = chapterLang ? dirOf(chapterLang) : undefined;
+  const [starringBefore, starringAfter = ''] = copy.starring;
   const title = doc.cover.title || doc.brief.title;
   // An edition without a status is a published one (the slot only marks 'ready' explicitly when it can).
   const otherLang = language && language.options.find((o) => o.code !== language.current && (o.status === undefined || o.status === 'ready'));
@@ -210,15 +218,33 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             {title}
           </p>
         )}
-        {/* The comic's own credits line is the creator's words (any script): it orders itself. */}
-        {credits && <p dir="auto" className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{credits}</p>}
-        {stars.length > 0 && <p className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{copy.starring(stars.slice(0, 6).join(', '))}</p>}
+        {/* The creator's credits line is the comic's words, in its language; any line orders itself (dir auto). */}
+        {credits && (
+          <p dir="auto" lang={ownCredits ? chapterLang : undefined} className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">
+            {credits}
+          </p>
+        )}
+        {stars.length > 0 && (
+          <p className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">
+            {starringBefore}
+            {stars.slice(0, 6).map((name, i) => (
+              <React.Fragment key={i}>
+                {i > 0 && ', '}
+                {/* A cast name is the comic's own word (never translated): its own language and direction. */}
+                <span lang={chapterLang} dir={ownDir}>
+                  {name}
+                </span>
+              </React.Fragment>
+            ))}
+            {starringAfter}
+          </p>
+        )}
         {chapters.length > 1 && !dense && (
           <ol className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)]">
             {chapters.slice(0, 8).map((c) => (
               <li key={c.n} className="truncate">
                 p{c.n} ·{' '}
-                <span lang={chapterLang} dir={chapterLang ? dirOf(chapterLang) : undefined}>
+                <span lang={chapterLang} dir={ownDir}>
                   {c.title}
                 </span>
               </li>

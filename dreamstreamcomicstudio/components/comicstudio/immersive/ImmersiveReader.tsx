@@ -1133,6 +1133,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
               paper={eff.paper && !low.lowPower}
               img={img}
               dedication={creator.dedication}
+              dedicationLang={chapterLang}
               endCard={endCardNode}
               hinge={hinge}
               sound={prefs.sound}

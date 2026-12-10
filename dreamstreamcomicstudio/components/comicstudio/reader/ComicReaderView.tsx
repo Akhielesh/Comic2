@@ -407,6 +407,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const trim = useMemo(() => trimAspect(items, aspectNumber(localized.format.pageAspect)), [items, localized.format.pageAspect]);
   const firstPageRight = bookOf(localized).firstPageRight;
   const creator = readerOf(localized);
+  // The comic's own words that are never translated (chapter names, the cast, credits, the dedication) say its source language.
+  const sourceLang = readerLangTag(doc.format.language || 'en');
   // Stable per doc (never keyed on cache events: geometry and preloading must not churn as images land). A page with a
   // page design (LAY-4) reads on its plate, so its slot takes the plate's shape, as in the full-screen reader (the
   // plate's faces arriving re-measure it).
@@ -1077,7 +1079,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
         endCard={endCard}
         active={atEnd}
         chapters={chapterStarts(items).map((c) => ({ n: c.n, title: c.title }))}
-        chapterLang={readerLangTag(doc.format.language || 'en')}
+        chapterLang={sourceLang}
         language={language}
         onReadAgain={() => {
           // Read again opens the first page at its top, however short the book.
@@ -1291,6 +1293,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             coverAlt={coverAlt}
             loadingCoverLabel={t('loadingCover')}
             dedication={creator.dedication}
+            dedicationLang={sourceLang}
             endCard={preview ? <p className="m-auto text-center text-[var(--ds-muted)]">{t('theEnd')}</p> : endNode}
           />
         </div>

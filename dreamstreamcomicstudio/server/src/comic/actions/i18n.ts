@@ -17,8 +17,9 @@ import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { formatUsd } from '../../../../shared/comic/models.js';
 import { editionTextEntry, editionTextSource, linesInOrder } from '../../../../shared/comic/translationPlan.js';
 import type { ActionHandler } from '../extensions.js';
-import { estimateTranslation, languageLabel, quoteTranslation, runTranslation, translateRatesFor } from '../i18n/index.js';
+import { estimateTranslation, quoteTranslation, runTranslation, translateRatesFor } from '../i18n/index.js';
 import { costViewFor, governCard, governDollars } from '../costText.js';
+import { languageName } from '../../../../shared/appLanguage.js';
 import { prefilterText } from '../safety/index.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import type { StudioContext } from '../types.js';
@@ -154,7 +155,7 @@ async function swapSource(ctx: StudioContext, action: Swap, opts: RunActionOptio
   const spec = languageSpec(typeof action.lang === 'string' ? action.lang : '');
   if (!spec) return refuse(ctx, opts, "I don't know that language.", 'BAD_REQUEST');
   const lang = spec.code;
-  if (sameLanguage(lang, doc.format.language)) return finished({ status: 'done', message: `${languageLabel(lang)} is already the comic's language.` });
+  if (sameLanguage(lang, doc.format.language)) return finished({ status: 'done', message: `${languageName(lang)} is already the comic's language.` });
   if (!i18nOf(doc).editions[lang]) {
     const usd = quoteTranslation(doc, ctx.keys, { languages: [lang] }, await translateRatesFor(ctx)).estimate.usd;
     return refuse(ctx, opts, `There is no ${spec.english} translation yet. Translate it first (≈ ${formatUsd(usd)}), then it can become the source.`, 'NOT_READY', [
@@ -177,7 +178,7 @@ async function swapSource(ctx: StudioContext, action: Swap, opts: RunActionOptio
   const text = priced(
     ctx,
     opts,
-    `${languageLabel(lang)} is now the comic's language; ${languageLabel(oldSource)} became a reviewed translation. Every other translation stays current ($0).${renamed ? ` Cast and place names now use their ${spec.english} spelling from the glossary.` : ''}${inArt ? ' The pages have the old lettering painted into the art, so they are now marked out of date.' : ''}`
+    `${languageName(lang)} is now the comic's language; ${languageName(oldSource)} became a reviewed translation. Every other translation stays current ($0).${renamed ? ` Cast and place names now use their ${spec.english} spelling from the glossary.` : ''}${inArt ? ' The pages have the old lettering painted into the art, so they are now marked out of date.' : ''}`
   );
   say(ctx, opts, text, 'success');
   return finished({ status: 'done', message: text });

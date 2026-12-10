@@ -117,6 +117,13 @@ describe('buildPrintHtml', () => {
     // Plates are drawn as SVG with their texts; the back cover shows the cover art.
     expect(dom.querySelector('.sheet[data-label="The End"] svg')!.textContent).toContain('The End');
     expect(dom.querySelector('.sheet[data-label="Back cover"] image')!.getAttribute('href')).toBe('https://cdn.test/u/proj/cover.png');
+    // The page is English, so every plate text says its own language: the edition's title on the title page (its glyph
+    // forms and its voice), the plate's fixed words in English.
+    const titleTexts = [...dom.querySelectorAll('.sheet[data-label="Title page"] svg text')];
+    expect(titleTexts.find((t) => t.textContent!.includes('కుంకుమపువ్వు దొంగ'))!.getAttribute('lang')).toBe('te');
+    const endTexts = [...dom.querySelectorAll('.sheet[data-label="The End"] svg text')];
+    expect(endTexts.find((t) => t.textContent === 'The End')!.getAttribute('lang')).toBe('en');
+    for (const t of dom.querySelectorAll('.sheet[data-kind="plate"] svg text')) expect(t.getAttribute('lang'), t.textContent!).toBeTruthy();
   });
 
   it('lists skipped pages in the (screen-only) toolbar', () => {

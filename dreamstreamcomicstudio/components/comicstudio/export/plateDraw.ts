@@ -123,7 +123,7 @@ export function plateSvgMarkup(layout: PlateLayout, artUrl?: string, idPrefix = 
   for (const t of layout.texts) {
     const spans = t.lines.map((line, i) => `<tspan x="${t.x}" dy="${i === 0 ? 0 : t.lineGap}">${escapeAttr(line)}</tspan>`).join('');
     parts.push(
-      `<text x="${t.x}" y="${t.y}" text-anchor="middle" direction="${t.dir === 'rtl' ? 'rtl' : 'ltr'}" font-family="${escapeAttr(PLATE_FONTS[t.font])}" font-size="${t.fontSize}" font-weight="${t.weight}"${t.italic ? ' font-style="italic"' : ''} fill="${PLATE_COLORS[t.tone]}">${spans}</text>`
+      `<text x="${t.x}" y="${t.y}" text-anchor="middle" lang="${escapeAttr(t.lang)}" direction="${t.dir === 'rtl' ? 'rtl' : 'ltr'}" font-family="${escapeAttr(PLATE_FONTS[t.font])}" font-size="${t.fontSize}" font-weight="${t.weight}"${t.italic ? ' font-style="italic"' : ''} fill="${PLATE_COLORS[t.tone]}">${spans}</text>`
     );
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeAttr(layout.alt)}">${parts.join('')}</svg>`;

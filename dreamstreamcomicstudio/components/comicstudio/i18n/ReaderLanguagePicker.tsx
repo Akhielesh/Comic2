@@ -29,7 +29,8 @@ const TRIGGER_FOCUS_RING =
 export interface ReaderLanguageSlot {
   current: string;
   /**
-   * `label` is the language's name in the app's language ("Telugu"), `native` its own name (తెలుగු).
+   * `label` is the language's name in the app's language ("Telugu"), `native` its own name (తెలుగు) when that differs
+   * (readerLanguage.ts languageOption builds both through the app-language seam).
    * `percent` (0–100) marks a draft edition in the owner preview: "92% translated".
    */
   options: { code: string; label: string; native?: string; status?: 'ready'; percent?: number }[];
@@ -204,7 +205,7 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
               >
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-[15px] leading-snug">{o.label}</span>
-                  {o.native && o.native !== o.label && (
+                  {o.native && (
                     <span lang={o.code} dir={dirOf(o.code)} className={cn('block text-[11.5px] text-[var(--ds-muted)]', WRAP_TEXT)}>
                       {o.native}
                     </span>

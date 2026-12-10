@@ -156,7 +156,13 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
   line the edition has not translated keeps its source language; page summaries, panel actions and chapter titles are
   never localized). The title and logline say the language they are written in (`fieldLanguage`) on the cover intro,
   the HUD's title chip, the End card and the public cover card and header; a chapter's name says the comic's own
-  language in the HUD line, the turn announcement ("Page 1 of 6. Chapter: <name>.") and the End card's list. Lettering
+  language in the HUD line, the turn announcement ("Page 1 of 6. Chapter: <name>.") and the End card's list. The other
+  words the creator wrote, never translated, say the comic's own language too: each cast name inside the End card's
+  English "Starring …" sentence, the credits line the creator wrote (`reader.credits`; "Created by {name}" is the app's
+  sentence), and the inside cover's dedication (`dedicationLang`, through `BookStage`, `ReaderSlot`, `PageLeaf` and
+  `PaperBack`). Software plates (title page, Meet the cast, The End, back cover) tag every text: `PlateText.lang` is the
+  comic's language for its title, subtitle, names, credits and blurb and English for "Meet the cast", the role words,
+  "The End" and "Made with…", emitted by `PlateView` and the print markup (`plateSvgMarkup`). Lettering
   carries `lang`/`dir` per balloon (`svgMarkup` `letteringNodes`), so it reads right on an English page. The stage keeps
   `dir="ltr"` (the book's geometry is physical); a right-to-left book still turns right to left, Read to me's row and
   Their page's handwriting still run the book's way, and the words on their controls are English.
@@ -176,23 +182,34 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
   ("Hindi (हिन्दी)"; an `<option>` holds text only, so it is not tagged).
 - **The reading language is still the reader's choice.** `useReaderLanguage` picks the edition as before (`?lang=`, the
   stored choice, the browser's languages, the source) and the picker switches it; only the picker's own words changed:
-  its trigger names the language in English (`Read in: Telugu`, title "Choose a language"), and each option gives the
+  every option is named through the seam (`readerLanguage.ts languageOption`: `label` = `languageName`, `native` =
+  `ownLanguageName`, absent for English; the history's version reader uses the same helper), so its trigger names the
+  language in English (`Read in: Telugu`, title "Choose a language"), and each option gives the
   English name first with its own name as secondary text tagged with its `lang` and `dir`, "Original" on the source and
   "92% translated" on a draft. The End card's other-language button reads "Read in Hindi".
 - **The studio names languages the same way**: the edition switch (`LanguageSwitch`: "English · Telugu · Hindi"), the
   Languages tab, the translation card and review (`i18n/LanguageName.tsx`: the English name, then the own name muted and
   tagged with its `lang`), the story tab's language chip, the publish panel, the share sheet and the link card.
-- **Print and previews.** The print window (`export/printView.ts`) is an English page (`<html lang="en">`); its
-  lettering keeps each balloon's language and the bar's title says its own (`titleLang`). Link previews name a comic's
+- **Print and previews.** The print window (`export/printView.ts`) is an English page (`<html lang="en">`); there is
+  no edition container around the sheets: each of the comic's words says its own language where it is drawn (the
+  lettering per balloon, the cover title per block, every plate text per `<text lang>`), and the bar's title says its
+  own (`titleLang`). Link previews name a comic's
   editions in English: the OG image's meta row (`snapshot.languagesLabel`, "English / Hindi"; only images made after
   this change differ, since the row is in the image's hash) and the share head's `twitter:data2`; the preview's title and
   description stay the edition's own words, with `og:locale` and `hreflang` naming their language.
 - **The Director** never takes its reply language from an edition: it replies in the person's own language, as before,
-  and translating a comic changes neither the Director nor any message the app sends.
+  and translating a comic changes neither the Director nor any message the app sends. The studio's own translation
+  messages name every language through the seam on the server (`languageName`): the live line ("Translating page 3 into
+  Telugu…", "Reviewing the Telugu translation…"), the run summary ("Telugu: 12 of 12 lines done…", "Ready to publish in
+  Telugu and Hindi"), the make-it-the-source message and the translation tools' results never carry an own name, since
+  plain text cannot mark it with its `lang`. The recap card's format row names the comic's language the same way.
 
 Proof: `i18n/englishChrome.test.tsx` (the guard: the full-screen reader, the inline reader, the End card, the cover card
 and the picker in a Hindi and an Arabic edition — English chrome on an English root, no control inside the comic's own
-words, every other script marked with its language), `shared/appLanguage.test.ts`, `i18n/readerStrings.test.ts` (one
+words, every other script marked with its language; a Hindi-source comic's Starring names, credits line and dedication
+say Hindi), `timeline/plates.test.tsx` (plate text languages in the view and in print), `server/src/comic/i18n/translate.test.ts`,
+`server/src/comic/actions/i18n.test.ts` and `server/src/comic/tools/i18n.test.ts` (studio messages name languages in
+English), `shared/appLanguage.test.ts`, `i18n/readerStrings.test.ts` (one
 English table through `appLanguage()`), `immersive/ImmersiveReader.test.tsx` (totals with gaps; English HUD, counter,
 announcement and dialog in Hindi, Arabic and Japanese editions; transcript langs; chapter names), `immersive/pageTranscript.test.ts`,
 `reader/readerModel.test.ts` (`bookPageTotal`, `fieldLanguage`), `immersive/ReaderHud.test.tsx`, `immersive/EndCard.test.tsx`,

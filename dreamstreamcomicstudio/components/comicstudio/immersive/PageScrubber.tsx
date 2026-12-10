@@ -15,7 +15,7 @@ export interface PageScrubberProps {
   items: ReaderItem[];
   view: number;
   rtl: boolean;
-  /** A view's name in the reading language, with the book's total ("Page 3 of 12"): the preview and the value text. */
+  /** A view's name in the app's language, with the book's total ("Page 3 of 12"): the preview and the value text. */
   labelOf(view: number): string;
   /** The slider's name (readerStrings `page`, in the app's language). */
   sliderLabel?: string;

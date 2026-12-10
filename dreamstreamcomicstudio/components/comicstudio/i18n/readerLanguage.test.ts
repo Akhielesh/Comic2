@@ -78,6 +78,8 @@ describe('reader options', () => {
     ]);
     expect(readerLanguageOptions(doc, { published: ['hi'] }).map((o) => o.code)).toEqual(['en', 'hi']);
     expect(readerLanguageOptions(doc)[1]).toMatchObject({ label: 'Telugu', native: 'తెలుగు' });
+    // Named through the app-language seam: English has no separate own name, so it carries none.
+    expect(readerLanguageOptions(doc)[0]).toEqual({ code: 'en', label: 'English', status: 'ready' });
     expect(translatedPercent(doc, 'te')).toBe(100);
     expect(translatedPercent(doc, 'hi')).toBe(0);
     expect(nextLanguage(readerLanguageOptions(doc), 'te')).toBe('en');

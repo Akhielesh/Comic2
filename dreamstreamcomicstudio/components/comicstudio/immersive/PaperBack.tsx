@@ -18,9 +18,11 @@ export interface PaperBackProps {
   showThroughBox?: { x: number; y: number; w: number; h: number };
   texture: boolean;
   dedication?: string;
+  /** The language the dedication is written in (the comic's own words, never translated: its source language). */
+  dedicationLang?: string;
 }
 
-export const PaperBack: React.FC<PaperBackProps> = ({ setRef, x, W, H, z, variant, showThroughSrc, showThroughBox, texture, dedication }) => {
+export const PaperBack: React.FC<PaperBackProps> = ({ setRef, x, W, H, z, variant, showThroughSrc, showThroughBox, texture, dedication, dedicationLang }) => {
   const p = React.useRef<LeafPart>({ root: null, curl: null, shade: null });
   const box = showThroughBox ?? { x: 0, y: 0, w: W, h: H };
   return (
@@ -55,7 +57,7 @@ export const PaperBack: React.FC<PaperBackProps> = ({ setRef, x, W, H, z, varian
       )}
       {texture && <div className="ds-reader-paper" />}
       {variant === 'endpaper' && dedication && (
-        <p className="absolute inset-x-[12%] top-[38%] text-center font-serif text-[clamp(12px,2.2vmin,20px)] italic leading-relaxed text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{dedication}</p>
+        <p lang={dedicationLang} dir="auto" className="absolute inset-x-[12%] top-[38%] text-center font-serif text-[clamp(12px,2.2vmin,20px)] italic leading-relaxed text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{dedication}</p>
       )}
       <div
         ref={(el) => {

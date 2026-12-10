@@ -138,8 +138,9 @@ const ADD_LANGUAGE_BTN = cx('min-h-[44px] px-3 font-semibold disabled:opacity-50
 const PLAIN_UPDATE_BTN = cx('min-h-[44px] px-3 font-semibold text-[var(--ds-ink)] disabled:opacity-50 touch-manipulation', CONTROL_BTN, FOCUS_RING);
 
 /**
- * Language names in a line, each in its own <bdi> so a right-to-left name (اردو, العربية) never reorders the words and
- * punctuation around it. `short` is the button label: past two names it is a count, and the full list sits beside it.
+ * Language names in a line, each named in the app's language (shareModel languageNameList: "Urdu", never اردو). Each sits
+ * in a <bdi>, so a name the app does not know (shown as its code) never reorders the words and punctuation around it.
+ * `short` is the button label: past two names it is a count, and the full list sits beside it.
  */
 const Names: React.FC<{ langs: readonly string[]; short?: boolean }> = ({ langs, short }) => {
   const names = languageNameList(langs);
