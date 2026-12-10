@@ -21,6 +21,10 @@
 //
 // dr-panelfix (deliberate, flag-independent, refreshed): a drawn page card's footer offers "Fix a panel" (targets over
 // the art, one tap opens that panel's quick fixes). Pinned by layout/PanelFixes.test.tsx.
+//
+// LAY-2 (deliberate, flag-independent, refreshed): a drawn page shown as one picture offers "Make panels editable" (free,
+// for everyone) in the page card's footer and in the editor's Page actions. Pinned by layout/cellsModel.test.ts and
+// timeline/BookTimeline.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

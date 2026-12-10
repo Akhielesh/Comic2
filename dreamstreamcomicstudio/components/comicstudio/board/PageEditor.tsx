@@ -59,7 +59,8 @@ import {
   X
 } from 'lucide-react';
 import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
-import { isComposed } from '../../../shared/comic/composition/family';
+import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from '../layout/cellsModel';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
@@ -173,6 +174,8 @@ import {
 const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
 /** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
+/** Drawn to the layout (LAY-2): the page's notice after a drawing into cells, loaded when the page has one. */
+const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
 
 type Mode = EditorMode;
 
@@ -874,10 +877,15 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
-  // Page layouts: the Layout sheet, on a book the Director lays out, for a page with panels that are not drawn one by one.
+  // Page layouts (where composed pages are on): the Layout sheet, on a book the Director lays out, for a page with panels
+  // — a drawn page made editable re-crops into another layout with its panel count, free (LAY-2); frames placed by hand
+  // on no drawing stay as set.
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
-  const canLayout = isComposed(doc) && sourcePage.panels.length > 0 && artModeOf(sourcePage) !== 'panels' && !busy;
+  const canLayout = isComposed(doc) && composedPagesOn(studio.caps) && sourcePage.panels.length > 0 && (artModeOf(sourcePage) !== 'panels' || drawn) && !busy;
+  // "Make panels editable" (free, everyone) and the page's word after a drawing into cells (LAY-2).
+  const editable = makeEditableView(doc, sourcePage);
+  const cellsNotice = !!cellsNoticeView(sourcePage, studio.caps);
   // A take that failed the content check is never shown or sent anywhere: it can be redrawn safer,
   // re-checked or swapped for an earlier version — not marked up, AI-edited, fitted or lettered.
   const artBlocked = drawn && !canServeToOwner(sourcePage.render.asset);
@@ -2268,6 +2276,21 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} />
             </Suspense>
           )}
+          {editable && (
+            <GhostButton
+              size="sm"
+              busy={busyKey === 'panels'}
+              disabled={editable.disabled}
+              title={editable.reason ?? editable.hint}
+              aria-label={`${MAKE_EDITABLE} on page ${sourcePage.n}, free`}
+              onClick={() => fire('panels', () => studio.act({ type: 'panelize_page', pageId: sourcePage.id }))}
+              className="min-w-0"
+              data-testid="editor-make-editable"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">{MAKE_EDITABLE}</span>
+              <span className="shrink-0 text-[var(--ds-muted)]">Free</span>
+            </GhostButton>
+          )}
           {overlayLettering && drawn && (
             <GhostButton
               size="sm"
@@ -2280,6 +2303,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             </GhostButton>
           )}
         </div>
+        {cellsNotice && (
+          <Suspense fallback={null}>
+            <CellsNotice studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} compact={phone} />
+          </Suspense>
+        )}
         {artOk && mismatch && (
           <div data-testid="aspect-notice" className={`rounded-xl border p-2.5 text-[12px] leading-snug text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>
             <p>

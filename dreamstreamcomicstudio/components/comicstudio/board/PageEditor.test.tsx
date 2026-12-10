@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DocOp } from '../../../shared/comic/ops';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { PageEditor, editActionFor, fitPageToStage, lineKindOps } from './PageEditor';
 import { SAMPLE_NOW, fakeUrlFor, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
@@ -904,9 +905,11 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
 
 describe('page layouts in the editor (docs/features/page-compositions.md)', () => {
   it('a book the Director lays out offers the page’s Layout sheet from Page actions; an older book does not', async () => {
-    open('pg_1', makeSampleDoc((doc) => {
-      doc.format = { ...doc.format, layoutFamily: 'classic', layoutVariety: 'varied' };
-    }));
+    // Composed pages are behind COMIC_COMPOSED_PAGES (caps.composedPages; LAY-2).
+    const doc = makeSampleDoc((d) => {
+      d.format = { ...d.format, layoutFamily: 'classic', layoutVariety: 'varied' };
+    });
+    render(<PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_1', caps: { ...DEFAULT_CAPS, composedPages: true } })} doc={doc} pageId="pg_1" />);
     const button = screen.getByTestId('editor-layout');
     expect(button).toHaveAccessibleName('Layout for page 1');
     fireEvent.click(button);
@@ -916,6 +919,13 @@ describe('page layouts in the editor (docs/features/page-compositions.md)', () =
 
   it('an older book (no page family) keeps the editor exactly as it was', () => {
     open();
+    expect(screen.queryByTestId('editor-layout')).toBeNull();
+  });
+
+  it('without COMIC_COMPOSED_PAGES a laid-out book shows no Layout entry (LAY-2: no composed-page UI with the flag off)', () => {
+    open('pg_1', makeSampleDoc((doc) => {
+      doc.format = { ...doc.format, layoutFamily: 'classic', layoutVariety: 'varied' };
+    }));
     expect(screen.queryByTestId('editor-layout')).toBeNull();
   });
 });

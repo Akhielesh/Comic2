@@ -40,6 +40,7 @@ import {
   type GhostPlate
 } from './bookModel';
 import { ClipMenu, clipMenuItems, type ClipAction } from './ClipMenu';
+import { makeEditableView } from '../layout/cellsModel';
 import { PlateEditor } from './PlateView';
 import { PLATE_LABEL, type PlateKind } from './plates';
 import { AddClip, TimelineClip } from './TimelineClip';
@@ -374,6 +375,10 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target });
+      case 'panels':
+        // "Make panels editable" (free): the server says how it went in the chat.
+        if (!clip.page) return;
+        return void studio.act({ type: 'panelize_page', pageId: clip.key });
       case 'duplicate':
         return duplicate(clip);
       case 'insert':
@@ -601,7 +606,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         canAddPage: canAddPage(doc, maxPages),
         pageCount: pages.length,
         price: cost.approx,
-        writeUsd: planUsd(1, byok, prices)
+        writeUsd: planUsd(1, byok, prices),
+        editable: menuClip.page ? makeEditableView(doc, menuClip.page) : null
       })
     : [];
 

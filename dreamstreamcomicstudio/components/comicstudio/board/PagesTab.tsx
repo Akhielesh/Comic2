@@ -17,9 +17,10 @@
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
+import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
-import { isComposed } from '../../../shared/comic/composition/family';
+import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from '../layout/cellsModel';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
 import { aspectMismatch } from '../../../shared/comic/book';
@@ -67,6 +68,8 @@ import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderO
 const PanelPickLayer = React.lazy(() => import('../layout/PanelPickLayer'));
 // The Layout sheet (LAY-1, page-compositions.md): every layout this page can take, free; loads on first open.
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
+// Drawn to the layout (LAY-2): the page's notice after a drawing into cells (loose / off); loads when a page has one.
+const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
 
 /** '1' = large cards, '2' = compact cards (two columns on a phone). mobile.md §3.1. */
 export type PagesDensity = '1' | '2';
@@ -280,11 +283,17 @@ export const PageCard: React.FC<{
     document.getElementById(pickToggleId)?.focus({ preventScroll: true });
     setPicking(false);
   };
-  // "Layout" (composed books): the Layout sheet for this page. A drawn page previews and redraws to a new layout; a page
-  // whose frames were placed by hand keeps them (no button).
+  // "Layout" (composed books, where composed pages are on): the Layout sheet for this page. A drawn page previews and
+  // redraws to a new layout; a drawn page made editable re-crops into another layout with its panel count, free (LAY-2);
+  // a page whose frames were placed by hand on no drawing keeps them (no button).
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
-  const canLayout = isComposed(doc) && page.panels.length > 0 && artModeOf(page) !== 'panels' && !waiting && !busy && !blocked;
+  const composedOn = composedPagesOn(studio.caps);
+  const canLayout = isComposed(doc) && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
+  // "Make panels editable" (free, everyone): a drawn page shown as one picture becomes its panels, looking the same.
+  const editable = !waiting && !blocked ? makeEditableView(doc, page) : null;
+  // Drawn to the layout: the page's word after a drawing into cells (loose: a panel cropped tight; off: as drawn).
+  const cellsNotice = !waiting && !blocked && !!cellsNoticeView(page, studio.caps);
   // The page's layout and why, in words anyone can read (not only on hover), before it is drawn and after.
   const layoutCaption = !compact && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
@@ -453,6 +462,11 @@ export const PageCard: React.FC<{
       {status === 'ready' && page.render.error && !compact && (
         <p className={cx('mt-1.5 px-0.5 text-[11px] [overflow-wrap:anywhere]', TONE_TEXT.warning)}>{page.render.error}</p>
       )}
+      {cellsNotice && (
+        <Suspense fallback={null}>
+          <CellsNotice studio={studio} pageId={page.id} byok={byok} {...(prices ? { prices } : {})} compact={compact} className={compact ? 'mt-1.5' : 'mt-1.5 px-0.5'} />
+        </Suspense>
+      )}
 
       <footer className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-0.5">
         {!scriptView && !compact && page.summary && <p className="mb-1 line-clamp-2 w-full text-[12px] leading-snug text-[var(--ds-muted)]">{page.summary}</p>}
@@ -517,6 +531,19 @@ export const PageCard: React.FC<{
         {canPick && (pickOn || !busy) && (
           <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="fix-a-panel" aria-label={pickOn ? `Done fixing panels on page ${page.n}` : `Fix a panel on page ${page.n}`}>
             {pickOn ? 'Done' : 'Fix a panel'}
+          </GhostButton>
+        )}
+        {editable && !compact && !scriptView && (
+          <GhostButton
+            size="xs"
+            busy={busyKey === 'panels'}
+            disabled={editable.disabled}
+            title={editable.reason ?? editable.hint}
+            aria-label={`${MAKE_EDITABLE} on page ${page.n}, free`}
+            onClick={() => fire('panels', () => studio.act({ type: 'panelize_page', pageId: page.id }))}
+            data-testid="make-editable"
+          >
+            <LayoutGrid className="h-3 w-3" aria-hidden /> {MAKE_EDITABLE}
           </GhostButton>
         )}
         {canLayout && (
@@ -1035,7 +1062,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
     const coverUsd = redrawPrice(doc, 'cover', byok, prices);
     const writeUsd = planUsd(1, byok, prices);
     // The person's prices (their PriceBook), printed for THIS user (governed users never see dollars).
-    return clipMenuItems(clip, { redrawUsd, coverUsd, canMoveLeft: idx > 0, canMoveRight: idx >= 0 && idx < pages.length - 1, canAddPage: canAddPage(doc, maxPages), pageCount: pages.length }).map(
+    const editable = clip.page ? makeEditableView(doc, clip.page) : null;
+    return clipMenuItems(clip, { redrawUsd, coverUsd, canMoveLeft: idx > 0, canMoveRight: idx >= 0 && idx < pages.length - 1, canAddPage: canAddPage(doc, maxPages), pageCount: pages.length, editable }).map(
       (it) =>
         it.action === 'redraw'
           ? { ...it, meta: cost.quote(redrawUsd) }
@@ -1064,6 +1092,10 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target, mode: 'auto' });
+      case 'panels':
+        // Free: the server says how it went in the chat (and refuses while the page draws).
+        if (!page) return;
+        return void studio.act({ type: 'panelize_page', pageId: page.id });
       case 'duplicate': {
         if (!page) return;
         if (clip.busy) return setNotice(`Page ${page.n} is still drawing — duplicate it when it's done.`);
