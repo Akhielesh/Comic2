@@ -15,6 +15,8 @@
 import sharp from 'sharp';
 import type { AspectRatio, Box, ComicDoc, Page, Resolution } from '../../../../shared/comic/doc.js';
 import { aspectRatioOf } from '../../../../shared/comic/models.js';
+import { growCells, pointInCell, type Cell, type GuideCell } from '../../../../shared/comic/composition/cells.js';
+import { COMPOSE_LIMITS } from '../../../../shared/comic/limits.js';
 import { logger } from '../../lib/logger.js';
 import { withSharpSlot } from '../imageMeasure.js';
 import { LAYOUT_GUIDE_LABEL, LAYOUT_REFERENCE_PATH, pageLayoutBoxes } from '../prompts.js';
@@ -185,6 +187,87 @@ export async function tryRenderPageLayoutGuide(
       res,
       message: String((err as Error)?.message || err)
     });
+    return null;
+  }
+}
+
+// ── Drawn to the layout (LAY-2; page-compositions.md § Drawn to the layout) ─────────────────────────────────────────
+//
+// A cells page's guide: light-grey cells on white paper and nothing else — no borders, lines, numbers or labels — so
+// the model paints each grey cell edge to edge with its panel's picture and keeps the paper white. The cells are the
+// page's frames grown by COMPOSE_LIMITS.fitSlack (growCells): the drawing runs a little past each cut, and the cut lands
+// inside the picture. Polygons and ellipses are cut to their shape, a bleed runs to the page edge, and an inset cell is
+// painted last inside a white ring. Forced on for cells pages whatever COMIC_LAYOUT_GUIDE says; a guide that cannot be
+// drawn draws the page from its row sentence instead (the runner), never failing the job.
+
+/** The cells' grey (all three channels): light enough that a model never copies it as a flat fill. */
+export const CELLS_GUIDE_FILL = 217;
+
+/** A cell's box (page units) grown by `by` on every side, its shape scaled with it. */
+const grownBox = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, w: b.w + 2 * by, h: b.h + 2 * by });
+
+/**
+ * The cells guide as raw 8-bit RGB pixels (pure; no sharp): white paper, then every cell's grey, then each inset's
+ * white ring and its grey. Pixel centres are tested against the cell's shape (pointInCell), so the edges stay crisp.
+ */
+export const rasterizeCellsGuide = (cells: readonly GuideCell[], width: number, height: number): Buffer => {
+  const px = Buffer.alloc(width * height * 3, GUIDE_GUTTER);
+  const paint = (cell: Pick<GuideCell, 'box' | 'shape'>, value: number) => {
+    const b = cell.box;
+    if (![b.x, b.y, b.w, b.h].every(finite) || b.w <= 0 || b.h <= 0) return;
+    const x0 = Math.max(0, Math.floor(b.x * width));
+    const x1 = Math.min(width, Math.ceil((b.x + b.w) * width));
+    const y0 = Math.max(0, Math.floor(b.y * height));
+    const y1 = Math.min(height, Math.ceil((b.y + b.h) * height));
+    for (let y = y0; y < y1; y += 1) {
+      const v = (y + 0.5) / height;
+      for (let x = x0; x < x1; x += 1) {
+        if (!pointInCell(b, cell.shape, (x + 0.5) / width, v)) continue;
+        const at = (y * width + x) * 3;
+        px[at] = value;
+        px[at + 1] = value;
+        px[at + 2] = value;
+      }
+    }
+  };
+  for (const c of cells) if (!c.inset) paint(c, CELLS_GUIDE_FILL);
+  for (const c of cells) {
+    if (!c.inset) continue;
+    paint({ box: grownBox(c.box, COMPOSE_LIMITS.guideGapMin), shape: c.shape }, GUIDE_GUTTER);
+    paint(c, CELLS_GUIDE_FILL);
+  }
+  return px;
+};
+
+/**
+ * Render the cells guide PNG for a page's cells (reading order) at the job's aspect and resolution class. Throws
+ * BAD_REQUEST when no cell is drawable. Runs inside the sharp gate.
+ */
+export async function renderCellsGuide(cells: readonly Cell[], aspect: AspectRatio, res: Resolution): Promise<LayoutGuideImage> {
+  const { width, height } = layoutGuideSize(aspect, res);
+  const grown = growCells(cells);
+  const rects = guideRects(grown.map((c) => c.box), width, height, 0);
+  if (!rects.length || rects.length !== cells.length) throw new StudioError('BAD_REQUEST', 'This page has no cells to draw a layout guide from.', { status: 400 });
+  const raw = rasterizeCellsGuide(grown, width, height);
+  const buffer = await withSharpSlot(() =>
+    sharp(raw, { raw: { width, height, channels: 3 } })
+      .png({ compressionLevel: 9 })
+      .toBuffer()
+  );
+  return { width, height, stroke: 0, rects, mimeType: 'image/png', buffer, dataUrl: `data:image/png;base64,${buffer.toString('base64')}` };
+}
+
+/** The cells guide, or null — never a throw (logs `comic_cells_guide_failed`; the runner draws from the sentence). */
+export async function tryRenderCellsGuide(
+  cells: readonly Cell[],
+  aspect: AspectRatio,
+  res: Resolution,
+  context: Record<string, string | number | undefined> = {}
+): Promise<LayoutGuideImage | null> {
+  try {
+    return await renderCellsGuide(cells, aspect, res);
+  } catch (err) {
+    logger.warn('comic_cells_guide_failed', { ...context, cells: cells.length, aspect, res, message: String((err as Error)?.message || err) });
     return null;
   }
 }

@@ -11,7 +11,7 @@ import { quoteRenderPages, withDrawingsRefs } from '../plan';
 import { estimateJobs } from '../models';
 import { inverseOps } from '../undo';
 import { COMPOSITIONS, compositionById, drawableFor, isCellsEntry } from './catalog';
-import { cellsBook, cellsMode, cellsOf, cellsOn, cellsPlanned, growCells, pointInCell } from './cells';
+import { cellsBook, cellsMode, cellsOf, cellsOn, cellsPlanned, cellsStatusOf, growCells, guideCutOps, guideVerdictOf, pointInCell, withoutCellsPlan, type CellsVerdict } from './cells';
 import { candidatesFor, chooseCompositions, compositionOf, withChoices } from './choose';
 import { cellsLayout } from './solve';
 import { COMPOSE_LIMITS } from '../limits';
@@ -269,5 +269,68 @@ describe('the faces check on shaped cells', () => {
     const faces = pageChecks(doc, page).find((c) => c.id === 'faces');
     expect(faces?.state).toBe('look');
     expect(faces?.detail).toMatch(/round window cuts across a face/);
+  });
+});
+
+describe('the drawing lands in its cells (guideCutOps, guideVerdictOf, withoutCellsPlan)', () => {
+  const drawn = (doc: ComicDoc): ComicDoc => {
+    const page = doc.pages[0];
+    return { ...doc, pages: [{ ...page, render: { ...emptyRender(), status: 'ready', asset: { path: 'u/pg1.png', source: 'generated', at: 1 } } } as Page] };
+  };
+  const verdict = (status: CellsVerdict['status'], scores: number[]): CellsVerdict => ({
+    status,
+    score: Math.min(...scores),
+    cells: scores.map((score, i) => ({ panelId: `pn_${i + 1}`, score, cut: { x: 0.05, y: 0.04 + i * 0.5, w: 0.9, h: 0.42 } }))
+  });
+
+  it('reads ok, loose and off from the page score', () => {
+    expect([0.95, 0.85, 0.7, 0.6, 0.3].map(cellsStatusOf)).toEqual(['ok', 'ok', 'loose', 'loose', 'off']);
+  });
+
+  it('ok: one moment cuts the drawing by the guide and shows the page in its planned frames, with an exact Undo', () => {
+    const doc = drawn(pick(docWith(), 'round-window'));
+    const page = doc.pages[0];
+    const cells = cellsOf(doc, page);
+    const ops = guideCutOps(page, 'u/pg1.png', cells, verdict('ok', [0.97, 0.92]), 7);
+    expect(ops.map((o) => o.op)).toEqual(['page_cuts', 'page_frames']);
+    const after = ops.reduce((d, o) => applyOp(d, o), doc);
+    const p = after.pages[0];
+    expect(p.render.cuts).toMatchObject({ status: 'ok', by: 'guide', at: 7 });
+    expect(p.render.cuts?.note).toBeUndefined();
+    expect(p.artMode).toBe('panels');
+    expect(p.panels.map((x) => x.frame?.box)).toEqual(cells.map((c) => c.box));
+    expect(guideVerdictOf(p)).toEqual({ status: 'ok' });
+    const back = inverseOps(doc, ops).reduce((d, o) => applyOp(d, o), after);
+    expect(back.pages[0]).toEqual(doc.pages[0]);
+  });
+
+  it('loose names the tightest panel; off keeps the page as drawn and only records the cuts', () => {
+    const doc = drawn(pick(docWith(), 'round-window'));
+    const page = doc.pages[0];
+    const cells = cellsOf(doc, page);
+    const loose = guideCutOps(page, 'u/pg1.png', cells, verdict('loose', [0.93, 0.7]), 7).reduce((d, o) => applyOp(d, o), doc).pages[0];
+    expect(guideVerdictOf(loose)).toEqual({ status: 'loose', panel: 2 });
+    const offOps = guideCutOps(page, 'u/pg1.png', cells, verdict('off', [0.9, 0.2]), 7);
+    expect(offOps.map((o) => o.op)).toEqual(['page_cuts']);
+    const off = offOps.reduce((d, o) => applyOp(d, o), doc).pages[0];
+    expect(off.artMode).toBeUndefined();
+    expect(off.render.cuts).toMatchObject({ status: 'mismatch', by: 'guide', note: 'off' });
+    expect(guideVerdictOf(off)).toEqual({ status: 'off' });
+  });
+
+  it('never lands on another drawing (a redraw raced the measure)', () => {
+    const doc = drawn(pick(docWith(), 'round-window'));
+    const ops = guideCutOps(doc.pages[0], 'u/older.png', cellsOf(doc, doc.pages[0]), verdict('ok', [0.97, 0.92]), 7);
+    expect(applyOp(doc, ops[0]).pages[0].render.cuts).toBeUndefined();
+  });
+
+  it('compiles a page without its guide from its row sentence; a row-safe composition stays', () => {
+    const cellsDoc = pick(docWith(), 'round-window');
+    expect(withoutCellsPlan(cellsDoc, 'pg_1').pages[0].composition).toBeUndefined();
+    expect(drawnLayoutBoxes(withoutCellsPlan(cellsDoc, 'pg_1'), withoutCellsPlan(cellsDoc, 'pg_1').pages[0])).toEqual(
+      drawnLayoutBoxes({ ...cellsDoc, pages: [{ ...cellsDoc.pages[0], composition: undefined, panels: cellsDoc.pages[0].panels.map(({ frame: _f, ...p }) => p) }] } as ComicDoc, { ...cellsDoc.pages[0], composition: undefined, panels: cellsDoc.pages[0].panels.map(({ frame: _f, ...p }) => p) } as Page)
+    );
+    const rowDoc = pick(docWith(), 'two-tiers');
+    expect(withoutCellsPlan(rowDoc, 'pg_1')).toBe(rowDoc);
   });
 });

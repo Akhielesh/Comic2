@@ -19,6 +19,7 @@ import { resolveImageJob, type ImageModelSpec } from '../models.js';
 import { drawnLayoutBoxes } from '../pageGeometry.js';
 import { compositionById, isCellsEntry } from './catalog.js';
 import { composedPagesOn } from './family.js';
+import type { DocOp } from '../ops.js';
 
 /** The page job's model for this book (its lock wins; the tier picks the resolution), as the runner resolves it. */
 export const pageSpecOf = (doc: ComicDoc): ImageModelSpec =>
@@ -177,4 +178,79 @@ export const pointInCell = (box: Box, shape: CellShape | undefined, x: number, y
     if (side < inset) return false;
   }
   return true;
+};
+
+/**
+ * The doc a page is compiled from when it is NOT drawn into cells (composed pages are off for this person, or its guide
+ * could not be made): a cells entry's composition is left out of that page, so the prompt reads its row sentence's
+ * boxes (the entry wrote its fallback's sentence), never the planned frames. Never hashed (pageSpecTuple reads neither).
+ */
+export const withoutCellsPlan = (doc: ComicDoc, pageId: string): ComicDoc => {
+  const page = doc.pages.find((p) => p.id === pageId);
+  const entry = page?.composition ? compositionById(page.composition.id) : undefined;
+  if (!page || !entry || entry.rowSafe) return doc;
+  const { composition: _plan, ...rest } = page;
+  return { ...doc, pages: doc.pages.map((p) => (p.id === pageId ? (rest as Page) : p)) };
+};
+
+/** How well a drawing followed its cells (server panelize/cells.ts measureCells): the page reads its weakest cell. */
+export type CellsStatus = 'ok' | 'loose' | 'off';
+
+export interface CellMeasure {
+  panelId: string;
+  /** 0..1: min(content reaching the cell's edge, white paper kept outside it). */
+  score: number;
+  /** Where to cut the drawing for this panel (the frame, moved by the measured shift, inset past a drawn border). */
+  cut: Box;
+}
+
+export interface CellsVerdict {
+  status: CellsStatus;
+  /** The weakest cell's score. */
+  score: number;
+  cells: CellMeasure[];
+}
+
+/** The verdict for a page score (COMPOSE_LIMITS.cellsOk / cellsLoose). */
+export const cellsStatusOf = (score: number): CellsStatus => (score >= COMPOSE_LIMITS.cellsOk ? 'ok' : score >= COMPOSE_LIMITS.cellsLoose ? 'loose' : 'off');
+
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/**
+ * The ops that land with a cells drawing, in the render's own commit (one moment, one Undo): ok or loose, the drawing
+ * cut by 'guide' (path-guarded, server-stamped: keepBy) and the page shown in its frames, each panel at its planned
+ * cell; loose carries the note that names the tightest panel to the client. Off: the cuts as measured with the note
+ * 'off' and the page stays one picture, as drawn (nothing is retried, nothing more is spent).
+ */
+export const guideCutOps = (page: Pick<Page, 'id' | 'panels'>, path: string, cells: readonly Cell[], verdict: CellsVerdict, at: number): DocOp[] => {
+  const measured = new Map(verdict.cells.map((c) => [c.panelId, c]));
+  const cuts = page.panels.flatMap((p, i) => {
+    const m = measured.get(p.id);
+    return m ? [{ panelId: p.id, drawn: i + 1, box: { ...m.cut }, conf: round3(Math.max(0, Math.min(1, m.score))) }] : [];
+  });
+  const off = verdict.status === 'off' || cuts.length !== page.panels.length;
+  const cutOp: DocOp = {
+    op: 'page_cuts',
+    pageId: page.id,
+    path,
+    keepBy: true,
+    cuts: { status: off ? 'mismatch' : 'ok', by: 'guide', at, cuts, ...(off ? { note: 'off' } : verdict.status === 'loose' ? { note: 'loose' } : {}) }
+  };
+  if (off) return [cutOp];
+  const byPanel = new Map(cells.map((c) => [c.panelId, c.box]));
+  return [cutOp, { op: 'page_frames', pageId: page.id, artMode: 'panels', frames: page.panels.map((p) => ({ panelId: p.id, frame: { ...(p.frame ?? {}), box: { ...(byPanel.get(p.id) ?? p.frame?.box ?? { x: 0, y: 0, w: 1, h: 1 }) } } })) }];
+};
+
+/** The guide verdict a drawing carries (cuts by 'guide'): ok, loose (with its tightest panel) or off; null otherwise. */
+export const guideVerdictOf = (page: Pick<Page, 'render' | 'panels'>): { status: CellsStatus; panel?: number } | null => {
+  const cuts = page.render?.cuts;
+  if (!cuts || cuts.by !== 'guide' || !page.render.asset?.path) return null;
+  if (cuts.note === 'off') return { status: 'off' };
+  if (cuts.note !== 'loose') return { status: 'ok' };
+  let worst: { conf: number; n: number } | null = null;
+  for (const c of cuts.cuts) {
+    const n = page.panels.findIndex((p) => p.id === c.panelId) + 1;
+    if (n > 0 && (!worst || c.conf < worst.conf)) worst = { conf: c.conf, n };
+  }
+  return worst ? { status: 'loose', panel: worst.n } : { status: 'loose' };
 };
