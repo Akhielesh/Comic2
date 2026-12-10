@@ -5,7 +5,9 @@
 // pages as their plan (StoryboardPage), and three owner-only parts of its own:
 //   - the panel sheet: a tapped panel caption shows that panel's beat and lines, and "Change this panel" puts
 //     "Page 3, panel 2: " in the message box (composeInStudio, after any draft) and closes the reader so the box is in
-//     view; changing the plan is free. Escape closes the sheet first; focus goes back to the caption;
+//     view; changing the plan is free. "Direct this panel" (VIS-1, where the studio's controller is at hand) opens the
+//     Panel sheet in the same place: camera, mood and people as pictures, every pick a free edit of the plan. Escape
+//     closes the sheet first; focus goes back to the caption;
 //   - the last page (StoryboardEnd): what drawing the rest costs, ONE estimate (PlanCard's estimatePlanRender: the
 //     server gate's own quote for a Render all, at the person's PriceBook), and the normal Approve, ink on the paper with
 //     no colour. Governed people see a share of their usage, never dollars (useCostFormat). Nothing is spent until that
@@ -13,8 +15,8 @@
 //   - no download, no Table read, no cover intro: there is nothing finished to save or flag yet.
 // Free: nothing here calls a model, and the reader asks the server for nothing a drawn page would not.
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { BookOpen, PenLine, RotateCcw, X } from 'lucide-react';
+import React, { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { BookOpen, Clapperboard, PenLine, RotateCcw, X } from 'lucide-react';
 import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import type { ComicDoc, Line } from '../../../shared/comic/doc';
 import { youngPersonIn } from '../../../shared/comic/voiceDoc';
@@ -36,7 +38,10 @@ import type { StudioController } from '../types';
 import { creditWords } from '../usage/CreditCard';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { StoryboardPage } from './StoryboardPage';
-import { panelBeat, panelPrompt, storyboardCounts, type StoryboardPanelRef } from './storyboardModel';
+import { panelBeat, panelPrompt, panelRefOf, storyboardCounts, type StoryboardPanelRef } from './storyboardModel';
+
+// VIS-1: the Panel sheet's body, loaded only when someone directs a panel from the storyboard.
+const DirectPanel = React.lazy(() => import('../layout/direct/DirectPanel'));
 
 /** Pages drawing now (queued or rendering). */
 const busyPages = (doc: Pick<ComicDoc, 'pages'>): number => doc.pages.filter((p) => isBusy(p.render)).length;
@@ -291,6 +296,8 @@ interface PanelSheetProps {
   compact: boolean;
   onClose(): void;
   onChange(ref: StoryboardPanelRef): void;
+  /** "Direct this panel" (VIS-1): open the Panel sheet here. Absent where no studio controller is at hand. */
+  onDirect?: (ref: StoryboardPanelRef) => void;
   /**
    * Take the focus when it opens (default): a tapped caption opened it. The Gallery shows one open without a tap, so it
    * passes false and the focus stays where the person is.
@@ -298,7 +305,7 @@ interface PanelSheetProps {
   focusOnOpen?: boolean;
 }
 
-export const StoryboardPanelSheet: React.FC<PanelSheetProps> = ({ doc, panelRef, compact, onClose, onChange, focusOnOpen = true }) => {
+export const StoryboardPanelSheet: React.FC<PanelSheetProps> = ({ doc, panelRef, compact, onClose, onChange, onDirect, focusOnOpen = true }) => {
   const box = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const page = doc.pages.find((p) => p.id === panelRef.pageId);
@@ -382,7 +389,72 @@ export const StoryboardPanelSheet: React.FC<PanelSheetProps> = ({ doc, panelRef,
         >
           <PenLine className="h-4 w-4" aria-hidden /> Change this panel
         </button>
-        <p className="mt-2 text-[12px] leading-snug text-[var(--ds-reader-hud-muted)]">Write the change after “{panelPrompt(panelRef).trim()}” in your message. Changing the plan is free.</p>
+        {onDirect && (
+          <button
+            type="button"
+            onClick={() => onDirect(panelRef)}
+            data-testid="storyboard-direct-panel"
+            className={cn(
+              'press mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 border border-[var(--ds-reader-hud-ink)] bg-transparent px-4 text-[14px] font-medium text-[var(--ds-reader-hud-ink)] outline-none transition-opacity hover:opacity-90',
+              'focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ds-reader-panel)]',
+              RADIUS_ROUND
+            )}
+          >
+            <Clapperboard className="h-4 w-4" aria-hidden /> Direct this panel
+          </button>
+        )}
+        <p className="mt-2 text-[12px] leading-snug text-[var(--ds-reader-hud-muted)]">
+          Write the change after “{panelPrompt(panelRef).trim()}” in your message{onDirect ? ', or direct it with pictures' : ''}. Changing the plan is free.
+        </p>
+      </div>
+    </>
+  );
+};
+
+/**
+ * The Panel sheet over the storyboard (VIS-1): drawn inside the reader like the panel sheet, so its keys never turn the
+ * page and Tab stays in the reader. Every pick on a planned panel is a free edit of the plan.
+ */
+const StoryboardDirectSheet: React.FC<{
+  studio: StudioController;
+  pageId: string;
+  panelId: string;
+  compact: boolean;
+  onPanel(panelId: string): void;
+  onClose(): void;
+}> = ({ studio, pageId, panelId, compact, onPanel, onClose }) => {
+  const n = studio.doc?.pages.find((p) => p.id === pageId)?.panels.find((p) => p.id === panelId)?.n;
+  return (
+    <>
+      <div aria-hidden className={cn('absolute inset-0', Z.scrim)} data-no-turn onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="false"
+        aria-label={n ? `Panel ${n}` : 'A panel'}
+        lang="en"
+        dir="ltr"
+        data-no-turn
+        data-testid="storyboard-direct-sheet"
+        onKeyDown={(e) => {
+          if (e.key === 'Tab') return;
+          e.stopPropagation();
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+        className={cn(
+          'pointer-events-auto absolute overflow-y-auto overscroll-contain bg-[var(--ds-surface-strong)] text-[var(--ds-ink)] shadow-lg outline-none',
+          RADIUS_PANEL,
+          Z.sheet,
+          compact
+            ? 'inset-x-[max(8px,var(--sa-left))] bottom-[max(8px,var(--sa-bottom))] max-h-[min(80vh,calc(100%-24px))]'
+            : 'bottom-[calc(max(12px,var(--sa-bottom))+72px)] left-1/2 max-h-[calc(100%-120px)] w-[min(420px,calc(100%-24px))] -translate-x-1/2'
+        )}
+      >
+        <Suspense fallback={<p className="m-0 p-4 text-[13px]">Opening the panel…</p>}>
+          <DirectPanel studio={studio} pageId={pageId} panelId={panelId} onPanel={onPanel} onClose={onClose} autoFocus />
+        </Suspense>
       </div>
     </>
   );
@@ -398,17 +470,22 @@ export interface StoryboardReaderProps {
   onExit(): void;
   /** Every planned page is drawn: leave the storyboard for the normal reader. */
   onReadDrawn(): void;
+  /** The studio's own controller (VIS-1): the panel sheet offers "Direct this panel" with it. */
+  directStudio?: StudioController;
 }
 
-export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc, language, onExit, onReadDrawn }) => {
+export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc, language, onExit, onReadDrawn, directStudio }) => {
   const compact = useFormFactor().widthClass === 'compact';
   // `root`: the reader (it takes focus), for when the caption that opened the sheet is gone.
   const [sheet, setSheet] = useState<{ ref: StoryboardPanelRef; opener: HTMLElement; root: HTMLElement | null } | null>(null);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
+  // "Direct this panel": the same place shows the Panel sheet instead of the beat and lines.
+  const [directing, setDirecting] = useState(false);
   const closeSheet = useCallback(() => {
     const open = sheetRef.current;
     setSheet(null);
+    setDirecting(false);
     // Focus goes back to the caption that opened the sheet; when that caption is gone (its page was drawn or removed
     // meanwhile), to the reader, so it never drops out of the reader to the page behind it.
     if (open?.opener.isConnected) open.opener.focus({ preventScroll: true });
@@ -419,6 +496,7 @@ export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc,
   const changePanel = useCallback(
     (ref: StoryboardPanelRef) => {
       setSheet(null);
+      setDirecting(false);
       onExit();
       window.setTimeout(() => composeInStudio({ text: panelPrompt(ref), focus: true }), 0);
     },
@@ -433,6 +511,7 @@ export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc,
     if (!sheetGone) return;
     const open = sheetRef.current;
     setSheet(null);
+    setDirecting(false);
     const active = typeof document === 'undefined' ? null : document.activeElement;
     if ((!active || active === document.body) && open?.root?.isConnected) open.root.focus({ preventScroll: true });
   }, [sheetGone]);
@@ -440,13 +519,41 @@ export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc,
   const mode = useMemo<StoryboardMode>(
     () => ({
       Page: StoryboardPage,
-      onPanel: (ref, opener) => setSheet({ ref, opener, root: opener.closest<HTMLElement>('[data-reader-root]') }),
+      onPanel: (ref, opener) => {
+        setDirecting(false);
+        setSheet({ ref, opener, root: opener.closest<HTMLElement>('[data-reader-root]') });
+      },
       end: ({ active, dense, readAgain }) => (
         <StoryboardEnd studio={studio} doc={doc} active={active} dense={dense} onReadAgain={readAgain} onExit={onExit} onReadDrawn={onReadDrawn} />
       ),
-      overlay: sheet && !sheetGone ? <StoryboardPanelSheet doc={doc} panelRef={sheet.ref} compact={compact} onClose={closeSheet} onChange={changePanel} /> : undefined
+      overlay:
+        sheet && !sheetGone && sheetPage ? (
+          directing && directStudio ? (
+            <StoryboardDirectSheet
+              studio={directStudio}
+              pageId={sheetPage.id}
+              panelId={sheetPage.panels[sheet.ref.panelIndex].id}
+              compact={compact}
+              // Previous/next keep the sheet open on the same page's other panel (its caption is the one focus goes back to).
+              onPanel={(id) => {
+                const index = sheetPage.panels.findIndex((p) => p.id === id);
+                if (index >= 0) setSheet((open) => (open ? { ...open, ref: panelRefOf(sheetPage, index) } : open));
+              }}
+              onClose={closeSheet}
+            />
+          ) : (
+            <StoryboardPanelSheet
+              doc={doc}
+              panelRef={sheet.ref}
+              compact={compact}
+              onClose={closeSheet}
+              onChange={changePanel}
+              {...(directStudio ? { onDirect: () => setDirecting(true) } : {})}
+            />
+          )
+        ) : undefined
     }),
-    [studio, doc, onExit, onReadDrawn, sheet, sheetGone, compact, closeSheet, changePanel]
+    [studio, doc, onExit, onReadDrawn, sheet, sheetGone, sheetPage, compact, closeSheet, changePanel, directing, directStudio]
   );
 
   return (

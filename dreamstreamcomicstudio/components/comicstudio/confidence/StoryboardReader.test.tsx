@@ -8,7 +8,7 @@ import React from 'react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { Card, ComicDoc, Gate } from '../../../shared/comic/doc';
 import type { StudioAction } from '../../../shared/comic/ops';
-import { fakeUrlFor, makeSampleDoc } from '../board/__fixtures__/sampleDoc';
+import { fakeUrlFor, makeSampleDoc, makeStudio } from '../board/__fixtures__/sampleDoc';
 import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus';
 import { estimatePlanRender } from '../conversation/cards/PlanCard';
 import { resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
@@ -150,6 +150,34 @@ describe('StoryboardReader', () => {
     expect(screen.queryByTestId('storyboard-panel-sheet')).toBeNull();
     expect(onExit).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(caption);
+  });
+
+  it('"Direct this panel" (VIS-1) opens the Panel sheet in the same place; a pick is one free edit; arrows stay in it', async () => {
+    const doc = planDoc();
+    const direct = makeStudio(doc, { caps: DEFAULT_CAPS });
+    render(<StoryboardReader studio={studioOf(doc)} directStudio={direct} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    fireEvent.click(document.querySelector('[data-storyboard-panel="2:3"]') as HTMLElement);
+    fireEvent.click(screen.getByTestId('storyboard-direct-panel'));
+    const box = await screen.findByTestId('storyboard-direct-sheet');
+    const panel = await within(box).findByTestId('direct-panel');
+    expect(within(panel).getByTestId('direct-title').textContent).toBe('Page 2 · Panel 3');
+    expect(within(panel).getByTestId('direct-bar-line').textContent).toBe('Saved to the plan · free');
+    fireEvent.click(within(panel).getByRole('radio', { name: /Close-up/ }));
+    expect(direct.patch).toHaveBeenCalledTimes(1);
+    expect(direct.act).not.toHaveBeenCalled();
+    // An arrow inside does not turn the page under it; Escape closes the sheet, not the reader.
+    fireEvent.keyDown(box, { key: 'ArrowRight' });
+    expect(note()).toMatch(/not drawn yet/);
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.queryByTestId('storyboard-direct-sheet')).toBeNull();
+  });
+
+  it('without the studio controller (the Gallery, QA) there is no "Direct this panel"', () => {
+    render(<StoryboardReader studio={studioOf(planDoc())} doc={planDoc()} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    fireEvent.click(document.querySelector('[data-storyboard-panel="2:3"]') as HTMLElement);
+    expect(screen.queryByTestId('storyboard-direct-panel')).toBeNull();
   });
 
   it('a sheet whose page is drawn meanwhile closes, and the focus stays in the reader', () => {

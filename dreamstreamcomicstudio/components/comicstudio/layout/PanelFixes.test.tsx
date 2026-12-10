@@ -15,7 +15,6 @@ import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtu
 import { makeSampleDoc, makeStudio } from '../board/__fixtures__/sampleDoc';
 import type { StudioController } from '../types';
 import { PanelFixes } from './PanelFixes';
-import { PanelFixHost } from './PanelFixHost';
 import PanelPickLayer, { pickHint } from './PanelPickLayer';
 import { PagesTab } from '../board/PagesTab';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
@@ -311,8 +310,8 @@ describe('PanelFixes: what the streamed doc says', () => {
   });
 });
 
-describe('PanelPickLayer and the thin host', () => {
-  it('one target per panel with checked edges; a tap opens that panel’s fixes; clicks stay inside the layer', async () => {
+describe('PanelPickLayer: Change a panel (VIS-1)', () => {
+  it('one target per panel; a tap opens that panel’s Panel sheet; clicks stay inside the layer', async () => {
     const outer = vi.fn();
     const doc = drawnDoc();
     const studio = makeStudio(doc, { caps: BYOK_CAPS });
@@ -320,26 +319,24 @@ describe('PanelPickLayer and the thin host', () => {
     render(
       <div onClick={outer}>
         <div style={{ position: 'relative' }}>
-          <PanelPickLayer studio={studio} page={doc.pages[0]} byok onClose={onClose} />
+          <PanelPickLayer studio={studio} page={doc.pages[0]} byok onClose={onClose} initialTab="fix" />
         </div>
       </div>
     );
-    const targets = screen.getAllByRole('button', { name: /^Fix panel \d$/ });
-    expect(targets.map((t) => t.getAttribute('aria-label'))).toEqual(['Fix panel 1', 'Fix panel 2', 'Fix panel 3']);
+    const targets = screen.getAllByRole('button', { name: /^Change panel \d$/ });
+    expect(targets.map((t) => t.getAttribute('aria-label'))).toEqual(['Change panel 1', 'Change panel 2', 'Change panel 3']);
     expect(document.activeElement).toBe(targets[0]);
-    expect(screen.getByTestId('panel-pick-hint').textContent).toBe('Tap a panel to fix it.');
+    expect(screen.getByTestId('panel-pick-hint').textContent).toBe('Tap a panel to change it.');
     // A long hint wraps inside its box.
     expect(screen.getByTestId('panel-pick-hint').className).toMatch(/\[overflow-wrap:anywhere\]/);
     fireEvent.click(targets[1]);
     expect(outer).not.toHaveBeenCalled();
     expect(targets[1].getAttribute('aria-expanded')).toBe('true');
-    await screen.findByTestId('panel-fix-host');
-    expect(screen.getByRole('heading', { name: 'Quick fixes · panel 2' })).toBeTruthy();
-    fireEvent.keyDown(targets[0], { key: 'Escape' });
-    expect(onClose).not.toHaveBeenCalled();
+    const sheet = await screen.findByTestId('panel-sheet');
+    expect(within(sheet).getByTestId('direct-title').textContent).toBe('Page 1 · Panel 2');
   });
 
-  it('Escape with no fixes open leaves pick mode', () => {
+  it('Escape with no sheet open leaves pick mode', () => {
     const doc = drawnDoc();
     const onClose = vi.fn();
     render(<PanelPickLayer studio={makeStudio(doc, { caps: BYOK_CAPS })} page={doc.pages[0]} byok onClose={onClose} />);
@@ -347,67 +344,63 @@ describe('PanelPickLayer and the thin host', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('the hint names the panels that can’t be fixed on their own', () => {
-    expect(pickHint([], 3)).toBe('Tap a panel to fix it.');
-    expect(pickHint([2], 3)).toBe("Tap a panel to fix it. Panel 2 can't be fixed on its own yet; open the page to mark an area there.");
-    expect(pickHint([1, 3], 4)).toBe("Tap a panel to fix it. Panels 1 and 3 can't be fixed on their own yet; open the page to mark an area there.");
-    expect(pickHint([1, 2, 3], 3)).toBe("No panel here has checked edges yet, so one can't be fixed on its own. Open the page and mark an area instead.");
-    expect(pickHint([], 0)).toBe('This page has no panels to fix.');
-    // A phone's compact card: short, so the hint leaves the art visible ("Edit" is the card's own button).
-    expect(pickHint([], 3, true)).toBe('Tap a panel.');
-    expect(pickHint([2], 3, true)).toBe('Tap a panel. Panel 2: use Edit.');
-    expect(pickHint([1, 3], 4, true)).toBe('Tap a panel. Panels 1 and 3: use Edit.');
-    expect(pickHint([1, 2, 3], 3, true)).toBe('No checked edges yet. Use Edit to mark an area.');
+  it('every panel gets a target, checked edges or not (the sheet says what a panel without them can’t do)', () => {
+    expect(pickHint(3)).toBe('Tap a panel to change it.');
+    expect(pickHint(0)).toBe('This page has no panels to change.');
+    // A phone's compact card: short, so the hint leaves the art visible.
+    expect(pickHint(3, true)).toBe('Tap a panel.');
     const doc = makeSampleDoc();
     render(<PanelPickLayer studio={makeStudio(doc, { caps: BYOK_CAPS })} page={doc.pages[0]} byok onClose={vi.fn()} />);
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
-    expect(screen.getByTestId('panel-pick-hint').textContent).toMatch(/^No panel here has checked edges yet/);
+    const targets = screen.getAllByRole('button', { name: /^Change panel \d$/ });
+    expect(targets).toHaveLength(doc.pages[0].panels.length);
+    expect(targets.every((t) => !t.hasAttribute('data-checked'))).toBe(true);
   });
 
-  it('the host is labelled for its panel and holds the one component', async () => {
+  it('the Fix tab holds the one quick-fixes component (the thin host is gone)', async () => {
     const doc = drawnDoc();
-    const anchor = { current: document.body };
-    render(<PanelFixHost open onClose={vi.fn()} anchorRef={anchor} studio={makeStudio(doc, { caps: BYOK_CAPS })} pageId={PAGE} panelId={PANEL} byok />);
-    const host = await screen.findByTestId('panel-fix-host');
-    expect(within(host).getAllByTestId('panel-fixes')).toHaveLength(1);
-    expect(screen.getByRole('dialog', { name: 'Fix panel 2' })).toBeTruthy();
+    render(<PanelPickLayer studio={makeStudio(doc, { caps: BYOK_CAPS })} page={doc.pages[0]} byok onClose={vi.fn()} initialPanelId={PANEL} initialTab="fix" />);
+    const sheet = await screen.findByTestId('panel-sheet');
+    expect(within(sheet).getAllByTestId('panel-fixes')).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: 'Panel 2' })).toBeTruthy();
+    expect(screen.queryByTestId('panel-fix-host')).toBeNull();
   });
 });
 
-describe('Pages board: Fix a panel', () => {
-  it('a drawn page card offers "Fix a panel"; its targets sit over the art and never open the editor', async () => {
+describe('Pages board: Change a panel', () => {
+  it('a drawn page card offers "Change a panel"; its targets sit over the art and never open the editor', async () => {
     const doc = drawnDoc();
     const studio = makeStudio(doc, { caps: BYOK_CAPS });
     render(<PagesTab studio={studio} doc={doc} />);
     const page1 = screen.getByRole('article', { name: 'Page 1' });
     // Only drawn pages offer it (page 2 is only planned).
-    expect(within(screen.getByRole('article', { name: 'Page 2' })).queryByTestId('fix-a-panel')).toBeNull();
-    const toggle = within(page1).getByTestId('fix-a-panel');
-    expect(toggle.getAttribute('aria-label')).toBe('Fix a panel on page 1');
+    expect(within(screen.getByRole('article', { name: 'Page 2' })).queryByTestId('change-a-panel')).toBeNull();
+    const toggle = within(page1).getByTestId('change-a-panel');
+    expect(toggle.getAttribute('aria-label')).toBe('Change a panel on page 1');
     // Only the page cards carry the card id prefix (the breadcrumb and the parts tree find a card by it).
     expect(Array.from(document.querySelectorAll('[id^="board-page-card-"]')).every((el) => el.getAttribute('role') === 'article' || el.tagName === 'ARTICLE')).toBe(true);
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(toggle);
     const layer = await within(page1).findByTestId('panel-pick');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.getAttribute('aria-label')).toBe('Done fixing panels on page 1');
-    fireEvent.click(within(layer).getByRole('button', { name: 'Fix panel 2' }));
+    expect(toggle.getAttribute('aria-label')).toBe('Done changing panels on page 1');
+    fireEvent.click(within(layer).getByRole('button', { name: 'Change panel 2' }));
     expect(studio.openPage).not.toHaveBeenCalled();
-    await screen.findByTestId('panel-fix-host');
-    fireEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+    await screen.findByTestId('panel-sheet');
+    fireEvent.click(screen.getByTestId('direct-tab-fix'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Brighter' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
     expect(actCalls(studio)[0]).toMatchObject({ type: 'fix_panel', pageId: PAGE, panelId: PANEL, mode: 'fix', quotedUsd: expect.any(Number) });
     expect(studio.openPage).not.toHaveBeenCalled();
   });
 
-  it('Escape on a target leaves pick mode with focus back on the "Fix a panel" toggle, not the page body', async () => {
+  it('Escape on a target leaves pick mode with focus back on the "Change a panel" toggle, not the page body', async () => {
     const doc = drawnDoc();
     render(<PagesTab studio={makeStudio(doc, { caps: BYOK_CAPS })} doc={doc} />);
     const page1 = screen.getByRole('article', { name: 'Page 1' });
-    const toggle = within(page1).getByTestId('fix-a-panel');
+    const toggle = within(page1).getByTestId('change-a-panel');
     fireEvent.click(toggle);
     const layer = await within(page1).findByTestId('panel-pick');
-    const target = within(layer).getByRole('button', { name: 'Fix panel 1' });
+    const target = within(layer).getByRole('button', { name: 'Change panel 1' });
     expect(document.activeElement).toBe(target);
     fireEvent.keyDown(target, { key: 'Escape' });
     expect(within(page1).queryByTestId('panel-pick')).toBeNull();
@@ -425,7 +418,7 @@ describe('Pages board: Fix a panel', () => {
       }
     });
 
-    it('the compact card offers "Fix a panel" too; a target opens the fixes as a bottom sheet with a short hint', async () => {
+    it('the compact card offers "Change a panel" too; a target opens the Panel sheet as a bottom sheet with a short hint', async () => {
       const doc = drawnDoc();
       const studio = makeStudio(doc, { caps: BYOK_CAPS });
       render(
@@ -435,14 +428,14 @@ describe('Pages board: Fix a panel', () => {
       );
       const page1 = screen.getByRole('article', { name: 'Page 1' });
       expect(page1.getAttribute('data-density')).toBe('compact');
-      fireEvent.click(within(page1).getByTestId('fix-a-panel'));
+      fireEvent.click(within(page1).getByTestId('change-a-panel'));
       const layer = await within(page1).findByTestId('panel-pick');
       expect(within(layer).getByTestId('panel-pick-hint').textContent).toBe('Tap a panel.');
-      fireEvent.click(within(layer).getByRole('button', { name: 'Fix panel 2' }));
+      fireEvent.click(within(layer).getByRole('button', { name: 'Change panel 2' }));
       expect(studio.openPage).not.toHaveBeenCalled();
-      const host = await screen.findByTestId('panel-fix-host');
-      expect(within(host).getAllByTestId('panel-fixes')).toHaveLength(1);
-      expect(screen.getByRole('dialog', { name: 'Fix panel 2' })).toBeTruthy();
+      const sheet = await screen.findByTestId('panel-sheet');
+      expect(within(sheet).getByTestId('direct-panel').getAttribute('data-panel')).toBe('2');
+      expect(screen.getByRole('dialog', { name: 'Panel 2' })).toBeTruthy();
     });
   });
 });

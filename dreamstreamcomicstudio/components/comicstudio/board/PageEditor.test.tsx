@@ -290,14 +290,22 @@ describe('PageEditor', () => {
     expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'edit_page', regionShape: 'ellipse', region: expect.any(Object) }));
   });
 
-  it('edits the panel shot and camera angle without calling the image model', () => {
+  it('edits the panel shot and camera angle from the Panel sheet without calling the image model (VIS-1)', async () => {
     const { studio } = open();
     const panel = within(screen.getByRole('region', { name: 'Panel 1' }));
-    fireEvent.click(panel.getByText('Camera'));
-    fireEvent.change(panel.getByLabelText('Shot size'), { target: { value: 'close_up' } });
-    fireEvent.change(panel.getByLabelText('Camera angle'), { target: { value: 'low angle' } });
-    expect(studio.patch).toHaveBeenCalledWith([{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: { shot: 'close_up' } }]);
-    expect(studio.patch).toHaveBeenCalledWith([{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: { angle: 'low angle' } }]);
+    fireEvent.click(panel.getByRole('button', { name: /Camera, mood and people/ }));
+    const sheet = await screen.findByTestId('panel-sheet');
+    fireEvent.click(within(sheet).getByTestId('direct-tab-camera'));
+    fireEvent.click(within(sheet).getByRole('radio', { name: /^Close-up/ }));
+    expect(studio.patch).toHaveBeenCalledWith(
+      [{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: { shot: 'close_up', userSet: { camera: true } } }],
+      expect.objectContaining({ undo: true, label: 'Close-up on panel 1' })
+    );
+    fireEvent.click(within(sheet).getByRole('radio', { name: /^From below/ }));
+    expect(studio.patch).toHaveBeenCalledWith(
+      [{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: expect.objectContaining({ angle: 'low angle' }) }],
+      expect.objectContaining({ undo: true })
+    );
     expect(studio.act).not.toHaveBeenCalled();
   });
 

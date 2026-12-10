@@ -4,7 +4,7 @@ import { normalizeDoc, pageSpecHash, isPageStale, panelUserSetOf, planInputHashO
 import { applyOps } from '../ops';
 import { partsOf } from '../parts';
 import { staleReasons } from '../anchors';
-import { layoutAudienceOf } from '../composition/audience';
+import { layoutAudienceOf, type LayoutCaps } from '../composition/audience';
 import { historyV5Doc } from '../history/__fixtures__/books';
 import { ANGLES, FACES, GAZES, MOODS, PICK_IDS, POSES, SHOTS, SHOT_LADDER, sanitizePicks, shotStep, STAGE_COLS, STAGE_ROWS } from './vocab';
 import { directEdit, type DirectChange } from './ops';
@@ -25,7 +25,7 @@ const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (_k, x) => (
 const T = (panel = 2) => ({ pageId: 'pg_1', panelId: `pg_1_p${panel}` });
 const apply = (doc: ComicDoc, change: DirectChange, panel = 2): ComicDoc => {
   const r = directEdit(doc, T(panel), change);
-  if (!r.ok) throw new Error(r.reason);
+  if (r.ok === false) throw new Error(r.reason);
   return applyOps(doc, r.ops);
 };
 const partsLetters = (before: ComicDoc, after: ComicDoc, panelId: string): string[] => {
@@ -232,7 +232,7 @@ describe('who gets the big-picture controls', () => {
       { ...base, brief: { ...base.brief, audience: 'kids 6-8' } },
       { ...base, settings: { ...base.settings, voice: 'simple' as const } }
     ];
-    const capsList = [null, { ratingCeiling: 'PG' as const }, { ratingCeiling: 'R' as const }, { youngCreator: true }, { simple: true }, { simple: false }];
+    const capsList: LayoutCaps[] = [null, { ratingCeiling: 'PG' }, { ratingCeiling: 'PG-13' }, { youngCreator: true }, { simple: true }, { simple: false }];
     for (const doc of docs) for (const caps of capsList) expect(kidsControlsOf(doc, caps)).toBe(layoutAudienceOf(doc, caps));
   });
 
@@ -241,7 +241,7 @@ describe('who gets the big-picture controls', () => {
     const big = controlsProfile({ youngCreator: true }, doc, { widthClass: 'expanded' });
     expect(big).toMatchObject({ variant: 'big', perRow: 4, target: 56, lens: false, scope: false, stage: false, keys: false });
     expect(big.tabs).toEqual(['camera', 'people', 'mood']);
-    const full = controlsProfile({ ratingCeiling: 'R' }, doc, { widthClass: 'expanded', coarse: false });
+    const full = controlsProfile({ ratingCeiling: 'PG-13' }, doc, { widthClass: 'expanded', coarse: false });
     expect(full).toMatchObject({ variant: 'full', lens: true, keys: true });
     expect(full.tabs).toEqual(['camera', 'mood', 'people', 'fix']);
   });

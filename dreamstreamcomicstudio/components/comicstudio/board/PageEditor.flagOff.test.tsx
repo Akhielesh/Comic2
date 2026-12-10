@@ -28,6 +28,11 @@
 //
 // fn-effects (deliberate, flag-independent, refreshed): a drawn page's Page actions offer "Effects · Free" (the Effects
 // drawer, for everyone). Pinned by board/PageEditor.effects.test.tsx and editor/assets/EffectsDrawer.test.tsx.
+//
+// VIS-1 (deliberate, flag-independent, refreshed): the drawn page card's "Fix a panel" is "Change a panel" (a target on
+// every panel opens its Panel sheet), and each panel's Camera <details> in the editor is one "Camera, mood and people"
+// button that opens the Panel sheet. Pinned by layout/PanelFixes.test.tsx, layout/direct/DirectPanel.test.tsx and
+// board/PageEditor.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

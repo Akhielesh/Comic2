@@ -32,6 +32,7 @@ import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { loadProExtras } from '../lettering/pro/proExtras';
 import { useViewHidden } from '../editor/layers/viewHidden';
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -177,6 +178,8 @@ import { EffectsButton } from './EffectsEntry';
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
 const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
+// VIS-1: the Panel sheet (camera, mood, people and the quick fixes as pictures), loaded on first use.
+const PanelSheet = React.lazy(() => import('../layout/direct/PanelSheet'));
 /** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 /** Drawn to the layout (LAY-2): the page's notice after a drawing into cells, loaded when the page has one. */
@@ -378,10 +381,6 @@ const CORNERS: { id: Corner; label: string; x: 0 | 1; y: 0 | 1 }[] = [
 ];
 const MARK_NUDGE = 0.01;
 type MarkShape = 'box' | 'circle';
-const CAMERA_ANGLES = [
-  ['', 'Auto'], ['eye level', 'Eye level'], ['low angle', 'Low angle'], ['high angle', 'High angle'],
-  ["bird's-eye view", 'Bird’s-eye view'], ["worm's-eye view", 'Worm’s-eye view'], ['dutch tilt', 'Dutch tilt']
-] as const;
 
 /**
  * Mark-up: drag a box on the art (one finger on touch; a second finger cancels it and pinches instead).
@@ -714,7 +713,9 @@ const PanelEditor: React.FC<{
   onSelectLine: (id: string | null) => void;
   patch: (ops: DocOp[]) => void;
   edition?: { lang: string; texts: Record<string, string | undefined>; onCommit(lineId: string, text: string): void };
-}> = ({ doc, page, panel, selectedLine, onSelectLine, patch, edition }) => {
+  /** Open the Panel sheet on this panel (VIS-1), beside the button that asked. */
+  onDirect?: (panelId: string, anchor: HTMLElement) => void;
+}> = ({ doc, page, panel, selectedLine, onSelectLine, patch, edition, onDirect }) => {
   const [added, setAdded] = useState<string | null>(null);
   const addLine = () => {
     const id = newId('ln');
@@ -742,34 +743,23 @@ const PanelEditor: React.FC<{
           {panel.castIds.length ? ` · ${panel.castIds.map((id) => castName(doc, id)).join(', ')}` : ' · no one'}
         </p>
       </header>
-      {!edition && (
-        <details className="mb-1.5 min-w-0 text-[12px]">
-          <summary className="w-fit cursor-pointer py-1.5 text-[var(--ds-ink)] coarse:min-h-[44px] coarse:py-3">Camera</summary>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex min-w-0 flex-col gap-1 text-[var(--ds-muted)]">
-              Shot size
-              <select
-                className={cx(SELECT_CLS, 'min-w-0')}
-                value={panel.shot}
-                onChange={(event) => patch([{ op: 'panel', pageId: page.id, id: panel.id, patch: { shot: event.target.value as Panel['shot'] } }])}
-              >
-                {Object.entries(SHOT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <label className="flex min-w-0 flex-col gap-1 text-[var(--ds-muted)]">
-              Camera angle
-              <select
-                className={cx(SELECT_CLS, 'min-w-0')}
-                value={panel.angle ?? ''}
-                onChange={(event) => patch([{ op: 'panel', pageId: page.id, id: panel.id, patch: { angle: event.target.value || null } as Partial<Panel> }])}
-              >
-                {CAMERA_ANGLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                {panel.angle && !CAMERA_ANGLES.some(([value]) => value === panel.angle) && <option value={panel.angle}>{panel.angle}</option>}
-              </select>
-            </label>
-          </div>
-          <p className="mt-1 text-[var(--ds-muted)]">Saved to the panel plan and used the next time the page is drawn.</p>
-        </details>
+      {!edition && onDirect && (
+        // VIS-1: the panel's camera, light and people as pictures (the Panel sheet), one free edit per tap.
+        <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+          <GhostButton
+            size="xs"
+            aria-haspopup="dialog"
+            data-testid={`direct-open-${panel.n}`}
+            onClick={(e) => onDirect(panel.id, e.currentTarget)}
+          >
+            <Camera className="h-3 w-3 shrink-0" aria-hidden /> Camera, mood and people
+          </GhostButton>
+          <span className="min-w-0 truncate text-[var(--ds-muted)]">
+            {SHOT_LABEL[panel.shot] || panel.shot}
+            {panel.angle ? ` · ${panel.angle}` : ''}
+            {panel.mood ? ` · ${panel.mood}` : ''}
+          </span>
+        </div>
       )}
       <InlineField
         label={`Panel ${panel.n} action`}
@@ -846,6 +836,17 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const [editIntent, setEditIntent] = useState<'describe' | 'add' | 'replace' | 'remove'>('describe');
   const [panelN, setPanelN] = useState<number | undefined>(undefined);
   const [lettering, setLettering] = useState(true);
+  // VIS-1: the Panel sheet, opened from a panel's "Camera, mood and people" (focus goes back to that button on close).
+  const [directPanelId, setDirectPanelId] = useState<string | null>(null);
+  const directAnchor = useRef<HTMLElement | null>(null);
+  const openDirect = useCallback((panelId: string, anchor: HTMLElement) => {
+    directAnchor.current = anchor;
+    setDirectPanelId(panelId);
+  }, []);
+  const closeDirect = useCallback(() => {
+    setDirectPanelId(null);
+    directAnchor.current?.focus({ preventScroll: true });
+  }, []);
   const [stageRef, stage] = useElementSize<HTMLDivElement>();
   /** The stage's fit box with no sheet over it (the image variant is chosen from this, never the shrunk stage). */
   const [restingStageRef, restingStage] = useElementSize<HTMLDivElement>();
@@ -2625,9 +2626,15 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               onSelectLine={selectFromTools}
               patch={patch}
               edition={lang ? { lang, texts: editionTexts, onCommit: onEditionText } : undefined}
+              onDirect={openDirect}
             />
           ))}
         </div>
+        {directPanelId && (
+          <Suspense fallback={null}>
+            <PanelSheet open onClose={closeDirect} studio={studio} pageId={sourcePage.id} panelId={directPanelId} anchorRef={directAnchor} />
+          </Suspense>
+        )}
       </section>
     </>
   );

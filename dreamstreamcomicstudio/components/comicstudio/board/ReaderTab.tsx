@@ -849,6 +849,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <React.Suspense fallback={null}>
           <StoryboardReader
             studio={studio}
+            directStudio={studio}
             doc={doc}
             language={L.slot}
             onExit={() => setStoryboard(false)}

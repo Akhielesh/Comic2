@@ -273,14 +273,14 @@ export const PageCard: React.FC<{
     studio.openPage(page.id);
   };
   const scriptView = !compact && (status === 'planned' || status === 'empty' || (drawn && showScript));
-  // "Fix a panel": targets over the art, one tap opens that panel's quick fixes (any drawn, servable page card; on a
-  // phone's compact card the fixes open in the bottom sheet).
+  // "Change a panel" (VIS-1): a target over every panel of the art; one tap opens that panel's Panel sheet (camera, mood,
+  // people and the quick fixes; any drawn, servable page card; on a phone's compact card it opens as a bottom sheet).
   const [picking, setPicking] = useState(false);
   const canPick = drawn && !blocked && !waiting && !scriptView && page.panels.length > 0;
   // Open pick mode stays through a fix's drawing (its sheet says "Fixing panel 2"); it never starts on a busy page.
   const pickOn = picking && canPick;
   // Its own prefix: an id that starts with the card's would read as another page card (`[id^="board-page-card-"]`).
-  const pickToggleId = `fix-a-panel-${page.id}`;
+  const pickToggleId = `change-a-panel-${page.id}`;
   // Escape on a target: focus goes back to the toggle (still there: open pick mode keeps it) before the layer unmounts.
   const closePick = () => {
     document.getElementById(pickToggleId)?.focus({ preventScroll: true });
@@ -533,8 +533,8 @@ export const PageCard: React.FC<{
         {mismatch && <FitButton studio={studio} target={target} want={mismatch.want} disabled={busy} short={compact} />}
         {!compact && <VersionsButton studio={studio} target={target} label={`Page ${page.n}`} />}
         {canPick && (pickOn || !busy) && (
-          <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="fix-a-panel" aria-label={pickOn ? `Done fixing panels on page ${page.n}` : `Fix a panel on page ${page.n}`}>
-            {pickOn ? 'Done' : 'Fix a panel'}
+          <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="change-a-panel" aria-label={pickOn ? `Done changing panels on page ${page.n}` : `Change a panel on page ${page.n}`}>
+            {pickOn ? 'Done' : 'Change a panel'}
           </GhostButton>
         )}
         {editable && !compact && !scriptView && (
