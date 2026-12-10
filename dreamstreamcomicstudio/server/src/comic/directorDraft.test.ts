@@ -130,7 +130,7 @@ describe('the explicitly requested director draft', () => {
     doc.directorDraft = { status: 'planning', idea };
     doc.settings.confirm = 'never';
     const session = newSession(doc);
-    await runDirectorDraft(testContext(session, { caps: { ...DEFAULT_CAPS, admin: true } }), lines);
+    await runDirectorDraft(testContext(session, { caps: { ...DEFAULT_CAPS, admin: true, composedPages: true } }), lines);
     expect(vi.mocked(writePagePlan).mock.calls[1][0].doc.format).toMatchObject({ layoutFamily: 'quiet', pageAspect: '4:5' });
   });
 

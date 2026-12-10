@@ -60,10 +60,11 @@ export const kidsFamiliesFor = (kind: ComicKind | undefined): readonly LayoutFam
 
 /**
  * Composed pages are on for this person (owner decisions 12 and 22): their new comics start with a layout family and
- * "Start a comic like this" carries its Layout line. Composed pages ship to admins; everyone else's new comics stay
- * Classic, exactly as before (no family, today's plan). The one switch for who gets them.
+ * "Start a comic like this" carries its Layout line, compositions can be picked, and composed pages are drawn into their
+ * cells (LAY-2). COMIC_COMPOSED_PAGES (off | admins | all; capabilities.ts) decides, through caps.composedPages;
+ * everyone else's new comics stay Classic, exactly as before (no family, today's plan). The one switch for who gets them.
  */
-export const composedPagesOn = (caps: { admin?: boolean } | null | undefined): boolean => caps?.admin === true;
+export const composedPagesOn = (caps: { composedPages?: boolean } | null | undefined): boolean => caps?.composedPages === true;
 
 /** A page aspect ("2:3") as width / height. */
 export const aspectValue = (a: AspectRatio | string | undefined): number => {

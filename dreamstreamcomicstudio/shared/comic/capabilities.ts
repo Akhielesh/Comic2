@@ -80,6 +80,10 @@ export interface StudioCaps {
   /** Page 1 that missed the drawings in Exactly pauses the run (COMIC_STYLE_PAUSE, off | admins | all; off: a note, the
    *  run goes on). Absent = off. */
   stylePause?: boolean;
+  // --- Composed pages (page-compositions.md; LAY-2). Optional: absent = off (an older server) ---
+  /** Composed pages: the Director's and the Layout sheet's compositions, drawn into borderless cells
+   *  (COMIC_COMPOSED_PAGES, off | admins | all). */
+  composedPages?: boolean;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */
@@ -327,3 +331,16 @@ export const stylePauseCapsFromEnv = (env: Readonly<Record<string, string | unde
 
 /** A page-1 miss pauses the run for these caps (absent = off: a note only). */
 export const stylePauseOn = (caps: Pick<StudioCaps, 'stylePause'> | null | undefined): boolean => caps?.stylePause === true;
+
+// --- Composed pages (page-compositions.md § Drawn to the layout; LAY-2) ---
+
+/** The server env var behind composed pages (compositions, drawing into cells, re-crops). */
+export const COMPOSED_PAGES_ENV = 'COMIC_COMPOSED_PAGES';
+/** Unset = admins, exactly LAY-1's admin-only gate; production names `admins` in api-proxy/wrangler.jsonc and moves to
+ *  `all` after the owner's eval. */
+export const COMPOSED_PAGES_FLAG_DEFAULT: FlagStage = 'admins';
+
+/** caps.composedPages for one user, from the server env (access.ts studioCapsFor). */
+export const composedPagesCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'composedPages'>> => ({
+  composedPages: stageAllows(parseFlagStage(env[COMPOSED_PAGES_ENV], COMPOSED_PAGES_FLAG_DEFAULT), isAdmin)
+});
