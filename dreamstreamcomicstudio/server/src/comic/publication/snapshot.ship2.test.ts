@@ -210,3 +210,64 @@ describe('the content fingerprint sees the published layout', () => {
     expect(contentFingerprint(guide, ['en'])).toBe(fp);
   });
 });
+
+describe('a page drawn into shaped cells in the public snapshot (LAY-2): shapes, edges and shadow only', () => {
+  const shaped = (inFrames = true): ComicDoc => {
+    const doc = panelized();
+    const ids = doc.pages[0].panels.map((p) => p.id);
+    doc.pages[0] = {
+      ...doc.pages[0],
+      artMode: inFrames ? 'panels' : undefined,
+      composition: {
+        id: 'slant-trio',
+        v: 1,
+        by: 'director',
+        beat: 'action',
+        params: { hero: 1 },
+        shapes: { [ids[0]]: { kind: 'poly', pts: [0, 0, 1, 0, 1, 0.8, 0, 1] }, pn_not_here: { kind: 'ellipse' } },
+        edges: { [ids[1]]: 'open' },
+        shadow: { dx: 0.01, dy: 0.012, color: '#112233' }
+      }
+    };
+    return doc;
+  };
+
+  it('copies the catalog id, the shapes, edges and shadow keyed by this page’s panels — never who chose it, the beat or params', () => {
+    const doc = shaped();
+    const ids = doc.pages[0].panels.map((p) => p.id);
+    const page = snap(doc).snapshot.pages[0];
+    expect(page.composition).toEqual({
+      id: 'slant-trio',
+      v: 1,
+      by: 'person',
+      shapes: { [ids[0]]: { kind: 'poly', pts: [0, 0, 1, 0, 1, 0.8, 0, 1] } },
+      edges: { [ids[1]]: 'open' },
+      shadow: { dx: 0.01, dy: 0.012, color: '#112233' }
+    });
+    const json = JSON.stringify(page);
+    for (const word of ['director', 'beat', 'params', 'hero', 'pn_not_here']) expect(json).not.toContain(word);
+  });
+
+  it('a page shown as drawn, or a composition with nothing to draw, publishes no composition', () => {
+    expect(snap(shaped(false)).snapshot.pages[0].composition).toBeUndefined();
+    const plain = panelized();
+    plain.pages[0] = { ...plain.pages[0], composition: { id: 'three-tiers', v: 1, by: 'director' } };
+    expect(snap(plain).snapshot.pages[0].composition).toBeUndefined();
+    expect(snap(plain).snapshot.pages[0]).toEqual(snap(panelized()).snapshot.pages[0]);
+  });
+
+  it('the content fingerprint sees a shape change on a page shown in frames, and nothing else of the composition', () => {
+    const base = shaped();
+    const fp = (d: ComicDoc) => contentFingerprint(d, ['en']);
+    const moved = shaped();
+    moved.pages[0].composition = { ...moved.pages[0].composition!, shadow: { dx: -0.01, dy: 0.012, color: '#112233' } };
+    expect(fp(moved)).not.toBe(fp(base));
+    const rebeat = shaped();
+    rebeat.pages[0].composition = { ...rebeat.pages[0].composition!, beat: 'talk', by: 'person' };
+    expect(fp(rebeat)).toBe(fp(base));
+    const plain = panelized();
+    const named = panelized();
+    named.pages[0] = { ...named.pages[0], composition: { id: 'three-tiers', v: 1, by: 'director' } };
+    expect(fp(named)).toBe(fp(plain));
+  });
+});
