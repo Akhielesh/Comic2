@@ -4,7 +4,7 @@
 
 import crypto from 'node:crypto';
 import { aspectRatioOf } from '../../../shared/comic/models.js';
-import { createEmptyDoc, emptyRender, type AspectRatio, type AssetRef, type ComicDoc, type Page, type RefAsset } from '../../../shared/comic/doc.js';
+import { createEmptyDoc, emptyRender, type AspectRatio, type AssetRef, type Box, type ComicDoc, type Page, type RefAsset } from '../../../shared/comic/doc.js';
 import type { StudioEvent } from '../../../shared/comic/events.js';
 import type { StudioCaps } from '../../../shared/comic/capabilities.js';
 import { REF_LIMITS, UPLOAD_MIME } from '../../../shared/comic/refs.js';
@@ -98,6 +98,8 @@ export interface FakeAssetStore extends AssetStore {
   encodeSize: { w: number; h: number };
   crops: { path: string; aspect?: string }[];
   fits: { path: string; aspect: AspectRatio; mode: string }[];
+  /** PUB-1: cropArt calls (a cover cut from a page). */
+  cuts: { path: string; box: Box }[];
   quarantined: { path: string; reason: string; quarantinePath: string }[];
   /** restoreQuarantined calls that brought an object back (appeal cleared / moderator restore); a no-op repeat is not logged. */
   restored: { quarantinePath: string; originalPath: string }[];
@@ -172,6 +174,7 @@ export function fakeAssetStore(opts: { restoreQuarantined?: boolean } = {}): Fak
     encodeSize: { w: 1024, h: 1024 },
     crops: [],
     fits: [],
+    cuts: [],
     quarantined: [],
     restored: [],
     removed: [],
@@ -209,6 +212,14 @@ export function fakeAssetStore(opts: { restoreQuarantined?: boolean } = {}): Fak
       store.crops.push({ path, ...(aspect ? { aspect } : {}) });
       const side = aspect === '3:4' ? { w: 768, h: 1024 } : aspect === '4:3' ? { w: 1024, h: 768 } : { w: 1024, h: 1024 };
       return { path: out, source: 'derived', at: Date.now(), derivedFrom: path, ...side } as RefAsset;
+    },
+    async cropArt({ userId, projectId, path, box }) {
+      const source = await store.loadDataUrl(path);
+      n += 1;
+      const out = `u/${userId}/p/${projectId}/img/cut-${n}.webp`;
+      store.files.set(out, source);
+      store.cuts.push({ path, box });
+      return { path: out, source: 'derived', at: Date.now(), derivedFrom: path, w: 1024, h: 1536 } as AssetRef;
     },
     async fitToAspect({ userId, projectId, path, aspect, mode }) {
       const source = await store.loadDataUrl(path);

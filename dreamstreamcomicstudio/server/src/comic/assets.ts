@@ -1354,6 +1354,17 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     return ref;
   };
 
+  const cropArt: NonNullable<AssetStore['cropArt']> = async ({ userId, projectId, path, box }) => {
+    assertDerivableSource(path, userId);
+    const { buffer } = await readBytes(path);
+    const { encoded } = await cropImage(buffer, { box });
+    // The comic's art lane (never a reference lane): the cut is page art, so it publishes like any drawn art.
+    const stored = await storeEncoded({ userId, projectId, encoded, reference: false, registrySource: 'derived' });
+    const ref: AssetRef = { path: stored.path, source: 'derived', at: Date.now(), w: encoded.w, h: encoded.h, derivedFrom: path };
+    if (stored.variants.length) ref.variants = stored.variants;
+    return ref;
+  };
+
   const ensureVariants: AssetStore['ensureVariants'] = async (asset) => {
     const path = asset?.path;
     if (!path || !canHaveVariants(path)) return [];
@@ -1568,6 +1579,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     dHash: dHashImage,
     cropRef,
     fitToAspect,
+    cropArt,
     ensureVariants,
     quarantine,
     restoreQuarantined,
@@ -1752,6 +1764,13 @@ export function createMemoryAssetStore(): MemoryAssetStore {
       const encoded = await deriveFitToAspect(bytesOf(path), aspect, mode);
       counter += 1;
       const out = isReferencePath(path) ? buildRefPath(userId, projectId, `mem-fit-${counter}`) : nextPath(userId, projectId);
+      const variants = await storeBuffer(out, encoded.buffer, encoded.w);
+      return { path: out, source: 'derived', at: Date.now(), w: encoded.w, h: encoded.h, derivedFrom: path, ...(variants.length ? { variants } : {}) };
+    },
+    async cropArt({ userId, projectId, path, box }) {
+      assertDerivableSource(path, userId);
+      const { encoded } = await cropImage(bytesOf(path), { box });
+      const out = nextPath(userId, projectId);
       const variants = await storeBuffer(out, encoded.buffer, encoded.w);
       return { path: out, source: 'derived', at: Date.now(), w: encoded.w, h: encoded.h, derivedFrom: path, ...(variants.length ? { variants } : {}) };
     },
