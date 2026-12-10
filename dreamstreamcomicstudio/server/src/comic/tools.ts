@@ -1087,6 +1087,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       (args) => {
         const raw: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(args)) if (k !== 'confirm' && v !== undefined && v !== null && v !== '') raw[k] = v;
+        // The page family is arrange_book's alone (offered only with composed pages on), never a format field said here.
+        delete raw.layoutFamily;
+        delete raw.layoutVariety;
         if (typeof raw.pageCount === 'string') raw.pageCount = int(raw.pageCount);
         if (raw.panelsPerPage !== undefined && raw.panelsPerPage !== 'auto') {
           raw.panelsPerPage = int(raw.panelsPerPage);
