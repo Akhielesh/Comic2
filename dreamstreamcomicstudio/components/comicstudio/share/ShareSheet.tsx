@@ -23,6 +23,12 @@
 // A young creator (caps.youngCreator; KID-4, simple-creation.md § Sharing): publishDefaultsFor gives the same family link,
 // preselected on a comic never published, the creator's name kept off (no "Show my username"), and one more step before
 // the Library, on a first publish too: "Everyone can read this. Check with a grown-up first."
+//
+// The release look (PUB-1, docs/features/publishing-releases.md): before a first publish, "Make it look great" designs the
+// cover title and the link card from this comic's own art (free; folded to one "Look · …" row); a kid's sheet instead
+// offers "Pick your favourite picture" (three parts of their pages). A live comic keeps the same row ("Change" reopens
+// it; readers see a change after Update). The first publish ends on the published moment: the cover on a shelf in its
+// art's colour, WhatsApp and Email beside the link card. The publish folder loads on first use (no first-load weight).
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -48,6 +54,11 @@ import { comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl,
 import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { audienceOf } from '../publish/publishFlowModel';
+
+const LookDesigner = React.lazy(() => import('../publish/LookDesigner'));
+const KidsPicturePick = React.lazy(() => import('../publish/KidsPicturePick'));
+const PublishedMoment = React.lazy(() => import('../publish/PublishedMoment'));
 
 export interface ShareSheetProps {
   studio: StudioController;
@@ -211,6 +222,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const [adding, setAdding] = useState(false);
   // A handmade book: the family said "Share with the name in it" (this time the sheet is open).
   const [nameOk, setNameOk] = useState(false);
+  // PUB-1: the first publish just landed (the published moment shows until Done or the sheet closes).
+  const [moment, setMoment] = useState(false);
   const preselected = useRef(false);
   const ff = useFormFactor();
   const checkSeq = useRef(0);
@@ -259,6 +272,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     setConfirm(null);
     setFallbackUrl(null);
     setNameOk(false);
+    setMoment(false);
     preselected.current = false;
     checkComic();
     return () => {
@@ -350,19 +364,21 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   );
 
   const run = useCallback(
-    async (work: () => Promise<PublicationOwnerView | null>) => {
-      if (!doc) return;
+    async (work: () => Promise<PublicationOwnerView | null>): Promise<boolean> => {
+      if (!doc) return false;
       setBusy(true);
       setError(null);
       try {
         await after(await work());
         setPublishAs(null);
         setConfirm(null);
+        return true;
       } catch (err) {
         setError((err as Error)?.message || 'That didn’t work. Nothing changed — try again.');
         // A refusal can still teach us something (the safety check records which page it
         // blocked): refresh readiness so "Publish without page N" can appear right away.
         studio.refreshPublication().catch(() => undefined);
+        return false;
       } finally {
         setBusy(false);
       }
@@ -459,7 +475,18 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   libraryStart.current = () => {
     if (current !== 'public') choose('public');
   };
-  const publish = (request: PublishRequest) => void run(() => publishComic(doc.id, request));
+  // A first publish (never live before) ends on the published moment.
+  const publish = (request: PublishRequest) => {
+    const first = !published && !view?.slug;
+    void run(() => publishComic(doc.id, request)).then((ok) => ok && first && setMoment(true));
+  };
+  const kid = audienceOf(studio.caps) === 'kid';
+  const lookPart = (live: boolean) =>
+    suspended ? null : (
+      <React.Suspense fallback={null}>
+        {kid && !live ? <KidsPicturePick studio={studio} doc={doc} view={view} disabled={busy} /> : <LookDesigner studio={studio} doc={doc} view={view} disabled={busy} />}
+      </React.Suspense>
+    );
   // Pages the owner already left out (consented exclusions) stay out of an Update while publishing would
   // still refuse them (blocked, or listed as not publishable): the gate keeps a blocked verdict. A page
   // redrawn since (clean or not checked yet) goes back in, and the gate decides on the redraw.
@@ -499,7 +526,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
       : layout === 'side'
         ? 'inset-y-0 right-0 w-[min(420px,100vw)] rounded-l-2xl pb-[max(12px,env(safe-area-inset-bottom))]'
         : layout === 'wide'
-          ? 'left-1/2 top-1/2 max-h-[85dvh] w-[min(760px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl'
+          ? publishAs && !live
+            ? 'left-1/2 top-1/2 max-h-[85dvh] w-[min(960px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl'
+            : 'left-1/2 top-1/2 max-h-[85dvh] w-[min(760px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl'
           : 'left-1/2 top-1/2 max-h-[85dvh] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl';
   const segmentStyle: React.CSSProperties | undefined =
     segmentLeft !== null && layout !== 'bottom' ? { left: segmentLeft + 16, right: 16, width: 'auto', transform: 'translateY(-50%)', top: '50%' } : undefined;
@@ -669,6 +698,11 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
 
   const controls = (
     <div className="min-w-0 space-y-4">
+      {moment && live && view && !publishAs && (
+        <React.Suspense fallback={null}>
+          <PublishedMoment view={view} title={publishedTitle} coverUrl={view.card?.coverUrl} shelfColour={doc.style?.palette?.[0]} family={defaults.familyLink && current !== 'public'} linkButtons={false} onDone={() => setMoment(false)} />
+        </React.Suspense>
+      )}
       {linkFirst}
       {visibilityControl}
       {visibilityHints}
@@ -676,6 +710,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
         <p className={`m-0 rounded-xl border px-3 py-2 text-[13px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>{view.suspendedReason}</p>
       )}
       {(confirm === 'unpublish' || confirm === 'public' || confirm === 'grownup') && confirmBox}
+      {publishAs && !live && lookPart(false)}
       {publishAs ? (
         <PublishPanel
           doc={doc}
@@ -758,6 +793,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
               </button>
             </div>
           )}
+          {live && view && !moment && lookPart(true)}
           {live && view && (
             // Settings the server changes in place (PATCH): the link, the snapshot and readers' places stay.
             <section aria-label="Link settings" className="min-w-0">

@@ -29,8 +29,8 @@ const card = (over: Partial<PublishCardData> = {}): PublishCardData => ({ type: 
 afterEach(() => vi.clearAllMocks());
 
 describe('PublishCard', () => {
-  it('registers the publish/share cards and the header slot', () => {
-    expect(feature.cards?.map((c) => c.type)).toEqual(['publish', 'share']);
+  it('registers the publish/share cards, the release look card (PUB-1) and the header slot', () => {
+    expect(feature.cards?.map((c) => c.type)).toEqual(['publish', 'share', 'release_look']);
     expect(feature.headerSlots?.map((s) => s.id)).toEqual(['share']);
   });
 

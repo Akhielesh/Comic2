@@ -1738,6 +1738,8 @@ const OriginalLooksShowcase = React.lazy(() => import('../comicstudio/style/Orig
 const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandGallery'));
 /** Page layouts: the Layout sheet (undrawn, drawn with Redraw's price, kids), the page family sheet and the layout card in chat (synthetic comic only). */
 const LayoutShowcase = React.lazy(() => import('../comicstudio/layout/LayoutGallery'));
+/** Publishing a release: the six link-card designs, Make it look great, the kids' picture pick, the published moment and the release look card (synthetic comic only). */
+const PublishShowcase = React.lazy(() => import('../comicstudio/publish/PublishGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1917,6 +1919,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the page layout demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the page layouts showcase" />}>
           <LayoutShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Publishing a release: the link card in six designs drawn from the comic’s own art (Cover, Poster, Panel, Quote, Issue, Peek inside), “Make it look great” with the cover’s title look, kicker and badge and the messenger preview with its square guide, the kids’ “Pick your favourite picture”, the published moment on its shelf, and the Director’s release look card with its Undo. Free; nothing spends.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the publishing demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the publishing showcase" />}>
+          <PublishShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>
