@@ -123,6 +123,25 @@ export function bookSpreads(slots: BookSlot[], firstPageRight: boolean): number[
   return spreads;
 }
 
+/**
+ * The side of an open book a page falls on, as the readers' two-page spreads show it (immersive/readerLayout
+ * bookViews over reader/readerModel readerItems): the cover (when it has art) opens alone; then, with
+ * firstPageRight on, the next item sits alone on the right facing the inside cover; then items pair left, right. Meet
+ * the cast is an item. Every page counts, drawn or not, so a page keeps its side as the book fills in. A right-to-left
+ * book mirrors it (its earlier page of a pair is on the right). The page design's folio sits on this side's outer edge.
+ */
+export function pageSideOf(doc: ComicDoc, page: Pick<Page, 'id' | 'n'>): 'left' | 'right' {
+  const cover = doc.cover?.render;
+  const hasCover = !!cover && (!!cover.asset?.path || cover.withheld === 'safety');
+  const before = (doc.pages ?? []).filter((p) => p.id !== page.id && (p.n < page.n || (p.n === page.n && p.id < page.id))).length;
+  const k = (castPageShown(doc) ? 1 : 0) + before; // the page's place among the items after the cover
+  const firstAlone = hasCover && bookOf(doc).firstPageRight !== false;
+  const readingFirst = firstAlone ? k % 2 === 1 : k % 2 === 0; // the earlier page of a pair (or a lone right page: false)
+  const ltrSide = readingFirst ? 'left' : 'right';
+  if (doc.format?.readingDirection !== 'rtl') return ltrSide;
+  return ltrSide === 'left' ? 'right' : 'left';
+}
+
 export function reorderIds(ids: string[], fromIndex: number, toIndex: number): string[] {
   if (fromIndex < 0 || fromIndex >= ids.length) return ids.slice();
   const next = ids.slice();

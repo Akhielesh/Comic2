@@ -29,6 +29,8 @@ import { fallbackLineIds, localizeDoc } from '../../../shared/comic/i18n';
 import { dirOf, sameLanguage } from '../../../shared/comic/languages';
 import { PLATFORM_CEILING, canServeToOwner, type ContentRating } from '../../../shared/comic/safety';
 import { ComicPageView } from '../board/ComicPageView';
+import { itemAspect } from '../board/PagePlate';
+import { useFontGeneration } from '../lettering/useLetterPlans';
 import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
 import { aspectNumber, pageAspectOf } from '../board/balloonGeometry';
 import { EmptyHint, IconButton, Segmented, cx, edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
@@ -405,16 +407,19 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const trim = useMemo(() => trimAspect(items, aspectNumber(localized.format.pageAspect)), [items, localized.format.pageAspect]);
   const firstPageRight = bookOf(localized).firstPageRight;
   const creator = readerOf(localized);
-  // Stable per doc (never keyed on cache events: geometry and preloading must not churn as images land).
+  // Stable per doc (never keyed on cache events: geometry and preloading must not churn as images land). A page with a
+  // page design (LAY-4) reads on its plate, so its slot takes the plate's shape, as in the full-screen reader (the
+  // plate's faces arriving re-measure it).
+  const plateFonts = useFontGeneration();
   const aspectOf = useCallback(
     (i: number): number => {
       const it = items[i];
       if (!it) return trim;
       const a = it.asset;
-      if (a?.w && a.h) return a.w / a.h;
-      return it.page ? pageAspectOf(localized, it.page) : trim;
+      return itemAspect(localized, it, a?.w && a.h ? a.w / a.h : it.page ? pageAspectOf(localized, it.page) : trim);
     },
-    [items, trim, localized]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, trim, localized, plateFonts]
   );
 
   // ── Device, prefs ─────────────────────────────────────────────────────────

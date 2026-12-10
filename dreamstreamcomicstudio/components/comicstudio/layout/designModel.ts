@@ -10,6 +10,7 @@
 //     art; the person's own lettering tweaks are kept.
 //   • The Words row is offered only where the words can leave the art (not lettered into the picture).
 
+import { BASE_LETTERING_PRESET_IDS, type LetteringPresetId } from '../../../shared/comic/lettering/style';
 import { emptyRender, letterStyleOf, type ComicDoc, type DesignFolio, type DesignFrames, type DesignHead, type DesignType, type DesignWords, type Page, type PageDesign, type PageDesignId, type PaperId } from '../../../shared/comic/doc';
 import {
   DESIGNS,
@@ -87,18 +88,40 @@ export function designChoices(doc: ComicDoc, kids: boolean): DesignChoice[] {
   });
 }
 
+const letteringOp = (doc: ComicDoc, presetId: LetteringPresetId): DocOp[] =>
+  letterStyleOf(doc).presetId === presetId ? [] : [{ op: 'letter_style', patch: { presetId, keepOverrides: true, auto: null } }];
+
 /** The lettering look a Type change brings along (same batch, one Undo), or nothing. */
 const pairedLettering = (doc: ComicDoc, from: DesignType, to: DesignType): DocOp[] => {
   if (from === to || doc.format?.lettering !== 'overlay') return [];
-  const presetId = TYPE_PRESET[to];
-  if (letterStyleOf(doc).presetId === presetId) return [];
-  return [{ op: 'letter_style', patch: { presetId, keepOverrides: true, auto: null } }];
+  return letteringOp(doc, TYPE_PRESET[to]);
 };
 
-/** A tapped card: the design as the catalog has it (Classic clears it), and the lettering its Type pairs with. */
+/** A base lettering look the comic wears now (a Pro or unknown look is not put back by Classic: it is never swapped). */
+const baseLookOf = (doc: ComicDoc): LetteringPresetId | undefined => {
+  const id = letterStyleOf(doc).presetId;
+  return (BASE_LETTERING_PRESET_IDS as readonly string[]).includes(id) ? id : undefined;
+};
+
+/** A tapped card: the design as the catalog has it (Classic clears it), and the lettering its Type pairs with. The
+ *  first design remembers the comic's own lettering look (manga, noir…), so Classic puts that back rather than the
+ *  comic default; a look the person changed since (not the paired one any more) is theirs and stays. */
 export function designPickOps(doc: ComicDoc, id: PageDesignId): DocOp[] {
   if (id === currentDesignId(doc)) return [];
-  const design = id === 'classic' ? null : designWith(id);
+  // Remembered only when it is not the comic default (Classic's own pairing brings that back anyway).
+  const own = baseLookOf(doc);
+  const before = doc.pageDesign ? doc.pageDesign.letteringBefore : own !== TYPE_PRESET.comic ? own : undefined;
+  if (id === 'classic') {
+    const from = typeOf(doc);
+    const back =
+      before && doc.format?.lettering === 'overlay'
+        ? letterStyleOf(doc).presetId === TYPE_PRESET[from]
+          ? letteringOp(doc, before)
+          : []
+        : pairedLettering(doc, from, 'comic');
+    return [{ op: 'page_design', design: null }, ...back];
+  }
+  const design = designWith(id, before ? { letteringBefore: before } : {});
   return [{ op: 'page_design', design }, ...pairedLettering(doc, typeOf(doc), typeOf(withDesign(doc, design)))];
 }
 

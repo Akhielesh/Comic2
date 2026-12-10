@@ -16,12 +16,12 @@
 //  - Images are referenced by storage path (AssetRef.path), never inlined as base64.
 //  - New optional top-level fields are read only through accessors (R9).
 
-import type { LetteringStyle, LetterStylePatch } from './lettering/style.js';
+import type { LetteringPresetId, LetteringStyle, LetterStylePatch } from './lettering/style.js';
 import type { AssessedRating, ContentRating, SafetyCategory, SafetyStatus, SafetyVerdict } from './safety.js';
 import type { PublishRequest, PublicationMirror } from './publication.js';
 import type { StudioMode } from './capabilities.js';
 import { isVoiceChoice, type VoiceChoice } from './voice.js';
-import { DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
+import { BASE_LETTERING_PRESET_IDS, DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
@@ -562,6 +562,9 @@ export interface PageDesign {
   frames?: DesignFrames;
   folio?: DesignFolio;
   head?: DesignHead;
+  /** The balloon lettering look the comic had before a design's Type first changed it: picking Classic puts it back
+   *  (a base look id only; never published). */
+  letteringBefore?: LetteringPresetId;
 }
 
 /** Raw material the user supplied (a pasted script, story, or notes). */
@@ -3164,6 +3167,7 @@ export const normalizePageDesign = (raw: unknown): PageDesign | undefined => {
   if (isOneOf(DESIGN_FRAMES, r.frames)) out.frames = r.frames;
   if (isOneOf(DESIGN_FOLIOS, r.folio)) out.folio = r.folio;
   if (isOneOf(DESIGN_HEADS, r.head)) out.head = r.head;
+  if (isOneOf(BASE_LETTERING_PRESET_IDS, r.letteringBefore)) out.letteringBefore = r.letteringBefore;
   return out;
 };
 

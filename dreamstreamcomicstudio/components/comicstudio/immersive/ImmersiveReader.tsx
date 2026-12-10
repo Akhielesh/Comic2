@@ -28,7 +28,7 @@ import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { ensureFontsFor } from '../i18n/scriptFonts';
 import { fullStop, readerLangTag, readerT, withoutFullStop } from '../i18n/readerStrings';
 import { aspectNumber } from '../board/balloonGeometry';
-import { screenPlate } from '../board/PagePlate';
+import { itemAspect } from '../board/PagePlate';
 import { useFontGeneration } from '../lettering/useLetterPlans';
 import { cx, useElementSize } from '../board/ui';
 import { useFormFactor } from '../mobile/useFormFactor';
@@ -298,8 +298,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const aspectOf = useCallback((i: number) => {
     const it = items[i];
     const a = it?.asset;
-    const inner = a?.w && a?.h ? a.w / a.h : trim;
-    return it?.kind === 'page' && it.page && !it.storyboard ? (screenPlate(localized, it.page, inner)?.aspect ?? inner) : inner;
+    return itemAspect(localized, it, a?.w && a?.h ? a.w / a.h : trim);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, trim, localized, plateFonts]);
   const creator = readerOf(localized);

@@ -11,6 +11,9 @@ export type DesignOp = {
   op: 'page_design';
   /** The comic's page design (null clears it: the pages are shown as drawn, Classic). */
   design: PageDesign | null;
+  /** Only an inverse writes it: an Undo putting back a design the comic had, which works whether or not designs are
+   *  on for the person (as page_composition's `restore`). Applied the same either way. */
+  restore?: true;
 };
 
 export const DESIGN_CLIENT_OPS = ['page_design'] as const;
@@ -29,5 +32,7 @@ export const applyDesignOp = (doc: ComicDoc, op: DesignOp): ComicDoc => {
   return { ...doc, pageDesign: design };
 };
 
-/** The exact inverse: the design as it is now (null when the comic has none). */
-export const invertDesignOp = (doc: ComicDoc, _op: DesignOp): DocOp[] => [{ op: 'page_design', design: doc.pageDesign ? { ...doc.pageDesign } : null }];
+/** The exact inverse: the design as it is now (null when the comic has none), marked as a restore. */
+export const invertDesignOp = (doc: ComicDoc, _op: DesignOp): DocOp[] => [
+  doc.pageDesign ? { op: 'page_design', design: { ...doc.pageDesign }, restore: true } : { op: 'page_design', design: null }
+];

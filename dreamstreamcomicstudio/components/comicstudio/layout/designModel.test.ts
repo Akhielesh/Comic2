@@ -94,10 +94,43 @@ describe('a tapped card', () => {
     expect(designPickOps(designGalleryDoc({ inArt: true }), 'story_under')).toEqual([{ op: 'page_design', design: { id: 'story_under' } }]);
   });
 
-  it('a lettering look already the paired one is left alone', () => {
+  it('a lettering look already the paired one is left alone, and stays when the pages go back to Classic', () => {
     const doc = designGalleryDoc();
     doc.letterStyle = { presetId: 'storybook', auto: false };
-    expect(designPickOps(doc, 'picturebook')).toEqual([{ op: 'page_design', design: { id: 'picturebook' } }]);
+    // No lettering change; the comic's own look is remembered, so Classic keeps it rather than the comic default.
+    const pick = designPickOps(doc, 'picturebook');
+    expect(pick).toEqual([{ op: 'page_design', design: { id: 'picturebook', letteringBefore: 'storybook' } }]);
+    const book = applyOps(doc, pick);
+    expect(book.letterStyle?.presetId).toBe('storybook');
+    const back = applyOps(book, designPickOps(book, 'classic'));
+    expect(back.pageDesign ?? null).toBeNull();
+    expect(back.letterStyle?.presetId).toBe('storybook');
+  });
+
+  it("Classic puts the comic's own lettering look back (manga stays manga), through a switch on the way", () => {
+    const doc = designGalleryDoc();
+    doc.letterStyle = { presetId: 'manga', auto: false };
+    const pick = designPickOps(doc, 'picturebook');
+    expect(pick[0]).toEqual({ op: 'page_design', design: { id: 'picturebook', letteringBefore: 'manga' } });
+    const book = applyOps(doc, pick);
+    expect(book.letterStyle?.presetId).toBe('storybook');
+    const editorial = applyOps(book, designPickOps(book, 'editorial'));
+    expect(editorial.pageDesign?.letteringBefore).toBe('manga');
+    expect(editorial.letterStyle?.presetId).toBe('minimal');
+    const tweaked = applyOps(editorial, designTweakOps(editorial, 'paper', 'kraft'));
+    expect(tweaked.pageDesign?.letteringBefore).toBe('manga');
+    const ops = designPickOps(tweaked, 'classic');
+    expect(ops).toEqual([
+      { op: 'page_design', design: null },
+      { op: 'letter_style', patch: { presetId: 'manga', keepOverrides: true, auto: null } }
+    ]);
+    expect(applyOps(tweaked, ops).letterStyle?.presetId).toBe('manga');
+  });
+
+  it('a lettering look the person changed while a design was on stays theirs on Classic', () => {
+    const doc = designGalleryDoc({ design: { id: 'picturebook', letteringBefore: 'manga' } });
+    doc.letterStyle = { presetId: 'noir', auto: false };
+    expect(designPickOps(doc, 'classic')).toEqual([{ op: 'page_design', design: null }]);
   });
 
   it('one Undo puts the design and the lettering back exactly', () => {

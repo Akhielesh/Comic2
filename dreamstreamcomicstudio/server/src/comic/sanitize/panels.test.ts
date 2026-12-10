@@ -616,6 +616,19 @@ describe('page_design (LAY-4: catalog ids and known words only)', () => {
     expect(sanitize(doc, [designOp(null)])).toEqual([{ op: 'page_design', design: null }]);
   });
 
+  it('with designs off, Classic and then Undo puts the design back (the inverse is a restore)', () => {
+    const designed = { ...plannedDoc(), pageDesign: { id: 'picturebook' as const, paper: 'kraft' as const } };
+    const cleared = sanitize(designed, [designOp(null)]) as DocOp[];
+    const classic = applyOps(designed, cleared, 2);
+    expect(classic.pageDesign).toBeUndefined();
+    const undo = inverseOps(designed, cleared);
+    expect(undo).toEqual([{ op: 'page_design', design: { id: 'picturebook', paper: 'kraft' }, restore: true }]);
+    const back = applyOps(classic, sanitize(classic, undo as never) as DocOp[], 3);
+    expect(back.pageDesign).toEqual({ id: 'picturebook', paper: 'kraft' });
+    // A first design sent without the inverse's mark still needs designs on.
+    rejects(() => sanitize(classic, [designOp({ id: 'picturebook' })]), 403, 'FORBIDDEN');
+  });
+
   it('keeps only catalog ids and known words: free text and unknown tweaks are dropped, an unknown id refused', () => {
     const doc = { ...plannedDoc(), pageDesign: { id: 'studio' as const } };
     const [out] = sanitize(doc, [designOp({ id: 'picturebook', paper: 'gold leaf', words: 'prose_under', type: '<script>', frames: 'brush', folio: 'outer', head: 'title', note: 'free text', grain: 'yes' })]) as DocOp[];

@@ -10,9 +10,13 @@
 import React, { useEffect, useMemo } from 'react';
 import type { ComicDoc, Page } from '../../../shared/comic/doc';
 import { fontFamilyOf, platePage, svgAnchor, type Plate, type PlateNode } from '../../../shared/comic/composition/plate';
+import { designOf } from '../../../shared/comic/composition/designs';
+import { i18nOf, localizeDoc } from '../../../shared/comic/i18n';
+import type { ReaderItem } from '../reader/readerModel';
 import { ensureFonts, fontLoadGeneration } from '../lettering/fontLoader';
 import { measureForGeneration } from '../lettering/measure';
 import { useFontGeneration } from '../lettering/useLetterPlans';
+import { pageAspectOf } from './balloonGeometry';
 
 /** The last plate per page object (the reader's geometry and the page view ask for the same one). */
 const plates = new WeakMap<Page, { doc: ComicDoc; inner: number; gen: number; plate: Plate | null }>();
@@ -28,6 +32,66 @@ export function screenPlate(doc: ComicDoc, page: Page, innerAspect: number): Pla
   const plate = platePage(doc, page, innerAspect, { measure: measureForGeneration(gen) });
   plates.set(page, { doc, inner: innerAspect, gen, plate });
   return plate;
+}
+
+/**
+ * The plate a reader item reads on, or null. A drawn page's plate is around `inner` (the shape the reader gives the
+ * page as drawn: its picture's recorded size, else its own); a planned page in Storyboard mode is on the plate around
+ * its planned shape, so the owner sees the zones with the real words before anything is drawn. Every reader (the
+ * immersive reader, its Book stage and Read to me, the inline reader) sizes and frames a page through this one call.
+ */
+export function itemPlate(doc: ComicDoc, item: Pick<ReaderItem, 'kind' | 'page' | 'storyboard'> | undefined, inner: number): Plate | null {
+  if (!item || item.kind !== 'page' || !item.page) return null;
+  return screenPlate(doc, item.page, item.storyboard ? pageAspectOf(doc, item.page) : inner);
+}
+
+/** The shape a reader gives an item's box: its plate's when it reads on one, else `inner`. */
+export const itemAspect = (doc: ComicDoc, item: Pick<ReaderItem, 'kind' | 'page' | 'storyboard'> | undefined, inner: number): number =>
+  itemPlate(doc, item, inner)?.aspect ?? inner;
+
+/** A page whose words band is crowded (its type at the floor and the band past the design's room), in an edition. */
+export interface CrowdedBand {
+  pageId: string;
+  n: number;
+  /** The edition's language (the comic's own for its own words). */
+  lang: string;
+}
+
+/**
+ * Every page whose words band is crowded (`pageId`: that page only), in the comic's own words and in each edition (a
+ * long translation is the usual cause), measured with this browser's current metrics. The band's height does not
+ * depend on the page's shape, so each page is set once per language at its own shape (outside the page view's cache,
+ * which keeps the shape the view draws). A page an edition leaves untranslated is named once, in the comic's own
+ * words. Empty without a design that sets words under the art.
+ */
+export function crowdedBands(doc: ComicDoc, pageId?: string): CrowdedBand[] {
+  const design = designOf(doc);
+  if (!design || design.words === 'balloons') return [];
+  const measure = measureForGeneration(fontLoadGeneration());
+  const own = doc.format?.language || 'en';
+  const crowdedIn = (d: ComicDoc, lang: string, skip?: (page: Page) => boolean): CrowdedBand[] =>
+    (d.pages ?? []).flatMap((page) =>
+      (pageId && page.id !== pageId) || skip?.(page) || !platePage(d, page, pageAspectOf(d, page), { measure })?.band?.crowded
+        ? []
+        : [{ pageId: page.id, n: page.n, lang }]
+    );
+  const out = crowdedIn(doc, own);
+  const ownPages = new Set(out.map((c) => c.pageId));
+  for (const [lang, edition] of Object.entries(i18nOf(doc).editions ?? {})) {
+    if (lang === own) continue;
+    // A page crowded in the comic's own words and not translated here is the same words: named once, as the comic's.
+    const sameWords = (page: Page) => ownPages.has(page.id) && !page.panels.some((p) => p.lines.some((l) => !!edition.lines?.[l.id]));
+    out.push(...crowdedIn(localizeDoc(doc, lang), lang, sameWords));
+  }
+  return out;
+}
+
+/** The crowded bands of a comic (or one page), measured again when a face arrives. */
+export function useCrowdedBands(doc: ComicDoc | null | undefined, pageId?: string): CrowdedBand[] {
+  const generation = useFontGeneration();
+  // generation: a face arrived, measure again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => (doc ? crowdedBands(doc, pageId) : []), [doc, pageId, generation]);
 }
 
 /**

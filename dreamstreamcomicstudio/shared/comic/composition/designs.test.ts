@@ -3,7 +3,7 @@
 // (geometry, band routing and growth, furniture, RTL, SVG and canvas drawing the same nodes). Synthetic docs only.
 
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, DEFAULT_FRAME_STYLE, emptyRender, frameStyleOf, normalizeDoc, normalizePageDesign, PAPER_IDS, type ComicDoc, type Page, type PageDesign, type StyleTrait } from '../doc';
+import { createEmptyDoc, DEFAULT_BOOK, DEFAULT_FRAME_STYLE, emptyRender, frameStyleOf, normalizeDoc, normalizePageDesign, PAPER_IDS, type ComicDoc, type Page, type PageDesign, type StyleTrait } from '../doc';
 import { applyOp, CLIENT_PATCHABLE_OPS } from '../ops';
 import { inverseOps } from '../undo';
 import { composePage } from '../panelize/compose';
@@ -69,6 +69,9 @@ describe('stored page design', () => {
     expect(out).toEqual({ id: 'editorial', paper: 'kraft', grain: true, words: 'prose_under', type: 'book', frames: 'brush', folio: 'center', head: 'title_chapter' });
     expect(normalizePageDesign(out)).toEqual(out);
     expect(normalizePageDesign({ id: 'studio', paper: '#ff0000', words: 'shout', frames: 7, grain: 'yes' })).toEqual({ id: 'studio' });
+    // The lettering look Classic puts back: a known base look only.
+    expect(normalizePageDesign({ id: 'studio', letteringBefore: 'manga' })).toEqual({ id: 'studio', letteringBefore: 'manga' });
+    expect(normalizePageDesign({ id: 'studio', letteringBefore: 'Comic Sans' })).toEqual({ id: 'studio' });
     // Never larger than a few hundred bytes (ids and words only).
     expect(JSON.stringify(out).length).toBeLessThan(2048);
   });
@@ -127,6 +130,8 @@ describe('designOf', () => {
     expect(bordersLook('')).toBeUndefined();
     // The public copy writes the followed look down (a public doc has no style read).
     expect(publicPageDesign(led([trait('rough borders')]))).toEqual({ id: 'studio', frames: 'rough' });
+    // The lettering look Classic puts back is the studio's own: never published.
+    expect(publicPageDesign({ ...docWith(), pageDesign: { id: 'picturebook', letteringBefore: 'manga' } })).toEqual({ id: 'picturebook', frames: 'soft' });
   });
 
   it('designWith stores only the tweaks that differ from the entry', () => {
@@ -286,6 +291,38 @@ describe('plate', () => {
     for (const n of words) if (n.kind === 'text') expect(n.y).toBeLessThanOrEqual(band.y + band.h + 1);
   });
 
+  it('a long speaker name is shortened to its column, never running into the line it tags (both directions)', () => {
+    const longName = (d: ComicDoc) => ((d.cast[0] as { name: string }).name = 'Bartholomew Maximilian Featherstonehaugh the Third of Ravenscroft');
+    const measure = (text: string, font: string) => text.length * (parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? '16') * 0.6);
+    for (const rtl of [false, true]) {
+      const doc = withDesign({ id: 'editorial' }, (d) => {
+        longName(d);
+        if (rtl) d.format = { ...d.format, language: 'ar' };
+      });
+      const plate = platePage(doc, doc.pages[0], 2 / 3, { measure })!;
+      const words = plate.nodes.filter((n) => n.kind === 'text' && n.part === 'words');
+      const tag = words.find((n) => n.kind === 'text' && n.lineId === 'l2' && n.fill !== PLATE_INK);
+      const said = words.find((n) => n.kind === 'text' && n.lineId === 'l2' && n.fill === PLATE_INK);
+      if (tag?.kind !== 'text' || said?.kind !== 'text') throw new Error('tag and line expected');
+      expect(tag.text.endsWith('…')).toBe(true);
+      const tagW = measure(tag.text, tag.font);
+      if (!rtl) expect(tag.x + tagW).toBeLessThanOrEqual(said.x);
+      else expect(tag.x - tagW).toBeGreaterThanOrEqual(said.x);
+    }
+  });
+
+  it('sets each band line in its own language (script, direction, lang) inside the book\'s column', () => {
+    const doc = withDesign({ id: 'picturebook' }, (d) => {
+      d.pages[0].panels[0].lines = [line('l1', 'caption', 'Morning came slowly.'), { ...line('lx', 'caption', 'صباح الخير يا صديقي'), lang: 'ar' } as never];
+    });
+    const plate = platePage(doc, doc.pages[0], 2 / 3)!;
+    const own = plate.nodes.find((n) => n.kind === 'text' && n.lineId === 'l1');
+    const foreign = plate.nodes.find((n) => n.kind === 'text' && n.lineId === 'lx');
+    expect(own).toMatchObject({ lang: 'en', dir: 'ltr' });
+    expect(foreign).toMatchObject({ lang: 'ar', dir: 'rtl', align: own?.kind === 'text' ? own.align : 'left' });
+    expect(bandLines(designOf(doc)!, doc.pages[0]).find((l) => l.lineId === 'lx')?.lang).toBe('ar');
+  });
+
   it('keeps the band at its minimum on a quiet page, grows it to fit, shrinks type to the floor, then says crowded', () => {
     const quiet = withDesign({ id: 'picturebook' });
     const q = platePage(quiet, quiet.pages[2], 1)!;
@@ -314,11 +351,23 @@ describe('plate', () => {
       const p = platePage(doc, doc.pages[i], 2 / 3)!;
       return p.nodes.find((n) => n.kind === 'text' && n.part === 'furniture' && /^\d+$/.test(n.text));
     };
-    const ltr = withDesign({ id: 'studio' });
+    const covered = (d: ComicDoc) => (d.cover = { ...d.cover, render: { ...emptyRender(), status: 'ready', asset: { path: 'cover.png', source: 'generated', at: 1 } } });
+    const ltr = withDesign({ id: 'studio' }, covered);
     expect(folio(ltr, 0)).toMatchObject({ text: '1', align: 'right' });
     expect(folio(ltr, 1)).toMatchObject({ text: '2', align: 'left' });
-    const rtl = withDesign({ id: 'studio' }, (d) => (d.format.readingDirection = 'rtl'));
+    const rtl = withDesign({ id: 'studio' }, (d) => {
+      covered(d);
+      d.format.readingDirection = 'rtl';
+    });
     expect(folio(rtl, 0)).toMatchObject({ text: '1', align: 'left' });
+    // The side the readers' spreads show: "Page 1 on the right" off, or no cover yet, puts page 1 on the left.
+    const leftStart = withDesign({ id: 'studio' }, (d) => {
+      covered(d);
+      d.book = { ...DEFAULT_BOOK, firstPageRight: false };
+    });
+    expect(folio(leftStart, 0)).toMatchObject({ text: '1', align: 'left' });
+    expect(folio(leftStart, 1)).toMatchObject({ text: '2', align: 'right' });
+    expect(folio(withDesign({ id: 'studio' }), 0)).toMatchObject({ text: '1', align: 'left' });
     const story = withDesign({ id: 'story_under' });
     const head = (i: number) => platePage(story, story.pages[i], 2 / 3)!.nodes.find((n) => n.kind === 'text' && n.part === 'furniture' && !/^\d+$/.test(n.text));
     expect(head(0)).toMatchObject({ align: 'center' });

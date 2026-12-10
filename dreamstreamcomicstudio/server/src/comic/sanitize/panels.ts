@@ -832,7 +832,8 @@ const pageComposition: OpSanitizer<Op<'page_composition'>> = {
 /**
  * The comic's page design: a catalog id and known words only (normalizePageDesign; never free text), or null for the
  * page as drawn. A handmade book keeps its own pages and a webtoon scrolls without pages, so neither takes one. A first
- * design needs composed pages on for this person; once a comic has one, switching or an Undo's restore always works.
+ * design needs composed pages on for this person; once a comic has one, switching always works, and so does an Undo
+ * that puts a cleared design back (`restore`, which only an inverse writes).
  */
 const pageDesign: OpSanitizer<Op<'page_design'>> = {
   op: 'page_design',
@@ -840,10 +841,12 @@ const pageDesign: OpSanitizer<Op<'page_design'>> = {
     if (doc.handmade) throw bad('A handmade book keeps its pages as they are.');
     if (op.design === null) return { op: 'page_design', design: null };
     if (doc.format?.kind === 'webtoon') throw bad('A webtoon scrolls without pages, so it has no page design.');
-    if (!doc.pageDesign && !composedPagesOn(ctx?.caps)) throw forbidden('Page designs are not on for this account yet.');
+    // An Undo putting back the design the comic had (only an inverse marks it) works with designs off, as switching does.
+    const undo = op.restore === true;
+    if (!undo && !doc.pageDesign && !composedPagesOn(ctx?.caps)) throw forbidden('Page designs are not on for this account yet.');
     const design = normalizePageDesign(op.design);
     if (!design) throw bad('Invalid page design.');
-    return { op: 'page_design', design };
+    return undo ? { op: 'page_design', design, restore: true } : { op: 'page_design', design };
   }
 };
 

@@ -2,11 +2,11 @@
 // and grain), Words, Type, Frames, Page numbers and Running head, each a Segmented row that changes the design at once
 // (free, one Undo; a run of arrow keys on one row is one Undo). A Type change brings the balloon lettering look it
 // pairs with in the same change. The Words row is left out when the words are lettered into the picture (they stay
-// there). In a narrow sheet the longer rows stand up (one choice a line), so nothing scrolls sideways at 320 px.
+// there), and the Frames row when no page has editable panels (a frame look draws only on those). In a narrow sheet the longer rows stand up (one choice a line), so nothing scrolls sideways at 320 px.
 
 import React, { useId } from 'react';
 import type { ComicDoc, DesignFolio, DesignFrames, DesignHead, DesignType, DesignWords, PaperId } from '../../../shared/comic/doc';
-import { DESIGN_FOLIOS, DESIGN_FRAMES, DESIGN_HEADS, DESIGN_TYPES, DESIGN_WORDS, PAPER_IDS } from '../../../shared/comic/doc';
+import { artModeOf, DESIGN_FOLIOS, DESIGN_FRAMES, DESIGN_HEADS, DESIGN_TYPES, DESIGN_WORDS, PAPER_IDS } from '../../../shared/comic/doc';
 import {
   designOf,
   FOLIO_LABEL,
@@ -50,6 +50,9 @@ export const DesignTweaks: React.FC<DesignTweaksProps> = ({ doc, onTweak, classN
   const d = designOf(doc);
   if (!d) return null;
   const t = tweaksOf(d);
+  // A frame look draws only on pages with editable panels (the composer's panels mode); a page drawn whole keeps the
+  // frames in its picture, so the row is offered only where it changes something.
+  const framed = doc.pages.filter((p) => artModeOf(p) === 'panels').length;
   const narrow = size.width > 0 && size.width < NARROW_PX;
   const row = (title: string, control: React.ReactNode, note?: React.ReactNode) => (
     <div className="flex min-w-0 flex-col gap-1">
@@ -89,7 +92,13 @@ export const DesignTweaks: React.FC<DesignTweaksProps> = ({ doc, onTweak, classN
         seg<DesignType>('Type', 'type', t.type, opts(DESIGN_TYPES, TYPE_LABEL)),
         doc.format.lettering === 'overlay' ? <p className={cn('m-0 text-[11.5px] leading-snug', MUTED)}>The balloons take the lettering that goes with it.</p> : null
       )}
-      {row('Frames', seg<DesignFrames>('Frames', 'frames', t.frames, opts(DESIGN_FRAMES, FRAMES_LABEL)))}
+      {framed > 0
+        ? row(
+            'Frames',
+            seg<DesignFrames>('Frames', 'frames', t.frames, opts(DESIGN_FRAMES, FRAMES_LABEL)),
+            framed < doc.pages.length ? <p className={cn('m-0 text-[11.5px] leading-snug', MUTED)}>Pages with editable panels take it; the others keep the frames drawn into them.</p> : null
+          )
+        : row('Frames', <p className={cn('m-0 text-[12.5px] leading-snug', MUTED)}>The frames are drawn into the pictures, so they stay as drawn. Make panels editable on a page to give it a frame look.</p>)}
       {row('Page numbers', seg<DesignFolio>('Page numbers', 'folio', t.folio, opts(DESIGN_FOLIOS, FOLIO_LABEL)))}
       {row('Running head', seg<DesignHead>('Running head', 'head', t.head, opts(DESIGN_HEADS, HEAD_LABEL)))}
     </div>

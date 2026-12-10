@@ -255,9 +255,13 @@ export const bordersLook = (text: string): DesignFrames | undefined => {
   return undefined;
 };
 
-/** The frame look of the first Panel borders trait still on, if any (traits.ts bordersTrait reads a profile). */
-export const bordersFromTraits = (traits: readonly StyleTrait[] | undefined): DesignFrames | undefined => {
-  for (const t of traits ?? []) {
+/**
+ * The page-design frame look a read's "Panel borders" trait describes: the first borders trait still on whose words
+ * name one (clean, brush, rough, none, soft, shadow). The one entry point for the rule: designOf follows it while the
+ * comic's drawings lead, and style/traits.ts re-exports it beside the other trait readers.
+ */
+export const bordersTrait = (profile: { traits?: readonly StyleTrait[] } | undefined): DesignFrames | undefined => {
+  for (const t of profile?.traits ?? []) {
     if (t.off || t.axis !== 'borders') continue;
     const look = bordersLook(traitText(t));
     if (look) return look;
@@ -281,7 +285,7 @@ export function designOf(doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format
   if (!stored || stored.id === 'classic' || !designable(doc)) return null;
   const base = BY_ID.get(stored.id);
   if (!base) return null;
-  const led = doc.style?.lead === 'samples' ? bordersFromTraits(doc.style.profile?.traits) : undefined;
+  const led = doc.style?.lead === 'samples' ? bordersTrait(doc.style.profile) : undefined;
   return {
     ...base,
     paper: stored.paper ?? base.paper,
@@ -299,7 +303,8 @@ export function designOf(doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format
 export const publicPageDesign = (doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format' | 'style'>): PageDesign | undefined => {
   const d = designOf(doc);
   if (!d) return undefined;
-  return { ...d.stored, frames: d.frames };
+  const { letteringBefore: _studioOnly, ...stored } = d.stored; // the lettering Classic puts back is the studio's own
+  return { ...stored, frames: d.frames };
 };
 
 /** What a design's frame look draws: border width, colour, corner radius, procedural look and an optional shadow. */
@@ -346,6 +351,7 @@ export const designWith = (id: PageDesignId, tweaks: Omit<PageDesign, 'id'> = {}
   if (tweaks.frames && tweaks.frames !== base.frames) out.frames = tweaks.frames;
   if (tweaks.folio && tweaks.folio !== base.folio) out.folio = tweaks.folio;
   if (tweaks.head && tweaks.head !== base.head) out.head = tweaks.head;
+  if (tweaks.letteringBefore) out.letteringBefore = tweaks.letteringBefore;
   return out;
 };
 

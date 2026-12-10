@@ -4,10 +4,9 @@
 //
 // Wording describes the medium, never the maker: no "child", no age, no person's name, no artist or brand.
 
-import type { ComicDoc, DesignFrames, RefAsset, StyleProfile, StyleProfileStatus, StyleTrait, StyleTune, TraitAxis } from '../doc.js';
+import type { ComicDoc, RefAsset, StyleProfile, StyleProfileStatus, StyleTrait, StyleTune, TraitAxis } from '../doc.js';
 import { LIBRARY_IP_BLOCKLIST } from '../library.js';
 import { handSamplesOf, profileKeyOf } from './sampleSet.js';
-import { bordersFromTraits } from '../composition/designs.js';
 
 export const TRAIT_AXES: readonly TraitAxis[] = ['lines', 'colour', 'fill', 'shapes', 'faces', 'bodies', 'texture', 'space', 'backgrounds', 'borders', 'detail'];
 
@@ -80,9 +79,10 @@ export const traitsOff = (profile: Pick<StyleProfile, 'traits'> | undefined): St
 /**
  * LAY-4: the page-design frame look a read's "Panel borders" trait describes (clean, brush, rough, none, soft,
  * shadow), when the trait is on and its words name one. A page design follows it while the comic's drawings lead
- * and the person picked no frame look (composition/designs.ts designOf).
+ * and the person picked no frame look. One rule, defined beside the design catalog (composition/designs.ts, which
+ * designOf calls) so the doc module's frame style never loads the style readers.
  */
-export const bordersTrait = (profile: Pick<StyleProfile, 'traits'> | undefined): DesignFrames | undefined => bordersFromTraits(traitsOn(profile));
+export { bordersTrait } from '../composition/designs.js';
 
 // ── Status ───────────────────────────────────────────────────────────────────
 

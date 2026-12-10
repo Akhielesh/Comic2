@@ -9,6 +9,7 @@
 // Units: the plate is PLATE_W wide; its height follows the page's own aspect, the margins and the words band.
 
 import type { Box, ComicDoc, Line, LineKind, Page } from '../doc.js';
+import { pageSideOf } from '../book.js';
 import { scriptOf } from '../languages.js';
 import { estimateMeasure, type Measure } from '../lettering/layout.js';
 import { fontString, resolveLetteringFont } from '../lettering/fonts.js';
@@ -65,6 +66,8 @@ export interface BandLine {
   kind: LineKind;
   text: string;
   speakerId?: string;
+  /** The line's own language when it differs from the book's (a fallback or a deliberately foreign line). */
+  lang?: string;
 }
 
 export interface Plate {
@@ -92,7 +95,8 @@ export function bandLines(design: Pick<ResolvedDesign, 'words'>, page: Pick<Page
     for (const line of panel.lines ?? []) {
       const text = typeof line.text === 'string' ? line.text.trim() : '';
       if (!text) continue;
-      if (routesToBand(design.words, line.kind)) out.push({ lineId: line.id, kind: line.kind, text, ...(line.speakerId ? { speakerId: line.speakerId } : {}) });
+      if (routesToBand(design.words, line.kind))
+        out.push({ lineId: line.id, kind: line.kind, text, ...(line.speakerId ? { speakerId: line.speakerId } : {}), ...(line.lang ? { lang: line.lang } : {}) });
     }
   }
   return out;
@@ -155,7 +159,23 @@ interface BandSetting {
 const textCaseFor = (design: Pick<ResolvedDesign, 'type'>, s: string, lang: string): string =>
   design.type === 'editorial' && !scriptOf(lang).caseless ? s.toLocaleUpperCase(lang) : s;
 
-/** Sets the band's lines at `scale` inside a column `w` wide starting at (x, y). Returns nodes and the height used. */
+/** The longest start of `s` (ellipsized) that measures at most `max`; the whole of it when it fits. */
+const fitText = (s: string, max: number, width: (t: string) => number): string => {
+  if (width(s) <= max) return s;
+  const chars = Array.from(s);
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (width(`${chars.slice(0, mid).join('').trimEnd()}…`) <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? `${chars.slice(0, lo).join('').trimEnd()}…` : '…';
+};
+
+/** Sets the band's lines at `scale` inside a column `w` wide starting at (x, y). Returns nodes and the height used.
+ *  The column, the name side and the alignment follow the book's direction; each line is wrapped, cased, lettered
+ *  and marked in its own language (a fallback or a deliberately foreign line keeps its script and direction). */
 function setBand(doc: ComicDoc, design: ResolvedDesign, lines: readonly BandLine[], x: number, y: number, w: number, scale: number, measure: Measure): BandSetting {
   const lang = doc.format?.language || 'en';
   const spec = scriptOf(lang);
@@ -167,12 +187,13 @@ function setBand(doc: ComicDoc, design: ResolvedDesign, lines: readonly BandLine
   const gap = px * 0.55;
   const nodes: PlateNode[] = [];
   const used: Plate['faces'] = [];
-  const face = (kind: LineKind, weight: number, italic: boolean) => {
-    const f = resolveLetteringFont(faces.body as AnyFontId, kind, lang, { weight, italic });
+  const face = (kind: LineKind, weight: number, italic: boolean, inLang: string = lang) => {
+    const f = resolveLetteringFont(faces.body as AnyFontId, kind, inLang, { weight, italic });
     if (!used.some((u) => u.fontId === f.fontId && u.weight === f.weight && u.italic === f.italic)) used.push({ fontId: f.fontId, weight: f.weight, italic: f.italic });
     return f;
   };
-  // A name column for name-tagged lines: as wide as the longest name, at most TAG_COL_MAX of the band.
+  // A name column for name-tagged lines: as wide as the longest name, at most TAG_COL_MAX of the band (a longer
+  // name is shortened with an ellipsis, so it never runs into the line it tags).
   const tagged = words === 'tagged_strips';
   const tagFace = face('speech', 700, false);
   const tagPx = px * 0.82;
@@ -186,19 +207,24 @@ function setBand(doc: ComicDoc, design: ResolvedDesign, lines: readonly BandLine
     tagW = Math.min(tagW, w * TAG_COL_MAX);
   }
   let cy = y;
+  const nameRoom = Math.max(0, tagW - tagPx * 0.9);
   lines.forEach((l, i) => {
     const caption = l.kind === 'caption';
     const italic = caption && words === 'captions_under' && faces.captionItalic;
-    const f = face(caption ? 'caption' : 'speech', faces.bodyWeight, italic);
+    const lineLang = l.lang || lang;
+    const lineSpec = scriptOf(lineLang);
+    const lineDir = lineSpec.dir;
+    const lineLh = lineSpec === spec ? lh : px * Math.max(1.3, spec.lineHeight, lineSpec.lineHeight) * 1.04;
+    const f = face(caption ? 'caption' : 'speech', faces.bodyWeight, italic, lineLang);
     const font = fontString(f.fontId, px, f.weight, f.italic);
     const textX = tagged && tagW > 0 ? (rtl ? x : x + tagW) : x;
     const colW = tagged && tagW > 0 ? w - tagW : w;
     const align: Align = words === 'captions_under' ? 'center' : rtl ? 'right' : 'left';
-    const wrapped = wrapLines(l.text, lang, colW, (s) => measure(s, font));
+    const wrapped = wrapLines(l.text, lineLang, colW, (s) => measure(s, font));
     if (i > 0) cy += gap;
     const first = cy + px;
     if (tagged && l.speakerId) {
-      const name = textCaseFor({ type: 'editorial' }, speakerName(doc, l.speakerId), lang);
+      const name = fitText(textCaseFor({ type: 'editorial' }, speakerName(doc, l.speakerId), lang), nameRoom, (t) => measure(t, tagFont));
       if (name) {
         nodes.push({
           kind: 'text',
@@ -225,7 +251,7 @@ function setBand(doc: ComicDoc, design: ResolvedDesign, lines: readonly BandLine
         kind: 'text',
         part: 'words',
         x: r1(ax),
-        y: r1(first + k * lh),
+        y: r1(first + k * lineLh),
         text: row,
         font,
         fontId: f.fontId,
@@ -234,12 +260,12 @@ function setBand(doc: ComicDoc, design: ResolvedDesign, lines: readonly BandLine
         italic: f.italic,
         fill: PLATE_INK,
         align,
-        dir: spec.dir,
-        lang,
+        dir: lineDir,
+        lang: lineLang,
         lineId: l.lineId
       });
     });
-    cy = first + (wrapped.length - 1) * lh + px * 0.32;
+    cy = first + (wrapped.length - 1) * lineLh + px * 0.32;
   });
   return { nodes, height: cy - y, faces: used };
 }
@@ -273,7 +299,6 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
   const W = PLATE_W;
   const lang = doc.format?.language || 'en';
   const spec = scriptOf(lang);
-  const rtlBook = doc.format?.readingDirection === 'rtl';
   const side = design.margin.side * W;
   const top = design.margin.top * W;
   const bottom = design.margin.bottom * W;
@@ -355,9 +380,9 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
   }
   if (design.folio !== 'none' && Number.isFinite(page.n)) {
     const f = furnitureFace(tf.body, 400);
-    // Page 1 is a right-hand page in a left-to-right book (a left-hand one in a right-to-left book).
-    const recto = page.n % 2 === 1;
-    const outerRight = rtlBook ? !recto : recto;
+    // The outer corner of the side the page falls on in the readers' spreads (cover, Meet the cast and "Page 1 on the
+    // right" all count: book.ts pageSideOf; a right-to-left book mirrors it).
+    const outerRight = pageSideOf(doc, page) === 'right';
     const x = design.folio === 'center' ? W / 2 : outerRight ? W - side : side;
     const align: Align = design.folio === 'center' ? 'center' : outerRight ? 'right' : 'left';
     const y = design.folioAt === 'top' ? headY : H - bottom * 0.42;
@@ -391,6 +416,34 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
     nodes,
     faces
   };
+}
+
+/**
+ * What a reader frames for one panel of a page on its plate (Read to me's camera and spotlight), as fractions of the
+ * whole plate: the panel's box (given in fractions of the page as drawn) and, when some of `lineIds` are set in the
+ * band, the band rows that set them, so the words being read are on screen and out of the spotlight's shade. A panel
+ * with no band lines is framed on its own box, placed in the live rect.
+ */
+export function plateFocusBox(plate: Pick<Plate, 'w' | 'h' | 'live' | 'nodes' | 'band'>, box: Box, lineIds: readonly string[]): Box {
+  const x = plate.live.x + box.x * plate.live.w;
+  const y = plate.live.y + box.y * plate.live.h;
+  const w = box.w * plate.live.w;
+  const h = box.h * plate.live.h;
+  if (!plate.band || !lineIds.length) return { x, y, w, h };
+  const ids = new Set(lineIds);
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const n of plate.nodes) {
+    if (n.kind !== 'text' || n.part !== 'words' || !n.lineId || !ids.has(n.lineId)) continue;
+    top = Math.min(top, n.y - n.px);
+    bottom = Math.max(bottom, n.y + n.px * 0.32);
+  }
+  if (!(bottom > top)) return { x, y, w, h };
+  const x0 = Math.min(x, plate.band.x / plate.w);
+  const x1 = Math.max(x + w, (plate.band.x + plate.band.w) / plate.w);
+  const y0 = Math.min(y, top / plate.h);
+  const y1 = Math.min(1, Math.max(y + h, bottom / plate.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 // ── SVG ────────────────────────────────────────────────────────────────────────────────────────────────────────────

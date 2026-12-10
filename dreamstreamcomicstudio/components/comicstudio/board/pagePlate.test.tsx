@@ -5,16 +5,23 @@
 import { render } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ComicDoc } from '../../../shared/comic/doc';
+import type { ComicDoc, Page } from '../../../shared/comic/doc';
 import { estimateMeasure } from '../../../shared/comic/lettering/layout';
 import { PAPER_TONES } from '../../../shared/comic/composition/designs';
-import { platePage, plateLayerMarkup, PLATE_W } from '../../../shared/comic/composition/plate';
+import { platePage, plateFocusBox, plateLayerMarkup, PLATE_W } from '../../../shared/comic/composition/plate';
+import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { fakePathUrl, framedDoc } from '../compose/__fixtures__/composeDocs';
+import { StoryboardContext, type StoryboardPageProps } from '../confidence/storyboardContext';
 import { fakeContext, fakeLayers, fakePath, type FakeCtx } from '../export/__fixtures__/fakeCanvas';
-import { buildPrintHtml, collectPrintSheets } from '../export/printView';
+import { buildPrintHtml, collectPrintSheets, decoratePrintDocument } from '../export/printView';
 import { renderPageToBlob } from '../export/rasterize';
+import { FOLLOW_MAX_ZOOM } from '../immersive/BookStage';
+import { cameraFor, spotlightRect } from '../immersive/guidedModel';
+import { SlotContentView, type SlotImage } from '../immersive/ReaderSlot';
+import type { ReaderItem } from '../reader/readerModel';
+import { pageAspectOf } from './balloonGeometry';
 import { ComicPageView } from './ComicPageView';
-import { fitPlate } from './PagePlate';
+import { crowdedBands, fitPlate, itemAspect, itemPlate, screenPlate } from './PagePlate';
 import { fakeUrlFor, makeSampleDoc } from './__fixtures__/sampleDoc';
 
 const designed = (id: 'editorial' | 'picturebook' | 'studio' = 'editorial', patch?: (d: ComicDoc) => void) =>
@@ -107,6 +114,136 @@ describe('the page view on its plate', () => {
   });
 });
 
+describe('the readers on the plate', () => {
+  it('every reader gives a page on a plate the plate shape; a page without one, a cover and a plate page keep theirs', () => {
+    const doc = designed('editorial');
+    const page = doc.pages[0];
+    const item = { kind: 'page' as const, page };
+    const plate = screenPlate(doc, page, 2 / 3)!;
+    expect(itemAspect(doc, item, 2 / 3)).toBeCloseTo(plate.aspect, 6);
+    expect(itemAspect(doc, item, 2 / 3)).not.toBeCloseTo(2 / 3, 2);
+    const legacy = makeSampleDoc();
+    expect(itemAspect(legacy, { kind: 'page', page: legacy.pages[0] }, 2 / 3)).toBe(2 / 3);
+    expect(itemAspect(doc, { kind: 'cover' }, 0.7)).toBe(0.7);
+    expect(itemAspect(doc, { kind: 'plate' }, 0.7)).toBe(0.7);
+    expect(itemAspect(doc, undefined, 0.7)).toBe(0.7);
+    // A planned page in Storyboard mode reads on the plate around its own planned shape, whatever the slot's.
+    const planned = itemPlate(doc, { kind: 'page', page, storyboard: true }, 1.5)!;
+    expect(planned.aspect).toBeCloseTo(platePage(doc, page, pageAspectOf(doc, page), { measure: estimateMeasure })!.aspect, 2);
+  });
+
+  it('Read to me frames the band rows that set the panel being read, with the panel, inside the camera and the spotlight', () => {
+    const doc = designed('editorial');
+    const page = doc.pages[0];
+    const plate = platePage(doc, page, 2 / 3, { measure: estimateMeasure })!;
+    const routed = new Set(plate.routed);
+    const i = page.panels.findIndex((p) => p.lines.some((l) => routed.has(l.id)));
+    expect(i).toBeGreaterThanOrEqual(0);
+    const ids = page.panels[i].lines.map((l) => l.id).filter((id) => routed.has(id));
+    const panel = panelBoxesFor(doc, page)[i];
+    const focus = plateFocusBox(plate, panel, ids);
+    // Where the page box sits on screen at fit, and the viewport around it.
+    const pageRect = { x: 40, y: 30, w: 600, h: 600 / plate.aspect };
+    const vw = 680;
+    const vh = pageRect.h + 60;
+    const cam = cameraFor({ box: focus }, pageRect, vw, vh, { maxZoom: FOLLOW_MAX_ZOOM });
+    const spot = spotlightRect(focus, pageRect, cam);
+    const toScreenY = (py: number) => (pageRect.y + (py / plate.h) * pageRect.h) * cam.s + cam.ty;
+    const rows = plate.nodes.filter((n) => n.kind === 'text' && n.part === 'words' && !!n.lineId && ids.includes(n.lineId));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const n of rows) {
+      if (n.kind !== 'text') continue;
+      const top = toScreenY(n.y - n.px);
+      const bottom = toScreenY(n.y);
+      expect(top).toBeGreaterThanOrEqual(spot.y - 0.5);
+      expect(bottom).toBeLessThanOrEqual(spot.y + spot.h + 0.5);
+      expect(top).toBeGreaterThanOrEqual(-0.5);
+      expect(bottom).toBeLessThanOrEqual(vh + 0.5);
+    }
+    // The panel itself, in the live rect, is in the spotlight too.
+    const live = plateFocusBox(plate, panel, []);
+    expect(live.y).toBeCloseTo(plate.live.y + panel.y * plate.live.h, 6);
+    expect(focus.y).toBeLessThanOrEqual(live.y);
+    expect(focus.y + focus.h).toBeGreaterThanOrEqual(live.y + live.h);
+    // Framing the panel alone (the old box) leaves the words it is reading out of the light.
+    const alone = spotlightRect(live, pageRect, cameraFor({ box: live }, pageRect, vw, vh, { maxZoom: FOLLOW_MAX_ZOOM }));
+    const shade = cameraFor({ box: live }, pageRect, vw, vh, { maxZoom: FOLLOW_MAX_ZOOM });
+    const lowest = Math.max(...rows.map((n) => (n.kind === 'text' ? n.y : 0)));
+    expect((pageRect.y + (lowest / plate.h) * pageRect.h) * shade.s + shade.ty).toBeGreaterThan(alone.y + alone.h);
+  });
+
+  it('a planned page in Storyboard mode sits on its plate: paper, the page in the live rect, then the band with its lines', () => {
+    const doc = designed('editorial');
+    const page = doc.pages[0];
+    const item: ReaderItem = { key: page.id, kind: 'page', label: 'Page 1', page, storyboard: true };
+    const plate = itemPlate(doc, item, 2 / 3)!;
+    const drawn: Page[] = [];
+    const Planned: React.FC<StoryboardPageProps> = (p) => {
+      drawn.push(p.page);
+      return <i data-testid="planned-page" />;
+    };
+    const { container } = render(
+      <StoryboardContext.Provider value={{ Page: Planned, onPanel: () => undefined }}>
+        <SlotContentView
+          doc={doc}
+          content={{ kind: 'item', index: 0 }}
+          items={[item]}
+          width={600}
+          height={600 / plate.aspect}
+          contentAspect={plate.aspect}
+          img={{} as SlotImage}
+          prio="now"
+          paper
+          letteringAriaHidden={false}
+        />
+      </StoryboardContext.Provider>
+    );
+    const root = container.querySelector<HTMLElement>('[data-storyboard]')!;
+    expect(root.dataset.design).toBe('editorial');
+    const layers = [...root.children].map((el) => el.getAttribute('data-plate') || el.getAttribute('data-testid'));
+    expect(layers).toEqual(['paper', 'storyboard-live', 'furniture', 'words']);
+    const live = container.querySelector<HTMLElement>('[data-testid="storyboard-live"]')!;
+    expect(parseFloat(live.style.top)).toBeCloseTo(plate.live.y * 100, 3);
+    expect(live.querySelector('[data-testid="planned-page"]')).not.toBeNull();
+    // The band sets its lines; the planned page does not letter them again.
+    const words = root.querySelector('svg[data-plate="words"]')!;
+    expect(words.textContent).toContain('Old Delhi. Before the heat.');
+    const left = new Set(drawn[drawn.length - 1].panels.flatMap((p) => p.lines.map((l) => l.id)));
+    for (const id of plate.routed) expect(left.has(id)).toBe(false);
+  });
+});
+
+describe('crowded words under the art', () => {
+  const long = 'The little fox walked all the way through the tall grass and over the river and past the old mill. ';
+
+  it('names nothing on a quiet book, or on a design with balloons', () => {
+    expect(crowdedBands(designed('picturebook'))).toEqual([]);
+    expect(crowdedBands(designed('studio', (d) => (d.pages[0].panels[0].lines[0].text = long.repeat(14))))).toEqual([]);
+  });
+
+  it("names a page whose own words are crowded, and a page crowded only in an edition's longer translation", () => {
+    const doc = designed('picturebook', (d) => {
+      d.pages[0].panels[0].lines[0].text = long.repeat(14);
+      const target = d.pages[1].panels[0].lines[0];
+      d.i18n = {
+        editions: {
+          es: { lang: 'es', lines: { [target.id]: { text: long.repeat(14), status: 'machine', sourceHash: '', at: 0 } }, balloons: {}, register: 'everyday' }
+        },
+        glossary: []
+      };
+    });
+    const own = doc.format.language;
+    const list = crowdedBands(doc);
+    expect(list).toContainEqual({ pageId: doc.pages[0].id, n: 1, lang: own });
+    expect(list).toContainEqual({ pageId: doc.pages[1].id, n: 2, lang: 'es' });
+    expect(list.find((c) => c.n === 2 && c.lang === own)).toBeUndefined();
+    // Page 1 reads the same (untranslated) words in Spanish: named once, as the comic's own.
+    expect(list).toHaveLength(2);
+    // One page only (the page editor's).
+    expect(crowdedBands(doc, doc.pages[1].id)).toEqual([{ pageId: doc.pages[1].id, n: 2, lang: 'es' }]);
+  });
+});
+
 describe('the print document on its plate', () => {
   const html = (doc: ComicDoc) => {
     const { sheets, skipped } = collectPrintSheets(doc, fakeUrlFor);
@@ -127,6 +264,45 @@ describe('the print document on its plate', () => {
     const live = out.slice(out.indexOf('<div class="live"'), out.indexOf('data-plate="over"'));
     expect(live).not.toMatch(/OLD DELHI/);
     expect(live).toMatch(/GRAB/);
+  });
+
+  it("paints a plated page's sheet with the design's paper, so the trim around a plate of another shape is paper", () => {
+    const doc = designed('picturebook');
+    const { out } = html(doc);
+    const sheets = out.match(/<section class="sheet" data-kind="page"[^>]*>/g) ?? [];
+    expect(sheets.length).toBeGreaterThan(0);
+    for (const tag of sheets) expect(tag).toContain(`style="background:${PAPER_TONES.cream}"`);
+    // A sheet without a plate keeps the white sheet of the stylesheet.
+    expect(html(makeSampleDoc()).out).not.toContain('<section class="sheet" data-kind="page" data-label="Page 1" style=');
+  });
+
+  it('a picture whose real shape differs from the recorded one is plated again around it, never stretched', () => {
+    const doc = designed('picturebook', (d) => {
+      for (const p of d.pages) if (p.render.asset) p.render.asset = { ...p.render.asset, w: undefined, h: undefined };
+    });
+    const { out } = html(doc);
+    const root = new DOMParser().parseFromString(out, 'text/html');
+    const pageEl = root.querySelector<HTMLElement>('.page[data-plate]')!;
+    const img = pageEl.querySelector<HTMLImageElement>('.live > img')!;
+    Object.defineProperty(img, 'naturalWidth', { value: 1200 });
+    Object.defineProperty(img, 'naturalHeight', { value: 900 });
+    const page = doc.pages.find((p) => p.id === pageEl.dataset.key)!;
+    const before = platePage(doc, page, Number(pageEl.dataset.aspect), { measure: estimateMeasure })!;
+    decoratePrintDocument(root, doc, estimateMeasure);
+    const real = platePage(doc, page, 4 / 3, { measure: estimateMeasure })!;
+    expect(real.live.h).not.toBeCloseTo(before.live.h, 2);
+    expect(Number(pageEl.dataset.aspect)).toBeCloseTo(4 / 3, 3);
+    const live = pageEl.querySelector<HTMLElement>(':scope > .live')!;
+    expect(parseFloat(live.style.top)).toBeCloseTo(real.live.y * 100, 2);
+    expect(parseFloat(live.style.height)).toBeCloseTo(real.live.h * 100, 2);
+    expect(pageEl.querySelectorAll(':scope > svg[data-plate="under"]')).toHaveLength(1);
+    expect(pageEl.querySelectorAll(':scope > svg[data-plate="over"]')).toHaveLength(1);
+    expect(pageEl.querySelector(':scope > svg[data-plate="over"]')!.getAttribute('viewBox')).toBe(`0 0 ${real.w} ${real.h}`);
+    expect([...pageEl.children].map((el) => el.getAttribute('data-plate') ?? el.className)).toEqual(['under', 'live', 'over']);
+    // Again: nothing changes (idempotent).
+    const html1 = pageEl.outerHTML;
+    decoratePrintDocument(root, doc, estimateMeasure);
+    expect(pageEl.outerHTML).toBe(html1);
   });
 
   it('a book without a design prints exactly as before (no plate rules, no live rect)', () => {

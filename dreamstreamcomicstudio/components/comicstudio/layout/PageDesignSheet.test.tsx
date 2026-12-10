@@ -8,7 +8,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
-import type { ComicDoc } from '../../../shared/comic/doc';
+import type { ComicDoc, Page } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { makeStudio } from '../board/__fixtures__/sampleDoc';
 import type { PatchOptions, StudioController } from '../types';
@@ -99,6 +99,22 @@ describe('PageDesignPicker', () => {
     render(<PageDesignPicker studio={studio} />);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: 'Book' }));
     expect(calls(studio)[0][0].map((o) => o.op)).toEqual(['page_design', 'letter_style']);
+  });
+
+  it('Frames: offered only where pages have editable panels (a page drawn whole keeps the frames in its picture)', () => {
+    render(<PageDesignPicker studio={studioFor(designGalleryDoc({ design: { id: 'studio' } }))} />);
+    expect(screen.queryByRole('radiogroup', { name: 'Frames' })).toBeNull();
+    expect(screen.getByTestId('design-tweaks').textContent).toContain('The frames are drawn into the pictures, so they stay as drawn.');
+    cleanup();
+    const doc = designGalleryDoc({ design: { id: 'studio' } });
+    doc.pages[0] = {
+      ...doc.pages[0],
+      artMode: 'panels',
+      panels: doc.pages[0].panels.map((p, k) => ({ ...p, frame: { box: { x: 0, y: k / 3, w: 1, h: 1 / 3 }, src: { path: `u/proj/f${k}.png`, source: 'generated', at: 1 } } }))
+    } as Page;
+    render(<PageDesignPicker studio={studioFor(doc)} />);
+    expect(screen.getByRole('radiogroup', { name: 'Frames' })).toBeTruthy();
+    expect(screen.getByTestId('design-tweaks').textContent).toContain('Pages with editable panels take it; the others keep the frames drawn into them.');
   });
 
   it('no Fine-tune on Classic', () => {

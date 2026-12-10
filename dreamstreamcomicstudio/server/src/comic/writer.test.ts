@@ -1638,7 +1638,7 @@ describe('writer budget under a page design (LAY-4)', () => {
     expect(plain).not.toContain('under each page');
     expect(writerSystemPrompt(baseDoc((d) => (d.pageDesign = { id: 'studio' })))).toBe(plain);
     const story = writerSystemPrompt(baseDoc((d) => (d.pageDesign = { id: 'story_under' })));
-    expect(story).toMatch(/This book's captions are set as text under each page's art, not in balloons, so they cover none of the picture and do not count against the panel budget\. Keep those lines to about \d+ words a page together\./);
+    expect(story).toMatch(/This book's captions are set as text under each page's art, not in balloons, so they cover none of the picture and do not count against the panel budget\. They are not balloons, so the per-balloon and per-page lettering caps above leave them out: the room under the art is their limit\. Keep those lines to about \d+ words a page together\./);
     const tagged = writerSystemPrompt(baseDoc((d) => (d.pageDesign = { id: 'editorial' })));
     expect(tagged).toContain("This book's captions and dialogue are set as text under each page's art");
     // A Japanese book is measured by the plate, not counted in words.
@@ -1648,5 +1648,18 @@ describe('writer budget under a page design (LAY-4)', () => {
     }));
     expect(ja).toContain('under each page');
     expect(ja).not.toMatch(/about \d+ words a page together/);
+  });
+
+  it('a picture book with story text under the art drops the two-sentence caption cap; without a design it stays', () => {
+    const storybook = (d: ComicDoc) => (d.format = { ...d.format, kind: 'storybook' });
+    const plain = writerSystemPrompt(baseDoc(storybook));
+    expect(plain).toContain('short caption lines (2 sentences max each)');
+    const picture = writerSystemPrompt(baseDoc((d) => {
+      storybook(d);
+      d.pageDesign = { id: 'picturebook' };
+    }));
+    expect(picture).not.toContain('2 sentences max');
+    expect(picture).toContain('caption lines set as story text under each picture (a sentence or a short paragraph each)');
+    expect(picture).toContain('the per-balloon and per-page lettering caps above leave them out');
   });
 });

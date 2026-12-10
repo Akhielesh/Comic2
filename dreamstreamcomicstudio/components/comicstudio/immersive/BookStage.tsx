@@ -14,7 +14,8 @@ import { cubicBezier, decideRelease } from './flipPhysics';
 import { bookToLeaf, leafFrame, type Vec } from './flipGeometry';
 import { cameraDuration, cameraFor, IDENTITY_CAMERA, spotlightRect, type Camera } from './guidedModel';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
-import { screenPlate } from '../board/PagePlate';
+import { itemPlate } from '../board/PagePlate';
+import { plateFocusBox } from '../../../shared/comic/composition/plate';
 import { durationFor, recordBlankTurn, recordTurnPerf, TurnEngine, type EngineEls, type LeafPart } from './leafEngine';
 import { emptyLeafRefs, PageLeaf, type LeafExtraRefs } from './PageLeaf';
 import { playPageTurn } from './paperSound';
@@ -285,11 +286,15 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
     const box = panelBoxesFor(doc, item.page)[focus.panelIndex];
     if (!box) return null;
     const lb = letterbox(slot.w, slot.h, slot.contentAspect);
-    // On a page design's plate (LAY-4) the page as drawn is the plate's live rect.
+    const page = { x: geom1.book.x + slot.x + lb.x, y: geom1.book.y + slot.y + lb.y, w: lb.w, h: lb.h };
+    // On a page design's plate (LAY-4) the slot holds the whole plate: the panel is framed in its live rect, together
+    // with the band rows that set its words (the line being read is on screen and out of the spotlight's shade).
     const a = item.asset;
-    const live = item.storyboard ? null : screenPlate(doc, item.page, a?.w && a?.h ? a.w / a.h : trim)?.live;
-    const at = live ? { x: lb.x + live.x * lb.w, y: lb.y + live.y * lb.h, w: live.w * lb.w, h: live.h * lb.h } : lb;
-    return { box, page: { x: geom1.book.x + slot.x + at.x, y: geom1.book.y + slot.y + at.y, w: at.w, h: at.h } };
+    const plate = itemPlate(doc, item, a?.w && a?.h ? a.w / a.h : trim);
+    if (!plate) return { box, page };
+    const routed = new Set(plate.routed);
+    const bandIds = (item.page.panels[focus.panelIndex]?.lines ?? []).map((l) => l.id).filter((id) => routed.has(id));
+    return { box: plateFocusBox(plate, box, bandIds), page };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusKey, fit, items, geom1, doc, trim]);
 

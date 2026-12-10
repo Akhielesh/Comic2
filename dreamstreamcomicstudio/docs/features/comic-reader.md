@@ -595,13 +595,19 @@ reader and Book stage, the board's pages and the public reader (`ComicPageView` 
   page, and for the word designs a band under the art where captions (and, with name-tagged lines, dialogue with each
   speaker named) are set as text instead of balloons. The page itself sits in the plate's live rect exactly as it
   would without a design. Paper and furniture are hidden from assistive tech; the band's words are the page's own words
-  and are read unless the host gives its own transcript. Guided View and Read to me follow the page inside the plate.
-  Page turns, the paper texture and reader tokens are unchanged.
+  and are read unless the host gives its own transcript. Every reader (the immersive reader, Book stage and the inline
+  studio reader) gives the page a box of the plate's shape (`itemAspect`), so the plate is never squeezed into a box
+  of the drawing's shape. Guided View and Read to me frame the panel together with the band rows that set its words
+  (`plateFocusBox`), so the line being read is on screen and out of the spotlight's shade. The owner's Storyboard mode
+  shows a planned page on its plate too, with the real lines in the band. Page turns, the paper texture and reader
+  tokens are unchanged.
 - **Public copies** carry the design allow-listed to ids and known words; a comic without one publishes and
   fingerprints exactly as before.
 - **Downloads.** Print and PDF (`export/printView.ts`) and PNG and ZIP (`export/rasterize.ts`) draw the same plate
-  nodes around each page, so a download looks like the reader. A comic without a design prints and exports byte for
-  byte as before. Motion comic and GIF exports draw the page without the plate.
+  nodes around each page, so a download looks like the reader. A printed sheet is painted with the design's paper,
+  and a page whose picture turns out another shape than recorded is plated again around it before printing (never
+  stretched). A comic without a design prints and exports byte for byte as before. Motion comic and GIF exports draw
+  the page without the plate.
 - **Where the page is drawn plain.** The page editor and Comic History's compare view draw the page as drawn (`plain`),
   so editing and change outlines stay in page coordinates.
 

@@ -379,8 +379,8 @@ to add to `CELLS_WITHDRAWN`. It spends on the owner's own key: it refuses withou
 
 ## 14. Left out, and why
 
-- Zones and page design (furniture, captions placed by layout: LAY-4) and a Layout mode (LAY-3). Nothing is stubbed
-  for them in the UI.
+- A Layout mode (LAY-3). Nothing is stubbed for it in the UI. (Page designs, the paper, furniture and words under the
+  art, are § 15.)
 - Drawn borders are found on straight sides only, not on slanted or round ones: they are rare in a borderless guide,
   and the faces rule keeps faces away from those edges.
 - A rough or brush border on a shaped cell draws as a plain outline; an open edge's feather is stacked strokes, not a
@@ -427,17 +427,33 @@ is not stored (`designWith`).
 
 - **Where the words go.** Story text under and Captions under move captions into the band; Name-tagged lines also move
   dialogue (speech, thought, whisper, shout), each line set with its speaker's name. Sound effects always stay in the
-  art, and vertical scripts keep their balloons. The band keeps the design's minimum height on every page so a book's
-  pages stay one size, grows to fit, then shrinks its type to 85 % before it says it is crowded. A band line is set
-  once, never again as a balloon.
+  art. The band keeps the design's minimum height on every page so a book's pages stay one size, grows to fit, then
+  shrinks its type to 85 % before it says it is crowded (and then grows past its room rather than lose a word). A band
+  line is set once, never again as a balloon. Each line is set in its own language (a line an edition leaves
+  untranslated keeps the comic's language: its face, wrapping, direction and `lang`).
+- **Crowded words are named.** When a band is crowded, the Page design row says where, in words ("The words under the
+  art are crowded on page 3; pages 2 and 5 in Spanish, so they are set smaller to fit. Shorten them, or pick a design
+  with more room (free).") and the page editor's Page design button reads "Page design · crowded words" with the same
+  note for that page (`crowdedBands`, `crowdedNote`). Each edition is measured too, since a long translation is the
+  usual cause; a page an edition leaves untranslated is named once. A warning ink with an icon and the words, never
+  colour alone; measured again when a face arrives, never on a timer.
 - **Speaker tags** take the speaker's name from the line's `speakerId` (the cast name, never the text) and a tone by cast
-  order (`shared/comic/lettering/speakers.ts`); every tone reads at 4.5:1 or better on all five papers.
+  order (`shared/comic/lettering/speakers.ts`); every tone reads at 4.5:1 or better on all five papers. A name longer
+  than the tag column is shortened with an ellipsis (either direction), so it never runs into the line.
 - **Type** pairs a face for the plate with one balloon lettering look from the one `LETTERING_PRESETS` list: Comic with
   Classic, Book with Storybook, Editorial with Minimal, Handwritten with Handwritten. Book is the Atkinson body with
-  Cinzel heads (no book serif was added).
+  Cinzel heads (no book serif was added). The first design remembers the comic's own base look when it is not the
+  default (`letteringBefore`: manga, noir…), so Classic puts that back rather than Classic lettering; a look the person
+  changed while a design was on (no longer the paired one) is theirs and stays. Published copies never carry it.
 - **Frames.** A page's own stored frame style still wins; otherwise the design's frame look draws the gutters and
-  borders. When the comic's drawings lead (STY-1), the frame look follows the Panel borders trait (`bordersTrait`), unless
-  the person picked one in Fine-tune.
+  borders of pages shown in editable panels. A page drawn whole keeps the frames drawn into its picture, so Fine-tune
+  offers the Frames row only when some page has editable panels (and says which it changes), and otherwise says the
+  frames stay as drawn. When the comic's drawings lead (STY-1), the frame look follows the Panel borders trait
+  (`bordersTrait`, one definition in `designs.ts`, re-exported by `style/traits.ts`), unless the person picked one in
+  Fine-tune.
+- **The page number** sits on the outer corner of the side the page is shown on in the book's spreads (`pageSideOf` in
+  `shared/comic/book.ts`, the same rule as the reader's `bookViews`: the cover's art, `firstPageRight`, a cast page,
+  right-to-left mirroring).
 - **Words drawn into the picture** (`lettering: 'in_art'`) stay there: the design dresses the paper and margins, the
   band stays empty, and the sheet offers no Words choices.
 - **No design at all** for a handmade book (it keeps its own pages) or a webtoon (it scrolls without pages).
@@ -471,27 +487,41 @@ is not stored (`designWith`).
 
 - **Op** `{ op: 'page_design', design: PageDesign | null }` with an exact inverse (the previous design, or none).
   Client-patchable through `server/src/comic/sanitize/panels.ts`: catalog ids and known words only; a first design is
-  refused unless composed pages are on; taking one off is always allowed; a handmade book is refused.
+  refused unless composed pages are on; taking one off is always allowed; a handmade book is refused. An inverse that
+  puts an earlier design back (Undo of Classic or of a switch) is marked `restore: true`, so Undo works even when
+  composed pages are off for the person (a restore, not a first design).
 - **New comics** with composed pages on start on Studio, or Picture book for storybooks and young voices; a strip and a
   handmade book start with none (`defaultDesignFor`, `server/src/routes/comic.ts`). Existing comics stay Classic.
 - **Published copies** carry the design allow-listed to ids and words, its frame look resolved (a public copy has no
   style read: `publicPageDesign`); the snapshot fingerprint appends it only when present, so every comic without one
   keeps its fingerprint.
 - **The writer** (`server/src/comic/writer.ts`, `bandRule`): a design that sets captions (or name-tagged dialogue)
-  under the art says so, and those lines do not count against the panel budget (`density.ts`); for Latin-script books
-  it states the band's room in words (`bandWordBudget`). A comic without a design gets the prompt it always had.
+  under the art says so, and those lines do not count against the panel budget (`density.ts`) or the per-balloon and
+  per-page lettering caps: the room under the art is their limit, stated in words for Latin-script books
+  (`bandWordBudget`). A storybook on such a design is asked for story text under each picture (a sentence or a short
+  paragraph), not the "2 sentences max" balloon captions. A comic without a design gets the prompt it always had.
 
 ### Readers, print and downloads
 
 - `ComicPageView` draws the plate on every reading view (the board's pages, the studio reader, the immersive reader
   and Book stage, the public reader): the box takes the plate's shape, the paper and furniture are hidden from
-  assistive tech, and the page is drawn in the live rect exactly as without a design. Guided View and Read to me
-  follow the page inside the plate.
+  assistive tech, and the page is drawn in the live rect exactly as without a design.
+- Every reader sizes a page's box to its plate through one call (`itemPlate` / `itemAspect` in `PagePlate.tsx`): the
+  immersive reader, its Book stage and the inline studio reader, so the plate is never letterboxed into a box of the
+  drawing's shape.
+- Guided View and **Read to me** frame the panel in the live rect together with the band rows that set its words
+  (`plateFocusBox`): the camera and the spotlight include the line being read, so it is never off screen or in the shade.
+- **Storyboard mode** (the owner's planned pages) shows each planned page on its plate: the design's paper, running head
+  and page number, and the band set with the real lines (not lettered again on the wireframe).
 - The page editor, Comic History's compare view and every editing surface draw the page as drawn (`plain`), so their
   hit geometry and change outlines stay in page coordinates.
 - Print and PDF (`export/printView.ts`) and PNG / ZIP downloads (`export/rasterize.ts`) draw the same plate nodes
   (`plateSvgMarkup`, `drawPlateNodes`) around the page; a comic without a design prints and exports byte for byte as
   before. Motion comic and GIF exports draw the page without the plate.
+- A plated print sheet is painted with the design's paper, so the trim around a plate of another shape is paper, not
+  white bars. When a picture's real shape differs from the recorded one (or none was recorded), the print document
+  plates that page again around the real shape once the picture has loaded and re-plans its balloons in the live rect
+  (`decoratePrintDocument`, idempotent): the picture is never stretched.
 
 ### Gallery and QA
 
@@ -508,12 +538,17 @@ is not stored (`designWith`).
 inverse, plate geometry for three designs at three aspects, the right-to-left page number, band growth, the shrink
 floor and crowded, SVG and canvas node parity, speaker tones on every paper, tags from `speakerId`, comics without a
 design plating to nothing), `undo.test.ts`, `comic.contract.test.ts`, `history/sections.test.ts`;
-`server/src/comic/sanitize/panels.test.ts`, `publication/snapshot.design.test.ts`, `writer.test.ts`,
-`routes/comic.routes.test.ts`; `components/comicstudio/board/pagePlate.test.tsx` (the plate on screen, plain views,
-the reader's box) and `pageDesignEntry.test.tsx`; `components/comicstudio/layout/designModel.test.ts` (the cards, the
-spoken words, the pick and tweak ops, the paired lettering, Undo round trips) and `PageDesignSheet.test.tsx` (the
-radiogroup, a tap's one patch, keys, Fine-tune and its coalescing, kids, words in the art, a handmade book, a failed
-save); `qa/app/scenes/page-design.test.tsx`. The legacy goldens are unchanged.
+`server/src/comic/sanitize/panels.test.ts` (with designs off, Classic and then Undo), `publication/snapshot.design.test.ts`,
+`writer.test.ts` (the band leaves the lettering caps, story text under the art), `routes/comic.routes.test.ts`;
+`designs.test.ts` also covers a long speaker name in both directions, mixed-language band lines and the page number's
+side with `firstPageRight` off or no cover (checked against `bookViews` in `immersive/readerLayout.test.ts`);
+`components/comicstudio/board/pagePlate.test.tsx` (the plate on screen, plain views, every reader's box, Read to me
+framing the band in the camera and spotlight, a planned page on its plate, crowded bands in an edition, the print
+sheet's paper and the re-plated print page) and `pageDesignEntry.test.tsx` (the crowded note in the row and the editor
+button); `components/comicstudio/layout/designModel.test.ts` (the cards, the spoken words, the pick and tweak ops, the
+paired lettering, Classic restoring the comic's own look, Undo round trips) and `PageDesignSheet.test.tsx` (the
+radiogroup, a tap's one patch, keys, Fine-tune and its coalescing, Frames only for editable panels, kids, words in the
+art, a handmade book, a failed save); `qa/app/scenes/page-design.test.tsx`. The legacy goldens are unchanged.
 
 ### Left out, and why
 
@@ -525,6 +560,6 @@ save); `qa/app/scenes/page-design.test.tsx`. The legacy goldens are unchanged.
   list, paired by Type.
 - **Zones between panel tiers, and editorial zone layouts drawn into cells.** They would change every caller of the
   cells layouts, which LAY-3 is editing.
-- **The page editor shows the page as drawn,** not on its plate, so its hit geometry is untouched; print re-plans the
-  balloons only for pages without a plate.
+- **The page editor shows the page as drawn,** not on its plate, so its hit geometry is untouched; it names a crowded
+  band through its Page design button instead.
 - **No cross-fade on a card tap:** the pages change at once.

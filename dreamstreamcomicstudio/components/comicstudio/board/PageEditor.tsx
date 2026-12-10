@@ -2277,7 +2277,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} />
             </Suspense>
           )}
-          <PageDesignButton studio={studio} doc={doc} />
+          <PageDesignButton studio={studio} doc={doc} pageId={sourcePage.id} />
           {editable && (
             <GhostButton
               size="sm"

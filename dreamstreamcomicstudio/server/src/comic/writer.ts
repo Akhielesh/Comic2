@@ -451,14 +451,18 @@ const kindRules = (doc: ComicDoc, composed = false): string[] => {
     case 'strip':
       rules.push(`Comic strip: each page is ONE strip of 3–4 panels in a single row${composed ? '' : ' (layout "Row 1: N equal panels.")'}. The last panel lands the punchline or the beat.`);
       break;
-    case 'storybook':
+    case 'storybook': {
+      // A page design that sets captions under the art (LAY-4) reads like a picture book's text: no balloon cap on them.
+      const design = designOf(doc);
+      const narration = design && design.words !== 'balloons' ? 'caption lines set as story text under each picture (a sentence or a short paragraph each)' : 'short caption lines (2 sentences max each)';
       rules.push(
-        `Storybook: 1–${PANEL_LIMITS.storybookMax} large panels per page (usually ${PANEL_LIMITS.storybookTypical}). The narration is read aloud, so carry the story in short caption lines (2 sentences max each); dialogue is optional and sparing.`
+        `Storybook: 1–${PANEL_LIMITS.storybookMax} large panels per page (usually ${PANEL_LIMITS.storybookTypical}). The narration is read aloud, so carry the story in ${narration}; dialogue is optional and sparing.`
       );
       if (panelCountRule(f).clampedFrom !== undefined) {
         rules.push(`The format asks for ${panelCountRule(f).clampedFrom} panels per page, but a storybook page holds at most ${PANEL_LIMITS.storybookMax}: plan every page with exactly ${PANEL_LIMITS.storybookMax}.`);
       }
       break;
+    }
     default:
       break;
   }
@@ -575,7 +579,9 @@ const bandRule = (doc: ComicDoc): string[] => {
   const what = d.words === 'tagged_strips' ? 'captions and dialogue are set' : 'captions are set';
   const budget = bandWordBudget(d);
   const room = textUnitFor(doc.format.language).noun === 'word' && budget > 0 ? ` Keep those lines to about ${budget} words a page together.` : '';
-  return [`- This book's ${what} as text under each page's art, not in balloons, so they cover none of the picture and do not count against the panel budget.${room}`];
+  return [
+    `- This book's ${what} as text under each page's art, not in balloons, so they cover none of the picture and do not count against the panel budget. They are not balloons, so the per-balloon and per-page lettering caps above leave them out: the room under the art is their limit.${room}`
+  ];
 };
 
 /** The row-vocabulary rule of a book without a layout family (the writer designs each page's rows). */
