@@ -1334,6 +1334,25 @@ export function scheduleVariantBackfill(
 /** Cached session for a project if one exists (no load, no ownership check). */
 export const peekStudioSession = (projectId: string): StudioSession | undefined => sessions.get(projectId);
 
+/**
+ * Delete my account (docs/features/account-deletion.md): stop everything running for one account, exactly as Stop
+ * does for one comic (the `cancel` action): each of its sessions' runs is aborted and a Director draft it is running
+ * is stopped. A picture already being drawn finishes and is kept (it was paid for once it started); steps not yet
+ * started never start, so they are never charged. Returns how many comics had something stopped.
+ */
+export function stopStudioWorkFor(userId: string): number {
+  let stopped = 0;
+  for (const session of sessions.values()) {
+    if (session.userId !== userId) continue;
+    const running = session.busy || session.turnRunning;
+    // An idle comic keeps its controller: the next run (after Keep my account) starts clean.
+    if (running) session.abort.abort();
+    const draft = session.stopDirectorDraft();
+    if (running || draft) stopped += 1;
+  }
+  return stopped;
+}
+
 /** Test hook: drop every cached session and stop the sweeper. */
 export function __resetSessionsForTests(): void {
   for (const session of sessions.values()) session.dispose();
