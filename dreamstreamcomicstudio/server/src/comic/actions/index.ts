@@ -34,6 +34,8 @@ import { HANDMADE_ACTIONS } from './handmade.js';
 import { WORK_PLAN_ACTIONS } from './workPlan.js';
 // --- Your drawings lead (style-from-drawings.md): the paid style read, a direct ask or a plan row ---
 import { STYLE_ACTIONS } from './style.js';
+// --- Table read (table-read.md): the cast records the script after Approve; lines again; a voice picked ---
+import { TABLE_READ_ACTIONS } from './tableRead.js';
 
 /**
  * Ship 2 (pro plan §5.3): a Ship 2 action joins the registries once shared/comic/doc.ts names it among the StudioAction
@@ -78,7 +80,8 @@ const registry = createKeyedRegistry<ActionHandler>({
     PICK_OPTION_ACTIONS,
     HANDMADE_ACTIONS,
     WORK_PLAN_ACTIONS,
-    STYLE_ACTIONS
+    STYLE_ACTIONS,
+    TABLE_READ_ACTIONS
   ]
 });
 

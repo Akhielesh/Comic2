@@ -2244,6 +2244,23 @@ describe('Ship 2 actions through the route parser and the stream (refused before
     expect(stub.events.at(-1)).not.toHaveProperty('refused');
   });
 
+  it('the Table read’s Approve and its redo report a refusal on the closing done, so the sheet says why; caps say no voice key can record', async () => {
+    usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
+    // A plan not yet approved, nothing drawn: the story is not settled, so nothing records and nothing is spent.
+    seed();
+    for (const action of [{ type: 'table_read', lang: 'en', quotedUsd: 0.01 }, { type: 'table_read_redo', lang: 'en', keys: ['ln_1_2'], quotedUsd: 0.01 }]) {
+      const out = await stream('proj-1', { kind: 'action', action });
+      expect(out.events.some((e) => e.type === 'error'), action.type).toBe(false);
+      const done = out.events.at(-1) as Extract<StudioEvent, { type: 'done' }>;
+      expect(done, action.type).toMatchObject({ type: 'done', spentUsd: 0, refused: { code: 'NOT_AVAILABLE' } });
+      expect(done.refused?.message, action.type).toMatch(/settled/);
+    }
+    expect(store.docs.get('proj-1')!.doc.tableRead).toBeUndefined();
+    // These test keys hold no Gemini key: the sheet is told nothing can record (it says why and offers nothing paid).
+    const caps = (await (await api('/api/comic/caps', { user: 'user-1' })).json()).caps;
+    expect(caps).toMatchObject({ tableRead: true, tableReadKey: false });
+  });
+
   it('Make panels editable (panelize_page) is free for everyone: one commit shows the drawing in its frames; nothing drawn or spent, no "$"', async () => {
     usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
     const action = { type: 'panelize_page', pageId: 'pg_1' };

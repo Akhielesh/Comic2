@@ -14,11 +14,16 @@
 //   read, next flags the line), with the comic's title while Read to me is on. Most browsers hand them only to a page
 //   playing audio, which the device's speech is not, so these are a convenience, never the only way.
 //
+// - The owner's cast Table read (TR-1): a line with a current recording (`clipFor`) plays that recording instead of the
+//   device's voice, through the same one owner (services/speech playClip), at the person's speed; the next line's
+//   recording is fetched ahead. A line with none (changed since, or not recorded) is read by the device's voice, or
+//   skipped when this device has no voice for its language; a recording that fails to play falls back the same way.
+//
 // The only timer is the wordless-page hold: a local UI timeout, cleared on every change, pause, stop and unmount.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { speechChunks } from '../../../services/readAloud';
-import { speak, type SpeechHandle } from '../../../services/speech';
+import { playClip, preloadClip, preloadedClip, speak, type SpeechHandle } from '../../../services/speech';
 import type { BookView, ReaderLayout } from './readerLayout';
 import type { ReaderEvent } from './readerMachine';
 import { lineVoice, type NarrationLine, type NarrationVoice } from './narration';
@@ -52,6 +57,8 @@ export interface UseNarrationArgs<V extends NarrationVoice> {
   onMediaNext?: (line: NarrationLine) => void;
   /** Lock-screen title and artist. */
   media?: { title: string; artist?: string };
+  /** The cast Table read: the recording of a line (its stable key and a playable URL), or undefined (the device reads). */
+  clipFor?: (line: NarrationLine) => { key: string; url: string } | undefined;
 }
 
 export interface Narration {
@@ -105,6 +112,8 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
   const awaitView = useRef<number | null>(null);
   const followedAt = useRef(0);
   const lastView = useRef(view);
+  /** Recordings that failed to play this session: their lines go to the device's voice instead. */
+  const badClips = useRef(new Set<string>());
 
   const clearHold = () => {
     if (hold.current) clearTimeout(hold.current);
@@ -200,7 +209,41 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
       }, wordless ? WORDLESS_HOLD_MS : TURN_BREATH_MS);
       return clearHold;
     } else if (!settled) return;
+    // The cast Table read: the line's recording when it has a current one (and it has not failed to play).
+    const clip = a.clipFor?.(line);
+    if (clip && !badClips.current.has(clip.key)) {
+      const ahead = script[index + 1] ? a.clipFor?.(script[index + 1]) : undefined;
+      if (ahead) void preloadClip(ahead.key, ahead.url);
+      let ch: SpeechHandle | null = null;
+      ch = playClip(preloadedClip(clip.key) ?? clip.url, {
+        rate: a.speed,
+        onDone: (reason) => {
+          if (ch !== null && handle.current !== ch) return;
+          handle.current = null;
+          if (reason === 'end') setIndex((i) => i + 1);
+          else if (reason === 'error' || reason === 'failed') {
+            // It would not play (an expired link, a refused play): this line goes to the device's voice.
+            badClips.current.add(clip.key);
+            setTake((n) => n + 1);
+          } else setStatus((st) => (st === 'playing' ? 'paused' : st));
+        }
+      });
+      const mineClip = ch;
+      if (mineClip.active) handle.current = mineClip;
+      return () => {
+        if (handle.current === mineClip) {
+          handle.current = null;
+          mineClip.stop();
+        }
+      };
+    }
     const sound = lineVoice(line, a.voices, a.lang, a.speed);
+    // No recording and no device voice for this line's language (an edition the device cannot speak): the line is
+    // skipped, never read by a voice of another language; the cast reads the rest.
+    if (a.clipFor && !sound.voice) {
+      setIndex(index + 1);
+      return;
+    }
     const pieces = speechChunks(line.text, 220, line.lang || a.lang).map((text) => ({
       text,
       lang: sound.lang,

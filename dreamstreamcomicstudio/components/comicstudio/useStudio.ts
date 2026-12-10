@@ -1993,7 +1993,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             // "Read the plan" (dr-storyboard): the Read tab opens the owner's Storyboard reader.
             ...(action.storyboard ? { storyboard: true } : {}),
             // The premiere's Read it (fn-premiere): the cover intro, then the owner's next steps at The End.
-            ...(action.premiere ? { premiere: true } : {})
+            ...(action.premiere ? { premiere: true } : {}),
+            // The cast Table read (TR-1): the Read tab opens its sheet (cost and Approve live there).
+            ...(action.tableRead ? { tableRead: true } : {})
           }));
           return;
         case 'open_page':

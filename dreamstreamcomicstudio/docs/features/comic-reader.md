@@ -350,13 +350,22 @@ read aloud; the owner's inline Read view opens the full-screen reader for it (be
 
 ### Table read (the owner's studio Read view)
 
-The owner's Read tab shows a ghost **Table read** button (`data-action="table-read"`) only when the device has a voice
-for the edition. It opens the full-screen reader reading aloud with **Flag this line** in the bar (and, where the
-browser hands the media keys to the page, headphone "next" flags the line instead of skipping it). A flag keeps the
+The owner's Read tab shows **Table read** (`data-action="table-read"`). With the cast Table read on (`caps.tableRead`,
+TR-1) it opens the Table read sheet: a cast of AI voices performs the script, recorded only after Approve with its cost
+shown, and Listen plays the recording in this reader with the Read to me machinery (the plan reader while a planned
+page is still to draw). Where no voice key can record for this person, the sheet says why in one line and offers the
+same free reading on this device instead. Young and simple creators see the button as "Hear your story". The whole
+feature is in [table-read.md](table-read.md). With the cast switched off, the button opens the reader reading aloud in
+this device's voice (free), shown only when the device has a voice for the edition. Plain "Read the plan" never has
+Flag this line.
+
+Either way the bar has **Flag this line** (and, where the browser hands the media keys to the page, headphone "next"
+flags the line instead of skipping it). A flag keeps the
 edition it was heard in when that is not the comic's own language. Flags live on this device, one key per comic
 (`services/tableReadFlags.ts`, `comicstudio.tableRead.v1.<comicId>`, the newest 200 kept; with storage blocked they last the visit), and a
 flag whose line left the comic drops out. Under the reader a strip says "N lines flagged in your Table read" with
-**Send to the Director** and **Clear**. Send puts one message in the composer (`composerBus.composeInStudio`, focused)
+**Do these N lines again · cost** (the cast's recorded lines flagged in the edition on screen, TR-1; a refusal keeps the
+flags and says why on the strip), **Send to the Director** and **Clear**. Send puts one message in the composer (`composerBus.composeInStudio`, focused)
 and never sends it: the owner reads it and taps Send. The message (`shared/comic/reviewNotes.tableReadMessage`) lists
 each flagged line in reading order with its page, panel and who says it, quoted in the words the owner heard: a
 translated edition's, named ("… read aloud in the Spanish edition", or per line when the flags mix editions). One
@@ -370,7 +379,7 @@ hand turn while paused, a device that refuses the words, Media Session and its t
 next), `immersive/ImmersiveReader.readAloud.test.tsx` (no voice no button, Space, the hidden tab, the creator's choice
 as a pill beside the scrubber, the step said to a screen reader, a right-to-left bar, the speed kept, the read-only
 gate: only the studio's Read view passes Table read), `services/speech.test.ts` (one voice list per page),
-`services/readAloud.test.ts`, `services/tableReadFlags.test.ts`, `shared/comic/reviewNotes.tableRead.test.ts` (20 at a
+`services/readAloud.test.ts`, `services/tableReadFlags.test.ts`, `immersive/useNarration.clips.test.ts` (the cast's recordings), `shared/comic/reviewNotes.tableRead.test.ts` (20 at a
 time, the edition's words), `board/ReaderTab.tableRead.test.tsx` (the rest stay flagged, a translated edition),
 `immersive/readerPrefs.test.ts`, `i18n/readerStrings.test.ts`, `server/src/comic/sanitize/reader.test.ts`,
 `server/src/comic/tools/reader.test.ts`.

@@ -373,6 +373,11 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     const { leaseUntil: _lease, ...rest } = profile;
     ops.push({ op: 'style_profile', fps: [], profile: { ...rest, status: 'failed' } });
   }
+  // Table read: a recording whose lease ran out ended (its recorded lines stay; the sheet offers the rest again, priced).
+  // Never re-run here: an unfinished line settled nothing.
+  for (const [lang, edition] of Object.entries(doc.tableRead?.editions ?? {})) {
+    if (edition.run && edition.run.leaseUntil <= opts.now) ops.push({ op: 'table_read', patch: { lang, run: null } });
+  }
   for (const { target, render } of listRenderTargets(doc)) {
     if (render.status !== 'queued' && render.status !== 'rendering') continue;
     const age = opts.now - (render.updatedAt || 0);

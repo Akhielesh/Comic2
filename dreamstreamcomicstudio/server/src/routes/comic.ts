@@ -124,7 +124,8 @@ import { streamLiveWork } from '../comic/liveAttach.js';
 import { createSupabaseDocStore, sanitizePublicDoc } from '../comic/store.js';
 import { ANALYZE_SOURCE_MIN_CHARS, buildTurnToolset, createDirectorTurn } from '../comic/tools.js';
 import { toolGroups } from '../comic/tools/index.js';
-import { StudioError, type AssetStore, type DocStore } from '../comic/types.js';
+import { StudioError, type AssetStore, type DocStore, type StudioKeys } from '../comic/types.js';
+import { withTableReadKey } from '../comic/tableRead/run.js';
 // --- history (versions plan §3.3, §11; H0 seams). Only through the owner history route modules, never the history
 //     engine modules directly: this file also holds the public reader router (§12). ---
 import { historyActionOff, historyRoutesEnabled, rememberTurnTimeZone } from './comicHistory.js';
@@ -156,11 +157,12 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 /** Every action a client may send (single source: shared/comic/ops.ts). */
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
 /**
- * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4) and
- * a quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed), so the tap's own
- * line says why instead of waiting on a drawing that never starts.
+ * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4), a
+ * quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed) and the Table read's
+ * Approve and "Do these lines again" (TR-1: no voice key, the kill switch, a story not settled, not enough credit), so
+ * the tap's own line (the sheet, the flags strip) says why instead of waiting on a recording that never starts.
  */
-const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel']);
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel', 'table_read', 'table_read_redo']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -1269,12 +1271,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // Comic History (server env COMIC_HISTORY): off adds nothing to the caps.
     return withHistoryCaps(caps, historyRoutesEnabled());
   };
-  /** Usage left (percentages only): the header meter and every price the server words for this user. */
-  const withUsage = async (req: Request, caps: StudioCaps): Promise<StudioCaps> => {
+  /**
+   * Usage left (percentages only): the header meter and every price the server words for this user. And whether a voice
+   * key can record a Table read for this person (caps.tableReadKey; it follows the usage view: the platform's key serves
+   * DreamStream's allowance), so the sheet says why in one line instead of offering Approve.
+   */
+  const withUsage = async (req: Request, caps: StudioCaps, keys: StudioKeys): Promise<StudioCaps> => {
     const usage = usageFor && req.user?.id ? await usageFor(req.user.id, caps).catch(() => undefined) : undefined;
-    return usage ? { ...caps, usage } : caps;
+    return withTableReadKey(usage ? { ...caps, usage } : caps, keys);
   };
-  const capsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => withUsage(req, await baseCapsFor(req, byok));
+  const capsFor = async (req: Request, keys: StudioKeys): Promise<StudioCaps> => withUsage(req, await baseCapsFor(req, spendIsByok(keys)), keys);
   const fastIntents = deps.fastIntents ?? FAST_INTENTS_ENV;
   const backfill = deps.backfillVariants ?? true;
 
@@ -1290,7 +1296,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   // caller's own request only (never another account's), and never cached by a shared cache.
   router.get('/caps', owned(async (req, res) => {
     requireUser(req);
-    const caps = await capsFor(req, keysFor(req).byok);
+    const caps = await capsFor(req, keysFor(req).keys);
     res.set('Cache-Control', 'private, no-store');
     res.json({ caps });
   }));
@@ -1363,7 +1369,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       /** This person's caps, read once for the whole request: the doc's start waits only for the base caps, and the
        *  usage read runs beside the store write. */
       const baseP = baseCapsFor(req, byok);
-      const capsP = baseP.then((base) => withUsage(req, base));
+      const capsP = baseP.then((base) => withUsage(req, base, keys));
       // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
       // exactly as before. An import or a handmade book keeps its own rows (no family).
@@ -1455,14 +1461,14 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       // used while away still shows), so a return that finds nothing new costs almost nothing. Any other revision (newer,
       // or older after a restart) gets the whole comic as always.
       const since = typeof req.query.since === 'string' && /^\d{1,12}$/.test(req.query.since) ? Number(req.query.since) : undefined;
-      const { byok } = keysFor(req);
+      const { keys } = keysFor(req);
       if (since !== undefined && since === session.doc.rev) {
-        const caps = await capsFor(req, byok);
+        const caps = await capsFor(req, keys);
         res.set('Cache-Control', 'private, no-store');
         res.json({ unchanged: true, rev: session.doc.rev, caps, live: session.live });
         return;
       }
-      const [caps, urls] = await Promise.all([capsFor(req, byok), signDisplay(session.doc, session.userId)]);
+      const [caps, urls] = await Promise.all([capsFor(req, keys), signDisplay(session.doc, session.userId)]);
       // Older images get their 480w/1080w variants in the background (≤ 40, one at a time; once per session).
       if (backfill) {
         void scheduleVariantBackfill(session, assets(), {
@@ -1504,7 +1510,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const userId = requireUser(req);
       const session = await sessionFor(req);
       const { contextDeps, keys, byok } = keysFor(req);
-      const caps = await capsFor(req, byok);
+      const caps = await capsFor(req, keys);
       // Steering off answers NOT_AVAILABLE whatever the body, so the client always takes the D2 path (Stop, then send).
       if (!steerOn(caps)) throw notAvailableError(STEER_OFF_MESSAGE);
       const steer = parseSteerRequest(req.body);
@@ -1675,7 +1681,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       try {
         const { contextDeps, keys, byok } = keysFor(req);
         const [caps, access] = await Promise.all([
-          capsFor(req, byok),
+          capsFor(req, keys),
           (deps.qualityAccess || checkQualityAccess)(req, 'pro', byok).catch(() => ({ ok: true as const }))
         ]);
         // A stated young age in this comic ("I'm 8") lowers the turn's rating to PG (owner decision #2): recomputed every

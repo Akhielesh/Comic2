@@ -28,7 +28,7 @@ import { estimatePlanRender } from '../conversation/cards/PlanCard';
 import { useAction, useStudioSequenceGuard } from '../conversation/cards/useAction';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { END_CARD_RECIPES } from '../immersive/EndCard';
-import { ImmersiveReader, type StoryboardMode } from '../immersive/ImmersiveReader';
+import { ImmersiveReader, type ImmersiveReaderProps, type StoryboardMode } from '../immersive/ImmersiveReader';
 import { HudButton } from '../immersive/ReaderHud';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { hasReadablePage } from '../reader/readerModel';
@@ -398,9 +398,13 @@ export interface StoryboardReaderProps {
   onExit(): void;
   /** Every planned page is drawn: leave the storyboard for the normal reader. */
   onReadDrawn(): void;
+  /** The owner's Table read (TR-1): flags, and the cast's recording when there is one (the reader plays it). */
+  tableRead?: ImmersiveReaderProps['tableRead'];
+  /** Open reading aloud (Listen on the Table read sheet while only the plan exists). */
+  readAloudOnOpen?: boolean;
 }
 
-export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc, language, onExit, onReadDrawn }) => {
+export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc, language, onExit, onReadDrawn, tableRead, readAloudOnOpen }) => {
   const compact = useFormFactor().widthClass === 'compact';
   // `root`: the reader (it takes focus), for when the caption that opened the sheet is gone.
   const [sheet, setSheet] = useState<{ ref: StoryboardPanelRef; opener: HTMLElement; root: HTMLElement | null } | null>(null);
@@ -458,6 +462,8 @@ export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc,
       {...(language ? { language } : {})}
       storyboard={mode}
       onExit={onExit}
+      {...(tableRead ? { tableRead } : {})}
+      {...(readAloudOnOpen ? { readAloudOnOpen: true } : {})}
     />
   );
 };

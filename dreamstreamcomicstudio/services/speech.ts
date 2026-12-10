@@ -6,7 +6,8 @@
 // sentence-sized pieces, the language, the voice) comes from services/readAloud.ts.
 //
 // SpeechSynthesis has one queue per window, so this module keeps one owner: starting to speak stops whoever spoke
-// before (their `onDone('stopped')` runs), and `stopSpeaking()` stops anyone (the composer's mic calls it). Pieces are
+// before (their `onDone('stopped')` runs), and `stopSpeaking()` stops anyone (the composer's mic calls it). The owner's
+// cast Table read plays its recorded lines through the same owner (playClip), so a clip and the voice never overlap. Pieces are
 // spoken one after another (the next starts when the last ends), so a stop between sentences is immediate and a long
 // text never stalls a browser that cuts long utterances short.
 
@@ -124,6 +125,108 @@ export function speak(pieces: readonly SpeechPiece[], opts: SpeakOptions = {}): 
   return handle;
 }
 
+// ── Recorded clips: the owner's cast Table read (TR-1) ───────────────────────────────────────────────────────────────
+// A recorded line plays through ONE shared <audio> element and takes the same owner slot as speech: playing a clip stops
+// whoever spoke (or played) before, and speak() or stopSpeaking() stops the clip. So the cast and the device's voice
+// never talk over each other. The element is unlocked inside the first tap (unlockSpeech), which iOS needs before a
+// later play() may start outside a gesture.
+
+let player: HTMLAudioElement | null = null;
+const audioSupported = (): boolean => typeof window !== 'undefined' && typeof window.Audio === 'function';
+const playerOf = (): HTMLAudioElement => (player ??= new Audio());
+
+/** A tenth of a second of silence (unlocks the player inside a tap). */
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+
+/** Play a recorded clip (a URL or a preloaded blob URL) at `rate` (the reader's speed; the pitch is kept). */
+export function playClip(src: string, opts: { rate?: number; onDone?(reason: SpeechDone): void } = {}): SpeechHandle {
+  let done = false;
+  const audio = audioSupported() ? playerOf() : null;
+  const handle: SpeechHandle = {
+    stop: () => {
+      if (done) return;
+      end('stopped');
+      try {
+        audio?.pause();
+      } catch {
+        // Nothing playing.
+      }
+    },
+    get active() {
+      return !done;
+    }
+  };
+  const end = (reason: SpeechDone) => {
+    if (done) return;
+    done = true;
+    if (owner?.handle === handle) owner = null;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+    }
+    opts.onDone?.(reason);
+  };
+  if (!audio) {
+    end('failed');
+    return handle;
+  }
+  owner?.handle.stop();
+  owner = { handle, end };
+  try {
+    audio.volume = 1;
+    audio.src = src;
+    audio.playbackRate = opts.rate && Number.isFinite(opts.rate) ? Math.min(2, Math.max(0.5, opts.rate)) : 1;
+    (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
+    audio.onended = () => end('end');
+    audio.onerror = () => end('error');
+    const started = audio.play();
+    // A play() the browser refused (no gesture yet, a source it cannot load): the line is given back to the caller.
+    if (started && typeof started.catch === 'function') started.catch((err: { name?: string }) => (err?.name === 'AbortError' ? undefined : end('failed')));
+  } catch {
+    end('failed');
+  }
+  return handle;
+}
+
+/** Recorded clips fetched ahead (key → blob URL), the newest few kept: the next line starts without a gap. */
+const CLIP_CACHE = 6;
+const clipLoads = new Map<string, Promise<string | null>>();
+const clipReady = new Map<string, string>();
+
+/** The blob URL of a clip already fetched, if any. */
+export const preloadedClip = (key: string): string | undefined => clipReady.get(key);
+
+/** Fetch a clip ahead of time (once per key). Resolves to its blob URL, or null when it could not be fetched. */
+export function preloadClip(key: string, url: string): Promise<string | null> {
+  const known = clipLoads.get(key);
+  if (known) return known;
+  if (typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return Promise.resolve(null);
+  const load = fetch(url, { mode: 'cors', credentials: 'omit' })
+    .then((res) => (res.ok ? res.blob() : null))
+    .then((blob) => {
+      if (!blob) {
+        clipLoads.delete(key);
+        return null;
+      }
+      const href = URL.createObjectURL(blob);
+      clipReady.set(key, href);
+      return href;
+    })
+    .catch(() => {
+      clipLoads.delete(key);
+      return null;
+    });
+  clipLoads.set(key, load);
+  while (clipLoads.size > CLIP_CACHE) {
+    const oldest = clipLoads.keys().next().value as string;
+    clipLoads.delete(oldest);
+    const href = clipReady.get(oldest);
+    clipReady.delete(oldest);
+    if (href && player?.src !== href) URL.revokeObjectURL(href);
+  }
+  return load;
+}
+
 let unlocked = false;
 
 /**
@@ -131,7 +234,20 @@ let unlocked = false;
  * after a first speak() inside a user gesture; one silent utterance, once per page, is that first speak.
  */
 export const unlockSpeech = (): void => {
-  if (unlocked || !speechSupported()) return;
+  if (unlocked) return;
+  // The clip player too (the cast Table read): one silent play inside the tap, unless something already plays.
+  if (audioSupported() && !owner) {
+    try {
+      const a = playerOf();
+      a.src = SILENT_WAV;
+      a.volume = 0;
+      const p = a.play();
+      if (p && typeof p.catch === 'function') p.catch(() => undefined);
+    } catch {
+      // Nothing to unlock on this device.
+    }
+  }
+  if (!speechSupported()) return;
   unlocked = true;
   try {
     const u = new SpeechSynthesisUtterance(' ');
@@ -202,6 +318,9 @@ const voicesNow = (): readonly SpeechSynthesisVoice[] => {
 export const resetSpeechForTests = (): void => {
   unlocked = false;
   owner = null;
+  player = null;
+  clipLoads.clear();
+  clipReady.clear();
   hookedSynth?.removeEventListener?.('voiceschanged', onVoicesChanged);
   hookedSynth = null;
   voiceSubs.clear();

@@ -66,6 +66,8 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   workPlan: 'excluded',
   // The Director turn under way or the last that stopped part-way (RES-1): bookkeeping, never rewound.
   lastTurn: 'excluded',
+  // The Table read is the owner's recordings and cast (TR-1): forward-only, a restore never rewinds it.
+  tableRead: 'excluded',
   id: 'excluded',
   createdAt: 'excluded',
   updatedAt: 'excluded',

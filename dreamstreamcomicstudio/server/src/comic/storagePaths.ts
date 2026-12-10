@@ -11,7 +11,7 @@
 // | platform library     | comic-assets   | library/v<ver>/<id>/<rev>[@320|@640].webp              |
 
 import { SIGNED_TTL_SEC, isPrivatePath } from '../../../shared/comic/imagePaths.js';
-export { isPrivatePath, isPrivateDraftPath, isReferencePath, isQuarantinePath, PRIVATE_DRAFT_PREFIX } from '../../../shared/comic/imagePaths.js';
+export { isAudioPath, isPrivatePath, isPrivateDraftPath, isReferencePath, isQuarantinePath, PRIVATE_DRAFT_PREFIX } from '../../../shared/comic/imagePaths.js';
 import { ASSET_KEY_RE } from '../../../shared/comic/publication.js';
 import { COMIC_PRIVATE_BUCKET, STORAGE_BUCKET } from '../config.js';
 
@@ -43,6 +43,10 @@ export const signedTtlFor = (path: string): number => (isPrivatePath(path) ? SIG
 /** A reference photo / upload in the private bucket. `id` is the object id (no extension). */
 export const buildRefPath = (userId: string, projectId: string, id: string): string =>
   `u/${segment(userId, 'user id')}/p/${segment(projectId, 'project id')}/ref/${segment(id, 'object id')}.webp`;
+
+/** A recorded Table read line in the private bucket (TR-1). `id` is the object id (no extension). */
+export const buildAudioPath = (userId: string, projectId: string, id: string): string =>
+  `u/${segment(userId, 'user id')}/p/${segment(projectId, 'project id')}/audio/${segment(id, 'object id')}.wav`;
 
 /** Quarantine lane (moderators only; 90-day hold). */
 export const buildQuarantinePath = (userId: string, projectId: string, id: string): string =>

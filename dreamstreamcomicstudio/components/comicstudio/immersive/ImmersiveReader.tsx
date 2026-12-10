@@ -119,7 +119,18 @@ export interface ImmersiveReaderProps {
    * Table read (the owner's studio Read view only): the narration bar gains "Flag this line" (and headphone next flags
    * it). `flagged` holds the flagged lines' ids. Never passed by a shared or public reader: those only read.
    */
-  tableRead?: { flagged: ReadonlySet<string>; onFlag(line: NarrationLine): void };
+  tableRead?: {
+    flagged: ReadonlySet<string>;
+    onFlag(line: NarrationLine): void;
+    /**
+     * The cast Table read (TR-1): the current recording of a line, when the cast recorded it (its key and a playable
+     * URL). Read to me plays it instead of the device's voice; with recordings it is offered even on a device with no
+     * voice for the edition.
+     */
+    clipFor?(line: NarrationLine): { key: string; url: string } | undefined;
+    /** The cast's recordings are still being signed: a reader opened to listen waits for them before it starts. */
+    pending?: boolean;
+  };
   /**
    * Storyboard mode (dr-storyboard): the owner's "Read the plan", passed ONLY by confidence/StoryboardReader in the
    * owner's studio (never by a shared, public or embedded reader; storyboardOwnerOnly.test pins it). Every page in page
@@ -555,7 +566,10 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const voices = useSpeechVoices();
   const hasVoice = useMemo(() => voiceFor(voices, readLang) !== null, [voices, readLang]);
   const script = useMemo(() => narrationScript(localized, items, { skipSfx: !!prefs.skipSfx, source: doc }), [localized, items, prefs.skipSfx, doc]);
-  const canReadAloud = hasVoice && script.length > 0;
+  // The cast Table read (owner only): its recordings read the book even where this device has no voice for it.
+  const clipFor = props.tableRead?.clipFor;
+  const hasClips = useMemo(() => !!clipFor && script.some((l) => !!clipFor(l)), [clipFor, script]);
+  const canReadAloud = (hasVoice || hasClips) && script.length > 0;
   // The creator's "Read to me" (storybooks by default) and a Read to me opening turn it on; Play waits for a tap (the
   // small Read to me pill beside the page scrubber) unless the opening asked to read.
   const [narrOpen, setNarrOpen] = useState(() => !!props.readAloudOnOpen || readAloudOf(doc));
@@ -582,6 +596,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     dispatch,
     follow: followLine,
     onMediaNext: tableRead ? (line) => tableRead.onFlag(line) : undefined,
+    clipFor,
     media: { title: localized.cover.title || localized.brief.title || 'Untitled comic', artist: endCard?.authorName }
   });
   // On and reading or paused: the bar takes the scrubber's place. On and not started (or read to the end): the pill.
@@ -600,11 +615,12 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   }, [narrStop]);
   // A Read to me opening reads as soon as the device's voices are known (Chrome lists them a moment after load).
   const autoRead = useRef(!!props.readAloudOnOpen);
+  const clipsPending = !!props.tableRead?.pending;
   useEffect(() => {
-    if (!autoRead.current || !canReadAloud) return;
+    if (!autoRead.current || !canReadAloud || clipsPending) return;
     autoRead.current = false;
     narrPlay();
-  }, [canReadAloud, narrPlay]);
+  }, [canReadAloud, clipsPending, narrPlay]);
   const spokenLine = narration.line;
   // Guided View follows the line being read (or paused on), never one that only marks where Play picks up after the
   // person turned the page by hand (narration.focused).
