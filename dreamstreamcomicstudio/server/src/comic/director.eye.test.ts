@@ -90,6 +90,18 @@ describe('NOTICED', () => {
     expect((reply.nextSteps || []).some((s) => s.label === 'Not now')).toBe(false);
   });
 
+  it('the studio\'s own look line naming the page is not a mention', async () => {
+    const doc = drawnDoc(true);
+    const session = newSession(doc);
+    const llm = scriptedLlm({ director: [{ toolCalls: [toolCall('l1', 'look_at_pages', { pages: [2] })] }, { text: 'It reads well.' }] });
+    const ctx = testContext(session, { llm });
+    seed(ctx, doc);
+    await runDirectorTurn(ctx, { text: 'how does page 2 look?', attachments: [] });
+    const reply = session.doc.conversation[session.doc.conversation.length - 1];
+    expect(reply.text).toMatch(/Looking at page 2 cost/);
+    expect((reply.nextSteps || []).some((s) => s.label === 'Not now')).toBe(false);
+  });
+
   it('never while an Approve is open', async () => {
     const doc = { ...drawnDoc(true), gate: { id: 'g1', status: 'open', title: 'Draw 2 pages', estimateUsd: 0.2, reason: 'confirm' } } as unknown as ComicDoc;
     const session = newSession(doc);

@@ -21,7 +21,7 @@ import { makeQaDoc } from '../../../components/comicstudio/testing/qaFixtures';
 import { useQaController } from '../../../components/comicstudio/testing/qaController';
 import type { QaAppScene } from '../index';
 
-/** The heist fixture with no approval open, a stored page check on its first drawn page and a contradicting cast card. */
+/** The heist fixture's first pages with no approval open, a stored page check on its first drawn page and a contradicting cast card. */
 export const reviewSceneDoc = (): ComicDoc => {
   const base = makeQaDoc('heist-12p');
   const index = base.pages.findIndex((p) => p.render.status === 'ready' && !!p.render.asset?.path);
@@ -36,7 +36,9 @@ export const reviewSceneDoc = (): ComicDoc => {
     return { ...p, render: { ...p.render, qc } };
   });
   const cast = base.cast.map((c, i) => (i === 0 ? { ...c, look: { ...c.look, summary: `${c.look.summary || 'A thief'}, with green eyes`, eyes: 'brown' } } : c));
-  return { ...base, id: 'proj_qa_review', gate: null, workPlan: undefined, pages, cast } as ComicDoc;
+  // The first four pages: enough to show Show me moving the frames, light enough for the harness to mount quickly.
+  const kept = pages.slice(0, Math.max(4, index + 1));
+  return { ...base, id: 'proj_qa_review', gate: null, workPlan: undefined, pages: kept, cast } as ComicDoc;
 };
 
 const param = (name: string, fallback: string): string => {

@@ -22,6 +22,7 @@ import { costFormatter, costFormatterFor, governCard, governDollars, type CostFo
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { chipPolicy, isBlockingCard } from '../../../shared/comic/chipPolicy.js';
 import { noticedMentioned, noticedOf, type Noticed } from '../../../shared/comic/noticed.js';
+import { directorNotes } from '../../../shared/comic/directorNotes.js';
 import { lookCostLine, turnLookOf } from './tools/look.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
@@ -957,7 +958,9 @@ async function directorTurnBody(
   let noticed: Noticed | null = null;
   if (!side) {
     try {
-      noticed = noticedOf(doc, { voice: tv.voice });
+      // The cheap sources only (page checks, the ledger, the cast cards, the editions): the phone proof lays out every
+      // drawn page's lettering, which is the Review screen's job, never every turn's.
+      noticed = noticedOf(doc, { voice: tv.voice, notes: directorNotes(doc, { device: false }) });
     } catch (err) {
       logger.warn('comic_director_noticed_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
@@ -1391,6 +1394,9 @@ async function directorTurnBody(
   // More (simple-creation.md § More): the first sentences show and the rest waits behind More. A sentence with a price,
   // a failure or a safety change always shows; shown + ' ' + more is the whole (already governed) reply.
   let more = '';
+  // Whether the model's own words brought the NOTICED note up (before the studio adds its book clause or the look's
+  // cost line, which may name a page too).
+  const noticedSaid = !!noticed && !!text && noticedMentioned(text, noticed, ctx.session.doc);
   if (text && !cancelled) {
     const shaped = shapeReply(text, tv.profile.shown);
     text = shaped.text;
@@ -1404,7 +1410,7 @@ async function directorTurnBody(
   const lookLine = looked ? lookCostLine(looked.labels, looked.usd, cost.view) : '';
   if (lookLine) text = [text, lookLine].filter(Boolean).join(' ');
   // NOTICED's two free chips, under a reply that brought it up and asks nothing open.
-  if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, ctx.session.doc)) && noticedMentioned(text, noticed, ctx.session.doc)) {
+  if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, ctx.session.doc)) && noticedSaid) {
     pushNextSteps(turn, noticed.steps);
   }
   text = [heard, text, sourceLine].filter(Boolean).join('\n\n');
