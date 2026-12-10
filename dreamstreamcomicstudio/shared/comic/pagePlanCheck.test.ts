@@ -3,7 +3,7 @@
 // cell) — no production text.
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Line, type Page, type Panel } from './doc';
-import { candidateLayouts, checkBookPlan, checkPagePlan, chooseLayout, heldBackOf, holdBackApplies, panelBudgetSentence, planBoxes, splashIssues, splitHeldBack } from './pagePlanCheck';
+import { candidateLayouts, checkBookPlan, checkPagePlan, chooseLayout, heldBackOf, holdBackApplies, panelBudgetSentence, planBoxes, rhythmIssues, splashIssues, splitHeldBack } from './pagePlanCheck';
 import { effectiveLayout, harmonizePanelSizes, parseLayout, layoutPanelCount } from './pageGeometry';
 
 const WORDS = 'listen the carrier behind those flower stalls has no plates and nobody has unloaded anything since morning which means someone wants us watching it closely tonight'.split(' ');
@@ -301,5 +301,46 @@ describe('hold-back scope: only pages "Render all" would draw', () => {
     expect(split.draw).toEqual(['pg_2', 'pg_4']);
     expect(split.heldBack.map((h) => h.pageId)).toEqual(['pg_3', 'pg_5']);
     expect(splitHeldBack(doc, ['pg_3', 'pg_5'], [], { exempt: (p) => p.id === 'pg_5' }).draw).toEqual(['pg_5']);
+  });
+});
+
+describe('rhythm rule — a composed book never repeats a page shape twice in a row (LAY-1)', () => {
+  const page = (n: number, layout: string, count: number): Page => ({
+    id: `pg_${n}`,
+    n,
+    summary: `Beat ${n}.`,
+    layout,
+    panels: Array.from({ length: count }, (_, i) => panel(i + 1, {})),
+    render: emptyRender(),
+    balloons: []
+  });
+  const rows = 'Row 1: one wide panel. Row 2: two equal panels.';
+  const composed = (): ComicDoc => {
+    const doc = baseDoc();
+    doc.format = { ...doc.format, layoutFamily: 'classic', layoutVariety: 'varied' };
+    return doc;
+  };
+
+  it('notes the second of two pages in a row with the same shape, never the first', () => {
+    const pages = [page(1, rows, 3), page(2, rows, 3), page(3, 'Row 1: one big panel.', 1)];
+    const issues = rhythmIssues(composed(), pages);
+    expect(issues).toEqual([
+      { pageId: 'pg_2', issue: { kind: 'rhythm', severity: 'note', text: "Page 2 has the same layout as page 1: Shuffle one of them so the pages don't repeat." } }
+    ]);
+    const doc = { ...composed(), pages };
+    const checks = checkBookPlan(doc);
+    expect(checks.find((c) => c.pageId === 'pg_2')?.issues.map((i) => i.kind)).toContain('rhythm');
+    expect(checks.find((c) => c.pageId === 'pg_1')?.issues.map((i) => i.kind)).not.toContain('rhythm');
+  });
+
+  it('pages that differ, a book without a page family and a handmade book are not noted', () => {
+    expect(rhythmIssues(composed(), [page(1, rows, 3), page(2, 'Row 1: two equal panels. Row 2: one wide panel.', 3)])).toEqual([]);
+    expect(rhythmIssues(baseDoc(), [page(1, rows, 3), page(2, rows, 3)])).toEqual([]);
+    const handmade = { ...composed(), handmade: {} as ComicDoc['handmade'] };
+    expect(rhythmIssues(handmade, [page(1, rows, 3), page(2, rows, 3)])).toEqual([]);
+  });
+
+  it('an empty page breaks the run', () => {
+    expect(rhythmIssues(composed(), [page(1, rows, 3), page(2, '', 0), page(3, rows, 3)])).toEqual([]);
   });
 });
