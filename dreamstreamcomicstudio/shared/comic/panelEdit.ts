@@ -14,17 +14,24 @@ const overlaps = (a: Box, b: Box): boolean =>
 
 /**
  * An editable rectangle on the CURRENT raster, never an estimated layout or a transformed frame.
- * A user-confirmed cut is a manual rectangle. Otherwise the existing vision check must have measured
- * both its shape and its script-panel identity. Old checks deliberately remain unknown.
+ * A user-confirmed cut is a manual rectangle, and so is a cut by the layout guide (LAY-2: a page drawn into its planned
+ * cells, measured against them and passed), on a rectangular cell. Otherwise the existing vision check must have
+ * measured both its shape and its script-panel identity. Old checks deliberately remain unknown.
+ *
+ * A page shown in its frames (artMode 'panels': drawn to its layout, or "Make panels editable") shows each panel's cut of
+ * the drawing in its frame, so a fix inside that cut is what the frame shows: it is fixable through a confirmed cut
+ * alone (never vision boxes, which describe the drawing, not the frames), and never with its own picture, a
+ * repositioned picture or a shaped cell.
  */
 export function panelEditBounds(page: Page, panelN: number): PanelEditBounds {
   const panels = page.panels.filter((panel) => panel.n === panelN);
   if (!Number.isInteger(panelN) || panels.length !== 1) return unavailable('That panel is no longer on this page.');
   const panel = panels[0];
   if (panel.frame?.locked) return unavailable(`Panel ${panelN} is locked. Unlock it before editing its art.`);
-  if (page.artMode === 'panels' || panel.frame?.src || panel.frame?.fit) {
+  if (panel.frame?.src || panel.frame?.fit) {
     return unavailable(`This panel uses a separate or repositioned picture. ${MARK_AREA}`);
   }
+  const framed = page.artMode === 'panels';
   const qc = page.render.qc;
   const cuts = page.render.cuts;
   if (cuts?.status === 'mismatch' || cuts?.status === 'unsure') return unavailable(`The panel boundaries need review. ${MARK_AREA}`);
@@ -32,9 +39,14 @@ export function panelEditBounds(page: Page, panelN: number): PanelEditBounds {
     return unavailable(`Art crosses a panel border on this page. ${MARK_AREA}`);
   }
 
-  // Only user-confirmed rectangles can bypass a measured shape. Detection/vision boxes alone do not
-  // establish that a diagonal, inset or overlapping panel is safe to replace as a rectangle.
-  if (cuts?.status === 'ok' && cuts.by === 'user') {
+  // Only confirmed rectangles (the person's, or the layout guide's) can bypass a measured shape. Detection/vision boxes
+  // alone do not establish that a diagonal, inset or overlapping panel is safe to replace as a rectangle.
+  const confirmed = cuts?.status === 'ok' && (cuts.by === 'user' || cuts.by === 'guide');
+  if (confirmed && (framed || cuts.by === 'guide') && page.composition?.shapes?.[panel.id]) {
+    return unavailable(`This panel is not rectangular. ${MARK_AREA}`);
+  }
+  if (!confirmed && framed) return unavailable(`This panel's edges on the drawing aren't confirmed yet. ${MARK_AREA}`);
+  if (confirmed) {
     const named = cuts.cuts.filter((cut) => cut.panelId === panel.id);
     const index = page.panels.indexOf(panel);
     const cut = named.length === 1 ? named[0]
@@ -64,4 +76,15 @@ export function panelEditBounds(page: Page, panelN: number): PanelEditBounds {
     return unavailable(`The measured panel bounds overlap. ${MARK_AREA}`);
   }
   return { ok: true, box: { ...box } };
+}
+
+/**
+ * Where a fixable panel shows on the page as the person sees it (page fractions), for its target and its dashed
+ * boundary: its frame on a page shown in its frames (the fix still changes `box`, its cut of the drawing, which that
+ * frame shows), else `box` itself (the drawing is the page).
+ */
+export function panelShownBox(page: Page, panelN: number, box: Box): Box {
+  if (page.artMode !== 'panels') return { ...box };
+  const frame = page.panels.find((panel) => panel.n === panelN)?.frame?.box;
+  return validBox(frame) ? { ...frame } : { ...box };
 }

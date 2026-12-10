@@ -339,6 +339,37 @@ describe('PanelPickLayer and the thin host', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('a page shown in its frames: guide cuts give each rectangular cell a target, set on the frame the card shows', () => {
+    // A layout guide's page (artMode 'panels'): the drawing's cut and the frame it is shown in differ.
+    const frames = [
+      { x: 0.04, y: 0.04, w: 0.92, h: 0.44 },
+      { x: 0.04, y: 0.52, w: 0.44, h: 0.44 },
+      { x: 0.52, y: 0.52, w: 0.44, h: 0.44 }
+    ];
+    const doc = drawnDoc((p) => {
+      p.artMode = 'panels';
+      p.panels.forEach((panel, i) => (panel.frame = { box: frames[i] }));
+      p.render = { ...p.render, cuts: { ...p.render!.cuts!, by: 'guide' } };
+    });
+    render(<PanelPickLayer studio={makeStudio(doc, { caps: BYOK_CAPS })} page={doc.pages[0]} byok onClose={vi.fn()} />);
+    const targets = screen.getAllByRole('button', { name: /^Fix panel \d$/ });
+    expect(targets).toHaveLength(3);
+    expect(targets[1].style.left).toBe('4%');
+    expect(targets[1].style.top).toBe('52%');
+    expect(targets[1].style.width).toBe('44%');
+    expect(screen.getByTestId('panel-pick-hint').textContent).toBe('Tap a panel to fix it.');
+    cleanup();
+    // Cuts the app only estimated: no target, and the hint points to Mark an area.
+    const unsure = drawnDoc((p) => {
+      p.artMode = 'panels';
+      p.panels.forEach((panel, i) => (panel.frame = { box: frames[i] }));
+      p.render = { ...p.render, cuts: { ...p.render!.cuts!, by: 'estimate' } };
+    });
+    render(<PanelPickLayer studio={makeStudio(unsure, { caps: BYOK_CAPS })} page={unsure.pages[0]} byok onClose={vi.fn()} />);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByTestId('panel-pick-hint').textContent).toMatch(/^No panel here has checked edges yet/);
+  });
+
   it('Escape with no fixes open leaves pick mode', () => {
     const doc = drawnDoc();
     const onClose = vi.fn();

@@ -28,7 +28,7 @@ import { DesignCard } from './DesignCard';
 import { DesignTweaks } from './DesignTweaks';
 import { currentDesignId, designChoices, designPhrase, designPickOps, designTweakOps, libraryChoices, libraryLayoutsOffer, previewPageOf, withDesign, type TweakKey, type DesignTweaks as Tweaks } from './designModel';
 import { familyPreview } from './layoutModel';
-import { LAYOUT_FAMILIES } from '../../../shared/comic/composition/family';
+import { composedPagesOn, LAYOUT_FAMILIES } from '../../../shared/comic/composition/family';
 
 /** The sheet's words, plain or for young voices (never "child", an age or a name). */
 export const designCopy = (kids: boolean) => ({
@@ -97,7 +97,7 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
   };
   const tabbable = choices.find((c) => c.current)?.id ?? choices[0]?.id;
   const libraryTabbable = library.find((c) => c.current)?.id ?? library[0]?.id;
-  const offer = libraryLayoutsOffer(doc, kids);
+  const offer = libraryLayoutsOffer(doc, kids, composedPagesOn(studio.caps));
   const layoutsToo = () => {
     if (!offer) return;
     const { ops } = familyPreview(doc, offer.family, offer.variety, kids);

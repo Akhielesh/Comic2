@@ -295,6 +295,51 @@ describe('a tapped fix: starts at once, states its price, redraws only that pane
   });
 });
 
+describe('a page shown in its frames (release review: drawn to its layout, or made editable)', () => {
+  /** Page 1 drawn into its cells: the guide's cuts (ok) and each panel shown in its cell, with no vision check. */
+  const GUIDE_CUTS: PanelCuts = { ...USER_CUTS, by: 'guide', cuts: USER_CUTS.cuts.map((c) => ({ ...c, conf: 0.92 })) };
+  const CELLS = [{ x: 0.04, y: 0.04, w: 0.92, h: 0.44 }, { x: 0.04, y: 0.52, w: 0.44, h: 0.44 }, { x: 0.52, y: 0.52, w: 0.44, h: 0.44 }];
+  const cellsDoc = (cuts: PanelCuts = GUIDE_CUTS): ComicDoc => {
+    const doc = fixableDoc();
+    const page = doc.pages[0];
+    doc.pages[0] = { ...page, artMode: 'panels', render: { ...page.render, qc: undefined, cuts }, panels: page.panels.map((p, i) => ({ ...p, frame: { box: { ...CELLS[i] } } })) };
+    return doc;
+  };
+
+  it("a guide-cut panel is fixed inside its cut of the drawing: only its pixels change, the frames and the guide's cuts stay", async () => {
+    const { session, ctx } = await setup(cellsDoc());
+    expect(panelEditBounds(findPage(session.doc, 'pg_1')!, 2)).toEqual({ ok: true, box: BOXES[1] });
+    const started = await startAction(ctx, tap, { confirmed: true });
+    expect(started.outcome.status).toBe('started');
+    await started.done;
+    expect(ctx.imagesFake.calls).toHaveLength(1);
+    const page = findPage(session.doc, 'pg_1')!;
+    expect(page.render.asset!.path).not.toBe(own('p1'));
+    const { data } = await pixelsOf(ctx.assetsFake.files.get(page.render.asset!.path)!);
+    for (let y = 0; y < H; y += 3) {
+      for (let x = 0; x < W; x += 3) {
+        const at = (y * W + x) * 3;
+        expect([data[at], data[at + 1], data[at + 2]], `${x},${y}`).toEqual(x < 60 && y >= 90 ? [...FIXED] : [...BASE]);
+      }
+    }
+    // Still shown in its frames, each where it was, cut by the guide as before: the frame shows the fixed panel.
+    expect(page.artMode).toBe('panels');
+    expect(page.panels.map((p) => p.frame?.box)).toEqual(CELLS);
+    expect(page.render.cuts).toMatchObject({ status: 'ok', by: 'guide', cuts: GUIDE_CUTS.cuts });
+    for (const n of [1, 2, 3]) expect(panelEditBounds(page, n).ok).toBe(true);
+    expect(page.balloons).toEqual(BALLOONS);
+  });
+
+  it('a page made editable from detected cuts is refused in words before anything is drawn or reserved', async () => {
+    const { session, ctx } = await setup(cellsDoc({ ...USER_CUTS, by: 'detect' }));
+    const started = await startAction(ctx, tap, { confirmed: true });
+    expect(started.outcome).toMatchObject({ status: 'blocked', message: expect.stringMatching(/^This panel's edges on the drawing aren't confirmed yet\./) });
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(ctx.billingFake.reserves).toHaveLength(0);
+    expect(findPage(session.doc, 'pg_1')!.render.asset!.path).toBe(own('p1'));
+  });
+});
+
 describe('Redraw panel N to fit (LAY-3: a frame reshaped by hand past its drawing)', () => {
   /** Page 1 shown in frames, panel 2's frame narrowed by hand: its picture no longer fits it. */
   const reshapedDoc = (): ComicDoc => {

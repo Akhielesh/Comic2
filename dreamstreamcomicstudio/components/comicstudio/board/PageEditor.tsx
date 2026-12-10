@@ -120,7 +120,7 @@ import {
   renderModelNickname
 } from './boardModel';
 import { panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
-import { panelEditBounds } from '../../../shared/comic/panelEdit';
+import { panelEditBounds, panelShownBox } from '../../../shared/comic/panelEdit';
 import { styleQcExtraUsd } from '../../../shared/comic/plan';
 import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, cx, edgeFadeMask, useClickGuard, useEdgeClip, useElementSize, useFocusTrap } from './ui';
 import type { PatchOptions } from '../types';
@@ -1541,6 +1541,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setPanelN(undefined);
   };
   const selectedPanelBounds = panelN && !region ? panelEditBounds(sourcePage, panelN) : undefined;
+  // Where that panel shows (its frame on a page shown in its frames): the dashed boundary sits there.
+  const selectedPanelShown = panelN && selectedPanelBounds?.ok ? panelShownBox(sourcePage, panelN, selectedPanelBounds.box) : undefined;
   // The chosen panel ("Where"), for its quick fixes on a drawn, servable page whose edges for it are checked (they say
   // themselves while it draws). Unchecked edges: the scope line above already says why, once.
   const fixPanel = panelN && !region && artOk && selectedPanelBounds?.ok === true ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
@@ -2150,12 +2152,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                 }
               >
                 <MarkupLayer active={mode === 'markup' && artOk && !busy} region={region} panelN={panelN} shape={markShape} onRegion={markRegion} />
-                {selectedPanelBounds?.ok && (
+                {selectedPanelShown && (
                   <div
                     data-testid="panel-edit-boundary"
                     aria-hidden="true"
                     className="pointer-events-none absolute border-2 border-dashed border-[var(--ds-accent)] ring-1 ring-white"
-                    style={{ left: `${selectedPanelBounds.box.x * 100}%`, top: `${selectedPanelBounds.box.y * 100}%`, width: `${selectedPanelBounds.box.w * 100}%`, height: `${selectedPanelBounds.box.h * 100}%` }}
+                    style={{ left: `${selectedPanelShown.x * 100}%`, top: `${selectedPanelShown.y * 100}%`, width: `${selectedPanelShown.w * 100}%`, height: `${selectedPanelShown.h * 100}%` }}
                   >
                     <span className="absolute left-1 top-1 rounded bg-[var(--ds-surface-strong)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ds-ink)]">Panel {panelN}</span>
                   </div>

@@ -149,8 +149,10 @@ layouts.
 
 ## 6. The page family
 
-- On a composed book, the Pages tab (under the plan header) shows one line: **Pages: Cinematic, varied · Change**. The
-  plan card's plain page list (`PlanList`, used when the breakdown card is not registered) ends with the same line.
+- On a composed book, where composed pages are on for the person, the Pages tab (under the plan header) shows one line:
+  **Pages: Cinematic, varied · Change**. The plan card's plain page list (`PlanList`, used when the breakdown card is
+  not registered) ends with the same line. With composed pages off the line does not show (`BookLayoutRow`), so there
+  is no Change that would only be refused: a book that got its family earlier keeps it.
 - **Change** opens the family sheet (`FamilySheet`): the nine families as cards, each with a sample page, its blurb and
   "now" on the current one (kids: Picture book, Quiet and Classic, after the book's own Strip or Webtoon family), and
   Steady / Varied / Bold (kids: no Bold). The current family is the selected, tabbable card; when it is not offered,
@@ -172,12 +174,19 @@ layouts.
   - `set_page_layout {pages, layout?, feel?}`: undrawn pages in a named layout, or the best layout for a feel.
   - `shuffle_layout {page}`: the next best layout for one undrawn page.
   - `arrange_book {family?, variety?}`: the book's page family and variety; every page the Director laid out follows.
-- **When they are offered.** Only on a turn about page layouts (`LAYOUT_HINT_RE`, `shared/comic/composition/hint.ts`:
+- **When they are offered.** Only where composed pages are on for the person (`composedPagesOn(ctx.caps)`): with them
+  off a layout turn gets no layout tool, no PAGE LAYOUTS rule and no "Page family" line, and a turn that names one
+  panel still gets `fix_panel`. Then only on a turn about page layouts (`LAYOUT_HINT_RE`, `shared/comic/composition/hint.ts`:
   "lay out page 3 as one big picture", "shuffle page 2", "make the pages more cinematic", "make page 3 more dramatic",
   "page 4 should feel calmer") on a book with pages to lay out. Arrangement, composition, shuffle and splash words count
   only next to pages, panels or layouts, and a feel word only next to a page number ("make the fight scene more
   dramatic" is a story ask). A turn that names one panel of a drawn page gets `fix_panel` alone, and a layout turn gets the three layout tools
   alone, so neither ask uses up the other's tool seats. Every other turn's tools and prompt are as before.
+- **The second lock.** The tools commit through the conflict guard, which does not run the patch sanitizer, so each of
+  them (`set_page_layout`, `shuffle_layout`, `arrange_book`, `set_page_design`) also refuses on its own with composed
+  pages off and changes nothing: "Page layouts and page designs aren't on for this account yet, so the pages stay as
+  they are." (`LAYOUTS_OFF`). `set_format` never sets the page family: it drops `layoutFamily` and `layoutVariety`
+  (that is `arrange_book`'s).
 - **What a change does.** Each tool commits `page_composition` (and a `format` op for a family) with origin
   `director` through the conflict guard (`layout:<pageId>` keys), posts one **layout card** in chat and answers with
   the layout's name and why. A drawn page, a page drawing now or one with hand-placed frames is refused in words ("Page
@@ -231,8 +240,11 @@ honestly how it went: ok, loose or off. "Make panels editable" is free for every
 
 **The switch.** `COMIC_COMPOSED_PAGES` (`caps.composedPages`, `shared/comic/capabilities.ts`; `off | admins | all`,
 admins at release). Off: no new layout can be picked (the sanitizer refuses a new `page_composition` with 403; an
-Undo's `restore` still puts back exactly what the page had), drawing is today's byte for byte, and no Layout button,
-notice, sweep or re-crop shows. Pages already drawn keep their frames. "Make panels editable" is not behind it.
+Undo's `restore` still puts back exactly what the page had), and no first page family either (a `format` op that gives
+a book without one its `layoutFamily` gets the same 403; changing or clearing a family the book already has, and the
+variety alone, pass as before). The Director is offered none of the layout or design tools and each refuses on its own
+(§ 7). Drawing is today's byte for byte, and no Layout button, family line, "Use its layouts too", notice, sweep or
+re-crop shows. Pages already drawn keep their frames. "Make panels editable" is not behind it.
 
 **Which pages** (`shared/comic/composition/cells.ts`). `cellsMode(doc, page, caps)` is the switch and `cellsPlanned`:
 a page whose composition is known for its panel count (a row-safe entry, whose cells are the layout as drawn, or a
@@ -271,7 +283,9 @@ follow its layout, so it's shown as drawn and wasn't redrawn. Keep it, or redraw
 Nothing is retried and nothing more is spent. After the page check, `panelizeAfterLetter` slides a guide cut that clips
 a face the check found inside the drawn slack (`faceSafeCuts`; free, path-guarded). An edit of the page (whole-page or
 a marked area; a panel edit already did) carries the guide's cuts onto the edited drawing, so a page shown in its
-cells stays in its panels; an edit of a page that came out off stays one picture.
+cells stays in its panels; an edit of a page that came out off stays one picture. One panel of a page shown in its
+cells can be fixed on its own inside the guide's cut when its cell is rectangular ([pro-edit.md § Fix one
+panel](pro-edit.md#11-fix-one-panel-dr-panelfix-release-4)); a shaped cell stays a marked-area edit.
 
 **What the person sees** (the notice and the re-crop in `components/comicstudio/layout/`, loaded on demand; the words
 in `board/cellsModel.ts` and the making sweep in `board/CellsSweep.tsx`, which the board, the editor and the timeline
@@ -460,7 +474,9 @@ a jump; right-to-left books read right to left), a soft note says so: "Readers m
   (the rhythm note).
 - `server/src/comic/`: `writer.test.ts` (composition mode; the legacy prompt kept byte for byte),
   `tools/layout.compositions.test.ts` (the three tools, the group's `when` and halves, drawing pages, a webtoon's
-  refusal, a kids strip), `sanitize/panels.test.ts` (a page drawing now, a layout for another kind, restore),
+  refusal, a kids strip; with composed pages off: no layout tool, rule or line on a layout turn, every tool refusing
+  with nothing changed, and the sanitizer refusing a first family by patch), `tools/layout.designs.test.ts` (the
+  context lines only on a turn that offers their tools), `extensions.test.ts` (the group is real with the switch on), `sanitize/panels.test.ts` (a page drawing now, a layout for another kind, restore),
   `askLess.test.ts` (`layoutAskRefusal`, story questions asked as usual), `directorDraft.test.ts` (draft lines only
   where composed pages are on), `routes/comic.routes.test.ts` (a new comic's family only where composed pages are on).
 - `components/comicstudio/layout/layoutModel.test.ts` (the page's layout kept among the cards, kids strip and webtoon
@@ -785,7 +801,8 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
   (the book's measured tone, with its swatch; checked while the tone is kept) before the six swatches, with one line:
   "Its own is the paper as in the book; a swatch replaces it." A swatch replaces the tone, even the swatch nearest it,
   and Its own brings the tone back; each is one `page_design` op with Undo.
-- **Use its layouts too.** While an Original's design is on, its page family (and variety) is not already the comic's,
+- **Use its layouts too.** Where composed pages are on for the person (off, it never shows: `libraryLayoutsOffer`
+  takes the switch), while an Original's design is on, its page family (and variety) is not already the comic's,
   and the family suits the book and the audience (`libraryLayoutsOffer`; a comic with no variety stored is varied, as in
   `familiesFor` and the tool), an outlined "Use its layouts too" button follows the row (named "Use the layouts of <title> too:
   <family>"). It re-lays out the pages in that family (`familyPreview`, the same ops as the Family sheet), free, toast
@@ -813,8 +830,9 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
   book isn't one of ours, so the closest I can offer is the Studio design <label>: say if you'd like it." A handmade
   book and a webtoon are refused in words.
 - **The context line** "Page design: …" goes to the Director only on a turn that offers `set_page_design`: the halves
-  `tools()` offers are kept per turn (`turnHalves`), and the summary follows them, so with composed pages off (or a
-  shuffle that never mentions the design) the Director sees the page family and never a design it has no tool for.
+  `tools()` offers are kept per turn (`turnHalves`), and the summary follows them: with composed pages off the Director
+  sees neither the page family nor the design, a shuffle that never mentions the design sees the page family alone,
+  and a summary on a turn the group was never asked about names neither.
 
 ### Gallery and QA
 

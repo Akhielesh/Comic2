@@ -89,6 +89,27 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Universal links:** `https://comics.dreamstreamstudio.ai/c/<slug>` opens the reader in the app. The
   `apple-app-site-association` file would be served by `comics-edge` once the owner supplies the Team ID.
 
+
+### 3.1 Studio bridge v1
+
+Both teams agreed this interface on December 10. The app lives at `apple/ComicStudio`. The new comics sign-in destination and the bridge are implementation work. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/339#issuecomment-7598739522)
+
+On the first-party Studio main frame, each request carries an ID and completes once with `success`, `cancelled`, `unavailable` or `denied`. The web Studio owns the Director, prices and approvals.
+
+| Message | Purpose |
+| --- | --- |
+| `bridge.hello` | Return the bridge version and available actions. |
+| `auth.handoff` | Exchange the Studio's pending sign-in nonce and allowed destination path for a single-use callback URL. |
+| `media.pick` | Let the person choose a photo or capture one with the camera. |
+| `mic.request` | Request microphone access following a user gesture. |
+| `haptics.play` | Play haptics when the device supports them. |
+| `share.open` | Present the system share sheet. |
+| `app.context` | Identify the embedded Studio so web can adapt its controls and open eligible US purchases in Safari. |
+
+**Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff.
+
+**Foreground recovery.** The embedded Studio owns its stream while visible. For a native progress screen, restore the last state and read the project once on foreground. If work is live, use `URLSession.bytes(for:)` to consume server-sent events from `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Treat background cancellation as normal and leave the original action running. Acceptance check: background during an approved draw, return, and see the same draw finish with one charge.
+
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
 | Item | Decision | Who builds what |
