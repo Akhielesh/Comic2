@@ -108,10 +108,14 @@ recording progress in `purge_step`:
    that runs out of budget gives its lease back and the next one carries on. The R2 artwork backup deletes its copies
    by its own retention (about 30 days after the source goes; photos within about a day;
    `docs/production/comic-artwork-backups.md`).
-3. **Connectors**: each connection is disconnected with `disconnectAccountConnector` (the provider's token revoked,
-   stored credentials deleted). Two connectors on one Google grant revoke it once, with the last of them: the list it
-   compares against shrinks as each goes, as the Drive route does. A provider that fails is logged; the rows go in the
-   next step either way.
+3. **Connectors**: first the account's Sign in with Apple authorization is revoked (`revokeAppleSignIn`,
+   `services/appleLoginAccounts.ts`; [sign-in-with-apple.md](sign-in-with-apple.md#revoking-when-an-account-is-deleted)),
+   as Apple requires when an account is deleted, before the auth user takes its token rows with it. Only a passing
+   failure (Apple, the network or the database) fails the pass and is tried again; an account that never used Apple,
+   or a token that can never be revoked from here, does not hold the deletion past its 30 days. Then each connection is
+   disconnected with `disconnectAccountConnector` (the provider's token revoked, stored credentials deleted). Two
+   connectors on one Google grant revoke it once, with the last of them: the list it compares against shrinks as each
+   goes, as the Drive route does. A connector provider that fails is logged; the rows go in the next step either way.
 4. **Rows** (`account_deletion_purge_rows`, only for a purging row): tables whose key predates its SQL file or has no
    `ON DELETE CASCADE` are deleted by name (each skipped when this database lacks it), the quarantine map of its held
    images goes, a report it made about someone else's comic keeps no note, administrative `*_by` columns on coupons and
@@ -141,6 +145,7 @@ and the account keeps being tried daily. Every step is idempotent: a crash halfw
 | Safety check events (`comic_safety_events`: categories, decisions, hashes, no content) | | kept, without the user or the comic |
 | Chats (synced copies), memories, settings, saved keys, MCP servers, recipes, agents, saved characters, devices, notifications, likes, follows, comments | | deleted |
 | Connectors | | provider tokens revoked, rows deleted |
+| Sign in with Apple (`apple_login_private`: the bound Apple account, its encrypted refresh tokens) | | authorization revoked with Apple, then deleted with the auth user |
 | Wallets, ledger, cost events, usage, budgets, billing prefs, payment profile | | deleted (payment records stay with Stripe) |
 | Stripe subscription | stops renewing | any subscription still live ends at once (the purge's first step); the Stripe customer and its receipts stay at Stripe, detached from the account |
 | Newsletter and interest sign-ups (by address) | | deleted |
@@ -182,8 +187,6 @@ request route answers 503 `NOT_AVAILABLE`, and the purge pass does nothing.
 - **Stream Studio's standalone page (`live.html`) has no gate.** The email and the main app's gate are the way back.
 - **The public profile page** (its table and read policy predate their SQL files) still resolves during the grace,
   with no comics on it; it goes at the purge.
-- **Sign in with Apple** token revocation joins the purge's connector step as one call once SIWA-1's helper exists
-  (whichever of the two lands second wires it).
 
 ## Files
 

@@ -8,8 +8,9 @@
 // Purge: no timer (CLAUDE.md "Keep it sleepable"). accountPurgeOnRequest runs a pass on real traffic at most once an
 // hour, after the response is handed on, and once at boot. A pass claims at most PURGE_BATCH due accounts and works
 // each in order: billing (every subscription that could still charge ends at once), storage (bounded per pass),
-// connectors (upstream tokens revoked), rows, then the auth user, which cascades the request row away. Every step is
-// idempotent; a crash or a budget stop resumes on a later pass, and a failure waits out a longer lease each time.
+// connectors (Sign in with Apple's authorization and every connector's upstream token revoked), rows, then the auth
+// user, which cascades the request row away. Every step is idempotent; a crash or a budget stop resumes on a later
+// pass, and a failure waits out a longer lease each time.
 //
 // Sign-in, session and sign-up code is untouched: this only calls the auth admin API (global sign-out, delete user).
 
@@ -21,6 +22,7 @@ import { logger } from '../lib/logger.js';
 import { stopStudioWorkFor } from '../comic/session.js';
 import { disconnectAccountConnector } from '../connectors/disconnect.js';
 import { listConnections } from '../connectors/store.js';
+import { revokeAppleSignIn, type AppleRevocation } from './appleLoginAccounts.js';
 import { sendEmail } from './mailer.js';
 import { cancelSubscriptionAtPeriodEnd, cancelSubscriptionsForDeletedAccount, isStripeConfigured, resumeSubscriptionIfLive } from './stripe.js';
 import { getSupabaseAdmin, getSupabaseCapabilityStatus } from './supabase.js';
@@ -113,6 +115,11 @@ export interface DeletionDeps {
     cancelAll(userId: string): Promise<number>;
   };
   connectors: { revokeAll(userId: string): Promise<number> };
+  /**
+   * Sign in with Apple: revoke the account's Apple authorization (appleLoginAccounts.ts revokeAppleSignIn). Apple
+   * requires it when an account is deleted, and its token rows go with the auth user, so it runs before that.
+   */
+  apple: { revoke(userId: string): Promise<AppleRevocation> };
   now(): number;
 }
 
@@ -349,6 +356,10 @@ export async function purgeAccount(row: DeletionRow, d: DeletionDeps = defaultDe
       await d.store.progress(row.user_id, { purge_step: 'storage' });
     }
     if (done < STEP_ORDER.indexOf('connectors')) {
+      // Sign in with Apple first. Only a passing failure (Apple, the network or the database) fails the pass, so the
+      // next one tries again; nothing to revoke, or a token that can never be revoked from here (the Apple keys or the
+      // secure store's key changed), lets the account go in its 30 days (AppleRevocation).
+      if ((await d.apple.revoke(row.user_id)) === 'failed') throw new Error('Sign in with Apple could not be revoked yet');
       try {
         await d.connectors.revokeAll(row.user_id);
       } catch (err) {
@@ -648,6 +659,7 @@ export function defaultDeps(): DeletionDeps {
       }
     },
     connectors: { revokeAll: (userId) => revokeAccountConnectors(userId) },
+    apple: { revoke: revokeAppleSignIn },
     now: () => Date.now()
   };
   return defaults;

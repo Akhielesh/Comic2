@@ -144,6 +144,12 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
         return 2;
       })
     },
+    apple: {
+      revoke: vi.fn(async () => {
+        log.push('apple');
+        return 'revoked' as const;
+      })
+    },
     now: () => Date.parse('2026-12-10T12:00:00.000Z'),
     ...over
   };
@@ -299,10 +305,12 @@ describe('purge', () => {
   it('goes billing, storage, connectors, rows, then the auth user, and leaves others’ files alone', async () => {
     const { deps, log, buckets } = makeDeps({}, seed());
     expect(await purgeAccount(row(), deps)).toBe('purged');
+    expect(deps.apple.revoke).toHaveBeenCalledWith(ADA);
     expect(log).toEqual([
       'billing',
       'progress {"purge_step":"billing"}',
       'progress {"purge_step":"storage"}',
+      'apple',
       'connectors',
       'progress {"purge_step":"connectors"}',
       'rows',
@@ -348,7 +356,31 @@ describe('purge', () => {
     expect(log).toEqual(['forget']);
     expect(deps.renewal.cancelAll).not.toHaveBeenCalled();
     expect(deps.connectors.revokeAll).not.toHaveBeenCalled();
+    expect(deps.apple.revoke).not.toHaveBeenCalled();
     expect(deps.store.purgeRows).not.toHaveBeenCalled();
+  });
+
+  it('revokes Sign in with Apple before the account goes; a passing Apple failure is retried, never skipped', async () => {
+    const { deps, log } = makeDeps({}, seed());
+    vi.mocked(deps.apple.revoke).mockResolvedValueOnce('failed');
+    expect(await purgeAccount(row({ purge_step: 'storage' }), deps)).toBe('failed');
+    expect(deps.connectors.revokeAll).not.toHaveBeenCalled();
+    expect(deps.store.purgeRows).not.toHaveBeenCalled();
+    expect(deps.auth.deleteUser).not.toHaveBeenCalled();
+    expect(log.some((l) => l.includes('"purge_step":"connectors"'))).toBe(false);
+    // The next pass revokes it and finishes.
+    log.length = 0;
+    expect(await purgeAccount(row({ purge_step: 'storage', attempts: 2 }), deps)).toBe('purged');
+    expect(log).toEqual(['apple', 'connectors', 'progress {"purge_step":"connectors"}', 'rows', 'auth']);
+  });
+
+  it('still deletes in its 30 days when there is no Apple sign-in, or one that can never be revoked from here', async () => {
+    for (const outcome of ['none', 'unrevocable'] as const) {
+      const { deps } = makeDeps({}, seed());
+      vi.mocked(deps.apple.revoke).mockResolvedValueOnce(outcome);
+      expect(await purgeAccount(row({ purge_step: 'storage' }), deps)).toBe('purged');
+      expect(deps.auth.deleteUser).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('revokes a grant two connectors share once, with the last of them', async () => {
