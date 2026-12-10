@@ -3,8 +3,14 @@
 // server/assets/originals is only read. The composition catalog's editorial generators are checked against these boxes
 // (composition/originals.parity.test.ts).
 //
-//   npx tsx scripts/ops/measureOriginalLayouts.ts          write the fixture
-//   npx tsx scripts/ops/measureOriginalLayouts.ts check    exit 1 when the fixture differs from a fresh measure
+// LAY-5 adds each page's design (shared/comic/composition/__fixtures__/originalDesigns.json, numbers only): the paper
+// tone (median colour of the margin pixels), the outer margins (the frames' extent), the text zones (rows of glyphs
+// outside every frame), the furniture bands (glyph rows above the first frame and below the last) and the page number's
+// position. The Originals' page designs (composition/originalDesigns.ts) are checked against these numbers
+// (composition/originalDesigns.parity.test.ts).
+//
+//   npx tsx scripts/ops/measureOriginalLayouts.ts          write both fixtures
+//   npx tsx scripts/ops/measureOriginalLayouts.ts check    exit 1 when a fixture differs from a fresh measure
 //
 // How: each page is shrunk to 360 px wide and greyscaled; the paper tone is the median of its outer ring; a pixel is art
 // when it differs from the paper by more than PAPER_DELTA and is not near-white (word strips). Art is closed by a small radius (so a picture's own pale
@@ -21,6 +27,7 @@ import { PUBLISHABLE_ORIGINAL_KEYS, originalStoryPages } from '../../shared/comi
 const APP = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const ROOT = join(APP, 'server/assets/originals');
 const OUT = join(APP, 'shared/comic/composition/__fixtures__/originals.json');
+const DESIGN_OUT = join(APP, 'shared/comic/composition/__fixtures__/originalDesigns.json');
 
 const WIDTH = 360;
 const PAPER_DELTA = 28;
@@ -34,6 +41,37 @@ export interface MeasuredBox { x: number; y: number; w: number; h: number }
 export interface MeasuredPage { page: number; aspect: number; frames: MeasuredBox[] }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** One page's design, measured (LAY-5): every box in page units (0–1 of the page's width and height). */
+export interface MeasuredDesignPage {
+  page: number;
+  /** The paper: the median colour of the margin pixels (outside the frames' extent), as #rrggbb. */
+  tone: string;
+  /** The outer margins: from the page's edges to the frames' extent. */
+  margin: { left: number; top: number; right: number; bottom: number };
+  /** Text set outside the frames between the first frame's top and the page's foot (story text, name-tagged lines). */
+  zones: MeasuredBox[];
+  /** Glyph rows above the first frame (a running head), if any. */
+  head?: MeasuredBox;
+  /** The page number: a short glyph cluster in the top or bottom furniture, if any. */
+  folio?: MeasuredBox;
+}
+
+/** Ink: a pixel this much darker than the paper is a glyph (letters are dark on every Original's paper). */
+const INK_DELTA = 70;
+/** A text row needs this many glyph pixels outside the frames. */
+const ROW_INK = 2;
+/** Rows of text closer than this (px at WIDTH) are one zone (line spacing). */
+const LINE_GAP = 5;
+/** Glyph clusters on one row further apart than this share of the width are separate things (head title vs number). */
+const CLUSTER_GAP = 0.06;
+/** A page number is at most this wide and this tall (page units). */
+const FOLIO_W = 0.07;
+const FOLIO_H = 0.035;
+/** Thinner than this share of the page's height is a rule or an edge, not a line of text. */
+const HAIRLINE = 0.003;
+/** Lines of one block of text sit closer than this share of the page's height. */
+const BLOCK_GAP = 0.016;
 
 /** Dilate then erode a boolean mask by a square of radius r (a closing): joins art split by thin pale gaps. */
 function close(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
@@ -172,6 +210,91 @@ export async function measurePage(file: string, rtl: boolean): Promise<MeasuredP
   return { page: 0, aspect: r3(w / h), frames: kept };
 }
 
+const hex2 = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+
+/** One page's design: tone, margins, text zones, furniture and page number (see MeasuredDesignPage). */
+export async function measureDesignPage(file: string, frames: readonly MeasuredBox[]): Promise<Omit<MeasuredDesignPage, 'page'>> {
+  const src = await readFile(file);
+  const { data: grey, info } = await sharp(src).greyscale().resize({ width: WIDTH }).raw().toBuffer({ resolveWithObject: true });
+  const { data: rgb, info: ci } = await sharp(src).removeAlpha().resize({ width: WIDTH }).raw().toBuffer({ resolveWithObject: true });
+  const w = info.width;
+  const h = info.height;
+  const ch = ci.channels;
+  const x0 = Math.min(...frames.map((b) => b.x)), y0 = Math.min(...frames.map((b) => b.y));
+  const x1 = Math.max(...frames.map((b) => b.x + b.w)), y1 = Math.max(...frames.map((b) => b.y + b.h));
+  const inFrame = (x: number, y: number) => frames.some((b) => x >= b.x * w - 1 && x <= (b.x + b.w) * w + 1 && y >= b.y * h - 1 && y <= (b.y + b.h) * h + 1);
+  // Paper: the median of each channel over the margin pixels (outside the frames' extent).
+  const rs: number[] = [], gs: number[] = [], bs: number[] = [], gr: number[] = [];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (x >= x0 * w && x < x1 * w && y >= y0 * h && y < y1 * h) continue;
+      const i = (y * w + x) * ch;
+      rs.push(rgb[i]); gs.push(rgb[i + 1]); bs.push(rgb[i + 2]); gr.push(grey[y * w + x]);
+    }
+  const median = (a: number[]) => (a.sort((p, q) => p - q), a[Math.floor(a.length / 2)] ?? 255);
+  const tone = `#${hex2(median(rs))}${hex2(median(gs))}${hex2(median(bs))}`;
+  const paper = median(gr);
+  // Glyphs outside every frame, row by row.
+  const ink = (x: number, y: number) => grey[y * w + x] < paper - INK_DELTA && !inFrame(x, y);
+  const rows: { y0: number; y1: number }[] = [];
+  let open: { y0: number; y1: number } | null = null;
+  for (let y = 0; y < h; y++) {
+    let n = 0;
+    for (let x = 0; x < w && n < ROW_INK; x++) if (ink(x, y)) n++;
+    if (n >= ROW_INK) {
+      if (open && y - open.y1 <= LINE_GAP) open.y1 = y;
+      else { if (open) rows.push(open); open = { y0: y, y1: y }; }
+    }
+  }
+  if (open) rows.push(open);
+  // Each run of rows split into clusters along x (a head's title and its page number are two things).
+  const boxes: MeasuredBox[] = [];
+  for (const r of rows) {
+    const cols: boolean[] = [];
+    for (let x = 0; x < w; x++) { let hit = false; for (let y = r.y0; y <= r.y1 && !hit; y++) hit = ink(x, y); cols.push(hit); }
+    let start = -1, last = -1;
+    const flush = () => { if (start >= 0) boxes.push({ x: r3(start / w), y: r3(r.y0 / h), w: r3((last - start + 1) / w), h: r3((r.y1 - r.y0 + 1) / h) }); };
+    for (let x = 0; x < w; x++) {
+      if (!cols[x]) continue;
+      if (start >= 0 && x - last > CLUSTER_GAP * w) { flush(); start = -1; }
+      if (start < 0) start = x;
+      last = x;
+    }
+    flush();
+  }
+  // A hairline (a rule, the page's own edge) is not text.
+  const glyphs = boxes.filter((b) => b.h > HAIRLINE);
+  const below = (b: MeasuredBox) => b.y >= y1 - 0.005;
+  const aboveAll = (b: MeasuredBox) => b.y + b.h <= y0 + 0.005;
+  const small = (b: MeasuredBox) => b.w <= FOLIO_W && b.h <= FOLIO_H;
+  // The page number: a small cluster in the top furniture, or the lowest small cluster under everything else.
+  const lowest = Math.max(y1, ...glyphs.filter((b) => !small(b)).map((b) => b.y + b.h));
+  const folios = glyphs.filter((b) => small(b) && (aboveAll(b) || (below(b) && b.y >= lowest - 0.005)));
+  const folio = folios.length ? folios.reduce((a, b) => (Math.abs(b.y + b.h / 2 - 0.5) > Math.abs(a.y + a.h / 2 - 0.5) ? b : a)) : undefined;
+  const rest = glyphs.filter((b) => b !== folio);
+  const union = (list: MeasuredBox[]): MeasuredBox | undefined => {
+    if (!list.length) return undefined;
+    const ax = Math.min(...list.map((b) => b.x)), ay = Math.min(...list.map((b) => b.y));
+    const bx = Math.max(...list.map((b) => b.x + b.w)), by = Math.max(...list.map((b) => b.y + b.h));
+    return { x: r3(ax), y: r3(ay), w: r3(bx - ax), h: r3(by - ay) };
+  };
+  const head = union(rest.filter(aboveAll));
+  // Text zones: the glyph clusters of one block of text (a name tag and its lines, a paragraph) joined into one box.
+  const zones: MeasuredBox[] = [];
+  for (const b of rest.filter((g) => !aboveAll(g)).sort((a, c) => a.y - c.y || a.x - c.x)) {
+    const prev = zones[zones.length - 1];
+    if (prev && b.y <= prev.y + prev.h + BLOCK_GAP) zones[zones.length - 1] = union([prev, b])!;
+    else zones.push(b);
+  }
+  return {
+    tone,
+    margin: { left: r3(x0), top: r3(y0), right: r3(1 - x1), bottom: r3(1 - y1) },
+    zones,
+    ...(head ? { head } : {}),
+    ...(folio ? { folio } : {})
+  };
+}
+
 async function measureAll(): Promise<Record<string, MeasuredPage[]>> {
   const out: Record<string, MeasuredPage[]> = {};
   for (const key of PUBLISHABLE_ORIGINAL_KEYS) {
@@ -191,20 +314,44 @@ async function measureAll(): Promise<Record<string, MeasuredPage[]>> {
   return out;
 }
 
+async function measureDesigns(books: Record<string, MeasuredPage[]>): Promise<Record<string, MeasuredDesignPage[]>> {
+  const out: Record<string, MeasuredDesignPage[]> = {};
+  for (const key of PUBLISHABLE_ORIGINAL_KEYS) {
+    const pages: MeasuredDesignPage[] = [];
+    for (const p of books[key] ?? []) {
+      if (!p.frames.length) continue;
+      const file = join(ROOT, key, `p${String(p.page).padStart(2, '0')}.webp`);
+      pages.push({ page: p.page, ...(await measureDesignPage(file, p.frames)) });
+    }
+    out[key] = pages;
+  }
+  return out;
+}
+
 const HEADER = 'GENERATED by scripts/ops/measureOriginalLayouts.ts from server/assets/originals (read only): frame boxes in page units, numbers only.';
+const DESIGN_HEADER =
+  'GENERATED by scripts/ops/measureOriginalLayouts.ts from server/assets/originals (read only): each page\'s paper tone, margins, text zones, furniture and page number in page units, numbers only.';
 
 async function main() {
-  const fresh = JSON.stringify({ note: HEADER, books: await measureAll() }, null, 1) + '\n';
+  const books = await measureAll();
+  const outputs: [string, string][] = [
+    [OUT, JSON.stringify({ note: HEADER, books }, null, 1) + '\n'],
+    [DESIGN_OUT, JSON.stringify({ note: DESIGN_HEADER, books: await measureDesigns(books) }, null, 1) + '\n']
+  ];
   if (process.argv[2] === 'check') {
-    const current = await readFile(OUT, 'utf8').catch(() => '');
-    if (current !== fresh) {
-      console.error('originals.json is out of date: run npx tsx scripts/ops/measureOriginalLayouts.ts');
-      process.exit(1);
+    for (const [file, fresh] of outputs) {
+      const current = await readFile(file, 'utf8').catch(() => '');
+      if (current !== fresh) {
+        console.error(`${file} is out of date: run npx tsx scripts/ops/measureOriginalLayouts.ts`);
+        process.exit(1);
+      }
     }
     return;
   }
-  await writeFile(OUT, fresh);
-  console.log(`wrote ${OUT}`);
+  for (const [file, fresh] of outputs) {
+    await writeFile(file, fresh);
+    console.log(`wrote ${file}`);
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) void main();
