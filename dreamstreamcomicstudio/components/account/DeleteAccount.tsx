@@ -93,7 +93,7 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
       const status = await (await deletionApi()).requestAccountDeletion(user.id, typed);
       const date = status.purgeAfter ? deletionDateLabel(status.purgeAfter) : purgeDate;
       onOpenChange(false);
-      toast({ title: 'Your account is set to be deleted', message: `Sign back in before ${date} to keep it. We sent the details by email.`, duration: 0 });
+      toast({ title: 'Your account is set to be deleted', message: `Sign back in before ${date} to keep it.`, duration: 0 });
       await signOutAll();
       onDeleted?.();
     } catch (err) {
