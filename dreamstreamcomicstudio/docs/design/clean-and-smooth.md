@@ -427,14 +427,18 @@ password step and "Enter Studio"). Apple's guidelines allow three button styles:
 outline.
 
 - **Light: fixed, no entry.** Continue with Apple is Apple's "white with outline", the Button `outline` variant,
-  the same look as Continue with Google. "Enter Studio" stays the one primary, so `app-auth-apple@*-light` meets the
-  targets and stays unlisted.
-- `app-auth-apple@phone-dark` and `@desk-dark` C1 primaries 2: **reviewed exception, to be listed by the
-  integration owner** (a reset of those two views, §5). On a dark background Apple's guidelines allow only the
+  the same look as Continue with Google. Measured: desk-light primaries 1 ("Enter Studio"), phone-light 0 (at
+  360×740 "Enter Studio" sits below the fold), so `app-auth-apple@*-light` meets the targets and stays unlisted.
+- `app-auth-apple@phone-dark` primaries 1 (Continue with Apple; "Enter Studio" below the fold): meets the target,
+  unlisted.
+- `app-auth-apple@desk-dark` C1 primaries 2 (Continue with Apple, "Enter Studio"): **reviewed exception, to be listed
+  by the integration owner** (a reset of `desk dark`, §5). On a dark background Apple's guidelines allow only the
   white style, and the Atlas dark ink is that white, so Continue with Apple resolves to the accent fill. It is a
   third party's brand-required sign-in button, it sits at the top of the card with Google's outlined button and the
   email fields between it and "Enter Studio", and it appears only once the owner has configured Apple. The other
   auth scenes (`auth`, `auth-signin`, `auth-access`) pass no Apple check and do not change.
+- Every view of the scene measured 0 truncated labels, 0 page overflow and 0 overflow-probe escapes (320 light,
+  360 dark, 1280 light), so the overflow ratchet needs no entry either.
 
 ## 7. Limits (what the probe does not see)
 

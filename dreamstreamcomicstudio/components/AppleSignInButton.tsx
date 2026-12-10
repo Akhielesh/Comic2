@@ -9,7 +9,8 @@ const APPLE_MARK = 'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.
  * - light: "white with outline", the Button `outline` variant (Google's look: a white face, an ink mark and label, a
  *   hairline edge), so the form's own submit stays the card's one primary (clean-and-smooth C1);
  * - dark: "white", the only style Apple allows on a dark background: the ink fill (white in dark) with the canvas
- *   for the mark and label. It reads as a second primary there, a named exception (clean-and-smooth.md §6).
+ *   for the mark and label. Beside "Enter Studio" on a desk view it is a second primary, a named exception
+ *   (clean-and-smooth.md §6).
  * Apple asks for no other colour, so the dark hover only dims it.
  */
 export const APPLE_BUTTON_DARK = 'dark:border-transparent dark:bg-[var(--ds-ink)] dark:text-[var(--ds-canvas)] dark:hover:border-transparent dark:hover:bg-[var(--ds-ink)] dark:hover:opacity-90';
