@@ -34,6 +34,7 @@ import {
   mapAssetRefs,
   normalizeErrorDetail,
   normalizeImageModelLock,
+  normalizeLastTurn,
   pickBook,
   pickReader,
   readerOf,
@@ -54,6 +55,7 @@ import {
   type Cover,
   type DirectorDraft,
   type WorkPlan,
+  type LastTurn,
   type DocSafety,
   type EditionTextField,
   type Format,
@@ -151,6 +153,7 @@ export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch,
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
+import { applyTableReadPatch, type TableReadPatch } from './tableReadState.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
@@ -174,6 +177,8 @@ export type DocOp =
   | { op: 'director_draft'; draft: DirectorDraft }
   /** The comic's plan of work (server only): proposed, its run's progress, a stop, or null to clear it. */
   | { op: 'work_plan'; plan: WorkPlan | null }
+  /** The Director turn under way or the last that stopped part-way (server only; RES-1), or null to clear it. */
+  | { op: 'last_turn'; turn: LastTurn | null }
   | { op: 'brief'; patch: Partial<Brief> }
   | { op: 'note_add'; text: string }
   | { op: 'format'; patch: Partial<Format> }
@@ -268,6 +273,9 @@ export type DocOp =
   /** Writer input fingerprint (jobs.planPages commits planInputHashOf(after) with the pages op): a string sets
    *  doc.planInputHash, null deletes it. Not undoable (server-only). */
   | { op: 'plan_input_hash'; hash: string | null }
+  /** Table read (tableRead.ts): the cast's voices, an edition's recorded lines and its run. Server-only (actions/
+   *  tableRead.ts writes it after a voice pick or a recorded line); never undone, never sent by a client. */
+  | { op: 'table_read'; patch: TableReadPatch }
 
   // ── Image model lock (server-only; models.md §3) ──
   /** Set or replace the lock. Committed in the SAME batch as the first comic image (origin 'first_render'),
@@ -424,6 +432,13 @@ export type SpendAction =
   | ({ type: 'handmade_read'; photoIds?: string[] } & Quoted)
   /** Your drawings lead: learn the style from the drawings (a small text step; the same set again is free). */
   | ({ type: 'read_style' } & Quoted)
+  /** Table read: the cast records the edition's lines that are missing or changed (only after Approve on the sheet that
+   *  shows the cost; never from a Director turn or a plan of work). */
+  | ({ type: 'table_read'; lang: string } & Quoted)
+  /** Table read: these recorded lines done again (a small direct ask that states its cost; flagged lines). `takes`: the
+   *  recording (its `at`) each one replaces, as the tap saw it; a line recorded again since is left alone and costs
+   *  nothing (a second tap, or a tap after a dropped connection, never pays twice). */
+  | ({ type: 'table_read_redo'; lang: string; keys: string[]; takes?: Record<string, number> } & Quoted)
   /** Handmade Books: the verbatim storyboard (every one of the child's words, in order, each scene on a new page),
    *  `pages` long (default: the book's balanced length). A small text step asked for directly, like handmade_read. */
   | ({ type: 'handmade_plan'; pages?: number } & Quoted)
@@ -498,6 +513,11 @@ export type StudioAction =
   | { type: 'adopt_figure_undo'; characterId: string; path: string }
   /** "Keep going" on the Style check: page 1 is kept as it is and the paused run carries on under the same approval. */
   | { type: 'style_keep'; pageId: string }
+  /** Table read: another voice for the narrator or a character (free; the lines it reads become changed). */
+  | { type: 'table_read_voice'; id: string; voice: string }
+  /** Table read: Stop on the sheet stops only the recording (free; the lines already being voiced finish and count). The
+   *  session's own Stop (cancel) still stops it too. */
+  | { type: 'table_read_stop' }
   /**
    * Free: the family's words become the comic's source (the platform text check runs first). `secondLook` asks for a
    * second opinion on words the check stopped (the appeal's daily cap applies). `noTitle` confirms the words without the
@@ -624,14 +644,16 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
 export const INVERTIBLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([...CLIENT_PATCHABLE_OPS, ...PRO_PAGE_PATCH_OPS, ...PRO_EDIT_OPS]);
 /** Server-only (contract test asserts none of these is patchable). */
 export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
-  'director_draft', 'work_plan', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
+  'director_draft', 'work_plan', 'last_turn', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
   'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
   // --- history ---
   'history_restore',
   // --- Handmade Books: the book's start, what an upload's cleanup found, a stored flat ---
   ...HANDMADE_SERVER_OPS,
   // --- Your drawings lead: the measured hand ---
-  ...STYLE_SERVER_OPS
+  ...STYLE_SERVER_OPS,
+  // --- Table read: the cast and the recorded lines ---
+  'table_read'
 ];
 
 /** Every op name this build applies (patchable ∪ server-only ∪ the Ship 2 ops ∪ the Pro Edit ops). A client that
@@ -2216,6 +2238,13 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       const { workPlan: _gone, ...rest } = doc;
       return rest as ComicDoc;
     }
+    case 'last_turn': {
+      const turn = op.turn ? normalizeLastTurn(op.turn) : undefined;
+      if (turn) return { ...doc, lastTurn: turn };
+      if (!doc.lastTurn) return doc;
+      const { lastTurn: _gone, ...rest } = doc;
+      return rest as ComicDoc;
+    }
     case 'brief':
       return { ...doc, brief: { ...doc.brief, ...op.patch, notes: op.patch.notes || doc.brief.notes } };
     case 'note_add': {
@@ -2549,6 +2578,8 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return applyCompositionOp(doc, op);
     case 'page_design':
       return applyDesignOp(doc, op);
+    case 'table_read':
+      return applyTableReadPatch(doc, op.patch);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

@@ -24,6 +24,8 @@ import { FIELD, OVERLINE, STATUS_EDGE, STATUS_INK, STATUS_SURFACE, TONE_TEXT } f
 import { GhostButton, Segmented, cx } from '../board/ui';
 import type { StudioController } from '../types';
 import { LanguageSwitch } from './LanguageSwitch';
+import { LanguageName } from './LanguageName';
+import { languageName } from '../../../shared/appLanguage';
 import { cssFontFamily } from './scriptFonts';
 
 export interface TranslationReviewProps {
@@ -187,8 +189,8 @@ function ReviewRow({ studio, lang, id, speaker, kindLabel, where, source, entry,
           }
         }}
         maxLength={600}
-        placeholder={`Not translated yet — type the ${spec?.english || lang} line`}
-        aria-label={`${spec?.english || lang} translation of: ${source}${where ? ` (${where})` : ''}`}
+        placeholder={`Not translated yet — type the ${languageName(lang)} line`}
+        aria-label={`${languageName(lang)} translation of: ${source}${where ? ` (${where})` : ''}`}
         style={{ fontFamily: cssFontFamily(lang, 'legible') }}
         /* The FIELD recipe (a 3:1 edge, the control radius, the 2 px focus ring), so the line to type reads as a field.
            The script face is for the value; the placeholder stays in the sans face and the muted ink. */
@@ -309,7 +311,7 @@ export const TranslationReview: React.FC<TranslationReviewProps> = ({ studio, la
   const editionOptions = Object.keys(i18nOf(doc).editions)
     .map((code) => languageSpec(code))
     .filter((s): s is NonNullable<typeof s> => !!s)
-    .map((s) => ({ code: s.code, label: s.endonym, title: s.english }));
+    .map((s) => ({ code: s.code, label: languageName(s.code), title: languageName(s.code) }));
 
   const onListKey = (e: React.KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
@@ -330,8 +332,7 @@ export const TranslationReview: React.FC<TranslationReviewProps> = ({ studio, la
           Languages
         </GhostButton>
         <h3 className="min-w-0 truncate text-[15px] font-semibold text-[var(--ds-ink)]">
-          <span lang={lang} dir={dirOf(lang)}>{spec?.endonym}</span>
-          {spec && spec.endonym !== spec.english && <span className="ml-1.5 text-[13px] font-normal text-[var(--ds-muted)]">{spec.english}</span>}
+          <LanguageName code={lang} ownClassName="ml-1.5 text-[13px] font-normal text-[var(--ds-muted)]" />
         </h3>
         {editionOptions.length > 1 && <LanguageSwitch options={editionOptions} value={lang} onChange={onLangChange} label="Review language" className="ml-auto" />}
       </div>
@@ -354,7 +355,7 @@ export const TranslationReview: React.FC<TranslationReviewProps> = ({ studio, la
         />
       </div>
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
-        <aside className="hidden min-w-0 lg:block" aria-label={`Page preview in ${spec?.english || lang}`}>
+        <aside className="hidden min-w-0 lg:block" aria-label={`Page preview in ${languageName(lang)}`}>
           <div className="sticky top-2">
             {previewPage && (
               <ComicPageView
@@ -363,7 +364,7 @@ export const TranslationReview: React.FC<TranslationReviewProps> = ({ studio, la
                 imageUrl={studio.urlFor(previewPage.render.asset, { width: 480 })}
                 srcWidth={(w) => studio.urlFor(previewPage.render.asset, { width: w })}
                 markUntranslated
-                alt={`Page ${previewPage.n} in ${spec?.english || lang}`}
+                alt={`Page ${previewPage.n} in ${languageName(lang)}`}
               />
             )}
             <div className="mt-2 flex flex-wrap gap-1">

@@ -8,7 +8,10 @@
 //   appStatus.report('error', 'Could not reach the server', { detail });
 //   const id = appStatus.begin('Connecting Gmail…'); …later… appStatus.end(id);
 //
-// React reads it via the useAppStatus() hook (useSyncExternalStore).
+// React reads it via the useAppStatus() hook (useSyncExternalStore). Its one import, services/resume.ts, is
+// dependency-free too (the browser waking up is never reported as a failure here).
+
+import { isAbort, isQuiet } from './resume';
 
 export type StatusLevel = 'info' | 'success' | 'warn' | 'error';
 
@@ -163,6 +166,9 @@ export const installAppStatusCapture = (): void => {
       if (target && target !== (window as unknown as EventTarget) && typeof target.tagName === 'string') {
         const url = target.src || target.href || '';
         if (!url) return;
+        // Art whose signed link ran out while the page was away re-signs on its own; failing to load it while the
+        // browser wakes up is no warning to show (RES-1, services/resume.ts).
+        if (isQuiet()) return;
         appStatus.report('warn', `Failed to load ${target.tagName.toLowerCase()}`, { detail: url, source: 'resource' });
         return;
       }
@@ -186,6 +192,8 @@ export const installAppStatusCapture = (): void => {
     const message =
       (typeof reason === 'object' && reason?.message) || (typeof reason === 'string' ? reason : '') || 'Unhandled promise rejection';
     if (/ResizeObserver loop/i.test(message)) return;
+    // A cancelled request (the person left, the page hid, a newer read replaced it) is never an error (RES-1).
+    if (isAbort(reason)) return;
     appStatus.report('error', message, {
       detail: typeof reason === 'object' && reason?.stack ? reason.stack.slice(0, 600) : undefined,
       source: 'promise'

@@ -35,7 +35,8 @@ import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { SHARE_PATH } from '../../../shared/comic/publication';
-import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
+import { sameLanguage } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { tableReadMessage } from '../../../shared/comic/reviewNotes';
 import { unlockSpeech, useHasVoice } from '../../../services/speech';
 import { useTableReadFlags } from '../../../services/tableReadFlags';
@@ -53,6 +54,11 @@ import { plateWidthFor } from '../export/batch';
 import { exportComicPdf } from '../export/pdfExport';
 import { exportMotionComic, MOTION_SIZES, type MotionAspect } from '../export/motionComic';
 import { ImmersiveReader } from '../immersive/ImmersiveReader';
+import { TableReadSheet } from '../tableRead/TableReadSheet';
+import { actOutcomeOf } from '../actOutcome';
+import { clipLookup, redoQuote, tableReadAvailable, tableReadNoKey } from '../tableRead/tableReadModel';
+import { tableReadStatus } from '../../../shared/comic/tableRead';
+import { useCostFormat } from '../conversation/cost';
 import { PAGE_TURN_OPTIONS } from '../immersive/readerPrefs';
 import { LanguageSwitch, languageSwitchOptions } from '../i18n/LanguageSwitch';
 import { useReaderLanguage } from '../i18n/readerLanguage';
@@ -102,7 +108,7 @@ export const exportDoneState = (text: string, leftOut: string[], notice?: string
 
 /** English names, "English, Telugu and Hindi". */
 const languageList = (codes: readonly string[]): string => {
-  const names = codes.map((c) => languageSpec(c)?.english || c);
+  const names = codes.map((c) => languageName(c));
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 };
 
@@ -163,6 +169,9 @@ const PitchDeckRow: React.FC<{ onClick: () => void; disabled?: boolean }> = ({ o
  */
 export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
   const r = readerOf(doc);
+  const castTableReadOn = studio.caps?.tableRead === true;
+  const castAudioOn = r.castAudio === true;
+  const hasRecordings = Object.values(doc.tableRead?.editions ?? {}).some((e) => Object.keys(e.clips).length > 0);
   const set = (patch: Partial<ReaderSettings>, label = 'Change reader look') => void studio.patch([{ op: 'reader', patch }], { label });
   const text = (v: string) => (v.trim() ? v.trim() : CLEAR);
   return (
@@ -200,6 +209,21 @@ export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc
           checked={readAloudOf(doc)}
           onChange={(on) => set({ readAloud: on }, on ? 'Turn on Read to me' : 'Turn off Read to me')}
         />
+        {/* Readers hear the cast (TR-1): owner-only, off unless turned on; with the cast Table read on. Shared and public
+            links play the cast's recording of the edition they read when the comic is published (or updated) with it
+            on; a line the cast has not recorded is read by the reader's device. Free: the recordings already exist. */}
+        {castTableReadOn && (
+          <SwitchRow
+            label="Readers hear the cast"
+            description={
+              castAudioOn && !hasRecordings
+                ? 'Make a Table read first: readers then hear its cast when you publish or update'
+                : 'Read to me in shared and public links plays your Table read’s cast. It reaches readers when you publish or update'
+            }
+            checked={castAudioOn}
+            onChange={(on) => set({ castAudio: on ? true : CLEAR }, on ? 'Let readers hear the cast' : 'Readers hear the device’s voice')}
+          />
+        )}
       </div>
       <div className="mt-1 grid gap-x-2 md:grid-cols-2">
         <InlineField
@@ -246,6 +270,11 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const voice = useVoice(studio);
   // "Read the plan": the owner's Storyboard reader (every planned page, drawn or not, in the real reader).
   const [storyboard, setStoryboard] = useState(false);
+  // The cast Table read's sheet (TR-1): the cast, the cost and Approve; Listen opens the reader playing the recording.
+  const [tableReadOpen, setTableReadOpen] = useState(false);
+  /** Listen while a planned page is still to draw: the plan reader opens reading aloud, with the recording and flags. */
+  const [storyboardListen, setStoryboardListen] = useState(false);
+  const tableReadAnchor = useRef<HTMLSpanElement>(null);
   const sheetAnchor = useRef<HTMLSpanElement>(null);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -262,7 +291,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   // Whether this device has a voice for the edition on screen, and for the comic's own language (Read to me, Table read).
   const editionHasVoice = useHasVoice(L.lang);
   const sourceHasVoice = useHasVoice(source);
-  const editionName = sameLanguage(L.lang, source) ? '' : languageSpec(L.lang)?.english || L.lang;
+  const editionName = sameLanguage(L.lang, source) ? '' : languageName(L.lang);
   const switchOptions = languageSwitchOptions(doc);
   const shareUrl = liveShareUrl(studio);
   // Handmade Books: page → the handwritten pages its words came from (none once the photos are removed). Its module
@@ -302,6 +331,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   // cover instead of taking the premiere as a prop change on the page it was on; the plan reader gives way to it.
   const openPremiere = () => {
     setStoryboard(false);
+    setStoryboardListen(false);
     setImmersive({ intro: true, premiere: true });
     setReaderRun((n) => n + 1);
   };
@@ -316,8 +346,14 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     // "Read to me" (a done chip): straight into the book, reading aloud (the chip's click unlocked speech).
     // "Read the plan" (a plan card, the Pages tab): the Storyboard reader, while a planned page is still to draw (once
     // every page is drawn, the tab itself shows the finished book).
-    if (request.storyboard) {
-      if (storyboardOffered(doc)) setStoryboard(true);
+    if (request.tableRead) {
+      // The Director's "Hear a table read" chip, the run's end message: the sheet (nothing is made until Approve there).
+      if (tableReadAvailable(doc, studio.caps)) setTableReadOpen(true);
+    } else if (request.storyboard) {
+      if (storyboardOffered(doc)) {
+        setStoryboardListen(false);
+        setStoryboard(true);
+      }
     } else if (request.premiere) openPremiere();
     else if (request.immersive || request.guided) {
       // Read to me (a done chip, offered where this device has a voice for the comic's language) on an edition this
@@ -342,7 +378,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   // A draft edition still shows some lines in the original language — the download says so too.
   const draftNote =
     editionName && L.fallback.length
-      ? `${L.fallback.length} ${L.fallback.length === 1 ? 'line is' : 'lines are'} still in ${languageSpec(source)?.english || source} in this edition.`
+      ? `${L.fallback.length} ${L.fallback.length === 1 ? 'line is' : 'lines are'} still in ${languageName(source)} in this edition.`
       : undefined;
 
   // "All languages (ZIP)": the published editions once live, else every ready edition (never drafts).
@@ -479,12 +515,34 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     setSheetOpen(false);
     openPremiere();
   };
-  // Table read (fn-readaloud): the owner hears the comic read aloud by this device (free) and flags lines that do not
-  // sound right. Offered only when the device has a voice for the edition on screen.
-  const canTableRead = editionHasVoice;
+  // Table read: the cast reading (TR-1, owner decision 23) when it is on for this person and the story is settled — its
+  // sheet shows the cast and the cost, and nothing is recorded until Approve. With the cast switched off (the kill
+  // switch), the device reads aloud as before (fn-readaloud, free). Either way the owner flags lines that sound wrong.
+  const castTableRead = tableReadAvailable(doc, studio.caps);
+  const canTableRead = castTableRead || editionHasVoice;
+  // No voice key can record for this person: the sheet says why and offers the free reading; nothing paid is offered.
+  const tableReadKeyless = castTableRead && tableReadNoKey(studio.caps);
+  // Young and simple creators read the entry in plain words (brief item 1); the sheet does too.
+  const plainWords = voice.voice === 'simple' || voice.voice === 'young';
   const tableFlags = useTableReadFlags(doc);
+  const costFmt = useCostFormat(studio);
+  // The flags heard in the edition on screen (a flag remembers its edition): the ones "Do these lines again" offers.
+  const flaggedKeys = useMemo(
+    () => tableFlags.flags.filter((f) => (f.lang === undefined ? sameLanguage(L.lang, source) : sameLanguage(f.lang, L.lang))).map((f) => f.lineId),
+    [tableFlags.flags, L.lang, source]
+  );
+  // The edition's table read (the script walked, cast, hashed) only while something here reads it: a reader opened to
+  // listen, or flags to offer again. Never on every change while the sheet is closed and nobody listens (the sheet works
+  // out its own view only while it is open).
+  const listening = !!immersive?.tableRead || (storyboard && storyboardListen);
+  const needStatus = castTableRead && (listening || flaggedKeys.length > 0);
+  const editionStatus = useMemo(() => (needStatus ? tableReadStatus(doc, L.lang) : null), [needStatus, doc, L.lang]);
+  // The reader's lookup of the cast's recordings. Only while a reader opened to listen is open, and it asks the signer for
+  // one line's link at a time, just ahead of it: only what is being listened to is signed and renewed.
+  const clips = editionStatus && listening ? clipLookup(doc, editionStatus, studio.urlFor, studio.isUnsignable) : null;
   const openStoryboard = () => {
     setSheetOpen(false);
+    setStoryboardListen(false);
     setStoryboard(true);
   };
   // `label`: 'dense' (a compact toolbar: the icon, named for screen readers), 'wide' (the toolbar: the words from sm up)
@@ -503,13 +561,32 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       </span>
     </GhostButton>
   );
-  const openTableRead = () => {
+  // The device's Table read (the cast switched off), and Listen on the cast's sheet: the reader reading aloud.
+  const listenTableRead = () => {
     unlockSpeech();
     setSheetOpen(false);
-    setImmersive({ intro: false, readAloud: true, tableRead: true });
+    setTableReadOpen(false);
+    // A planned page still to draw: the plan reader reads every page, drawn or not, so the cast's recording of the whole
+    // script plays (the normal reader holds only the drawn pages). With the cast switched off the device's Table read
+    // keeps to the drawn book, as before.
+    if (planOffered && (castTableRead || !drawn)) {
+      setStoryboardListen(true);
+      setStoryboard(true);
+    } else setImmersive({ intro: false, readAloud: true, tableRead: true });
+  };
+  const openTableRead = () => {
+    if (castTableRead) {
+      setSheetOpen(false);
+      setTableReadOpen(true);
+    } else listenTableRead();
   };
   // A flag remembers the edition it was heard in (not the comic's own language), so the message quotes those words.
-  const flagHeard = (line: { lineId?: string; pageId?: string }) => tableFlags.toggle(line, sameLanguage(L.lang, source) ? undefined : L.lang);
+  // A line the cast's current recording read also remembers that take: once the line is recorded again, the flag leaves.
+  const flagHeard = (line: { lineId?: string; pageId?: string }) => {
+    const key = line.lineId;
+    const take = key && editionStatus?.current.includes(key) ? doc.tableRead?.editions[editionStatus.lang]?.clips[key]?.at : undefined;
+    tableFlags.toggle(line, sameLanguage(L.lang, source) ? undefined : L.lang, take);
+  };
   // One message carries at most TABLE_READ_MESSAGE_LINES lines; only those are let go, the rest stay for the next one.
   const sendFlags = () => {
     const { text, sent } = tableReadMessage(doc, tableFlags.flags);
@@ -533,6 +610,29 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     set(ok ? { kind: 'done', tone: 'success', text: 'Link copied — anyone with it can read (never edit) this comic.' } : { kind: 'error', text: `Couldn’t copy the link. Here it is: ${shareUrl}` });
   };
 
+  // `label` as readPlanButton's: the toolbar folds it to its icon on a phone; the empty reader shows its words.
+  const tableReadButton = (label: 'dense' | 'wide' | 'always') => (
+        <span ref={tableReadAnchor} className="inline-flex shrink-0">
+          <GhostButton
+            size="sm"
+            onClick={openTableRead}
+            aria-label={plainWords ? 'Hear your story' : 'Table read'}
+            title={
+              castTableRead
+                ? plainWords
+                  ? 'Hear your story read by a cast of voices'
+                  : 'Hear a cast of voices perform the script'
+                : plainWords
+                  ? 'Hear your story read aloud on this device'
+                  : 'Hear it read aloud on this device and flag lines to fix'
+            }
+            data-action="table-read"
+          >
+            <AudioLines className="h-3.5 w-3.5" aria-hidden />{' '}
+            <span className={label === 'dense' ? 'sr-only' : label === 'wide' ? 'hidden md:inline' : undefined}>{plainWords ? 'Hear your story' : 'Table read'}</span>
+          </GhostButton>
+        </span>
+  );
   // The actions: their own row at regular heights; icon-only inside the reader's toolbar at a compact height.
   const actions = (dense: boolean) => (
     <>
@@ -546,11 +646,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <Expand className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read full screen</span>
       </PrimaryButton>
       {planOffered && readPlanButton(dense ? 'dense' : 'wide')}
-      {canTableRead && (
-        <GhostButton size="sm" onClick={openTableRead} aria-label="Table read" title="Hear it read aloud on this device and flag lines to fix" data-action="table-read">
-          <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Table read</span>
-        </GhostButton>
-      )}
+      {canTableRead && tableReadButton(dense ? 'dense' : 'wide')}
       {premiered && (
         <GhostButton size="sm" onClick={() => setReplay(true)} aria-label="Replay premiere" title="See “Your comic is ready” again" data-action="replay-premiere">
           <PartyPopper className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden lg:inline'}>Replay premiere</span>
@@ -587,7 +683,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     L.fallback.length > 0 ? (
       <p className={cx(`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-3 py-1.5 text-[12px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`, !compactH && 'mx-3 mt-2')} role="status">
         <span className="min-w-0">
-          {L.fallback.length} {L.fallback.length === 1 ? 'line is' : 'lines are'} still shown in {languageSpec(source)?.english || source} — not translated yet.
+          {L.fallback.length} {L.fallback.length === 1 ? 'line is' : 'lines are'} still shown in {languageName(source)} — not translated yet.
         </span>
         <button
           type="button"
@@ -638,6 +734,36 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     ) : null;
   // Table read flags (kept on this device): one message for the Director, put in the message box, never sent by itself.
   const flagCount = tableFlags.flags.length;
+  // The cast Table read: the flagged lines the cast recorded can be done again (a small direct ask that states its cost;
+  // the balance check still stops it). Only the flags heard in the edition on screen. Before it asks, each flag is
+  // stamped with the take it replaces, and the ask carries those takes: a flag leaves once the doc shows its line
+  // recorded again (useTableReadFlags), so a line that could not be recorded stays flagged, a refusal (no credit, no key)
+  // or a wait for an approval in the chat keeps them with the reason on the strip, and a dropped connection is no
+  // problem at all (the redo may well have run: the catch-up shows it, the flags leave, and the server never records a
+  // take that was already replaced, so nothing is paid twice).
+  const [redoBusy, setRedoBusy] = useState(false);
+  const [redoProblem, setRedoProblem] = useState<string | null>(null);
+  // The reason belongs to that tap: a flag added or let go since makes it stale.
+  useEffect(() => setRedoProblem(null), [flagCount]);
+  const redo = castTableRead && !tableReadKeyless && editionStatus && flaggedKeys.length ? redoQuote(doc, editionStatus, flaggedKeys, !!studio.caps?.byok, studio.caps?.tableReadModel) : null;
+  const redoFlagged = async () => {
+    if (!redo || !editionStatus || !redo.keys.length || redoBusy) return;
+    setRedoBusy(true);
+    setRedoProblem(null);
+    try {
+      const recorded = doc.tableRead?.editions[editionStatus.lang]?.clips ?? {};
+      const takes: Record<string, number> = {};
+      for (const k of redo.keys) if (recorded[k]) takes[k] = recorded[k].at;
+      tableFlags.stamp(takes);
+      const out = actOutcomeOf(await studio.act({ type: 'table_read_redo', lang: editionStatus.lang, keys: redo.keys, takes, quotedUsd: redo.usd }));
+      if (out?.ok && out.gated) setRedoProblem('This waits for your approval in the chat, with its cost. Your flags stay.');
+      else if (out && !out.ok && !out.aborted && !out.lost) setRedoProblem(out.error || 'Those lines couldn’t be recorded again just now. Nothing was spent.');
+    } catch {
+      setRedoProblem('Those lines couldn’t be recorded again just now. Nothing was spent.');
+    } finally {
+      setRedoBusy(false);
+    }
+  };
   const tableReadNotice =
     flagCount > 0 ? (
       <div
@@ -649,12 +775,22 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <span className="min-w-0 flex-1">
           {flagCount} {flagCount === 1 ? 'line' : 'lines'} flagged in your Table read
         </span>
+        {redo && redo.keys.length > 0 && (
+          <GhostButton size="xs" onClick={() => void redoFlagged()} disabled={redoBusy} data-action="table-read-redo" aria-label={`Do ${redo.keys.length === 1 ? 'this line' : `these ${redo.keys.length} lines`} again, ${costFmt.spoken(redo.usd)}`}>
+            {redo.keys.length === 1 ? 'Do this line again' : `Do these ${redo.keys.length} lines again`} · {costFmt.approx(redo.usd)}
+          </GhostButton>
+        )}
         <GhostButton size="xs" onClick={sendFlags}>
           Send to the Director
         </GhostButton>
         <GhostButton size="xs" onClick={tableFlags.clear}>
           Clear
         </GhostButton>
+        {redoProblem && (
+          <span className="basis-full text-[12px] [overflow-wrap:anywhere]" data-testid="table-read-redo-problem">
+            {redoProblem}
+          </span>
+        )}
       </div>
     ) : null;
   const floated = (notice: React.ReactNode) => notice && <div className={cx('bg-[var(--ds-surface-strong)]', RADIUS_CONTROL, SHADOW_SOFT)}>{notice}</div>;
@@ -684,7 +820,19 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           autoFocus={false}
           toolbarExtra={drawn && compactH ? actions(true) : undefined}
           // Nothing drawn yet but the pages are planned: the empty reader offers the plan (the owner's Read tab only).
-          emptyAction={!drawn && planOffered ? readPlanButton('always') : undefined}
+          // The cast Table read is offered from the plan too (the story is settled before a page is drawn).
+          emptyAction={
+            !drawn && planOffered ? (
+              castTableRead ? (
+                <span className="inline-flex flex-wrap items-center justify-center gap-2">
+                  {readPlanButton('always')}
+                  {tableReadButton('always')}
+                </span>
+              ) : (
+                readPlanButton('always')
+              )
+            ) : undefined
+          }
           // One full-screen entry (declutter F1): "Read full screen" above (or folded into this toolbar at a compact
           // height) opens the immersive reader; the inline reader's own browser full-screen icon stays off.
           fullscreenControl={false}
@@ -799,7 +947,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           endCard={shareUrl ? { shareUrl } : undefined}
           readAloudOnOpen={!!immersive.readAloud}
           // The owner's Table read only: shared and public readers never get "Flag this line" (they only read).
-          tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: flagHeard } : undefined}
+          tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: flagHeard, ...(clips && clips.count ? { clips } : {}) } : undefined}
           premiere={
             immersive.premiere
               ? {
@@ -845,17 +993,40 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           <PremiereLayer doc={doc} urlFor={studio.urlFor} onRead={readPremiere} onClose={() => setReplay(false)} />
         </React.Suspense>
       )}
+      {castTableRead && (
+        <TableReadSheet
+          studio={studio}
+          doc={doc}
+          lang={L.lang}
+          editionName={editionName || undefined}
+          open={tableReadOpen}
+          onClose={() => setTableReadOpen(false)}
+          anchorRef={tableReadAnchor}
+          onListen={listenTableRead}
+          deviceVoice={editionHasVoice}
+          simple={plainWords}
+        />
+      )}
       {storyboard && (
         <React.Suspense fallback={null}>
           <StoryboardReader
             studio={studio}
             doc={doc}
             language={L.slot}
-            onExit={() => setStoryboard(false)}
-            // Every planned page got drawn while reading: the finished book, in the normal reader.
+            // Opened to listen (the Table read's Listen): the cast's recording plays and Flag this line is there. Plain "Read
+            // the plan" stays as it was: the device reads, no flags.
+            {...(storyboardListen ? { tableRead: { flagged: tableFlags.flagged, onFlag: flagHeard, ...(clips && clips.count ? { clips } : {}) } } : {})}
+            readAloudOnOpen={storyboardListen}
+            onExit={() => {
+              setStoryboard(false);
+              setStoryboardListen(false);
+            }}
+            // Every planned page got drawn while reading: the finished book, in the normal reader (still the Table read, with
+            // its recording and flags, when it was opened to listen).
             onReadDrawn={() => {
               setStoryboard(false);
-              setImmersive({ intro: false });
+              setImmersive(storyboardListen ? { intro: false, tableRead: true } : { intro: false });
+              setStoryboardListen(false);
             }}
           />
         </React.Suspense>

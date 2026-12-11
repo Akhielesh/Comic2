@@ -268,8 +268,9 @@ describe('action registry', () => {
     // Spend handlers: translate, Ship 2's enrich_pages (a writer pass, quoted and gated like translate), and Handmade
     // Books' handmade_read and handmade_plan (small text steps asked for directly, quoted and gated the same way) and
     // handmade_redraw (one page drawn again: a direct ask on the core render_pages, which quotes and gates it), and the
-    // style read (read_style: Read my drawings, a direct ask that states its price, gated the same way).
-    const spends = ['translate', 'enrich_pages', 'handmade_read', 'handmade_plan', 'handmade_redraw', 'read_style'];
+    // style read (read_style: Read my drawings, a direct ask that states its price, gated the same way), and the cast
+    // Table read (table_read after the sheet's Approve, table_read_redo a direct ask).
+    const spends = ['translate', 'enrich_pages', 'handmade_read', 'handmade_plan', 'handmade_redraw', 'read_style', 'table_read', 'table_read_redo'];
     for (const type of spends) expect(ACTION_HANDLERS[type].spend, type).toBe(true);
     for (const type of registered.filter((t) => !spends.includes(t))) expect(ACTION_HANDLERS[type].spend, type).toBe(false);
   });

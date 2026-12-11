@@ -4,7 +4,7 @@
 // No model call, no clock; strings only.
 
 import { DEFAULT_FORMAT, type ComicDoc } from '../../../../shared/comic/doc';
-import { languageSpec } from '../../../../shared/comic/languages';
+import { languageName } from '../../../../shared/appLanguage';
 
 export type RecapKey = 'story' | 'format' | 'audience' | 'setting' | 'style';
 
@@ -62,14 +62,15 @@ export const recapRows = (doc: ComicDoc, opts: { drawingsLead?: boolean } = {}):
   rows.push(story ? { key: 'story', label: 'Story', value: story } : { key: 'story', label: 'Story', value: 'Tell me what happens — a line is enough.', open: true });
 
   const pages = knownPageCount(doc);
-  const lang = f.language && f.language !== 'en' ? languageSpec(f.language) : undefined;
+  // Named in the app's language only ("Telugu"): a plain-text row cannot mark an own name with its lang.
+  const lang = f.language && f.language !== 'en' ? languageName(f.language) : undefined;
   const format = [
     KIND_WORD[f.kind] || 'Comic',
     pages ? `${pages} ${pages === 1 ? 'page' : 'pages'}` : '',
     f.pageAspect,
     COLOR_WORD[f.colorMode] || '',
     f.readingDirection === 'rtl' ? 'right to left' : '',
-    lang ? (lang.endonym && lang.endonym !== lang.english ? `${lang.english} (${lang.endonym})` : lang.english) : ''
+    lang || ''
   ]
     .filter(Boolean)
     .join(' · ');

@@ -7,6 +7,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { FONT_REGISTRY, fontCoversLanguage, fontFaceMeta, fontFamilyStack, resolveLetteringFont } from '../../../shared/comic/lettering/fonts';
 import type { FontId, LatinFontId } from '../../../shared/comic/lettering/style';
 import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { ensureFonts } from './fontLoader';
 import { fontSpecimenStyle } from './fontSpecimens';
 import { PRO_FONT_ROLES } from '../../../shared/comic/lettering/proFonts';
@@ -109,7 +110,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({ value, onChange, lang, s
   const note = (f: FontId): string | undefined => {
     if (!spec || spec.script === 'Latn' || fontCoversLanguage(f, lang)) return undefined;
     const used = resolveLetteringFont(f, 'speech', lang);
-    return `${spec.english} text uses ${labelOf(used.fontId)}`;
+    return `${languageName(spec.code)} text uses ${labelOf(used.fontId)}`;
   };
 
   if (simple) {
@@ -128,7 +129,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({ value, onChange, lang, s
               type="button"
               role="radio"
               aria-checked={current === f}
-              title={`${labelOf(f)} — ${(ROLE as Record<string, string>)[f] ?? `${spec?.english ?? 'Script'} face`}`}
+              title={`${labelOf(f)} — ${(ROLE as Record<string, string>)[f] ?? `${spec ? languageName(spec.code) : 'Script'} face`}`}
               onClick={() => onChange(f)}
               className={cx(
                 RADIUS_PILL,
@@ -143,7 +144,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({ value, onChange, lang, s
         </div>
         {scriptOnly && (
           <p id={`${id}-script`} data-testid="font-script-note" className="text-[11px] leading-snug text-[var(--ds-muted)]">
-            Only faces that can write {spec!.english} are shown — Latin-only faces (Bangers, Comic Neue…) would never be used for its text.
+            Only faces that can write {languageName(spec!.code)} are shown — Latin-only faces (Bangers, Comic Neue…) would never be used for its text.
           </p>
         )}
       </div>

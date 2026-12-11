@@ -41,6 +41,7 @@ import { FX_GEN_RE, FX_PARAM_KEY_RE, type FxParamValue, type LayerFx } from './f
 import { normalizeAssetLibRef } from './assets/index.js';
 import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
 import type { HandmadeBook } from './handmade/types.js';
+import { normalizePublishedCastAudio, normalizeTableRead, tableReadPaths, type PublishedCastAudio, type TableReadState } from './tableReadState.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -1291,6 +1292,13 @@ export interface ReaderSettings {
    * choose Read to me from its controls whatever this says.
    */
   readAloud?: boolean;
+  /**
+   * "Readers hear the cast" (TR-1 item 7): Read to me in shared links and the public reader plays the cast's Table read
+   * recording of the edition being read instead of the reader's device voice. Off unless true (owner-only, off by
+   * default); copied into the publication only when it is published (only published comics, at the rating the publish
+   * gate verified, ever serve audio).
+   */
+  castAudio?: true;
 }
 /**
  * A comic's reader settings before the creator changes any. `turn: 'paper'` without `turnChosen` is "no choice", which
@@ -1455,7 +1463,7 @@ export interface Settings {
   voice?: VoiceChoice;
 }
 
-export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read';
+export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read' | 'table_read';
 // Safety checks are platform-paid (decisions-final #10): they never create a SpendEntry.
 
 export interface SpendEntry {
@@ -1536,7 +1544,8 @@ export type ClientAction =
   // storyboard: "Read the plan" (dr-storyboard), the owner's Storyboard mode: planned pages read before they are drawn.
   // premiere (fn-premiere): "Your comic is ready" → Read it: the cover intro once more, then the owner's next steps on
   // the End card. Only the premiere layer sends it (never the server).
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean }
+  // tableRead (TR-1): open the Read tab's Table read sheet (the cast, the cost and Approve); the Director's chip sends it.
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean; tableRead?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
@@ -1562,6 +1571,11 @@ export interface NextStep {
   client?: ClientAction;
   /** Price badge; 0 renders as "Free". */
   usd?: number;
+  /**
+   * With `say`: the message continues the Director turn that stopped part-way on these words (RES-1, dr-resume item 1;
+   * the failed reply's Try again). The client sends it as `resume: true`; the director adds its RESUME line.
+   */
+  resume?: true;
 }
 
 /** The nine cells of a panel or a page (agent-editor plan §3 B1 `Pos9`; the director's balloon positions). */
@@ -1947,7 +1961,9 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Handmade Books: reading the book's words, and its storyboard (small text steps); one page drawn again ---
   'handmade_read', 'handmade_plan', 'handmade_redraw',
   // --- Your drawings lead: the style read (a small text step) ---
-  'read_style'
+  'read_style',
+  // --- Table read: the cast records the script (only after Approve), and lines done again (a small direct ask) ---
+  'table_read', 'table_read_redo'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1983,7 +1999,10 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'skip_finishing',
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
-  'adopt_figure', 'adopt_figure_undo', 'style_keep'
+  'adopt_figure', 'adopt_figure_undo', 'style_keep',
+  // --- Table read: picking another voice for someone in the cast (free; the lines it reads become changed), and Stop on
+  //     the sheet (stops only the recording) ---
+  'table_read_voice', 'table_read_stop'
 ]);
 
 export type RenderTarget =
@@ -2044,9 +2063,49 @@ export interface DirectorDraft {
 /** Longest DirectorDraft.ownerBoot normalizeDoc keeps (a UUID is 36). */
 export const DIRECTOR_DRAFT_OWNER_MAX = 64;
 
+/** Longest LastTurn.text normalizeDoc keeps, and the most LastTurn.done lines (each at most LAST_TURN_LINE_MAX). */
+export const LAST_TURN_TEXT_MAX = 8000;
+export const LAST_TURN_DONE_MAX = 8;
+export const LAST_TURN_LINE_MAX = 160;
+
+/**
+ * The Director turn under way, or the last one that stopped part-way (RES-1, dr-resume item 1). Private: never in a
+ * public snapshot, never shown. Set with the person's message ('running'), cleared with a reply that went through or a
+ * Stop, and 'failed' when the turn could not finish (a model failure, a crash, the studio restarting mid-turn): the
+ * failed reply's Try again then continues it (the RESUME line of the DOC SUMMARY) instead of starting over.
+ */
+export interface LastTurn {
+  status: 'running' | 'failed';
+  /** The person's words the turn answers (Try again sends the same words). */
+  text: string;
+  /** The id of the person's message. */
+  msgId: string;
+  /** When the turn started. */
+  at: number;
+  /** What it had already done when it stopped ("Planned the pages", "page 2 queued"), at most LAST_TURN_DONE_MAX. */
+  done?: string[];
+  /** It queued a drawing before it stopped: its Try again never starts another take of anything. */
+  drew?: true;
+}
+
+/** A well-formed LastTurn, or undefined (a malformed one is dropped, never guessed). */
+export const normalizeLastTurn = (raw: unknown): LastTurn | undefined => {
+  if (!isObject(raw)) return undefined;
+  const status = raw.status === 'running' || raw.status === 'failed' ? raw.status : undefined;
+  const text = typeof raw.text === 'string' ? raw.text.slice(0, LAST_TURN_TEXT_MAX) : '';
+  const msgId = typeof raw.msgId === 'string' && raw.msgId.length <= 80 ? raw.msgId : '';
+  if (!status || !text.trim() || !msgId || typeof raw.at !== 'number' || !Number.isFinite(raw.at)) return undefined;
+  const done = Array.isArray(raw.done)
+    ? raw.done.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim().slice(0, LAST_TURN_LINE_MAX)).slice(0, LAST_TURN_DONE_MAX)
+    : [];
+  return { status, text, msgId, at: raw.at, ...(done.length ? { done } : {}), ...(raw.drew === true ? { drew: true as const } : {}) };
+};
+
 export interface ComicDoc {
   /** Private owner-selected drafting intent. Older projects start in hands-on mode. */
   directorDraft?: DirectorDraft;
+  /** The Director turn under way or the last one that stopped part-way (RES-1). Private; absent on older comics. */
+  lastTurn?: LastTurn;
   /** The comic's plan of work (proposed, running, paused or finished). Private; absent on older comics. */
   workPlan?: WorkPlan;
   v: number;
@@ -2100,6 +2159,15 @@ export interface ComicDoc {
   /** A photographed handmade book (handmade/types.ts). Private: never in a public snapshot, never rewound by History.
    *  Absent on every other comic. */
   handmade?: HandmadeBook;
+  /** Table read (owner decision 23; tableRead.ts): the cast's voices and each edition's recorded lines. Owner-only: never
+   *  in a public snapshot, never rewound by History. Absent until the owner swaps a voice or approves a recording. */
+  tableRead?: TableReadState;
+  /**
+   * "Readers hear the cast" (TR-1 item 7): a publication's copies of the cast's recordings, per published edition. Only
+   * ever in a public snapshot (the publish builds it when the owner turned it on, `reader.castAudio`); a live doc never
+   * holds it.
+   */
+  castAudio?: PublishedCastAudio;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -3732,6 +3800,8 @@ export const pickReader = (raw: unknown): ReaderSettings => {
   if (r.motion === 'on' || r.motion === 'off') out.motion = r.motion;
   // Read to me (fn-readaloud): kept only as a boolean (absent stays absent: the book's kind decides, readAloudOf).
   if (typeof r.readAloud === 'boolean') out.readAloud = r.readAloud;
+  // Readers hear the cast (TR-1): kept only when on (absent stays absent, so older comics hash as before).
+  if (r.castAudio === true) out.castAudio = true;
   return out;
 };
 
@@ -3755,6 +3825,10 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   } else {
     delete doc.directorDraft;
   }
+  // The last Director turn (RES-1): absent stays absent; a malformed one is dropped.
+  const lastTurn = input.lastTurn === undefined ? undefined : normalizeLastTurn(input.lastTurn);
+  if (lastTurn) doc.lastTurn = lastTurn;
+  else delete doc.lastTurn;
   // Plan of work: absent stays absent (older comics); a malformed one is dropped, never guessed.
   const workPlan = input.workPlan === undefined ? undefined : normalizeWorkPlan(input.workPlan);
   if (workPlan) doc.workPlan = workPlan;
@@ -3846,6 +3920,18 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     const book = normalizeHandmade(input.handmade);
     if (book) doc.handmade = book;
     else delete doc.handmade;
+  }
+  // --- Table read: absent stays absent; a malformed state is dropped, never guessed ---
+  if (input.tableRead !== undefined) {
+    const tableRead = normalizeTableRead(input.tableRead);
+    if (tableRead) doc.tableRead = tableRead;
+    else delete doc.tableRead;
+  }
+  // --- Readers hear the cast (a publication snapshot's copies only): absent stays absent; malformed is dropped ---
+  if (input.castAudio !== undefined) {
+    const castAudio = normalizePublishedCastAudio(input.castAudio);
+    if (castAudio) doc.castAudio = castAudio;
+    else delete doc.castAudio;
   }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);
@@ -4288,6 +4374,8 @@ export const collectAssetPaths = (doc: ComicDoc): string[] => {
   // Ship 2 (K2a): frame sources and image overlays are GC-protected on live and trashed pages (guide-only ones too).
   doc.pages.forEach((p) => pageSourcePaths(p).forEach((path) => out.add(path)));
   trashOf(doc).forEach((t) => pageSourcePaths(t.page).forEach((path) => out.add(path)));
+  // Table read: every recorded line (the owner's reader signs them through /urls; GC keeps them).
+  tableReadPaths(doc).forEach((path) => out.add(path));
   return [...out];
 };
 

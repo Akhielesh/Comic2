@@ -30,6 +30,11 @@ export interface StreamOutcome {
   retryable: boolean;
   /** A one-tap pick or adoption a rule refused (the closing `done`'s `refused`, STY-4): no banner showed its words. */
   refused?: boolean;
+  /**
+   * The connection dropped after the server took the request (RES-1): no error to show; it may still be running, and the
+   * studio's catch-up read shows what became of it. `ok` is false, so a card's sequence stops here.
+   */
+  lost?: boolean;
 }
 
 /**
@@ -102,6 +107,8 @@ export interface ReaderRequest {
   storyboard?: boolean;
   /** The premiere (fn-premiere): the immersive reader on its cover intro, ending on the owner's next steps. */
   premiere?: boolean;
+  /** The cast Table read (TR-1): open the Read tab's Table read sheet (the Director's chip, the run's end message). */
+  tableRead?: boolean;
 }
 
 // --- live agent (agent-editor plan §3 A1/A2/A4; K3 contract) ---
@@ -178,6 +185,23 @@ export interface SendOptions {
    * count only, sent as hint.fixed (0..HINT_FIXED_MAX); never stored, never logged.
    */
   fixed?: number;
+  /**
+   * The person tapped Try again on a Director reply that stopped part-way (RES-1, dr-resume item 1): the turn continues
+   * from what it already did (the server's RESUME line) instead of starting over.
+   */
+  resume?: true;
+}
+
+/**
+ * The quiet line about coming back (RES-1, docs/features/reliability.md): never an error, never a colour.
+ * `state` is 'reconnecting' while a catch-up after a return still runs after a short grace, 'offline' while the device
+ * is offline (the studio shows what it had); `away` says what changed while the person was away, once.
+ */
+export interface StudioResumeLine {
+  state: 'reconnecting' | 'offline' | null;
+  away: { id: string; text: string } | null;
+  /** Dismiss the away line (it also fades on its own). */
+  dismissAway(): void;
 }
 
 export interface RefUploadResult {
@@ -302,6 +326,11 @@ export interface StudioController {
 
   /** Where the director is editing right now (from activity.where), or null. */
   presence?: StudioPresence | null;
+
+  // ── Coming back (RES-1; optional: absent = no line) ─────────────────────────────────────────────────────────
+
+  /** The quiet line about coming back: reconnecting, offline, or what changed while away. */
+  resumeLine?: StudioResumeLine;
 
   // ── Live agent: the message queue, "Up next" (agent-editor plan §3 A1; optional: present only while
   //    caps.liveAgent.queue is on — absent = no queue, today's behaviour) ─────────────────────────────────────────

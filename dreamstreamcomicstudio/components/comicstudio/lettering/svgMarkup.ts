@@ -29,7 +29,7 @@ import type { LetterPlan } from '../../../shared/comic/lettering/layout';
 import { borderDashArray, EXTRA_SHADE, hashSeed, linkNeck, shadeColor, type BubbleGeometry } from '../../../shared/comic/lettering/shapes';
 import { proLetterOf, type FillGradient, type StrokeLayer } from '../../../shared/comic/lettering/style';
 import { PRO_LETTER_LIMITS } from '../../../shared/comic/limits';
-import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { graphemes } from '../../../shared/comic/textLayout';
 import { fontFamilyStack } from '../../../shared/comic/lettering/fonts';
 
@@ -609,7 +609,7 @@ export function letteringNodes(plans: readonly LetterPlan[], opts: LetteringDraw
       const fallbackLang = docLang && p.lang && p.lang !== docLang ? p.lang : undefined;
       const extra: SvgNode[] = [];
       if (fallbackLang && opts.markFallbackLang) {
-        const name = languageSpec(fallbackLang)?.english ?? fallbackLang;
+        const name = languageName(fallbackLang);
         extra.push({
           tag: 'rect',
           attrs: { x: r2(p.x + 2), y: r2(p.y + 2), width: r2(Math.max(1, p.w - 4)), height: r2(Math.max(1, p.h - 4)), rx: 4, fill: 'none', 'stroke-dasharray': '1 3', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', style: 'stroke: var(--ds-muted, #8a8580)', 'data-fallback-marker': 'true' },

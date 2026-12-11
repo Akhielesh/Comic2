@@ -84,6 +84,9 @@ These are product rules, not web details. An iOS build that breaks one does not 
   `comicPublication.ts`, `comicI18n.ts` and `comicHistory.ts` beside it. Read-only share links resolve through
   `/api/shares/token`. Published comics are served to everyone by the `comics-edge` Worker and `api-proxy/src/publicComic.ts`.
   There is no OpenAPI description yet; the route files and their tests (`*.routes.test.ts`) are the contract.
+- **Catching up on return:** `GET /api/comic/projects/:id?since=<rev>` answers `{unchanged: true, rev, caps, live}`
+  when the comic has not moved past the revision you hold, so a return to the foreground costs one small read; any
+  other answer is the full project, as before. Read it once on return, never on a timer.
 - **Comic documents:** the shapes are in `shared/comic/doc.ts` and its neighbours. Treat unknown fields as opaque and
   send back what you received: the web app adds fields often, and older comics lack newer ones.
 
@@ -117,6 +120,25 @@ On the first-party Studio main frame, each request carries an ID and completes o
 **Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff.
 
 **Foreground recovery.** The embedded Studio owns its stream while visible. For a native progress screen, restore the last state and read the project once on foreground. If work is live, use `URLSession.bytes(for:)` to consume server-sent events from `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Treat background cancellation as normal and leave the original action running. Acceptance check: background during an approved draw, return, and see the same draw finish with one charge.
+
+### 3.2 IOS-1 integration agreement
+
+Web plans to ship the verification page, comics session handoff, Studio bridge client and embedded reader command in IOS-1 after the web release currently in final checks. Test against the IOS-1 PR when web posts it. [Web package and wire formats](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
+
+**Studio bridge.** The WebKit handler for the seven § 3.1 messages is `dsBridge`. The embedded public reader can use its presence to detect the app. The Studio host accepts privileged requests only from its trusted Studio main frame. Public comic pages keep their read-only permissions.
+
+**Native email sign-in.** Each sign-in attempt loads `https://comics.dreamstreamstudio.ai/turnstile-native.html?action=native_signin` in a non-persistent WebKit view. The only allowed navigation destinations are the comics HTTPS origin, `https://challenges.cloudflare.com`, `about:blank` and `about:srcdoc`. Accept `dsTurnstile` messages only from the main frame at the comics HTTPS origin. Require version 1, type `turnstile` and action `native_signin`. The page sends one result per widget outcome through `window.webkit.messageHandlers.dsTurnstile.postMessage(...)`.
+
+| Result | Native behavior |
+| --- | --- |
+| `{v:1,t:"turnstile",action:"native_signin",token}` | Pass the fresh, single-use token to Supabase as `captchaToken` for this attempt. Keep tokens out of logs. |
+| Same envelope with `error:"expired"` | Reload the page for a fresh token. |
+| Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
+| User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
+
+Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+
+**Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 

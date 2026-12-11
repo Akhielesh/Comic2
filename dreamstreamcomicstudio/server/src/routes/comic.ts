@@ -17,6 +17,7 @@ import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { storyboardBlock } from '../../../shared/comic/handmade/planBlock.js';
 import { HANDMADE_DRAFT_WAIT } from '../../../shared/comic/handmade/step.js';
+import { resumableTurn } from '../comic/resumeTurn.js';
 import { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 export { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 import { randomUUID } from 'node:crypto';
@@ -124,7 +125,8 @@ import { streamLiveWork } from '../comic/liveAttach.js';
 import { createSupabaseDocStore, sanitizePublicDoc } from '../comic/store.js';
 import { ANALYZE_SOURCE_MIN_CHARS, buildTurnToolset, createDirectorTurn } from '../comic/tools.js';
 import { toolGroups } from '../comic/tools/index.js';
-import { StudioError, type AssetStore, type DocStore } from '../comic/types.js';
+import { StudioError, type AssetStore, type DocStore, type StudioKeys } from '../comic/types.js';
+import { withTableReadKey } from '../comic/tableRead/run.js';
 // --- history (versions plan §3.3, §11; H0 seams). Only through the owner history route modules, never the history
 //     engine modules directly: this file also holds the public reader router (§12). ---
 import { historyActionOff, historyRoutesEnabled, rememberTurnTimeZone } from './comicHistory.js';
@@ -156,11 +158,12 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 /** Every action a client may send (single source: shared/comic/ops.ts). */
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
 /**
- * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4) and
- * a quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed), so the tap's own
- * line says why instead of waiting on a drawing that never starts.
+ * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4), a
+ * quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed) and the Table read's
+ * Approve and "Do these lines again" (TR-1: no voice key, the kill switch, a story not settled, not enough credit), so
+ * the tap's own line (the sheet, the flags strip) says why instead of waiting on a recording that never starts.
  */
-const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel']);
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel', 'table_read', 'table_read_redo']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -662,7 +665,10 @@ export function parseStreamRequest(body: unknown): StreamRequest {
       ...(attachmentTargets ? { attachmentTargets } : {}),
       ...(focus ? { focus } : {}),
       ...(tz ? { tz } : {}),
-      ...(hint ? { hint } : {})
+      ...(hint ? { hint } : {}),
+      // Try again on a reply that stopped part-way (RES-1): honoured only when the comic's last turn failed on these
+      // same words (resumableTurn); anything else is an ordinary message.
+      ...(body.resume === true ? { resume: true as const } : {})
     };
   }
   if (body.kind === 'action') {
@@ -729,6 +735,8 @@ interface PreparedMessage {
   sourceText?: string;
   /** The option card this message answers, when the client names it (parseOptionAnswer). */
   answer?: OptionAnswerRef;
+  /** Try again on a reply that stopped part-way (RES-1): the Director continues that turn when it matches. */
+  resume?: true;
 }
 
 /**
@@ -816,7 +824,8 @@ async function prepareMessage(req: MessageRequest, ctx: OrchestratorContext): Pr
     inboxOps,
     ...(req.attachmentTargets ? { targets: req.attachmentTargets } : {}),
     ...(req.focus ? { focus: req.focus } : {}),
-    ...(sourceText ? { sourceText } : {})
+    ...(sourceText ? { sourceText } : {}),
+    ...(req.resume ? { resume: true as const } : {})
   };
 }
 
@@ -1248,12 +1257,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // Comic History (server env COMIC_HISTORY): off adds nothing to the caps.
     return withHistoryCaps(caps, historyRoutesEnabled());
   };
-  /** Usage left (percentages only): the header meter and every price the server words for this user. */
-  const withUsage = async (req: Request, caps: StudioCaps): Promise<StudioCaps> => {
+  /**
+   * Usage left (percentages only): the header meter and every price the server words for this user. And whether a voice
+   * key can record a Table read for this person (caps.tableReadKey; it follows the usage view: the platform's key serves
+   * DreamStream's allowance), so the sheet says why in one line instead of offering Approve.
+   */
+  const withUsage = async (req: Request, caps: StudioCaps, keys: StudioKeys): Promise<StudioCaps> => {
     const usage = usageFor && req.user?.id ? await usageFor(req.user.id, caps).catch(() => undefined) : undefined;
-    return usage ? { ...caps, usage } : caps;
+    return withTableReadKey(usage ? { ...caps, usage } : caps, keys);
   };
-  const capsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => withUsage(req, await baseCapsFor(req, byok));
+  const capsFor = async (req: Request, keys: StudioKeys): Promise<StudioCaps> => withUsage(req, await baseCapsFor(req, spendIsByok(keys)), keys);
   const fastIntents = deps.fastIntents ?? FAST_INTENTS_ENV;
   const backfill = deps.backfillVariants ?? true;
 
@@ -1269,7 +1282,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   // caller's own request only (never another account's), and never cached by a shared cache.
   router.get('/caps', owned(async (req, res) => {
     requireUser(req);
-    const caps = await capsFor(req, keysFor(req).byok);
+    const caps = await capsFor(req, keysFor(req).keys);
     res.set('Cache-Control', 'private, no-store');
     res.json({ caps });
   }));
@@ -1342,7 +1355,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       /** This person's caps, read once for the whole request: the doc's start waits only for the base caps, and the
        *  usage read runs beside the store write. */
       const baseP = baseCapsFor(req, byok);
-      const capsP = baseP.then((base) => withUsage(req, base));
+      const capsP = baseP.then((base) => withUsage(req, base, keys));
       // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
       // exactly as before. An import or a handmade book keeps its own rows (no family).
@@ -1429,8 +1442,19 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     '/projects/:id',
     owned(async (req, res) => {
       const session = await sessionFor(req);
-      const { byok } = keysFor(req);
-      const [caps, urls] = await Promise.all([capsFor(req, byok), signDisplay(session.doc, session.userId)]);
+      // A studio catching up after the person came back (RES-1) asks `since` the revision it shows: when nothing moved,
+      // the answer is one small line (no doc, no signing) with what runs now and the caps (a key added or an allowance
+      // used while away still shows), so a return that finds nothing new costs almost nothing. Any other revision (newer,
+      // or older after a restart) gets the whole comic as always.
+      const since = typeof req.query.since === 'string' && /^\d{1,12}$/.test(req.query.since) ? Number(req.query.since) : undefined;
+      const { keys } = keysFor(req);
+      if (since !== undefined && since === session.doc.rev) {
+        const caps = await capsFor(req, keys);
+        res.set('Cache-Control', 'private, no-store');
+        res.json({ unchanged: true, rev: session.doc.rev, caps, live: session.live });
+        return;
+      }
+      const [caps, urls] = await Promise.all([capsFor(req, keys), signDisplay(session.doc, session.userId)]);
       // Older images get their 480w/1080w variants in the background (≤ 40, one at a time; once per session).
       if (backfill) {
         void scheduleVariantBackfill(session, assets(), {
@@ -1472,7 +1496,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const userId = requireUser(req);
       const session = await sessionFor(req);
       const { contextDeps, keys, byok } = keysFor(req);
-      const caps = await capsFor(req, byok);
+      const caps = await capsFor(req, keys);
       // Steering off answers NOT_AVAILABLE whatever the body, so the client always takes the D2 path (Stop, then send).
       if (!steerOn(caps)) throw notAvailableError(STEER_OFF_MESSAGE);
       const steer = parseSteerRequest(req.body);
@@ -1643,7 +1667,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       try {
         const { contextDeps, keys, byok } = keysFor(req);
         const [caps, access] = await Promise.all([
-          capsFor(req, byok),
+          capsFor(req, keys),
           (deps.qualityAccess || checkQualityAccess)(req, 'pro', byok).catch(() => ({ ok: true as const }))
         ]);
         // A stated young age in this comic ("I'm 8") lowers the turn's rating to PG (owner decision #2): recomputed every
@@ -2026,7 +2050,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // creator presses), and with pages it offers the drawing estimate (an approval). A young or simple voice's "make me a
     // comic" on a new comic is a Simple start instead (KID-4): the Director sets the book up, free, and the Book card is
     // the offer (its Make it! is the one Approve).
-    const delegated = !prepared.focus && !prepared.answer && !attachments.length && delegatesComic(prepared.text);
+    // Try again on a turn that stopped part-way (RES-1) goes straight back to the Director, who continues it: never a
+    // free route, a draft offer or a fast edit in its place (they would start over, or answer something else).
+    const resuming = prepared.resume === true && !!resumableTurn(session.doc, prepared.text);
+    const delegated = !resuming && !prepared.focus && !prepared.answer && !attachments.length && delegatesComic(prepared.text);
     let simpleAsk = false;
     try {
       simpleAsk = delegated && simpleDelegationOf(ctx, session.doc, text);
@@ -2054,7 +2081,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
 
     // A typed yes to the offer just above ("yes please", "go ahead"): only the offer's button starts the writer, so instead
     // of a paid Director reply (which cannot start a draft) the studio points at the button again, free, with a fresh card.
-    if (!simpleAsk && !prepared.focus && !prepared.answer && !attachments.length && acceptsDraftOffer(prepared.text)) {
+    if (!resuming && !simpleAsk && !prepared.focus && !prepared.answer && !attachments.length && acceptsDraftOffer(prepared.text)) {
       const offered = pendingDraftOffer(session);
       if (offered) {
         if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
@@ -2065,7 +2092,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
 
     // Free, read-only answers ("show me the pages", "what's left?") — no model call, $0.
     // Skipped when the screen left a note for the director (adapt / IP steering).
-    if (!simpleAsk && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
+    if (!resuming && !simpleAsk && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
       const cost = costFormatterFor(ctx);
       let routed: ReturnType<typeof routeIntent> = null;
       try {
@@ -2130,7 +2157,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       ...(prepared.focus ? { focus: prepared.focus } : {}),
       ...(screened.note ? { safetyNote: screened.note } : {}),
       optionAnswerHandled: true,
-      ...(simpleAsk ? { simpleStart: true } : {})
+      ...(simpleAsk ? { simpleStart: true } : {}),
+      ...(resuming ? { resume: true } : {})
     });
   }
 

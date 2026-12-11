@@ -34,7 +34,7 @@ import { EmptyConversation } from './EmptyConversation';
 import { AssistantMessageRow, DirectorMark, assistantRowEmpty, PendingMessageRow, UserMessageRow, seedEntrances, useRowStudio } from './MessageItem';
 import { rateableReplyIds } from './replyRating';
 import { StudioComposer, type ComposerSeed, type StudioComposerHandle } from './StudioComposer';
-import { SavedByEditorNote, StudioErrorBanner, StudioNoticeToast } from './StudioNotices';
+import { ResumeLine, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast } from './StudioNotices';
 import { AgentThinking } from '../../studio/kit/streamMotion';
 import { subscribeKeyboardInset } from '../mobile/useKeyboardInset';
 import type { ActivityItem } from '../types';
@@ -375,6 +375,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
         <div className="mx-auto w-full max-w-3xl">
           {/* Calm, docked messages: the last error (tailored by its code), the undo/redo notice and
               the "done by the editor" savings line — never a silent studio. */}
+          <ResumeLine studio={studio} className="mb-1" />
           <StudioErrorBanner studio={studio} className="mb-2" />
           <StudioNoticeToast studio={studio} className="mb-2" />
           <SavedByEditorNote studio={studio} className="mb-1" />

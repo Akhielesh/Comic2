@@ -11,7 +11,7 @@
 // | platform library     | comic-assets   | library/v<ver>/<id>/<rev>[@320|@640].webp              |
 
 import { SIGNED_TTL_SEC, isPrivatePath } from '../../../shared/comic/imagePaths.js';
-export { isPrivatePath, isPrivateDraftPath, isReferencePath, isQuarantinePath, PRIVATE_DRAFT_PREFIX } from '../../../shared/comic/imagePaths.js';
+export { isAudioPath, isPrivatePath, isPrivateDraftPath, isReferencePath, isQuarantinePath, PRIVATE_DRAFT_PREFIX } from '../../../shared/comic/imagePaths.js';
 import { ASSET_KEY_RE } from '../../../shared/comic/publication.js';
 import { COMIC_PRIVATE_BUCKET, STORAGE_BUCKET } from '../config.js';
 
@@ -44,6 +44,10 @@ export const signedTtlFor = (path: string): number => (isPrivatePath(path) ? SIG
 export const buildRefPath = (userId: string, projectId: string, id: string): string =>
   `u/${segment(userId, 'user id')}/p/${segment(projectId, 'project id')}/ref/${segment(id, 'object id')}.webp`;
 
+/** A recorded Table read line in the private bucket (TR-1). `id` is the object id (no extension). */
+export const buildAudioPath = (userId: string, projectId: string, id: string): string =>
+  `u/${segment(userId, 'user id')}/p/${segment(projectId, 'project id')}/audio/${segment(id, 'object id')}.wav`;
+
 /** Quarantine lane (moderators only; 90-day hold). */
 export const buildQuarantinePath = (userId: string, projectId: string, id: string): string =>
   `q/${segment(userId, 'user id')}/${segment(projectId, 'project id')}/${segment(id, 'object id')}.webp`;
@@ -61,6 +65,12 @@ export const pubPrefix = (assetKey: string): string => {
 export const pubPath = (assetKey: string, slot: string, sha12: string, width?: 480 | 1080): string => {
   if (!SHA12_RE.test(sha12)) throw new Error('storagePaths: sha12 must be 12 lowercase hex characters');
   return `${pubPrefix(assetKey)}${segment(slot, 'slot')}-${sha12}${width ? `-w${width}` : ''}.webp`;
+};
+
+/** "Readers hear the cast" (TR-1): a published copy of one recorded line, named by the hash of its live path. */
+export const pubAudioPath = (assetKey: string, sha12: string): string => {
+  if (!SHA12_RE.test(sha12)) throw new Error('storagePaths: sha12 must be 12 lowercase hex characters');
+  return `${pubPrefix(assetKey)}audio-${sha12}.wav`;
 };
 
 /** True for publication copies (pub/<22-char key>/…). */

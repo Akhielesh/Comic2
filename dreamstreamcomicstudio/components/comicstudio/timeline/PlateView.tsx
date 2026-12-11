@@ -76,6 +76,7 @@ export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, classNa
           x={t.x}
           y={t.y}
           textAnchor="middle"
+          lang={t.lang}
           direction={t.dir}
           fontFamily={PLATE_FONTS[t.font]}
           fontSize={t.fontSize}

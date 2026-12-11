@@ -5,7 +5,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ChevronDown, Copy, Share2 } from 'lucide-react';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
-import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { shareLinkFor } from './shareModel';
 import { useShareCapabilities } from './useShareCapabilities';
 import { FOCUS_RING, OVERLINE } from '../../chat/studioDesign';
@@ -89,7 +89,7 @@ export const ShareLinkCard: React.FC<ShareLinkCardProps> = ({ view, title, descr
                   <option value="">Reader’s default</option>
                   {view.languages.map((l) => (
                     <option key={l} value={l}>
-                      {languageSpec(l)?.endonym || l}
+                      {languageName(l)}
                     </option>
                   ))}
                 </select>

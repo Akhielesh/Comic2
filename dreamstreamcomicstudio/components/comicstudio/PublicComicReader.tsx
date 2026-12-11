@@ -32,7 +32,8 @@ import { BookOpen, Download, ExternalLink, FileArchive, FileText, Flag, Home, La
 import type { AssetRef, ComicDoc } from '../../shared/comic/doc';
 import { buildShareUrl, SHARE_PATH, SLUG_RE, type PublicPublicationInfo, type ShareChannel } from '../../shared/comic/publication';
 import { canServeToOwner, isContentRating, type ContentRating } from '../../shared/comic/safety';
-import { dirOf, languageSpec, sameLanguage } from '../../shared/comic/languages';
+import { languageName } from '../../shared/appLanguage';
+import { dirOf, sameLanguage } from '../../shared/comic/languages';
 import { COMIC_STUDIO_SKIN, COMICS_ORIGIN, comicsUrl } from '../../services/productHost';
 import { useComicTheme } from './useComicTheme';
 import { CANVAS_BG, FOCUS_RING } from '../chat/studioDesign';
@@ -41,8 +42,9 @@ import { GhostButton, IconButton, cx } from './board/ui';
 import { aspectNumber } from './board/balloonGeometry';
 import { ReaderLanguagePicker } from './i18n/ReaderLanguagePicker';
 import { nextLanguage, readUrlLang, useReaderLanguage } from './i18n/readerLanguage';
-import { readerLangTag, readerString } from './i18n/readerStrings';
+import { appT, readerLangTag } from './i18n/readerStrings';
 import { ImmersiveReader } from './immersive/ImmersiveReader';
+import { usePublishedCastAudio } from './tableRead/castAudio';
 import { connectionHints, pageImageCache } from './immersive/pageImageCache';
 import { slotStandIn } from './immersive/ReaderSlot';
 import { ExportError } from './export/errors';
@@ -147,8 +149,6 @@ export const downloadDoneText = (
 export const downloadFailedText = (err: unknown): string =>
   err instanceof ExportError && err.message.trim() ? `Couldn’t prepare the download: ${err.message.trim()}` : 'Couldn’t prepare the download. Please try again.';
 
-const englishName = (code: string) => languageSpec(code)?.english || code;
-
 interface ShellProps {
   mode: 'slug' | 'project';
   status: Status;
@@ -199,22 +199,14 @@ const ReaderShell: React.FC<ShellProps> = ({
   const lang = L.lang;
   const [languageConfirmed, setLanguageConfirmed] = useState(false);
   const chooseBeforeReading = mode === 'slug' && !embed && !!L.slot && !languageConfirmed;
-  // The reader's chrome speaks the reading language (readerStrings; English fills a gap).
-  const t = useCallback((key: Parameters<typeof readerString>[1], vars?: Record<string, string | number>) => readerString(lang, key, vars), [lang]);
+  // The reader's own words are the app's (English, owner decision 24) whatever edition is read: only the comic's
+  // lettering, title and logline change language, and they say so (lang, dir). The page stays <html lang="en">.
+  const t = appT;
   const localized = L.localized;
   const source = doc?.format.language || 'en';
-  // The page declares the reading language while the reader is open (the chrome is in it; screen readers pick the
-  // voice from <html lang>), and gives the app's back on the way out.
-  useEffect(() => {
-    if (typeof document === 'undefined' || !lang) return;
-    const html = document.documentElement;
-    const prev = html.getAttribute('lang');
-    html.setAttribute('lang', readerLangTag(lang));
-    return () => {
-      if (prev === null) html.removeAttribute('lang');
-      else html.setAttribute('lang', prev);
-    };
-  }, [lang]);
+  // Readers hear the cast (TR-1): when the author turned it on, Read to me plays the cast's published recording of the
+  // edition being read (fetched just ahead of each line); every other line, and every other comic, keeps the device's voice.
+  const castAudio = usePublishedCastAudio(doc, lang, urlFor);
   // A share link follows the author's switch; a legacy link carries the live publication's own (the owner's preview
   // has none: their own comic downloads).
   const allowDownload = mode === 'slug' ? !!(publication?.allowDownload ?? boot?.allowDownload) : publication ? !!publication.allowDownload : isOwner;
@@ -230,10 +222,8 @@ const ReaderShell: React.FC<ShellProps> = ({
   const [immersive, setImmersive] = useState<{ page?: number | 'cover'; intro: boolean } | null>(null);
   const [page, setPage] = useState(0);
   const [reportOpen, setReportOpen] = useState(false);
-  // A notice is in the reading language (t()), except a download's result: the export writes it (and its own notice) in
-  // English, and the line says so (lang="en") so a screen reader reads it in an English voice.
-  const [notice, setNoticeState] = useState<{ text: string; english?: boolean } | null>(null);
-  const setNotice = useCallback((text: string | null, english = false) => setNoticeState(text === null ? null : { text, english }), []);
+  // One notice at a time (a download's progress and result, a copied link), in the app's words.
+  const [notice, setNotice] = useState<string | null>(null);
   const warmedPage = useRef<string | undefined>(undefined);
 
   // Warm one small image before the reader opens. The page's slot reuses this decoded entry.
@@ -368,12 +358,12 @@ const ReaderShell: React.FC<ShellProps> = ({
           const { exportPngZip } = await import('./export/zipExport');
           res = await exportPngZip(doc, safeUrlFor, { lang });
         }
-        const text = downloadDoneText(kind, res, kind !== 'zip_all' && nameDownloadLang && downloadLang ? englishName(downloadLang) : undefined);
-        setNotice(text, true);
+        const text = downloadDoneText(kind, res, kind !== 'zip_all' && nameDownloadLang && downloadLang ? languageName(downloadLang) : undefined);
+        setNotice(text);
         return text;
       } catch (err) {
         const text = downloadFailedText(err);
-        setNotice(text, true);
+        setNotice(text);
         return text;
       } finally {
         setDownloading(null);
@@ -381,9 +371,8 @@ const ReaderShell: React.FC<ShellProps> = ({
     },
     [doc, downloading, allowDownload, mode, publication, urls, lang, safeUrlFor, nameDownloadLang, downloadLang, setNotice, t]
   );
-  // The menu names the edition a download makes: in English chrome by its English name, otherwise by its own.
-  const editionName = (code: string) => (sameLanguage(lang, 'en') ? englishName(code) : languageSpec(code)?.endonym || englishName(code));
-  const edition = nameDownloadLang && downloadLang ? ` (${editionName(downloadLang)})` : '';
+  // The menu names the edition a download makes, in the app's words ("Download PDF (Telugu)").
+  const edition = nameDownloadLang && downloadLang ? ` (${languageName(downloadLang)})` : '';
   const downloadItems: ReaderMenuItem[] =
     allowDownload && localized && exportable.length > 0
       ? [
@@ -661,21 +650,8 @@ const ReaderShell: React.FC<ShellProps> = ({
             setView('inline');
           }}
           cta={isOwner ? undefined : { label: t('madeWith', { name: 'Comic Studio' }), href: MAKE_YOUR_OWN_HREF }}
-          chromeLang={readerLangTag(lang)}
           lang={titleLang ? readerLangTag(titleLang) : undefined}
           loglineLang={loglineLang ? readerLangTag(loglineLang) : undefined}
-          labels={{
-            read: t('startReading'),
-            readHere: t('readHere'),
-            opening: t('opening'),
-            readsRightToLeft: t('readsRightToLeft'),
-            chooseLanguage: t('chooseLanguage'),
-            byCreator: (name) => t('byCreator', { name }),
-            pageCount: (n) => (n === 1 ? t('onePage') : t('pageCount', { n })),
-            coverOf: (name) => t('coverOf', { title: name }),
-            loadingCover: t('loadingCover'),
-            coverUnavailable: t('coverUnavailable')
-          }}
         />
       </div>
     );
@@ -768,9 +744,7 @@ const ReaderShell: React.FC<ShellProps> = ({
         {main}
         {notice && (
           <p role="status" className="absolute inset-x-3 bottom-3 z-30 mx-auto flex w-fit max-w-[calc(100%-24px)] items-center gap-1.5 rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] py-1 pl-3 pr-1 text-[12px] text-[var(--ds-ink)] shadow-sm backdrop-blur-md">
-            <span className="min-w-0 [overflow-wrap:anywhere]" {...(notice.english ? { lang: 'en', dir: 'ltr' } : { dir: dirOf(lang) })}>
-              {notice.text}
-            </span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{notice}</span>
             <IconButton size="sm" label={t('dismiss')} onClick={() => setNotice(null)}>
               <X className="h-3.5 w-3.5" />
             </IconButton>
@@ -796,6 +770,7 @@ const ReaderShell: React.FC<ShellProps> = ({
           onCopyPageLink={pageLinkAvailable ? copyPageLink : undefined}
           onPublicShare={onShared}
           onExit={() => setImmersive(null)}
+          {...(castAudio ? { castAudio } : {})}
         />
       )}
       {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} title={t('report')} />}

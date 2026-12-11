@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine, Link2, Link2Off, Lock, LockOpen, PencilLine, Trash2 } from 'lucide-react';
 import { SCRIPTS } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { languageSpec } from '../../../shared/comic/languages';
 import { FONT_REGISTRY } from '../../../shared/comic/lettering/fonts';
 import type { BorderStyle, BubbleShape, LetterStyle, LetterStylePatch, TextCase } from '../../../shared/comic/lettering/style';
@@ -294,7 +295,7 @@ export const ProLetteringPanel: React.FC<LetteringPanelProps & ProLetteringEditi
                 label="Italic"
                 on={!!v('italic')}
                 disabled={!script.allowItalic}
-                title={script.allowItalic ? undefined : `${languageSpec(lang)?.english ?? 'This script'} is never slanted`}
+                title={script.allowItalic ? undefined : `${languageSpec(lang) ? languageName(lang) : 'This script'} is never slanted`}
                 onChange={(on) => style({ italic: on }, on ? 'Italic' : 'No italic')}
               />
               <Segmented<string>
@@ -312,7 +313,7 @@ export const ProLetteringPanel: React.FC<LetteringPanelProps & ProLetteringEditi
             <div className="space-y-1">
               <p className={LABEL}>Case</p>
               <Segmented<string> label="Text case" size="xs" className="w-full" value={v('textCase') ?? ''} onChange={(c) => style({ textCase: c as TextCase }, 'Text case')} options={CASES} />
-              {script.caseless && <p className="text-[10.5px] text-[var(--ds-muted)]">{languageSpec(lang)?.english} has no upper/lower case.</p>}
+              {script.caseless && <p className="text-[10.5px] text-[var(--ds-muted)]">{languageName(lang)} has no upper/lower case.</p>}
             </div>
             <Slider
               label="Letter spacing"

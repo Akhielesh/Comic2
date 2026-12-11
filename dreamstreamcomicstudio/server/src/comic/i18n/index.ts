@@ -18,6 +18,9 @@
 import { newId, type Card, type ComicDoc, type EditionTextField, type Msg, type NextStep } from '../../../../shared/comic/doc.js';
 import { editionProgress, editionReadiness, i18nOf, textSourceHash } from '../../../../shared/comic/i18n.js';
 import { LANGUAGES, languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
+// Every message here names a language in the app's language ("Telugu", owner decision 24): plain text cannot tag an
+// own name with its lang, so it never carries one.
+import { languageName } from '../../../../shared/appLanguage.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
 import { formatUsd, PLATFORM_MARKUP, type SpendEstimate } from '../../../../shared/comic/models.js';
 import { estimateDocJobs } from '../../../../shared/comic/plan.js';
@@ -95,19 +98,13 @@ export function resolveLanguages(doc: ComicDoc, raw: unknown): { codes: string[]
   return { codes: codes.slice(0, DOC_LIMITS.editions), unknown, includedSource };
 }
 
-export const languageLabel = (code: string): string => {
-  const spec = languageSpec(code);
-  if (!spec) return code;
-  return spec.endonym === spec.english ? spec.english : `${spec.endonym} (${spec.english})`;
-};
-const englishName = (code: string) => languageSpec(code)?.english || code;
 const joinList = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /** "I can translate into: Hindi, Telugu, …" — the honest refusal for unknown names. */
 export const supportedLanguagesText = (doc: ComicDoc): string =>
-  `I can translate into: ${LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => l.english).join(', ')}.`;
+  `I can translate into: ${LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => languageName(l.code)).join(', ')}.`;
 
 // ── Quote (§8.4) ─────────────────────────────────────────────────────────────
 
@@ -214,7 +211,7 @@ export function quoteTranslation(
     const chunks = chunkTranslation(plan.toTranslate).length || (plan.calls ? 1 : 0);
     const seconds = Math.round(chunks * 4 + out / 70 + (plan.reviewCalls || 0) * 3 + plan.tokens.reviewOutput / 140);
     perLanguage.push({ lang, lines: translated + plan.coverTexts.length, free, upToDate: planIsFree(plan) && !plan.freeLines.length, usd, seconds });
-    if (usd > 0) lines.push({ label: englishName(lang), count: translated + plan.coverTexts.length + (plan.toReview?.length || 0), usd });
+    if (usd > 0) lines.push({ label: languageName(lang), count: translated + plan.coverTexts.length + (plan.toReview?.length || 0), usd });
   }
   const usd = round4(lines.reduce((s, l) => s + l.usd, 0));
   // Languages run up to TRANSLATE_CONCURRENCY at a time; that changes the wait, never the price.
@@ -423,7 +420,6 @@ const stopForBilling = (stop: RunStop, res: LanguageResult, message: string) => 
 const codeOf = (err: unknown): string => (err instanceof StudioError ? err.code : 'INTERNAL');
 
 async function runLanguage(ctx: StudioContext, lang: string, action: TranslateAction, signal: AbortSignal, onPage: (label: string) => (ok: boolean) => void, stop: RunStop = {}): Promise<LanguageResult> {
-  const spec = languageSpec(lang)!;
   const tracker: TextSpendTracker = newTextSpendTracker();
   const res: LanguageResult = emptyResult(lang);
   // An approved translation outlives its HTTP stream. Queue admission and billing
@@ -455,7 +451,7 @@ async function runLanguage(ctx: StudioContext, lang: string, action: TranslateAc
         break;
       }
       const first = chunkPages(ctx.session.doc, chunk)[0]?.page.n;
-      const end = onPage(first ? `Translating page ${first} into ${spec.endonym}…` : `Translating the title into ${spec.endonym}…`);
+      const end = onPage(first ? `Translating page ${first} into ${languageName(lang)}…` : `Translating the title into ${languageName(lang)}…`);
       // No abort signal on the call itself: Stop takes effect AFTER the current chunk (a started call is
       // paid for, so its lines are kept), exactly like a render that is already drawing. Each ask reads the
       // doc as it is then (the author may have edited lines during a retry's wait).
@@ -530,7 +526,7 @@ async function runLanguage(ctx: StudioContext, lang: string, action: TranslateAc
       res.stoppedBy = 'billing';
       res.reviewSkipped += reviewIds.length;
     } else if (reviewIds.length && !res.cancelled) {
-      const end = onPage(`Reviewing the ${spec.english} translation…`);
+      const end = onPage(`Reviewing the ${languageName(lang)} translation…`);
       const run = await reviewTranslations(llmL, ctx.session.doc, lang, reviewIds, signal);
       const outcome = applyReview(ctx.session.doc, lang, run.verdicts, rating, Date.now());
       if (outcome.ops.length) ctx.session.commit(outcome.ops, { origin: 'job' });
@@ -554,7 +550,7 @@ async function runLanguage(ctx: StudioContext, lang: string, action: TranslateAc
       ctx.session.commit(free, { origin: 'job' });
       res.free += again.freeLines.length;
     }
-    recordTextSpend(ctx, tracker, 'translate', `Translate · ${spec.english}`);
+    recordTextSpend(ctx, tracker, 'translate', `Translate · ${languageName(lang)}`);
     res.usd = tracker.usd;
     res.byok = tracker.byok;
     // Only a run that did all its work is a fair comparison (a stopped or failed one billed less than planned).
@@ -608,7 +604,7 @@ export function completionMessage(
   let missingLangs: string[] = [];
   for (const r of results) {
     const p = editionProgress(doc, r.lang);
-    const label = languageLabel(r.lang);
+    const label = languageName(r.lang);
     const bits: string[] = [];
     bits.push(`${p.done} of ${plural(p.total, 'line')} done`);
     if (r.free) bits.push(`${r.free} by software for free`);
@@ -621,7 +617,7 @@ export function completionMessage(
     if (r.tooLong) bits.push(`${plural(r.tooLong, 'balloon')} may be tight`);
     parts.push(`${label}: ${bits.join(', ')}.`);
     if (p.missing || p.stale) missingLangs.push(r.lang);
-    if (editionReadiness(doc, r.lang).publishable) ready.push(languageSpec(r.lang)?.endonym || r.lang);
+    if (editionReadiness(doc, r.lang).publishable) ready.push(languageName(r.lang));
   }
   const anyCancelled = results.some((r) => r.cancelled);
   // The allowance's "no" stopped every lane: its own words (from the lane that heard it) lead, once, whatever
@@ -631,8 +627,8 @@ export function completionMessage(
   const usd = round4(results.reduce((s, r) => s + r.usd, 0));
   let head: string;
   if (anyCancelled) head = 'Stopped — the finished pages are kept.';
-  else if (ready.length === results.length) head = `${joinList(results.map((r) => englishName(r.lang)))} ${results.length === 1 ? 'is' : 'are'} translated and reviewed.`;
-  else head = `Translation finished for ${joinList(results.map((r) => englishName(r.lang)))}.`;
+  else if (ready.length === results.length) head = `${joinList(results.map((r) => languageName(r.lang)))} ${results.length === 1 ? 'is' : 'are'} translated and reviewed.`;
+  else head = `Translation finished for ${joinList(results.map((r) => languageName(r.lang)))}.`;
   const cost = fmt.governed
     ? usd > 0
       ? ` Used ${fmt(usd)}.`
@@ -645,7 +641,7 @@ export function completionMessage(
     // Which languages the "no" cut short: all of them, or only some (a language that had already finished
     // is not one of them). One language alone needs no such sentence.
     const halted = billingStop ? results.filter((r) => r.stoppedBy === 'billing') : [];
-    const who = halted.length < 2 ? '' : halted.length === results.length ? 'Every language' : joinList(halted.map((r) => englishName(r.lang)));
+    const who = halted.length < 2 ? '' : halted.length === results.length ? 'Every language' : joinList(halted.map((r) => languageName(r.lang)));
     const stopped = who ? ` ${who} stopped there; the lines already written are kept.` : '';
     lines.push(`${errors[0]}${/[.!?]$/.test(errors[0]) ? '' : '.'}${stopped} Translate again to retry — only the missing lines are charged.`);
   }
@@ -658,7 +654,7 @@ export function completionMessage(
   }
   const cover = textlessCoverQuote(doc, byok, prices);
   if (cover !== null && results.length) {
-    lines.push(`The cover title is painted in ${englishName(doc.format.language)}. A textless cover with an editable title is a one-time ${fmt.approx(cover)}; every language's title is free after that.`);
+    lines.push(`The cover title is painted in ${languageName(doc.format.language)}. A textless cover with an editable title is a one-time ${fmt.approx(cover)}; every language's title is free after that.`);
     steps.push({ label: 'Textless cover', action: { type: 'render_cover', textless: true, quotedUsd: cover }, usd: cover });
   }
   steps.unshift({ label: 'Review translations', client: { type: 'open_tab', tab: 'languages' } });
@@ -716,7 +712,7 @@ export async function runTranslation(ctx: StudioContext, action: TranslateAction
   const resolved = resolveLanguages(doc, action.languages);
   const { unknown } = resolved;
   if (!resolved.codes.length) {
-    const words = unknown.length ? `I don't know ${joinList(unknown)} as a language. ${supportedLanguagesText(doc)}` : `${englishName(doc.format.language)} is already the comic's language. ${supportedLanguagesText(doc)}`;
+    const words = unknown.length ? `I don't know ${joinList(unknown)} as a language. ${supportedLanguagesText(doc)}` : `${languageName(doc.format.language)} is already the comic's language. ${supportedLanguagesText(doc)}`;
     const text = tell(ctx, opts, words, 'warn');
     return finished({ status: 'blocked', message: text, code: 'BAD_REQUEST' });
   }
@@ -724,7 +720,7 @@ export async function runTranslation(ctx: StudioContext, action: TranslateAction
   const running = runningFor(ctx);
   const busy = resolved.codes.filter((c) => running.has(c));
   const codes = resolved.codes.filter((c) => !running.has(c));
-  const busyNote = busy.length ? `${joinList(busy.map(englishName))} ${busy.length === 1 ? 'is' : 'are'} already being translated — that result arrives as a new message.` : '';
+  const busyNote = busy.length ? `${joinList(busy.map(languageName))} ${busy.length === 1 ? 'is' : 'are'} already being translated — that result arrives as a new message.` : '';
   if (!codes.length) {
     const text = tell(ctx, opts, `${busyNote} Nothing new was started or charged.`, 'info');
     return finished({ status: 'blocked', message: text, code: 'CONFLICT' });
@@ -758,7 +754,7 @@ export async function runTranslation(ctx: StudioContext, action: TranslateAction
       freeCount += plan.freeLines.length;
     }
   }
-  const names = joinList(codes.map(englishName));
+  const names = joinList(codes.map(languageName));
 
   if (!paid) {
     const upToDate = freeCount === 0;

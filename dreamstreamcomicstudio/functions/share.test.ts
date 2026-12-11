@@ -230,6 +230,9 @@ describe('/c/<slug> share HTML', () => {
     expect(en).toContain('<title>Brick Bridge · DreamStream Studio</title>');
     expect(meta(en, 'og:locale')).toBe('en_US');
     expect(meta(en, 'og:locale:alternate')).toBe('te_IN');
+    // The preview's own words stay English in every edition (owner decision 24): the editions by their English names.
+    expect([meta(en, 'twitter:label2'), meta(en, 'twitter:data2')]).toEqual(['Language', 'English, Telugu']);
+    expect(meta(te, 'twitter:data2')).toBe('English, Telugu');
     expect(meta(en, 'og:image')).toBe(`https://comics.dreamstreamstudio.ai/og/${KEY}/og-en-0123456789ab.jpg`);
     expect(meta(en, 'twitter:image')).toBe(`https://comics.dreamstreamstudio.ai/og/${KEY}/og-en-0123456789ab.jpg`);
     expect(meta(en, 'og:image:alt')).toBe('Cover of Brick Bridge');

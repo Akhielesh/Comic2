@@ -33,6 +33,7 @@ import { designEntry } from './composition/designs.js';
 import type { DocOp } from './ops.js';
 import { editionProgress } from './i18n.js';
 import { languageSpec } from './languages.js';
+import { languageName } from '../appLanguage.js';
 import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
@@ -1142,7 +1143,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'translation': {
       const langs = (Array.isArray(card.languages) ? card.languages : []).filter((l) => typeof l === 'string' && languageSpec(l));
-      const list = langs.map((l) => languageSpec(l)!.english);
+      const list = langs.map((l) => languageName(l));
       let ready = false;
       try {
         ready = langs.length > 0 && langs.every((l) => {

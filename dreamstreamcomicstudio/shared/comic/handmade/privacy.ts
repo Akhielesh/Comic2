@@ -20,7 +20,7 @@
 // of their letters matches when any stretch of it hashes to a by-line token.
 
 import type { ComicDoc } from '../doc.js';
-import { languageSpec } from '../languages.js';
+import { languageName } from '../../appLanguage.js';
 import { currentFlat, isHandmadeCover, photoById } from './book.js';
 import { bylineBoxOf, hidesByline, maskedBoxOf, orphanCover } from './publicCover.js';
 import { coverReadIsCurrent, nameTokenHash, nameTokensOf, READ_LIMITS } from './reading.js';
@@ -269,5 +269,5 @@ export const mentionPlaceWords = (m: Pick<BylineMention, 'place' | 'page' | 'lan
         return `Page ${m.page}'s words`;
     }
   })();
-  return m.lang ? `${base}, in the ${languageSpec(m.lang)?.english ?? m.lang} translation` : base;
+  return m.lang ? `${base}, in the ${languageName(m.lang)} translation` : base;
 };
