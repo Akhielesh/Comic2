@@ -105,7 +105,7 @@ const PageStepper: React.FC<{ page: number; pages: number; onPage: (page: number
     <IconButton label="Previous page on all three screens" disabled={page <= 0} onClick={() => onPage(Math.max(0, page - 1))}>
       <ChevronLeft className="h-4 w-4" aria-hidden />
     </IconButton>
-    <span className={cn('min-w-[7.5rem] text-center text-[12px] tabular-nums', MUTED)} aria-live="polite">
+    <span className={cn('min-w-[7.5rem] text-center text-[12px] tabular-nums [overflow-wrap:anywhere]', MUTED)} aria-live="polite">
       {framePageLabel(page, pages)}
     </span>
     <IconButton label="Next page on all three screens" disabled={page >= pages} onClick={() => onPage(Math.min(pages, page + 1))}>

@@ -147,7 +147,7 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
         <Heading id={`${id}-title`} ref={headingRef} tabIndex={-1} className={cn('m-0 text-[length:var(--ds-text-base)] outline-none', HEADING, FOCUS_RING)}>
           The Director’s notes
         </Heading>
-        <p className={cn('m-0 text-[12px]', MUTED)} role="status" aria-live="polite">
+        <p className={cn('m-0 text-[12px] [overflow-wrap:anywhere]', MUTED)} role="status" aria-live="polite">
           {notesSummary(notes)}
         </p>
       </div>

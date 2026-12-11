@@ -51,11 +51,14 @@ export interface TileGridProps<T extends string> {
   testId?: string;
 }
 
-/** A radiogroup of picture tiles at the profile's row width (arrow keys move and choose; one Tab stop). */
+/**
+ * A radiogroup of picture tiles at the profile's row width (arrow keys move and choose; one Tab stop). Five small tiles
+ * to a row leave no room for "Over the shoulder" on one line, so the words wrap instead of cutting.
+ */
 export function TileGrid<T extends string>({ label, options, value, onChange, profile, testId }: TileGridProps<T>) {
   return (
     <div data-testid={testId} className={profile.variant === 'big' ? '[&_[data-slot=preset-tile]]:min-h-[56px]' : undefined}>
-      <PresetGrid label={label} options={options} value={value} onChange={onChange} columns={profile.perRow} aspect="1 / 1" />
+      <PresetGrid label={label} options={options} value={value} onChange={onChange} columns={profile.perRow} aspect="1 / 1" wrapLabels />
     </div>
   );
 }

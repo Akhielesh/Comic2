@@ -35,7 +35,8 @@ sheet adds no tap handler to the editor's stage at all.)
 last in this visit), the tab's picture tiles, and the bottom bar. The tiles are `components/ds/PresetGrid` radiogroups
 (arrow keys move and choose, one Tab stop), drawn with ink pictograms (`library/procedural/DirectGlyphs.tsx`,
 `currentColor`, no colour). The panel's current value carries the word **Now**; the checked tile is the person's pick
-(**Auto** while the Director chooses).
+(**Auto** while the Director chooses). Five small tiles to a row leave no room for "Over the shoulder" on one line, so
+the tile words wrap (hyphenated) rather than cut, and a row's tiles stay one height (`PresetGrid wrapLabels`).
 
 | Tab | Pictures |
 |---|---|
@@ -183,6 +184,9 @@ does not have yet). Zero questions and no age words.
   merge cleanly; `tests/config/platformChunks.test.ts` keeps both out of the entry, under the unchanged ceiling.
 - The QA harness checks every discovered scene's landmarks one test per scene (`qa/ComicQaApp.test.tsx`), so each
   scene mounts on its own time budget and a failure names its scene.
+- The overflow check (`tests/e2e/overflow.spec.ts`) holds this release's new scenes (`direct`, `redraw-tray`, `effects`,
+  `review`) to zero at 320, 360 and 1280 px: no label cut by an ellipsis and no long word run off the screen. The Panel
+  sheet's tile words and the Redraw tray's item buttons wrap; the review's page line and notes line break a long word.
 
 ## 9. Left out on purpose
 

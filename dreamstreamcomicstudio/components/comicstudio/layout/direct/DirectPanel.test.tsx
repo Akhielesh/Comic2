@@ -77,6 +77,10 @@ describe('Panel sheet: tabs and pictures', () => {
     expect(tiles[0].getAttribute('aria-checked')).toBe('true');
     expect(within(shots).getByRole('radio', { name: /Waist up/ }).textContent).toMatch(/Now/);
     expect(screen.getByRole('radiogroup', { name: 'Camera angle' })).toBeTruthy();
+    // Five small tiles to a row: the words wrap rather than cut ("Over the shoulder" stays whole).
+    for (const label of within(shots).getAllByRole('radio').map((t) => t.querySelector('[data-slot="preset-label"]'))) {
+      expect(label?.className).not.toMatch(/\btruncate\b/);
+    }
     fireEvent.click(screen.getByTestId('direct-tab-mood'));
     expect(within(screen.getByRole('radiogroup', { name: 'Light' })).getAllByRole('radio')).toHaveLength(MOODS.length + 1);
     fireEvent.click(screen.getByTestId('direct-tab-people'));

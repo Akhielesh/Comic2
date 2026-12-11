@@ -140,6 +140,9 @@ describe('ReviewScreen', () => {
     // Every frame re-opens on that page (each is keyed by it).
     for (const device of ['phone', 'tablet', 'desktop']) expect(dialog.querySelector(`[data-device="${device}"]`)).not.toBeNull();
     expect(readPosition(doc.id)).toBeNull();
+    // The two spoken lines wrap any long word rather than run off a narrow phone.
+    expect(stepper.querySelector('[aria-live]')!.className).toContain('[overflow-wrap:anywhere]');
+    expect(within(screen.getByTestId('director-notes')).getByRole('status').className).toContain('[overflow-wrap:anywhere]');
   });
 
   it('a frame drawn smaller than its device is a still picture; the stepper still pages it', async () => {

@@ -64,6 +64,9 @@ describe('RedrawTray', () => {
     expect(item.textContent).toContain('Panel 2: the shot, the mood');
     const button = within(item).getByTestId('tray-redraw');
     expect(button.textContent).toMatch(/^Redraw in this light for real · /);
+    // On a narrow screen the words wrap rather than cut: the whole name and its price stay readable.
+    expect(button.className).toContain('whitespace-normal');
+    expect(button.querySelector('.truncate')).toBeNull();
     fireEvent.click(button);
     const quote = redrawTray(doc, { byok: true }).items[0].usd;
     await waitFor(() => expect(act).toHaveBeenCalledTimes(1));

@@ -81,6 +81,9 @@ const budgetRest = (n: number): string =>
  */
 export const STILL_DRAWING = 'The run stopped here. A redraw that was still drawing lands on its own.';
 
+/** An item's buttons: on a narrow screen their words wrap rather than cut, so the whole name and its price stay readable. */
+const ITEM_BUTTON = '!h-auto min-h-8 max-w-full min-w-0 whitespace-normal py-1 text-left leading-snug coarse:min-h-11';
+
 const approveWords = (reason: TrayApproveReason, count: number, where: string, kid: boolean, overBudget: number): string => {
   const what = kid ? `Draw ${count === 1 ? 'this' : `these ${count}`} again on ${where}?` : `Redraw ${count === 1 ? 'this change' : `${count} changes`} on ${where}?`;
   const rest = overBudget ? ` ${overBudget === 1 ? 'One more waits' : `${overBudget} more wait`}: ${overBudget === 1 ? 'it goes' : 'they go'} over the budget set for this comic.` : '';
@@ -304,19 +307,19 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <GhostButton
               size="sm"
-              className="min-w-0 coarse:min-h-11"
+              className={ITEM_BUTTON}
               busy={busyKey === item.id}
               keepFocusWhileBusy
               disabled={!online || running}
               onClick={() => redrawOne(item)}
               data-testid="tray-redraw"
             >
-              <span className="min-w-0 truncate">{itemAction(item, kid)}</span>{' '}
+              <span className="min-w-0 [overflow-wrap:anywhere]">{itemAction(item, kid)}</span>{' '}
               <span className={cn('shrink-0 font-normal tabular-nums', MUTED)}>· {cost.quote(item.usd)}</span>
             </GhostButton>
             {revert && (
-              <GhostButton size="sm" className="min-w-0 coarse:min-h-11" disabled={running} onClick={() => keepOld(item, revert)} data-testid="tray-keep">
-                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="min-w-0 truncate">{kid ? 'Keep it how it was' : 'Keep the old drawing'}</span>{' '}
+              <GhostButton size="sm" className={ITEM_BUTTON} disabled={running} onClick={() => keepOld(item, revert)} data-testid="tray-keep">
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="min-w-0 [overflow-wrap:anywhere]">{kid ? 'Keep it how it was' : 'Keep the old drawing'}</span>{' '}
                 <span className={cn('shrink-0 font-normal', MUTED)}>· free</span>
               </GhostButton>
             )}
