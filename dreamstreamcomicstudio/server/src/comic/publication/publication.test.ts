@@ -1953,6 +1953,10 @@ describe('PUB-5: Out on Friday (a scheduled release)', () => {
     // "Now" still publishes as it always did, and never names the column.
     await publish(ctx, { visibility: 'public', releaseAt: null });
     expect(row().releaseAt).toBeUndefined();
+    // Moving a release is refused the same way, and nothing on the row changes.
+    const before = { ...row() };
+    await expect(updatePublication(ctx, { releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: SCHEDULING_OFF });
+    expect(row()).toEqual(before);
   });
 
   it('schedules: the gate runs now, the row and card carry the time, the link previews a teaser, and every list waits', async () => {

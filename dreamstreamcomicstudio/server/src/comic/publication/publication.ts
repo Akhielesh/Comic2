@@ -1305,6 +1305,8 @@ export async function updatePublication(ctx: StudioContext, rawPatch: Publicatio
 
 async function updateComicPublication(ctx: StudioContext, rawPatch: PublicationSettingsPatch): Promise<PublicationOwnerView> {
   const patch = parseSettingsPatch(rawPatch, deps().now());
+  // PUB-5: a release time needs the column, refused before the budget like a publish.
+  if (patch.releaseAt !== undefined) refuseSchedulingOff(ctx);
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
     const d = deps();
