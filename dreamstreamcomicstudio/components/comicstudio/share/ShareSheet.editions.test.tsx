@@ -67,7 +67,7 @@ const studioFor = (doc: ComicDoc, publication: PublicationOwnerView | null, admi
 /** A paragraph by its whole text (language names sit in <bdi> elements, so the text spans several nodes). */
 const paragraph = (text: string) => screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === text);
 
-const markup = () => document.querySelector('[data-share-layout]')!.outerHTML.replace(/(id|for|aria-describedby|aria-labelledby)="[^"]*"/g, '$1=""');
+const markup = () => document.querySelector('[data-share-layout]')!.outerHTML.replace(/(id|for|aria-describedby|aria-labelledby|aria-controls)="[^"]*"/g, '$1=""');
 
 beforeEach(() => {
   // A wide desktop dialog.

@@ -91,7 +91,9 @@ describe('every top-level key is assigned or excluded', () => {
       pageDesign: { id: 'story_under', paper: 'kraft' },
       consistency: { maxRefs: 9 },
       // The link card's design (PUB-1): book metadata.
-      release: { v: 1, card: { template: 'poster', line: 'Mira looks up' } },
+      release: { v: 1, card: { template: 'poster', line: 'Mira looks up' }, extras: { on: true, notes: true }, print: { trim: 'digest' } },
+      // What a public snapshot's Extras section published (PUB-4): snapshot-only, never a history section.
+      extras: { v: 1, notes: true },
       set: { v: 1, kind: 'series', members: [{ projectId: 'issue-1', n: 1 }] },
       memberOf: [{ setId: 'set-1', kind: 'series', n: 1, title: 'Moon Pirates' }],
       series: { kind: 'series', count: 0, members: [] },

@@ -4,6 +4,7 @@
 // art. A quiet card in the reader's own HUD inks; English chrome ("Page 3"), the note in the creator's words.
 
 import React from 'react';
+import { RADIUS_PANEL } from '../../chat/studioDesign';
 
 /** The strip's height in px (three lines of a note and its page label). */
 export const CREATOR_NOTE_STRIP = 96;
@@ -28,10 +29,10 @@ export const CreatorNote: React.FC<{ notes: readonly ShownNote[]; height: number
     className="pointer-events-auto absolute flex items-center justify-center px-3"
     style={{ left: 'var(--sa-left)', right: 'var(--sa-right)', bottom: 'var(--sa-bottom)', height }}
   >
-    <div className="flex max-h-full w-full max-w-[720px] flex-col gap-1 overflow-y-auto rounded-2xl bg-[var(--ds-reader-panel)] px-4 py-2.5 text-[var(--ds-reader-hud-ink)]">
+    <div className={`flex max-h-full w-full max-w-[720px] flex-col gap-1 overflow-y-auto ${RADIUS_PANEL} bg-[var(--ds-reader-panel)] px-4 py-2.5 text-[var(--ds-reader-hud-ink)]`}>
       {notes.map((n) => (
         <p key={n.pageId} className="m-0 text-[13px] leading-snug">
-          <span lang="en" className="mr-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--ds-reader-hud-muted)]">
+          <span lang="en" className="mr-1.5 text-[12px] font-semibold text-[var(--ds-reader-hud-muted)]">
             Page {n.n}
           </span>
           <span dir="auto">{n.text}</span>

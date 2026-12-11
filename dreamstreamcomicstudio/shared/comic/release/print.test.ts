@@ -1,7 +1,7 @@
 // PUB-4: the print profiles, the preflight, the imposition and the Extras data (synthetic pages only).
 import { describe, expect, it } from 'vitest';
 import { bookletSides, saddleStitch } from './impose.js';
-import { artDpi, BLEED_IN, fitArt, padCount, printBoxes, printDpiFor, PT_PER_IN, TRIM_SPECS } from './print.js';
+import { artDpi, BLEED_IN, defaultPaperFor, fitArt, padCount, printBoxes, printDpiFor, PT_PER_IN, TRIM_SPECS } from './print.js';
 import { edgeCount, preflightBook, preflightPage, qualityOf, RGB_NOTE } from './preflight.js';
 import { coverCandidates, extrasOf, normalizeExtras, normalizePrint, normalizeReaderNote, readerNotesOf, sketchCandidates } from './extras.js';
 import { extrasDoc, coverAsset, sheetPath } from './__fixtures__/extrasDoc.js';
@@ -67,6 +67,14 @@ describe('print profiles', () => {
     expect(printDpiFor('comic', 1024 * 1024 * 1024)).toBe(300);
     expect(printDpiFor('comic', 60 * 1024 * 1024)).toBeLessThan(300);
     expect(printDpiFor('comic', 1)).toBe(200);
+  });
+  it('starts home printing on the paper the region uses: Letter in the US and Canada, A4 elsewhere and when unknown', () => {
+    expect(defaultPaperFor('en-US')).toBe('letter');
+    expect(defaultPaperFor('fr-CA')).toBe('letter');
+    expect(defaultPaperFor('en-GB')).toBe('a4');
+    expect(defaultPaperFor('hi-IN')).toBe('a4');
+    expect(defaultPaperFor('en')).toBe('a4');
+    expect(defaultPaperFor(undefined)).toBe('a4');
   });
 });
 

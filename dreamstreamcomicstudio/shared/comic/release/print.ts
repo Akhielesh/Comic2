@@ -43,8 +43,8 @@ export const PAPER_SPECS: Readonly<Record<HomePaper, { id: HomePaper; label: str
   letter: { id: 'letter', label: 'Letter', w: 8.5, h: 11 }
 });
 
-/** Which paper a person most likely has: Letter in the US and Canada (by their locale), A4 everywhere else. */
-export const defaultPaperFor = (locale?: string): HomePaper => (/-(US|CA)\b/i.test(locale || '') || /^en-?$/i.test(locale || '') ? 'letter' : 'a4');
+/** Which paper a person most likely has: Letter where it is the usual size (US, Canada, Mexico, the Philippines, by the locale's region), A4 everywhere else. */
+export const defaultPaperFor = (locale?: string): HomePaper => (/-(US|CA|MX|PH)\b/i.test(locale || '') ? 'letter' : 'a4');
 
 export const isPrintTrim = (v: unknown): v is PrintTrim => (PRINT_TRIMS as readonly unknown[]).includes(v);
 export const isHomePaper = (v: unknown): v is HomePaper => (HOME_PAPERS as readonly unknown[]).includes(v);

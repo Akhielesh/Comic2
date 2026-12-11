@@ -401,7 +401,7 @@ export const PrintKeepSheet: React.FC<PrintKeepProps & { open: boolean; onClose(
       <DialogContent
         hideClose
         scrimClassName={cn(!wide && 'p-0 place-items-end')}
-        className={cn(wide ? 'max-w-[960px]' : 'h-[var(--app-h,100dvh)] max-h-none max-w-none rounded-none p-4', reduce && 'animate-none')}
+        className={cn(wide ? 'max-w-[960px]' : 'h-[var(--app-h,100dvh)] max-h-none max-w-none overflow-y-auto rounded-none p-4', reduce && 'animate-none')}
         aria-describedby="print-keep-desc"
         data-part="print-keep"
       >

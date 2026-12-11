@@ -131,7 +131,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Releases (PUB-1): the link card's design ---
     'release',
     // --- Collections (PUB-3): a collection's design (a no-op on these comics: none is a collection) ---
-    'collection'
+    'collection',
+    // --- Print & keep and the Extras edition (PUB-4): what the published book carries, the last print choices ---
+    'release_extras', 'release_print'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -180,6 +182,14 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
         : { op: 'release', card: { template: pick(['poster', 'panel', 'quote', 'peek'] as const), line: `L${step}`, tone: pick(['paper', 'ink'] as const) } };
     case 'collection':
       return { op: 'collection', patch: chance(0.5) ? { masthead: `M${step}`, wrapper: pick(['zine', 'treasury'] as const) } : { masthead: null, family: chance(0.5) } };
+    case 'release_extras':
+      return chance(0.25)
+        ? { op: 'release_extras', extras: null }
+        : { op: 'release_extras', extras: { on: chance(0.7), ...(chance(0.5) ? { notes: true } : {}), ...(chance(0.4) ? { sketches: [`art/sheet-${step % 3}.png`] } : {}) } };
+    case 'release_print':
+      return chance(0.25)
+        ? { op: 'release_print', print: null }
+        : { op: 'release_print', print: { trim: pick(['comic', 'digest', 'a5', 'square'] as const), ...(chance(0.5) ? { marks: true } : {}), ...(chance(0.5) ? { paper: pick(['a4', 'letter'] as const) } : {}) } };
     case 'plan_status':
       return { op: 'plan_status', status: pick(['none', 'draft', 'approved'] as const) };
     case 'character':
