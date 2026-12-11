@@ -35,7 +35,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Accounts:** the same Supabase project as the web app. Sign in with the Supabase Swift SDK and send
   `Authorization: Bearer <access token>` on every request; the SDK refreshes the token. No service keys or provider
   keys ever ship in the app. The backend's auth, session and sign-up code is not changed for iOS without the owner's
-  explicit approval; Sign in with Apple (below) is the one approved change.
+  explicit approval; Sign in with Apple and Google sign-in in a browser sheet (both below) are the approved changes.
 - **Sign in with Apple** (owner decision 28; [the full contract](../features/sign-in-with-apple.md#the-ios-app)). Show
   the Apple button only when `GET /api/auth/apple/status` answers `native: true`. Before the native sheet, make `nonce`
   (32 random bytes, base64url without padding, 43 characters) and set the request's nonce to its SHA-256 in lowercase
@@ -57,6 +57,35 @@ These are product rules, not web details. An iOS build that breaks one does not 
   `503`: Apple or the backend is unavailable.
   Apple's authorization code works once, so every retry starts again at the native sheet, never by resending the same
   request.
+- **Google sign-in** (owner decision 31, 2026-12-11; [the full contract](../features/google-sign-in.md#the-ios-app)).
+  Show Continue with Google on the native sign-in screen only when `GET /api/auth/google/status` answers `native: true`
+  (`enabled` is the web's button; Google stays hidden in the embedded web view, § 3.2). Every attempt:
+  1. Make `appSecret` (32 random bytes, base64url without padding, 43 characters) and keep it in memory for this
+     attempt only. `appChallenge` = base64url(SHA-256(`appSecret`)), 43 characters, the web's `browserChallenge` rule.
+  2. Get a fresh verification token from `turnstile-native.html?action=native_signin` (§ 3.2), then
+     `POST /api/auth/google/native/start` with `{ appChallenge, captchaToken }` (no session header, no `Origin`). The
+     answer is `{ authorizationUrl }`; `400` is a malformed challenge or a failed verification (get a fresh token);
+     `503` is unavailable.
+  3. Open `authorizationUrl` in `ASWebAuthenticationSession` with `callbackURLScheme`
+     `ai.dreamstreamstudio.comicstudio` (the app's bundle ID; the server's return URL is a constant, nothing in a request
+     changes it) and `prefersEphemeralWebBrowserSession = false`, so a person already signed in to Google in Safari
+     only picks the account.
+  4. Google returns to the backend's existing callback, which sends the sheet to exactly
+     `ai.dreamstreamstudio.comicstudio:/auth/google#google_finish=<grant>` (an opaque 43-character one-time grant, never
+     a token, address or name), or `…#google_error=1` (cancelled at Google, or not verified: say "Google sign-in was
+     cancelled or expired. Try again or use email."). Closing the sheet (`canceledLogin`) is a quiet return. Read the
+     grant only from this session's completion handler; it is useless without this attempt's `appSecret`.
+  5. `POST /api/auth/google/native/complete` with `{ grant, appSecret }` (no `Origin`). The answers are the web's and
+     Apple's: `{ tokenHash }` (finish with `verifyOTP(tokenHash:type: .magiclink)`, as for Apple);
+     `{ needsProfile: true, firstName, email }` (a new person: show the profile step with the first name filled from
+     Google, username, date of birth and terms, and no last name, as on the web's Google form; then post again with the
+     same `grant` and `appSecret` and `profile: { username, firstName, dob, acceptedTerms: true, referralCode? }`, where
+     `referralCode` is as for Apple); `422 { code: 'invalid-profile' | 'username-taken', message, grant }` (correct the
+     profile and post the new `grant` with the same `appSecret`); `409 email-conflict` (offer the existing sign-in,
+     never a link); `409 identity-mismatch` (two-step sign-in, or the address changed: show the message and offer the
+     existing sign-in); `410` (expired after 10 minutes, already used, or not this attempt's secret: start again at
+     step 1); `400` (malformed, or an address Google does not vouch for: show the message and offer email sign-up);
+     `503`. Branch on the status and `code`, never on the words.
 - **Delete my account** (owner decision 29; [docs/features/account-deletion.md](../features/account-deletion.md)). The
   app uses the web's three routes and the web's words (`shared/accountDeletion.ts`: `deletionCopy`,
   `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date):
@@ -135,7 +164,7 @@ Web plans to ship the verification page, comics session handoff, Studio bridge c
 | Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
 | User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
 
-Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. Google sign-in in the system browser sheet that returns to the app is approved (owner decision 31, 2026-12-11) and built: the native screen's Continue with Google follows § 2, with a fresh `native_signin` token from this page for each attempt. Sign in with Apple depends on the configured keys.
 
 **Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
 
@@ -145,6 +174,7 @@ Milestone 1 covers sign-in. Create account and Forgot password open the web flow
 | --- | --- | --- |
 | Buying usage or top-ups | Launch in the US App Store first with a "Buy on the web" link to the existing web checkout (no Apple fee). Add In-App Purchase before launching in any other country. Governed people never see a way to buy. | iOS: the link and the return to the app. Web: nothing new for the US launch. |
 | Sign in with Apple | Approved. Apple joins email and Google as a sign-in option on the web and in the app; existing sign-ins are unchanged. Hidden until the owner configures the Apple keys. | Web/backend: the provider, plus an exchange for the identity token the native Sign in with Apple sheet returns. iOS: the native sheet. |
+| Google sign-in in the app (decided 2026-12-11) | Approved. The native sign-in screen offers Continue with Google in the system's secure browser sheet, which returns to the app through the backend's existing Google callback; the web's Google rules apply exactly. Google stays hidden in the embedded web view. | Web/backend: built (the routes in § 2). iOS: the button, the browser sheet and the profile step. |
 | Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days shows Keep my account / Continue deleting, and Keep my account cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: built (the routes in § 2, the grace period and the purge; shown once its SQL is applied). iOS: the Settings row, the sheet and the welcome-back screen that call them. |
 | App shape | Native Library, reading, My comics, notifications and sign-in; the Comic Studio as the web studio inside the app at first. | iOS: native screens and the web view bridge. Web: whatever the bridge needs (agreed in the coordination log). |
 | User-generated comics | The public Library needs report and block. Report exists on the web; blocking is still to plan. | To plan. |

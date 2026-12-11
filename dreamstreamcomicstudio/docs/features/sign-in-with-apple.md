@@ -195,4 +195,6 @@ sends exactly what it did before Apple came.
   `components/GoogleAccountProfile.tsx` is now `ProviderAccountProfile` with `provider="Google"`, with the same
   fields, words and payload (pinned by `GoogleAccountProfile.test.tsx`). Sharing the logic needs the owner's approval.
   Until then each Apple file names its Google twin at the top (TWIN), so a fix to one provider's session checks lands
-  in both.
+  in both. (Since owner decision 31, `googleLogin.ts` also shares one `start()` and one `complete()` between the web
+  and the iOS app, as `appleLogin.ts` does, and `APP_FLOW_ORIGIN` lives in `googleLoginFlow.ts`, re-exported by
+  `appleLoginFlow.ts`: [google-sign-in.md](google-sign-in.md).)

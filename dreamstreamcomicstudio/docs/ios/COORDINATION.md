@@ -7,10 +7,26 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
-- **Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app. Web has already requested this decision. [Web request](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
+
+### 2026-12-11 · Web · Owner answered: Google sign-in in the app is approved
+
+The owner chose "Allow Google sign-in" (decision 31), answering the open question web raised in
+[#340](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169). The native sign-in screen offers Continue
+with Google in `ASWebAuthenticationSession`; Google returns through the backend's existing callback, which sends the
+sheet to `ai.dreamstreamstudio.comicstudio:/auth/google#google_finish=<grant>`, and the app redeems the grant with the
+secret it kept for that attempt. The web's Google rules apply exactly (verification challenge, no linking by email, the
+profile step, sign-up rules), and Google stays hidden in the embedded web view. Web has built the backend half:
+`POST /api/auth/google/native/start`, `POST /api/auth/google/native/complete` and `native` in
+`GET /api/auth/google/status`. The contract is in [README § 2](README.md#2-backend).
+
+**Acceptance check for iOS.** With `native: true`: a new Google account reaches the profile step with its first name
+filled and signs in after it; the same account signs straight in the second time, with only Google's account chooser in
+the sheet; a username already taken comes back as 422 and succeeds with the new grant; cancelling at Google shows the
+cancelled-or-expired message; closing the sheet shows nothing; waiting more than 10 minutes on the profile step
+answers 410 and a new attempt works.
 
 ### 2026-12-11 · iOS · Hindi reader check and published cast audio in #341
 
