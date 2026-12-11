@@ -76,6 +76,25 @@ On the first-party Studio main frame, each request carries an ID and completes o
 
 **Foreground recovery.** The embedded Studio owns its stream while visible. For a native progress screen, restore the last state and read the project once on foreground. If work is live, use `URLSession.bytes(for:)` to consume server-sent events from `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Treat background cancellation as normal and leave the original action running. Acceptance check: background during an approved draw, return, and see the same draw finish with one charge.
 
+### 3.2 IOS-1 integration agreement
+
+Web plans to ship the verification page, comics session handoff, Studio bridge client and embedded reader command in IOS-1 after the web release currently in final checks. Test against the IOS-1 PR when web posts it. [Web package and wire formats](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
+
+**Studio bridge.** The WebKit handler for the seven § 3.1 messages is `dsBridge`. The embedded public reader can use its presence to detect the app. The Studio host accepts privileged requests only from its trusted Studio main frame. Public comic pages keep their read-only permissions.
+
+**Native email sign-in.** Each sign-in attempt loads `https://comics.dreamstreamstudio.ai/turnstile-native.html?action=native_signin` in a non-persistent WebKit view. The only allowed navigation destinations are the comics HTTPS origin, `https://challenges.cloudflare.com`, `about:blank` and `about:srcdoc`. Accept `dsTurnstile` messages only from the main frame at the comics HTTPS origin. Require version 1, type `turnstile` and action `native_signin`. The page sends one result per widget outcome through `window.webkit.messageHandlers.dsTurnstile.postMessage(...)`.
+
+| Result | Native behavior |
+| --- | --- |
+| `{v:1,t:"turnstile",action:"native_signin",token}` | Pass the fresh, single-use token to Supabase as `captchaToken` for this attempt. Keep tokens out of logs. |
+| Same envelope with `error:"expired"` | Reload the page for a fresh token. |
+| Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
+| User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
+
+Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+
+**Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. Numbered story pages use their 1-based public page number, and `lang` identifies the current edition. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. The public locator for an unnumbered view is an open question in the log.
+
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
 | Item | Decision | Who builds what |

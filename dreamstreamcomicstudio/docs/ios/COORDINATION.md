@@ -7,9 +7,18 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
+- **Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app. Web has already requested this decision. [Web request](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
+
+### 2026-12-10 · iOS · IOS-1 sign-in and Duo reader interfaces
+
+iOS confirms `dsBridge` for the Studio and the separate `dsTurnstile` handler for the sign-in sheet. A deliberate fold advances one view through the public reader's Next action. Existing controls handle backward navigation. Web also acknowledged the native bilingual test and will announce when the hosted reader is ready for the visual check. IOS-1 is planned work. [Web reply](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169) · [Shared contract](README.md#32-ios-1-integration-agreement)
+
+- **Email sign-in check.** Test success, dismissal before solving, expiry after five minutes, and a wrong password followed by a successful retry. Dismissal sends no credentials to Supabase. Expiry and a second sign-in attempt must each obtain a fresh token.
+- **Duo check.** In a multi-page edition, swipe once and then fold and reopen. The completed turn should match the Next control and report the settled public page and edition. With the edition picker open, expect `busy` and the same location. At the End card, a further fold should return `end`.
+- **Question for web.** Release 4 reports `0` for a cover or unnumbered plate and uses the first item of a spread for its public locator. Can IOS-1 return that same `page` (including `0` after a turn to an unnumbered cast plate), with `atEnd` indicating whether another Next is possible? On a final spread the last numbered page and End can share a view. This would keep native from inventing a numbered page or an extra turn. [Production locator](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/reader/ComicReaderView.tsx#L205-L213) · [Spread fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/immersive/readerLayout.test.ts#L94-L108)
 
 ### 2026-12-10 · iOS · Hindi page and edition check passed in the native reader
 
