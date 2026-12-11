@@ -403,19 +403,34 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   // PUB-2: one stacked card per series; its issues fold under it (an issue whose series is not listed stays on its own).
   const series = useMemo(() => groupSeries(filteredProjects, stages.rows), [filteredProjects, stages.rows]);
   const listedProjects = series.top;
+  // Each card keeps its model object while its words are the same (MyComicCard is memoised): typing in the search
+  // regroups the list, and only a card whose series words changed re-renders.
+  const seriesCards = useRef(new Map<string, { base: MyComicCardModel; key: string; model: MyComicCardModel }>());
   const cardModels = useMemo(() => {
     const byId = new Map(projects.map((p) => [p.id, p] as const));
     const out = new Map(models);
+    const kept = new Map<string, { base: MyComicCardModel; key: string; model: MyComicCardModel }>();
     for (const [id, model] of models) {
       if (model.kind !== 'studio') continue;
       const group = series.groups.get(id);
-      if (group) out.set(id, seriesCardModel(model, group, byId, stages.rows));
-      // A comic with a drawn page to continue from (a lone comic, or an issue whose series is not listed).
-      else if (model.canRead && !stages.rows.get(id)?.set) {
+      let next: MyComicCardModel | null = null;
+      if (group) {
+        const stacked = seriesCardModel(model, group, byId, stages.rows);
+        // An issue that waits on the person marks its series' card, which stands for it in the list.
+        next = group.issues.some((issue) => models.get(issue.id)?.needsYou) ? { ...stacked, needsYou: true } : stacked;
+      } else if (model.canRead && !stages.rows.get(id)?.set) {
+        // A comic with a drawn page to continue from (a lone comic, or an issue whose series is not listed).
         const entry = nextIssueEntry(id, stages.rows.get(id));
-        if (entry) out.set(id, { ...model, nextIssue: entry });
+        if (entry) next = { ...model, nextIssue: entry };
       }
+      if (!next) continue;
+      const key = JSON.stringify([next.status, next.stageWord, next.needsYou, next.series, next.nextIssue]);
+      const hit = seriesCards.current.get(id);
+      const entry = hit && hit.base === model && hit.key === key ? hit : { base: model, key, model: next };
+      kept.set(id, entry);
+      out.set(id, entry.model);
     }
+    seriesCards.current = kept;
     return out;
   }, [models, series, projects, stages.rows]);
   const displayedProjects = listedProjects.slice(0, visibleCount);
