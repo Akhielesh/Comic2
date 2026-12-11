@@ -28,6 +28,7 @@ import { filterPublicListing, isPubliclyListed } from '../services/publicListing
 import { SAMPLE_COVER_URL, SAMPLE_LOOKS } from './comicstudio/library/sampleArt';
 import { ComicSampleReader } from './comicshost/ComicSampleReader';
 import { SetShelves } from './comicstudio/library/SetShelves';
+import { ComingSoonShelf } from './comicstudio/library/ComingSoonShelf';
 import './comicshost/comicsLanding.css';
 import './publicGallery.css';
 
@@ -734,6 +735,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                         <span>Reading progress stays in this tab.</span>
                         <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={() => clearLibraryReads()}>Clear reading history</button>
                     </div>}
+                    {shelvesOn && !sample && <ComingSoonShelf kidsOnly={kidsOnly} />}
                     {shelvesOn && !sample && <SetShelves kidsOnly={kidsOnly} onIssueLabels={setIssueLabel} />}
                     {comicsSection}
                     {showSamples && (

@@ -220,6 +220,24 @@ export const createFakeSupabase = (options: FakeSupabaseOptions = {}) => {
         predicates.push({ column, test: (r) => matcher.test(String(r[column])) });
         return builder;
       },
+      // PostgREST `or=(a.op.v,b.op.v)`: is.null, eq, lte and gt over the cell's text (PUB-5's release clause).
+      or: (filters: string) => {
+        q.filters.push(`or=(${filters})`);
+        const clauses = filters.split(',').map((f) => {
+          const m = /^(.+?)\.(is|eq|lte|gt)\.(.*)$/.exec(f);
+          if (!m) return () => false;
+          const [, column, op, value] = m;
+          return (r: Row) => {
+            const v = cell(r, column);
+            if (op === 'is') return value === 'null' ? v === null || v === undefined : String(v) === value;
+            if (v === null || v === undefined) return false;
+            const text = typeof v === 'string' ? v : JSON.stringify(v);
+            return op === 'eq' ? text === value : op === 'lte' ? text <= value : text > value;
+          };
+        });
+        predicates.push({ column: 'or', test: (r) => clauses.some((c) => c(r)) });
+        return builder;
+      },
       gt: (column: string, value: unknown) => {
         q.filters.push(`${column}=gt.${String(value)}`);
         predicates.push({ column, test: (r) => (r[column] as string) > (value as string) });

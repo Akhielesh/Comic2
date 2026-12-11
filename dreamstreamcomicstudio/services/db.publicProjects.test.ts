@@ -88,6 +88,7 @@ describe('getPublicProjectsByUser — cards', () => {
     expect(query.filters).toEqual([
       'user_id=eq.u1', 'is_public=eq.true', 'is_forced_private=not.is.true',
       'state->>studioVersion=eq.4', 'state->>shareSlug=not.is.null', 'content_rating=in.(G,PG,PG-13)',
+      expect.stringMatching(/^or=\(state->>releaseAt\.is\.null,state->>releaseAt\.lte\.\d{13}\)$/),
       'order=created_at.desc'
     ]);
     // An older comic is not listed on a profile (services/publicListing.ts).
@@ -134,7 +135,9 @@ describe('getStudioStats', () => {
     'is_forced_private=not.is.true',
     'state->>studioVersion=eq.4',
     'state->>shareSlug=not.is.null',
-    'content_rating=in.(G,PG,PG-13)'
+    'content_rating=in.(G,PG,PG-13)',
+    // PUB-5: nothing scheduled for later is counted until its time.
+    expect.stringMatching(/^or=\(state->>releaseAt\.is\.null,state->>releaseAt\.lte\.\d{13}\)$/)
   ];
 
   it('counts listed comics with a HEAD on id, then reads only user ids', async () => {
