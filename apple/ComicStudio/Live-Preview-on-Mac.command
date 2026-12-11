@@ -2,11 +2,10 @@
 set -euo pipefail
 
 case "${1:-}" in
-  "") ;;
-  --once) ;;
+  ""|--once) if [[ $# -gt 1 ]]; then exit 2; fi ;;
+  --show-device) if [[ $# != 2 || -z "${DEVELOPER_DIR:-}" ]]; then exit 2; fi ;;
   *) echo "Usage: Live-Preview-on-Mac.command [--once]" >&2; exit 2 ;;
 esac
-if [[ $# -gt 1 ]]; then echo "Use --once for a single build and launch." >&2; exit 2; fi
 
 if [[ "$(uname -s)" != Darwin ]]; then
   echo "Open Live-Preview-on-Mac.command on your Mac."
@@ -29,29 +28,36 @@ find_xcode() {
   return 1
 }
 
-if ! developer="$(find_xcode)"; then
-  open 'macappstore://apps.apple.com/app/id497799835'
-  echo "Install Xcode in Applications. This window will continue when it is ready."
-  until developer="$(find_xcode)"; do sleep 10; done
-fi
-export DEVELOPER_DIR="$developer"
-xcodebuild_bin="$developer/usr/bin/xcodebuild"
-if ! "$xcodebuild_bin" -checkFirstLaunchStatus >/dev/null 2>&1; then
-  open "${developer%/Contents/Developer}"
-  echo "Finish the first-launch prompts in Xcode. The preview will continue automatically."
-  until "$xcodebuild_bin" -checkFirstLaunchStatus >/dev/null 2>&1; do sleep 5; done
-fi
-if ! xcrun --sdk iphonesimulator --show-sdk-version | awk -F. 'NF && ($1>27 || ($1==27 && $2>=1)) {ok=1} END {exit !ok}'; then
-  echo "This project needs Xcode with the iOS 27.1 SDK or newer. Update Xcode and reopen the launcher."
-  exit 1
-fi
-if ! xcrun simctl list runtimes available | awk '/^iOS / {split($2,v,"."); if (v[1]>=17) ok=1} END {exit !ok}'; then
-  echo "Downloading the iPhone simulator runtime. The first download can take several minutes."
-  until "$xcodebuild_bin" -downloadPlatform iOS; do
-    if [[ "${1:-}" == --once ]]; then exit 1; fi
-    echo "The simulator runtime download didn’t finish. Retrying in one minute."
-    sleep 60
-  done
+prepare_xcode() {
+  if ! developer="$(find_xcode)"; then
+    open 'macappstore://apps.apple.com/app/id497799835'
+    echo "Install Xcode in Applications. This window will continue when it is ready."
+    until developer="$(find_xcode)"; do sleep 10; done
+  fi
+  export DEVELOPER_DIR="$developer"
+  xcodebuild_bin="$developer/usr/bin/xcodebuild"
+  if ! "$xcodebuild_bin" -checkFirstLaunchStatus >/dev/null 2>&1; then
+    open "${developer%/Contents/Developer}"
+    echo "Finish the first-launch prompts in Xcode. The preview will continue automatically."
+    until "$xcodebuild_bin" -checkFirstLaunchStatus >/dev/null 2>&1; do sleep 5; done
+  fi
+  if ! xcrun --sdk iphonesimulator --show-sdk-version | awk -F. 'NF && ($1>27 || ($1==27 && $2>=1)) {ok=1} END {exit !ok}'; then
+    echo "This project needs Xcode with the iOS 27.1 SDK or newer. Update Xcode and reopen the launcher."
+    exit 1
+  fi
+  if ! xcrun simctl list runtimes available | awk '/^iOS / {split($2,v,"."); if (v[1]>=17) ok=1} END {exit !ok}'; then
+    echo "Downloading the iPhone simulator runtime. The first download can take several minutes."
+    until "$xcodebuild_bin" -downloadPlatform iOS; do
+      if [[ "${1:-}" == --once ]]; then exit 1; fi
+      echo "The simulator runtime download didn’t finish. Retrying in one minute."
+      sleep 60
+    done
+  fi
+}
+
+if [[ "${1:-}" != --show-device ]]; then
+  echo "Preparing Xcode and the iPhone simulator…"
+  prepare_xcode "$@"
 fi
 
 exec python3 -u - "$@" <<'PYTHON'
@@ -63,6 +69,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlencode
 
 url = "https://github.com/Akhielesh/Comic2.git"
 branch = "codex/apple-comic-studio"
@@ -77,6 +84,7 @@ project = repo / project_path
 developer = Path(os.environ["DEVELOPER_DIR"])
 interval = 60
 once = sys.argv[1:] == ["--once"]
+ci = os.environ.get("GITHUB_ACTIONS") == "true"
 os.environ["GIT_TERMINAL_PROMPT"] = "0"
 
 def run(args, capture=False, cwd=None):
@@ -113,6 +121,48 @@ def select_device():
 
 def simctl(*args, capture=False):
     return run(["xcrun", "simctl", *args], capture=capture)
+
+def reveal_device(device):
+    # Device Hub is alongside Xcode's Developer folder. Older Xcodes bundle Simulator inside it.
+    roots = [developer.parent / "Applications", developer / "Applications"]
+    candidates = [(name, root / (name + ".app")) for name in ("DeviceHub", "Device Hub", "Simulator")
+                  for root in roots if (root / (name + ".app")).is_dir()]
+    if not candidates:
+        for name in ("DeviceHub", "Simulator"):
+            located = subprocess.run(["xcrun", "--find", name], capture_output=True, text=True)
+            if located.returncode == 0:
+                for path in Path(located.stdout.strip()).parents:
+                    if (path.stem in ("Simulator", "Device Hub", "DeviceHub") and path.suffix == ".app"
+                            and path.is_dir() and developer.parent.resolve() in path.resolve().parents):
+                        candidates.append((name, path))
+                        break
+    if not candidates and ci:
+        raise RuntimeError(f"No Device Hub or Simulator bundle was found for {developer}.")
+    if not ci:
+        candidates += [(name, name) for name in ("Device Hub", "Simulator")]
+    for name, app in candidates:
+        if isinstance(app, Path):
+            print(f"Found {name} at {app}.")
+        args = ["open", "-a", str(app)]
+        if device:
+            if name == "Simulator":
+                args += ["--args", "-CurrentDeviceUDID", device]
+            else:
+                args += ["devices://device/open?" + urlencode({"id": device})]
+        if subprocess.run(args, stdin=subprocess.DEVNULL).returncode == 0:
+            return
+    if ci:
+        print("The simulator viewer bundle exists. A window could not be opened in this CI session.")
+        return
+    raise RuntimeError("In Xcode, choose Xcode → Open Developer Tool → Device Hub, select the booted iPhone "
+                       "in the sidebar, then choose View Screen. Older Xcodes list Simulator in Open Developer Tool.")
+
+if sys.argv[1:2] == ["--show-device"]:
+    try:
+        reveal_device(sys.argv[2])
+    except (OSError, RuntimeError) as error:
+        sys.exit(str(error))
+    sys.exit(0)
 
 def install_and_launch(device, app):
     backup_dir = cache / ("rollback-" + device)
@@ -151,19 +201,32 @@ def preview(revision, first_launch):
     git("checkout", "--quiet", "--detach", revision)
     device = select_device()
     derived = cache / "DerivedData"
+    print(f"Starting iPhone {device}…")
+    simctl("bootstatus", device, "-b")
+    if first_launch:
+        try:
+            reveal_device(device)
+        except RuntimeError as error:
+            if ci:
+                raise
+            print(error)
+        print("The first app build can take several minutes. To view the iPhone while it builds, choose Xcode → "
+              "Open Developer Tool → Device Hub, select the booted iPhone, then choose View Screen.")
     print(f"Building iPhone preview {revision[:8]}…")
     run([str(developer / "usr/bin/xcodebuild"), "-quiet", "-project", str(project / "ComicStudio.xcodeproj"),
          "-scheme", "ComicStudio", "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
          "-derivedDataPath", str(derived), "build"])
     app = derived / "Build/Products/Debug-iphonesimulator/ComicStudio.app"
-    simctl("bootstatus", device, "-b")
+    print("Installing and launching DreamStream Comic Studio…")
     install_and_launch(device, app)
-    if first_launch:
-        try:
-            run(["open", "-a", str(developer / "Applications/Simulator.app"), "--args", "-CurrentDeviceUDID", device])
-        except subprocess.CalledProcessError:
-            print("Comic Studio launched. Open Simulator on your Mac to see it.")
-    print(f"Running {revision[:8]}.")
+    print(f"DreamStream {revision[:8]} launched on iPhone {device}.")
+    try:
+        reveal_device(device)
+    except RuntimeError as error:
+        if ci:
+            raise
+        print("The app is installed. Its simulator window could not be opened automatically.")
+        print(error)
     if not once:
         print("Checking for iOS updates every minute. Control-C stops the preview watcher.")
     return signature
@@ -173,7 +236,22 @@ lock = (cache / "watch.lock").open("a")
 try:
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
-    sys.exit("The live preview is already open. Use its existing Terminal window.")
+    print("A preview is already running. Reopening its iPhone screen…")
+    saved = cache / "simulator-id"
+    device = saved.read_text().strip() if saved.is_file() else ""
+    try:
+        if device:
+            simctl("bootstatus", device, "-b")
+            installed = subprocess.run(["xcrun", "simctl", "get_app_container", device, bundle_id, "app"],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if installed.returncode == 0:
+                simctl("launch", device, bundle_id)
+        reveal_device(device)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Couldn’t reopen the iPhone. {error}")
+    if not device:
+        print("The first preview window will open its selected iPhone as soon as setup finishes.")
+    sys.exit(0 if not once else "The existing preview owns the build.")
 last_signature = None
 try:
     while True:

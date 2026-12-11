@@ -4,7 +4,9 @@ Browse published DreamStream comics, read shared editions, and open the account 
 
 ## Review the app as it changes
 
-Double-click **Live-Preview-on-Mac.command** on a Mac with Xcode. Complete any first-launch prompts. The launcher downloads the Apple project from the public DreamStream development branch, builds it, and opens an iPhone simulator. Leave the launcher window open while you review. It checks for changes and installs each successful app update over the previous version, keeping saved comics on the simulator. Save your work before an update relaunches the app. Press **Control-C** in the launcher window to stop watching.
+In Finder, open **Live-Preview-on-Mac.command** with **Terminal** and complete any first-launch prompts. The launcher opens the iPhone screen in Device Hub, downloads the Apple project from the public DreamStream development branch, and builds the app. Leave Terminal open while you review. It checks for changes every minute and installs successful updates over the previous version, keeping saved comics on the simulator. Save your work before an update relaunches the app. Press **Control-C** in Terminal to stop watching.
+
+If you only see Xcode, choose **Xcode → Open Developer Tool → Device Hub**, select the booted iPhone in the sidebar, and click **View Screen**. If the iPhone is showing its Home Screen after the build finishes, tap **DreamStream Comic Studio**. [Apple’s Device Hub guide](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub)
 
 ## Run on a Mac
 

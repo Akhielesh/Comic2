@@ -52,6 +52,15 @@ jobs:
           export GIT_CONFIG_KEY_0="url.file://$GITHUB_WORKSPACE/.git.insteadOf"
           export GIT_CONFIG_VALUE_0=https://github.com/Akhielesh/Comic2.git
           ./Live-Preview-on-Mac.command --once
+          device=$(cat "$RUNNER_TEMP/ComicStudioLivePreview/simulator-id")
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/DreamStream-launch.png"
+      - name: Save the live preview's iPhone screen
+        if: matrix.check == 'live-preview'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ComicStudio-Launch-Screen
+          path: ${{ runner.temp }}/DreamStream-launch.png
+          if-no-files-found: error
       - name: Save tested simulator app
         if: matrix.check == 'iphone'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
