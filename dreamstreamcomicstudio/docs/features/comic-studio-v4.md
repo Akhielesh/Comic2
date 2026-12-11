@@ -957,7 +957,8 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
   off, so paging or a layout pick in a frame never moves the owner's own place or layout) in a **phone** (375 × 667),
   **tablet** (820 × 1180) and **desktop** (1440 × 900) frame, each laid out at the device's size and scaled to its
   column. Side by side from 1200 px wide with the notes beside them; below that the notes follow, and on a phone the
-  frames sit in one swipeable row with a 44 px dot per frame. One page stepper under the frames ("Cover", "Page 3 of
+  frames sit in one swipeable row with a 44 px dot per frame (the row is a labelled region that takes the keyboard
+  focus itself, so arrow keys scroll it). One page stepper under the frames ("Cover", "Page 3 of
   12", Previous and Next page on all three screens) turns all three screens together. A frame drawn smaller than its
   device (all of them, but on a very wide screen) is a still picture (`inert`): its reader's own buttons shrink with it,
   below a finger's size on a touch screen and below 24 px on a desktop, so the stepper and Show me move it.
