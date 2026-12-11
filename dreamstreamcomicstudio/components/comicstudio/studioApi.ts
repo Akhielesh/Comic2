@@ -349,6 +349,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.presetBoard === true) caps.presetBoard = true;
   // Composed pages (page-compositions.md; LAY-2): only a literal `true` offers compositions, re-crops and their notices.
   if (v.composedPages === true) caps.composedPages = true;
+  // Scheduled releases (PUB-5): only a literal `true` (the server found the release column) shows the When step.
+  if (v.releaseScheduling === true) caps.releaseScheduling = true;
   return caps;
 };
 

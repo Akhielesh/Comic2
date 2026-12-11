@@ -46,6 +46,7 @@ import { logger } from '../../lib/logger.js';
 import type { PublicationRow } from '../publication/index.js';
 import {
   buildView,
+  futureReleaseOf,
   HELD_MESSAGE,
   isLiveish,
   mapLimit,
@@ -55,10 +56,15 @@ import {
   publicationRatingOf,
   PublishError,
   refuseIfHeldMeanwhile,
+  refuseSchedulingOff,
+  releaseZoneOf,
   takePublishBudget,
+  teaserFor,
   withLock,
   type PublishOutcome
 } from '../publication/publication.js';
+import { readReleaseAt } from '../../../../shared/comic/release/schedule.js';
+import { teaserPathsOf } from '../publication/teaser.js';
 import { buildShareCard, cleanText, contentFingerprint } from '../publication/snapshot.js';
 import { SlugTakenError } from '../publication/store.js';
 import { getStudioSession } from '../session.js';
@@ -194,7 +200,9 @@ async function listedMembers(
         ...(card0?.description ? { description: cleanText(card0.description, 200) } : {}),
         pageCount: Array.isArray(row.snapshot.pages) ? row.snapshot.pages.length : 0,
         ...(row.snapshot.format?.pageAspect ? { aspect: row.snapshot.format.pageAspect } : {}),
-        rating
+        rating,
+        // PUB-5: an issue still to come carries its time (readers hide it, or show "Arrives …", until then).
+        ...(futureReleaseOf(card0, publicationDeps().now()) ? { releaseAt: futureReleaseOf(card0, publicationDeps().now()) } : {})
       }
     });
   }
@@ -229,11 +237,13 @@ const coversHeld = (row: PublicationRow | null | undefined, assetKey: string): S
   new Set((row?.snapshot?.series?.members || []).map((m) => m.cover?.path).filter((p): p is string => !!p && p.startsWith(`pub/${assetKey}/m/`)));
 
 /** The set's public list (snapshot.series), with a collection's front. */
-const publicSeries = (kind: SetKind, listed: Listed[], front?: PublicCollectionFront): PublicSeries => ({
+const publicSeries = (kind: SetKind, listed: Listed[], front?: PublicCollectionFront, hideUpcoming = false): PublicSeries => ({
   kind,
   count: listed.length,
   members: listed.map((l) => l.card),
-  ...(kind === 'collection' && front ? { front } : {})
+  ...(kind === 'collection' && front ? { front } : {}),
+  // PUB-5: a series that keeps issues still to come off its page until they are out.
+  ...(kind === 'series' && hideUpcoming ? { showUpcoming: false as const } : {})
 });
 
 /**
@@ -316,7 +326,7 @@ export function seriesSnapshot(
     spend: { totalUsd: 0, byKind: {}, entries: [] },
     gate: null,
     conversation: [],
-    series: publicSeries(kind, listed, extra.front)
+    series: publicSeries(kind, listed, extra.front, kind === 'series' && doc.set?.showUpcoming === false)
   };
 }
 
@@ -475,7 +485,8 @@ async function refreshOneSet(setId: string, userId: string): Promise<string | nu
           publishedAt: row.publishedAt ?? null,
           listing: { name: snapshot.brief.title, overview: snapshot.brief.logline || '' },
           contentRating: rating ?? null,
-          series: setMirror(collection ? 'collection' : 'series', listed)
+          series: setMirror(collection ? 'collection' : 'series', listed),
+          releaseAt: futureReleaseOf(card, d.now()) ?? null
         });
       } catch (err) {
         logger.warn('comic_publication_mirror_failed', { projectId: setId, message: (err as Error)?.message });
@@ -546,9 +557,16 @@ export async function seriesReadiness(ctx: StudioContext, doc: ComicDoc, req?: P
  * Publish or update a set page: a series (the Share sheet's publish and "Also update the series page") or a collection
  * (its studio's Publish). A family shelf is published by link only, whatever is asked (never the Library).
  */
+/** PUB-5: a series page comes out with its issues; its own page is never scheduled. */
+export const SERIES_NOT_SCHEDULED = 'A series page comes out with its issues: schedule an issue instead.';
+
 export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
-  const parsed = parsePublishRequest(rawReq);
   const d = publicationDeps();
+  const parsed = parsePublishRequest(rawReq, d.now());
+  if (typeof parsed.releaseAt === 'number') {
+    if (!isCollectionDoc(ctx.session.doc)) throw new PublishError('BAD_REQUEST', SERIES_NOT_SCHEDULED, { status: 400, code: 'BAD_REQUEST' });
+    refuseSchedulingOff(ctx);
+  }
   takePublishBudget(ctx.userId, d.now());
   const outcome = await withLock(ctx, async () => {
     const doc = ctx.session.doc;
@@ -593,6 +611,10 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
     const now = d.now();
     const assetKey = fresh ? d.newAssetKey() : live!.assetKey;
     const publicationId = existing?.id || crypto.randomUUID();
+    // PUB-5: a magazine can come out on a day too (a series page never is: it follows its issues).
+    const releaseAt = !collection ? undefined : typeof req.releaseAt === 'number' ? req.releaseAt : req.releaseAt === null ? undefined : futureReleaseOf(live?.card, now);
+    const releaseTz = releaseZoneOf(existing?.safety, req.releaseTz);
+    const hadRelease = readReleaseAt((existing?.card as ShareCard | undefined)?.releaseAt) !== undefined;
     const assets: CopyAssets = {
       copyObject: ctx.assets.copyObject.bind(ctx.assets),
       remove: ctx.assets.remove.bind(ctx.assets),
@@ -614,6 +636,25 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
     card.kindLabel = collection ? collectionLabel(doc.set) : 'Series';
     card.pageCount = 0;
     if (!card.description) card.description = collection ? `${collectionLabel(doc.set)} · ${storiesWord(listed.length)}` : `Series · ${issuesWord(listed.length)}`;
+    const teaser =
+      releaseAt !== undefined
+        ? await teaserFor(ctx, {
+            card,
+            snapshot,
+            languages: [source],
+            ...(rating ? { rating } : {}),
+            assetKey,
+            releaseAt,
+            tz: releaseTz,
+            meta: `${collectionLabel(doc.set)} · ${storiesWord(listed.length)}`,
+            ...(!fresh && (live?.card as ShareCard | undefined)?.ogTeaser ? { previous: (live!.card as ShareCard).ogTeaser } : {})
+          })
+        : null;
+    if (releaseAt !== undefined) {
+      card.releaseAt = releaseAt;
+      if (teaser && Object.keys(teaser.ogTeaser).length) card.ogTeaser = teaser.ogTeaser;
+      written.push(...(teaser?.written ?? []));
+    }
     const row: PublicationRow = {
       id: publicationId,
       projectId: ctx.projectId,
@@ -631,11 +672,12 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
       snapshot,
       card,
       publishedRev: doc.rev,
-      safety: { status: gate.status, ...(rating ? { rating } : {}), checkedHash: gate.checkedHash, excludedPageIds: [], contentHash: contentFingerprint(doc, [source]) },
+      safety: { status: gate.status, ...(rating ? { rating } : {}), checkedHash: gate.checkedHash, excludedPageIds: [], contentHash: contentFingerprint(doc, [source]), ...(releaseAt !== undefined ? { releaseTz } : {}) },
       firstPublishedAt: existing?.firstPublishedAt ?? now,
       publishedAt: now,
       unpublishedAt: null,
-      updatedAt: now
+      updatedAt: now,
+      ...(releaseAt !== undefined ? { releaseAt } : hadRelease || ctx.caps?.releaseScheduling ? { releaseAt: null } : {})
     };
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -664,16 +706,17 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
         publishedAt: now,
         listing: { name: snapshot.brief.title, overview: snapshot.brief.logline || '' },
         contentRating: rating ?? null,
-        series: setMirror(collection ? 'collection' : 'series', listed)
+        series: setMirror(collection ? 'collection' : 'series', listed),
+        releaseAt: releaseAt ?? null
       });
     } catch (err) {
       logger.warn('comic_publication_mirror_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
-    // Old copies under the same key that the new list no longer names (a replaced drawn cover too); a republished
-    // suspension drops its old key.
+    // Old copies under the same key that the new list no longer names (a replaced drawn cover too, and teaser cards a
+    // moved or cleared release no longer names); a republished suspension drops its old key.
     if (live && !fresh) {
-      const keep = new Set([...written, ...coverFiles(cover)]);
-      const stale = [...(live.snapshot?.series?.members || []).map((m) => m.cover?.path), ...(isSetCoverPath(assetKey, oldCover?.path) ? coverFiles(oldCover) : [])]
+      const keep = new Set([...written, ...coverFiles(cover), ...teaserPathsOf(card)]);
+      const stale = [...(live.snapshot?.series?.members || []).map((m) => m.cover?.path), ...(isSetCoverPath(assetKey, oldCover?.path) ? coverFiles(oldCover) : []), ...teaserPathsOf(live.card)]
         .filter((p): p is string => !!p && p.startsWith(`pub/${assetKey}/`) && !keep.has(p));
       if (stale.length) await ctx.assets.remove(stale).catch(() => undefined);
     } else if (live && live.assetKey !== assetKey) {

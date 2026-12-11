@@ -14,6 +14,7 @@ import { configureSafety } from '../safety/deps.js';
 import { installSafetyFakes, resetSafety } from '../safety/testkit.js';
 import { applyOps } from '../../../../shared/comic/ops.js';
 import { releaseLookUndoOps, type ReleaseLookCard } from '../../../../shared/comic/release/look.js';
+import { rememberTurnTimeZone } from '../history/hooks.js';
 
 const drawn = (): ComicDoc => {
   const doc = plannedDoc('proj-1');
@@ -548,3 +549,63 @@ describe('release look tools (PUB-1): free, applied at once, with Undo on the ca
   });
 });
 
+
+describe('publish_comic release_at (PUB-5: "send it to grandma Sunday morning")', () => {
+  const NOW = Date.UTC(2026, 11, 11, 10, 0); // a Friday morning in London
+  const scheduled = (on: boolean, tz?: string) => {
+    const session = newSession(drawn());
+    const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, ...(on ? { releaseScheduling: true } : {}) } });
+    if (tz) rememberTurnTimeZone(ctx, tz);
+    const turn = createDirectorTurn();
+    const tools = Object.fromEntries(publishToolGroup.tools(ctx, turn).map((t) => [t.spec.function.name, t]));
+    return { ctx, turn, tools };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('is offered only once scheduling is on, and the rules say how to ask', () => {
+    const off = scheduled(false);
+    expect(off.tools.publish_comic.spec.function.parameters).not.toHaveProperty('properties.release_at');
+    expect(publishToolGroup.promptRules!(drawn(), off.ctx)).not.toContain('SCHEDULE');
+    const on = scheduled(true);
+    expect(on.tools.publish_comic.spec.function.parameters).toHaveProperty('properties.release_at');
+    expect(publishToolGroup.promptRules!(drawn(), on.ctx)).toContain('SCHEDULE (publish_comic release_at');
+  });
+
+  it('reads the day in the person’s zone, puts the time on the card, and says it back; "now" releases', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const { tools, turn } = scheduled(true, 'Europe/London');
+    const text = await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'sunday morning' });
+    expect(turn.cards[0]).toMatchObject({ type: 'publish', status: 'pending', request: { visibility: 'unlisted', releaseAt: Date.UTC(2026, 11, 13, 9, 0), releaseTz: 'Europe/London' } });
+    expect(text).toContain('It comes out Sunday 13 December at 9:00 am, London time.');
+    expect(text).toMatch(/NOT published yet/);
+
+    const ny = scheduled(true, 'America/New_York');
+    await ny.tools.publish_comic.execute({ visibility: 'public', release_at: 'friday 18:00' });
+    expect(ny.turn.cards[0]).toMatchObject({ request: { releaseAt: Date.UTC(2026, 11, 11, 23, 0), releaseTz: 'America/New_York' } });
+
+    const now = scheduled(true, 'Europe/London');
+    await now.tools.publish_comic.execute({ visibility: 'public', release_at: 'now' });
+    expect(now.turn.cards[0]).toMatchObject({ request: { visibility: 'public', releaseAt: null } });
+  });
+
+  it('a time it cannot read, or one too far off, is an error to fix; without scheduling no card is shown', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const { tools, turn } = scheduled(true, 'Europe/London');
+    expect(await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'next blue moon' })).toMatch(/^Error: /);
+    expect(await tools.publish_comic.execute({ visibility: 'unlisted', release_at: '2027-06-01 09:00' })).toMatch(/^Error: .*60 days/);
+    expect(turn.cards).toEqual([]);
+    const off = scheduled(false, 'Europe/London');
+    expect(await off.tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'sunday morning' })).toMatch(/isn’t switched on yet/);
+    expect(off.turn.cards).toEqual([]);
+  });
+
+  it('the summary tells the Director a link is scheduled, and when', () => {
+    const doc = drawn();
+    doc.publication = { status: 'live', visibility: 'unlisted', slug: 'AbCdEfGhIjKlMnOpQ', languages: ['en'], publishedRev: 1, publishedAt: 1, releaseAt: Date.now() + 86_400_000 } as never;
+    expect(publicationSummary(doc).join('\n')).toMatch(/Scheduled: comes out \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
+    doc.publication = { ...doc.publication!, releaseAt: Date.now() - 1000 } as never;
+    expect(publicationSummary(doc).join('\n')).not.toContain('Scheduled');
+  });
+});

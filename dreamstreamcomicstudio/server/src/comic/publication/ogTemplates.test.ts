@@ -12,6 +12,7 @@ import { releaseDoc } from '../../../../shared/comic/release/__fixtures__/releas
 import { dHashImage } from '../assets.js';
 import { OG_H, OG_W } from './ogImage.js';
 import { pangoFamilies, renderTemplateCard, sourceKey, templateOgHash } from './ogTemplates.js';
+import { buildTeaserOg, teaserPathsOf } from './teaser.js';
 
 /** A synthetic picture: a two-colour diagonal split with a few blocks, so crops and blurs differ visibly. */
 const picture = async (a: string, b: string, seed: number): Promise<Buffer> => {
@@ -113,5 +114,61 @@ describe('designed link cards (ogTemplates)', () => {
     expect(pangoFamilies('bowlby-one-sc').startsWith('Bowlby One SC,')).toBe(true);
     expect(pangoFamilies('noto-sans')).toMatch(/^Noto Sans,/);
     expect(pangoFamilies('nonexistent-face' as never)).toMatch(/^Noto Sans,/);
+  });
+});
+
+describe('the Coming soon link card (PUB-5 teaser.ts)', () => {
+  const RELEASE = Date.UTC(2026, 11, 18, 18, 0);
+  const input = (over: Partial<Parameters<typeof buildTeaserOg>[0]> = {}) => {
+    const files = new Map<string, Buffer>();
+    return {
+      files,
+      args: {
+        languages: ['en', 'es'],
+        titleFor: (lang: string) => (lang === 'es' ? 'El ladrón de linternas' : 'The Lantern Thief'),
+        sourceLang: 'en',
+        sourceTitle: 'The Lantern Thief',
+        meta: 'Comic · 6 pages',
+        rating: 'PG' as const,
+        releaseAt: RELEASE,
+        tz: 'Europe/London',
+        assetKey: 'Kteaser000000000000000',
+        coverPath: 'pub/Kteaser000000000000000/cover-aaaaaaaaaaaa.webp',
+        readCover: () => picture('#1d3557', '#e63946', 1),
+        put: async (path: string, jpeg: Buffer) => void files.set(path, jpeg),
+        ...over
+      }
+    };
+  };
+
+  it('paints one 1200×630 card per language over the cover, says the time in English, and reuses an unchanged card', { timeout: 60_000 }, async () => {
+    const { files, args } = input();
+    const first = await buildTeaserOg(args);
+    expect(Object.keys(first.ogTeaser).sort()).toEqual(['en', 'es']);
+    expect(first.written).toHaveLength(2);
+    for (const lang of ['en', 'es']) {
+      const card = first.ogTeaser[lang]!;
+      expect(card.path).toMatch(/^pub\/Kteaser000000000000000\/og-/);
+      expect(card.alt).toContain('Out Fri 18 Dec · 6:00 pm GMT');
+      const meta = await sharp(files.get(card.path)!).metadata();
+      expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', OG_W, OG_H]);
+      expect(files.get(card.path)!.byteLength).toBeLessThanOrEqual(300 * 1024);
+    }
+    expect(first.ogTeaser.es!.alt).toBe('Coming soon: El ladrón de linternas. Out Fri 18 Dec · 6:00 pm GMT');
+    // The same release again draws nothing; a moved release is a new file.
+    const again = await buildTeaserOg({ ...args, previous: first.ogTeaser });
+    expect(again.written).toEqual([]);
+    expect(again.ogTeaser).toEqual(first.ogTeaser);
+    const moved = await buildTeaserOg({ ...args, previous: first.ogTeaser, releaseAt: RELEASE + 86_400_000 });
+    expect(moved.written).toHaveLength(2);
+    expect(moved.ogTeaser.en!.path).not.toBe(first.ogTeaser.en!.path);
+  });
+
+  it('a card that fails to paint is left out (the link falls back to its own card), never failing the publish', async () => {
+    const { args } = input({ render: async () => Promise.reject(new Error('no pango')) });
+    const out = await buildTeaserOg(args);
+    expect(out).toEqual({ ogTeaser: {}, written: [] });
+    expect(teaserPathsOf({ ogTeaser: { en: { path: 'pub/K/og-en-a.jpg' }, es: { nope: 1 } } })).toEqual(['pub/K/og-en-a.jpg']);
+    expect(teaserPathsOf(null)).toEqual([]);
   });
 });

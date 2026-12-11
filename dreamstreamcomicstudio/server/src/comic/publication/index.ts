@@ -57,6 +57,12 @@ export interface PublicationRow {
   publishedAt?: number | null;
   unpublishedAt?: number | null;
   updatedAt?: number;
+  /**
+   * PUB-5: the `release_at` column (server/sql/comic_release_schedule.sql) to WRITE with this row: a number schedules,
+   * null clears, undefined leaves the column as it is (rows are never read with it: card.releaseAt is the server's copy,
+   * written together). Only set when scheduling is on or a schedule is being cleared.
+   */
+  releaseAt?: number | null;
 }
 
 /** One day of `comic_publication_stats`. */

@@ -31,6 +31,8 @@ import { titleIdeas } from '../../../../shared/comic/finish.js';
 import { commitGuarded } from './lettering.js';
 import { isSetDoc, nextIssueCardLabel, seriesOf } from '../../../../shared/comic/release/set.js';
 import { makeCollectionTool } from '../sets/collectionTool.js';
+import { isUnreleased, resolveReleaseAsk, safeZone, spokenWhen } from '../../../../shared/comic/release/schedule.js';
+import { turnTimeZone } from '../history/hooks.js';
 
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const langName = (l: string) => languageSpec(l)?.english || l;
@@ -74,14 +76,19 @@ export function publicationSummary(doc: ComicDoc): string[] {
     ];
   }
   const langs = m.languages.map(langName).join(', ');
-  return [`Published: ${m.visibility} · /c/${(m.slug || '').slice(0, 3)}… · ${langs}. Later edits stay private until the user taps "Update" (publish_comic offers it).`];
+  const lines = [`Published: ${m.visibility} · /c/${(m.slug || '').slice(0, 3)}… · ${langs}. Later edits stay private until the user taps "Update" (publish_comic offers it).`];
+  // PUB-5: a scheduled release (until then the link shows a Coming soon page).
+  if (isUnreleased(m.releaseAt, Date.now())) {
+    lines.push(`Scheduled: comes out ${new Date(m.releaseAt!).toISOString().slice(0, 16).replace('T', ' ')} UTC; until then the link shows a Coming soon page. A new time: publish_comic with release_at; release now: publish_comic with release_at "now".`);
+  }
+  return lines;
 }
 
 /**
  * The publishing rules the director reads. For a young creator (an under-13 account, or a young age said in this comic)
  * the Library is never suggested (owner decision #4): the link stays unlisted unless they ask for the Library themselves.
  */
-export const publishPromptRules = (young = false): string =>
+export const publishPromptRules = (young = false, scheduling = false): string =>
   [
     'PUBLISHING (tools publish_comic, get_share_link, unpublish_comic, update_publication — all free):',
     '- These tools only SHOW a card; the user taps it to publish. Never say a comic is published, shared, re-linked or unpublished until a `publication` change or a notice confirms it.',
@@ -95,7 +102,12 @@ export const publishPromptRules = (young = false): string =>
       ? '- COPY: words on a cover or a card name a character, a place or a moment from THIS book; short, plain words; no sales words, no links, @names or prices; nothing from the last part of the story. Call propose_release_copy first; design_release refuses a line that breaks these rules.'
       : '- COPY: words on a cover or a card name a character, a place or a moment from THIS book; no hype or sales words ("epic", "must-read"); no links, @names or prices; no spoilers from the last 40% of the story. Call propose_release_copy for the facts and offer at most 3 lines; design_release refuses a line that breaks these rules.',
     '- SERIES (start_next_issue, add_to_series — free cards): "make a part 2", "what happens next?" once the book is done → start_next_issue (one card, no question). You never start an issue yourself; the person taps.',
-    '- COLLECTIONS (make_collection — a free card): "make a magazine of my three dragon comics", "a book of all my stories", "a shelf for grandma" → make_collection {query, kind} (one card, no question; kind family for a family shelf). You never make it yourself; the person taps.'
+    '- COLLECTIONS (make_collection — a free card): "make a magazine of my three dragon comics", "a book of all my stories", "a shelf for grandma" → make_collection {query, kind} (one card, no question; kind family for a family shelf). You never make it yourself; the person taps.',
+    ...(scheduling
+      ? [
+          '- SCHEDULE (publish_comic release_at — free): "send it to grandma Sunday morning", "publish it Friday as issue 2" → ONE publish_comic card with release_at ("sunday morning", "friday 18:00", "tomorrow 6pm", "2026-12-14 09:00"; the person\'s own time zone; a day alone is 9 am) and the visibility they mean (family and grandma: unlisted). No question. Say the day and time back in one line, the way the tool result words it ("It comes out Sunday 14 December at 9:00 am."). Until then the link shows a Coming soon page with the cover and the date.'
+        ]
+      : [])
   ].join('\n');
 
 const str = (v: unknown, max = 40): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -224,6 +236,7 @@ export function publishCardFor(doc: ComicDoc, visibility: PublishRequest['visibi
 function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
   const doc = () => ctx.session.doc;
   const young = youngCreatorOf(ctx.caps);
+  const scheduling = ctx.caps?.releaseScheduling === true;
 
   const publishComic = defineTool(
     'publish_comic',
@@ -236,7 +249,11 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
         languages: { type: 'array', items: { type: 'string' }, description: 'Editions to publish: finished translations beside the original, which is always published. Omitted on a first publish: every finished edition. A first publish leaves unfinished editions out and the reply names them.' },
         default_language: { type: 'string', description: 'The edition readers start in. Omitted: languages that leave out the original start readers in an edition they name (the live default if named, else the first); otherwise the live default stays, else the original.' },
         start_page: { type: 'integer', minimum: 1 },
-        allow_download: { type: 'boolean' }
+        allow_download: { type: 'boolean' },
+        // PUB-5: only once scheduling is on (the release column is there).
+        ...(scheduling
+          ? { release_at: { type: 'string', description: 'When it comes out, in the person\'s own time zone: "sunday morning", "friday 18:00", "tomorrow 6pm", "tonight", "2026-12-14 09:00" (a day alone is 9 am; 5 minutes to 60 days ahead), or "now" to release a scheduled one now. Omit to publish now.' } }
+          : {})
       },
       required: ['visibility']
     },
@@ -267,6 +284,21 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
       if (start !== undefined) request.startPage = Math.max(1, Math.min(500, start));
       const allowDownload = bool(args.allow_download);
       if (allowDownload !== undefined) request.allowDownload = allowDownload;
+      // PUB-5: "send it to grandma Sunday morning": the day and time, read in the person's own zone.
+      const ask = str(args.release_at, 40);
+      let releaseWords = '';
+      if (ask) {
+        if (!scheduling) return 'Scheduling isn’t switched on yet, so no card was shown. Offer to publish it now instead.';
+        if (/^now$/i.test(ask)) request.releaseAt = null;
+        else {
+          const zone = safeZone(turnTimeZone(ctx) ?? 'UTC');
+          const r = resolveReleaseAsk(ask, Date.now(), zone);
+          if ('error' in r) throw toolArgError(r.error);
+          request.releaseAt = r.at;
+          request.releaseTz = zone;
+          releaseWords = `It comes out ${spokenWhen(r.at, zone)}${zone === 'UTC' && !turnTimeZone(ctx) ? ' (UTC: their own time zone was not sent)' : ''}. Until then the link shows a Coming soon page. Say the day and time back in one line.`;
+        }
+      }
 
       const readiness = await getReadiness(ctx, d, request);
       if (!readiness.drawnPages) return 'Not ready: no page is drawn yet. Offer to draw the pages first (nothing was shown).';
@@ -287,7 +319,7 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
         `safety: ${readiness.safety.status === 'cleared' ? 'cleared' : readiness.safety.status === 'blocked' ? 'some pages blocked' : 'will be checked when they tap Publish'}`
       ].filter(Boolean);
       const left = leftOutLine(leftOut);
-      return `${parts.join(', ')}.${left ? ` ${left}` : ''}${blockers.length ? ` Heads-up: ${blockers.join('; ')}.` : ''} Waiting for the user to confirm — it is NOT published yet.`;
+      return `${parts.join(', ')}.${left ? ` ${left}` : ''}${releaseWords ? ` ${releaseWords}` : ''}${blockers.length ? ` Heads-up: ${blockers.join('; ')}.` : ''} Waiting for the user to confirm — it is NOT published yet.`;
     }
   );
 
@@ -548,7 +580,7 @@ export const publishToolGroup: ToolGroup = {
     return !!doc.publication || drawnPages(doc).length > 0;
   },
   tools,
-  promptRules: (doc, ctx) => publishPromptRules(youngPersonIn(youngCreatorOf(ctx?.caps), doc)),
+  promptRules: (doc, ctx) => publishPromptRules(youngPersonIn(youngCreatorOf(ctx?.caps), doc), ctx?.caps?.releaseScheduling === true),
   summaryLines: (doc) => [...publicationSummary(doc), ...releaseSummaryLine(doc)],
   activity: {
     publish_comic: 'Preparing the publish card…',

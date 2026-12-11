@@ -13,6 +13,8 @@ import type { ActionHandler } from '../extensions.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import { cardPatchOps, PublishError, publishWithOutcome, regenerateLink, unpublish, updatePublication } from '../publication/publication.js';
 import { StudioError, type StudioContext } from '../types.js';
+import { safeZone, spokenWhen } from '../../../../shared/comic/release/schedule.js';
+import { turnTimeZone } from '../history/hooks.js';
 
 type A<T extends StudioAction['type']> = Extract<StudioAction, { type: T }>;
 
@@ -59,9 +61,14 @@ const publishAction: ActionHandler<A<'publish'>> = {
       // Honest about what the safety check left out (the owner consented to page exclusions; a
       // blocked cover is dropped automatically, so say so).
       const coverLeftOut = blockers.some((b) => b.target.kind === 'cover') ? ' The cover didn’t pass the content check, so readers start at page 1 — redraw it and tap Update to add it.' : '';
-      const text = firstTime
-        ? `Published! ${who.charAt(0).toUpperCase()}${who.slice(1)} can read it — read-only${view.allowDownload ? ', with downloads' : ''}.${coverLeftOut} ${view.url ?? ''}`.trim()
-        : `Updated — readers now see your latest version.${coverLeftOut} ${view.url ?? ''}`.trim();
+      // PUB-5: a scheduled release says when, in the person's own zone (the teaser page shows readers the same moment).
+      const scheduled = typeof view.releaseAt === 'number' && view.released === false;
+      const zone = safeZone(turnTimeZone(ctx) ?? 'UTC');
+      const text = scheduled
+        ? `Scheduled: it comes out ${spokenWhen(view.releaseAt!, zone)}. Until then the link shows a Coming soon page with the cover and the date — you can share it now.${coverLeftOut} ${view.url ?? ''}`.trim()
+        : firstTime
+          ? `Published! ${who.charAt(0).toUpperCase()}${who.slice(1)} can read it — read-only${view.allowDownload ? ', with downloads' : ''}.${coverLeftOut} ${view.url ?? ''}`.trim()
+          : `Updated — readers now see your latest version.${coverLeftOut} ${view.url ?? ''}`.trim();
       say(ctx, opts, text, 'success', [{ type: 'share', id: newId('card') }], runAt);
       return done(text);
     } catch (err) {

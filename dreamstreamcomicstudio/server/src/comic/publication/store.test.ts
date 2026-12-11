@@ -4,7 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
-import { createMemoryPublicationStore, createSupabasePublicationStore, mirrorState, rowFromDb, type MirrorArgs } from './store.js';
+import { __resetReleaseProbe, createMemoryPublicationStore, createSupabasePublicationStore, mirrorState, RELEASE_PROBE_RETRY_MS, releaseColumnProbe, rowFromDb, rowToDb, type MirrorArgs } from './store.js';
 
 interface Update {
   table: string;
@@ -268,5 +268,57 @@ describe('jsonb-safe publication writes (P2-GATE L5)', () => {
     for (const w of writes) expect(JSON.stringify(w.payload)).not.toMatch(/\\u0000|\\ud8[0-9a-f]{2}(?!\\udc)|\\udc00/i);
     expect(writes[1].payload).toMatchObject({ name: 'Spice Run �' });
     expect((writes[1].payload.state as Record<string, unknown>).overview).toBe('Blurb� 🦊');
+  });
+});
+
+describe('PUB-5: the release time on the row, the listing mirror and the column probe', () => {
+  it('the column is named only when a write says (a schedule or clearing one), so a server without it never names it', () => {
+    const base = rowFromDb({ project_id: 'p-1', user_id: 'u-1', status: 'unpublished', visibility: 'unlisted', languages: ['en'] });
+    expect(rowToDb(base)).not.toHaveProperty('release_at');
+    expect(rowToDb({ ...base, releaseAt: Date.UTC(2026, 11, 18, 18) }).release_at).toBe('2026-12-18T18:00:00.000Z');
+    expect(rowToDb({ ...base, releaseAt: null })).toHaveProperty('release_at', null);
+  });
+
+  it('the mirror sets state.releaseAt for a live link only, and removes it (or a forged one) otherwise', () => {
+    const at = Date.UTC(2026, 11, 18, 18);
+    const m = { isPublic: true, shareSlug: 'Ab3dEf6hIj9kLm2nP', publicCover: null, publishedAt: 1 };
+    expect(mirrorState({}, { ...m, releaseAt: at }).releaseAt).toBe(at);
+    expect(mirrorState({ releaseAt: at }, { ...m, releaseAt: null })).not.toHaveProperty('releaseAt');
+    expect(mirrorState({ releaseAt: at }, m)).not.toHaveProperty('releaseAt');
+    expect(mirrorState({}, { ...m, shareSlug: null, releaseAt: at })).not.toHaveProperty('releaseAt');
+    expect(mirrorState({}, { ...m, releaseAt: 'friday' as never })).not.toHaveProperty('releaseAt');
+  });
+
+  it('the probe keeps a yes, asks again after a no only once the retry time has passed, and never throws', async () => {
+    let calls = 0;
+    let answer: { error: unknown } = { error: { code: '42703', message: 'column comic_publications.release_at does not exist' } };
+    const admin = (() => ({ from: () => ({ select: () => ({ limit: async () => (calls++, answer) }) }) })) as unknown as () => SupabaseClient;
+    let now = 1_000;
+    __resetReleaseProbe();
+    expect(await releaseColumnProbe(admin, () => now)).toBe(false);
+    answer = { error: null };
+    expect(await releaseColumnProbe(admin, () => now)).toBe(false); // the no is kept for a while
+    expect(calls).toBe(1);
+    now += RELEASE_PROBE_RETRY_MS;
+    expect(await releaseColumnProbe(admin, () => now)).toBe(true);
+    answer = { error: { code: '42703' } };
+    now += 10 * RELEASE_PROBE_RETRY_MS;
+    expect(await releaseColumnProbe(admin, () => now)).toBe(true); // a yes is kept for the process
+    expect(calls).toBe(2);
+    __resetReleaseProbe();
+    const broken = (() => { throw new Error('no client'); }) as unknown as () => SupabaseClient;
+    expect(await releaseColumnProbe(broken, () => now)).toBe(false);
+    __resetReleaseProbe();
+  });
+
+  it('the memory RPC keeps a release written once until a write names it again', async () => {
+    const store = createMemoryPublicationStore();
+    const at = Date.UTC(2026, 11, 18, 18);
+    const row = { ...rowFromDb({ project_id: 'p-1', user_id: 'u-1', status: 'unpublished', visibility: 'unlisted', languages: ['en'] }) };
+    await store.upsert({ ...row, releaseAt: at });
+    await store.upsert({ ...row });
+    expect(store.rows.get('p-1')!.releaseAt).toBe(at);
+    await store.upsert({ ...row, releaseAt: null });
+    expect(store.rows.get('p-1')!.releaseAt).toBeNull();
   });
 });
