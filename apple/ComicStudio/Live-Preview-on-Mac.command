@@ -245,7 +245,9 @@ except BlockingIOError:
             installed = subprocess.run(["xcrun", "simctl", "get_app_container", device, bundle_id, "app"],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if installed.returncode == 0:
-                simctl("launch", device, bundle_id)
+                activation = subprocess.run(["xcrun", "simctl", "launch", device, bundle_id])
+                if activation.returncode:
+                    print("Opening the iPhone while the existing preview finishes launching Comic Studio.")
         reveal_device(device)
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(f"Couldn’t reopen the iPhone. {error}")
