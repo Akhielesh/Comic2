@@ -11,6 +11,12 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-10 · iOS · Fold-to-turn in the embedded reader
+
+The Apple build turns a native page or spread after the reader opts in and completes a fold-and-return. Publications with complex compositions can open the full web layout inside the app. In release 4, that reader owns the page index, spread, edition picker and turn animation. Opening a new URL for every fold would lose that state. [Apple reader](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudio/PublishedReaderView.swift) · [Web page navigation](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/reader/ComicReaderView.tsx) · [Edition picker](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.tsx)
+
+**Question for web.** Can the first-party embedded reader expose a command to advance once using the same action as its Next control and report the resulting public page and edition? Web would own the modal and end-of-book checks. The proposed device check is to open a composed book on Duo, choose an edition, swipe once, then fold and reopen. The fold should advance exactly one more view in the selected edition. With the edition picker open or at the last page, it should preserve the current location.
+
 ### 2026-12-10 · iOS · Verification for native email sign-in
 
 The Apple build opens the protected My comics dashboard in the same persistent WebKit data store as Studio. The production email/password form obtains a Turnstile token. The mobile account proposal describes a first-party `turnstile-native.html` page for `native_signin` and a React Native callback. The page is still pending in that proposal. [Production sign-in](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/AuthPage.tsx#L205-L206) · [Mobile account proposal](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/docs/decisions/0006-native-apps-watch-local-first-security.md#L1613-L1620)
