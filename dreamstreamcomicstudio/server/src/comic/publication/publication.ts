@@ -39,7 +39,7 @@ import {
   type ShareCard
 } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isContentRating, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../../shared/comic/safety.js';
-import { youngCreatorOf } from '../../../../shared/comic/capabilities.js';
+import { tableReadOn, youngCreatorOf } from '../../../../shared/comic/capabilities.js';
 import { publicFlatsOf } from '../../../../shared/comic/handmade/book.js';
 import { publicCoverOf, publicCoverState, withPublicCover } from '../../../../shared/comic/handmade/publicCover.js';
 import { ensurePublicCover, holdingPublicCovers } from '../handmade/flatten.js';
@@ -48,7 +48,7 @@ import { logger } from '../../lib/logger.js';
 import { runPublishGate, type PublishGateResult } from '../safety/index.js';
 import { PUBLIC_BUCKET } from '../storagePaths.js';
 import { StudioError, type AssetStore, type StudioContext, type StudioErrorCode } from '../types.js';
-import type { CastCropPlan, PublicationRow, SnapshotPlan, StatsRow } from './index.js';
+import type { CastAudioPlan, CastCropPlan, PublicationRow, SnapshotPlan, StatsRow } from './index.js';
 import { cropToWebp, decodeImageDataUrl } from '../assets.js';
 import { newAssetKey, newSlug } from './ids.js';
 import { ogHash, renderOgCard, dominantColor, type OgRenderInput } from './ogImage.js';
@@ -675,6 +675,34 @@ async function copyPlanned(ctx: StudioContext, plan: SnapshotPlan, have: Set<str
   return { plan: { ...plan, paths }, copied };
 }
 
+/**
+ * "Readers hear the cast" (TR-1): copy the planned recordings the previous snapshot doesn't already hold. A recording that
+ * can't be copied (storage that does not take audio yet, a missing file) is left out of the snapshot: the comic still
+ * publishes, and readers hear that line in their device's voice. Never a reason to refuse a publish.
+ */
+async function copyCastAudio(ctx: StudioContext, plan: SnapshotPlan, have: Set<string>): Promise<{ plan: SnapshotPlan; copied: string[] }> {
+  if (!plan.audio) return { plan, copied: [] };
+  const copied: string[] = [];
+  const kept: Record<string, Record<string, CastAudioPlan>> = {};
+  const items = Object.entries(plan.audio).flatMap(([lang, clips]) => Object.entries(clips).map(([key, c]) => ({ lang, key, c })));
+  let failed = 0;
+  await mapLimit(items, 4, async ({ lang, key, c }) => {
+    if (!have.has(c.dst)) {
+      try {
+        await ctx.assets.copyObject(c.src, c.dst);
+        copied.push(c.dst);
+      } catch {
+        failed += 1;
+        return;
+      }
+    }
+    (kept[lang] ??= {})[key] = c;
+  });
+  // Counts only.
+  if (failed) logger.warn('comic_publish_audio_copy_failed', { projectId: ctx.projectId, failed, of: items.length });
+  return { plan: { ...plan, audio: Object.keys(kept).length ? kept : undefined }, copied };
+}
+
 /** The size of each Meet the cast crop a snapshot already published (its pub/ path → width and height). */
 export const publishedCropSizes = (snapshot: ComicDoc | null | undefined): Map<string, { w: number; h: number }> => {
   const out = new Map<string, { w: number; h: number }>();
@@ -917,13 +945,17 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     const publicationId = existing?.id || crypto.randomUUID();
     const prepared = await withVariants(ctx, doc, decision.pageIds, decision.includeCover);
     // Frame and overlay pictures go out only when they pass the rating the gate verified (else the doc's own rating).
-    const basePlan = planSnapshot(prepared, { assetKey, pageIds: decision.pageIds, includeCover: decision.includeCover, languages, defaultLang, ...(rating ? { rating } : {}) });
+    // Readers hear the cast (TR-1): the owner's switch, with the cast Table read on (the kill switch off sends no audio).
+    const castAudio = prepared.reader?.castAudio === true && tableReadOn(ctx.caps);
+    const basePlan = planSnapshot(prepared, { assetKey, pageIds: decision.pageIds, includeCover: decision.includeCover, languages, defaultLang, ...(rating ? { rating } : {}), castAudio });
     const prevSnapshotPaths = live?.snapshot ? snapshotPaths(live.snapshot) : [];
     const prevOg = live ? pubPathsOfCard(live.card) : [];
     const have = new Set(fresh ? [] : prevSnapshotPaths);
     const { plan: pagesPlan, copied } = await copyPlanned(ctx, basePlan, have);
-    const { plan: copiedPlan, written: cropsWritten } = await cutCastCrops(ctx, pagesPlan, have, fresh ? new Map() : publishedCropSizes(live?.snapshot));
+    const { plan: croppedPlan, written: cropsWritten } = await cutCastCrops(ctx, pagesPlan, have, fresh ? new Map() : publishedCropSizes(live?.snapshot));
     copied.push(...cropsWritten);
+    const { plan: copiedPlan, copied: audioCopied } = await copyCastAudio(ctx, croppedPlan, have);
+    copied.push(...audioCopied);
     const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev };
     const snapshot = buildSnapshot(prepared, plan);
 

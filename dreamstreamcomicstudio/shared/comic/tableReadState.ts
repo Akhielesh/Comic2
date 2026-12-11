@@ -60,6 +60,45 @@ export interface TableReadPatch {
   run?: TableReadRun | null;
 }
 
+/**
+ * "Readers hear the cast" (TR-1 item 7): one published recording, its opaque copy in the publication's own lane
+ * (pub/<key>/audio-<sha12>.wav, like every published picture) and how long it plays.
+ */
+export interface PublishedClip {
+  path: string;
+  ms: number;
+}
+
+/**
+ * ComicDoc.castAudio: only ever in a publication snapshot (the publish builds it by construction, when the owner turned
+ * "Readers hear the cast" on); a live doc never holds it. Edition language → line key → its published recording.
+ */
+export interface PublishedCastAudio {
+  editions: Record<string, Record<string, PublishedClip>>;
+}
+
+/** A published recording's path: the publication's own lane, nothing else. */
+export const PUBLISHED_AUDIO_RE = /^pub\/[A-Za-z0-9]{22}\/audio-[0-9a-f]{12}\.wav$/;
+
+/** A snapshot's published recordings, kept only when well formed (absent or malformed: undefined). */
+export const normalizePublishedCastAudio = (v: unknown): PublishedCastAudio | undefined => {
+  if (!isObject(v) || !isObject(v.editions)) return undefined;
+  const editions: Record<string, Record<string, PublishedClip>> = {};
+  for (const [lang, e] of Object.entries(v.editions)) {
+    if (!LANG_RE.test(lang) || !isObject(e)) continue;
+    const clips: Record<string, PublishedClip> = {};
+    let n = 0;
+    for (const [key, c] of Object.entries(e)) {
+      if (n >= TABLE_READ_MAX_LINES || !KEY_RE.test(key) || !isObject(c)) continue;
+      if (typeof c.path !== 'string' || !PUBLISHED_AUDIO_RE.test(c.path) || !finite(c.ms) || c.ms <= 0 || c.ms > 10 * 60_000) continue;
+      clips[key] = { path: c.path, ms: Math.round(c.ms) };
+      n += 1;
+    }
+    if (n) editions[lang] = clips;
+  }
+  return Object.keys(editions).length ? { editions } : undefined;
+};
+
 /** Storage paths of recorded lines: the private audio lane of this project. */
 export const TABLE_READ_AUDIO_RE = /^u\/[A-Za-z0-9_-]+\/p\/[A-Za-z0-9_-]+\/audio\/[A-Za-z0-9_-]{1,80}\.wav$/;
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;

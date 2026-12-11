@@ -34,7 +34,12 @@ Young and simple voices read "Hear your story read by a cast of voices." A refus
 the story not settled, not enough credit) comes back on the tap itself (the stream's closing `done` carries `refused`
 for `table_read` and `table_read_redo`, `routes/comic.ts` `REFUSAL_REPORTED`) and shows in one calm line on the sheet;
 nothing is spent. A spend that must wait for an approval in the chat (a price that grew past the quote, a spending
-limit) says so on the sheet: "This waits for your approval in the chat, with its cost."
+limit) says so on the sheet: "This waits for your approval in the chat, with its cost." A dropped connection (the
+phone slept while it recorded: the Approve's stream stays open for the whole run) shows nothing at all: the run carries
+on on the server and the sheet's count and recordings show it once the studio catches up. A reason belongs to the state
+it was said in and leaves when the sheet moves on (approved in the chat, recording, ready). The sheet works out its view
+(the script walked, cast and priced) only while it is open; the Read tab walks an edition's script only while a reader
+listens or flags are offered again.
 
 **Who can record** is the server's own rule (`tableReadKeyOf`), sent with the caps the studio loads
 (`caps.tableReadKey`, `withTableReadKey` in `routes/comic.ts`'s caps). **The quote** uses the voice model the server
@@ -64,11 +69,16 @@ binds is the price the server checks (no stale-quote approval for a dearer model
   plan of work's step and any unconfirmed ask. `runFeatureAction` gates it like every feature spend: the quote binds (a
   price that grew past it asks again), a budget cap asks, and the balance check runs on the Gemini key that records
   (`ActionHandler.payer`).
-- `table_read_redo {lang, keys, quotedUsd}`: "Do these lines again" on the flags strip under the reader (flagged lines
-  the cast recorded, at most 40). A small direct ask that states its cost and starts at once; the balance check still
-  stops it. Only the flags heard in the edition on screen are offered (a flag remembers its edition), and they leave
-  the strip only once the redo ran: a refusal (no credit, no key) or a wait for an approval keeps them, with the reason
-  on the strip.
+- `table_read_redo {lang, keys, takes, quotedUsd}`: "Do these lines again" on the flags strip under the reader (flagged
+  lines the cast recorded, at most 40). A small direct ask that states its cost and starts at once; the balance check
+  still stops it. Only the flags heard in the edition on screen are offered (a flag remembers its edition). A flag also
+  remembers the take it was heard in (`take`, the recording's `at`), and the tap stamps the take each line replaces and
+  sends those `takes`: the server leaves out a line whose recording changed since ("Those lines were already recorded
+  again. Nothing was spent."), so a second tap never records or pays twice. A flag leaves the strip once the comic
+  shows its line recorded again (services/tableReadFlags.ts `retakenTableReadFlags`): after a redo that ran, also one
+  whose answer the connection lost (the catch-up brings the new take), and after an Update. A line the redo could not
+  record keeps its flag; a refusal (no credit, no key) or a wait for an approval keeps them all, with the reason on the
+  strip. A dropped connection is no problem and shows none (owner decision 25).
 - `table_read_voice {id, voice}`: free.
 - `table_read_stop`: free. Stop on the sheet stops only the recording running in this session (its own
   `AbortController`). The session's Stop (the activity line, `cancel`) stops it too, along with everything else.
@@ -109,17 +119,23 @@ applied, the run says "The Table read can't save its recordings yet" before any 
 
 ## Listening
 
-Listen opens the owner's reader reading aloud (`ImmersiveReader.tableRead.clipFor`). While any planned page is still to
+Listen opens the owner's reader reading aloud (`ImmersiveReader.tableRead.clips`, tableReadModel `clipLookup`). While any planned page is still to
 draw, the plan reader (`StoryboardReader`) opens instead, so the whole recorded script plays, not only the drawn pages;
 once every page is drawn the normal reader plays it. Plain "Read the plan" stays as it was (the device's reading, no
 flags): only a reader opened to listen has the recording and Flag this line. Read to me's machinery stays: the narration bar, the guided camera, the spoken
 balloon, right to left, Skip sound effects, Space and Media Session. A line with a current recording plays it through
-`services/speech.ts` `playClip`: one shared audio element (unlocked inside the first tap for iOS) in the same owner slot
-as the device's speech, so the cast and the device voice never talk over each other. The speed is the playback rate
-(the pitch kept). The next line is fetched ahead (`preloadClip`, a blob URL). A line with no current recording is read
-by the device's voice, or skipped where the device has no voice for its language (never read by a voice of another
-language); a recording that will not play falls back the same way. A
-reader opened to listen waits until the recordings are signed. Recordings are signed only while such a reader is open.
+`services/speech.ts` `playClip`: one shared audio element in the same owner slot as the device's speech, so the cast and
+the device voice never talk over each other. The element is unlocked for iOS inside a tap (`unlockSpeech`, and `Play`
+again with recordings: `unlockClips`); its unlock is remembered on its own and only once the silent play was not
+refused, and it works while the device's voice is reading a reply. The speed is the playback rate (the pitch kept).
+Finding a line's recording signs nothing (`has`); the narrator asks for the link of the line in hand and the next two
+(`clipFor`, `CLIP_AHEAD`), so only what is about to play is signed and renewed, never the whole book. A line whose link is
+not signed yet, or ran out while the reader was paused, is `pending`: the narrator waits for it (up to `CLIP_WAIT_MS`,
+8 s) and then plays the cast, instead of skipping the line or reading it with the device's voice. The next line is fetched
+ahead (`preloadClip`, a blob URL). A line with no current recording is read by the device's voice, or skipped where the
+device has no voice for its language (never read by a voice of another language); a link that will not play falls back
+the same way for that link only (a renewed link is tried again). Recordings are signed only while a reader opened to
+listen is open.
 "Flag this line" stays; Send to the Director stays.
 
 ## Editions
@@ -127,10 +143,36 @@ reader opened to listen waits until the recordings are signed. Recordings are si
 The sheet works on the edition on screen. Each edition has its own clips, offered and charged separately; the cast is
 shared (the voices speak every language).
 
+## Readers hear the cast (shared and public readers)
+
+The owner turns it on in the Read tab's **Reader look** ("Readers hear the cast", `reader.castAudio`; off by default,
+shown while the cast Table read is on; free: the recordings already exist). It reaches readers at the next publish or
+update ("changes since publishing" counts it, and a line recorded again since while it is on):
+
+- **Publish** (`server/src/comic/publication/snapshot.ts` `planCastAudio`, `publication.ts` `copyCastAudio`): with the
+  switch on and `COMIC_TABLE_READ` on, the current recordings of each published edition are copied into the
+  publication's own opaque lane, `pub/<key>/audio-<sha12>.wav`, beside the published pages. Only lines readers get: the
+  title, the tagline, the Meet the cast line and the lines of the published pages (a withheld page's never go out), and
+  only recordings still current for the words being published, only from the comic's own private audio lane. A
+  recording that cannot be copied is left out and the comic still publishes. The snapshot carries `castAudio`
+  (edition → line → `{path, ms}` only: no hash, voice, cast or run), built by construction like everything else in it;
+  the live doc never holds it. An update copies nothing again; an unpublish, a suspension and a new link remove or move
+  the copies with the rest of the publication.
+- **Only published comics serve audio**, at the rating the publish gate verified: the recordings exist publicly only
+  inside a live publication, and shared links read the same snapshot. Read only: nothing a reader does writes, flags or
+  spends.
+- **The edge** (`api-proxy/src/publicComic.ts` `snapshotAudioPaths`) adds each recording's public URL to the payload's
+  `urls`; a recording path outside the publication's prefix fails the whole payload closed, like any other path.
+- **The reader** (`components/comicstudio/tableRead/castAudio.ts`, `PublicComicReader` → `ImmersiveReader.castAudio`):
+  Read to me plays the cast for the edition being read, through the same narrator as the owner's (pending while a
+  recording is fetched, just ahead of the voice, into a blob: the share page plays only same-origin, data: and blob:
+  audio). A line with no recording, or one that could not be fetched, is read by the reader's device.
+- **SQL**: `server/sql/comic_public_audio.sql` (test: `server/sql/tests/comic_public_audio.test.sql`) adds `audio/wav`
+  to the public bucket's allowed types. Until it is applied a publish copies no recording (readers keep the device's
+  voice).
+
 ## Not in this release
 
-- **Readers hear the cast** in shared and public readers: it needs the recordings copied into the publication lane,
-  the snapshot allow-list and a public player. Shared and public readers keep the device's free Read to me.
 - Voice samples in the sheet (words only; a preview call would spend).
 - Compressed audio (WAV until an encoder can be added).
 
@@ -141,10 +183,17 @@ changed, hashes, older comics, price and its launch rate), `server/src/comic/tab
 the Director, a plan step and the kill switch; the stale quote; no own Gemini key; recording, changed lines only, a
 refused line, transient retries, Stop, no credit, storage refusing, Do these lines again, a voice pick, recovery,
 `offer_table_read`, WAV and provider answers), `components/comicstudio/tableRead/TableReadSheet.test.tsx` (the sheet's
-states, governed people see no $, Approve sends the price shown, the clip lookup),
+states, governed people see no $, Approve sends the price shown, a dropped connection shows no problem, a reason leaves
+when the sheet moves on, closed it works out nothing, the clip lookup signs one line at a time),
+`components/comicstudio/tableRead/castAudio.test.ts` (readers' recordings fetched once, pending until they arrive, a
+failed one is no recording, the edition read), `server/src/comic/publication/publication.test.ts` (Readers hear the
+cast: off by default, on copies only the published current lines as pub/ copies, the kill switch, a failed copy, the
+fingerprint), `api-proxy/src/publicComic.test.ts` (recording URLs, a recording outside the prefix fails closed),
+`services/tableReadFlags.test.ts` and `services/speech.test.ts` (the clip player's own unlock),
 `components/comicstudio/immersive/useNarration.clips.test.ts` (playback rate, preload, the one owner, fallbacks, an
 edition the device cannot speak), `components/comicstudio/board/ReaderTab.castTableRead.test.tsx` (Listen on a partly
 drawn book plays the plan reader, plain Read the plan has no flags, a refused redo keeps its flags, flags of another
-edition, no voice key, plain words), `server/src/routes/comic.routes.test.ts` (a refused Approve and redo come back on
+edition, no voice key, plain words, a redo's takes, a dropped connection, a line not recorded keeps its flag, the
+Reader look switch), `server/src/routes/comic.routes.test.ts` (a refused Approve and redo come back on
 the closing `done`; `caps.tableReadKey`). The server tests also pin Stop on the sheet leaving the session alone, the
 lease renewed through a failing stretch, the tidy at a run's end, the key and model caps, and the plain chip.

@@ -67,6 +67,12 @@ export const pubPath = (assetKey: string, slot: string, sha12: string, width?: 4
   return `${pubPrefix(assetKey)}${segment(slot, 'slot')}-${sha12}${width ? `-w${width}` : ''}.webp`;
 };
 
+/** "Readers hear the cast" (TR-1): a published copy of one recorded line, named by the hash of its live path. */
+export const pubAudioPath = (assetKey: string, sha12: string): string => {
+  if (!SHA12_RE.test(sha12)) throw new Error('storagePaths: sha12 must be 12 lowercase hex characters');
+  return `${pubPrefix(assetKey)}audio-${sha12}.wav`;
+};
+
 /** True for publication copies (pub/<22-char key>/…). */
 export const isPublicationPath = (path: string): boolean => typeof path === 'string' && PUB_PATH_RE.test(path);
 

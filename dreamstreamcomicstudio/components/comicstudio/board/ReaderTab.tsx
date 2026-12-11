@@ -169,6 +169,9 @@ const PitchDeckRow: React.FC<{ onClick: () => void; disabled?: boolean }> = ({ o
  */
 export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
   const r = readerOf(doc);
+  const castTableReadOn = studio.caps?.tableRead === true;
+  const castAudioOn = r.castAudio === true;
+  const hasRecordings = Object.values(doc.tableRead?.editions ?? {}).some((e) => Object.keys(e.clips).length > 0);
   const set = (patch: Partial<ReaderSettings>, label = 'Change reader look') => void studio.patch([{ op: 'reader', patch }], { label });
   const text = (v: string) => (v.trim() ? v.trim() : CLEAR);
   return (
@@ -206,6 +209,21 @@ export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc
           checked={readAloudOf(doc)}
           onChange={(on) => set({ readAloud: on }, on ? 'Turn on Read to me' : 'Turn off Read to me')}
         />
+        {/* Readers hear the cast (TR-1): owner-only, off unless turned on; with the cast Table read on. Shared and public
+            links play the cast's recording of the edition they read when the comic is published (or updated) with it
+            on; a line the cast has not recorded is read by the reader's device. Free: the recordings already exist. */}
+        {castTableReadOn && (
+          <SwitchRow
+            label="Readers hear the cast"
+            description={
+              castAudioOn && !hasRecordings
+                ? 'Make a Table read first: readers then hear its cast when you publish or update'
+                : 'Read to me in shared and public links plays your Table read’s cast. It reaches readers when you publish or update'
+            }
+            checked={castAudioOn}
+            onChange={(on) => set({ castAudio: on ? true : CLEAR }, on ? 'Let readers hear the cast' : 'Readers hear the device’s voice')}
+          />
+        )}
       </div>
       <div className="mt-1 grid gap-x-2 md:grid-cols-2">
         <InlineField

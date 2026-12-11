@@ -92,6 +92,8 @@ describe('every top-level key is assigned or excluded', () => {
       consistency: { maxRefs: 9 },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
       tableRead: { cast: { narrator: 'Sulafat' }, editions: {} },
+      // A publication snapshot's copies of the cast's recordings (TR-1; excluded: never in a live doc).
+      castAudio: { editions: { en: { pg_1_l1: { path: 'pub/AbCdEfGhIjKlMnOpQrStUv/audio-0123456789ab.wav', ms: 900 } } } },
       // A plan of work (excluded: a forward-only record of approved spending).
       workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 },
       // The Director's turn record (RES-1; excluded: private, forward-only, never restored).

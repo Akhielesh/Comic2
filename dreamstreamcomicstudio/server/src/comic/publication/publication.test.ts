@@ -31,6 +31,7 @@ import {
 } from './publication.js';
 import { contentFingerprint, fingerprintMatches, languagesLabel, legacyContentFingerprint, planSnapshot, snapshotPaths } from './snapshot.js';
 import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
+import { tableReadStatus } from '../../../../shared/comic/tableRead.js';
 import { createMemoryPublicationStore, type MemoryPublicationStore } from './store.js';
 
 const USER = 'user-1';
@@ -1752,5 +1753,87 @@ describe('Meet the cast at publish (fn-premiere): crops of drawn sheets, public 
     expect((await getPublicationView(ctx)).behind).toBe(false);
     ctx.session.commit([{ op: 'character', id: lead.id, patch: { sheet: ready(`sheet-${lead.id}-v2`, { w: 1536, h: 1024 }) } }], { origin: 'user' });
     expect((await getPublicationView(ctx)).behind).toBe(true);
+  });
+});
+
+describe('Readers hear the cast (TR-1): the cast’s recordings in shared and public readers', () => {
+  const CAST_CAPS = { ...DEFAULT_CAPS, tableRead: true };
+  /** richDoc with every line of its script recorded by the cast (current), one stale take, and the switch as given. */
+  const recorded = (on: boolean): ComicDoc => {
+    const doc = richDoc();
+    const status = tableReadStatus(doc);
+    const clips = Object.fromEntries(status.script.map((l) => [l.key, { hash: status.hashes[l.key], path: `u/${USER}/p/proj-1/audio/${l.key}.wav`, ms: 900, at: 1 }]));
+    // A take recorded before the words changed: never published (readers would hear the old words).
+    clips.ln_1_2 = { ...clips.ln_1_2, hash: 'deadbeef' };
+    doc.tableRead = { cast: {}, editions: { en: { clips } } };
+    if (on) doc.reader = { ...(doc.reader ?? { turn: 'paper', guidedOverview: true, paperTexture: true, ambient: true }), castAudio: true };
+    return doc;
+  };
+  const setupWith = (doc: ComicDoc, caps = CAST_CAPS) => {
+    setup(doc);
+    ctx = testContext(newSession(doc), { assets, caps });
+  };
+  const audioCopies = () => assets.copies.filter((c) => c.dst.endsWith('.wav'));
+
+  it('off (the default): a publish copies no recording and the snapshot carries none', async () => {
+    setupWith(recorded(false));
+    await publish(ctx, { visibility: 'public' });
+    expect(audioCopies()).toEqual([]);
+    expect(store.rows.get('proj-1')!.snapshot!.castAudio).toBeUndefined();
+  });
+
+  it('on: the current recordings of the published lines go out as pub/<key>/ copies, path and length only; a withheld page’s never do', async () => {
+    setupWith(recorded(true));
+    await publish(ctx, { visibility: 'public', excludePageIds: ['pg_3'] });
+    const row = store.rows.get('proj-1')!;
+    const audio = row.snapshot!.castAudio!.editions.en;
+    expect(Object.keys(audio).length).toBeGreaterThan(0);
+    // The stale take and every line of the withheld page stay private.
+    expect(audio.ln_1_2).toBeUndefined();
+    expect(Object.keys(audio).some((k) => k.startsWith('ln_3_'))).toBe(false);
+    for (const clip of Object.values(audio)) {
+      expect(keys(clip)).toEqual(['ms', 'path']);
+      expect(clip.path).toMatch(new RegExp(`^pub/${row.assetKey}/audio-[0-9a-f]{12}\\.wav$`));
+    }
+    expect(JSON.stringify(row.snapshot!.castAudio)).not.toMatch(/u\/user-1|proj-1|hash|deadbeef/);
+    expect(audioCopies().map((c) => c.src).every((p) => p.startsWith(`u/${USER}/p/proj-1/audio/`))).toBe(true);
+    expect(audioCopies()).toHaveLength(Object.keys(audio).length);
+    // The publication's object list holds them (the cleanup of an update and of an unpublish reaches them).
+    expect(snapshotPaths(row.snapshot!)).toEqual(expect.arrayContaining(Object.values(audio).map((c) => c.path)));
+    // An update copies nothing again.
+    const before = audioCopies().length;
+    await publish(ctx, { visibility: 'public', excludePageIds: ['pg_3'] });
+    expect(audioCopies()).toHaveLength(before);
+  });
+
+  it('the cast Table read switched off (the kill switch) publishes no recording, whatever the comic says', async () => {
+    setupWith(recorded(true), { ...DEFAULT_CAPS, tableRead: false });
+    await publish(ctx, { visibility: 'public' });
+    expect(audioCopies()).toEqual([]);
+    expect(store.rows.get('proj-1')!.snapshot!.castAudio).toBeUndefined();
+  });
+
+  it('a recording that cannot be copied is left out; the comic still publishes (that line keeps the reader’s device voice)', async () => {
+    const doc = recorded(true);
+    setupWith(doc);
+    assets.missing.add(`u/${USER}/p/proj-1/audio/ln_2_2.wav`);
+    await publish(ctx, { visibility: 'unlisted' });
+    const audio = store.rows.get('proj-1')!.snapshot!.castAudio!.editions.en;
+    expect(audio.ln_2_2).toBeUndefined();
+    expect(Object.keys(audio).length).toBeGreaterThan(0);
+  });
+
+  it('while it is on, a line recorded again is a change since publishing; while it is off, recordings never are', () => {
+    const off = recorded(false);
+    const retake = (d: ComicDoc): ComicDoc => {
+      const clips = { ...d.tableRead!.editions.en.clips };
+      clips.ln_2_2 = { ...clips.ln_2_2, path: `u/${USER}/p/proj-1/audio/ln_2_2-b.wav`, at: 2 };
+      return { ...d, tableRead: { cast: {}, editions: { en: { clips } } } };
+    };
+    expect(contentFingerprint(retake(off), ['en'])).toBe(contentFingerprint(off, ['en']));
+    // A comic that never had recordings keeps the fingerprint it was published with.
+    expect(contentFingerprint({ ...off, tableRead: undefined }, ['en'])).toBe(contentFingerprint(off, ['en']));
+    const on = recorded(true);
+    expect(contentFingerprint(retake(on), ['en'])).not.toBe(contentFingerprint(on, ['en']));
   });
 });

@@ -131,6 +131,21 @@ export function snapshotImagePaths(doc: Record<string, unknown>): string[] | nul
   return out;
 }
 
+/**
+ * "Readers hear the cast": the published recordings a snapshot carries (doc.castAudio.editions[lang][key].path), only
+ * when the author turned it on and the publish copied them. Like the images, each is a pub/<key>/ copy (checked below).
+ */
+export function snapshotAudioPaths(doc: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const audio = doc.castAudio;
+  if (!isRecord(audio) || !isRecord(audio.editions)) return out;
+  for (const clips of Object.values(audio.editions)) {
+    if (!isRecord(clips)) continue;
+    for (const c of Object.values(clips)) if (isRecord(c) && typeof c.path === 'string' && /\.wav$/.test(c.path)) out.push(c.path);
+  }
+  return out;
+}
+
 /** Every "path" string anywhere in the snapshot (defense in depth: nothing outside pub/<key>/). */
 function allPathStrings(value: unknown, out: string[] = []): string[] {
   if (Array.isArray(value)) value.forEach((v) => allPathStrings(v, out));
@@ -162,7 +177,7 @@ async function handlePayload(req: Request, env: PublicComicEnv, slug: string): P
     return notFound(req, env);
   }
   const urls: Record<string, string> = {};
-  for (const p of images) urls[p] = publicObjectUrl(env, p);
+  for (const p of [...images, ...snapshotAudioPaths(raw.doc)]) urls[p] = publicObjectUrl(env, p);
   const rating = publicRatingOf(pub.rating);
   const publication = {
     slug: card.slug,

@@ -68,6 +68,8 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   lastTurn: 'excluded',
   // The Table read is the owner's recordings and cast (TR-1): forward-only, a restore never rewinds it.
   tableRead: 'excluded',
+  // A publication snapshot's copies of the cast's recordings (TR-1): never in a live doc, never rewound.
+  castAudio: 'excluded',
   id: 'excluded',
   createdAt: 'excluded',
   updatedAt: 'excluded',

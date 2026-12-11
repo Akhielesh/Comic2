@@ -145,7 +145,10 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
   `languageName(code)` ("Telugu") and `ownLanguageName(code)` ("తెలుగు", only when it differs). The readers' words live
   in `i18n/readerStrings.ts` as one table per app language (`READER_STRINGS`, English only) and every lookup resolves
   through `appLanguage()` (`readerString(key, vars)`, `appT`), so a later app-language setting adds a table and changes
-  that one module. The 19 per-edition tables and `readerT(lang)` / `fullStop(lang)` are gone (they only existed to pick
+  that one module. Every language the app names to a person, in the studio, the readers, exports, History and server
+  messages, goes through `languageName`; `tests/config/languageNameGuard.test.ts` fails on a new `.english` read of
+  the registry outside the few places where the English name is data (model prompts, matching what a person typed, API
+  fields). The 19 per-edition tables and `readerT(lang)` / `fullStop(lang)` are gone (they only existed to pick
   chrome by edition; base 69e7be24 keeps them in history). `ImmersiveReader`, `ReaderHud`, `NarrationBar`, `CoverIntro`,
   `EndCard`, `ComicReaderView`, `PublicComicReader`, `ReaderCoverCard`, `ReaderShare` and `ReaderLanguagePicker` read
   their words from `appT`; none takes a `t`, `labels` or `chromeLang` from its host any more.
@@ -284,7 +287,10 @@ read aloud; the owner's inline Read view opens the full-screen reader for it (be
 - **When it shows.** The HUD's **Read to me** button (`data-testid="reader-hud-read-to-me"`) shows only when the device
   has a local voice for the reading language (`voiceFor`, the same language or nothing, never a cloud voice) and the
   edition has words. Without one there is no button, no bar and no setting. Shared and public readers only read: they
-  never get Table read (below), and downloads stay as they were.
+  never get Table read (below), and downloads stay as they were. When the author turned on **Readers hear the cast**
+  (Reader look) and published with it, Read to me in shared and public readers plays the cast's published recording of
+  the edition being read (fetched just ahead of each line; [table-read.md](table-read.md) § Readers hear the cast), and is
+  offered even on a device with no voice for it; a line with no recording is read by the device.
 - **What it says** (`immersive/narration.ts`, pure). The cover's title and tagline, then each page's panels in the
   order Guided View uses (`pageTranscript.panelOrder` over `guidedModel.readingOrder`: right to left for a
   right-to-left book), each panel's lines in their written order. Both pages of a spread are read, in reading order. Only the words are spoken, never the transcript's framing ("Panel 2.", "says:"). Captions and titles

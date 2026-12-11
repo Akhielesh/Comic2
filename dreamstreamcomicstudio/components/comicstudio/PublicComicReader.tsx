@@ -44,6 +44,7 @@ import { ReaderLanguagePicker } from './i18n/ReaderLanguagePicker';
 import { nextLanguage, readUrlLang, useReaderLanguage } from './i18n/readerLanguage';
 import { appT, readerLangTag } from './i18n/readerStrings';
 import { ImmersiveReader } from './immersive/ImmersiveReader';
+import { usePublishedCastAudio } from './tableRead/castAudio';
 import { connectionHints, pageImageCache } from './immersive/pageImageCache';
 import { slotStandIn } from './immersive/ReaderSlot';
 import { ExportError } from './export/errors';
@@ -203,6 +204,9 @@ const ReaderShell: React.FC<ShellProps> = ({
   const t = appT;
   const localized = L.localized;
   const source = doc?.format.language || 'en';
+  // Readers hear the cast (TR-1): when the author turned it on, Read to me plays the cast's published recording of the
+  // edition being read (fetched just ahead of each line); every other line, and every other comic, keeps the device's voice.
+  const castAudio = usePublishedCastAudio(doc, lang, urlFor);
   // A share link follows the author's switch; a legacy link carries the live publication's own (the owner's preview
   // has none: their own comic downloads).
   const allowDownload = mode === 'slug' ? !!(publication?.allowDownload ?? boot?.allowDownload) : publication ? !!publication.allowDownload : isOwner;
@@ -766,6 +770,7 @@ const ReaderShell: React.FC<ShellProps> = ({
           onCopyPageLink={pageLinkAvailable ? copyPageLink : undefined}
           onPublicShare={onShared}
           onExit={() => setImmersive(null)}
+          {...(castAudio ? { castAudio } : {})}
         />
       )}
       {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} title={t('report')} />}

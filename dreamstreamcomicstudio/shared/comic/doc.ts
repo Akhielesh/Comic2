@@ -41,7 +41,7 @@ import { FX_GEN_RE, FX_PARAM_KEY_RE, type FxParamValue, type LayerFx } from './f
 import { normalizeAssetLibRef } from './assets/index.js';
 import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
 import type { HandmadeBook } from './handmade/types.js';
-import { normalizeTableRead, tableReadPaths, type TableReadState } from './tableReadState.js';
+import { normalizePublishedCastAudio, normalizeTableRead, tableReadPaths, type PublishedCastAudio, type TableReadState } from './tableReadState.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -1292,6 +1292,13 @@ export interface ReaderSettings {
    * choose Read to me from its controls whatever this says.
    */
   readAloud?: boolean;
+  /**
+   * "Readers hear the cast" (TR-1 item 7): Read to me in shared links and the public reader plays the cast's Table read
+   * recording of the edition being read instead of the reader's device voice. Off unless true (owner-only, off by
+   * default); copied into the publication only when it is published (only published comics, at the rating the publish
+   * gate verified, ever serve audio).
+   */
+  castAudio?: true;
 }
 /**
  * A comic's reader settings before the creator changes any. `turn: 'paper'` without `turnChosen` is "no choice", which
@@ -2155,6 +2162,12 @@ export interface ComicDoc {
   /** Table read (owner decision 23; tableRead.ts): the cast's voices and each edition's recorded lines. Owner-only: never
    *  in a public snapshot, never rewound by History. Absent until the owner swaps a voice or approves a recording. */
   tableRead?: TableReadState;
+  /**
+   * "Readers hear the cast" (TR-1 item 7): a publication's copies of the cast's recordings, per published edition. Only
+   * ever in a public snapshot (the publish builds it when the owner turned it on, `reader.castAudio`); a live doc never
+   * holds it.
+   */
+  castAudio?: PublishedCastAudio;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -3787,6 +3800,8 @@ export const pickReader = (raw: unknown): ReaderSettings => {
   if (r.motion === 'on' || r.motion === 'off') out.motion = r.motion;
   // Read to me (fn-readaloud): kept only as a boolean (absent stays absent: the book's kind decides, readAloudOf).
   if (typeof r.readAloud === 'boolean') out.readAloud = r.readAloud;
+  // Readers hear the cast (TR-1): kept only when on (absent stays absent, so older comics hash as before).
+  if (r.castAudio === true) out.castAudio = true;
   return out;
 };
 
@@ -3911,6 +3926,12 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     const tableRead = normalizeTableRead(input.tableRead);
     if (tableRead) doc.tableRead = tableRead;
     else delete doc.tableRead;
+  }
+  // --- Readers hear the cast (a publication snapshot's copies only): absent stays absent; malformed is dropped ---
+  if (input.castAudio !== undefined) {
+    const castAudio = normalizePublishedCastAudio(input.castAudio);
+    if (castAudio) doc.castAudio = castAudio;
+    else delete doc.castAudio;
   }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);

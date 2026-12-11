@@ -54,8 +54,9 @@ import { sameLanguage } from '../../../../shared/comic/languages.js';
 import { PUBLIC_KIDS_AUDIENCE, PUBLIC_QC_CHECKED_AT, type ShareCard } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isKidsAudience, type ContentRating } from '../../../../shared/comic/safety.js';
 import { isSafeStoragePath, variantPathFor } from '../assets.js';
-import { isLibraryPath, pubPath } from '../storagePaths.js';
-import type { CastCropPlan, SnapshotPlan } from './index.js';
+import { isLibraryPath, pubAudioPath, pubPath } from '../storagePaths.js';
+import type { CastAudioPlan, CastCropPlan, SnapshotPlan } from './index.js';
+import { TABLE_READ_AUDIO_RE, tableReadStatus, type TableReadClip } from '../../../../shared/comic/tableRead.js';
 import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 
 // ── Text hygiene ─────────────────────────────────────────────────────────────
@@ -187,6 +188,8 @@ export function planSnapshot(
     defaultLang?: string;
     /** The rating the publish gate verified (frame and overlay pictures must pass it); default the doc's effective rating. */
     rating?: ContentRating;
+    /** "Readers hear the cast" is on for this publish (the owner's `reader.castAudio`, with the cast Table read on). */
+    castAudio?: boolean;
   }
 ): SnapshotPlan {
   const paths: Record<string, string> = {};
@@ -206,6 +209,7 @@ export function planSnapshot(
   const includeCover = opts.includeCover && !!cover;
   if (includeCover) Object.assign(paths, copiesFor(opts.assetKey, 'cover', withServerVariants(cover!)));
   const castCrops = planCastCrops(doc, opts.assetKey, rating);
+  const audio = opts.castAudio ? planCastAudio(doc, opts.assetKey, pageIds, opts.languages) : undefined;
   return {
     assetKey: opts.assetKey,
     pageIds,
@@ -213,8 +217,44 @@ export function planSnapshot(
     languages: [...opts.languages],
     ...(opts.defaultLang ? { defaultLang: opts.defaultLang } : {}),
     paths,
-    ...(castCrops ? { castCrops } : {})
+    ...(castCrops ? { castCrops } : {}),
+    ...(audio ? { audio } : {})
   };
+}
+
+/**
+ * The cast's current recordings readers would hear, per published edition: lines on the published pages (a withheld
+ * page's never go out), the title, the tagline and the Meet the cast line; only recordings still current for the words
+ * being published (tableReadStatus: their hash matches), and only from this comic's private audio lane. Live paths.
+ */
+export function readersCastClips(doc: ComicDoc, pageIds: readonly string[], languages: readonly string[]): Record<string, Record<string, TableReadClip>> {
+  const out: Record<string, Record<string, TableReadClip>> = {};
+  if (!doc.tableRead) return out;
+  const published = new Set(pageIds);
+  for (const lang of languages) {
+    const status = tableReadStatus(doc, lang);
+    const clips = doc.tableRead.editions[status.lang]?.clips;
+    if (!clips || out[status.lang]) continue;
+    const pageOf = new Map(status.script.map((l) => [l.key, l.pageId] as const));
+    const edition: Record<string, TableReadClip> = {};
+    for (const key of status.current) {
+      const pageId = pageOf.get(key);
+      if (pageId !== undefined && !published.has(pageId)) continue;
+      const clip = clips[key];
+      if (clip && TABLE_READ_AUDIO_RE.test(clip.path)) edition[key] = clip;
+    }
+    if (Object.keys(edition).length) out[status.lang] = edition;
+  }
+  return out;
+}
+
+/** "Readers hear the cast" (TR-1): where each recording readers hear is copied (pub/<assetKey>/audio-<sha12>.wav). */
+export function planCastAudio(doc: ComicDoc, assetKey: string, pageIds: readonly string[], languages: readonly string[]): Record<string, Record<string, CastAudioPlan>> | undefined {
+  const out: Record<string, Record<string, CastAudioPlan>> = {};
+  for (const [lang, clips] of Object.entries(readersCastClips(doc, pageIds, languages))) {
+    out[lang] = Object.fromEntries(Object.entries(clips).map(([key, c]) => [key, { src: c.path, dst: pubAudioPath(assetKey, sha12(c.path)), ms: c.ms }]));
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /**
@@ -604,8 +644,21 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
   if (doc.book) snapshot.book = plain(publicBook(doc.book));
   if (doc.reader) snapshot.reader = plain(doc.reader);
   snapshot.i18n = onlyPublishedLines(publicI18n(i18nOf(doc), editions), pages, i18nOf(doc));
+  // Readers hear the cast (TR-1): the copies the publish made, path and length only (no hash, voice, cast or run).
+  const castAudio = publicCastAudio(plan);
+  if (castAudio) snapshot.castAudio = castAudio;
   return snapshot;
 }
+
+/** The published recordings of a plan (only the ones copied: publish() drops a copy that failed). */
+const publicCastAudio = (plan: SnapshotPlan): ComicDoc['castAudio'] => {
+  const editions: Record<string, Record<string, { path: string; ms: number }>> = {};
+  for (const [lang, clips] of Object.entries(plan.audio ?? {})) {
+    const out = Object.fromEntries(Object.entries(clips).map(([key, c]) => [key, { path: c.dst, ms: c.ms }]));
+    if (Object.keys(out).length) editions[lang] = out;
+  }
+  return Object.keys(editions).length ? { editions } : undefined;
+};
 
 /**
  * Translations (and per-language balloon geometry) of the published lines only: a withheld page's
@@ -659,6 +712,8 @@ export function snapshotPaths(snapshot: ComicDoc): string[] {
     // Ship 2: the pictures published frames and printed overlays show (their opaque copies).
     for (const path of pageSourcePaths(p, { printOnly: true })) out.add(path);
   }
+  // Readers hear the cast: the published recordings (pub/ copies only, like everything else here).
+  for (const clips of Object.values(snapshot.castAudio?.editions ?? {})) for (const c of Object.values(clips)) if (c?.path) out.add(c.path);
   return [...out];
 }
 
@@ -701,7 +756,10 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
     // When the owner's premiere played is the owner's own business: never a change since publishing.
     book: publicBook(doc.book),
     reader: doc.reader,
-    i18n: publicI18n(i18nOf(doc), editions)
+    i18n: publicI18n(i18nOf(doc), editions),
+    // Readers hear the cast: the recordings readers would hear, only while it is on (every other comic keeps its
+    // fingerprint), so a line recorded again since publishing reads as a change since publishing.
+    ...(doc.reader?.castAudio ? { castAudio: readersCastClips(doc, drawnPages(doc).map((p) => p.id), languages) } : {})
   };
 };
 

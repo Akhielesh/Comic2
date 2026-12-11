@@ -209,6 +209,22 @@ describe('ReaderTab: the cast Table read', () => {
     expect(act).not.toHaveBeenCalled();
   });
 
+  it('Reader look: "Readers hear the cast" is the owner’s switch, off by default; turning it on stores it (only with the cast Table read on)', () => {
+    const patch = vi.fn(async () => undefined);
+    renderTab(recordedDoc(), { patch });
+    fireEvent.click(screen.getByRole('button', { name: 'Reader look' }));
+    const sw = screen.getByRole('switch', { name: /Readers hear the cast/ });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(sw);
+    expect(patch).toHaveBeenCalledWith([{ op: 'reader', patch: { castAudio: true } }], expect.objectContaining({ label: 'Let readers hear the cast' }));
+  });
+
+  it('Reader look: with the cast Table read switched off, there is no "Readers hear the cast"', () => {
+    renderTab(recordedDoc(), { caps: { ...CAST_CAPS, tableRead: false } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reader look' }));
+    expect(screen.queryByRole('switch', { name: /Readers hear the cast/ })).toBeNull();
+  });
+
   it('young and simple creators see the entry in plain words', () => {
     renderTab(makeSampleDoc(), { caps: { ...CAST_CAPS, simple: true, youngCreator: true } });
     const entry = screen.getByRole('button', { name: 'Hear your story' });
