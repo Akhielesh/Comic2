@@ -350,7 +350,8 @@ export interface StudioSessionApi {
    * Apply ops atomically, bump rev, emit an `ops` event, schedule persistence. Returns the new doc.
    * `origin`/`label` ride on the ops event (undo labels, "saved by software" attribution).
    */
-  commit(ops: DocOp[], opts?: { origin?: OpsOrigin; label?: string }): ComicDoc;
+  /** VIS-2: `undo` makes the change the person's to undo (shared/comic/undo.ts undoOfCommit; sent only when exact). */
+  commit(ops: DocOp[], opts?: { origin?: OpsOrigin; label?: string; undo?: true | { forward: DocOp[]; inverse: DocOp[]; note?: string } }): ComicDoc;
   emit(event: StudioEvent): void;
   subscribe(listener: StudioEventListener): () => void;
   /** Persist now (end of turn). */

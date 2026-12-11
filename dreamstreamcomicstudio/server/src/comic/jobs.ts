@@ -205,7 +205,9 @@ import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
-import { compileFixPanel, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
+import { compileFixPanel, coversPlan, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
+import { lightLandedOps } from '../../../shared/comic/direct/light.js';
+import { inverseOps as inverseOpsOf, PAID_TAKE_UNDO_NOTE } from '../../../shared/comic/undo.js';
 import { sanitizePicks } from '../../../shared/comic/direct/vocab.js';
 import { targetedPanelIds } from './direct/userSet.js';
 import { enrichPagesQuote } from './actions/consistency.js';
@@ -2950,6 +2952,10 @@ interface ImageJob {
   losslessSave?: boolean;
   /** Extra VersionMeta for the new version (fix_panel: the copied cuts, parts, parentPath). */
   extraMeta?: (doc: ComicDoc) => Partial<VersionMeta>;
+  /** VIS-2: the panels whose light filters this job's landing replaces (a redraw that drew their mood). */
+  lightPanelIds?: string[];
+  /** VIS-2: a directed take: its landing carries its own free Undo under this label (back to the earlier take). */
+  takeUndo?: string;
   /** Page jobs: "Redraw with my layout" — with COMIC_LAYOUT_GUIDE on, the guide is drawn from the page's frames (render_pages.followFrames). */
   followFrames?: boolean;
   /** Called once the image is stored (a scheduled run's `after` dependency with settle 'stored'). */
@@ -3200,6 +3206,37 @@ class RenderRun {
 
   private commit(ops: DocOp[], label?: string) {
     return commitAs(this.ctx, ops, 'job', label);
+  }
+
+  /**
+   * VIS-2 (docs/features/direct.md § Light filters): a fresh drawing of a page drew every panel's light, and a panel
+   * redraw that carried a mood pick drew that panel's, so their free light filters go in the same commit.
+   */
+  private lightLandedOpsFor(job: ImageJob): DocOp[] {
+    if (job.target.kind !== 'page') return [];
+    const page = findPage(this.session.doc, job.target.id);
+    if (!page) return [];
+    if (job.kind === 'page') return lightLandedOps(page);
+    return job.lightPanelIds?.length ? lightLandedOps(page, job.lightPanelIds) : [];
+  }
+
+  /**
+   * VIS-2: a directed take's own Undo: back to the earlier take for free (render_use of the drawing it was made from,
+   * with the light filters it replaced), and Redo brings the new take back. What was spent stays spent; the new take
+   * stays in Versions. Null for any other job, or without a drawing to go back to.
+   */
+  private takeUndoFor(job: ImageJob, newPath: string, parentPath: string | undefined, lightOps: DocOp[]): { label: string; undo: { forward: DocOp[]; inverse: DocOp[]; note: string } } | null {
+    if (!job.takeUndo || job.target.kind !== 'page' || !parentPath || parentPath === newPath) return null;
+    const target = job.target;
+    const at = Date.now();
+    return {
+      label: job.takeUndo,
+      undo: {
+        forward: [{ op: 'render_use', target, path: newPath, at }, ...lightOps],
+        inverse: [...inverseOpsOf(this.session.doc, lightOps), { op: 'render_use', target, path: parentPath, at }],
+        note: PAID_TAKE_UNDO_NOTE
+      }
+    };
   }
 
   /** A spend chip always carries its quote (a tap is the confirmation; a stale quote re-gates instead of overspending). */
@@ -3627,7 +3664,11 @@ class RenderRun {
         return finishFixPanel({ doc, action, drawn, base, box: panelBox, context: PANEL_CROP_CONTEXT, aspect });
       },
       finishRequired: true,
-      extraMeta: (doc) => fixPanelMeta(doc, action, panelBox)
+      extraMeta: (doc) => fixPanelMeta(doc, action, panelBox),
+      // VIS-2: a redraw that drew the person's picks is a directed take: its own free Undo, and a mood pick's light
+      // filter goes when it lands.
+      ...(coversPlan(action) ? { takeUndo: `redraw of panel ${panel.n} on page ${page.n}` } : {}),
+      ...(coversPlan(action) && picks.some((p) => p.startsWith('mood:')) ? { lightPanelIds: [panel.id] } : {})
     };
     await this.run([job], action.mode === 'redraw' ? `Drawing ${where} again` : action.mode === 'extend' ? `Redrawing ${where} to fit` : `Fixing ${where}`, async () => {
       await this.runJob(job);
@@ -4753,6 +4794,8 @@ class RenderRun {
     const aspect = job.panelCrop ? null : this.checkAspect(job, compiled, saved, result.route);
     // The safety verdict is pending until the check lands (the owner sees "Checking…").
     const asset: AssetRef = { ...saved, safety: { pending: true, at: Date.now() } };
+    const lightOps = this.lightLandedOpsFor(job);
+    const take = this.takeUndoFor(job, asset.path, prepared.meta.parentPath ?? getRender(prepared.docAtCompile, job.target)?.asset?.path, lightOps);
     session.commit(
       [
         {
@@ -4773,10 +4816,11 @@ class RenderRun {
           }
         },
         ...(job.landedOps ? job.landedOps() : []),
+        ...lightOps,
         ...this.cellsLandedOps(job, cellsCut, asset.path),
         ...this.lockOps(job, compiled.spec, picked.model, result.modelVersion)
       ],
-      { origin: 'job' }
+      { origin: 'job', ...(take ? { label: take.label, undo: take.undo } : {}) }
     );
     // A scheduled run's next page may start now (settle 'stored'; B7).
     job.onStored?.();
@@ -5620,7 +5664,7 @@ export async function letterPage(
    * is still the page's drawing, the lettering is left exactly as it is and the frames are not detected again (only
    * that panel's pixels changed).
    */
-  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string } } = {}
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string }; undoLabel?: string } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
@@ -5732,7 +5776,11 @@ export async function letterPage(
   // A panel fix leaves the lettering exactly as it is (the frames did not move).
   const ops: DocOp[] = opts.panel ? [] : [{ op: 'balloons', pageId, balloons: mergeBalloons(current, balloons, overlay) }];
   if (qc) ops.unshift({ op: 'render', target: { kind: 'page', id: pageId }, patch: { qc } });
-  if (ops.length) commitAs(ctx, ops, 'job');
+  if (ops.length) {
+    // VIS-2: a free relayout the person started is theirs to undo (the balloons back where they were).
+    if (opts.undoLabel) ctx.session.commit(ops, { origin: 'user', label: opts.undoLabel, undo: true });
+    else commitAs(ctx, ops, 'job');
+  }
   // Ship 2 (B2): a fresh drawing is panelized for free (shadow mode stamps cuts; COMIC_AUTO_PANELIZE may show frames).
   // Never awaited: the page job (and the next page of its chain) never waits on it; tracked so the stream stays open
   // until it lands. It commits only while the page still shows this drawing, and never throws.
@@ -6254,7 +6302,7 @@ async function relayoutBalloons(ctx: StudioContext, pageId: string, opts: RunAct
   const end = activity(ctx, `Placing page ${page.n}'s balloons`, 'free');
   try {
     // A low score is already visible on the page's QC report; no extra message.
-    await letterPage(ctx, page.id, null, ctx.session.abort.signal, () => undefined);
+    await letterPage(ctx, page.id, null, ctx.session.abort.signal, () => undefined, opts?.origin === 'director' ? {} : { undoLabel: `place page ${page.n}'s balloons` });
     end(true);
   } catch (err) {
     end(false);

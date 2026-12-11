@@ -19,6 +19,7 @@
 // is refused with 409 LIMIT (server work — renders, spend, messages — always lands).
 
 import { respectUserSet, type UserSetTurn } from './direct/userSet.js';
+import { undoOfCommit } from '../../../shared/comic/undo.js';
 import { randomUUID } from 'node:crypto';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { HELLO_DRAFTS_MAX, STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../../shared/comic/events.js';
@@ -683,12 +684,15 @@ export class StudioSession implements StudioSessionApi {
    * Throws StudioError LIMIT (409) only for a user/director edit that would push the doc past
    * DOC_LIMITS.docBytesMax; job commits (paid renders, spend, messages) always land.
    */
-  commit(rawOps: DocOp[], opts?: { origin?: OpsOrigin; label?: string }): ComicDoc {
+  commit(rawOps: DocOp[], opts?: { origin?: OpsOrigin; label?: string; undo?: true | { forward: DocOp[]; inverse: DocOp[]; note?: string } }): ComicDoc {
     if (!Array.isArray(rawOps) || !rawOps.length) return this.current;
     const ops = enforceDocLimits(this.current, opts?.origin === 'director' ? this.keepUserSet(rawOps) : rawOps);
     if (!ops.length) return this.current;
     const at = this.now();
     const before = this.current;
+    // VIS-2: a change the person can undo although the server made it (a free action they started, a directed take):
+    // the ops event carries its Undo only when it is exact (shared/comic/undo.ts undoOfCommit).
+    const undo = opts?.undo ? undoOfCommit(before, ops, opts.undo, opts.label ?? '') : null;
     const next = applyOps(before, ops, at);
     const opsBytes = JSON.stringify(ops).length;
     this.checkSize(next, opsBytes, opts?.origin);
@@ -701,7 +705,8 @@ export class StudioSession implements StudioSessionApi {
       rev: this.current.rev,
       ops,
       ...(opts?.origin ? { origin: opts.origin } : {}),
-      ...(opts?.label ? { label: opts.label } : {})
+      ...(opts?.label ? { label: opts.label } : {}),
+      ...(undo ? { undo } : {})
     });
     this.scheduleSave(this.saveDebounceMs);
     // History bookkeeping (synchronous; never throws into the commit).

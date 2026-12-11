@@ -173,7 +173,9 @@ export function fixPanelMeta(doc: ComicDoc, action: FixPanelAction, box?: Box): 
     aspect: parent.aspect,
     parts,
     ...(specHash ? { specHash } : {}),
-    qc: pendingPanelCheck(parent.qc, panel.n)
+    qc: pendingPanelCheck(parent.qc, panel.n),
+    // VIS-2: a directed take (it drew the person's picks): the Change card and the take's own Undo read it.
+    ...(coversPlan(action) ? { change: { kind: 'direct' as const, panelIds: [panel.id], picks: sanitizePicks(action.picks) } } : {})
   };
 }
 
