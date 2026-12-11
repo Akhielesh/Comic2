@@ -444,6 +444,16 @@ copy of the page, a new version. The lettering stays exactly as it was, and Undo
 - **The reader:** no entry here. A tap there turns the page; VIS-1's Panel sheet takes `PanelFixes` as its Fix tab
   (never two sheets for one tap).
 
+**A page shown in its frames** (`artMode: 'panels'`: drawn into its layout's cells, or made editable). Each frame shows
+its panel's cut of the drawing, so a fix inside that cut is exactly what the frame shows. A panel there can be fixed
+when its cut is confirmed: the layout guide's cuts on a page that followed its cells (ok or loose; page-compositions.md
+§ 11), or cuts the person confirmed. Its target on the board and its dashed outline in the editor sit on the frame the
+person sees (shared `panelShownBox`); the fix changes the cut. Each case that can't is refused in words, with "Mark an
+area" as the way: a shaped cell ("This panel is not rectangular."), a page whose guide said off or whose cuts need
+review, a panel showing its own or a repositioned picture, and cuts the app only estimated, detected or read from the
+page check ("This panel's edges on the drawing aren't confirmed yet."). A page made editable keeps its cuts' source, so
+it is fixable when they were the person's or the guide's.
+
 **The quick fixes** (`components/comicstudio/layout/PanelFixes.tsx`, one self-contained component in a lazy chunk;
 props `studio, pageId, panelId, byok, prices`). The chips come from shared `quickFixesFor` in this order:
 
@@ -531,8 +541,13 @@ The fix's instruction is screened like an edit's (`routes/comic.ts actionInputTe
 - `layout/panelFixModel.test.ts`: the pure states (landed while the page draws again, stopped while the sheet was
   closed, a finished fix never reading another panel's drawing as its own).
 - `board/PageEditor.test.tsx`: the editor block; a panel without checked edges says why once.
+- `shared/comic/panelEdit.test.ts` § a page shown in its frames: guide and user cuts fixable on rectangular cells, the
+  target on the frame, and every refusal (a shaped cell, off or mismatched cuts, a repositioned or separate picture,
+  estimated, detected or vision cuts). `PanelFixes.test.tsx`: the board's targets on the frames.
 - `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0`.
-- Server: `jobs.panelFix.test.ts` (with edges from the page check alone, and a page with no stored shape),
+- Server: `jobs.panelFix.test.ts` (with edges from the page check alone, a page with no stored shape, and a page shown in
+  its frames: only that panel's pixels change, the page keeps its frames and the guide's cuts, and detected cuts are
+  refused before any spend),
   `prompts.panelFix.test.ts`, `panelize/raster.test.ts` (golden crop and paste geometry), `routes/comic.routes.test.ts`
   (a blocked tap's `done` carries `refused`), and shared `panelFix.test.ts` (client quote equals server quote; the
   pending report).
@@ -541,7 +556,9 @@ The fix's instruction is screened like an edit's (`routes/comic.ts actionInputTe
 
 - More than one panel from the UI: one panel per tap. A Director ask about several panels gates each one.
 - Mode `draw`: refused with a reason. Mode `extend` landed with LAY-3 (§12, "Redraw panel N to fit").
-- Guessing a panel's edges: the editor's marked-area edit stays the way to fix a panel without checked edges.
+- Guessing a panel's edges: the editor's marked-area edit stays the way to fix a panel without checked edges. On a page
+  shown in its frames that includes cuts the app only estimated, detected or read from the page check: the frame shows
+  them, but nothing confirmed they follow the drawn panel.
 
 ## 12. Layout mode (LAY-3, release 4)
 

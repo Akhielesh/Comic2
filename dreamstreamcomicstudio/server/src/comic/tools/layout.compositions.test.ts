@@ -8,13 +8,16 @@ import { candidatesFor } from '../../../../shared/comic/composition/choose.js';
 import { COMPOSITIONS, drawableFor } from '../../../../shared/comic/composition/catalog.js';
 import { layoutChangeIsCurrent, undoLayoutChange } from '../../../../shared/comic/composition/change.js';
 import { isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
-import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
+import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { buildTurnToolset, createDirectorTurn, GROUP_HINTS } from '../tools.js';
 import { MAX_TOOLS_PER_TURN } from '../extensions.js';
-import { sanitizeFormatPatch } from '../jobs.js';
+import { sanitizeFormatPatch, sanitizePatchOps } from '../jobs.js';
 import { toolGroups } from './index.js';
-import { arrangeBookTool, layoutSummaryLines, layoutToolGroup, setPageLayoutTool, shuffleLayoutTool } from './layout.js';
+import { arrangeBookTool, LAYOUTS_OFF, layoutSummaryLines, layoutToolGroup, setPageDesignTool, setPageLayoutTool, shuffleLayoutTool } from './layout.js';
+
+/** Composed pages on (COMIC_COMPOSED_PAGES): the layout tools are for those accounts alone. */
+const CAPS_ON: StudioCaps = { ...DEFAULT_CAPS, composedPages: true };
 
 const composedDoc = (): ComicDoc => {
   const doc = plannedDoc();
@@ -35,7 +38,7 @@ const drawing = (doc: ComicDoc, n: number, status: 'queued' | 'rendering' = 'ren
   pages: doc.pages.map((p) => (p.n === n ? { ...p, render: { ...p.render, status, history: [] } } : p))
 });
 
-const setup = (doc: ComicDoc = composedDoc(), userText = 'lay out page 2 as something bigger', caps = DEFAULT_CAPS) => {
+const setup = (doc: ComicDoc = composedDoc(), userText = 'lay out page 2 as something bigger', caps: StudioCaps = CAPS_ON) => {
   const session = newSession(doc);
   const ctx = testContext(session, { caps });
   const turn = createDirectorTurn({ userText });
@@ -47,7 +50,7 @@ const cardsOf = (cards: Card[]): LayoutChangeCard[] => cards.filter((c): c is La
 describe('when the layout tools are offered', () => {
   it('only on a turn about layouts (or one panel of a drawn page), on a book with pages, never handmade', () => {
     const { ctx } = setup();
-    const on = (userText: string, doc = composedDoc()) => !!layoutToolGroup.when?.(testContext(newSession(doc)), createDirectorTurn({ userText }));
+    const on = (userText: string, doc = composedDoc()) => !!layoutToolGroup.when?.(testContext(newSession(doc), { caps: CAPS_ON }), createDirectorTurn({ userText }));
     expect(on('shuffle page 2')).toBe(true);
     expect(on('make the pages more cinematic')).toBe(true);
     expect(on('a splash page for the reveal')).toBe(true);
@@ -78,7 +81,7 @@ describe('when the layout tools are offered', () => {
   it('a fix-panel turn carries fix_panel alone and a layout turn the three layout tools, each with its own rule', () => {
     const doc = drawn(composedDoc(), 1);
     const halves = (userText: string) => {
-      const ctx = testContext(newSession(doc));
+      const ctx = testContext(newSession(doc), { caps: CAPS_ON });
       const turn = createDirectorTurn({ userText });
       const names = layoutToolGroup.tools(ctx, turn).map((t) => t.spec.function.name);
       return { names, rules: layoutToolGroup.promptRules?.(doc, ctx) ?? '', lines: layoutToolGroup.summaryLines?.(doc, turn) ?? [] };
@@ -102,6 +105,60 @@ describe('when the layout tools are offered', () => {
       expect(t.cost).toBe('free');
       expect(t.spec.function.description.startsWith('FREE — ')).toBe(true);
     }
+  });
+});
+
+describe('with composed pages off (COMIC_COMPOSED_PAGES)', () => {
+  it('a layout turn offers no layout tool, no layout rule and no family line; a fix-panel turn keeps fix_panel', () => {
+    const doc = drawn(composedDoc(), 1);
+    const off = (userText: string) => {
+      const ctx = testContext(newSession(doc), { caps: DEFAULT_CAPS });
+      const turn = createDirectorTurn({ userText });
+      const when = !!layoutToolGroup.when?.(ctx, turn);
+      const set = buildTurnToolset(ctx, turn, toolGroups());
+      return { when, names: set.tools.map((t) => t.spec.function.name), rules: set.promptRules.join('\n'), lines: set.summaryLines };
+    };
+    for (const text of ['shuffle page 2', 'make the pages more cinematic', 'a splash page for the reveal', 'rearrange the pages']) {
+      const o = off(text);
+      expect(o.when, text).toBe(false);
+      for (const name of ['set_page_layout', 'shuffle_layout', 'arrange_book', 'set_page_design']) expect(o.names, text).not.toContain(name);
+      expect(o.rules, text).not.toContain('PAGE LAYOUTS');
+      expect(o.lines.some((l) => l.startsWith('Page family: ')), text).toBe(false);
+    }
+    const fix = off('redraw page 1 panel 2, the hands are wrong');
+    expect(fix.names).toContain('fix_panel');
+    expect(fix.names).not.toContain('arrange_book');
+    expect(fix.rules).not.toContain('PAGE LAYOUTS');
+    // The group seated with no half named (its fallback) and the rules read without this turn's halves: no layout half.
+    const ctx = testContext(newSession(doc), { caps: DEFAULT_CAPS });
+    expect(layoutToolGroup.tools(ctx, createDirectorTurn({ userText: '' })).map((t) => t.spec.function.name)).toEqual(['fix_panel']);
+    expect(layoutToolGroup.promptRules?.(doc, testContext(newSession(doc), { caps: DEFAULT_CAPS })) ?? '').not.toContain('PAGE LAYOUTS');
+    expect(layoutToolGroup.summaryLines?.(doc, createDirectorTurn({ userText: 'shuffle page 2' })) ?? []).toEqual([]);
+  });
+
+  it('every layout and design tool refuses in words and changes nothing, so no book gets a family its own controls cannot change', async () => {
+    for (const doc of [plannedDoc(), composedDoc()]) {
+      const { session, ctx, turn } = setup(doc, 'make the pages cinematic', DEFAULT_CAPS);
+      const before = session.doc;
+      expect(await arrangeBookTool(ctx, turn).execute({ family: 'cinematic', variety: 'bold' })).toBe(LAYOUTS_OFF);
+      expect(await setPageLayoutTool(ctx, turn).execute({ pages: [2], feel: 'reveal' })).toBe(LAYOUTS_OFF);
+      expect(await shuffleLayoutTool(ctx, turn).execute({ page: 2 })).toBe(LAYOUTS_OFF);
+      expect(await setPageDesignTool(ctx, turn).execute({ original: 'Hat Shop', layouts: true })).toBe(LAYOUTS_OFF);
+      expect(session.doc).toBe(before);
+      expect(cardsOf(turn.cards)).toHaveLength(0);
+    }
+    expect(LAYOUTS_OFF).not.toMatch(/\$|¢/);
+  });
+
+  it("a client patch can't give a book its first family; a family change on a composed book and the Undo that clears one still pass", () => {
+    const by = (caps: StudioCaps) => ({ userId: 'u_layout_test', caps, rating: 'PG-13' as const, now: 1 });
+    const first = [{ op: 'format', patch: { layoutFamily: 'cinematic', layoutVariety: 'bold' } }];
+    expect(() => sanitizePatchOps(plannedDoc(), first, by(DEFAULT_CAPS))).toThrow(/Page layouts are not on/);
+    expect(sanitizePatchOps(plannedDoc(), first, by(CAPS_ON))).toEqual([{ op: 'format', patch: { layoutFamily: 'cinematic', layoutVariety: 'bold' } }]);
+    // A variety alone, the Undo of a first family (null) and a change on a book that already has one: today's.
+    expect(sanitizePatchOps(plannedDoc(), [{ op: 'format', patch: { layoutVariety: 'steady' } }], by(DEFAULT_CAPS))).toHaveLength(1);
+    expect(sanitizePatchOps(composedDoc(), [{ op: 'format', patch: { layoutFamily: null, layoutVariety: null } }], by(DEFAULT_CAPS))).toHaveLength(1);
+    expect(sanitizePatchOps(composedDoc(), [{ op: 'format', patch: { layoutFamily: 'classic' } }], by(DEFAULT_CAPS))).toHaveLength(1);
   });
 });
 
@@ -233,7 +290,7 @@ describe('arrange_book', () => {
   });
 
   it('a kids book keeps calm families and never goes bold', async () => {
-    const kidsCaps = { ...DEFAULT_CAPS, youngCreator: true as const };
+    const kidsCaps = { ...CAPS_ON, youngCreator: true as const };
     const { session, ctx, turn } = setup(composedDoc(), 'make the pages more action', kidsCaps);
     const refused = await arrangeBookTool(ctx, turn).execute({ family: 'action' });
     expect(refused).toContain('This book keeps calm pages');
@@ -245,7 +302,7 @@ describe('arrange_book', () => {
   });
 
   it('a kids strip keeps its own Strip family: a change of variety alone and Strip itself both work', async () => {
-    const kidsCaps = { ...DEFAULT_CAPS, youngCreator: true as const };
+    const kidsCaps = { ...CAPS_ON, youngCreator: true as const };
     const strip: ComicDoc = { ...composedDoc(), format: { ...composedDoc().format, kind: 'strip', layoutFamily: 'strip', layoutVariety: 'steady' } };
     const { session, ctx, turn } = setup(strip, 'make the pages more varied', kidsCaps);
     const varied = await arrangeBookTool(ctx, turn).execute({ variety: 'varied' });
@@ -267,7 +324,7 @@ describe('arrange_book', () => {
 
 describe('the conflict guard', () => {
   it("holds the Director's layout for a page the person re-laid mid-turn, and says so", async () => {
-    const caps = { ...DEFAULT_CAPS, liveAgent: { queue: false, steer: false, conflicts: true } };
+    const caps = { ...CAPS_ON, liveAgent: { queue: false, steer: false, conflicts: true } };
     const { session, ctx, turn } = setup(composedDoc(), 'shuffle page 2', caps);
     turn.startRev = session.doc.rev;
     const entry = candidatesFor(session.doc, 3)[0].entry;

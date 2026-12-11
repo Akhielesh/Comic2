@@ -2,6 +2,7 @@
 // after wave 1: every feature group, action and sanitizer is real now (P2-AMEND rewrote the wave-0
 // "stub" assertions into checks of the real wiring; the merge rules are still tested with fakes).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
 import { createEmptyDoc, type ComicDoc } from '../../../shared/comic/doc.js';
 import { CLIENT_PATCHABLE_OPS, NON_SPEND_ACTION_TYPES, SPEND_ACTION_TYPES, type DocOp } from '../../../shared/comic/ops.js';
 import { ACTION_HANDLERS, CORE_ACTION_TYPES, actionHandlerFor } from './actions/index.js';
@@ -70,8 +71,10 @@ describe('tool registry', () => {
   it('every feature group is real: its own non-core tools, each with an activity label, and well-formed rules/lines', () => {
     const turn = createDirectorTurn();
     const owner = new Map<string, string>();
-    for (const doc of [plannedDoc(), createEmptyDoc('proj-1')]) {
-      const ctx = testContext(newSession(doc));
+    // Each doc with composed pages off and on: the layout group's layout and design halves ride on that flag alone
+    // (page-compositions.md § 11), and these docs have no drawn page for its fix_panel half.
+    for (const [doc, caps] of [plannedDoc(), createEmptyDoc('proj-1')].flatMap((d) => [DEFAULT_CAPS, { ...DEFAULT_CAPS, composedPages: true }].map((c) => [d, c] as const))) {
+      const ctx = testContext(newSession(doc), { caps });
       for (const g of toolGroups()) {
         const names = directorToolNames(g.tools(ctx, turn));
         for (const name of names) {

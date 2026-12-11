@@ -77,8 +77,11 @@ export function libraryChoices(doc: ComicDoc, kids: boolean): DesignChoice[] {
 }
 
 /** "Use its layouts too" after an Original's design (LAY-5): its layout family and variety, when the book can take
- *  that family and does not already wear it (a handmade book or a webtoon never gets here: it has no design). */
-export function libraryLayoutsOffer(doc: ComicDoc, kids: boolean): { id: OriginalDesignId; family: LayoutFamilyId; variety: LayoutVariety; title: string } | undefined {
+ *  that family and does not already wear it (a handmade book or a webtoon never gets here: it has no design). Only with
+ *  composed pages on (`layoutsOn`): off, a book that kept its design may still open the sheet, and the server refuses
+ *  every new layout, so the button would be a dead one. */
+export function libraryLayoutsOffer(doc: ComicDoc, kids: boolean, layoutsOn: boolean): { id: OriginalDesignId; family: LayoutFamilyId; variety: LayoutVariety; title: string } | undefined {
+  if (!layoutsOn) return undefined;
   const id = currentDesignId(doc);
   if (!isLibraryDesign(id)) return undefined;
   const o = ORIGINAL_DESIGNS[id];

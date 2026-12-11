@@ -67,7 +67,8 @@ function LayoutSheetScene() {
   const byok = who === 'key';
   const [init] = useState<QaSceneInit>(() => {
     if (!byok) publishAllowanceStatus(QA_ALLOWANCE);
-    return { doc: layoutSceneDoc({ drawn, view }), tab: 'pages', caps: { ...(byok ? { byok: true } : {}), ...(kids ? { youngCreator: true as const } : {}) } };
+    // Composed pages on, as for everyone who can reach the Layout button and the family row (they hide with it off).
+    return { doc: layoutSceneDoc({ drawn, view }), tab: 'pages', caps: { composedPages: true, ...(byok ? { byok: true } : {}), ...(kids ? { youngCreator: true as const } : {}) } };
   });
   const studio = useQaController(init);
   const card = useMemo(() => {

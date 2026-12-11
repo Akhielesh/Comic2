@@ -9,7 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
 import type { Page } from '../../../shared/comic/doc';
 import type { PriceBook } from '../../../shared/comic/modelLock';
-import { panelEditBounds } from '../../../shared/comic/panelEdit';
+import { panelEditBounds, panelShownBox } from '../../../shared/comic/panelEdit';
 import { FOCUS_RING, Z } from '../../chat/studioDesign';
 import type { StudioController } from '../types';
 import { PanelFixHost } from './PanelFixHost';
@@ -42,7 +42,11 @@ export const pickHint = (missing: number[], total: number, compact = false): str
 };
 
 const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, byok, prices, onClose, initialPanelId, compact = false }) => {
-  const targets = page.panels.map((panel) => ({ panel, bounds: panelEditBounds(page, panel.n) }));
+  const targets = page.panels.map((panel) => {
+    const bounds = panelEditBounds(page, panel.n);
+    // A page shown in its frames: the target sits on the frame (what the card shows), not on the cut of the drawing.
+    return { panel, bounds, shown: bounds.ok ? panelShownBox(page, panel.n, bounds.box) : undefined };
+  });
   const missing = targets.filter((t) => !t.bounds.ok).map((t) => t.panel.n);
   const [openId, setOpenId] = useState<string | null>(initialPanelId && page.panels.some((p) => p.id === initialPanelId) ? initialPanelId : null);
   const anchorRef = useRef<HTMLElement | null>(null);
@@ -77,8 +81,8 @@ const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, byok, pri
         }
       }}
     >
-      {targets.map(({ panel, bounds }) =>
-        bounds.ok ? (
+      {targets.map(({ panel, shown }) =>
+        shown ? (
           <button
             key={panel.id}
             type="button"
@@ -90,7 +94,7 @@ const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, byok, pri
               anchorRef.current = e.currentTarget;
               setOpenId(panel.id);
             }}
-            style={{ left: pct(bounds.box.x), top: pct(bounds.box.y), width: pct(bounds.box.w), height: pct(bounds.box.h) }}
+            style={{ left: pct(shown.x), top: pct(shown.y), width: pct(shown.w), height: pct(shown.h) }}
             className={cn(
               'absolute rounded-[var(--ds-radius-sm)] border-2 border-dashed border-[var(--ds-ink)] bg-transparent hover:bg-[var(--ds-hover)]',
               openId === panel.id && 'border-solid bg-[var(--ds-hover)]',
