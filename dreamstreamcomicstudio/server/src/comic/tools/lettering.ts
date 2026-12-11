@@ -12,6 +12,7 @@
 
 import { findPage, resolveCharacter, type Balloon, type ComicDoc, type Line, type LineKind, type Page } from '../../../../shared/comic/doc.js';
 import { languageSpec } from '../../../../shared/comic/languages.js';
+import { languageName } from '../../../../shared/appLanguage.js';
 import { PRO_EDIT_OPS_PATCHABLE, applyOps, type DocOp } from '../../../../shared/comic/ops.js';
 import { placeLine } from '../../../../shared/comic/dialogue/placement.js';
 import type { Placement } from '../../../../shared/comic/dialogue/types.js';
@@ -185,7 +186,7 @@ const buildStylePatch = (raw: unknown, current: LetterStyle, soundLanguage?: str
     if (soundLanguage === undefined) p.sfxEffect = effect;
     else {
       if (!sfxStyleSupports(effect, soundLanguage)) {
-        const language = languageSpec(soundLanguage)?.english ?? 'this script';
+        const language = languageSpec(soundLanguage) ? languageName(soundLanguage) : 'this script';
         throw toolArgError(`${sfxStyleOf(effect).label} would separate joined letters in ${language}. Try Filled, Outlined or Shadow.`);
       }
       effectDefaults = sfxStylePatch(effect, current);

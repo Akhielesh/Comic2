@@ -20,6 +20,7 @@ import type { ComicDoc, EditionTextField, GlossaryTerm, Line, TextTranslation, T
 import { trashOf } from '../../../../shared/comic/doc.js';
 import { i18nOf, lineSourceHash, normalizeSource, textSourceHash } from '../../../../shared/comic/i18n.js';
 import { languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
+import { languageName } from '../../../../shared/appLanguage.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { editionTextSource } from '../../../../shared/comic/translationPlan.js';
@@ -54,7 +55,7 @@ const editionLang = (doc: ComicDoc, raw: unknown): string => {
 
 const existingEdition = (doc: ComicDoc, raw: unknown): string => {
   const lang = editionLang(doc, raw);
-  if (!i18nOf(doc).editions[lang]) throw bad(`There is no ${languageSpec(lang)?.english || lang} translation yet.`);
+  if (!i18nOf(doc).editions[lang]) throw bad(`There is no ${languageName(lang)} translation yet.`);
   return lang;
 };
 

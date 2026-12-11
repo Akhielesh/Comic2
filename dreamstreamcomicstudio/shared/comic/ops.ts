@@ -435,8 +435,10 @@ export type SpendAction =
   /** Table read: the cast records the edition's lines that are missing or changed (only after Approve on the sheet that
    *  shows the cost; never from a Director turn or a plan of work). */
   | ({ type: 'table_read'; lang: string } & Quoted)
-  /** Table read: these recorded lines done again (a small direct ask that states its cost; flagged lines). */
-  | ({ type: 'table_read_redo'; lang: string; keys: string[] } & Quoted)
+  /** Table read: these recorded lines done again (a small direct ask that states its cost; flagged lines). `takes`: the
+   *  recording (its `at`) each one replaces, as the tap saw it; a line recorded again since is left alone and costs
+   *  nothing (a second tap, or a tap after a dropped connection, never pays twice). */
+  | ({ type: 'table_read_redo'; lang: string; keys: string[]; takes?: Record<string, number> } & Quoted)
   /** Handmade Books: the verbatim storyboard (every one of the child's words, in order, each scene on a new page),
    *  `pages` long (default: the book's balanced length). A small text step asked for directly, like handmade_read. */
   | ({ type: 'handmade_plan'; pages?: number } & Quoted)

@@ -10,7 +10,8 @@
 
 import { newId, type Card, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { editionReadiness } from '../../../../shared/comic/i18n.js';
-import { languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
+import { sameLanguage } from '../../../../shared/comic/languages.js';
+import { languageName } from '../../../../shared/appLanguage.js';
 import { buildShareUrl, type PublishRequest } from '../../../../shared/comic/publication.js';
 import { COMICS_ORIGIN } from '../../../../services/productHost.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
@@ -23,7 +24,7 @@ import { youngCreatorOf } from '../../../../shared/comic/capabilities.js';
 import { youngPersonIn } from '../../../../shared/comic/voiceDoc.js';
 
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
-const langName = (l: string) => languageSpec(l)?.english || l;
+const langName = (l: string) => languageName(l);
 
 const isLive = (doc: ComicDoc) => !!doc.publication && doc.publication.status === 'live' && !!doc.publication.slug;
 

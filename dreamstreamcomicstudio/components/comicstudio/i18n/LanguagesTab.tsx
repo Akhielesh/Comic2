@@ -94,7 +94,7 @@ function LanguagePicker({ doc, exclude, onPick }: { doc: ComicDoc; exclude: Set<
               key={l.code}
               type="button"
               onClick={() => onPick(l.code)}
-              title={l.english}
+              title={languageName(l.code)}
               className={`inline-flex min-h-[36px] max-w-full items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 text-[13px] text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:min-h-[44px] motion-reduce:transition-none`}
             >
               <LanguageName code={l.code} className="break-words" ownClassName="text-[11.5px] text-[var(--ds-muted)]" />
@@ -180,7 +180,7 @@ function SourceLanguage({ studio, doc }: { studio: StudioController; doc: ComicD
               <option value="">Choose…</option>
               {LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.endonym === l.english ? l.english : `${l.english} — ${l.endonym}`}
+                  {ownLanguageName(l.code) ? `${languageName(l.code)} — ${ownLanguageName(l.code)}` : languageName(l.code)}
                 </option>
               ))}
             </select>
@@ -190,31 +190,31 @@ function SourceLanguage({ studio, doc }: { studio: StudioController; doc: ComicD
               <GhostButton
                 size="sm"
                 disabled={hasEdition || otherScript}
-                title={hasEdition ? `There is a ${t.english} translation — make it the original instead.` : undefined}
+                title={hasEdition ? `There is a ${languageName(t.code)} translation — make it the original instead.` : undefined}
                 onClick={() => {
-                  void studio.patch([{ op: 'format', patch: { language: t.code } }], { label: `Comic language: ${t.english}` });
+                  void studio.patch([{ op: 'format', patch: { language: t.code } }], { label: `Comic language: ${languageName(t.code)}` });
                   setOpen(false);
                 }}
                 className="justify-start whitespace-normal text-left coarse:min-h-[44px]"
               >
-                The lines are already in {t.english} — just relabel (free)
+                The lines are already in {languageName(t.code)} — just relabel (free)
               </GhostButton>
               {otherScript && (
                 <p className="text-[12px] leading-snug text-[var(--ds-muted)]">
-                  The lines are written in {source?.english || 'another language'}, not {t.english}. Add {t.english} as a translation below, then make it the original — relabelling would only mislabel them.
+                  The lines are written in {source ? languageName(source.code) : 'another language'}, not {languageName(t.code)}. Add {languageName(t.code)} as a translation below, then make it the original — relabelling would only mislabel them.
                 </p>
               )}
               <GhostButton
                 size="sm"
                 disabled={!complete}
-                title={!complete ? `Translate everything into ${t.english} first.` : undefined}
+                title={!complete ? `Translate everything into ${languageName(t.code)} first.` : undefined}
                 onClick={() => {
                   void studio.act({ type: 'swap_source_language', lang: t.code });
                   setOpen(false);
                 }}
                 className="justify-start whitespace-normal text-left coarse:min-h-[44px]"
               >
-                Make the {t.english} translation the original (free{complete ? '' : ' once it is complete'})
+                Make the {languageName(t.code)} translation the original (free{complete ? '' : ' once it is complete'})
               </GhostButton>
             </div>
           )}
@@ -293,7 +293,7 @@ function LetteringNotices({ studio, doc }: { studio: StudioController; doc: Comi
     notices.push(
       <div key="cover" className="space-y-2">
         <p>
-          The cover title is painted in {languageSpec(doc.format.language)?.english || 'the original language'}. A textless cover with an editable title costs {amountInSentence(cost.approx(usd))} once; every language's title is free after that. (Optional — the reader shows the translated title either way.)
+          The cover title is painted in {languageSpec(doc.format.language) ? languageName(doc.format.language) : 'the original language'}. A textless cover with an editable title costs {amountInSentence(cost.approx(usd))} once; every language's title is free after that. (Optional — the reader shows the translated title either way.)
         </p>
         {confirming === 'cover' ? (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Confirm the cover redraw">
@@ -357,7 +357,7 @@ function EditionRow({ studio, doc, lang, quote, quoteLoading, onReview }: { stud
             <LanguageName code={lang} ownClassName="ml-1.5 text-[12.5px] font-normal text-[var(--ds-muted)]" />
           </p>
           <div className="mt-1.5 flex items-center gap-2">
-            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--ds-well-strong)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${spec.english}: ${pct}% translated`}>
+            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--ds-well-strong)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${languageName(spec.code)}: ${pct}% translated`}>
               <div className="h-full rounded-full bg-[var(--ds-accent)]" style={{ width: `${pct}%` }} />
             </div>
             <span className="shrink-0 text-[12px] tabular-nums text-[var(--ds-muted)]">{p.done}/{p.total}</span>
@@ -407,7 +407,7 @@ function EditionRow({ studio, doc, lang, quote, quoteLoading, onReview }: { stud
           <select
             value={edition.register}
             onChange={(e) => void studio.patch([{ op: 'edition', lang, patch: { register: e.target.value as TranslationRegister } }], { label: 'Translation voice' })}
-            aria-label={`${spec.english} register (applies to new translations)`}
+            aria-label={`${languageName(spec.code)} register (applies to new translations)`}
             title="Applies to new translations"
             className="h-8 min-w-0 max-w-[11rem] rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-1.5 text-[12px] text-[var(--ds-ink)] coarse:h-11 coarse:text-[16px]"
           >
@@ -419,9 +419,9 @@ function EditionRow({ studio, doc, lang, quote, quoteLoading, onReview }: { stud
           </select>
         </label>
         {removing ? (
-          <span className="inline-flex flex-wrap items-center gap-2" role="group" aria-label={`Remove ${spec.english}`}>
-            <span className="text-[12px]">Remove the {spec.english} translation?</span>
-            <GhostButton size="xs" tone="danger" className="coarse:h-11" onClick={() => void studio.patch([{ op: 'edition', lang, patch: null }], { label: `Remove ${spec.english}` })}>
+          <span className="inline-flex flex-wrap items-center gap-2" role="group" aria-label={`Remove ${languageName(spec.code)}`}>
+            <span className="text-[12px]">Remove the {languageName(spec.code)} translation?</span>
+            <GhostButton size="xs" tone="danger" className="coarse:h-11" onClick={() => void studio.patch([{ op: 'edition', lang, patch: null }], { label: `Remove ${languageName(spec.code)}` })}>
               Remove
             </GhostButton>
             <GhostButton size="xs" className="coarse:h-11" onClick={() => setRemoving(false)}>
@@ -432,7 +432,7 @@ function EditionRow({ studio, doc, lang, quote, quoteLoading, onReview }: { stud
           <button
             type="button"
             onClick={() => setRemoving(true)}
-            aria-label={`Remove the ${spec.english} translation`}
+            aria-label={`Remove the ${languageName(spec.code)} translation`}
             className={`ml-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING} coarse:h-11 coarse:w-11`}
           >
             <Trash2 className="h-4 w-4" aria-hidden />
@@ -584,7 +584,7 @@ export const LanguagesTab: React.FC<{ studio: StudioController }> = ({ studio })
                     <span key={code} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--ds-raised)] py-1 pl-3 pr-1 text-[13px] shadow-sm">
                       <span className="break-words">{languageName(code)}</span>
                       {q && <span className="text-[11.5px] tabular-nums text-[var(--ds-muted)]">{cost.approx(q.usd)}</span>}
-                      <button type="button" aria-label={`Remove ${s.english}`} onClick={() => setPending((p) => p.filter((x) => x !== code))} className={`inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11`}>
+                      <button type="button" aria-label={`Remove ${languageName(code)}`} onClick={() => setPending((p) => p.filter((x) => x !== code))} className={`inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11`}>
                         <X className="h-3.5 w-3.5" aria-hidden />
                       </button>
                     </span>

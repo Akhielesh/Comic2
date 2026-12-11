@@ -1,6 +1,7 @@
 // The owner's cast Table read on the client (TR-1; docs/features/table-read.md). Pure: what the sheet shows for an
 // edition (shared tableReadStatus: the cast, the lines, what is current, changed or missing), what Approve costs (the one
-// price function, shared priceBook estimateTableRead), and which recording the reader plays for a spoken line.
+// price function, shared priceBook estimateTableRead), and which recording the reader plays for a spoken line (signed
+// one line at a time, just ahead of it).
 
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { estimateTableRead } from '../../../shared/comic/priceBook';
@@ -18,7 +19,7 @@ import {
   type TableReadVoice
 } from '../../../shared/comic/tableRead';
 import type { StudioController } from '../types';
-import { tableReadLineKey, type NarrationLine } from '../immersive/narration';
+import { tableReadLineKey, type ClipSource, type NarrationLine } from '../immersive/narration';
 
 export type TableReadState = 'offer' | 'ready' | 'changed' | 'recording';
 
@@ -61,9 +62,9 @@ export const tableReadView = (doc: ComicDoc, lang: string, opts: { byok?: boolea
   };
 };
 
-/** The quote of "Do these lines again" for these flagged line keys (they must have a recording to redo). */
-export const redoQuote = (doc: ComicDoc, lang: string, keys: readonly string[], byok: boolean, model?: string): { keys: string[]; usd: number } => {
-  const status = tableReadStatus(doc, lang);
+/** The quote of "Do these lines again" for these flagged line keys (they must have a recording to redo), on the edition's
+ *  status the caller already has (no second walk of the script). */
+export const redoQuote = (doc: ComicDoc, status: TableReadStatus, keys: readonly string[], byok: boolean, model?: string): { keys: string[]; usd: number } => {
   const recorded = new Set(Object.keys(doc.tableRead?.editions[status.lang]?.clips ?? {}));
   const want = new Set(keys.filter((k) => recorded.has(k)));
   const inOrder = status.script.filter((l) => want.has(l.key)).map((l) => l.key);
@@ -77,29 +78,34 @@ export const tableReadAvailable = (doc: ComicDoc | null | undefined, caps: Studi
 export const tableReadNoKey = (caps: StudioController['caps']): boolean => caps?.tableReadKey === false;
 
 /**
- * The reader's lookup: the current recording of a spoken line in this edition, with a playable URL from the studio's
- * signer (urlFor asks for any it has not signed yet). `pending`: recordings exist but none is signed yet (a reader
- * opened to listen waits for them).
+ * The owner's reader's lookup of the cast's recordings in this edition (a ClipSource). `has` only looks; `clipFor` asks
+ * the studio's signer for that one line's link (urlFor), so only what is about to play is signed (the narrator asks for
+ * the line in hand and the next few), never the whole book at once, and only those are renewed while the reader is
+ * open. A line whose link is not signed yet, or has run out (the reader paused for a while), is `pending`: the narrator
+ * waits on it rather than skipping it or reading it with the device's voice. A recording the signer gave up on
+ * (`gaveUp`: the server declined it) is no recording: the device reads that line.
  */
 export const clipLookup = (
   doc: ComicDoc,
   status: TableReadStatus,
-  urlFor: StudioController['urlFor']
-): { clipFor(line: NarrationLine): { key: string; url: string } | undefined; pending: boolean; count: number } => {
+  urlFor: StudioController['urlFor'],
+  gaveUp?: (path: string) => boolean
+): ClipSource & { count: number } => {
   const clips = doc.tableRead?.editions[status.lang]?.clips ?? {};
-  const current = status.current;
-  let signed = 0;
-  for (const key of current) if (urlFor(clips[key].path)) signed += 1;
+  const current = new Set(status.current);
+  const recording = (line: NarrationLine) => {
+    const key = tableReadLineKey(line);
+    const clip = key && current.has(key) ? clips[key] : undefined;
+    return clip && !gaveUp?.(clip.path) ? clip : undefined;
+  };
   return {
-    count: current.length,
-    pending: current.length > 0 && signed === 0,
+    count: current.size,
+    has: (line) => !!recording(line),
     clipFor: (line) => {
-      const key = tableReadLineKey(line);
-      if (!key) return undefined;
-      const clip = clips[key];
-      if (!clip || clip.hash !== status.hashes[key]) return undefined;
+      const clip = recording(line);
+      if (!clip) return undefined;
       const url = urlFor(clip.path);
-      return url ? { key: clip.path, url } : undefined;
+      return url ? { key: clip.path, url } : { key: clip.path, pending: true };
     }
   };
 };

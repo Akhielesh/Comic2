@@ -1,7 +1,8 @@
 import type { ComicDoc, Page, QcReport } from './doc.js';
 import { hashString } from './hash.js';
 import { localizeDoc } from './i18n.js';
-import { languageSpec, sameLanguage } from './languages.js';
+import { sameLanguage } from './languages.js';
+import { languageName } from '../appLanguage.js';
 import { safetyStatusOf, PLATFORM_CEILING } from './safety.js';
 
 // Older checks can contain raw provider text. A review note is plain prose, never a URL, key, storage path or markup.
@@ -82,6 +83,11 @@ export interface TableReadFlag {
   at: number;
   /** The edition it was heard in, when not the comic's own language (the message quotes that edition's words). */
   lang?: string;
+  /**
+   * The cast Table read (TR-1): the take it was heard in or asked to be done again (its recording's `at`, the server's
+   * clock). Once that line is recorded again the flag has done its job and leaves (services/tableReadFlags.ts).
+   */
+  take?: number;
 }
 
 /** At most this many lines go into one message (the rest stay flagged for the next one). */
@@ -158,7 +164,7 @@ export function tableReadMessage(doc: ComicDoc, flags: readonly TableReadFlag[])
     const line = page?.panels[p.panel - 1]?.lines.find((l) => l.id === p.flag.lineId);
     return line?.text ?? p.text;
   };
-  const nameOf = (lang: string) => languageSpec(lang)?.english || lang;
+  const nameOf = (lang: string) => languageName(lang);
   const who = (p: FlagPlace): string => {
     if (p.kind === 'caption') return 'caption';
     if (p.kind === 'sfx') return 'sound effect';

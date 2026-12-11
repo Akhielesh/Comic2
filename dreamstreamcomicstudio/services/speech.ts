@@ -50,6 +50,8 @@ export interface SpeechHandle {
 interface Owner {
   handle: SpeechHandle;
   end(reason: SpeechDone): void;
+  /** A recorded clip playing through the shared player (not the device's speech). */
+  clip?: true;
 }
 
 let owner: Owner | null = null;
@@ -171,7 +173,7 @@ export function playClip(src: string, opts: { rate?: number; onDone?(reason: Spe
     return handle;
   }
   owner?.handle.stop();
-  owner = { handle, end };
+  owner = { handle, end, clip: true };
   try {
     audio.volume = 1;
     audio.src = src;
@@ -228,26 +230,20 @@ export function preloadClip(key: string, url: string): Promise<string | null> {
 }
 
 let unlocked = false;
+/** The shared clip player was played inside a tap (iOS lets it play later, outside one). Its own flag: speech unlocked
+ *  says nothing about it. */
+let audioUnlocked = false;
+let audioUnlocking = false;
 
 /**
- * Inside a tap or click: let speech that starts later, outside the gesture, play. iOS Safari plays speechSynthesis only
- * after a first speak() inside a user gesture; one silent utterance, once per page, is that first speak.
+ * Inside a tap or click: let speech and recorded clips that start later, outside the gesture, play. iOS Safari plays
+ * speechSynthesis only after a first speak() inside a user gesture (one silent utterance, once per page), and an
+ * <audio> element only after a play() inside one. Each is remembered on its own, and the player's only once its silent
+ * play was not refused, so a tap that could not unlock it (another tap's play still settling) leaves the next tap to.
  */
 export const unlockSpeech = (): void => {
-  if (unlocked) return;
-  // The clip player too (the cast Table read): one silent play inside the tap, unless something already plays.
-  if (audioSupported() && !owner) {
-    try {
-      const a = playerOf();
-      a.src = SILENT_WAV;
-      a.volume = 0;
-      const p = a.play();
-      if (p && typeof p.catch === 'function') p.catch(() => undefined);
-    } catch {
-      // Nothing to unlock on this device.
-    }
-  }
-  if (!speechSupported()) return;
+  unlockClips();
+  if (unlocked || !speechSupported()) return;
   unlocked = true;
   try {
     const u = new SpeechSynthesisUtterance(' ');
@@ -255,6 +251,34 @@ export const unlockSpeech = (): void => {
     window.speechSynthesis.speak(u);
   } catch {
     // Nothing to unlock on this device.
+  }
+};
+
+/** Inside a tap: unlock the clip player only (a reader playing the cast's recordings calls it on Play, so a first tap
+ *  that could not unlock it, or one made before any recording, is never the last chance). */
+export const unlockClips = (): void => {
+  if (audioUnlocked || audioUnlocking || !audioSupported()) return;
+  const a = playerOf();
+  // A recording is playing through it: it plays, so it is unlocked; never cut it off with the silence.
+  if (owner?.clip) {
+    if (!a.paused) audioUnlocked = true;
+    return;
+  }
+  // Otherwise the player is idle (the device's voice may be speaking: a different channel), so the silent play is safe.
+  try {
+    a.src = SILENT_WAV;
+    a.volume = 0;
+    audioUnlocking = true;
+    const settle = (ok: boolean) => {
+      audioUnlocking = false;
+      if (ok) audioUnlocked = true;
+    };
+    const p = a.play();
+    // Played, or interrupted by the first real clip (its play inside this tap counted): unlocked. Refused: not yet.
+    if (p && typeof p.then === 'function') p.then(() => settle(true), (err: { name?: string }) => settle(err?.name === 'AbortError'));
+    else settle(true);
+  } catch {
+    audioUnlocking = false;
   }
 };
 
@@ -317,6 +341,8 @@ const voicesNow = (): readonly SpeechSynthesisVoice[] => {
 /** Test seam: forget the unlock, the owner and the voice list (each test starts with a fresh page). */
 export const resetSpeechForTests = (): void => {
   unlocked = false;
+  audioUnlocked = false;
+  audioUnlocking = false;
   owner = null;
   player = null;
   clipLoads.clear();

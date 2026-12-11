@@ -111,6 +111,55 @@ describe('unlockSpeech', () => {
   });
 });
 
+describe('unlockSpeech and the clip player (iOS: an <audio> plays later only after a play inside a tap)', () => {
+  type FakeAudio = { src: string; volume: number; paused: boolean; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> };
+  const players: FakeAudio[] = [];
+  const stubAudio = (play: () => Promise<void>) => {
+    players.length = 0;
+    vi.stubGlobal('Audio', class {
+      src = '';
+      volume = 1;
+      paused = true;
+      playbackRate = 1;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      play = vi.fn(play);
+      pause = vi.fn();
+      constructor() {
+        players.push(this as unknown as FakeAudio);
+      }
+    });
+  };
+
+  it('unlocks the player even while the device’s voice is speaking (a reply being read), once', async () => {
+    stubAudio(() => Promise.resolve());
+    speak([{ text: 'A reply, read aloud.', lang: 'en' }]);
+    expect(isSpeaking()).toBe(true);
+    unlockSpeech();
+    expect(players[0].play).toHaveBeenCalledTimes(1);
+    expect(players[0].src).toMatch(/^data:audio\/wav/);
+    // The reply keeps speaking: the silence plays on the player, a different channel.
+    expect(isSpeaking()).toBe(true);
+    await Promise.resolve();
+    unlockSpeech();
+    expect(players[0].play).toHaveBeenCalledTimes(1);
+  });
+
+  it('a silent play the browser refused leaves the player locked, so the next tap tries again', async () => {
+    let refuse = true;
+    stubAudio(() => (refuse ? Promise.reject(Object.assign(new Error('no gesture'), { name: 'NotAllowedError' })) : Promise.resolve()));
+    unlockSpeech();
+    await Promise.resolve();
+    await Promise.resolve();
+    refuse = false;
+    unlockSpeech();
+    expect(players[0].play).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    unlockSpeech();
+    expect(players[0].play).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('voices', () => {
   it('uses local voices only: the language or nothing', () => {
     expect(voiceFor([EN, AR], 'ar')).toBe(AR);

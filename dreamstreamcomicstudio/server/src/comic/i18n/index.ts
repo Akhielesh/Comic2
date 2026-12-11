@@ -104,7 +104,7 @@ const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /** "I can translate into: Hindi, Telugu, …" — the honest refusal for unknown names. */
 export const supportedLanguagesText = (doc: ComicDoc): string =>
-  `I can translate into: ${LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => l.english).join(', ')}.`;
+  `I can translate into: ${LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => languageName(l.code)).join(', ')}.`;
 
 // ── Quote (§8.4) ─────────────────────────────────────────────────────────────
 

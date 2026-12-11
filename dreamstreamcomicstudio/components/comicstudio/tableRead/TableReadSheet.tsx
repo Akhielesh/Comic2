@@ -12,9 +12,12 @@
 //              free reading on this device (Read to me's voice, with Flag this line) or Listen to an older recording.
 // The server refuses anything this sheet did not approve; its calm reason (no voice provider, the story not settled, not
 // enough credit) comes back on the tap (the closing `done` reports it) and shows here in one line. A spend that must
-// wait for an approval in the chat (a price that grew, a spending limit) says so here too.
+// wait for an approval in the chat (a price that grew, a spending limit) says so here too. A dropped connection is no
+// problem (owner decision 25): the recording runs on the server, and the doc's run and recordings show what became of it
+// once the studio catches up. A reason belongs to the state it was said in, and leaves when the sheet moves on.
+// The sheet works out its view (the script walked, cast and priced) only while it is open.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Headphones } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { NARRATOR, NO_KEY_GOVERNED, NO_KEY_OWN } from '../../../shared/comic/tableRead';
@@ -26,7 +29,7 @@ import { actOutcomeOf } from '../actOutcome';
 import { useCostFormat } from '../conversation/cost';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { StudioController } from '../types';
-import { tableReadNoKey, tableReadView } from './tableReadModel';
+import { tableReadNoKey, tableReadView, type TableReadView } from './tableReadModel';
 
 export interface TableReadSheetProps {
   studio: StudioController;
@@ -73,15 +76,28 @@ export const TableReadSheet: React.FC<TableReadSheetProps> = ({ studio, doc, lan
   // The server's voice model (when it is not the default): the quote binds, so it is priced at the rates it records at.
   const model = studio.caps?.tableReadModel;
   const noKey = tableReadNoKey(studio.caps);
-  const view = useMemo(() => tableReadView(doc, lang, { byok, ...(model ? { model } : {}) }), [doc, lang, byok, model]);
+  // Only while open: closed, the Read tab never walks the script on every change. The last view stays for the close.
+  const live = useMemo(() => (open ? tableReadView(doc, lang, { byok, ...(model ? { model } : {}) }) : null), [open, doc, lang, byok, model]);
+  const last = useRef<TableReadView | null>(null);
+  if (live) last.current = live;
+  const view = live ?? last.current;
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const recording = view.state === 'recording';
+  const recording = view?.state === 'recording';
   // A run that ended (stopped, finished or failed) leaves the Stop state behind.
   useEffect(() => {
     if (!recording) setStopping(false);
   }, [recording]);
+  // A reason belongs to the state it was said in (offer, recording, ready, changed): the sheet moving on lets it go.
+  useEffect(() => setProblem(null), [view?.state]);
+  if (!view) {
+    return (
+      <AdaptiveSheet open={false} onClose={onClose} label={TABLE_READ_COPY.title} anchorRef={anchorRef} placement="below" detents={['content']} modal>
+        {null}
+      </AdaptiveSheet>
+    );
+  }
 
   const record = async () => {
     if (busy) return;
@@ -91,8 +107,9 @@ export const TableReadSheet: React.FC<TableReadSheetProps> = ({ studio, doc, lan
       // The price shown travels with the tap: a server price that grew since asks again.
       const out = actOutcomeOf(await studio.act({ type: 'table_read', lang: view.lang, quotedUsd: view.usd }));
       // Refused (no voice key, not enough credit, the story not settled): the server's own words. Waiting for an approval
-      // in the chat (a price that grew, a spending limit): said here, so the tap never looks like it did nothing.
-      if (out && !out.ok && !out.aborted) setProblem(out.error || TABLE_READ_COPY.problem);
+      // in the chat (a price that grew, a spending limit): said here, so the tap never looks like it did nothing. The
+      // connection dropped (the phone slept while it recorded): nothing to say, the doc's run shows it once caught up.
+      if (out && !out.ok && !out.aborted && !out.lost) setProblem(out.error || TABLE_READ_COPY.problem);
       else if (out?.ok && out.gated) setProblem(TABLE_READ_COPY.gated);
     } catch {
       setProblem(TABLE_READ_COPY.problem);
@@ -103,7 +120,7 @@ export const TableReadSheet: React.FC<TableReadSheetProps> = ({ studio, doc, lan
   const pickVoice = async (id: string, voice: string) => {
     setProblem(null);
     const out = actOutcomeOf(await studio.act({ type: 'table_read_voice', id, voice }));
-    if (out && !out.ok && !out.aborted && out.error) setProblem(out.error);
+    if (out && !out.ok && !out.aborted && !out.lost && out.error) setProblem(out.error);
   };
   // Only the recording stops (table_read_stop), never a Director turn or the pages drawing beside it.
   const stop = async () => {
@@ -112,7 +129,9 @@ export const TableReadSheet: React.FC<TableReadSheetProps> = ({ studio, doc, lan
     setStopping(true);
     try {
       const out = actOutcomeOf(await studio.act({ type: 'table_read_stop' }));
-      if (out && !out.ok && !out.aborted) {
+      // A dropped connection: Stop may have landed; Stop stays tappable (a second Stop is free and harmless).
+      if (out?.lost) setStopping(false);
+      else if (out && !out.ok && !out.aborted) {
         setStopping(false);
         setProblem(out.error || TABLE_READ_COPY.stopProblem);
       }

@@ -71,7 +71,7 @@ import { IOS_FULLSCREEN_NOTE, markIosFullscreenNoteSeen, shouldShowIosFullscreen
 import { useLowPower } from './useLowPower';
 import { theirPagesHere } from '../handmade/theirHere';
 import { WebtoonStage, type WebtoonStageHandle } from './WebtoonStage';
-import { lineAnnouncement, narrationScript, type NarrationLine } from './narration';
+import { lineAnnouncement, narrationScript, type ClipSource, type NarrationLine } from './narration';
 import { NarrationBar, NarrationReady } from './NarrationBar';
 import { useNarration } from './useNarration';
 
@@ -123,14 +123,17 @@ export interface ImmersiveReaderProps {
     flagged: ReadonlySet<string>;
     onFlag(line: NarrationLine): void;
     /**
-     * The cast Table read (TR-1): the current recording of a line, when the cast recorded it (its key and a playable
-     * URL). Read to me plays it instead of the device's voice; with recordings it is offered even on a device with no
-     * voice for the edition.
+     * The cast Table read (TR-1): the owner's recordings of this edition (tableReadModel clipLookup, signed a line at a
+     * time just ahead of it). Read to me plays them instead of the device's voice; with recordings it is offered even
+     * on a device with no voice for the edition.
      */
-    clipFor?(line: NarrationLine): { key: string; url: string } | undefined;
-    /** The cast's recordings are still being signed: a reader opened to listen waits for them before it starts. */
-    pending?: boolean;
+    clips?: ClipSource;
   };
+  /**
+   * "Readers hear the cast" (TR-1 item 7): a published comic's cast recordings, for shared and public readers (read
+   * only; no flags). Read to me plays them as it plays the owner's.
+   */
+  castAudio?: ClipSource;
   /**
    * Storyboard mode (dr-storyboard): the owner's "Read the plan", passed ONLY by confidence/StoryboardReader in the
    * owner's studio (never by a shared, public or embedded reader; storyboardOwnerOnly.test pins it). Every page in page
@@ -566,9 +569,11 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const voices = useSpeechVoices();
   const hasVoice = useMemo(() => voiceFor(voices, readLang) !== null, [voices, readLang]);
   const script = useMemo(() => narrationScript(localized, items, { skipSfx: !!prefs.skipSfx, source: doc }), [localized, items, prefs.skipSfx, doc]);
-  // The cast Table read (owner only): its recordings read the book even where this device has no voice for it.
-  const clipFor = props.tableRead?.clipFor;
-  const hasClips = useMemo(() => !!clipFor && script.some((l) => !!clipFor(l)), [clipFor, script]);
+  // The cast's recordings (the owner's Table read, or "Readers hear the cast"): they read the book even where this
+  // device has no voice for it. Finding them only looks; a line's link is asked for as it comes up.
+  const clips = props.tableRead?.clips ?? props.castAudio;
+  const clipFor = clips?.clipFor;
+  const hasClips = useMemo(() => !!clips && script.some((l) => clips.has(l)), [clips, script]);
   const canReadAloud = (hasVoice || hasClips) && script.length > 0;
   // The creator's "Read to me" (storybooks by default) and a Read to me opening turn it on; Play waits for a tap (the
   // small Read to me pill beside the page scrubber) unless the opening asked to read.
@@ -615,12 +620,11 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   }, [narrStop]);
   // A Read to me opening reads as soon as the device's voices are known (Chrome lists them a moment after load).
   const autoRead = useRef(!!props.readAloudOnOpen);
-  const clipsPending = !!props.tableRead?.pending;
   useEffect(() => {
-    if (!autoRead.current || !canReadAloud || clipsPending) return;
+    if (!autoRead.current || !canReadAloud) return;
     autoRead.current = false;
     narrPlay();
-  }, [canReadAloud, clipsPending, narrPlay]);
+  }, [canReadAloud, narrPlay]);
   const spokenLine = narration.line;
   // Guided View follows the line being read (or paused on), never one that only marks where Play picks up after the
   // person turned the page by hand (narration.focused).

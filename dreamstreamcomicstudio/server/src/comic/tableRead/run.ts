@@ -148,16 +148,26 @@ export const tableReadUnavailable = (ctx: Pick<StudioContext, 'session' | 'caps'
 };
 
 /** The quote of the lines a run would record (the one price function: shared priceBook estimateTableRead). */
-export const quoteTableRead = (ctx: Pick<StudioContext, 'session' | 'keys' | 'caps'>, lang: string, keys?: readonly string[]): SpendEstimate => {
+export const quoteTableRead = (ctx: Pick<StudioContext, 'session' | 'keys' | 'caps'>, lang: string, keys?: readonly string[], takes?: unknown): SpendEstimate => {
   const status = tableReadStatus(ctx.session.doc, lang);
   const key = tableReadKeyOf(ctx);
-  return estimateTableRead(pendingWork(status, keys ? redoKeys(status, keys) : undefined), { byok: !!key?.byok, model: ttsModel(), ...(keys ? { redo: true } : {}) });
+  return estimateTableRead(pendingWork(status, keys ? redoKeys(ctx.session.doc, status, keys, takes) : undefined), { byok: !!key?.byok, model: ttsModel(), ...(keys ? { redo: true } : {}) });
 };
 
-/** The redo keys that are lines of this edition's script (in script order, at most TABLE_READ_REDO_MAX). */
-const redoKeys = (status: TableReadStatus, keys: readonly unknown[]): string[] => {
+/**
+ * The redo keys that are lines of this edition's script (in script order, at most TABLE_READ_REDO_MAX). With `takes`
+ * (the recording each tap saw), a line whose recording changed since was already done again: it is left out, so a
+ * second tap, or one made after a dropped connection hid the first one's answer, never records or pays twice.
+ */
+const redoKeys = (doc: ComicDoc, status: TableReadStatus, keys: readonly unknown[], takes?: unknown): string[] => {
   const want = new Set(keys.filter((k): k is string => typeof k === 'string' && KEY_RE.test(k)));
-  return status.script.filter((l) => want.has(l.key)).map((l) => l.key).slice(0, TABLE_READ_REDO_MAX);
+  const seen = takes && typeof takes === 'object' && !Array.isArray(takes) ? (takes as Record<string, unknown>) : null;
+  const clips = doc.tableRead?.editions[status.lang]?.clips ?? {};
+  const retaken = (key: string): boolean => {
+    const at = seen ? seen[key] : undefined;
+    return typeof at === 'number' && Number.isFinite(at) && clips[key] !== undefined && clips[key].at !== at;
+  };
+  return status.script.filter((l) => want.has(l.key) && !retaken(l.key)).map((l) => l.key).slice(0, TABLE_READ_REDO_MAX);
 };
 
 export async function estimateTableReadAction(ctx: StudioContext, action: TableReadAction): Promise<SpendEstimate> {
@@ -165,7 +175,7 @@ export async function estimateTableReadAction(ctx: StudioContext, action: TableR
 }
 
 export async function estimateTableRedoAction(ctx: StudioContext, action: TableReadRedoAction): Promise<SpendEstimate> {
-  return quoteTableRead(ctx, editionOf(ctx.session.doc, action.lang) ?? ctx.session.doc.format.language, Array.isArray(action.keys) ? action.keys : []);
+  return quoteTableRead(ctx, editionOf(ctx.session.doc, action.lang) ?? ctx.session.doc.format.language, Array.isArray(action.keys) ? action.keys : [], action.takes);
 }
 
 const activity = (ctx: StudioContext) => {
@@ -260,11 +270,21 @@ export async function runTableRead(ctx: StudioContext, action: TableReadAction |
   }
   const status = tableReadStatus(ctx.session.doc, lang);
   const redo = action.type === 'table_read_redo';
-  const keys = redo ? redoKeys(status, Array.isArray(action.keys) ? action.keys : []) : [...status.changed, ...status.missing];
+  const asked = redo && Array.isArray(action.keys) ? action.keys : [];
+  const keys = redo ? redoKeys(ctx.session.doc, status, asked, action.takes) : [...status.changed, ...status.missing];
   if (!keys.length) {
     // Up to date (a line was only deleted, say): what nothing reads any more goes now.
     tidyTableRead(ctx);
-    return finished({ status: 'nothing', message: redo ? 'Those lines aren’t in this edition’s script any more. Nothing was spent.' : 'Your table read is up to date. Nothing was spent.', nextSteps: [] });
+    const already = redo && redoKeys(ctx.session.doc, status, asked).length > 0;
+    return finished({
+      status: 'nothing',
+      message: !redo
+        ? 'Your table read is up to date. Nothing was spent.'
+        : already
+          ? 'Those lines were already recorded again. Nothing was spent.'
+          : 'Those lines aren’t in this edition’s script any more. Nothing was spent.',
+      nextSteps: []
+    });
   }
   const model = ttsModel();
   const byok = !!key.byok;

@@ -24,7 +24,8 @@ import crypto from 'node:crypto';
 import { mapAssetRefs, newId, pageSourcePaths, versionsOf, type AssetRef, type Card, type ComicDoc, type Msg, type Page, type RenderState, type SafetyBlocker } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { editionReadiness } from '../../../../shared/comic/i18n.js';
-import { languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
+import { sameLanguage } from '../../../../shared/comic/languages.js';
+import { languageName } from '../../../../shared/appLanguage.js';
 import {
   ASSET_KEY_RE,
   PUBLISH_DEFAULTS,
@@ -865,7 +866,7 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     const incomplete = languages
       .map((lang) => ({ lang, r: editionReadiness(doc, lang) }))
       .filter((x) => !x.r.publishable)
-      .map((x) => ({ lang: x.lang, name: languageSpec(x.lang)?.english || x.lang, blocking: x.r.issues.filter((i) => i.blocking).map((i) => i.text) }));
+      .map((x) => ({ lang: x.lang, name: languageName(x.lang), blocking: x.r.issues.filter((i) => i.blocking).map((i) => i.text) }));
     if (incomplete.length) {
       throw new PublishError('LANG_INCOMPLETE', `${incomplete.map((x) => x.name).join(', ')} ${incomplete.length === 1 ? "isn't" : "aren't"} ready to publish yet: ${incomplete[0].blocking[0] || 'translation not finished'}`, {
         status: 422,

@@ -127,12 +127,58 @@ describe('ReaderTab: the cast Table read', () => {
     expect(window.localStorage.getItem('comicstudio.tableRead.v1.' + makeSampleDoc().id)).toContain('pg_1_l1');
   });
 
-  it('"Do this line again" that ran lets its flag go', async () => {
+  /** The same book once the cast recorded `key` again (a new take: a later `at`). */
+  const retaken = (key: string) => {
+    const doc = recordedDoc();
+    const clips = doc.tableRead!.editions.en.clips;
+    clips[key] = { ...clips[key], path: `u/u1/p/${doc.id}/audio/${key}-2.wav`, at: 2 };
+    return doc;
+  };
+  const tab = (doc: ComicDoc, studio: ReturnType<typeof makeStudio>) => (
+    <FormFactorProvider value={formFactorFor({ w: 1280, h: 800 })}>
+      <ReaderTab studio={studio} doc={doc} />
+    </FormFactorProvider>
+  );
+
+  it('"Do this line again" that ran lets its flag go once the comic shows the new take; it asks with the take it replaces', async () => {
+    window.localStorage.setItem('comicstudio.tableRead.v1.' + makeSampleDoc().id, JSON.stringify([{ lineId: 'pg_1_l1', pageId: 'pg_1', at: 1 }]));
+    const act = vi.fn(async () => ({ ok: true, gated: false, aborted: false, retryable: false }));
+    const studio = makeStudio(recordedDoc(), { caps: CAST_CAPS, act });
+    const { rerender } = render(tab(recordedDoc(), studio));
+    fireEvent.click(within(flagStrip()).getByRole('button', { name: /Do this line again/ }));
+    expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: 'table_read_redo', keys: ['pg_1_l1'], takes: { pg_1_l1: 1 } }));
+    await vi.waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    rerender(tab(retaken('pg_1_l1'), studio));
+    await vi.waitFor(() => expect(screen.queryByTestId('table-read-flags')).toBeNull());
+    expect(window.localStorage.getItem('comicstudio.tableRead.v1.' + makeSampleDoc().id)).toBeNull();
+  });
+
+  it('a dropped connection during "Do this line again" is no problem: no line on the strip, and once the catch-up shows the new take the flag leaves, so it is never offered (or paid for) twice', async () => {
+    window.localStorage.setItem('comicstudio.tableRead.v1.' + makeSampleDoc().id, JSON.stringify([{ lineId: 'pg_1_l1', pageId: 'pg_1', at: 1 }]));
+    const lostCopy = 'The connection dropped before the studio answered, so this may have gone through. Your comic will show it in a moment.';
+    const act = vi.fn(async () => ({ ok: false, gated: false, aborted: false, retryable: true, lost: true, error: lostCopy }));
+    const studio = makeStudio(recordedDoc(), { caps: CAST_CAPS, act });
+    const { rerender } = render(tab(recordedDoc(), studio));
+    fireEvent.click(within(flagStrip()).getByRole('button', { name: /Do this line again/ }));
+    await vi.waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(within(flagStrip()).getByRole('button', { name: /Do this line again/ })).not.toBeDisabled());
+    expect(screen.queryByTestId('table-read-redo-problem')).toBeNull();
+    // The flag remembers the take its redo replaces.
+    expect(JSON.parse(window.localStorage.getItem('comicstudio.tableRead.v1.' + makeSampleDoc().id) ?? '[]')).toEqual([expect.objectContaining({ lineId: 'pg_1_l1', take: 1 })]);
+    rerender(tab(retaken('pg_1_l1'), studio));
+    await vi.waitFor(() => expect(screen.queryByTestId('table-read-flags')).toBeNull());
+    expect(act).toHaveBeenCalledTimes(1);
+  });
+
+  it('a redo that ran but could not record a line keeps that flag (offered again)', async () => {
     window.localStorage.setItem('comicstudio.tableRead.v1.' + makeSampleDoc().id, JSON.stringify([{ lineId: 'pg_1_l1', pageId: 'pg_1', at: 1 }]));
     const act = vi.fn(async () => ({ ok: true, gated: false, aborted: false, retryable: false }));
     renderTab(recordedDoc(), { act });
     fireEvent.click(within(flagStrip()).getByRole('button', { name: /Do this line again/ }));
-    await vi.waitFor(() => expect(screen.queryByTestId('table-read-flags')).toBeNull());
+    await vi.waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    // The comic shows no new take for it: the flag and its offer stay.
+    expect(flagStrip()).toHaveTextContent('1 line flagged in your Table read');
+    expect(within(flagStrip()).getByRole('button', { name: /Do this line again/ })).toBeInTheDocument();
   });
 
   it('only the lines flagged in the edition on screen are offered again', () => {

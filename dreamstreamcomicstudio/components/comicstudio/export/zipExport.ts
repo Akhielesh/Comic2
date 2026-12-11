@@ -17,7 +17,8 @@
 // crashed tab.
 
 import type { ComicDoc } from '../../../shared/comic/doc';
-import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
+import { sameLanguage } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { downloadBlob } from '../../../services/download';
 import { forEachReported, plateWidthFor, renderSlotWith, checkCancelled, type ExportProgress, type FailedSlot, type SlotRenderers } from './batch';
 import { CANCELLED, ExportError } from './errors';
@@ -215,7 +216,7 @@ export interface LanguagesZipOptions extends Omit<ZipExportOptions, 'lang'> {
  */
 export async function exportLanguagesZip(doc: ComicDoc, urlFor: UrlFor, opts: LanguagesZipOptions = {}): Promise<ZipExportResult> {
   const langs = exportLanguages(doc, opts.languages);
-  const books = langs.map((lang) => ({ lang, doc: localizedFor(doc, lang), name: languageSpec(lang)?.english ?? lang, folder: languageFolderName(lang) }));
+  const books = langs.map((lang) => ({ lang, doc: localizedFor(doc, lang), name: languageName(lang), folder: languageFolderName(lang) }));
   const { slots, skipped } = collectExportSlots(doc, urlFor, { plates: opts.plates });
   if (!hasArt(slots)) throw new ExportError(NOTHING);
   checkCancelled(opts.signal);

@@ -30,7 +30,7 @@ const doc = (): ComicDoc => {
   return d;
 };
 
-type Outcome = { ok: boolean; gated: boolean; aborted?: boolean; retryable?: boolean; error?: string; refused?: boolean };
+type Outcome = { ok: boolean; gated: boolean; aborted?: boolean; retryable?: boolean; error?: string; refused?: boolean; lost?: boolean };
 const studioWith = (governed: boolean, opts: { outcome?: Outcome; caps?: Record<string, unknown> } = {}) => {
   const act = vi.fn(async (_action: unknown) => ({ aborted: false, retryable: false, ...(opts.outcome ?? { ok: true, gated: false }) }));
   const caps = { ...DEFAULT_CAPS, tableRead: true, tableReadKey: true, byok: !governed, ...(governed ? { usage: { governed: true, pctPerStandardPage: 2 } } : {}), ...opts.caps };
@@ -102,6 +102,45 @@ describe('TableReadSheet: what a tap comes back with', () => {
     expect(await screen.findByTestId('table-read-problem')).toHaveTextContent(TABLE_READ_COPY.gated);
   });
 
+  it('a dropped connection is no problem: no line on the sheet, recording or not (the doc shows what became of it)', async () => {
+    const lost = 'The connection dropped before the studio answered, so this may have gone through. Your comic will show it in a moment.';
+    const { studio } = studioWith(false, { outcome: { ok: false, gated: false, aborted: false, retryable: true, lost: true, error: lost } });
+    const { rerender } = render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: /Approve/ })).not.toHaveAttribute('aria-busy', 'true'));
+    expect(screen.queryByTestId('table-read-problem')).toBeNull();
+    // The catch-up shows the run on the server: the count, and still no problem line.
+    const d = doc();
+    d.tableRead = { cast: {}, editions: { en: { clips: {}, run: { total: 2, done: 1, failed: 0, leaseUntil: Date.now() + 60_000 } } } };
+    rerender(<TableReadSheet studio={studio} doc={d} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    expect(screen.getByTestId('table-read-recording').textContent).toMatch(/1 of 2 lines/);
+    expect(screen.queryByTestId('table-read-problem')).toBeNull();
+    // Stop whose answer the connection lost: no problem either, and Stop can be tapped again.
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await vi.waitFor(() => expect(screen.queryByText(TABLE_READ_COPY.stopping)).toBeNull());
+    expect(screen.queryByTestId('table-read-problem')).toBeNull();
+  });
+
+  it('a reason belongs to the state it was said in: the sheet moving on lets it go', async () => {
+    const { studio } = studioWith(false, { outcome: { ok: true, gated: true } });
+    const { rerender } = render(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    expect(await screen.findByTestId('table-read-problem')).toHaveTextContent(TABLE_READ_COPY.gated);
+    // Approved in the chat: it records now, and "waits for your approval" no longer stands.
+    const d = doc();
+    d.tableRead = { cast: {}, editions: { en: { clips: {}, run: { total: 2, done: 0, failed: 0, leaseUntil: Date.now() + 60_000 } } } };
+    rerender(<TableReadSheet studio={studio} doc={d} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    expect(screen.queryByTestId('table-read-problem')).toBeNull();
+  });
+
+  it('closed, the sheet works out nothing and shows nothing; open, it shows the offer', () => {
+    const { studio } = studioWith(false);
+    const { rerender } = render(<TableReadSheet studio={studio} doc={doc()} lang="en" open={false} onClose={() => undefined} onListen={() => undefined} />);
+    expect(screen.queryByTestId('table-read-sheet')).toBeNull();
+    rerender(<TableReadSheet studio={studio} doc={doc()} lang="en" open onClose={() => undefined} onListen={() => undefined} />);
+    expect(screen.getByTestId('table-read-sheet').getAttribute('data-state')).toBe('offer');
+  });
+
   it('quotes with the voice model the server records with, so the quote binds', () => {
     const model = 'gemini-unknown-tts';
     const { studio, act } = studioWith(false, { caps: { tableReadModel: model } });
@@ -154,18 +193,28 @@ describe('TableReadSheet: nothing can record for this person', () => {
 });
 
 describe('tableReadModel', () => {
-  it('plays only current recordings, waits while none is signed, and redoes only recorded lines', () => {
+  it('finds recordings without signing, asks for one line’s link at a time (pending until it comes), and redoes only recorded lines', () => {
     const d = doc();
     const s = tableReadStatus(d);
     d.tableRead = { cast: {}, editions: { en: { clips: { l1: { hash: s.hashes.l1, path: 'u/u/p/tr-sheet/audio/l1.wav', ms: 900, at: 1 }, title: { hash: 'deadbeef', path: 'u/u/p/tr-sheet/audio/t.wav', ms: 900, at: 1 } } } } };
     const status = tableReadStatus(d);
-    const none = clipLookup(d, status, () => undefined);
-    expect(none.pending).toBe(true);
+    const line = { id: '1:l1', itemIndex: 1, lineId: 'l1', kind: 'speech' as const, text: 'Wait for me!' };
+    const title = { id: '0:title', itemIndex: 0, kind: 'title' as const, text: 'Pond Days' };
+    // Finding the recordings asks for no link; only the line about to play asks for its own.
+    const asked: string[] = [];
+    const none = clipLookup(d, status, (p) => (asked.push(String(p)), undefined));
+    expect(none.has(line)).toBe(true);
+    expect(none.has(title)).toBe(false);
+    expect(asked).toEqual([]);
+    // Not signed yet (or its link ran out): pending, never "no recording" (the narrator waits for it).
+    expect(none.clipFor(line)).toEqual({ key: 'u/u/p/tr-sheet/audio/l1.wav', pending: true });
+    expect(asked).toEqual(['u/u/p/tr-sheet/audio/l1.wav']);
     const signed = clipLookup(d, status, (p) => `https://signed/${String(p)}`);
-    expect(signed.pending).toBe(false);
-    expect(signed.clipFor({ id: '1:l1', itemIndex: 1, lineId: 'l1', kind: 'speech', text: 'Wait for me!' })?.url).toBe('https://signed/u/u/p/tr-sheet/audio/l1.wav');
+    expect(signed.clipFor(line)?.url).toBe('https://signed/u/u/p/tr-sheet/audio/l1.wav');
     // The title's recording is out of date: the device reads it.
-    expect(signed.clipFor({ id: '0:title', itemIndex: 0, kind: 'title', text: 'Pond Days' })).toBeUndefined();
-    expect(redoQuote(d, 'en', ['l1', 'nope', 'tagline'], false).keys).toEqual(['l1']);
+    expect(signed.clipFor(title)).toBeUndefined();
+    // A recording the signer gave up on is no recording: the device reads that line.
+    expect(clipLookup(d, status, () => undefined, () => true).clipFor(line)).toBeUndefined();
+    expect(redoQuote(d, status, ['l1', 'nope', 'tagline'], false).keys).toEqual(['l1']);
   });
 });

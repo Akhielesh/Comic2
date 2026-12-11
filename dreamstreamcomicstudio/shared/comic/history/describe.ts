@@ -10,7 +10,7 @@ import { fxName } from '../fx/names.js'; // metadata only: never the registry (g
 import { motionPresetWord } from '../motion/words.js';
 import type { MotionTarget } from '../motion/types.js';
 import { HISTORY_LIMITS } from '../limits.js';
-import { languageSpec } from '../languages.js';
+import { languageName } from '../../appLanguage.js';
 import type { DocOp } from '../ops.js';
 import { SECTION_KEYS } from './sections.js';
 import type { BookDiff, ChangeItem, ChangeWhat, HistoryActor, HistoryKind } from './types.js';
@@ -326,7 +326,7 @@ export const pageRangeText = (ns: readonly number[]): string => {
 };
 
 const clip = (s: string): string => (s.length <= HISTORY_LIMITS.labelChars ? s : `${s.slice(0, HISTORY_LIMITS.labelChars - 1).trimEnd()}…`);
-const langName = (code: string, opts: DescribeOptions) => opts.languageName?.(code) || languageSpec(code)?.english || code;
+const langName = (code: string, opts: DescribeOptions) => opts.languageName?.(code) || languageName(code);
 const pagesOf = (items: ChangeItem[]): number[] => items.flatMap((i) => i.pageNs || []);
 const linesOf = (items: ChangeItem[]): number => items.reduce((n, i) => n + (i.count ?? i.lineIds?.length ?? 0), 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

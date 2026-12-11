@@ -281,6 +281,32 @@ describe('Table read: recording', () => {
     expect(ctx.session.doc.conversation.at(-1)?.text).toMatch(/Recorded 1 line again/);
   });
 
+  it('a second "Do these lines again" for a take already replaced records nothing and costs nothing', async () => {
+    const { ctx, billing } = setup();
+    await record(ctx);
+    const keys = ['ln_1_2', 'ln_2_2'];
+    // The takes the tap saw (as after a dropped connection hid the first redo's answer).
+    const seen = Object.fromEntries(keys.map((k) => [k, ctx.session.doc.tableRead!.editions.en.clips[k].at]));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    const first = await startAction(ctx, { type: 'table_read_redo', lang: 'en', keys: ['ln_1_2'], takes: seen, quotedUsd: quoteTableRead(ctx, 'en', ['ln_1_2'], seen).usd }, { confirmed: true });
+    await first.done;
+    expect(ctx.session.doc.tableRead!.editions.en.clips.ln_1_2.at).not.toBe(seen.ln_1_2);
+    calls = [];
+    const reserved = billing.reserves.length;
+    // The same tap again with the takes it saw: only the line not yet done again is recorded, and only it is priced.
+    expect(quoteTableRead(ctx, 'en', keys, seen).usd).toBe(quoteTableRead(ctx, 'en', ['ln_2_2'], seen).usd);
+    const again = await startAction(ctx, { type: 'table_read_redo', lang: 'en', keys, takes: seen, quotedUsd: quoteTableRead(ctx, 'en', keys, seen).usd }, { confirmed: true });
+    await again.done;
+    expect(calls).toHaveLength(1);
+    expect(billing.reserves.length - reserved).toBe(1);
+    // Every line asked for was already done again: nothing recorded, nothing spent, said so.
+    calls = [];
+    const none = await startAction(ctx, { type: 'table_read_redo', lang: 'en', keys: ['ln_1_2'], takes: seen, quotedUsd: 0.01 }, { confirmed: true });
+    await none.done;
+    expect(none.outcome).toMatchObject({ status: 'nothing', message: 'Those lines were already recorded again. Nothing was spent.' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('a voice picked for someone is theirs (free), and their lines become changed', async () => {
     const { ctx } = setup();
     await record(ctx);

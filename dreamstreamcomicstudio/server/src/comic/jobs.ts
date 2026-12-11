@@ -127,6 +127,7 @@ import { DEFAULT_LETTERING, mergeNamedStyles, mergeStylePatch, sanitizeLetterSty
 import { CONSISTENCY_LIMITS, DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { REF_LABELS } from '../../../shared/comic/refs.js';
 import { languageSpec } from '../../../shared/comic/languages.js';
+import { languageName } from '../../../shared/appLanguage.js';
 import {
   LOW_QC_SCORE as PLAN_LOW_QC_SCORE,
   coverNeedsDraw,
@@ -1798,7 +1799,7 @@ const pagesPhrase = (pages: { n: number }[]): string => {
  * A code the registry does not know is left out rather than shown; the same language twice is named once.
  */
 export const languageList = (codes: readonly string[]): string => {
-  const names = [...new Set(codes.map((code) => languageSpec(code)?.english).filter((name): name is string => !!name))];
+  const names = [...new Set(codes.filter((code) => !!languageSpec(code)).map((code) => languageName(code)))];
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 };
 

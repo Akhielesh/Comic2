@@ -14,19 +14,24 @@
 //   read, next flags the line), with the comic's title while Read to me is on. Most browsers hand them only to a page
 //   playing audio, which the device's speech is not, so these are a convenience, never the only way.
 //
-// - The owner's cast Table read (TR-1): a line with a current recording (`clipFor`) plays that recording instead of the
-//   device's voice, through the same one owner (services/speech playClip), at the person's speed; the next line's
-//   recording is fetched ahead. A line with none (changed since, or not recorded) is read by the device's voice, or
-//   skipped when this device has no voice for its language; a recording that fails to play falls back the same way.
+// - The cast's recordings (TR-1: the owner's Table read, and "Readers hear the cast" on a published comic): a line with a
+//   current recording (`clipFor`) plays that recording instead of the device's voice, through the same one owner
+//   (services/speech playClip), at the person's speed; the next line's recording is fetched ahead, and the links of the
+//   next few are asked for as each line starts. A recording whose link is still on its way (`pending`: not signed yet,
+//   or run out while the reader was paused) is waited for, up to CLIP_WAIT_MS, and then plays; only if it never comes
+//   does that line fall back. A line with no recording (changed since, or not recorded) is read by the device's voice,
+//   or skipped when this device has no voice for its language; a recording that fails to play falls back the same way
+//   for that link only (a renewed link is tried again).
 //
-// The only timer is the wordless-page hold: a local UI timeout, cleared on every change, pause, stop and unmount.
+// The only timers are the wordless-page hold and the wait for a recording's link: local UI timeouts, cleared on every
+// change, pause, stop and unmount.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { speechChunks } from '../../../services/readAloud';
-import { playClip, preloadClip, preloadedClip, speak, type SpeechHandle } from '../../../services/speech';
+import { playClip, preloadClip, preloadedClip, speak, unlockClips, type SpeechHandle } from '../../../services/speech';
 import type { BookView, ReaderLayout } from './readerLayout';
 import type { ReaderEvent } from './readerMachine';
-import { lineVoice, type NarrationLine, type NarrationVoice } from './narration';
+import { lineVoice, type ClipRef, type NarrationLine, type NarrationVoice } from './narration';
 
 export type NarrationStatus = 'idle' | 'playing' | 'paused';
 
@@ -36,6 +41,10 @@ export const WORDLESS_HOLD_MS = 2000;
 export const TURN_BREATH_MS = 450;
 /** A view change within this long after narration scrolled the column is narration's own, not the person's (ms). */
 const FOLLOW_GRACE_MS = 1500;
+/** How long a line waits for its recording's link before it falls back to the device's voice (ms). */
+export const CLIP_WAIT_MS = 8000;
+/** The links of this many lines after the one in hand are asked for as it starts (signed or fetched just ahead). */
+export const CLIP_AHEAD = 2;
 
 export interface UseNarrationArgs<V extends NarrationVoice> {
   script: readonly NarrationLine[];
@@ -57,8 +66,9 @@ export interface UseNarrationArgs<V extends NarrationVoice> {
   onMediaNext?: (line: NarrationLine) => void;
   /** Lock-screen title and artist. */
   media?: { title: string; artist?: string };
-  /** The cast Table read: the recording of a line (its stable key and a playable URL), or undefined (the device reads). */
-  clipFor?: (line: NarrationLine) => { key: string; url: string } | undefined;
+  /** The cast's recording of a line (its stable key and a playable URL, or `pending` while its link is on its way), or
+   *  undefined (the device reads). Asking for one asks for its link. */
+  clipFor?: (line: NarrationLine) => ClipRef | undefined;
 }
 
 export interface Narration {
@@ -112,8 +122,10 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
   const awaitView = useRef<number | null>(null);
   const followedAt = useRef(0);
   const lastView = useRef(view);
-  /** Recordings that failed to play this session: their lines go to the device's voice instead. */
+  /** Links that failed to play (by URL: a renewed link for the same recording is tried again). */
   const badClips = useRef(new Set<string>());
+  /** The line whose recording's link did not come in time (it falls back to the device's voice this once). */
+  const waitedOut = useRef(-1);
 
   const clearHold = () => {
     if (hold.current) clearTimeout(hold.current);
@@ -163,6 +175,14 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
   // must not cut off and restart the line being read. Only the cover intro matters of the phase.
   const viewKey = layout === 'scroll' ? -1 : view;
   const intro = phase === 'intro';
+  // The cast's recording of the line in hand: asking for it asks for its link, and the next few lines' links are asked
+  // for too (signed or fetched just ahead). The engine runs again when the line's link arrives (pending → ready), never
+  // when a link it is already playing is renewed.
+  const clipFor = args.clipFor;
+  const inHand = status === 'playing' && !intro && index >= 0 ? script[index] : undefined;
+  const clipNow = inHand && clipFor ? clipFor(inHand) : undefined;
+  if (inHand && clipFor) for (let k = 1; k <= CLIP_AHEAD && script[index + k]; k += 1) clipFor(script[index + k]);
+  const clipState = !clipNow ? 'none' : clipNow.url ? 'ready' : 'pending';
   useEffect(() => {
     if (status !== 'playing' || intro) return;
     if (awaitView.current !== null) {
@@ -209,21 +229,35 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
       }, wordless ? WORDLESS_HOLD_MS : TURN_BREATH_MS);
       return clearHold;
     } else if (!settled) return;
-    // The cast Table read: the line's recording when it has a current one (and it has not failed to play).
+    // The cast's recording when the line has a current one (and this link has not failed to play).
     const clip = a.clipFor?.(line);
-    if (clip && !badClips.current.has(clip.key)) {
+    if (clip?.pending && waitedOut.current !== index) {
+      // Its link is on its way (signed just ahead, renewed after a long pause, fetched): wait for it rather than skip
+      // the line or read it with another voice. Only if it never comes does this line fall back.
+      clearHold();
+      hold.current = setTimeout(() => {
+        hold.current = null;
+        waitedOut.current = index;
+        setTake((n) => n + 1);
+      }, CLIP_WAIT_MS);
+      return clearHold;
+    }
+    if (clip?.url && !badClips.current.has(clip.url)) {
+      waitedOut.current = -1;
       const ahead = script[index + 1] ? a.clipFor?.(script[index + 1]) : undefined;
-      if (ahead) void preloadClip(ahead.key, ahead.url);
+      if (ahead?.url) void preloadClip(ahead.key, ahead.url);
+      const url = clip.url;
       let ch: SpeechHandle | null = null;
-      ch = playClip(preloadedClip(clip.key) ?? clip.url, {
+      ch = playClip(preloadedClip(clip.key) ?? url, {
         rate: a.speed,
         onDone: (reason) => {
           if (ch !== null && handle.current !== ch) return;
           handle.current = null;
           if (reason === 'end') setIndex((i) => i + 1);
           else if (reason === 'error' || reason === 'failed') {
-            // It would not play (an expired link, a refused play): this line goes to the device's voice.
-            badClips.current.add(clip.key);
+            // This link would not play (a refused play, a link that ran out): the line goes to the device's voice. A
+            // renewed link for it is tried again.
+            badClips.current.add(url);
             setTake((n) => n + 1);
           } else setStatus((st) => (st === 'playing' ? 'paused' : st));
         }
@@ -272,7 +306,7 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, index, take, script, viewKey, views, layout, settled, intro, args.speed, voiceKey]);
+  }, [status, index, take, script, viewKey, views, layout, settled, intro, args.speed, voiceKey, clipState]);
 
   // The tab went to the background: pause (the voice must not read on to nobody).
   useEffect(() => {
@@ -303,6 +337,8 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
   indexRef.current = index;
   const play = useCallback(() => {
     const a = live.current;
+    // Play is a tap (the bar, Space): with the cast's recordings it unlocks the clip player if an earlier tap could not.
+    if (a.clipFor) unlockClips();
     if (a.phase === 'intro') a.dispatch({ type: 'INTRO_DONE' });
     let to = indexRef.current;
     if (!(to >= 0 && to < a.script.length)) {

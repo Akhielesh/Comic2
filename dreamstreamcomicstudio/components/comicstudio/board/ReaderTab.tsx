@@ -35,7 +35,8 @@ import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { SHARE_PATH } from '../../../shared/comic/publication';
-import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
+import { sameLanguage } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { tableReadMessage } from '../../../shared/comic/reviewNotes';
 import { unlockSpeech, useHasVoice } from '../../../services/speech';
 import { useTableReadFlags } from '../../../services/tableReadFlags';
@@ -107,7 +108,7 @@ export const exportDoneState = (text: string, leftOut: string[], notice?: string
 
 /** English names, "English, Telugu and Hindi". */
 const languageList = (codes: readonly string[]): string => {
-  const names = codes.map((c) => languageSpec(c)?.english || c);
+  const names = codes.map((c) => languageName(c));
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 };
 
@@ -272,7 +273,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   // Whether this device has a voice for the edition on screen, and for the comic's own language (Read to me, Table read).
   const editionHasVoice = useHasVoice(L.lang);
   const sourceHasVoice = useHasVoice(source);
-  const editionName = sameLanguage(L.lang, source) ? '' : languageSpec(L.lang)?.english || L.lang;
+  const editionName = sameLanguage(L.lang, source) ? '' : languageName(L.lang);
   const switchOptions = languageSwitchOptions(doc);
   const shareUrl = liveShareUrl(studio);
   // Handmade Books: page → the handwritten pages its words came from (none once the photos are removed). Its module
@@ -359,7 +360,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   // A draft edition still shows some lines in the original language — the download says so too.
   const draftNote =
     editionName && L.fallback.length
-      ? `${L.fallback.length} ${L.fallback.length === 1 ? 'line is' : 'lines are'} still in ${languageSpec(source)?.english || source} in this edition.`
+      ? `${L.fallback.length} ${L.fallback.length === 1 ? 'line is' : 'lines are'} still in ${languageName(source)} in this edition.`
       : undefined;
 
   // "All languages (ZIP)": the published editions once live, else every ready edition (never drafts).
@@ -507,10 +508,20 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const plainWords = voice.voice === 'simple' || voice.voice === 'young';
   const tableFlags = useTableReadFlags(doc);
   const costFmt = useCostFormat(studio);
-  const editionStatus = useMemo(() => (castTableRead ? tableReadStatus(doc, L.lang) : null), [castTableRead, doc, L.lang]);
-  // The reader's lookup of the cast's recordings (urlFor asks to sign the ones it does not have yet).
-  // Only while a reader opened to listen is open: the signer then renews just what is being listened to.
-  const clips = editionStatus && (immersive?.tableRead || (storyboard && storyboardListen)) ? clipLookup(doc, editionStatus, studio.urlFor) : null;
+  // The flags heard in the edition on screen (a flag remembers its edition): the ones "Do these lines again" offers.
+  const flaggedKeys = useMemo(
+    () => tableFlags.flags.filter((f) => (f.lang === undefined ? sameLanguage(L.lang, source) : sameLanguage(f.lang, L.lang))).map((f) => f.lineId),
+    [tableFlags.flags, L.lang, source]
+  );
+  // The edition's table read (the script walked, cast, hashed) only while something here reads it: a reader opened to
+  // listen, or flags to offer again. Never on every change while the sheet is closed and nobody listens (the sheet works
+  // out its own view only while it is open).
+  const listening = !!immersive?.tableRead || (storyboard && storyboardListen);
+  const needStatus = castTableRead && (listening || flaggedKeys.length > 0);
+  const editionStatus = useMemo(() => (needStatus ? tableReadStatus(doc, L.lang) : null), [needStatus, doc, L.lang]);
+  // The reader's lookup of the cast's recordings. Only while a reader opened to listen is open, and it asks the signer for
+  // one line's link at a time, just ahead of it: only what is being listened to is signed and renewed.
+  const clips = editionStatus && listening ? clipLookup(doc, editionStatus, studio.urlFor, studio.isUnsignable) : null;
   const openStoryboard = () => {
     setSheetOpen(false);
     setStoryboardListen(false);
@@ -552,7 +563,12 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     } else listenTableRead();
   };
   // A flag remembers the edition it was heard in (not the comic's own language), so the message quotes those words.
-  const flagHeard = (line: { lineId?: string; pageId?: string }) => tableFlags.toggle(line, sameLanguage(L.lang, source) ? undefined : L.lang);
+  // A line the cast's current recording read also remembers that take: once the line is recorded again, the flag leaves.
+  const flagHeard = (line: { lineId?: string; pageId?: string }) => {
+    const key = line.lineId;
+    const take = key && editionStatus?.current.includes(key) ? doc.tableRead?.editions[editionStatus.lang]?.clips[key]?.at : undefined;
+    tableFlags.toggle(line, sameLanguage(L.lang, source) ? undefined : L.lang, take);
+  };
   // One message carries at most TABLE_READ_MESSAGE_LINES lines; only those are let go, the rest stay for the next one.
   const sendFlags = () => {
     const { text, sent } = tableReadMessage(doc, tableFlags.flags);
@@ -649,7 +665,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     L.fallback.length > 0 ? (
       <p className={cx(`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-3 py-1.5 text-[12px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`, !compactH && 'mx-3 mt-2')} role="status">
         <span className="min-w-0">
-          {L.fallback.length} {L.fallback.length === 1 ? 'line is' : 'lines are'} still shown in {languageSpec(source)?.english || source} — not translated yet.
+          {L.fallback.length} {L.fallback.length === 1 ? 'line is' : 'lines are'} still shown in {languageName(source)} — not translated yet.
         </span>
         <button
           type="button"
@@ -701,27 +717,29 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   // Table read flags (kept on this device): one message for the Director, put in the message box, never sent by itself.
   const flagCount = tableFlags.flags.length;
   // The cast Table read: the flagged lines the cast recorded can be done again (a small direct ask that states its cost;
-  // the balance check still stops it). Only the flags heard in the edition on screen (a flag remembers its edition), and
-  // they leave the flags only once the redo really ran: a refusal (no credit, no key) or a wait for an approval in the
-  // chat keeps them, with the reason on the strip.
+  // the balance check still stops it). Only the flags heard in the edition on screen. Before it asks, each flag is
+  // stamped with the take it replaces, and the ask carries those takes: a flag leaves once the doc shows its line
+  // recorded again (useTableReadFlags), so a line that could not be recorded stays flagged, a refusal (no credit, no key)
+  // or a wait for an approval in the chat keeps them with the reason on the strip, and a dropped connection is no
+  // problem at all (the redo may well have run: the catch-up shows it, the flags leave, and the server never records a
+  // take that was already replaced, so nothing is paid twice).
   const [redoBusy, setRedoBusy] = useState(false);
   const [redoProblem, setRedoProblem] = useState<string | null>(null);
   // The reason belongs to that tap: a flag added or let go since makes it stale.
   useEffect(() => setRedoProblem(null), [flagCount]);
-  const flaggedKeys = useMemo(
-    () => tableFlags.flags.filter((f) => (f.lang === undefined ? sameLanguage(L.lang, source) : sameLanguage(f.lang, L.lang))).map((f) => f.lineId),
-    [tableFlags.flags, L.lang, source]
-  );
-  const redo = castTableRead && !tableReadKeyless && flaggedKeys.length ? redoQuote(doc, L.lang, flaggedKeys, !!studio.caps?.byok, studio.caps?.tableReadModel) : null;
+  const redo = castTableRead && !tableReadKeyless && editionStatus && flaggedKeys.length ? redoQuote(doc, editionStatus, flaggedKeys, !!studio.caps?.byok, studio.caps?.tableReadModel) : null;
   const redoFlagged = async () => {
-    if (!redo || !redo.keys.length || redoBusy) return;
+    if (!redo || !editionStatus || !redo.keys.length || redoBusy) return;
     setRedoBusy(true);
     setRedoProblem(null);
     try {
-      const out = actOutcomeOf(await studio.act({ type: 'table_read_redo', lang: editionStatus?.lang ?? L.lang, keys: redo.keys, quotedUsd: redo.usd }));
-      if (out?.ok && !out.gated) tableFlags.remove(redo.keys);
-      else if (out?.ok && out.gated) setRedoProblem('This waits for your approval in the chat, with its cost. Your flags stay.');
-      else if (out && !out.aborted) setRedoProblem(out.error || 'Those lines couldn’t be recorded again just now. Nothing was spent.');
+      const recorded = doc.tableRead?.editions[editionStatus.lang]?.clips ?? {};
+      const takes: Record<string, number> = {};
+      for (const k of redo.keys) if (recorded[k]) takes[k] = recorded[k].at;
+      tableFlags.stamp(takes);
+      const out = actOutcomeOf(await studio.act({ type: 'table_read_redo', lang: editionStatus.lang, keys: redo.keys, takes, quotedUsd: redo.usd }));
+      if (out?.ok && out.gated) setRedoProblem('This waits for your approval in the chat, with its cost. Your flags stay.');
+      else if (out && !out.ok && !out.aborted && !out.lost) setRedoProblem(out.error || 'Those lines couldn’t be recorded again just now. Nothing was spent.');
     } catch {
       setRedoProblem('Those lines couldn’t be recorded again just now. Nothing was spent.');
     } finally {
@@ -911,7 +929,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           endCard={shareUrl ? { shareUrl } : undefined}
           readAloudOnOpen={!!immersive.readAloud}
           // The owner's Table read only: shared and public readers never get "Flag this line" (they only read).
-          tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: flagHeard, ...(clips && clips.count ? { clipFor: clips.clipFor, pending: clips.pending } : {}) } : undefined}
+          tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: flagHeard, ...(clips && clips.count ? { clips } : {}) } : undefined}
           premiere={
             immersive.premiere
               ? {
@@ -979,7 +997,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
             language={L.slot}
             // Opened to listen (the Table read's Listen): the cast's recording plays and Flag this line is there. Plain "Read
             // the plan" stays as it was: the device reads, no flags.
-            {...(storyboardListen ? { tableRead: { flagged: tableFlags.flagged, onFlag: flagHeard, ...(clips && clips.count ? { clipFor: clips.clipFor, pending: clips.pending } : {}) } } : {})}
+            {...(storyboardListen ? { tableRead: { flagged: tableFlags.flagged, onFlag: flagHeard, ...(clips && clips.count ? { clips } : {}) } } : {})}
             readAloudOnOpen={storyboardListen}
             onExit={() => {
               setStoryboard(false);

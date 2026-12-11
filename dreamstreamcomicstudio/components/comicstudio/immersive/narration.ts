@@ -9,8 +9,9 @@
 // little quieter; sound effects can be skipped.
 //
 // Everything here runs on the device: the script is built from the localized doc already in the reader, and voices
-// are the device's own local ones (services/speech.ts). Nothing is sent anywhere. The owner's cast Table read (TR-1)
-// plays its recording of a line instead when it has a current one (useNarration clipFor; tableReadLineKey below).
+// are the device's own local ones (services/speech.ts). Nothing is sent anywhere. The owner's cast Table read (TR-1),
+// and "Readers hear the cast" on a published comic, play the cast's recording of a line instead when it has a current
+// one (useNarration clipFor; tableReadLineKey and ClipSource below).
 
 import { castPlateMembers } from '../../../shared/comic/finish';
 import { hashString } from '../../../shared/comic/hash';
@@ -203,3 +204,17 @@ export function lineVoice<V extends NarrationVoice>(line: NarrationLine, voices:
  */
 export const tableReadLineKey = (line: NarrationLine): string | undefined =>
   line.lineId ?? (line.kind === 'title' ? 'title' : line.kind === 'tagline' ? 'tagline' : line.id.endsWith(':cast') ? 'cast' : undefined);
+
+/**
+ * The cast's recording of a spoken line in a reader (TR-1): its key (the stored audio's path) and a playable URL, or
+ * `pending` while its link is still on its way (the owner's: signed just ahead of the line; a reader's: fetched).
+ */
+export type ClipRef = { key: string; url: string; pending?: undefined } | { key: string; url?: undefined; pending: true };
+
+/** Where a reader finds the cast's recordings: the owner's Table read, or "Readers hear the cast" on a published comic. */
+export interface ClipSource {
+  /** The line has a current recording (a lookup only: nothing is signed or fetched). */
+  has(line: NarrationLine): boolean;
+  /** Its recording, asking for its link when it has none yet (`pending`); undefined: no current recording. */
+  clipFor(line: NarrationLine): ClipRef | undefined;
+}

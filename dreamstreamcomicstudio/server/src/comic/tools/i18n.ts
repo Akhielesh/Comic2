@@ -266,7 +266,7 @@ function setComicLanguageTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
         ctx.session.commit([{ op: 'format', patch: { language: lang } }], { origin: 'director' });
         const spec = languageSpec(lang)!;
         const warn = spec.script !== 'Latn' && doc.format.lettering === 'in_art' ? ' Image models often misspell non-Latin lettering painted into the art; overlay lettering keeps every word exact (set_format lettering overlay).' : '';
-        return `The comic is now written in ${languageName(lang)} (free). New lines are written natively in ${spec.english}.${drawnInArt ? ' Drawn pages keep their painted lettering.' : ''}${warn}`;
+        return `The comic is now written in ${languageName(lang)} (free). New lines are written natively in ${languageName(lang)}.${drawnInArt ? ' Drawn pages keep their painted lettering.' : ''}${warn}`;
       }
       const p = edition ? editionProgress(doc, lang) : undefined;
       if (edition && p && !p.missing && !p.stale && !p.staleEdited) {
@@ -500,7 +500,7 @@ export function languagesSummary(doc: ComicDoc): string | undefined {
  */
 export function i18nPromptRules(doc?: ComicDoc, governed = false): string {
   const source = doc?.format.language || 'en';
-  const offered = LANGUAGES.filter((l) => !sameLanguage(l.code, source)).map((l) => l.english).join(', ');
+  const offered = LANGUAGES.filter((l) => !sameLanguage(l.code, source)).map((l) => languageName(l.code)).join(', ');
   const money =
     doc && confirmPolicyFor(doc.settings, governed) === 'never'
       ? "This comic is set to never ask before a spend, so translate_comic starts at once unless it would go over the comic's budget, when the studio asks first: call it only when the user asked for those languages, and say what the tool reports."
