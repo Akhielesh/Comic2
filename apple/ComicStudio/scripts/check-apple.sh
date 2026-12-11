@@ -4,26 +4,39 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-all}
 case "$mode" in
-  package|iphone|duo|ipad|catalyst|all) ;;
-  *) echo "Usage: $0 [all|package|iphone|duo|ipad|catalyst]" >&2; exit 2 ;;
+  package|iphone|iphone-xcode16|duo|ipad|catalyst|all) ;;
+  *) echo "Usage: $0 [all|package|iphone|iphone-xcode16|duo|ipad|catalyst]" >&2; exit 2 ;;
 esac
 
 if [[ "$(uname -s)" != Darwin ]]; then
   if [[ "$mode" == package ]]; then exec swift test; fi
-  echo "Run the Apple app checks on a Mac with Xcode 27.1 or later." >&2
+  echo "Run the Apple app checks on a Mac with Xcode 16 or later. The Duo check needs Xcode 27.1 or later." >&2
   exit 1
 fi
 
-version_ok() {
-  awk -v version="$1" 'BEGIN { split(version, v, "."); exit !(v[1] > 27 || (v[1] == 27 && v[2] >= 1)) }'
+if [[ "$mode" == package ]]; then exec xcrun swift test; fi
+at_least() {
+  awk -v version="$1" -v required="$2" 'BEGIN {
+    split(version, v, "."); split(required, r, ".");
+    exit !(v[1]+0 > r[1]+0 || (v[1]+0 == r[1]+0 && v[2]+0 >= r[2]+0))
+  }'
 }
-xcode_version=$(xcodebuild -version 2>/dev/null | awk '/^Xcode / { print $2 }') || xcode_version=""
-sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null) || sdk_version=""
-if ! version_ok "$xcode_version" || ! version_ok "$sdk_version"; then
-  echo "Select Xcode 27.1+ with the iOS 27.1+ SDK. Set DEVELOPER_DIR to its Contents/Developer directory and rerun." >&2
+xcode_version=$(xcodebuild -version | awk '/^Xcode / { print $2 }')
+sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+echo "Building with Xcode $xcode_version and iOS Simulator SDK $sdk_version"
+if [[ "$mode" == all || "$mode" == duo ]]; then
+  if ! at_least "$xcode_version" 27.1 || ! at_least "$sdk_version" 27.1; then
+    echo "The Duo check needs Xcode and iOS Simulator SDK 27.1 or later. Use the iphone check for a standard iPhone." >&2
+    exit 1
+  fi
+elif ! at_least "$xcode_version" 16 || ! at_least "$sdk_version" 18; then
+  echo "Select Xcode 16 or later with an iOS 18 or later SDK, then rerun." >&2
   exit 1
 fi
-if [[ "$mode" == package ]]; then exec xcrun swift test; fi
+if [[ "$mode" == iphone-xcode16 && ( "$xcode_version" != "16.4" || "$sdk_version" != "18.5" ) ]]; then
+  echo "The compatibility check requires Xcode 16.4 and the iOS 18.5 SDK." >&2
+  exit 1
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/comicstudio-build.XXXXXX")
 booted_by_script=""
@@ -64,8 +77,26 @@ if expected != saved:
 PYTHON
 }
 
+test_iphone() {
+  local destination="$1" result
+  result="$work/ComicStudioUITests.xcresult"
+  "${build[@]}" -destination "$destination" -parallel-testing-enabled NO \
+    -resultBundlePath "$result" -only-testing:ComicStudioUITests test
+  xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
+import json, sys
+if json.load(sys.stdin)["passedTests"] < 5:
+    sys.exit("The iPhone UI suite must pass all five reader and local creation tests.")
+'
+  if [[ -n "${COMIC_SCREENSHOTS_DIR:-}" ]]; then
+    export_screenshots "$result" "$COMIC_SCREENSHOTS_DIR"
+  fi
+  if [[ -n "${COMIC_SIMULATOR_ARCHIVE:-}" ]]; then
+    ditto -c -k --keepParent "$work/Build/Products/Debug-iphonesimulator/ComicStudio.app" "$COMIC_SIMULATOR_ARCHIVE"
+  fi
+}
+
 check_simulator() {
-  local family="$1" selection device state app bundle result
+  local family="$1" selection device state app bundle
   selection=$(python3 scripts/select-simulator.py "$family")
   read -r device state <<< "$selection"
   if [[ "$state" != Booted ]]; then
@@ -73,20 +104,7 @@ check_simulator() {
   fi
   xcrun simctl bootstatus "$device" -b
   if [[ "$family" == iphone ]]; then
-    result="$work/ComicStudioUITests.xcresult"
-    "${build[@]}" -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-      -resultBundlePath "$result" -only-testing:ComicStudioUITests test
-    xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
-import json, sys
-if json.load(sys.stdin)["passedTests"] < 5:
-    sys.exit("The iPhone UI suite must pass all five reader and local creation tests.")
-'
-    if [[ -n "${COMIC_SCREENSHOTS_DIR:-}" ]]; then
-      export_screenshots "$result" "$COMIC_SCREENSHOTS_DIR"
-    fi
-    if [[ -n "${COMIC_SIMULATOR_ARCHIVE:-}" ]]; then
-      ditto -c -k --keepParent "$work/Build/Products/Debug-iphonesimulator/ComicStudio.app" "$COMIC_SIMULATOR_ARCHIVE"
-    fi
+    test_iphone "platform=iOS Simulator,id=$device"
   else
     "${build[@]}" -destination "platform=iOS Simulator,id=$device" build
     app="$work/Build/Products/Debug-iphonesimulator/ComicStudio.app"
@@ -100,6 +118,10 @@ if json.load(sys.stdin)["passedTests"] < 5:
   fi
 }
 
+if [[ "$mode" == iphone-xcode16 ]]; then
+  test_iphone "platform=iOS Simulator,name=iPhone 16,OS=18.5"
+  exit 0
+fi
 if [[ "$mode" == all ]]; then xcrun swift test; fi
 if [[ "$mode" == all || "$mode" == iphone ]]; then check_simulator iphone; fi
 if [[ "$mode" == all || "$mode" == duo ]]; then check_simulator duo; fi

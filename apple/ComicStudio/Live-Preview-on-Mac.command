@@ -3,6 +3,7 @@ set -euo pipefail
 
 case "${1:-}" in
   ""|--once) if [[ $# -gt 1 ]]; then exit 2; fi ;;
+  --prepare-xcode) if [[ $# != 2 || ( "$2" != build && "$2" != prebuilt ) ]]; then exit 2; fi ;;
   --show-device) if [[ $# != 2 || -z "${DEVELOPER_DIR:-}" ]]; then exit 2; fi ;;
   *) echo "Usage: Live-Preview-on-Mac.command [--once]" >&2; exit 2 ;;
 esac
@@ -12,52 +13,115 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
+xcode_candidates() {
+  local path
+  printf '%s\n' "${DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null || true)"
+  for path in /Applications/Xcode*.app "$HOME"/Applications/Xcode*.app "$HOME"/Downloads/Xcode*.app; do
+    [[ -d "$path" ]] && printf '%s\n' "$path"
+  done
+  # Also find Xcode beta or renamed bundles outside the usual folders.
+  if command -v mdfind >/dev/null 2>&1; then
+    mdfind 'kMDItemCFBundleIdentifier == "com.apple.dt.Xcode"' 2>/dev/null || true
+  fi
+}
+
+xcode_version() {
+  local version
+  version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$1/../Info.plist" 2>/dev/null || true)
+  if [[ -z "$version" ]]; then
+    version=$(DEVELOPER_DIR="$1" "$1/usr/bin/xcodebuild" -version 2>/dev/null | awk '/^Xcode / {print $2}' || true)
+  fi
+  printf '%s\n' "$version"
+}
+
+has_iphone_runtime() {
+  awk '/^iOS / {split($2,v,"."); if (v[1]+0>=17 && $0 !~ /unavailable/) ok=1} END {exit !ok}'
+}
+
 find_xcode() {
-  local candidate version fallback=""
-  for candidate in "${DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null || true)" /Applications/Xcode*.app/Contents/Developer "$HOME"/Applications/Xcode*.app/Contents/Developer "$HOME"/Downloads/Xcode*.app/Contents/Developer; do
-    if [[ -x "$candidate/usr/bin/xcodebuild" ]]; then
-      if [[ -z "$fallback" ]]; then fallback="$candidate"; fi
-      version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$candidate/../Info.plist" 2>/dev/null || true)
-      if awk -v v="$version" 'BEGIN {split(v,p,"."); exit !(p[1]+0>27 || (p[1]+0==27 && p[2]+0>=1))}'; then
-        printf '%s\n' "$candidate"
-        return 0
+  local kind="$1" minimum="$2" candidate version sdk candidate_major inventory
+  local no_runtime="" needs_setup="" saw_full="" selected
+  selected=$(xcode-select -p 2>/dev/null || true)
+  echo "Command Line Tools selection: ${selected:-none}." >&2
+  while IFS= read -r candidate; do
+    candidate=${candidate%/}
+    [[ "$candidate" == *.app ]] && candidate="$candidate/Contents/Developer"
+    [[ "$candidate" == */Contents/Developer && -x "$candidate/usr/bin/xcodebuild" ]] || continue
+    saw_full=1
+    version=$(xcode_version "$candidate")
+    sdk=$(DEVELOPER_DIR="$candidate" xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null || true)
+    echo "Detected Xcode ${version:-unknown}, iPhone Simulator SDK ${sdk:-unavailable}, at $candidate." >&2
+    candidate_major=${version%%.*}
+    [[ "$candidate_major" =~ ^[0-9]+$ && "$candidate_major" -ge "$minimum" ]] || continue
+    if [[ "$kind" == build ]]; then
+      local sdk_major=${sdk%%.*}
+      if ! [[ "$sdk_major" =~ ^[0-9]+$ && "$sdk_major" -ge 18 ]]; then
+        if [[ -z "$sdk" && -z "$needs_setup" ]]; then needs_setup="$candidate"; fi
+        continue
       fi
     fi
-  done
-  if [[ -n "$fallback" ]]; then printf '%s\n' "$fallback"; return 0; fi
+    if inventory=$(DEVELOPER_DIR="$candidate" xcrun simctl list runtimes available 2>/dev/null) &&
+       has_iphone_runtime <<< "$inventory"; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+    if [[ -z "$no_runtime" ]]; then no_runtime="$candidate"; fi
+  done < <(xcode_candidates | awk 'NF { sub(/\/$/,""); if (/[.]app$/) $0=$0 "/Contents/Developer"; if (!seen[$0]++) print }')
+  candidate=${no_runtime:-$needs_setup}
+  if [[ -n "$candidate" ]]; then printf '%s\n' "$candidate"; return 0; fi
+  if [[ -z "$saw_full" ]]; then
+    echo "Couldn't locate a full Xcode app. The standalone Command Line Tools cannot run an iPhone simulator." >&2
+    echo "Move the downloaded Xcode.app to Applications, open it once, then reopen this launcher." >&2
+  elif [[ "$kind" == build ]]; then
+    echo "Building the iPhone app requires Xcode 16 or later with an iOS 18 or later simulator SDK." >&2
+  else
+    echo "This iPhone preview requires an iOS 17 or later simulator runtime supported by Xcode 15 or later." >&2
+  fi
+  echo "For help, copy the detected paths and versions above plus the output of: sw_vers -productVersion" >&2
   return 1
 }
 
 prepare_xcode() {
-  if ! developer="$(find_xcode)"; then
-    open 'macappstore://apps.apple.com/app/id497799835'
-    echo "Install Xcode in Applications. This window will continue when it is ready."
-    until developer="$(find_xcode)"; do sleep 10; done
-  fi
+  local kind="$1" minimum=16 sdk sdk_major inventory
+  if [[ "$kind" == prebuilt ]]; then minimum=15; fi
+  developer=$(find_xcode "$kind" "$minimum") || return 1
   export DEVELOPER_DIR="$developer"
   xcodebuild_bin="$developer/usr/bin/xcodebuild"
   if ! "$xcodebuild_bin" -checkFirstLaunchStatus >/dev/null 2>&1; then
-    open "${developer%/Contents/Developer}"
-    echo "Finish the first-launch prompts in Xcode. The preview will continue automatically."
+    echo "Finish the first-launch prompts in Xcode. The preview will continue automatically." >&2
+    open "${developer%/Contents/Developer}" >&2
     until "$xcodebuild_bin" -checkFirstLaunchStatus >/dev/null 2>&1; do sleep 5; done
   fi
-  if ! xcrun --sdk iphonesimulator --show-sdk-version | awk -F. 'NF && ($1>27 || ($1==27 && $2>=1)) {ok=1} END {exit !ok}'; then
-    echo "This project needs Xcode with the iOS 27.1 SDK or newer. Update Xcode and reopen the launcher."
-    exit 1
+  sdk=$(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null || true)
+  sdk_major=${sdk%%.*}
+  echo "Using Xcode $(xcode_version "$developer") at $developer (iPhone Simulator SDK ${sdk:-unavailable})." >&2
+  if [[ "$kind" == build ]] && ! [[ "$sdk_major" =~ ^[0-9]+$ && "$sdk_major" -ge 18 ]]; then
+    echo "An iOS 18+ simulator SDK is needed to compile this app. Check the Xcode installation at the path above." >&2
+    printf 'To inspect it, run: DEVELOPER_DIR=%q xcrun --sdk iphonesimulator --show-sdk-version\n' "$developer" >&2
+    return 1
   fi
-  if ! xcrun simctl list runtimes available | awk '/^iOS / {split($2,v,"."); if (v[1]>=17) ok=1} END {exit !ok}'; then
-    echo "Downloading the iPhone simulator runtime. The first download can take several minutes."
-    until "$xcodebuild_bin" -downloadPlatform iOS; do
-      if [[ "${1:-}" == --once ]]; then exit 1; fi
-      echo "The simulator runtime download didn’t finish. Retrying in one minute."
+  if ! inventory=$(xcrun simctl list runtimes available); then
+    echo "Xcode couldn't list its simulator runtimes. Open Xcode to finish setup and check Settings → Components." >&2
+    printf 'To inspect the error, run: DEVELOPER_DIR=%q xcrun simctl list runtimes available\n' "$developer" >&2
+    return 1
+  fi
+  if ! has_iphone_runtime <<< "$inventory"; then
+    echo "No iOS 17 or later simulator runtime is available. Downloading the runtime supplied by this Xcode…" >&2
+    until "$xcodebuild_bin" -downloadPlatform iOS >&2; do
+      if [[ "${2:-}" == --once ]]; then return 1; fi
+      echo "The simulator runtime download didn’t finish. Retrying in one minute." >&2
       sleep 60
     done
   fi
 }
 
-if [[ "${1:-}" != --show-device ]]; then
+if [[ "${1:-}" == --prepare-xcode ]]; then
+  prepare_xcode "$2" --once
+  printf '%s\n' "$DEVELOPER_DIR"
+  exit 0
+elif [[ "${1:-}" != --show-device ]]; then
   echo "Preparing Xcode and the iPhone simulator…"
-  prepare_xcode "$@"
+  prepare_xcode build "${1:-}"
 fi
 
 exec python3 -u - "$@" <<'PYTHON'
@@ -150,7 +214,7 @@ def reveal_device(device):
             else:
                 args += ["devices://device/open?" + urlencode({"id": device})]
         if subprocess.run(args, stdin=subprocess.DEVNULL).returncode == 0:
-            return
+            return "Simulator" if name == "Simulator" else "Device Hub"
     if ci:
         print("The simulator viewer bundle exists. A window could not be opened in this CI session.")
         return
@@ -191,7 +255,7 @@ def install_and_launch(device, app):
 
 def preview(revision, first_launch):
     # Only the files used to compile the app trigger a simulator reinstall.
-    paths = ["ComicStudio", "ComicStudio.xcodeproj", "ComicStudio-Info.plist", "Package.swift"]
+    paths = ["ComicStudio", "ComicStudio.xcodeproj", "AppleSDK.xcconfig", "ComicStudio-Info.plist", "Package.swift"]
     signature = git("ls-tree", revision, "--", *(str(project_path / p) for p in paths))
     if not signature:
         raise RuntimeError("The native project is missing from the development branch.")
@@ -204,14 +268,18 @@ def preview(revision, first_launch):
     print(f"Starting iPhone {device}…")
     simctl("bootstatus", device, "-b")
     if first_launch:
+        viewer = None
         try:
-            reveal_device(device)
+            viewer = reveal_device(device)
         except RuntimeError as error:
             if ci:
                 raise
             print(error)
-        print("The first app build can take several minutes. To view the iPhone while it builds, choose Xcode → "
-              "Open Developer Tool → Device Hub, select the booted iPhone, then choose View Screen.")
+        print("The first app build can take several minutes.")
+        if viewer == "Simulator":
+            print("To bring the iPhone forward, choose Xcode → Open Developer Tool → Simulator.")
+        elif viewer == "Device Hub":
+            print("In Device Hub, select the booted iPhone, then choose View Screen.")
     print(f"Building iPhone preview {revision[:8]}…")
     run([str(developer / "usr/bin/xcodebuild"), "-quiet", "-project", str(project / "ComicStudio.xcodeproj"),
          "-scheme", "ComicStudio", "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,

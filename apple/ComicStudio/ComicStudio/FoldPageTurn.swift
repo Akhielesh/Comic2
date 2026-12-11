@@ -5,7 +5,7 @@ extension View {
     @ViewBuilder
     func foldPageTurning(page: Int, canAdvance: Bool, isReading: Bool,
                          advance: @escaping () -> Void) -> some View {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if COMIC_STUDIO_HAS_DUO_SDK && os(iOS) && !targetEnvironment(macCatalyst)
         if #available(iOS 27.1, *) {
             modifier(HingePageTurning(page: page, canAdvance: canAdvance,
                                       isReading: isReading, advance: advance))
@@ -18,7 +18,7 @@ extension View {
     }
 }
 
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if COMIC_STUDIO_HAS_DUO_SDK && os(iOS) && !targetEnvironment(macCatalyst)
 @available(iOS 27.1, *)
 private struct HingePageTurning: ViewModifier {
     let page: Int

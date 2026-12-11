@@ -18,14 +18,24 @@ permissions:
 jobs:
   apple:
     name: ${{ matrix.check }}
-    runs-on: xcode-27
+    runs-on: ${{ matrix.runner || 'xcode-27' }}
     timeout-minutes: 35
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode || '27.2' }}.app/Contents/Developer
     strategy:
       fail-fast: false
       matrix:
         check: [package, iphone, duo, ipad, catalyst, live-preview]
+        include:
+          # The macos-15 ARM64 runner ships Xcode 16.4 and the iPhone 16 / iOS 18.5 simulator.
+          - check: iphone-xcode16
+            runner: macos-15
+            xcode: '16.4'
+            artifactSuffix: '-Xcode16'
+          - check: live-preview-26
+            runner: macos-26
+            xcode: '26.6'
+            artifactSuffix: '-Xcode26.6'
     defaults:
       run:
         working-directory: apple/ComicStudio
@@ -37,41 +47,68 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Verify Duo compiler condition for the selected SDK
+        if: matrix.check == 'iphone-xcode16' || matrix.check == 'live-preview-26' || matrix.check == 'duo'
+        run: |
+          xcodebuild -project ComicStudio.xcodeproj -target ComicStudio -configuration Debug \
+            -sdk iphonesimulator -showBuildSettings -json | python3 -c '
+          import json, sys
+          settings = json.load(sys.stdin)[0]["buildSettings"]
+          version = tuple(map(int, settings["SDK_VERSION"].split(".")))
+          has_duo = "COMIC_STUDIO_HAS_DUO_SDK" in settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
+          print("Simulator SDK", settings["SDK_VERSION"], "Duo features enabled:", has_duo)
+          if has_duo != (version >= (27, 1)):
+              sys.exit("The Duo compile flag does not match the selected simulator SDK.")
+          '
       - name: Run Apple check
-        if: matrix.check != 'live-preview'
+        if: "!startsWith(matrix.check, 'live-preview')"
         env:
           COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-iPhone-Screens
           COMIC_SIMULATOR_ARCHIVE: ${{ runner.temp }}/ComicStudio-Simulator.zip
         run: ./scripts/check-apple.sh "${{ matrix.check }}"
       - name: Build and launch the live preview once
-        if: matrix.check == 'live-preview'
+        if: startsWith(matrix.check, 'live-preview')
         run: |
           # Point the launcher's public branch at this job's exact checkout.
           git update-ref refs/heads/codex/apple-comic-studio HEAD
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="url.file://$GITHUB_WORKSPACE/.git.insteadOf"
           export GIT_CONFIG_VALUE_0=https://github.com/Akhielesh/Comic2.git
+          if [[ "${{ matrix.check }}" == live-preview-26 ]]; then
+            # Use the same 26.6 toolchain as the owner's Mac, with its iOS 26.5 runtime.
+            device=$(xcrun simctl create "Comic Studio 26.5" com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+            mkdir -p "$RUNNER_TEMP/ComicStudioLivePreview"
+            echo "$device" > "$RUNNER_TEMP/ComicStudioLivePreview/simulator-id"
+          fi
           ./Live-Preview-on-Mac.command --once
           device=$(cat "$RUNNER_TEMP/ComicStudioLivePreview/simulator-id")
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/DreamStream-launch.png"
+          if [[ "${{ matrix.check }}" == live-preview-26 ]]; then
+            app=$(xcrun simctl get_app_container "$device" ai.dreamstreamstudio.comicstudio app)
+            build_id=$(/usr/libexec/PlistBuddy -c 'Print DTXcodeBuild' "$app/Info.plist")
+            sdk=$(/usr/libexec/PlistBuddy -c 'Print DTSDKName' "$app/Info.plist")
+            echo "Installed simulator app built by Xcode $build_id with $sdk"
+            [[ "$build_id" == 17F113 && "$sdk" == iphonesimulator26.5 ]]
+            ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ComicStudio-Simulator.zip"
+          fi
       - name: Save the live preview's iPhone screen
-        if: matrix.check == 'live-preview'
+        if: startsWith(matrix.check, 'live-preview')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ComicStudio-Launch-Screen
+          name: ComicStudio-Launch-Screen${{ matrix.artifactSuffix }}
           path: ${{ runner.temp }}/DreamStream-launch.png
           if-no-files-found: error
       - name: Save tested simulator app
-        if: matrix.check == 'iphone'
+        if: matrix.check == 'iphone' || matrix.check == 'iphone-xcode16' || matrix.check == 'live-preview-26'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ComicStudio-Simulator
+          name: ComicStudio-Simulator${{ matrix.artifactSuffix }}
           path: ${{ runner.temp }}/ComicStudio-Simulator.zip
           if-no-files-found: error
       - name: Save iPhone design screenshots
-        if: matrix.check == 'iphone'
+        if: matrix.check == 'iphone' || matrix.check == 'iphone-xcode16'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ComicStudio-iPhone-Screens
+          name: ComicStudio-iPhone-Screens${{ matrix.artifactSuffix }}
           path: ${{ runner.temp }}/ComicStudio-iPhone-Screens/*.png
           if-no-files-found: error

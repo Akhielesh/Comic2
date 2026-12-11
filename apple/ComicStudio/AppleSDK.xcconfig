@@ -1,0 +1,8 @@
+// Xcode 16 ships the iOS 18 and macOS 15 SDKs. Both platforms then adopted
+// version 26. Hinge and reserved-region APIs first appear in the 27.1 SDKs.
+COMIC_STUDIO_DUO_FEATURE = COMIC_STUDIO_HAS_DUO_SDK
+COMIC_STUDIO_DUO_FEATURE[sdk=*15.*] =
+COMIC_STUDIO_DUO_FEATURE[sdk=*18.*] =
+COMIC_STUDIO_DUO_FEATURE[sdk=*26.*] =
+COMIC_STUDIO_DUO_FEATURE[sdk=*27.0*] =
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(COMIC_STUDIO_DUO_FEATURE)
