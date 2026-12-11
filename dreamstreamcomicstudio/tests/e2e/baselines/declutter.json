@@ -9,6 +9,7 @@
     "app-auth-access@narrow-light": {},
     "app-auth-access@phone-dark": { "primaries": 1, "nestedBoxes": 2, "maxBoxDepth": 2 },
     "app-auth-access@phone-light": { "primaries": 1, "nestedBoxes": 2, "maxBoxDepth": 2 },
+    "app-auth-apple@desk-dark": { "primaries": 2, "nestedBoxes": 1, "maxBoxDepth": 2 },
     "app-auth-signin@desk-dark": { "primaries": 1, "nestedBoxes": 1, "maxBoxDepth": 2 },
     "app-auth-signin@desk-light": { "primaries": 1, "nestedBoxes": 1, "maxBoxDepth": 2 },
     "app-auth-signin@narrow-light": {},
