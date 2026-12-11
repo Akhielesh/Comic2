@@ -4,6 +4,8 @@
  * every response carries. No Workers globals here, so it typechecks and tests anywhere.
  */
 
+import { isTurnstileNativePath } from '../../services/turnstileNative';
+
 export interface EdgeConfig {
   /** Canonical public host, lower-case (comics.dreamstreamstudio.ai). */
   publicHost: string;
@@ -137,12 +139,19 @@ export const libraryLocation = (url: URL, cfg: EdgeConfig): string => {
 };
 
 /**
- * HTML the edge rebrands as Comic Studio: everything but share pages and a legacy reader link whose page the
- * middleware gave a comic's share head. A legacy link it left alone (a classic, unlisted or unpublished comic) still
- * carries the suite's title and manifest, so it is branded like every other page.
+ * The iOS app's sign-in check (`/turnstile-native.html`, services/turnstileNative.ts): a static page the Pages middleware
+ * serves exactly as built, under its own strict policy. The edge passes it through as it is (no Comic Studio head: a
+ * manifest or icon link would break its `default-src 'none'`).
+ */
+export const isNativeVerifyPath = (pathname: string): boolean => isTurnstileNativePath(pathname);
+
+/**
+ * HTML the edge rebrands as Comic Studio: everything but share pages, the app's sign-in check, and a legacy reader link
+ * whose page the middleware gave a comic's share head. A legacy link it left alone (a classic, unlisted or unpublished
+ * comic) still carries the suite's title and manifest, so it is branded like every other page.
  */
 export const shouldBrandHtml = (url: URL, upstream: Headers): boolean =>
-  !isSharePath(url.pathname) && !(isLegacyReaderLink(url) && hasShareHead(upstream));
+  !isSharePath(url.pathname) && !isNativeVerifyPath(url.pathname) && !(isLegacyReaderLink(url) && hasShareHead(upstream));
 
 // ── Redirect targets ───────────────────────────────────────────────────────────────────
 

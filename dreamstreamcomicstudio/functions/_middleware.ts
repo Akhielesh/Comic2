@@ -79,6 +79,7 @@ import {
   pyodideRuntimeFileAt,
 } from '../services/pyodideRuntime';
 import { MAIN_FRONT_PAGE_TO_COMICS, frontPageToComicsUrl } from '../services/productHost';
+import { TURNSTILE_NATIVE_PATH, TURNSTILE_NATIVE_PRETTY_PATH, isTurnstileNativePath } from '../services/turnstileNative';
 
 /** The Pages asset server (`context.env.ASSETS`). */
 interface AssetFetcher {
@@ -259,6 +260,54 @@ function alertsBridgeHeaders(res: Response): Response {
   headers.delete('x-frame-options');
   headers.set('content-security-policy', ALERTS_BRIDGE_CSP);
   headers.set('x-robots-tag', 'noindex, nofollow');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+/**
+ * The iOS app's sign-in check (public/turnstile-native.html; services/turnstileNative.ts; docs/ios/README.md § 3.2):
+ * the static page the app opens in a throwaway WebKit view to get a Turnstile token for an email sign-in. It gets its
+ * own enforced policy: its one same-origin script and Turnstile (script, challenge frame, its requests), its own inline
+ * styles, nothing else; never framed, no forms, no base. The main app's Report-Only inventory policy is not sent.
+ */
+export const TURNSTILE_NATIVE_CSP = serialize([
+  ['default-src', ["'none'"]],
+  ['script-src', ["'self'", TURNSTILE_ORIGIN]],
+  ['frame-src', [TURNSTILE_ORIGIN]],
+  ['connect-src', [TURNSTILE_ORIGIN]],
+  ['style-src', ["'unsafe-inline'"]],
+  ['base-uri', ["'none'"]],
+  ['form-action', ["'none'"]],
+  ['frame-ancestors', ["'none'"]],
+  ...reporting,
+]);
+/** The check needs no device power at all. */
+export const TURNSTILE_NATIVE_PERMISSIONS_POLICY =
+  'camera=(), microphone=(), geolocation=(), display-capture=(), payment=(), usb=(), serial=(), hid=()';
+
+/**
+ * The sign-in check exactly as it is in the build: asked of the asset server by its pretty name first (Pages answers
+ * the .html with a 308 to it, and the app's address keeps the .html), never a redirect passed on.
+ */
+async function serveTurnstileNative(request: Request, url: URL, env: PagesContext['env'], next: () => Promise<Response>): Promise<Response> {
+  const assets = env?.ASSETS;
+  if (!assets) return next();
+  for (const path of [TURNSTILE_NATIVE_PRETTY_PATH, TURNSTILE_NATIVE_PATH]) {
+    const res = await assets.fetch(new Request(new URL(path, url.origin).toString(), { method: request.method, headers: request.headers }));
+    if (!REDIRECT_STATUSES.has(res.status)) return res;
+  }
+  return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+/** The check's response: its own enforced policy instead of the main app's inventory policy, never framed or indexed. */
+function turnstileNativeHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.delete('content-security-policy-report-only');
+  headers.set('content-security-policy', TURNSTILE_NATIVE_CSP);
+  headers.set('x-frame-options', 'DENY');
+  headers.set('permissions-policy', TURNSTILE_NATIVE_PERMISSIONS_POLICY);
+  headers.set('referrer-policy', 'no-referrer');
+  headers.set('x-robots-tag', 'noindex, nofollow');
+  headers.set('cache-control', 'no-cache');
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
@@ -727,6 +776,7 @@ export function createOnRequest({ streamHostOn, enforceLive = ENFORCE_LIVE, fron
     }
     if (isPage && isSignInLandingPath(url.pathname)) return blockFraming(await secured(next()));
     if (isPage && isAlertsBridgePath(url.pathname)) return alertsBridgeHeaders(await secured(next()));
+    if (isPage && isTurnstileNativePath(url.pathname)) return turnstileNativeHeaders(await secured(serveTurnstileNative(request, url, env, next)));
     return secured(next());
   };
 }

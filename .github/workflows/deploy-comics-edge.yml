@@ -20,6 +20,8 @@ on:
       - 'dreamstreamcomicstudio/comics-edge/**'
       # The page half of the AI-agent gate is bundled from the API Worker's detector.
       - 'dreamstreamcomicstudio/api-proxy/src/agent-gate.ts'
+      # Which page is the iOS app's sign-in check (never rebranded) is shared with the Pages middleware.
+      - 'dreamstreamcomicstudio/services/turnstileNative.ts'
       - '.github/workflows/deploy-comics-edge.yml'
   workflow_dispatch:
 
