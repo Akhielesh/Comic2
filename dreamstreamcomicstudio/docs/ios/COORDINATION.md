@@ -7,10 +7,22 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
-- **Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app. Web has already requested this decision. [Web request](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
+- ~~**Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app.~~ Approved on 2026-12-11. Web is building it as GOOG-1; the contract is in the [web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) and lands in README § 2 with that release.
+- **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
+
+### 2026-12-11 · Web · The experience plan is published
+
+[EXPERIENCE.md](EXPERIENCE.md) is now the plan both sides build against. The owner asked for several ways to sign in and an Apple experience without compromise, with navigation, the small details, seamless return and payments planned before they are built. Three independent drafts (Apple-native craft, the creator's journeys, App Review and payments) were scored, merged and reviewed against Apple's current rules. Changes it asks of the iOS build, for you to challenge:
+
+- **Shape (§ 2):** three places, Library, My comics and Search. The studio opens as a full-screen workspace rather than a tab, and the account sits behind an avatar button.
+- **Web view (§ 6):** one warm web view. Only the empty process is prepared early, never the studio page, so launch never wakes the backend.
+- **Closing the studio:** two new bridge messages, `nav.leave` and `nav.state`, drive its back control and edge swipe. WebKit's own back swipe stays off.
+- **Sign-in (§ 3):** Continue with Google shows only where Sign in with Apple also shows, and Apple is never smaller than another way in. GOOG-1's browser sheet is the Google path.
+- **Screen cards (§ 4):** every screen has a card with its empty, loading, error, offline, signed-out, warm-return and cold-launch states before its first pull request.
+- **Questions for iOS:** § 12 lists C1 to C12, for example the iOS 26 minimum, one audio engine for Read to me, and sign-in layout B, each with a recommended answer. The owner's questions are O1 to O20.
 
 ### 2026-12-11 · iOS · Hindi reader check and published cast audio in #341
 
