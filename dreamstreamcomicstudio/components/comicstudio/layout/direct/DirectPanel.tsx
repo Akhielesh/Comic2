@@ -75,9 +75,10 @@ export const DirectPanel: React.FC<DirectPanelProps> = ({ studio, pageId, panelI
     rememberDirectTab(next);
   };
 
-  // A new panel: its own last pick and note.
+  // A new panel: its own last pick and note (the bar's Undo speaks for this panel's picks only).
   useEffect(() => {
     setNote(null);
+    setLastLabel(null);
   }, [panelId]);
 
   useEffect(() => {
@@ -121,16 +122,18 @@ export const DirectPanel: React.FC<DirectPanelProps> = ({ studio, pageId, panelI
     setNote(null);
     setLastLabel(edit.label);
     announce(edit.cost === 'redraw' ? `${edit.label}. Saved to the plan; panel ${panel.n} needs a redraw to show it.` : `${edit.label}. Saved, free.`);
+    // One pick, one Undo under its own name (never merged into the one before, so the name always says what Undo does).
     void studio.patch(edit.ops, {
       undo: true,
       label: edit.label,
-      // Two taps on the same row within a moment merge into one Undo (a stepper run).
-      coalesce: `direct:${panel.id}:${change.kind}`,
       onFailed: () => setNote('That change didn’t save. Check your connection and try again.')
     });
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Arrow keys belong to the sheet (its radiogroups and buttons): they never reach the page behind it, where the
+    // editor and the readers turn the page on ← and →.
+    if (e.key.startsWith('Arrow')) e.stopPropagation();
     if (!profile.keys || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (digit) {

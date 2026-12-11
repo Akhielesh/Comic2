@@ -134,6 +134,31 @@ describe('one tile, one change (the part it marks out of date)', () => {
     expect(lit.ok && lit.label).toBe('Night on page 1');
   });
 
+  it('the angle’s Auto clears the angle and never makes the camera the person’s', () => {
+    const writer = applyOps(drawnDoc(), [{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p2', patch: { angle: 'low angle' } }]);
+    expect(writer.pages[0].panels[1].userSet).toBeUndefined();
+    const auto = apply(writer, { kind: 'angle', angle: 'auto' });
+    expect(auto.pages[0].panels[1].angle ?? null).toBeNull();
+    expect(auto.pages[0].panels[1].userSet).toBeUndefined();
+    // A shot the person picked stays theirs through the angle's Auto.
+    const picked = apply(apply(writer, { kind: 'shot', shot: 'wide' }), { kind: 'angle', angle: 'auto' });
+    expect(picked.pages[0].panels[1].userSet).toEqual({ camera: true });
+  });
+
+  it('the light’s Auto on a whole page lets go only of the panels the person lit', () => {
+    // The writer gave panel 3 "tense"; the person lit only panel 2.
+    const doc = apply(drawnDoc(), { kind: 'mood', mood: 'night' }, 2);
+    expect(doc.pages[0].panels[2].mood).toBe('tense');
+    const r = directEdit(doc, T(), { kind: 'mood', mood: 'auto', scope: 'page' });
+    expect(r.ok && r.ops).toHaveLength(1);
+    const after = applyOps(doc, r.ok ? r.ops : []);
+    expect(after.pages[0].panels[2].mood).toBe('tense');
+    expect(after.pages[0].panels[1].mood ?? null).toBeNull();
+    expect(after.pages[0].panels[1].userSet).toBeUndefined();
+    // Nobody lit anything: nothing to let go of.
+    expect(directEdit(drawnDoc(), T(), { kind: 'mood', mood: 'auto', scope: 'page' })).toMatchObject({ ok: false });
+  });
+
   it('a page not drawn yet is free and stays out of nothing; a drawn page waits for a redraw', () => {
     const doc = drawnDoc();
     const plan = { ...doc, pages: doc.pages.map((p) => (p.id === 'pg_1' ? { ...p, render: { status: 'none' as const, history: [] } } : p)) };
@@ -216,6 +241,41 @@ describe('panel-scoped redraws keep every other panel’s reasons', () => {
     expect(isPageStale(doc, { ...page, render: { ...page.render, ...both } })).toBe(false);
   });
 
+  it('a change no panel’s parts record (the style, a cast sheet drawn again) keeps the page out of date through a panel redraw', () => {
+    const drawn = drawnDoc();
+    // The book's style changes, then panel 2 is directed and redrawn on its own: panels 1 and 3 are still the old style.
+    let restyled = applyOps(drawn, [{ op: 'style', patch: { spec: `${drawn.style.spec} Heavy ink washes.` } } as never]);
+    expect(isPageStale(restyled, restyled.pages[0])).toBe(true);
+    expect(staleReasons(restyled, restyled.pages[0])).toEqual([]);
+    restyled = apply(restyled, { kind: 'shot', shot: 'extreme_close_up' }, 2);
+    const page = restyled.pages[0];
+    const meta = panelRedrawMeta(restyled, page, page.render, ['pg_1_p2'], true);
+    expect(staleReasons(restyled, page, { parts: meta.parts })).toEqual([]);
+    expect(meta.specHash).toBe(page.render.specHash);
+    expect(isPageStale(restyled, { ...page, render: { ...page.render, ...meta } })).toBe(true);
+    // The page-wide record is the parent's: the redraw drew none of it.
+    expect(meta.parts?.page).toBe(drawn.pages[0].render.parts?.page);
+    // A cast member's sheet drawn again (Maya is in panels 2 and 3): panel 3 still shows the old sheet.
+    const maya = drawn.cast.find((c) => c.id === 'ch_maya')!;
+    let resheeted = { ...drawn, cast: drawn.cast.map((c) => (c.id === maya.id ? { ...c, sheet: { ...c.sheet, status: 'ready' as const, asset: { path: 'u/x/maya-v2.webp', source: 'generated' as const, at: 2 } } } : c)) } as ComicDoc;
+    resheeted = apply(resheeted, { kind: 'shot', shot: 'extreme_close_up' }, 2);
+    const p2 = resheeted.pages[0];
+    expect(panelRedrawMeta(resheeted, p2, p2.render, ['pg_1_p2'], true).specHash).toBe(p2.render.specHash);
+  });
+
+  it('someone added to the redrawn panel is drawn by it: the page is current again', () => {
+    let doc = drawnDoc();
+    const newcomer = doc.cast.find((c) => !doc.pages[0].panels.some((p) => p.castIds.includes(c.id)));
+    expect(newcomer).toBeTruthy();
+    doc = apply(doc, { kind: 'cast', castId: newcomer!.id, present: true }, 2);
+    const page = doc.pages[0];
+    const meta = panelRedrawMeta(doc, page, page.render, ['pg_1_p2'], true);
+    expect(meta.specHash).toBe(pageSpecHash(doc, page));
+    // A version drawn before the page-wide record existed can't say what else moved: it keeps its hash.
+    const { page: _page, sheets: _sheets, ...older } = page.render.parts!;
+    expect(panelRedrawMeta(doc, page, { ...page.render, parts: older }, ['pg_1_p2'], true).specHash).toBe(page.render.specHash);
+  });
+
   it('a parent without parts never certifies: no parts, the parent’s hash', () => {
     const doc = normalizeDoc(historyV5Doc());
     const page = doc.pages[0];
@@ -252,12 +312,22 @@ describe('the Magic row', () => {
     const doc = drawnDoc();
     const page = doc.pages[0];
     const chips = nextTweaksFor(doc, page, page.panels[1]);
-    expect(chips.map((c) => c.label)).toEqual(['Zoom in', 'Night time', 'Make it funny', 'Golden light']);
+    expect(chips.map((c) => c.label)).toEqual(['Zoom in', 'Night time', 'Funny face', 'Golden light']);
     expect(nextTweaksFor(doc, page, page.panels[1])).toEqual(chips);
     const night = apply(apply(doc, { kind: 'mood', mood: 'night' }), { kind: 'face', castId: 'ch_maya', face: 'laughing' });
     expect(nextTweaksFor(night, night.pages[0], night.pages[0].panels[1]).map((c) => c.label)).toEqual(['Zoom in', 'Sunny day', 'Big smile', 'Golden light']);
     for (const chip of chips) expect(directEdit(doc, T(), chip.change).ok).toBe(true);
     // Nobody in panel 1: the camera and two lights.
     expect(nextTweaksFor(doc, page, page.panels[0])).toHaveLength(3);
+    // Every chip the row can show is at most two words (the big-picture rule).
+    const shots = (['establishing', 'wide', 'medium', 'close_up', 'extreme_close_up'] as const).map((shot) => ({ shot }));
+    for (const { shot } of shots) {
+      for (const mood of [null, 'night', 'golden light', 'spooky'] as const) {
+        for (const laughing of [false, true]) {
+          const p2 = { ...page.panels[1], shot, mood: mood ?? undefined, direction: laughing ? { cast: { ch_maya: { expression: 'laughing' } } } : undefined };
+          for (const chip of nextTweaksFor(doc, page, p2)) expect(chip.label.split(/\s+/).length, chip.label).toBeLessThanOrEqual(2);
+        }
+      }
+    }
   });
 });

@@ -9,7 +9,8 @@ import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabili
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import { applyOps } from '../../../../shared/comic/ops';
 import { MOODS, SHOTS } from '../../../../shared/comic/direct/vocab';
-import { directEdit } from '../../../../shared/comic/direct/ops';
+import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops';
+import { panelRedrawMeta } from '../../../../shared/comic/direct/redrawMeta';
 import { resetUsageStatus, showUsagePrices } from '../../conversation/testing/fixtures';
 import { makeStudio } from '../../board/__fixtures__/sampleDoc';
 import type { StudioController } from '../../types';
@@ -45,15 +46,23 @@ const mount = (studio: StudioController, props: Partial<React.ComponentProps<typ
 const patchCalls = (studio: StudioController) => (studio.patch as ReturnType<typeof vi.fn>).mock.calls;
 const actCalls = (studio: StudioController) => (studio.act as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
 
-/** A local studio with a real undo stack (the gallery's), rendered around the sheet. */
+/** A local studio with a real undo stack (the gallery's), rendered around the sheet; [ and ] move it between panels. */
 const Live: React.FC<{ doc: ComicDoc; onOps?: Parameters<typeof useDirectDemoStudio>[1] }> = ({ doc, onOps }) => {
   const studio = useDirectDemoStudio(doc, onOps);
+  const [panelId, setPanelId] = React.useState(PANEL);
   return (
     <>
       <span data-testid="live-shot">{studio.doc!.pages[0].panels[1].shot}</span>
-      <DirectPanel studio={studio} pageId={PAGE} panelId={PANEL} onPanel={() => undefined} onClose={() => undefined} />
+      <DirectPanel studio={studio} pageId={PAGE} panelId={panelId} onPanel={setPanelId} onClose={() => undefined} />
     </>
   );
+};
+
+/** A doc after one free pick on panel 2 (or another panel). */
+const picked = (doc: ComicDoc, change: DirectChange, panelId = PANEL): ComicDoc => {
+  const edit = directEdit(doc, { pageId: PAGE, panelId }, change);
+  if (edit.ok === false) throw new Error(edit.reason);
+  return applyOps(doc, edit.ops);
 };
 
 describe('Panel sheet: tabs and pictures', () => {
@@ -92,7 +101,9 @@ describe('Panel sheet: tabs and pictures', () => {
     expect(patchCalls(studio)).toHaveLength(1);
     const [ops, opts] = patchCalls(studio)[0];
     expect(ops).toEqual([{ op: 'panel', pageId: PAGE, id: PANEL, patch: { shot: 'close_up', userSet: { camera: true } } }]);
-    expect(opts).toMatchObject({ undo: true, label: 'Close-up on panel 2', coalesce: `direct:${PANEL}:shot` });
+    expect(opts).toMatchObject({ undo: true, label: 'Close-up on panel 2' });
+    // One pick, one Undo: never merged into the pick before it.
+    expect(opts.coalesce).toBeUndefined();
     expect(studio.act).not.toHaveBeenCalled();
     expect(screen.getByTestId('direct-bar-line').textContent).toBe('Saved to the plan · free');
   });
@@ -104,9 +115,53 @@ describe('Panel sheet: tabs and pictures', () => {
     await waitFor(() => expect(screen.getByTestId('live-shot').textContent).toBe('extreme_close_up'));
     const undo = screen.getByTestId('direct-undo');
     expect(undo.getAttribute('aria-label')).toBe('Undo: Eyes only on panel 2 (free)');
+    // The name is on the button itself, not only for a screen reader.
+    expect(undo.textContent).toBe('Undo · Eyes only on panel 2');
     fireEvent.click(undo);
     await waitFor(() => expect(screen.getByTestId('live-shot').textContent).toBe('medium'));
     expect(screen.queryByTestId('direct-undo')).toBeNull();
+  });
+
+  it('two quick picks are two Undos, each named; moving to another panel leaves the last pick’s Undo behind', async () => {
+    render(<Live doc={directDemoDoc('planned')} />);
+    fireEvent.click(screen.getByRole('radio', { name: /^Close-up/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Wide/ }));
+    await waitFor(() => expect(screen.getByTestId('live-shot').textContent).toBe('wide'));
+    expect(screen.getByTestId('direct-undo').textContent).toBe('Undo · Wide on panel 2');
+    fireEvent.click(screen.getByTestId('direct-undo'));
+    await waitFor(() => expect(screen.getByTestId('live-shot').textContent).toBe('close_up'));
+    fireEvent.click(screen.getByRole('radio', { name: /^Wide/ }));
+    await waitFor(() => expect(screen.getByTestId('direct-undo')).toBeTruthy());
+    fireEvent.keyDown(screen.getByTestId('direct-panel'), { key: ']', code: 'BracketRight' });
+    await waitFor(() => expect(screen.getByTestId('direct-title').textContent).toBe('Page 1 · Panel 3'));
+    expect(screen.queryByTestId('direct-undo')).toBeNull();
+  });
+
+  it('arrow keys stay in the sheet: Looking and Lens are one Tab stop each, and an arrow moves and chooses', () => {
+    const studio = makeStudio(directDemoDoc('planned'), { caps: BYOK_CAPS });
+    mount(studio, { initialTab: 'people' });
+    const behind = vi.fn();
+    document.addEventListener('keydown', behind);
+    try {
+      const looking = screen.getByRole('radiogroup', { name: 'Where Maya looks' });
+      const radios = within(looking).getAllByRole('radio');
+      expect(radios.map((r) => r.textContent)).toEqual(['Anywhere', 'At us', 'Left', 'Right', 'Up', 'Down', 'At Leo']);
+      expect(radios.filter((r) => r.tabIndex === 0)).toEqual([radios[0]]);
+      radios[0].focus();
+      fireEvent.keyDown(radios[0], { key: 'ArrowRight', code: 'ArrowRight' });
+      expect(patchCalls(studio)[0][0][0].patch.direction).toMatchObject({ cast: { c_maya: { gaze: 'at the reader' } } });
+      expect(document.activeElement).toBe(radios[1]);
+      // Any arrow in the sheet, on a radio or a plain button, never reaches the page behind it.
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Add Lantern to panel 2' }), { key: 'ArrowLeft', code: 'ArrowLeft' });
+      fireEvent.click(screen.getByTestId('direct-tab-camera'));
+      fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+      const lenses = within(screen.getByRole('radiogroup', { name: 'Lens' })).getAllByRole('radio');
+      expect(lenses.filter((r) => r.tabIndex === 0)).toEqual([lenses[0]]);
+      fireEvent.keyDown(lenses[0], { key: 'ArrowRight', code: 'ArrowRight' });
+      expect(behind).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', behind);
+    }
   });
 
   it('a refusal is said in words, never sent', () => {
@@ -215,6 +270,22 @@ describe('Panel sheet: the bottom bar', () => {
     const busy = applyOps(changed, [{ op: 'render', target: { kind: 'page', id: PAGE }, patch: { status: 'queued' } }]);
     expect(directBarOf(busy, busy.pages[0], busy.pages[0].panels[1])).toMatchObject({ kind: 'busy', readOnly: true });
   });
+
+  it('a page out of date for a change no panel records: the page says so, and no panel offers to spend', () => {
+    // Drawn before panels were recorded, then panel 2 changed: no panel can name it or make the page current.
+    const older = directDemoDoc('changed');
+    older.pages[0].render = { ...older.pages[0].render, parts: undefined };
+    for (const panel of older.pages[0].panels) {
+      expect(directBarOf(older, older.pages[0], panel)).toMatchObject({ kind: 'page', canRedraw: false, changes: 0 });
+    }
+    // Drawn with its parts, then the book's style changed: the same, on every panel.
+    const drawn = directDemoDoc('drawn');
+    const restyled = applyOps(drawn, [{ op: 'style', patch: { spec: `${drawn.style.spec} Heavy ink washes.` } }]);
+    expect(directBarOf(restyled, restyled.pages[0], restyled.pages[0].panels[0])).toMatchObject({ kind: 'page' });
+    mount(makeStudio(older, { caps: BYOK_CAPS }));
+    expect(screen.getByTestId('direct-bar-line').textContent).toBe('Page 1 changed since it was drawn · redraw the page to show it');
+    expect(screen.queryByTestId('direct-redraw')).toBeNull();
+  });
 });
 
 describe('Panel sheet: big pictures', () => {
@@ -224,7 +295,7 @@ describe('Panel sheet: big pictures', () => {
     expect(screen.getByTestId('direct-panel').getAttribute('data-variant')).toBe('big');
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Camera', 'Faces', 'Light']);
     const magic = within(screen.getByTestId('direct-magic')).getAllByRole('button');
-    expect(magic.map((b) => b.textContent?.trim())).toEqual(['Zoom in', 'Night time', 'Make it funny', 'Golden light']);
+    expect(magic.map((b) => b.textContent?.trim())).toEqual(['Zoom in', 'Night time', 'Funny face', 'Golden light']);
     expect(screen.queryByRole('button', { name: /More/ })).toBeNull();
     const grid = screen.getByRole('radiogroup', { name: 'Shot' });
     expect((grid as HTMLElement).style.getPropertyValue('--cols')).toBe('4');
@@ -253,14 +324,25 @@ describe('Panel sheet: a landed redraw', () => {
     fireEvent.click(screen.getByTestId('direct-redraw'));
     await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
     const from = doc.pages[0].render.asset!.path;
+    // The server's new version: this panel drawn from its plan (VIS-1 redrawMeta), the page current again.
+    const meta = panelRedrawMeta(doc, doc.pages[0], doc.pages[0].render, [PANEL], true);
     const landed: ComicDoc = {
       ...doc,
-      pages: [{ ...doc.pages[0], render: { ...doc.pages[0].render, asset: { ...doc.pages[0].render.asset!, path: `${from}.v2` }, parentPath: from, history: [doc.pages[0].render.asset!] } }]
+      pages: [{ ...doc.pages[0], render: { ...doc.pages[0].render, ...meta, asset: { ...doc.pages[0].render.asset!, path: `${from}.v2` }, parentPath: from, history: [doc.pages[0].render.asset!] } }]
     };
     await act(async () => {
       view.rerender(<DirectPanel studio={{ ...studio, doc: landed }} pageId={PAGE} panelId={PANEL} onPanel={() => undefined} onClose={() => undefined} />);
     });
     expect(screen.getByTestId('direct-bar-line').textContent).toMatch(/^Panel 2 redrawn · ≈ \$/);
+    expect(screen.queryByTestId('direct-redraw')).toBeNull();
+    // A new pick on the redrawn panel: the bar says it changed again and offers Redraw, with the earlier take beside it.
+    const again = picked(landed, { kind: 'angle', angle: 'high' });
+    await act(async () => {
+      view.rerender(<DirectPanel studio={{ ...studio, doc: again }} pageId={PAGE} panelId={PANEL} onPanel={() => undefined} onClose={() => undefined} />);
+    });
+    expect(screen.getByTestId('direct-bar-line').textContent).toBe('Changed since drawn · 1 change · needs a redraw');
+    expect(screen.getByTestId('direct-bar').getAttribute('data-state')).toBe('changed');
+    expect(screen.getByTestId('direct-redraw')).toBeTruthy();
     fireEvent.click(screen.getByTestId('direct-earlier'));
     await waitFor(() => expect(actCalls(studio).some((a) => a.type === 'restore_render' && a.path === from)).toBe(true));
   });

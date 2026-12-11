@@ -5296,7 +5296,14 @@ class RenderRun {
     // Ship 2 (pro plan §5.2, I3): what this drawing was made from (parts: per-panel fingerprints), which anchors it
     // really attached, and the job's own extra meta (a panel fix copies its parent's cuts). Never hashed.
     const pageNow = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
-    const parts = pageNow && (job.kind === 'page' || derived) ? partsOf(docAtCompile, pageNow) : undefined;
+    let parts = pageNow && (job.kind === 'page' || derived) ? partsOf(docAtCompile, pageNow) : undefined;
+    // An edit draws on its base drawing: what the page's hash reads beyond its panels (style, layout, in-art lines, the
+    // cast's sheets) is still the base's, so a later one-panel redraw never reads it as drawn (VIS-1 direct/redrawMeta).
+    if (parts && derived) {
+      const { page: _page, sheets: _sheets, ...own } = parts;
+      const was = base?.parts;
+      parts = { ...own, ...(was?.page ? { page: was.page } : {}), ...(was?.sheets ? { sheets: was.sheets } : {}) };
+    }
     const anchorKeys = page ? this.anchorKeysOf(docAtCompile, page, compiled, attachedSet, previousPage) : undefined;
     const extra = job.extraMeta ? job.extraMeta(docAtCompile) : {};
     return {

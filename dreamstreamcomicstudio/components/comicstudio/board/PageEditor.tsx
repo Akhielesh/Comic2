@@ -3109,6 +3109,9 @@ export const PageEditor: React.FC<{ studio: StudioController; doc: ComicDoc; pag
         return;
       }
       if (e.altKey || mod) return;
+      // An arrow pressed in a sheet or popover over the editor (the Panel sheet's radiogroups) is that dialog's: it never
+      // nudges a selection or turns the page from under it.
+      if (fromOtherDialog(e.target, rootRef.current)) return;
       // Never turn the page while anything on it is selected (graft 4): balloons, overlays or panels. A selected
       // overlay is nudged instead (one engine move per press; a run of presses is one undo entry).
       const sel = studio.selection;

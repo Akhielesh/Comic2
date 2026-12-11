@@ -9,6 +9,10 @@
 //
 // Auto clears the person's flag (the Director may choose again) and, where Auto has a value of its own, that value:
 // angle and lens go back to none, the mood to none. The shot always has a value, so Auto keeps it and only lets go.
+// The camera is one flag (shot, angle and lens together): the Shot row's Auto hands the whole camera back ("Camera on
+// auto"); the angle's and the lens's Auto clear their value and never set the flag (a pick the person made elsewhere on
+// the camera stays theirs). The light's Auto on a whole page lets go only of the panels the person lit: a mood the
+// writer gave a panel stays.
 
 import type { ComicDoc, DirectionLens, Page, Panel, PanelCastDirection, PanelDirection, PanelUserSet, ShotType } from '../doc.js';
 import type { DocOp } from '../ops.js';
@@ -126,11 +130,12 @@ export function directEdit(doc: ComicDoc, target: DirectTarget, change: DirectCh
       return finish([op({ shot: shot.id, userSet } as Partial<Panel>)], label(shot.label, n), `shot:${shot.id}`);
     }
     case 'angle': {
-      const userSet = userSetWith(panel.userSet, 'camera', true);
       if (change.angle === 'auto') {
         if (!panel.angle) return refuse('There is no camera angle to clear.');
-        return finish([op({ angle: null, userSet } as unknown as Partial<Panel>)], label('Eye-level camera', n), null);
+        // Auto is not a pick: the flag stays as it was (set only if the person already chose the camera here).
+        return finish([op({ angle: null } as unknown as Partial<Panel>)], label('Eye-level camera', n), null);
       }
+      const userSet = userSetWith(panel.userSet, 'camera', true);
       const angle = angleOf(change.angle);
       if (!angle) return refuse('That angle isn’t one of the pictures.');
       if (panel.angle === angle.value && sameUserSet(panel.userSet, userSet)) return refuse('It’s already that angle.');
@@ -148,7 +153,8 @@ export function directEdit(doc: ComicDoc, target: DirectTarget, change: DirectCh
     case 'mood': {
       const entry = change.mood === 'auto' ? null : moodOf(change.mood);
       if (change.mood !== 'auto' && !entry) return refuse('That light isn’t one of the pictures.');
-      const panels = change.scope === 'page' ? page.panels : [panel];
+      // A whole page back to Auto lets go of the panels the person lit; the writer's own moods stay as written.
+      const panels = change.scope === 'page' ? (entry ? page.panels : page.panels.filter((p) => p.userSet?.mood)) : [panel];
       const ops: DocOp[] = [];
       for (const p of panels) {
         const userSet = userSetWith(p.userSet, 'mood', !!entry);

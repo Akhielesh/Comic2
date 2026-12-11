@@ -20,6 +20,7 @@ import { compileChangeInstruction, redrawPicks } from '../../../../shared/comic/
 import { MUTED } from '../../../chat/studioDesign';
 import type { StudioController } from '../../types';
 import { actOutcomeOf } from '../../actOutcome';
+import { normalizeUndoLabel } from '../../useUndo';
 import { useCostFormat } from '../../board/costFormat';
 import { VersionsButton } from '../../board/ImageFrame';
 import { GhostButton, useClickGuard } from '../../board/ui';
@@ -84,6 +85,9 @@ export const BottomBar: React.FC<BottomBarProps> = ({ studio, doc, page, panel, 
   const ours = run && run.fixId === 'direct' ? run : null;
   const view = ours ? panelFixView(doc, page.id, panel.id, ours) : null;
   const pending = view?.kind === 'fixing' || view?.kind === 'gated';
+  // A pick after our redraw landed: the panel changed again, so the bar speaks for that change and offers Redraw again,
+  // with the landed take's Earlier take still beside it.
+  const changedAgain = view?.kind === 'landed' && bar.kind === 'changed';
   // A quick fix of this panel still on its way (or at Approve): no second ask for the same panel until it settles.
   const otherView = run && run.fixId !== 'direct' ? panelFixView(doc, page.id, panel.id, run).kind : null;
   const otherPending = otherView === 'fixing' || otherView === 'gated';
@@ -132,7 +136,11 @@ export const BottomBar: React.FC<BottomBarProps> = ({ studio, doc, page, panel, 
   };
 
   const line =
-    view?.kind === 'fixing'
+    changedAgain
+      ? bar.blocked
+        ? `${bar.line}. ${bar.blocked}`
+        : bar.line
+      : view?.kind === 'fixing'
       ? `Redrawing panel ${n} · ${cost.quote(ours?.usd ?? usd)}`
       : view?.kind === 'gated'
         ? 'Waiting for your Approve in the chat.'
@@ -148,17 +156,25 @@ export const BottomBar: React.FC<BottomBarProps> = ({ studio, doc, page, panel, 
                 ? `${bar.line}. ${bar.blocked}`
                 : bar.line;
 
-  const showUndo = !!lastLabel && studio.canUndo && studio.undoLabel === lastLabel;
+  // The studio's undo stack names an entry by its normalized label (useUndo normalizeUndoLabel): compare the same way.
+  const showUndo = !!lastLabel && studio.canUndo && studio.undoLabel === normalizeUndoLabel(lastLabel);
 
   return (
-    <div data-testid="direct-bar" data-state={view?.kind ?? bar.kind} className="flex min-w-0 flex-col gap-2">
-      <p role="status" aria-live="polite" data-testid="direct-bar-line" className={cn('m-0 min-w-0 text-[12px] leading-snug [overflow-wrap:anywhere]', bar.kind === 'changed' || view ? 'text-[var(--ds-ink)]' : MUTED)}>
+    <div data-testid="direct-bar" data-state={changedAgain ? bar.kind : view?.kind ?? bar.kind} className="flex min-w-0 flex-col gap-2">
+      <p
+        role="status"
+        aria-live="polite"
+        data-testid="direct-bar-line"
+        className={cn('m-0 min-w-0 text-[12px] leading-snug [overflow-wrap:anywhere]', bar.kind === 'changed' || bar.kind === 'page' || view ? 'text-[var(--ds-ink)]' : MUTED)}
+      >
         {line}
       </p>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {showUndo && (
-          <GhostButton size="sm" onClick={() => studio.undo()} aria-label={`Undo: ${lastLabel} (free)`} data-testid="direct-undo">
-            <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden /> Undo
+          <GhostButton size="sm" onClick={() => studio.undo()} aria-label={`Undo: ${lastLabel} (free)`} data-testid="direct-undo" className="min-w-0 max-w-full">
+            <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="shrink-0">Undo</span>{' '}
+            <span className={cn('min-w-0 truncate font-normal', MUTED)}>· {lastLabel}</span>
           </GhostButton>
         )}
         <span className="min-w-0 flex-1" />
@@ -183,7 +199,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ studio, doc, page, panel, 
             <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden /> Open the page
           </GhostButton>
         )}
-        {((bar.kind === 'changed' && bar.canRedraw) || pending) && view?.kind !== 'landed' && (
+        {((bar.kind === 'changed' && bar.canRedraw) || pending) && (
           <GhostButton
             size="sm"
             busy={pending}

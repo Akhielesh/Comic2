@@ -1220,6 +1220,14 @@ export interface VersionParts {
   cont?: string;
   places?: Record<string, string>;
   props?: Record<string, string>;
+  /**
+   * VIS-1: everything the page's spec hash reads beyond its panels' own parts (panel order, layout, in-art lines, style,
+   * format and the drawn look: pageFrameOf), so a one-panel redraw makes the page current only when none of it moved.
+   * Absent on versions drawn before it was recorded (they keep their hash through a panel redraw).
+   */
+  page?: string;
+  /** VIS-1: per cast member on the page, the sheet the page was drawn with (a sheet drawn again is a page change). */
+  sheets?: Record<string, string>;
 }
 
 /** Book-wide consistency settings (doc.consistency). */
@@ -2880,13 +2888,15 @@ export const normalizeVersionParts = (raw: unknown): VersionParts | undefined =>
   }
   if (isHex6(raw.cont)) out.cont = raw.cont;
   if (isHex6(raw.context)) out.context = raw.context;
-  for (const k of ['places', 'props'] as const) {
+  if (isHex6(raw.page)) out.page = raw.page;
+  // The order parts.ts writes them in: panels, the cast's sheets, places, props (one budget).
+  for (const k of ['sheets', 'places', 'props'] as const) {
     const src = raw[k];
     if (!isObject(src)) continue;
     const rec: Record<string, string> = {};
     for (const [key, v] of Object.entries(src)) {
       if (budget <= 0) break;
-      const ok = k === 'places' ? !!safeId(key) : safeKey(key, PRO_PAGE_LIMITS.sceneNameChars);
+      const ok = k === 'props' ? safeKey(key, PRO_PAGE_LIMITS.sceneNameChars) : !!safeId(key);
       if (!ok || !isHex6(v)) continue;
       rec[key] = v;
       budget -= 1;
@@ -4415,6 +4425,21 @@ const pageSpecTuple = (doc: ComicDoc, page: Page): unknown[] => {
  * silently re-rendered. Key-order independent (F1).
  */
 export const pageSpecHash = (doc: ComicDoc, page: Page): string => hashString(stableStringify(pageSpecTuple(doc, page)));
+
+/**
+ * What pageSpecTuple reads beyond the panels' own parts (VIS-1; shared/comic/direct/redrawMeta.ts): `rest` is the panel
+ * order, the layout, the in-art lines, the style, the format and the drawn look; `sheets` is, per cast member on the
+ * page, the path of the sheet it is drawn from. The panels' fields and the cast's looks are left out: parts.ts records
+ * those per panel. Never hashed into the spec hash itself (parts.ts fingerprints it into VersionParts.page / .sheets).
+ */
+export const pageFrameOf = (doc: ComicDoc, page: Page): { rest: unknown[]; sheets: Record<string, string> } => {
+  const tuple = pageSpecTuple(doc, page);
+  const onPage = new Set(page.panels.flatMap((p) => p.castIds));
+  const sheets: Record<string, string> = {};
+  for (const c of doc.cast) if (onPage.has(c.id)) sheets[c.id] = c.sheet.asset?.path || '';
+  // [0] layout · [1] panels (parts) · [2] in-art lines · [3] cast (looks in parts, sheets above) · [4…] style and format.
+  return { rest: [page.panels.map((p) => p.id), tuple[0], tuple[2], ...tuple.slice(4)], sheets };
+};
 
 /** Pages whose current render no longer matches their spec. */
 export const isPageStale = (doc: ComicDoc, page: Page): boolean =>

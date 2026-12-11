@@ -16,7 +16,7 @@ export interface MagicChip {
 /**
  * Four chips for this panel, always the same for the same panel: a camera step (Zoom in, or Zoom out when it is already
  * as close as it goes), a light (Night time, or Sunny day when it is already night), a face for the first person in it
- * (Make it funny, or Big smile once they laugh), and one more light it does not have yet (golden, then spooky, then
+ * (Funny face, or Big smile once they laugh), and one more light it does not have yet (golden, then spooky, then
  * foggy). A panel with nobody in it gets the camera and two lights. No chip ever repeats what the panel already is.
  */
 export function nextTweaksFor(doc: Pick<ComicDoc, 'cast'>, _page: Pick<Page, 'id'>, panel: Panel): MagicChip[] {
@@ -31,7 +31,7 @@ export function nextTweaksFor(doc: Pick<ComicDoc, 'cast'>, _page: Pick<Page, 'id
   });
   if (first) {
     const laughing = panel.direction?.cast?.[first]?.expression === 'laughing';
-    out.push(laughing ? { id: 'happy', label: 'Big smile', change: { kind: 'face', castId: first, face: 'happy' } } : { id: 'funny', label: 'Make it funny', change: { kind: 'face', castId: first, face: 'laughing' } });
+    out.push(laughing ? { id: 'happy', label: 'Big smile', change: { kind: 'face', castId: first, face: 'happy' } } : { id: 'funny', label: 'Funny face', change: { kind: 'face', castId: first, face: 'laughing' } });
   }
   const more: MagicChip[] = [
     { id: 'golden', label: 'Golden light', change: { kind: 'mood', mood: 'golden' } },

@@ -41,24 +41,35 @@ last in this visit), the tab's picture tiles, and the bottom bar. The tiles are 
 |---|---|
 | Camera | Auto + 9 shots (Far away, Wide, Whole body, Waist up, Close-up, Eyes only, Over the shoulder, Detail, Through their eyes); a Farther ◀ ▶ Closer stepper; Auto + 6 angles (Eye level, From below, From above, Bird's-eye, Worm's-eye, Tilted); the lens behind **More** (only lenses that suit the shot, `SHOT_LENSES`) |
 | Mood | Auto + 12 lights (Daylight, Golden hour, Sunrise, Blue hour, Night, Moonlight, Lamplight, Neon, Storm, Fog, Spooky, Backlit); **This panel · All of page N**; **Add weather · Free** opens fn-effects' Effects drawer on this panel (drawn pages whose art may be shown) |
-| People | The panel's cast as chips (someone in the panel but not drawn, like a point-of-view viewer, reads "not drawn"); **Add someone**; per person Face (12), Pose (16), Looking (Anywhere, At us, Left, Right, Up, Down, At ‹another person in the panel›), Where (a 3 × 3 stage, back to front and left to right; arrow keys move them), Holding (the book's objects, or Nothing) and "‹Name› isn't in this panel" |
+| People | The panel's cast as chips (someone in the panel but not drawn, like a point-of-view viewer, reads "not drawn"); **Add someone** (the first eight, then "N more"); per person Face (12), Pose (16), Looking (Anywhere, At us, Left, Right, Up, Down, At ‹another person in the panel›), Where (a 3 × 3 stage, back to front and left to right; arrow keys move them), Holding (the book's objects, or Nothing) and "‹Name› isn't in this panel" |
 | Fix | dr-panelfix's `PanelFixes`, unchanged; on a page not drawn yet, or a panel without checked edges, its own quiet line and **Open the page** |
 
 One `lintDirections` issue for the panel shows as a quiet line with its free fix where one exists: a lens that fights
 the shot ("Use a wide lens · free"), two people in one spot ("Let Leo stand anywhere · free"), directed but not drawn
 ("Add Maya · free").
 
+The word chips that are one choice (the lens, where someone looks) are radiogroups with the same keyboard model as the
+tiles (`tiles.tsx ChipRadios`: one Tab stop, the arrow keys move and choose, mirrored right-to-left).
+
 **Keys** (fine pointers, never while typing): 1-9 the shots, Shift+1-6 the angles (by `event.code`, so every keyboard
-layout works), M the Mood tab, [ and ] the previous and next panel.
+layout works), M the Mood tab, [ and ] the previous and next panel. Arrow keys belong to the sheet: they never reach
+the page behind it (the page editor turns the page on ← and →; it also ignores arrows pressed in another dialog,
+`editor/keys.ts fromOtherDialog`).
 
 ## 3. One pick, one free edit
 
 `shared/comic/direct/ops.ts directEdit(doc, {pageId, panelId}, change)` turns one tile into one `panel` op (the shot,
 angle, mood, direction, cast list) plus `userSet`, with the exact inverse for Undo (`editOf`). The sheet sends it with
-`studio.patch(ops, {undo: true, label, coalesce: 'direct:<panelId>:<kind>'})`: the toast and the bar's **Undo** name it
-("Close-up on panel 2", "Maya laughing in panel 2", "Night on page 1"), and two quick steps on one row merge into one
-Undo. A pick that would change nothing is refused in words ("It's already that shot.") and nothing is sent. A drawn page
-is never redrawn by a pick.
+`studio.patch(ops, {undo: true, label})`: the bar's **Undo** names it on the button ("Undo · Close-up on panel 2",
+"Maya laughing in panel 2", "Night on page 1"), screen readers hear it, and the studio's own Undo carries the same name.
+Every pick is its own Undo (two quick taps are two, each named). The bar's Undo is for this panel's last pick: moving
+to another panel with [ or ] leaves it behind (the studio's Undo still has it). A pick that would change nothing is
+refused in words ("It's already that shot.") and nothing is sent. A drawn page is never redrawn by a pick.
+
+**Auto.** The camera is one mark (shot, angle and lens together). The Shot row's Auto hands the whole camera back to
+the Director ("Camera on auto"); the shot keeps its value. The angle's and the lens's Auto clear their value and never
+mark the camera as the person's (a camera pick made before stays theirs). The light's Auto on **All of page N** lets go
+only of the panels the person lit; a mood the writer gave a panel stays.
 
 The vocabulary (`shared/comic/direct/vocab.ts`) is one list for the tiles, the prompt and the picks: each shot and light
 has a label, a kid word, the words stored in the plan and the checkable sentence the prompt uses.
@@ -71,7 +82,8 @@ has a label, a kid word, the words stored in the plan and the checkable sentence
 |---|---|---|
 | not drawn | "Saved to the plan · free" | none |
 | drawn, matches | "Drawn · matches the plan" | none |
-| drawn, changed | "Changed since drawn · 2 changes · needs a redraw" (a page drawn before per-panel parts: "the page changed") | **Redraw panel 2 · ≈ $0.04** |
+| drawn, changed | "Changed since drawn · 2 changes · needs a redraw" | **Redraw panel 2 · ≈ $0.04** |
+| drawn, the page out of date for a change no panel records (drawn before per-panel parts, or its style, in-art lettering, continuity or a cast sheet changed) | "Page 3 changed since it was drawn · redraw the page to show it" | none (a panel redraw can't bring it up to date) |
 | changed, edges not checked | the same line and `panelEditBounds`'s reason | **Open the page** (mark an area there) |
 | drawing | "Page 3 is being drawn. Changes wait until it finishes." | none; tiles read-only |
 | held back by the safety check | "Saved to the plan · free. … redraw the page safer from the board." | none |
@@ -92,16 +104,24 @@ price or the budget still stop it at Approve.
 
 The run is dr-panelfix's run model (`layout/panelFixModel.ts`, one remembered run per panel, now with listeners so the
 Fix tab and the bar show the same run): "Redrawing panel 2 · price", "Waiting for your Approve in the chat.", the
-failure's words, or "Panel 2 redrawn · price" with **Earlier take · free** (`restore_render`) and **History**. No timers
-and no requests of its own: the doc the studio already streams says how it went.
+failure's words, or "Panel 2 redrawn · price" with **Earlier take · free** (`restore_render`) and **History**. A new pick
+on the redrawn panel takes the bar back to "Changed since drawn" with **Redraw panel 2** (the Earlier take stays beside
+it). No timers and no requests of its own: the doc the studio already streams says how it went.
 
 ## 5. Up to date after a redraw
 
 `shared/comic/direct/redrawMeta.ts panelRedrawMeta`, used by the server's `fixPanelMeta`: a one-panel redraw that drew
 the panel's plan (mode `redraw` with picks: `actions/panelFix.ts coversPlan`) replaces only that panel's entry in the
 version's parts with its current fingerprint, so every other panel keeps its own reasons. The version takes today's
-spec hash only when nothing is left out of date; otherwise it keeps the parent's, with exactly the remaining reasons. A
-parent drawn before parts existed stays without: one panel never certifies the others. A fix that repairs the drawing
+spec hash only when every difference from the parent's drawing is one the redraw drew: nothing is left out of date in
+the parts, and nothing the spec hash reads beyond the panels moved since the parent was drawn. Every new page version
+records that too (`VersionParts.page`: the panel order, layout, in-art lines, style, format and drawn look, through
+`doc.ts pageFrameOf`; `VersionParts.sheets`: each cast member's sheet). A style change, a balloon edit in an in-art
+lettered comic or a cast sheet drawn again keeps the page out of date through a panel redraw; someone added to the
+redrawn panel is drawn by it. An edit keeps its base's page-wide record (it drew on the base drawing). Otherwise the
+version keeps the parent's hash, with exactly the remaining reasons. A version drawn before the page-wide record
+existed keeps its hash too (what moved can't be known), and a parent drawn before parts existed stays without: one
+panel never certifies the others. A fix that repairs the drawing
 as it is ("Fix the hands", the Director's own redraws, "Redraw panel N to fit") keeps the parent's entry, so a plan
 change it did not draw still reads as a change.
 
@@ -130,13 +150,14 @@ never published (the snapshot copies panel fields one by one).
 PG or below, a kids book, a young creator, or the simple voice where it is on), and a test pins that they agree. That
 variant has three tabs (**Camera · Faces · Light**), at most four tiles a row (three on phones), 56 px tiles, kid words
 of at most two, no lens, scope, stage or holding, no Fix tab, and a **Magic** row of four one-tap changes
-(`suggest.ts nextTweaksFor`: Zoom in or out, Night time or Sunny day, Make it funny or Big smile, and one more light it
+(`suggest.ts nextTweaksFor`: Zoom in or out, Night time or Sunny day, Funny face or Big smile, and one more light it
 does not have yet). Zero questions and no age words.
 
 ## 8. Gallery, QA, tests
 
 - Gallery: "Direct a panel" (`layout/direct/DirectGallery.tsx`, lazy in `ComponentGallery.tsx`): a planned panel, a
-  drawn one that changed, and the big-picture variant on a synthetic comic, with a real local undo stack.
+  drawn one that changed, and the big-picture variant on a synthetic comic, with a real local undo stack. A Redraw or
+  quick fix there answers at once: "This is a preview: nothing is drawn or charged here."
 - QA scene `direct` (`qa/app/scenes/direct.tsx`): `&state=planned|drawn|changed`, `&who=key|allowance|kids`,
   `&tab=camera|mood|people|fix`. The `panel-fixes` scene now opens the same sheet on its Fix tab.
 - Tests: `shared/comic/direct/direct.test.ts` (vocabulary, one tile one change, Undo round trip, labels and refusals,

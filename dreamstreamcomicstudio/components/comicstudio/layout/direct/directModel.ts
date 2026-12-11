@@ -2,21 +2,25 @@
 //
 //   free      a page not drawn yet: every pick is the plan, free, nothing to redraw
 //   current   drawn, and this panel matches its plan
-//   changed   drawn, and this panel's plan changed since (its staleReasons; a page drawn before reasons were recorded
-//             reads its whole-page "out of date"): "N changes · needs a redraw" and Redraw panel N
+//   changed   drawn, and this panel's plan changed since (its staleReasons): "N changes · needs a redraw" and Redraw
+//             panel N
+//   page      drawn, and the page is out of date for a change no panel's record explains (a page drawn before panels
+//             were recorded, or its style, lettering or a cast sheet changed): no panel redraw can bring it up to
+//             date, so the line points at the page and nothing here spends
 //   busy      the page is drawing: the tiles wait
 //   held      the page's art is held back by the safety check: picks are free, a panel redraw can't run
 // A changed panel whose edges are not checked (panelEditBounds) cannot be redrawn on its own: the line says why and
 // "Open the page" leads to marking the area there.
 
 import { isPageStale, type ComicDoc, type Page, type Panel } from '../../../../shared/comic/doc';
+import { staleReasons } from '../../../../shared/comic/anchors';
 import { panelEditBounds } from '../../../../shared/comic/panelEdit';
 import { canServeToOwner } from '../../../../shared/comic/safety';
 import { panelReasons } from '../../../../shared/comic/direct/instruction';
 import type { StaleReason } from '../../../../shared/comic/anchors';
 import type { DirectTab } from '../../../../shared/comic/direct/profile';
 
-export type DirectBarKind = 'free' | 'current' | 'changed' | 'busy' | 'held';
+export type DirectBarKind = 'free' | 'current' | 'changed' | 'page' | 'busy' | 'held';
 
 export interface DirectBar {
   kind: DirectBarKind;
@@ -24,7 +28,7 @@ export interface DirectBar {
   line: string;
   /** What changed in this panel since it was drawn (changed only). */
   reasons: StaleReason[];
-  /** How many changes the line counts (a page drawn before reasons were recorded counts one). */
+  /** How many changes of this panel the line counts. */
   changes: number;
   /** Redraw panel N can run now. */
   canRedraw: boolean;
@@ -51,11 +55,20 @@ export function directBarOf(doc: ComicDoc, page: Page, panel: Panel, opts: { kid
     return { ...base, kind: 'held', line: `Saved to the plan · free. Page ${page.n}'s drawing is held back by the safety check, so this panel can't be redrawn on its own; redraw the page safer from the board.` };
   }
   const reasons = page.render.parts ? panelReasons(doc, page, panel) : [];
-  const legacy = !page.render.parts && isPageStale(doc, page);
-  const changes = reasons.length || (legacy ? 1 : 0);
-  if (!changes) return { ...base, kind: 'current', line: opts.kid ? 'Drawn.' : 'Drawn · matches the plan' };
+  const changes = reasons.length;
+  if (!changes) {
+    // Out of date with nothing a panel on the page records to name (drawn before panels were recorded, or a change to
+    // the page's style, lettering, continuity or a cast sheet): only drawing the page again shows it. Another panel's
+    // own change is that panel's (its sheet offers its redraw), so this panel still matches.
+    const onPage = (id?: string) => !!id && page.panels.some((p) => p.id === id);
+    const pageWide = isPageStale(doc, page) && (!page.render.parts || !staleReasons(doc, page).some((r) => onPage(r.panelId)));
+    if (pageWide) {
+      return { ...base, kind: 'page', line: opts.kid ? `Page ${page.n} changed. Draw the page again to see it.` : `Page ${page.n} changed since it was drawn · redraw the page to show it` };
+    }
+    return { ...base, kind: 'current', line: opts.kid ? 'Drawn.' : 'Drawn · matches the plan' };
+  }
   const bounds = panelEditBounds(page, panel.n);
-  const line = opts.kid ? 'Changed. Draw it again to see it.' : `Changed since drawn · ${legacy ? 'the page changed' : plural(changes, 'change')} · needs a redraw`;
+  const line = opts.kid ? 'Changed. Draw it again to see it.' : `Changed since drawn · ${plural(changes, 'change')} · needs a redraw`;
   if (bounds.ok === false) return { ...base, kind: 'changed', line, reasons, changes, canRedraw: false, blocked: bounds.reason };
   return { ...base, kind: 'changed', line, reasons, changes, canRedraw: true };
 }

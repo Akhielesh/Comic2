@@ -13,7 +13,8 @@ import { partsOf } from '../../../../shared/comic/parts';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities';
 import { directEdit } from '../../../../shared/comic/direct/ops';
 import type { DirectTab } from '../../../../shared/comic/direct/profile';
-import type { PatchOptions, StudioController, StudioSelection } from '../../types';
+import type { PatchOptions, StudioActOutcome, StudioController, StudioSelection } from '../../types';
+import { normalizeUndoLabel } from '../../useUndo';
 import { DirectPanel } from './DirectPanel';
 
 export type DirectDemoState = 'planned' | 'drawn' | 'changed';
@@ -72,6 +73,16 @@ export const directDemoDoc = (state: DirectDemoState = 'planned', opts: { kids?:
   return next;
 };
 
+/** What a paid step answers in the Gallery: refused in words, so its run ends (panelFixModel settlePanelFixRun). */
+const GALLERY_PREVIEW: StudioActOutcome = {
+  ok: false,
+  aborted: false,
+  retryable: false,
+  refused: true,
+  gated: false,
+  error: 'This is a preview: nothing is drawn or charged here.'
+};
+
 /** A local studio over one synthetic comic: picks apply to the copy here with a real undo stack; nothing is sent. */
 export const useDirectDemoStudio = (initial: ComicDoc, onOps?: (ops: DocOp[], opts?: PatchOptions) => void): StudioController => {
   const [doc, setDoc] = useState(initial);
@@ -83,7 +94,8 @@ export const useDirectDemoStudio = (initial: ComicDoc, onOps?: (ops: DocOp[], op
   const patch = useCallback(
     async (ops: DocOp[], opts?: PatchOptions) => {
       onOps?.(ops, opts);
-      if (opts?.undo !== false) stack.current.push({ doc: docRef.current, label: opts?.label });
+      // Named as the studio's own undo stack names an entry (useUndo normalizeUndoLabel).
+      if (opts?.undo !== false) stack.current.push({ doc: docRef.current, label: normalizeUndoLabel(opts?.label) });
       setDoc((d) => applyOps(d, ops));
     },
     [onOps]
@@ -103,7 +115,9 @@ export const useDirectDemoStudio = (initial: ComicDoc, onOps?: (ops: DocOp[], op
         setSelection,
         urlFor: () => undefined,
         patch,
-        act: async () => undefined,
+        // A paid step here is a preview: it answers at once in words (nothing is sent, drawn or charged), so a Redraw
+        // or a quick fix settles instead of spinning.
+        act: async () => GALLERY_PREVIEW,
         refresh: async () => undefined,
         runClientAction: () => undefined,
         openPage: () => undefined,

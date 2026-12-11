@@ -11,7 +11,7 @@ import type { DirectionLens, ShotType } from '../../../../shared/comic/doc';
 import { AngleGlyph, ShotGlyph } from '../../library/procedural/DirectGlyphs';
 import { GhostButton } from '../../board/ui';
 import { MUTED } from '../../../chat/studioDesign';
-import { NowBadge, QuietLine, SectionHeading, TileArt, TileGrid, type TabProps } from './tiles';
+import { ChipRadios, NowBadge, QuietLine, SectionHeading, TileArt, TileGrid, type TabProps } from './tiles';
 
 export const CameraTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, readOnly, apply }) => {
   const [more, setMore] = useState(false);
@@ -70,25 +70,17 @@ export const CameraTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
           {more && (
             <div id={`direct-lens-${panel.id}`} className="mt-2">
               <SectionHeading>Lens</SectionHeading>
-              <div role="radiogroup" aria-label="Lens" className="flex min-w-0 flex-wrap gap-1.5">
-                {(['auto', ...lenses] as (DirectionLens | 'auto')[]).map((id) => {
-                  const on = (lens ?? 'auto') === id;
-                  const label = id === 'auto' ? 'Auto' : LENS_ENTRIES.find((l) => l.id === id)?.label ?? id;
-                  return (
-                    <GhostButton
-                      key={id}
-                      size="sm"
-                      role="radio"
-                      aria-checked={on}
-                      disabled={readOnly}
-                      onClick={() => !on && apply({ kind: 'lens', lens: id })}
-                      className="aria-checked:border-[var(--ds-ink)] aria-checked:ring-1 aria-checked:ring-[var(--ds-ink)]"
-                    >
-                      {label}
-                    </GhostButton>
-                  );
-                })}
-              </div>
+              <ChipRadios
+                label="Lens"
+                testId="direct-lenses"
+                value={lens ?? 'auto'}
+                onChange={(id) => apply({ kind: 'lens', lens: id })}
+                options={(['auto', ...lenses] as (DirectionLens | 'auto')[]).map((id) => ({
+                  value: id,
+                  label: id === 'auto' ? 'Auto' : LENS_ENTRIES.find((l) => l.id === id)?.label ?? id,
+                  disabled: readOnly
+                }))}
+              />
               <QuietLine>Lenses that suit this shot.</QuietLine>
             </div>
           )}

@@ -12,10 +12,14 @@ import { FACES, GAZES, POSES, STAGE_COLS, STAGE_ROWS, faceIdOfWords, gazeIdOfWor
 import { FOCUS_RING, MUTED, RADIUS_CONTROL } from '../../../chat/studioDesign';
 import { FaceGlyph, PoseGlyph } from '../../library/procedural/DirectGlyphs';
 import { GhostButton } from '../../board/ui';
-import { NowBadge, QuietLine, SectionHeading, TileArt, TileGrid, type TabProps } from './tiles';
+import { ChipRadios, NowBadge, QuietLine, SectionHeading, TileArt, TileGrid, type TabProps } from './tiles';
 
 type Pos = NonNullable<PanelCastDirection['pos']>;
 type Depth = NonNullable<PanelCastDirection['depth']>;
+/** A Looking chip: Anywhere, a direction, or another person in the panel. */
+type LookValue = GazeId | 'auto' | `at:${string}`;
+/** How many people "Add someone" lists before "N more". */
+const ADD_SHOWN = 8;
 
 const PRESSED = 'aria-pressed:border-[var(--ds-ink)] aria-pressed:ring-1 aria-pressed:ring-[var(--ds-ink)] aria-checked:border-[var(--ds-ink)] aria-checked:ring-1 aria-checked:ring-[var(--ds-ink)]';
 
@@ -28,6 +32,7 @@ export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
   const person = who ? doc.cast.find((c) => c.id === who) : undefined;
   const one: PanelCastDirection = (who && panel.direction?.cast?.[who]) || {};
   const others = doc.cast.filter((c) => !panel.castIds.includes(c.id));
+  const [allOthers, setAllOthers] = useState(false);
   const drawn = useMemo(() => new Set(drawnCastIds(doc, panel)), [doc, panel]);
   const objects = doc.cast.filter((c) => castKindOf(c) === 'object');
   const issue = lintDirections(doc, page).find((i) => i.panelId === panel.id && i.kind !== 'lens_shot');
@@ -56,11 +61,16 @@ export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
       {!kid && others.length > 0 && (
         <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Add someone">
           <span className={cn('text-[12px]', MUTED)}>Add someone:</span>
-          {others.slice(0, 8).map((c) => (
+          {(allOthers ? others : others.slice(0, ADD_SHOWN)).map((c) => (
             <GhostButton key={c.id} size="xs" disabled={readOnly} onClick={() => apply({ kind: 'cast', castId: c.id, present: true })} aria-label={`Add ${c.name} to panel ${panel.n}`}>
               <UserPlus className="h-3 w-3 shrink-0" aria-hidden /> <span className="max-w-[9rem] truncate">{c.name}</span>
             </GhostButton>
           ))}
+          {others.length > ADD_SHOWN && (
+            <GhostButton size="xs" aria-expanded={allOthers} onClick={() => setAllOthers((v) => !v)} data-testid="direct-add-more">
+              {allOthers ? 'Fewer' : `${others.length - ADD_SHOWN} more`}
+            </GhostButton>
+          )}
         </div>
       )}
       {person && (
@@ -94,26 +104,19 @@ export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
               />
               {poseValue === null && <QuietLine>Now: {one.pose}</QuietLine>}
               <SectionHeading>Looking</SectionHeading>
-              <div role="radiogroup" aria-label={`Where ${person.name} looks`} className="flex min-w-0 flex-wrap gap-1.5">
-                {([['auto', 'Anywhere'], ...GAZES.map((g) => [g.id, g.label] as const)] as [GazeId | 'auto', string][]).map(([id, label]) => {
-                  const on = id === 'auto' ? !one.gaze : gazeNow === id;
-                  return (
-                    <GhostButton key={id} size="sm" role="radio" aria-checked={on} disabled={readOnly} className={PRESSED} onClick={() => !on && apply({ kind: 'gaze', castId: person.id, gaze: id === 'auto' ? null : id })}>
-                      {label}
-                    </GhostButton>
-                  );
-                })}
-                {people
-                  .filter((c) => c.id !== person.id)
-                  .map((c) => {
-                    const on = lookAt === c.id;
-                    return (
-                      <GhostButton key={c.id} size="sm" role="radio" aria-checked={on} disabled={readOnly} className={PRESSED} onClick={() => !on && apply({ kind: 'gaze', castId: person.id, gaze: 'cast', at: c.id })}>
-                        <span className="max-w-[10rem] truncate">At {c.name}</span>
-                      </GhostButton>
-                    );
-                  })}
-              </div>
+              <ChipRadios<LookValue>
+                label={`Where ${person.name} looks`}
+                testId="direct-gazes"
+                value={!one.gaze ? 'auto' : gazeNow ?? (lookAt ? `at:${lookAt}` : null)}
+                onChange={(v) =>
+                  apply(v.startsWith('at:') ? { kind: 'gaze', castId: person.id, gaze: 'cast', at: v.slice(3) } : { kind: 'gaze', castId: person.id, gaze: v === 'auto' ? null : (v as GazeId) })
+                }
+                options={[
+                  { value: 'auto' as const, label: 'Anywhere', disabled: readOnly },
+                  ...GAZES.map((g) => ({ value: g.id, label: g.label, disabled: readOnly })),
+                  ...people.filter((c) => c.id !== person.id).map((c) => ({ value: `at:${c.id}` as const, label: `At ${c.name}`, disabled: readOnly }))
+                ]}
+              />
               {profile.stage && (
                 <>
                   <SectionHeading>Where</SectionHeading>
