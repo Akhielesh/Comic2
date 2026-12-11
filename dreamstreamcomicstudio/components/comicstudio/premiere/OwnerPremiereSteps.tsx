@@ -37,12 +37,14 @@ export interface OwnerPremiereStepsProps {
   onLeave(): void;
   /** The built-in prices only (the Gallery): the price sheet is never read. */
   fixedPrices?: boolean;
+  /** PUB-4: leave the reader for Print & keep (grown-ups). */
+  onPrint?: () => void;
 }
 
 /** The cover still needs drawing: no art yet and nothing drawing it. */
 export const coverToMake = (doc: Pick<ComicDoc, 'cover'>): boolean => !hasImage(doc.cover?.render) && !isBusy(doc.cover?.render);
 
-export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, doc, kids, voice, readAgain, onShare, onPublish, onReadToMe, onLeave, fixedPrices }) => {
+export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, doc, kids, voice, readAgain, onShare, onPublish, onReadToMe, onLeave, fixedPrices, onPrint }) => {
   const cost = useCostFormat(studio.caps);
   // Kids never see a price: their steps never read the price sheet.
   const prices = useStudioPrices(kids || fixedPrices ? null : studio);
@@ -67,6 +69,7 @@ export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, 
           : null
       }
       onReadToMe={onReadToMe}
+      {...(!kids && onPrint ? { onPrint } : {})}
       startIssue={
         doc.handmade ? undefined : (
           <StartIssueButton

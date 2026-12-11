@@ -64,6 +64,8 @@ import {
 import { createUrlSync } from './readerUrl';
 import { PageScrubber } from './PageScrubber';
 import { ReaderHud } from './ReaderHud';
+import { readerNotesOf } from '../../../shared/comic/release/extras';
+import { CREATOR_NOTE_STRIP, CreatorNote, notesForItems } from './CreatorNote';
 import { ReaderSettingsSheet } from './ReaderSettingsSheet';
 import { ReaderShortcuts } from './ReaderShortcuts';
 import { readerEntryOnTop, useImmersive } from './useImmersive';
@@ -285,6 +287,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const storyboard = props.storyboard;
   const storyboardOn = !!storyboard;
   const items = useMemo(() => (storyboardOn ? storyboardItems(localized) : readerItems(localized)), [localized, storyboardOn]);
+  const creatorNotes = useMemo(() => readerNotesOf(doc), [doc]);
   // The reading language: the edition on screen, else the comic's own. The chrome speaks it (readerStrings; English
   // fills a gap), and the root, the transcript and the cover intro declare it (lang, dir) for screen readers.
   const readLang = localized.format.language || 'en';
@@ -982,6 +985,10 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   // ── Render ────────────────────────────────────────────────────────────────
   const title = localized.cover.title || localized.brief.title || 'Untitled comic';
   const visibleItems = current?.items ?? [];
+  // PUB-4: the creator's notes under the pages on screen, in a strip of their own below the stage (the stage gives it
+  // its height, so a note is never drawn over the art). Only when the reader switched them on.
+  const shownNotes = prefs.creatorNotes ? notesForItems(creatorNotes, visibleItems.map((i) => items[i])) : [];
+  const noteStrip = shownNotes.length ? CREATOR_NOTE_STRIP : 0;
   const transcript = visibleItems.map((i) => ({ key: items[i]?.key ?? String(i), paras: pageTranscriptRuns(localized, items[i], doc) }));
   // A run in another language than the reading one speaks in its own voice (and direction).
   const transcriptRun = (r: TranscriptRun, i: number) =>
@@ -1063,7 +1070,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         // The book's geometry is physical (left/right pages placed by the engine, which reads right to left itself),
         // so the stage never inherits the chrome's direction.
         dir="ltr"
-        style={{ left: 'var(--sa-left)', right: 'var(--sa-right)', top: 'var(--sa-top)', bottom: 'var(--sa-bottom)' }}
+        style={{ left: 'var(--sa-left)', right: 'var(--sa-right)', top: 'var(--sa-top)', bottom: noteStrip ? `calc(var(--sa-bottom) + ${noteStrip}px)` : 'var(--sa-bottom)' }}
       >
         <SpokenLineContext.Provider value={spokenLineId}>
         <StoryboardContext.Provider value={storyboardSlot}>
@@ -1277,6 +1284,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         </div>
       )}
 
+      {/* PUB-4: the creator's notes, in the strip the stage left free under the pages. */}
+      {noteStrip > 0 && <CreatorNote notes={shownNotes} height={noteStrip} />}
+
       {/* Storyboard mode: the host's panel sheet (owner only). */}
       {storyboard?.overlay}
 
@@ -1307,6 +1317,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         onDownload={download}
         downloadBusy={downloading}
         readAloud={canReadAloud}
+        hasNotes={creatorNotes.length > 0}
       />
       <ReaderShortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       </div>

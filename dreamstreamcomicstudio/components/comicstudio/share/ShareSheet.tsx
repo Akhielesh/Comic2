@@ -66,6 +66,8 @@ const KidsPicturePick = React.lazy(() => import('../publish/KidsPicturePick'));
 const PublishedMoment = React.lazy(() => import('../publish/PublishedMoment'));
 const SeriesShareRow = React.lazy(() => import('../sets/SeriesShareRow'));
 const FamilyShelfRow = React.lazy(() => import('../sets/FamilyShelfRow'));
+const OwnerPrintKeep = React.lazy(() => import('./OwnerPrintKeep'));
+const ExtrasRow = React.lazy(() => import('../publish/ExtrasRow'));
 
 export interface ShareSheetProps {
   studio: StudioController;
@@ -231,6 +233,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const [nameOk, setNameOk] = useState(false);
   // PUB-1: the first publish just landed (the published moment shows until Done or the sheet closes).
   const [moment, setMoment] = useState(false);
+  // PUB-4: Print & keep, opened from the published moment and the live sheet.
+  const [printOpen, setPrintOpen] = useState(false);
   // PUB-1: the readiness line's "Pick a picture" opens the cover picker (a count, so every tap opens it again).
   const [lookReveal, setLookReveal] = useState(0);
   const preselected = useRef(false);
@@ -517,6 +521,13 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const firstPublish = !published && !suspended && !mirror && !view?.slug;
   // A kid's sheet keeps its picture pick before and after publishing (no templates, no prices); everyone else gets the
   // folded "Make it look great" row.
+  // PUB-4: the Extras section (grown-ups; never a set, never a handmade book: ExtrasRow says nothing then).
+  const extrasPart = () =>
+    suspended ? null : (
+      <React.Suspense fallback={null}>
+        <ExtrasRow studio={studio} doc={doc} view={view} disabled={busy} />
+      </React.Suspense>
+    );
   const lookPart = () =>
     suspended ? null : (
       <React.Suspense fallback={null}>
@@ -742,7 +753,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     <div className="min-w-0 space-y-4">
       {moment && live && view && !publishAs && (
         <React.Suspense fallback={null}>
-          <PublishedMoment view={view} title={publishedTitle} coverUrl={view.card?.coverUrl} shelfColour={doc.style?.palette?.[0]} family={defaults.familyLink && current !== 'public'} linkButtons={false} onDone={() => setMoment(false)} />
+          <PublishedMoment view={view} title={publishedTitle} coverUrl={view.card?.coverUrl} shelfColour={doc.style?.palette?.[0]} family={defaults.familyLink && current !== 'public'} linkButtons={false} onDone={() => setMoment(false)} {...(!doc.set ? { onPrint: () => setPrintOpen(true), kids: kid } : {})} />
         </React.Suspense>
       )}
       {/* PUB-3: shared by link and the person keeps a family shelf: one tap puts it there ("Add to Maya's shelf"). */}
@@ -770,6 +781,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
       )}
       {(confirm === 'unpublish' || confirm === 'public' || confirm === 'grownup') && confirmBox}
       {(firstPublish || (publishAs && !live)) && lookPart()}
+      {(firstPublish || (publishAs && !live)) && !kid && extrasPart()}
       {publishAs ? (
         <PublishPanel
           doc={doc}
@@ -854,6 +866,15 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
             </div>
           )}
           {live && view && !moment && lookPart()}
+          {live && view && !moment && !kid && extrasPart()}
+          {live && view && !doc.set && (
+            <button type="button" onClick={() => setPrintOpen(true)} data-part="print-keep-row" className={cx('flex min-h-11 w-full items-center justify-between gap-3 text-left text-[14px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, FOCUS_RING)}>
+              <span className="min-w-0 truncate">
+                <span className={cx(OVERLINE, 'mr-1.5')}>{kid ? 'Print my book' : 'Print & keep'}</span> {handmade ? 'Booklet and QR cards' : 'Booklet, print shop PDF, keepsake cards'}
+              </span>
+              <span className="shrink-0 text-[13px] font-medium">Open</span>
+            </button>
+          )}
           {live && view && (
             // Settings the server changes in place (PATCH): the link, the snapshot and readers' places stay.
             <section aria-label="Link settings" className="min-w-0">
@@ -967,8 +988,15 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     setDragY(0);
   };
 
+  const printSheet = printOpen ? (
+    <React.Suspense fallback={null}>
+      <OwnerPrintKeep studio={studio} doc={doc} open onClose={() => setPrintOpen(false)} kids={kid} link={live ? url : undefined} onShareFirst={() => setPrintOpen(false)} />
+    </React.Suspense>
+  ) : null;
+
   return createPortal(
     <div className="fixed inset-0 z-[70]" data-share-layout={layout}>
+      {printSheet}
       <div className="absolute inset-0 bg-black/40 motion-safe:transition-opacity" aria-hidden onClick={onClose} />
       <div
         ref={panelRef}

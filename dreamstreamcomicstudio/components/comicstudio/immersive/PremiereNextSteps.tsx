@@ -12,7 +12,7 @@
 // Ink on the paper like the rest of the End card (END_CARD_RECIPES): no colour, no spark, and nothing beside the price.
 
 import React from 'react';
-import { ImagePlus, LibraryBig, Plus, RotateCcw, Share2, Volume2, type LucideIcon } from 'lucide-react';
+import { ImagePlus, LibraryBig, Plus, RotateCcw, Share2, Volume2, type LucideIcon, Printer } from 'lucide-react';
 import { MAKE_ANOTHER, READ_TO_ME, doneSteps } from '../../../shared/comic/chipPolicy';
 import { END_CARD_RECIPES } from './EndCard';
 
@@ -30,6 +30,8 @@ export interface PremiereNextStepsProps {
   onMakeAnother?: () => void;
   /** PUB-2: the studio's Start issue 2 button (free), after the grown-ups' other steps (never in the kids' three). */
   startIssue?: React.ReactNode;
+  /** PUB-4: Print & keep (grown-ups; a young creator's three steps stay three). */
+  onPrint?: () => void;
 }
 
 const ICON = 'h-4 w-4 shrink-0';
@@ -42,7 +44,7 @@ interface KidStep {
   quiet: boolean;
 }
 
-export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voice = 'simple', readAgain, onShare, onPublish, cover, onReadToMe, onMakeAnother, startIssue }) => {
+export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voice = 'simple', readAgain, onShare, onPublish, cover, onReadToMe, onMakeAnother, startIssue, onPrint }) => {
   const { filled, outlined, ghost } = END_CARD_RECIPES;
   if (kids) {
     // The done chips' order; a step this reader cannot take (no voice for the book) drops out and the next leads.
@@ -94,6 +96,11 @@ export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voic
           </button>
         )}
         {startIssue}
+        {onPrint && (
+          <button type="button" onClick={onPrint} className={ghost} data-part="premiere-print">
+            <Printer className={ICON} aria-hidden /> Print &amp; keep
+          </button>
+        )}
       </div>
     </div>
   );

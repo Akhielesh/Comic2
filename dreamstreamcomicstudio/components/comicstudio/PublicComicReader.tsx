@@ -28,7 +28,7 @@ import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
 import { createReadingRecorder } from '../../services/libraryReadingSync';
 import { rememberLibraryPage } from '../../services/libraryDiscovery';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Download, ExternalLink, FileArchive, FileText, Flag, Home, Languages, RotateCcw, X } from 'lucide-react';
+import { BookOpen, Download, ExternalLink, FileArchive, FileText, Flag, Home, Languages, Printer, RotateCcw, Scissors, X } from 'lucide-react';
 import type { AssetRef, ComicDoc } from '../../shared/comic/doc';
 import { buildShareUrl, SHARE_PATH, SLUG_RE, type PublicPublicationInfo, type ShareChannel } from '../../shared/comic/publication';
 import { canServeToOwner, isContentRating, type ContentRating } from '../../shared/comic/safety';
@@ -65,6 +65,7 @@ import { rememberSeriesPlace, takeInParam, useNextIssue, useStoryPlace } from '.
 import { readPublicPointer } from '../../shared/comic/release/set';
 
 const SeriesPage = React.lazy(() => import('./reader/sets/SeriesPage'));
+const ReaderPrintKeep = React.lazy(() => import('./share/ReaderPrintKeep'));
 const CollectionPage = React.lazy(() => import('./reader/sets/CollectionPage'));
 
 export type PublicComicSource =
@@ -362,6 +363,8 @@ const ReaderShell: React.FC<ShellProps> = ({
   const readingExportable = !!downloadLang && sameLanguage(downloadLang, lang);
   const nameDownloadLang = exportable.length > 1 || !readingExportable;
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
+  // PUB-4: Print & keep for readers (Print at home, Print-ready PDF), opened from the download menu.
+  const [printOpen, setPrintOpen] = useState<'home' | 'shop' | null>(null);
   const safeUrlFor = useCallback((a?: AssetRef | string | null) => (a && typeof a === 'object' && !canServeToOwner(a) ? undefined : urlFor(a)), [urlFor]);
   // Resolves the line it showed, so a reader drawn over this notice (the immersive reader, the embed's
   // full-screen view) can repeat it.
@@ -414,6 +417,13 @@ const ReaderShell: React.FC<ShellProps> = ({
                   onSelect: () => void download('zip_all'),
                   disabled: !!downloading
                 }
+              ]
+            : []),
+          // PUB-4 (owner decision 18): print downloads, from the published snapshot only, while downloads are on.
+          ...(mode === 'slug' && publication && urls
+            ? [
+                { id: 'print_home', label: 'Print at home', icon: <Printer className="h-4 w-4" aria-hidden />, onSelect: () => setPrintOpen('home'), disabled: !!downloading },
+                { id: 'print_shop', label: 'Print-ready PDF', icon: <Scissors className="h-4 w-4" aria-hidden />, onSelect: () => setPrintOpen('shop'), disabled: !!downloading }
               ]
             : [])
         ]
@@ -823,6 +833,11 @@ const ReaderShell: React.FC<ShellProps> = ({
           onPublicShare={onShared}
           onExit={() => setImmersive(null)}
         />
+      )}
+      {printOpen && doc && publication && urls && (
+        <React.Suspense fallback={null}>
+          <ReaderPrintKeep src={{ publication, doc, urls }} lang={downloadLang} initial={printOpen} onClose={() => setPrintOpen(null)} />
+        </React.Suspense>
       )}
       {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} title={t('report')} />}
     </div>

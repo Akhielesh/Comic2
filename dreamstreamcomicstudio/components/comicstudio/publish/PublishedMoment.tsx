@@ -3,7 +3,7 @@
 // one filled button), Share…, the QR code, WhatsApp and Email. Done returns to the live sheet. Nothing here spends.
 
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Mail, MessageCircle, QrCode as QrIcon, Share2 } from 'lucide-react';
+import { Check, Copy, Mail, MessageCircle, Printer, QrCode as QrIcon, Share2 } from 'lucide-react';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, RADIUS_CONTROL } from '../../chat/studioDesign';
@@ -25,11 +25,15 @@ export interface PublishedMomentProps {
   /** Copy link, Share… and the QR code here (the Gallery); the Share sheet keeps its own link card below instead. */
   linkButtons?: boolean;
   onDone(): void;
+  /** PUB-4: open Print & keep (a booklet, a print-shop PDF, the family keepsake). */
+  onPrint?: () => void;
+  /** Kids' words ("Print my book"). */
+  kids?: boolean;
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-export const PublishedMoment: React.FC<PublishedMomentProps> = ({ view, title, coverUrl, shelfColour, family, linkButtons = true, onDone }) => {
+export const PublishedMoment: React.FC<PublishedMomentProps> = ({ view, title, coverUrl, shelfColour, family, linkButtons = true, onDone, onPrint, kids }) => {
   const caps = useShareCapabilities();
   const [copied, setCopied] = useState(false);
   const [qr, setQr] = useState(false);
@@ -104,7 +108,12 @@ export const PublishedMoment: React.FC<PublishedMomentProps> = ({ view, title, c
       <p className="sr-only" aria-live="polite">
         {copied ? 'Link copied' : ''}
       </p>
-      <div className="flex justify-center">
+      <div className="flex flex-wrap justify-center gap-2">
+        {onPrint && (
+          <Button variant="outline" onClick={onPrint} data-part="moment-print">
+            <Printer aria-hidden /> {kids ? 'Print my book' : 'Print & keep'}
+          </Button>
+        )}
         <Button variant="ghost" onClick={onDone}>
           Done
         </Button>
