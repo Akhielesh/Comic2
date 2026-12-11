@@ -102,13 +102,16 @@ select pg_temp.mk('OutYesterday00001', 'Out Yesterday', now() - interval '3 days
 select pg_temp.mk('OutOnFriday000001', 'Out On Friday', now() - interval '1 hour', now() + interval '2 days');
 select pg_temp.mk('NeverScheduled001', 'Never Scheduled', now() - interval '1 day', null);
 
--- The 61-day window is enforced by the database too.
+-- The 61-day window is enforced by the database too, from the write that sets it (a release moved long after the first
+-- publish is measured from the move, as the server measures it).
 do $$ begin
   begin
-    update public.comic_publications set release_at = published_at + interval '62 days' where slug = 'OutOnFriday000001';
+    update public.comic_publications set release_at = updated_at + interval '62 days' where slug = 'OutOnFriday000001';
     assert false, 'a release past 61 days must be refused';
   exception when check_violation then null;
   end;
+  update public.comic_publications set published_at = now() - interval '40 days', updated_at = now(), release_at = now() + interval '55 days' where slug = 'NeverScheduled001';
+  update public.comic_publications set release_at = null where slug = 'NeverScheduled001';
 end $$;
 
 -- ── The payload, on both sides of release_at ─────────────────────────────────────────────────────────────────────

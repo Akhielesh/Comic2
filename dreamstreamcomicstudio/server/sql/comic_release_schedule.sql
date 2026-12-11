@@ -8,7 +8,8 @@
 -- then offers scheduling (caps.releaseScheduling): until this file is applied, nobody can schedule anything.
 --
 -- What it changes:
---   * comic_publications.release_at (timestamptz, null = not scheduled), at most 61 days after published_at.
+--   * comic_publications.release_at (timestamptz, null = not scheduled), at most 61 days after the row's last write
+--     (updated_at: the server allows 60 days ahead of the write that sets it, a publish or a moved release alike).
 --   * comic_public_payload: before release_at (the database's own clock), the TEASER only: `teaser: true`, the publication
 --     (its card: cover, title, logline; the rating; the release time) and the issue's series pointer. Never the snapshot.
 --   * comic_publication_track: nothing is counted before release_at.
@@ -41,7 +42,7 @@ do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'comic_publications_release_window') then
     alter table public.comic_publications add constraint comic_publications_release_window
-      check (release_at is null or (published_at is not null and release_at <= published_at + interval '61 days'));
+      check (release_at is null or release_at <= updated_at + interval '61 days');
   end if;
 end $$;
 create index if not exists comic_publications_release_idx on public.comic_publications (release_at) where release_at is not null;
