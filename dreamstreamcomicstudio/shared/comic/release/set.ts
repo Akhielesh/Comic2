@@ -10,6 +10,7 @@
 // project ids (PublicSeries, PublicSeriesPointer).
 
 import type { AspectRatio } from '../doc.js';
+import { isUnreleased, normalizeRhythm, readReleaseAt, type SetRhythm } from './schedule.js';
 
 export type SetKind = 'series' | 'collection';
 export const SET_KINDS: readonly SetKind[] = ['series', 'collection'];
@@ -51,7 +52,17 @@ export interface ComicSet {
   cover?: SetCoverFrom;
   /** Collections: stories whose title is NOT a cover line (their project ids; the lines are the stories' public titles). */
   hiddenLines?: string[];
+  /** PUB-5, series: how often it comes out (suggests the When chips and Release one a week; nothing runs on it). */
+  rhythm?: SetRhythm;
+  /** PUB-5, series: false hides issues that are not out yet from the series page (absent: they show as "Arrives …"). */
+  showUpcoming?: false;
 }
+
+/** PUB-5: a series' own settings, cleaned (the rest of a series is its members). */
+export const normalizeSeriesFields = (raw: Record<string, unknown>): Pick<ComicSet, 'rhythm' | 'showUpcoming'> => {
+  const rhythm = normalizeRhythm(raw.rhythm);
+  return { ...(rhythm ? { rhythm } : {}), ...(raw.showUpcoming === false ? { showUpcoming: false as const } : {}) };
+};
 
 /**
  * A member's pointer to a set it belongs to (server-written; at most one series and SET_LIMITS.collectionsPerComic
@@ -183,7 +194,7 @@ export const normalizeSet = (raw: unknown): ComicSet | null => {
     members.push({ projectId: m.projectId, n: members.length + 1 });
     if (members.length >= cap) break;
   }
-  if (kind === 'series') return { v: 1, kind, members };
+  if (kind === 'series') return { v: 1, kind, members, ...normalizeSeriesFields(raw) };
   return { v: 1, kind, members, ...normalizeCollectionFields(raw, new Set(members.map((m) => m.projectId))) };
 };
 
@@ -351,6 +362,8 @@ export interface PublicSetMember {
   rating?: 'G' | 'PG' | 'PG-13';
   /** The issue's cover, copied into the series' own pub/<key>/m/ folder. */
   cover?: { path: string; w?: number; h?: number };
+  /** PUB-5: when it comes out, while that is still ahead at the refresh (readers hide it, or show "Arrives …", till then). */
+  releaseAt?: number;
 }
 
 /**
@@ -376,6 +389,8 @@ export interface PublicSeries {
   members: PublicSetMember[];
   /** Collections only. */
   front?: PublicCollectionFront;
+  /** PUB-5, series: false = issues not out yet stay off the page until they are (absent: shown as "Arrives …"). */
+  showUpcoming?: false;
 }
 
 /** An issue's pointer to its series page (snapshot.memberOf), present only when the series is at least as public. */
@@ -423,12 +438,25 @@ export const readPublicSeries = (raw: unknown): PublicSeries | null => {
     if (isObj(m.cover) && typeof m.cover.path === 'string' && m.cover.path.startsWith('pub/')) {
       card.cover = { path: m.cover.path, ...(typeof m.cover.w === 'number' ? { w: m.cover.w } : {}), ...(typeof m.cover.h === 'number' ? { h: m.cover.h } : {}) };
     }
+    const releaseAt = readReleaseAt(m.releaseAt);
+    if (releaseAt !== undefined) card.releaseAt = releaseAt;
     members.push(card);
   }
   members.sort((a, b) => a.n - b.n);
   if (raw.kind === 'collection') return { kind: 'collection', count: members.length, members, front: readPublicFront(raw.front) ?? { wrapper: 'magazine' } };
-  return { kind: 'series', count: members.length, members };
+  return { kind: 'series', count: members.length, members, ...(raw.showUpcoming === false ? { showUpcoming: false as const } : {}) };
 };
+
+/**
+ * PUB-5: the members a reader sees at `now`: those out, and (on a series that shows upcoming issues) the ones still to
+ * come, marked by their releaseAt. A collection lists only what is out.
+ */
+export const visibleMembers = (series: PublicSeries | null, now: number): PublicSetMember[] =>
+  (series?.members ?? []).filter((m) => !isUnreleased(m.releaseAt, now) || (series?.kind === 'series' && series.showUpcoming !== false));
+
+/** PUB-5: the next issue after `n` a reader may see at `now` (an upcoming one only where the series shows them). */
+export const nextVisibleAfter = (series: PublicSeries | null, n: number, now: number): PublicSetMember | null =>
+  visibleMembers(series, now).find((m) => m.n > n) ?? null;
 
 /** An issue snapshot's pointer, shape-checked. */
 export const readPublicPointer = (raw: unknown): PublicSeriesPointer | null => {

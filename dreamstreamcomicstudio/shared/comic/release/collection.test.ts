@@ -20,7 +20,7 @@ import {
   ratingWhy,
   wrapperOf
 } from './collection.js';
-import { collectionsOf, isCollectionDoc, isSetDoc, normalizeMemberOf, normalizeSet, readPublicSeries, seriesOf, SET_LIMITS, withPointer } from './set.js';
+import { collectionsOf, isCollectionDoc, isSetDoc, nextVisibleAfter, normalizeMemberOf, normalizeSet, readPublicSeries, seriesOf, SET_LIMITS, visibleMembers, withPointer } from './set.js';
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => ({ projectId: `story-${i + 1}`, n: i + 1 }));
 
@@ -76,11 +76,28 @@ describe('the collection op', () => {
     expect(invertCollectionPatch(cleared, { family: false })).toEqual({ family: true });
   });
 
-  it('does nothing to a series or a comic', () => {
+  it("never puts a collection's dress on a series, and does nothing to a comic", () => {
     const series = normalizeDoc({ ...createEmptyDoc('s1', 'Moon', 1), set: { v: 1, kind: 'series', members: ids(1) } });
     expect(applyOps(series, [{ op: 'collection', patch: { masthead: 'X' } }]).set).toEqual(series.set);
     const comic = createEmptyDoc('p1', 'P', 1);
     expect(applyOps(comic, [{ op: 'collection', patch: { masthead: 'X' } }]).set).toBeUndefined();
+    expect(applyOps(comic, [{ op: 'collection', patch: { rhythm: { every: 'week', weekday: 5, hour: 17 } } }]).set).toBeUndefined();
+  });
+
+  it("sets a series' rhythm and hides upcoming issues, and Undo puts both back (PUB-5)", () => {
+    const before = normalizeDoc({ ...createEmptyDoc('s1', 'Moon', 1), set: { v: 1, kind: 'series', members: ids(2) } });
+    const ops = [{ op: 'collection' as const, patch: { rhythm: { every: 'week' as const, weekday: 5, hour: 17, tz: 'Europe/London' }, showUpcoming: false, masthead: 'ignored' } }];
+    const after = applyOps(before, ops);
+    expect(after.set).toMatchObject({ kind: 'series', rhythm: { every: 'week', weekday: 5, hour: 17, tz: 'Europe/London' }, showUpcoming: false });
+    expect(after.set).not.toHaveProperty('masthead');
+    expect(after.set!.members).toEqual(before.set!.members);
+    expect(applyOps(after, inverseOps(before, ops)).set).toEqual(before.set);
+    // Showing them again stores nothing (absent = shown); a broken rhythm is dropped, not kept half-made.
+    const shown = applyCollectionPatch(after.set, { showUpcoming: true, rhythm: null })!;
+    expect(shown).not.toHaveProperty('showUpcoming');
+    expect(shown).not.toHaveProperty('rhythm');
+    expect(normalizeSet({ v: 1, kind: 'series', members: ids(1), rhythm: { every: 'daily', weekday: 9, hour: 40 } })).not.toHaveProperty('rhythm');
+    expect(invertCollectionPatch(after.set, { showUpcoming: true })).toEqual({ showUpcoming: false });
   });
 
   it("puts the collection's own words through the publish text check, and only when it has them", () => {
@@ -171,5 +188,42 @@ describe('words', () => {
     expect(page.kind).toBe('collection');
     expect(page.members.map((m) => m.title)).toEqual(['One']);
     expect(page.front).toEqual({ wrapper: 'zine', masthead: 'Mag', lines: ['One'], layout: 'fan' });
+  });
+});
+
+describe('issues still to come (PUB-5)', () => {
+  const NOW = Date.UTC(2026, 11, 11, 10, 0);
+  const DAY = 86_400_000;
+  const slug = (c: string) => c.repeat(17);
+  const raw = (kind: 'series' | 'collection', extra: Record<string, unknown> = {}) => ({
+    kind,
+    members: [
+      { slug: slug('A'), n: 1, title: 'One' },
+      { slug: slug('B'), n: 2, title: 'Two', releaseAt: NOW - DAY },
+      { slug: slug('C'), n: 3, title: 'Three', releaseAt: NOW + 7 * DAY },
+      { slug: slug('D'), n: 4, title: 'Four', releaseAt: 'soon' }
+    ],
+    ...(kind === 'collection' ? { front: { wrapper: 'magazine' } } : {}),
+    ...extra
+  });
+
+  it('a series shows the next issue as arriving, unless the owner hides upcoming issues', () => {
+    const series = readPublicSeries(raw('series'))!;
+    expect(series.members.map((m) => m.releaseAt)).toEqual([undefined, NOW - DAY, NOW + 7 * DAY, undefined]);
+    expect(visibleMembers(series, NOW).map((m) => m.n)).toEqual([1, 2, 3, 4]);
+    expect(nextVisibleAfter(series, 2, NOW)?.n).toBe(3);
+    const hidden = readPublicSeries(raw('series', { showUpcoming: false }))!;
+    expect(hidden.showUpcoming).toBe(false);
+    expect(visibleMembers(hidden, NOW).map((m) => m.n)).toEqual([1, 2, 4]);
+    expect(nextVisibleAfter(hidden, 2, NOW)?.n).toBe(4);
+    // The same page a week on: everything is out, nothing is held back (read time, no refresh needed).
+    expect(visibleMembers(hidden, NOW + 8 * DAY).map((m) => m.n)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('a collection lists only the stories that are out', () => {
+    const page = readPublicSeries(raw('collection'))!;
+    expect(visibleMembers(page, NOW).map((m) => m.n)).toEqual([1, 2, 4]);
+    expect(visibleMembers(page, NOW + 8 * DAY)).toHaveLength(4);
+    expect(visibleMembers(null, NOW)).toEqual([]);
   });
 });

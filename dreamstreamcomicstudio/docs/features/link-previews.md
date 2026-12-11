@@ -132,3 +132,14 @@ snapshot lists each listed issue with a copy of that issue's cover under the ser
 edge serves those copies (`api-proxy/src/publicComic.ts` adds `series.members[].cover.path`). A series card design of
 its own (`ShareCard.set` / `issue`) and a series OG template are left for later
 ([`series-and-collections.md`](series-and-collections.md)).
+
+## Scheduled links (PUB-5)
+
+Before its release time a link previews with its **teaser card** (`card.ogTeaser`, "COMING SOON · Out Fri 18 Dec ·
+6:00 pm GMT", painted at publish by `publication/teaser.ts` under the same key and the same `og-<lang>-<hash>.jpg`
+shape, so `/og/*` serves it unchanged). `ogImageUrl(rpc, lang, origin, now)` and `oembedFor(…, now)` prefer it while
+`card.releaseAt` is ahead of the request time, then fall back to the comic's own card; the boot card carries the time so
+the reader paints the Coming soon page at once. A teaser card under another key is dropped (`validateShareCardRpc`).
+The teaser payload the reader gets (`/api/comic/public/s/<slug>` before the time) carries its card from an allow-list
+(`teaserCardOf`: title, blurb, cover, kind, aspect, titles per language, the teaser card) and never the designed link
+card, which can crop inside pages ("Peek inside", a page as the card).

@@ -280,6 +280,56 @@ describe('ShareSheet', () => {
     await waitFor(() => expect(api.publishComic).toHaveBeenLastCalledWith(studio.doc!.id, { visibility: 'unlisted', languages: ['en'], excludePageIds: ['pg_3'] }));
   });
 
+  it('PUB-5: Release now keeps the pages the owner chose to leave out, so the check passes as it did when scheduled', async () => {
+    const blockedReadiness = { ok: false, drawnPages: 3, plannedPages: 3, missing: [], stalePages: [], safety: { status: 'blocked' as const, blockedPages: [3], reasons: ['violence'] }, languages: [{ lang: 'en', publishable: true, blocking: [] }] };
+    const studio = studioWith(view({ excludedPageIds: ['pg_3'], readiness: blockedReadiness, releaseAt: Date.now() + 2 * 86_400_000, released: false }));
+    vi.mocked(api.publishComic).mockResolvedValue(view());
+    render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Release now' }));
+    await waitFor(() =>
+      expect(api.publishComic).toHaveBeenCalledWith(studio.doc!.id, {
+        visibility: 'unlisted',
+        languages: ['en'],
+        excludePageIds: ['pg_3'],
+        defaultLang: 'en',
+        allowDownload: true,
+        allowEmbed: true,
+        showCreator: false,
+        releaseAt: null
+      })
+    );
+  });
+
+  it('PUB-5: an issue’s When step offers its series’ usual day first, and the chips start from when the sheet opened', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 12, 10, 0)); // a Saturday
+      const studio = studioWith(view({ visibility: 'private', status: null, slug: undefined, url: undefined, stats: undefined, seriesRhythm: { every: 'week', weekday: 5, hour: 17, tz: 'Europe/London' } }));
+      studio.caps = { ...studio.caps, releaseScheduling: true };
+      const openWhen = () => {
+        if (!screen.queryByRole('button', { name: /^When/ })) fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
+        const toggle = screen.getByRole('button', { name: /^When/ });
+        if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+      };
+      const chip = (id: string) => document.querySelector(`[data-when-picker] [data-chip="${id}"]`);
+      const { rerender } = render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
+      openWhen();
+      expect([...document.querySelectorAll('[data-when-picker] [data-chip]')].slice(0, 2).map((c) => c.getAttribute('data-chip'))).toEqual(['now', 'usual']);
+      expect(chip('usual')).toHaveTextContent('Fri');
+      // The series' 5 pm London slot, said in this device's zone (the test's), as every chip is.
+      expect(chip('usual')).toHaveAttribute('aria-label', expect.stringMatching(/^Friday 18 December at 5:00 pm, .+ time, your usual day$/));
+      expect(chip('tomorrow')).toHaveAttribute('aria-label', expect.stringMatching(/^Sunday 13 December/));
+      // Closed, and opened again three days later (the sheet stays mounted): the chips start from the new "now".
+      rerender(<ShareSheet studio={studio} open={false} onClose={vi.fn()} />);
+      vi.setSystemTime(Date.UTC(2026, 11, 15, 10, 0));
+      rerender(<ShareSheet studio={studio} open onClose={vi.fn()} />);
+      openWhen();
+      expect(chip('tomorrow')).toHaveAttribute('aria-label', expect.stringMatching(/^Wednesday 16 December/));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('once live, downloads / embedding / username change in place (one PATCH field each), and languages open the panel in update mode', async () => {
     const studio = studioWith(view());
     studio.doc!.i18n = { editions: { hi: { lang: 'hi', lines: {}, balloons: {}, register: 'everyday' } }, glossary: [] };

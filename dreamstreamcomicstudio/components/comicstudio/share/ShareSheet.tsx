@@ -60,6 +60,9 @@ import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { WhoTiles } from '../publish/WhoTiles';
+import { deviceZone } from './WhenPicker';
+import { normalizeRhythm } from '../../../shared/comic/release/schedule';
+import { ReleaseRow } from './ReleaseRow';
 
 const LookDesigner = React.lazy(() => import('../publish/LookDesigner'));
 const KidsPicturePick = React.lazy(() => import('../publish/KidsPicturePick'));
@@ -220,6 +223,13 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const [layout, setLayout] = useState<Layout>(() => (typeof window === 'undefined' ? 'dialog' : sheetLayout()));
   const [segmentLeft, setSegmentLeft] = useState<number | null>(null);
   const [publishAs, setPublishAs] = useState<null | 'unlisted' | 'public'>(null);
+  // PUB-5: the When step's chips (and a scheduled link's Change chips) are worked out from the moment the sheet opened
+  // or the person picked who reads it: the sheet stays mounted between opens, so an old "now" never offers yesterday.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new "now" on each open and each pick of who reads it
+  const whenNow = useMemo(() => Date.now(), [publishAs, open]);
+  const whenTz = useMemo(deviceZone, []);
+  // An issue's series rhythm (the owner view carries it): its usual day comes first in the When chips.
+  const seriesRhythm = useMemo(() => normalizeRhythm(view?.seriesRhythm), [view?.seriesRhythm]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -518,6 +528,12 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     .slice(0, 4)
     .map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
   const kid = audienceOf(studio.caps) === 'kid';
+  // PUB-5: the When step, once scheduling is on (never on a series page: it comes out with its issues). Its chips are
+  // worked out from when the sheet opened or the person picked who reads it; an issue's usual day comes first.
+  const when =
+    studio.caps?.releaseScheduling && doc?.set?.kind !== 'series'
+      ? { now: whenNow, tz: whenTz, kids: kid, rhythm: seriesRhythm }
+      : undefined;
   // Never published (no link, live or paused, and no mirror saying so): the Publish sheet's first-publish form.
   const firstPublish = !published && !suspended && !mirror && !view?.slug;
   // A kid's sheet keeps its picture pick before and after publishing (no templates, no prices); everyone else gets the
@@ -734,8 +750,32 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
 
   // Published: the link comes first (copy, QR, Share…), and a listed comic also links to its shelf in the Library.
   // The wide dialog keeps its QR in the left column; every other layout shows it here, ahead of the choices.
+  // PUB-5: a scheduled link: Release now publishes it now (checked again, with its link settings as they are), built
+  // like Update so the pages the owner already chose to leave out stay out (else the gate refuses them again).
+  const releaseNow = () => {
+    const base = updateRequest();
+    if (!view || !base) return;
+    void publishSaved({
+      ...base,
+      ...(view.defaultLang ? { defaultLang: view.defaultLang } : {}),
+      allowDownload: view.allowDownload,
+      allowEmbed: view.allowEmbed,
+      showCreator: defaults.bylineOff ? false : view.showCreator,
+      releaseAt: null
+    });
+  };
   const linkFirst = live && view && !publishAs && (
     <>
+      <ReleaseRow
+        view={view}
+        tz={whenTz}
+        now={whenNow}
+        kids={kid}
+        busy={busy}
+        onReleaseNow={releaseNow}
+        onChange={(at) => void run(() => updatePublication(doc.id, { releaseAt: at, releaseTz: whenTz }))}
+        onCancel={() => choose('private')}
+      />
       <ShareLinkCard view={view} title={publishedTitle} description={publishedDescription} onFallback={setFallbackUrl} pageCount={view.card?.pageCount} />
       {fallback}
       {layout !== 'wide' && qr}
@@ -798,6 +838,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
           handmade={handmadePart(false)}
           hold={hold}
           bylineOff={defaults.bylineOff}
+          {...(when ? { when } : {})}
           {...(firstPublish ? { first: { kid, onFix }, ...(publishAs === 'unlisted' && defaults.familyLink ? { publishLabel: 'Send to family' } : {}) } : {})}
         />
       ) : (

@@ -17,6 +17,8 @@ import { CONTROL_BTN, FOCUS_RING, OVERLINE, RADIUS_CONTROL, STATUS_SURFACE, TONE
 import { cx, plural } from '../conversation/ui';
 import { MAX_LINK_LANGUAGES, pageIdsFor, readinessLine } from './shareModel';
 import { Collapse } from '../../ds/Collapse';
+import { scheduleButton, type SetRhythm } from '../../../shared/comic/release/schedule';
+import { WhenPicker } from './WhenPicker';
 
 export interface PublishPanelProps {
   doc: ComicDoc;
@@ -55,7 +57,21 @@ export interface PublishPanelProps {
   first?: { kid: boolean; onFix?(fix: 'cover' | 'pages'): void };
   /** The button's words on a first publish ("Send to family"); default "Publish". */
   publishLabel?: string;
+  /**
+   * PUB-5: the When step (absent: scheduling is off, or the link is live). `now` is when the sheet opened, `tz` the
+   * device's zone; a kid gets day chips only; a series' rhythm puts its usual day first.
+   */
+  when?: { now: number; tz: string; kids?: boolean; rhythm?: SetRhythm | null };
 }
+
+/** PUB-5: the When step starts folded on a phone ("When · Now") and open from 768 px. */
+const wideScreen = (): boolean => {
+  try {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 768px)').matches;
+  } catch {
+    return false;
+  }
+};
 
 const Row: React.FC<{ ok: boolean | 'warn'; children: React.ReactNode }> = ({ ok, children }) => (
   <li className="flex min-w-0 items-start gap-2 text-[13px] leading-snug text-[var(--ds-ink)]">
@@ -131,14 +147,17 @@ export function readinessRows(r: PublishReadiness | undefined, doc: ComicDoc): A
 
 const FIX_WORDS: Record<'cover' | 'pages', string> = { cover: 'Pick a picture', pages: 'See pages' };
 
-export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel, handmade, hold, bylineOff, first, publishLabel }) => {
+export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel, handmade, hold, bylineOff, first, publishLabel, when }) => {
   const [more, setMore] = useState(false);
   const moreId = useId();
+  // PUB-5: null = now; a time schedules the release (the button says when).
+  const [releaseAt, setReleaseAt] = useState<number | null>(null);
+  const [whenOpen, setWhenOpen] = useState(wideScreen);
+  const whenId = useId();
   const source = doc.format?.language || 'en';
   const editions = useMemo(() => Object.keys(doc.i18n?.editions || {}), [doc.i18n]);
   const readiness = view?.readiness;
   const publishable = new Set((readiness?.languages || []).filter((l) => l.publishable).map((l) => l.lang));
-  const live = !!view?.slug && view.status === 'live';
   // AH-2: a first publish (no link yet, live or paused) starts with every finished edition ticked, in the doc's order. An update
   // of a live link keeps to what the link carries: the sheet offers the rest in its own row, never silently.
   const preTick = !!tickReady && !view?.slug;
@@ -179,6 +198,10 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
   // A ticked edition that is no longer ready (changed since it was published): publishing would refuse it.
   const unready = readiness ? sent.filter((l) => l !== source && !publishable.has(l)) : [];
 
+  const live = !!view?.slug && view.status === 'live';
+  // The When step is for a link that is not out there yet; a live one moves its time from the link's own row.
+  const scheduling = when && !live ? when : undefined;
+  const scheduled = scheduling && releaseAt !== null ? releaseAt : null;
   const request = (exclude?: number[]): PublishRequest => ({
     visibility,
     languages: sent,
@@ -186,7 +209,8 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
     allowDownload,
     allowEmbed,
     showCreator: bylineOff ? false : showCreator,
-    ...(exclude?.length ? { excludePageIds: pageIdsFor(doc, exclude) } : {})
+    ...(exclude?.length ? { excludePageIds: pageIdsFor(doc, exclude) } : {}),
+    ...(scheduling && scheduled !== null ? { releaseAt: scheduled, releaseTz: scheduling.tz } : {})
   });
 
   const rows = readinessRows(readiness, doc);
@@ -324,6 +348,28 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
       ) : (
         rowsList
       )}
+      {scheduling && (
+        <div className="min-w-0" data-publish-when="">
+          <button
+            type="button"
+            aria-expanded={whenOpen}
+            aria-controls={whenId}
+            onClick={() => setWhenOpen((v) => !v)}
+            className={cx('flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2 px-1 text-left text-[13px] text-[var(--ds-ink)] touch-manipulation', RADIUS_CONTROL, FOCUS_RING)}
+          >
+            <span className="min-w-0">
+              <span className="font-medium">When</span>
+              <span className="text-[var(--ds-muted)] tabular-nums"> · {scheduled === null ? 'Now' : scheduleButton(scheduled, scheduling.tz).replace(/^Schedule · /, '')}</span>
+            </span>
+            <ChevronDown aria-hidden className={cx('h-4 w-4 shrink-0 motion-safe:transition-transform', whenOpen && 'rotate-180')} />
+          </button>
+          <Collapse open={whenOpen} id={whenId}>
+            <div className="min-w-0 pt-1">
+              <WhenPicker value={releaseAt} onChange={setReleaseAt} now={scheduling.now} tz={scheduling.tz} kids={scheduling.kids} rhythm={scheduling.rhythm} disabled={busy} />
+            </div>
+          </Collapse>
+        </div>
+      )}
       {first && !first.kid && (
         <div className="min-w-0">
           <button
@@ -383,7 +429,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
           onClick={() => onPublish(request())}
           className="min-h-[44px] rounded-xl bg-[var(--ds-accent-fill)] px-5 text-[14px] font-semibold text-[var(--ds-on-accent)] hover:bg-[var(--ds-accent-fill-hover)] disabled:cursor-not-allowed disabled:opacity-45"
         >
-          {busy ? 'Publishing…' : check === 'loading' ? 'Checking your comic…' : live ? 'Update published version' : publishLabel || 'Publish'}
+          {busy ? (scheduled !== null ? 'Scheduling…' : 'Publishing…') : check === 'loading' ? 'Checking your comic…' : live ? 'Update published version' : scheduled !== null && scheduling ? scheduleButton(scheduled, scheduling.tz) : publishLabel || 'Publish'}
         </button>
       </div>
       {hold && (

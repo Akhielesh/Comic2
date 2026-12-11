@@ -24,6 +24,7 @@ import { logger } from '../lib/logger.js';
 import { getBillingSummary } from '../services/billingLedger.js';
 import { getAllowanceStatus, meteringEnabled } from '../services/platformAllowance.js';
 import { getUserRoles, isBootstrapAdminEmail } from '../services/rbac.js';
+import { getSupabaseAdmin, getSupabaseCapabilityStatus } from '../services/supabase.js';
 import { accountCeilingFor } from './safety/index.js';
 
 export const PRO_QUALITY_DENIED_MESSAGE =
@@ -131,6 +132,11 @@ export async function checkQualityAccess(
 export interface StudioCapsDeps extends QualityAccessDeps {
   /** Account-age ceiling (default: the safety seam, profile_private.dob, 10-min LRU there). */
   accountCeilingFor?: (userId: string) => Promise<ContentRating>;
+  /**
+   * PUB-5: whether the release column is there (default: the publication store's probe, cached; no service key = no).
+   * caps.releaseScheduling is set only when it says yes.
+   */
+  releaseColumnReady?: () => Promise<boolean>;
   /** Server env (default process.env): COMIC_CONSISTENCY_ANCHORS sets caps.anchorKinds; COMIC_LIVE_QUEUE, COMIC_STEER,
    *  COMIC_CONFLICT_GUARD, COMIC_DIALOGUE_FAST and COMIC_PRO_EDITOR_V2 set the live-agent / dialogue / Pro editor v2 caps;
    *  COMIC_PRO_MOTION, COMIC_PRO_STICKERS and COMIC_READER_MOTION set the Pro Edit caps (all off when unset). */
@@ -165,7 +171,7 @@ const defaultIsAdminFor = async (req: Request): Promise<boolean> => {
  * (PG by default) never sets it, nor does a missing birth date (PG-13).
  */
 export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps: StudioCapsDeps = {}): Promise<StudioCaps> {
-  const caps = await accessCapsFor(req, opts, deps);
+  const [caps, releaseReady] = await Promise.all([accessCapsFor(req, opts, deps), releaseSchedulingReady(deps)]);
   const env = deps.env ?? process.env;
   return {
     ...caps,
@@ -180,8 +186,25 @@ export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps:
     // COMIC_STYLE_PAUSE: page 1 that misses the drawings in Exactly pauses the run (STY-3; off: a note).
     ...stylePauseCapsFromEnv(env, caps.admin),
     // COMIC_COMPOSED_PAGES: compositions and drawing into their cells (LAY-2; page-compositions.md).
-    ...composedPagesCapsFromEnv(env, caps.admin)
+    ...composedPagesCapsFromEnv(env, caps.admin),
+    // PUB-5: scheduled releases, once the release column is there (comic_release_schedule.sql; publishing-releases.md).
+    ...(releaseReady ? { releaseScheduling: true } : {})
   };
+}
+
+/**
+ * PUB-5: the release column probe (publication/store.ts releaseColumnProbe, cached), skipped without a service key.
+ * Never throws: anything unexpected is "not ready", so scheduling stays hidden and refused.
+ */
+async function releaseSchedulingReady(deps: StudioCapsDeps): Promise<boolean> {
+  try {
+    if (deps.releaseColumnReady) return await deps.releaseColumnReady();
+    if (!getSupabaseCapabilityStatus().storagePersistenceEnabled) return false;
+    const { releaseColumnProbe } = await import('./publication/store.js');
+    return await releaseColumnProbe(getSupabaseAdmin);
+  } catch {
+    return false;
+  }
 }
 
 /** Plan, key, admin and ceiling (studioCapsFor without the server flags). */

@@ -2,6 +2,7 @@
 // holds and the one stage read (services/comicWorkspaceActivity.ts: each summary's `set` / `series` facts). Never a doc
 // load, never a request of its own.
 
+import { outShort, readReleaseAt } from '../../../shared/comic/release/schedule';
 import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import { issuesWord } from '../../../shared/comic/release/set';
 import { collectionLabel, storiesWord } from '../../../shared/comic/release/collection';
@@ -73,6 +74,12 @@ export function issueStatus(project: { isPublic?: boolean; state?: object } | un
   if (stage && stage.planned > 0 && stage.drawn >= stage.planned) return 'ready';
   return 'draft';
 }
+
+/** PUB-5: "Scheduled Fri 18 Dec" for an issue whose link is still to come (its mirrored release time), else undefined. */
+export const scheduledWord = (project: { state?: object } | undefined, now: number, tz: string): string | undefined => {
+  const at = readReleaseAt((project?.state as { releaseAt?: unknown } | undefined)?.releaseAt);
+  return at !== undefined && at > now ? `Scheduled ${outShort(at, tz).replace(/^Out /, '')}` : undefined;
+};
 
 /** "3 issues · Issue 3 drawing": the stacked card's line. */
 export function stackLine(count: number, latest?: { n: number; status: IssueStatus }): string {

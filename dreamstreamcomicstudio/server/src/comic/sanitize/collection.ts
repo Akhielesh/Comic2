@@ -1,6 +1,7 @@
-// Client-patch sanitizer "collection" (PUB-3; docs/features/series-and-collections.md): a collection's own design.
+// Client-patch sanitizer "collection" (PUB-3; docs/features/series-and-collections.md): a set's own settings.
 //
-//   collection { patch: { wrapper?, family?, masthead?, issueLine?, note?, cover?, hiddenLines? } }
+//   collection { patch: { wrapper?, family?, masthead?, issueLine?, note?, cover?, hiddenLines? } }   on a collection
+//   collection { patch: { rhythm?, showUpcoming? } }                                                    on a series (PUB-5)
 //
 // Only on a collection (anything else is a 400), never its stories (membership is the server's: sets/service.ts). The
 // words are capped (masthead ≤ 40, issue line ≤ 60, note ≤ 600) and go through the batch-wide safety screen like every
@@ -9,8 +10,9 @@
 
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { COLLECTION_PATCH_KEYS, type CollectionPatch } from '../../../../shared/comic/release/collection.js';
-import { isCollectionDoc, MOSAIC_LAYOUTS, SET_LIMITS, SET_WRAPPERS, setWords, type SetCoverFrom } from '../../../../shared/comic/release/set.js';
+import { COLLECTION_PATCH_KEYS, SERIES_PATCH_KEYS, type CollectionPatch } from '../../../../shared/comic/release/collection.js';
+import { normalizeRhythm } from '../../../../shared/comic/release/schedule.js';
+import { isCollectionDoc, isSeriesDoc, MOSAIC_LAYOUTS, SET_LIMITS, SET_WRAPPERS, setWords, type SetCoverFrom } from '../../../../shared/comic/release/set.js';
 import type { OpSanitizer } from '../extensions.js';
 import { StudioError } from '../types.js';
 
@@ -27,8 +29,30 @@ const words = (raw: unknown, max: number, what: string): string | null => {
   return raw.trim() ? raw : null;
 };
 
-/** The patch a client may store for this collection, or a refusal in words. */
+/** PUB-5: a series' rhythm and whether its page shows issues still to come (suggestions only; free). */
+function sanitizeSeriesPatch(raw: unknown): CollectionPatch {
+  if (!isObject(raw)) throw bad('Say what to change about the series.');
+  for (const key of Object.keys(raw)) if (!(SERIES_PATCH_KEYS as readonly string[]).includes(key)) throw bad(`Unknown series field “${key.slice(0, 40)}”.`);
+  const out: CollectionPatch = {};
+  if ('rhythm' in raw) {
+    if (raw.rhythm === null) out.rhythm = null;
+    else {
+      const rhythm = normalizeRhythm(raw.rhythm);
+      if (!rhythm) throw bad('A rhythm is weekly, every 2 weeks or monthly, on a day of the week at an hour.');
+      out.rhythm = rhythm;
+    }
+  }
+  if ('showUpcoming' in raw) {
+    if (raw.showUpcoming !== null && typeof raw.showUpcoming !== 'boolean') throw bad('“showUpcoming” must be true or false.');
+    out.showUpcoming = raw.showUpcoming as boolean | null;
+  }
+  if (!Object.keys(out).length) throw bad('Nothing to change.');
+  return out;
+}
+
+/** The patch a client may store for this set, or a refusal in words. */
 export function sanitizeCollectionPatch(doc: ComicDoc, raw: unknown): CollectionPatch {
+  if (isSeriesDoc(doc)) return sanitizeSeriesPatch(raw);
   if (!isCollectionDoc(doc)) throw bad('Only a collection has a wrapper, a masthead and an editor’s note.');
   if (!isObject(raw)) throw bad('Say what to change about the collection.');
   for (const key of Object.keys(raw)) if (!(COLLECTION_PATCH_KEYS as readonly string[]).includes(key)) throw bad(`Unknown collection field “${key.slice(0, 40)}”.`);

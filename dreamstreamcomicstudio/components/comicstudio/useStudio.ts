@@ -493,9 +493,12 @@ export const browserTimeZone = (): string | undefined => {
   }
 };
 
-/** A stream request carrying the sender's time zone (only while Comic History is on; otherwise unchanged). */
+/**
+ * A stream request carrying the sender's time zone (only while Comic History is on, or scheduled releases are: the
+ * Director reads "Sunday morning" in it; otherwise unchanged).
+ */
 export const withTimeZone = (request: StreamRequest, caps: StudioCaps): StreamRequest => {
-  if (!historyEnabled(caps)) return request;
+  if (!historyEnabled(caps) && caps?.releaseScheduling !== true) return request;
   const tz = browserTimeZone();
   return tz ? { ...request, tz } : request;
 };

@@ -4,6 +4,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ComicDoc } from '../../../shared/comic/doc';
+import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { makeSampleDoc } from '../conversation/testing/fixtures';
 import { useGalleryStudio } from '../style/StyleSamplesGallery';
 import { YOUNG_LIBRARY_CONFIRM } from '../share/ShareSheet';
@@ -20,13 +21,13 @@ afterEach(() => {
 const seriesDoc = (): ComicDoc =>
   makeSampleDoc({ id: 'set_moon', pages: [], brief: { title: 'Moon Pirates', notes: [] }, set: { v: 1, kind: 'series', members: [{ projectId: 'i1', n: 1 }] } } as Partial<ComicDoc>);
 
-const Harness: React.FC<{ young: boolean; publish: ReturnType<typeof vi.fn> }> = ({ young, publish }) => {
+const Harness: React.FC<{ young: boolean; publish: ReturnType<typeof vi.fn>; scheduling?: boolean; publication?: () => Promise<PublicationOwnerView | null> }> = ({ young, publish, scheduling, publication }) => {
   const studio = useGalleryStudio(seriesDoc());
   return (
     <SeriesStudio
-      studio={{ ...studio, caps: { ...studio.caps, ...(young ? { youngCreator: true as const } : {}) } }}
+      studio={{ ...studio, caps: { ...studio.caps, ...(young ? { youngCreator: true as const } : {}), ...(scheduling ? { releaseScheduling: true as const } : {}) } }}
       onBack={() => undefined}
-      api={{ publish: publish as never, publication: async () => null, change: async () => [] }}
+      api={{ publish: publish as never, publication: publication ?? (async () => null), change: async () => [] }}
     />
   );
 };
@@ -80,5 +81,28 @@ describe('SeriesStudio: the series page card', () => {
     await flush();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(publish).toHaveBeenLastCalledWith('set_moon', { visibility: 'public' });
+  });
+});
+
+describe('SeriesStudio: issues still to come (PUB-5)', () => {
+  const livePage = { visibility: 'public', status: 'live', slug: 'SeriesSlug0000001', languages: ['en'] } as unknown as PublicationOwnerView;
+
+  it('hiding them on a live series page publishes the page again at the visibility it has, so readers see the change', async () => {
+    const publish = vi.fn(async () => livePage);
+    render(<Harness young={false} publish={publish} scheduling publication={async () => livePage} />);
+    await flush();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Show issues still to come/ }));
+    await flush();
+    await flush();
+    expect(publish).toHaveBeenCalledExactlyOnceWith('set_moon', { visibility: 'public' });
+  });
+
+  it('a series page that is not out yet takes the choice on its first publish (nothing is published now)', async () => {
+    const publish = vi.fn(async () => null);
+    render(<Harness young={false} publish={publish} scheduling />);
+    await flush();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Show issues still to come/ }));
+    await flush();
+    expect(publish).not.toHaveBeenCalled();
   });
 });

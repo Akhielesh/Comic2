@@ -20,7 +20,7 @@
 import { comicShareUrl, COMICS_ORIGIN } from '../../services/productHost';
 import { isOriginalSlug } from '../../shared/comic/originals';
 import { SLUG_RE } from '../../shared/comic/publication';
-import { escAttr, validateShareCardRpc, type ShareCardRpc } from '../../functions/_shared/shareHead';
+import { clampText, escAttr, isTeaserAt, shareReleaseAt, validateShareCardRpc, type ShareCardRpc } from '../../functions/_shared/shareHead';
 import { publicPayloadRpcFor, rpc, shareCardRpcFor, supabaseOrigin, type SupabaseEnv } from '../../functions/_shared/supabaseRpc';
 import { readCappedText } from './readCapped';
 
@@ -161,17 +161,76 @@ export const publicObjectUrl = (env: PublicComicEnv, path: string): string => {
   return `${supabaseOrigin(env)}/storage/v1/object/public/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`;
 };
 
-async function handlePayload(req: Request, env: PublicComicEnv, slug: string): Promise<Response> {
+/** PUB-5: an issue's series pointer in a teaser, shape-checked (the series page's own slug, number and title). */
+const teaserPointer = (raw: unknown): { slug: string; title: string; n: number; count: number } | undefined => {
+  if (!isRecord(raw) || typeof raw.slug !== 'string' || !SLUG_RE.test(raw.slug)) return undefined;
+  const n = typeof raw.n === 'number' && Number.isInteger(raw.n) && raw.n >= 1 && raw.n <= 100 ? raw.n : undefined;
+  if (!n) return undefined;
+  const count = typeof raw.count === 'number' && Number.isInteger(raw.count) && raw.count >= n && raw.count <= 100 ? raw.count : n;
+  return { slug: raw.slug, title: clampText(raw.title, 120) || 'Series', n, count };
+};
+
+/**
+ * PUB-5: the card a teaser carries, from an allow-list: the words, the cover and the "Out Fri" teaser image. Never `og`:
+ * the designed link card can show crops of inside pages ("Peek inside", a page as the card), and nothing from inside the
+ * comic goes out before its time.
+ */
+export const teaserCardOf = (card: ShareCardRpc['card']): ShareCardRpc['card'] => ({
+  v: 1,
+  title: card.title,
+  description: card.description,
+  kindLabel: card.kindLabel,
+  pageCount: card.pageCount,
+  aspect: card.aspect,
+  ...(card.coverUrl ? { coverUrl: card.coverUrl } : {}),
+  ...(card.creator ? { creator: card.creator } : {}),
+  ...(card.themeColor ? { themeColor: card.themeColor } : {}),
+  og: {},
+  i18n: Object.fromEntries(Object.entries(card.i18n || {}).map(([lang, t]) => [lang, { title: t.title, description: t.description }])),
+  ...(card.releaseAt !== undefined ? { releaseAt: card.releaseAt } : {}),
+  ...(card.ogTeaser ? { ogTeaser: card.ogTeaser } : {})
+});
+
+async function handlePayload(req: Request, env: PublicComicEnv, slug: string, now: number = Date.now()): Promise<Response> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(req, env, '{"error":{"message":"Method not allowed.","code":"METHOD"}}', 405, { allow: 'GET, HEAD' });
   if (!(await allow(env.PUBLIC_COMIC_RL, `payload:${clientIp(req)}`))) return tooMany(req, env);
   if (!SLUG_RE.test(slug)) return notFound(req, env);
   const result = await rpc<unknown>(env, publicPayloadRpcFor(slug), { p_slug: slug }, { timeoutMs: 4000 });
   if (!result.ok) return json(req, env, '{"error":{"message":"Comics are taking a moment to load. Try again shortly.","code":"UNAVAILABLE"}}', 503, { 'retry-after': '5' });
   const raw = result.data;
-  if (!isRecord(raw) || !isRecord(raw.publication) || !isRecord(raw.doc)) return notFound(req, env);
+  if (!isRecord(raw) || !isRecord(raw.publication)) return notFound(req, env);
   const pub = raw.publication;
   const card = validateShareCardRpc(pub);
   if (!card || card.slug !== slug) return notFound(req, env);
+  // PUB-5: before a scheduled release the link is a teaser: the card (cover, title, logline), the rating and the time,
+  // never the pages. The RPC says so (`teaser: true`, release_at against the database clock); the card's own time is
+  // checked here too, so an RPC from before comic_release_schedule.sql never hands the pages out early.
+  const releaseAt = shareReleaseAt(pub.releaseAt) ?? card.card.releaseAt;
+  if (raw.teaser === true || isTeaserAt(card, now)) {
+    if (releaseAt === undefined) return notFound(req, env);
+    const rating = publicRatingOf(pub.rating);
+    const issueOf = teaserPointer(raw.issueOf);
+    const teaser = {
+      publication: {
+        slug: card.slug,
+        visibility: card.visibility,
+        languages: card.languages,
+        ...(card.defaultLang ? { defaultLang: card.defaultLang } : {}),
+        startPage: null,
+        allowDownload: false,
+        allowEmbed: card.allowEmbed,
+        publishedAt: typeof pub.publishedAt === 'number' ? pub.publishedAt : 0,
+        updatedAt: typeof pub.updatedAt === 'number' ? pub.updatedAt : 0,
+        card: teaserCardOf(card.card),
+        releaseAt,
+        ...(rating ? { rating } : {})
+      },
+      teaser: true,
+      ...(issueOf ? { issueOf } : {})
+    };
+    return json(req, env, JSON.stringify(teaser), 200);
+  }
+  if (!isRecord(raw.doc)) return notFound(req, env);
   const prefix = `pub/${card.assetKey}/`;
   const images = snapshotImagePaths(raw.doc);
   const every = allPathStrings(raw.doc);
@@ -259,10 +318,12 @@ const ASPECT_RATIO = (aspect: string): number => {
   return w > 0 && h > 0 ? h / w : 1.5;
 };
 
-export function oembedFor(card: ShareCardRpc, origin: string, maxwidth?: number, maxheight?: number, rating?: PublicRating): Record<string, unknown> {
+export function oembedFor(card: ShareCardRpc, origin: string, maxwidth?: number, maxheight?: number, rating?: PublicRating, now: number = Date.now()): Record<string, unknown> {
   const title = card.card.title;
   const canonical = comicShareUrl(card.slug);
-  const og = card.card.og[card.defaultLang || ''] || Object.values(card.card.og)[0];
+  // PUB-5: before a scheduled release the thumbnail is its teaser card.
+  const teaser = isTeaserAt(card, now) ? card.card.ogTeaser : undefined;
+  const og = (teaser && (teaser[card.defaultLang || ''] || Object.values(teaser)[0])) || card.card.og[card.defaultLang || ''] || Object.values(card.card.og)[0];
   let width = Math.min(560, maxwidth && maxwidth >= 200 ? Math.floor(maxwidth) : 560);
   let height = Math.round(width * ASPECT_RATIO(card.card.aspect)) + 56;
   if (maxheight && maxheight >= 200 && height > maxheight) {
@@ -293,7 +354,7 @@ export function oembedFor(card: ShareCardRpc, origin: string, maxwidth?: number,
   return out;
 }
 
-async function handleOembed(req: Request, env: PublicComicEnv, url: URL): Promise<Response> {
+async function handleOembed(req: Request, env: PublicComicEnv, url: URL, now: number = Date.now()): Promise<Response> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(req, env, '{"error":{"message":"Method not allowed.","code":"METHOD"}}', 405, { allow: 'GET, HEAD' });
   if (!(await allow(env.PUBLIC_COMIC_RL, `oembed:${clientIp(req)}`))) return tooMany(req, env);
   const format = url.searchParams.get('format');
@@ -311,17 +372,17 @@ async function handleOembed(req: Request, env: PublicComicEnv, url: URL): Promis
   // no-store (the shared default) and no oEmbed cache_age: a revoked or regenerated link must stop
   // describing the comic at once (addendum: "revoked slugs stop working immediately").
   const rating = isRecord(result.data) ? publicRatingOf(result.data.rating) : undefined;
-  return json(req, env, JSON.stringify(oembedFor(card, url.origin, num('maxwidth'), num('maxheight'), rating)), 200);
+  return json(req, env, JSON.stringify(oembedFor(card, url.origin, num('maxwidth'), num('maxheight'), rating, now)), 200);
 }
 
 // ── Router ───────────────────────────────────────────────────────────────────
 
 /** Handles the edge public-comic routes; returns null for anything else (the proxy continues). */
 export async function handlePublicComic(req: Request, env: PublicComicEnv, ctx: Ctx, url: URL, now = Date.now()): Promise<Response | null> {
-  if (url.pathname === OEMBED_PATH) return handleOembed(req, env, url);
+  if (url.pathname === OEMBED_PATH) return handleOembed(req, env, url, now);
   const event = EVENT_RE.exec(url.pathname);
   if (event) return handleEvent(req, env, ctx, event[1], now);
   const payload = PAYLOAD_RE.exec(url.pathname);
-  if (payload) return handlePayload(req, env, payload[1]);
+  if (payload) return handlePayload(req, env, payload[1], now);
   return null;
 }

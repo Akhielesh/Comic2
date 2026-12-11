@@ -15,6 +15,7 @@
 //  - every write is jsonb-safe (jsonbSafe): one \u0000 or half an emoji anywhere in the doc can
 //    never make this and every later save of the project fail.
 
+import { isUnreleased } from '../../../shared/comic/release/schedule.js';
 import { isHandmadeCover } from '../../../shared/comic/handmade/book.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../services/supabase.js';
@@ -674,7 +675,7 @@ export function createSupabaseDocStore(opts: SupabaseDocStoreOptions = {}): DocS
     const db = admin();
     const pub = await db
       .from('comic_publications')
-      .select('snapshot, status, visibility')
+      .select('snapshot, status, visibility, card')
       .eq('project_id', projectId)
       .eq('status', 'live')
       .eq('visibility', 'public')
@@ -685,6 +686,8 @@ export function createSupabaseDocStore(opts: SupabaseDocStoreOptions = {}): DocS
     }
     const snapshot = (pub.data as { snapshot?: unknown } | null)?.snapshot;
     if (!isRecord(snapshot)) return null;
+    // PUB-5: before a scheduled release its pages are nobody's to read (only the /c/<slug> teaser is public).
+    if (isUnreleased((pub.data as { card?: { releaseAt?: unknown } } | null)?.card?.releaseAt, Date.now())) return null;
     const flags = await db.from('projects').select('id, is_forced_private').eq('id', projectId).maybeSingle();
     if (flags.error) {
       if (pgCode(flags.error) !== '42703') return null;

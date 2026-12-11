@@ -5,6 +5,7 @@
 
 import type { AspectRatio, ComicDoc } from './doc.js';
 import type { ContentRating } from './safety.js';
+import type { SetRhythm } from './release/schedule.js';
 
 export type Visibility = 'private' | 'unlisted' | 'public'; // 'private' = no live publication
 export type PublicationStatus = 'live' | 'unpublished' | 'suspended';
@@ -90,9 +91,21 @@ export interface PublishRequest {
    * first (the by-line box and the names check), and a batch never answers that for the family.
    */
   fromCollection?: true;
+  /**
+   * PUB-5 (docs/features/publishing-releases.md § Out on Friday): when readers get it. A number schedules the release
+   * (epoch ms, five minutes to sixty days ahead; until then the link shows a teaser); null releases it now (clears a
+   * schedule); absent keeps a schedule that is still ahead on an Update. Refused unless the server reports
+   * caps.releaseScheduling (the release column is there).
+   */
+  releaseAt?: number | null;
+  /** The person's IANA zone, so the link-preview teaser says the time the way they meant it ("6:00 pm GMT"). */
+  releaseTz?: string;
 }
 export type PublicationSettingsPatch = Partial<Pick<PublishRequest,
-  'visibility' | 'defaultLang' | 'startPage' | 'allowDownload' | 'allowEmbed' | 'showCreator'>>;
+  'visibility' | 'defaultLang' | 'startPage' | 'allowDownload' | 'allowEmbed' | 'showCreator' | 'releaseTz'>> & {
+  /** PUB-5: move a scheduled release (only before it is out). */
+  releaseAt?: number;
+};
 
 export const PUBLISH_DEFAULTS = { allowDownload: true, allowEmbed: true, showCreator: false } as const;
 
@@ -180,6 +193,15 @@ export interface PublicationOwnerView {
    * default language, and the published cover copy (the og:image fallback). Not the live doc's text.
    */
   card?: { title: string; description: string; coverUrl?: string; pageCount?: number };
+  /** PUB-5: when the live link releases (a teaser until then); absent when it is out or was never scheduled. */
+  releaseAt?: number;
+  /** PUB-5: a scheduled link whose time has passed (readers get the comic). */
+  released?: boolean;
+  /**
+   * PUB-5: an issue's series rhythm, so its When step offers "your usual day" first. Owner view only (GET), and only
+   * while scheduling is on and the issue's series has a rhythm.
+   */
+  seriesRhythm?: SetRhythm;
 }
 
 /** The preview text with the rating appended ("… · Rated PG-13"): what every link preview carries. */
@@ -193,7 +215,13 @@ export interface PublicationMirror {
   publishedRev: number;
   publishedAt: number;
   languages: string[];
+  /** PUB-5: the link's release time (epoch ms) when it was scheduled; past it, readers get the comic. */
+  releaseAt?: number;
+  /** PUB-5: the owner's IANA zone the schedule was set in ("Europe/London"), so the Director says the time their way. */
+  releaseTz?: string;
 }
+/** An IANA zone name as the mirror keeps it ("Europe/London", "America/Argentina/Buenos_Aires", "UTC"). */
+const MIRROR_ZONE_RE = /^[A-Za-z][A-Za-z0-9_+-]{0,30}(?:\/[A-Za-z0-9_+-]{1,30}){0,2}$/;
 export const isPublicationMirror = (v: unknown): v is PublicationMirror => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const m = v as Record<string, unknown>;
@@ -203,7 +231,9 @@ export const isPublicationMirror = (v: unknown): v is PublicationMirror => {
     (m.slug === undefined || (typeof m.slug === 'string' && SLUG_RE.test(m.slug))) &&
     typeof m.publishedRev === 'number' && Number.isFinite(m.publishedRev) &&
     typeof m.publishedAt === 'number' && Number.isFinite(m.publishedAt) &&
-    Array.isArray(m.languages) && m.languages.every((l) => typeof l === 'string')
+    Array.isArray(m.languages) && m.languages.every((l) => typeof l === 'string') &&
+    (m.releaseAt === undefined || (typeof m.releaseAt === 'number' && Number.isFinite(m.releaseAt))) &&
+    (m.releaseTz === undefined || (typeof m.releaseTz === 'string' && MIRROR_ZONE_RE.test(m.releaseTz)))
   );
 };
 
@@ -220,6 +250,10 @@ export interface ShareCard {
   og: Record<string, { path: string; w: 1200; h: 630; alt: string }>; // lang → og image under pub/<key>/
   i18n: Record<string, { title: string; description: string }>;
   themeColor?: string;
+  /** PUB-5: the release time (epoch ms). Until then link previews show `ogTeaser` and readers get the teaser page. */
+  releaseAt?: number;
+  /** PUB-5: lang → the "Out Fri 5 Dec · 6:00 pm GMT" teaser card under pub/<key>/ (the same file rule as `og`). */
+  ogTeaser?: Record<string, { path: string; w: 1200; h: 630; alt: string }>;
 }
 export interface PublicPublicationInfo {
   slug: string;
@@ -241,6 +275,15 @@ export interface PublicPublicationInfo {
 }
 /** GET /api/comic/public/s/:slug (edge). urls: every path in `doc` → public object URL. */
 export interface PublicComicPayload { publication: PublicPublicationInfo; doc: ComicDoc; urls: Record<string, string> }
+/**
+ * PUB-5: the same endpoint before a scheduled release: the card (cover, title, logline), the rating and the time only,
+ * never the pages. `issueOf` names the series an issue belongs to (only when that series page is at least as public).
+ */
+export interface PublicComicTeaser {
+  publication: PublicPublicationInfo & { releaseAt: number };
+  teaser: true;
+  issueOf?: { slug: string; title: string; n: number; count: number };
+}
 
 /** One reader language of GET /api/comic/public/:id (P2-AMEND, from P1-ROUTES; contract §14.1). The source first. */
 export interface ReaderLanguage {

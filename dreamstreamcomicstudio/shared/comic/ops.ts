@@ -217,7 +217,8 @@ export type DocOp =
   | { op: 'release_print'; print: ReleasePrint | null }
   /**
    * PUB-3: a collection's own design (release/collection.ts): wrapper, family shelf, masthead, issue line, editor's note,
-   * cover and hidden cover lines. Never its stories (server-only `set`). A no-op on anything but a collection. Free.
+   * cover and hidden cover lines; PUB-5: a series' rhythm and whether its page shows issues still to come. Never the
+   * members (server-only `set`). A no-op on anything but a set. Free.
    */
   | { op: 'collection'; patch: CollectionPatch }
   | { op: 'plan_status'; status: ComicDoc['planStatus'] }

@@ -68,7 +68,8 @@ export interface CardText {
   lang: string;
 }
 export interface CardLayoutPlan {
-  template: CardTemplate;
+  /** A card design, or PUB-5's 'teaser' (the "Out Fri 5 Dec" card a scheduled link previews with until release). */
+  template: CardTemplate | 'teaser';
   w: number;
   h: number;
   /** The card's ground colour (under any backdrop). */
@@ -319,6 +320,62 @@ export function cardLayout(input: CardInput, measure: Measure): CardLayoutPlan {
   shapes.push(...foot.shapes);
   texts.push(...foot.texts);
   return { template, w: CARD_W, h: CARD_H, ground: colors.ground, images, shapes, texts };
+}
+
+/** What the teaser card shows (PUB-5): the comic's own title and face, when it comes out, and the foot row. */
+export interface TeaserInput {
+  title: string;
+  titleFont: AnyFontId;
+  titleCase: TextCase;
+  /** "Out Fri 5 Dec · 6:00 pm GMT" (release/schedule.ts teaserLine, in the owner's zone). English chrome. */
+  when: string;
+  /** "Comic · 8 pages", "Magazine · 4 stories". */
+  meta: string;
+  chip?: string;
+  lang: string;
+  hasCover: boolean;
+  themeColor?: string;
+}
+
+/**
+ * The teaser card (PUB-5): the cover blurred behind, the cover itself on the left (decoration, outside the square), and
+ * inside the centre square "COMING SOON", the title in the cover's own face, the release time, then the rating and meta.
+ */
+export function teaserCardLayout(input: TeaserInput, measure: Measure): CardLayoutPlan {
+  const colors = toneColors('art', undefined, input.themeColor);
+  const images: CardImage[] = [];
+  const shapes: CardShape[] = [];
+  const texts: CardText[] = [];
+  const cover: CardSource = { kind: 'cover' };
+  if (input.hasCover) {
+    images.push({ slot: 'backdrop', src: cover, rect: { x: 0, y: 0, w: CARD_W, h: CARD_H }, radius: 0, blur: true });
+    images.push({ slot: 'thumb', src: cover, rect: { x: 48, y: 135, w: 200, h: 300 }, radius: 12 });
+  }
+  const outline = { color: '#14110f', width: 3 };
+  const eyebrow = fitCardText('COMING SOON', SANS, 700, 'en', sq.w - 80, 1, [26, 22], measure);
+  const title = fitCardText(input.title, input.titleFont, 700, input.lang, sq.w - 60, 2, [64, 56, 48, 42, 36, 30], measure, input.titleCase);
+  // One line when it fits (a wrap would start the second line on the "·"), two only for a long one.
+  const when = fitCardText(input.when, SANS, 700, 'en', sq.w - 60, 1, [40, 36, 32, 28], measure) ?? fitCardText(input.when, SANS, 700, 'en', sq.w - 60, 2, [28, 24], measure);
+  const block = (eyebrow ? heightOf(eyebrow) + 18 : 0) + (title ? heightOf(title) + 22 : 0) + (when ? heightOf(when) : 0);
+  let y = Math.max(40, (ABOVE_ROW - block) / 2);
+  if (eyebrow) {
+    texts.push(textOf('eyebrow', eyebrow, CARD_W / 2, y, 'middle', '#ffffffd9', 'en'));
+    y += heightOf(eyebrow) + 18;
+  }
+  if (title) {
+    texts.push(textOf('title', title, CARD_W / 2, y, 'middle', '#ffffff', input.lang, { color: '#14110f', width: 4 }));
+    y += heightOf(title) + 22;
+  }
+  if (when) {
+    // A soft band behind the time, so it reads on any art.
+    const w = Math.min(sq.w - 20, Math.max(...when.lines.map((l) => measure(l, fontString(when.fontId, when.size, when.weight, false)))) + 48);
+    shapes.push({ rect: { x: r1(CARD_W / 2 - w / 2), y: r1(y - 10), w: r1(w), h: r1(heightOf(when) + 20) }, fill: '#000000', opacity: 0.5, radius: 14 });
+    texts.push(textOf('line', when, CARD_W / 2, y, 'middle', '#ffffff', 'en', outline));
+  }
+  const foot = footRow({ template: 'cover', tone: 'art', title: input.title, titleFont: input.titleFont, titleCase: input.titleCase, meta: input.meta, ...(input.chip ? { chip: input.chip } : {}), lang: input.lang, hasCover: input.hasCover }, measure, true, true);
+  shapes.push(...foot.shapes);
+  texts.push(...foot.texts);
+  return { template: 'teaser', w: CARD_W, h: CARD_H, ground: colors.ground, images, shapes, texts };
 }
 
 /** Every text's box (px), for the square-safe and overflow checks. */

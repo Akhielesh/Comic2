@@ -1,6 +1,7 @@
 // Share sheet model (sharing.md §7.3): pure helpers for links, channel intents, the embed
 // snippet, status copy and in-app-browser detection. No React, no network.
 
+import { deviceZone, isUnreleased, scheduledLine } from '../../../shared/comic/release/schedule';
 import { stageAllows, type FlagStage } from '../../../shared/comic/capabilities';
 import type { AspectRatio, ComicDoc } from '../../../shared/comic/doc';
 import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
@@ -78,11 +79,18 @@ export function embedSnippet(url: string, title: string, aspect: AspectRatio | s
  */
 export function statusLine(
   view: PublicationOwnerView | null | undefined,
-  mirror?: PublicationMirror | null
+  mirror?: PublicationMirror | null,
+  now: number = Date.now(),
+  tz: string = deviceZone()
 ): { label: string; tone: 'muted' | 'public' | 'unlisted' | 'warn' } {
-  const known = view ? (view.visibility === 'private' || !view.slug ? null : { visibility: view.visibility, status: view.status }) : mirror || null;
+  const known = view ? (view.visibility === 'private' || !view.slug ? null : { visibility: view.visibility, status: view.status, releaseAt: view.releaseAt }) : mirror || null;
   if (!known) return { label: 'Private — only you can see it', tone: 'muted' };
   if (known.status === 'suspended') return { label: 'Paused by review — readers see “This link isn’t active”', tone: 'warn' };
+  // PUB-5: a link scheduled for later says when (in this device's zone) until then.
+  if (isUnreleased(known.releaseAt, now)) {
+    const when = scheduledLine(known.releaseAt!, tz, now);
+    return known.visibility === 'public' ? { label: `${when} · In the Library + link`, tone: 'public' } : { label: `${when} · Link only`, tone: 'unlisted' };
+  }
   return known.visibility === 'public' ? { label: 'Published · In the Library + link', tone: 'public' } : { label: 'Published · Link only', tone: 'unlisted' };
 }
 

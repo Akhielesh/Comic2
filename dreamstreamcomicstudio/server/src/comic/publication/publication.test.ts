@@ -21,12 +21,15 @@ import {
   ORPHAN_SWEEP_EVERY_MS,
   OUTSIDE_IMAGE_STATUS,
   SWEEP_GRACE_MS,
+  ALREADY_OUT,
   configurePublication,
   parsePublishRequest,
+  parseSettingsPatch,
   payloadOf,
   publicationRatingOf,
   PublishError,
   publishWithOutcome,
+  SCHEDULING_OFF,
   sweepOrphanPublications
 } from './publication.js';
 import { contentFingerprint, fingerprintMatches, legacyContentFingerprint, planSnapshot, snapshotPaths } from './snapshot.js';
@@ -1972,5 +1975,142 @@ describe('PUB-2: every change to an issue’s publication rebuilds its series pa
     await removePublicationObjects('proj-1');
     expect(listed()).toEqual([]);
     expect(covers()).toEqual([]);
+  });
+});
+
+describe('PUB-5: Out on Friday (a scheduled release)', () => {
+  const DAY = 86_400_000;
+  let painted = 0;
+  const fakeCard = async () => {
+    painted += 1;
+    return { jpeg: Buffer.from(`teaser-${painted}`), w: 1200 as const, h: 630 as const };
+  };
+  const scheduling = (on = true) => {
+    restore();
+    restore = configurePublication({ store, gate: gateFor() as never, now: () => clock, renderOg: fakeOg, renderCard: fakeCard, publicUrl: (p) => `https://cdn.test/${p}` });
+    // The session setup() made (the context's view of it is narrower than the fake's).
+    ctx = testContext(ctx.session as never, { assets, caps: { ...DEFAULT_CAPS, ...(on ? { releaseScheduling: true } : {}) } });
+  };
+  const row = () => store.rows.get('proj-1')!;
+  const card = () => row().card as ShareCard;
+
+  beforeEach(() => {
+    painted = 0;
+    scheduling(true);
+  });
+
+  it('checks the time asked for: five minutes to sixty days ahead, a real zone, and a patch that only names a zone changes nothing', () => {
+    const now = clock;
+    expect(parsePublishRequest({ visibility: 'public', releaseAt: now + 2 * DAY, releaseTz: 'Europe/London' }, now)).toMatchObject({ releaseAt: now + 2 * DAY, releaseTz: 'Europe/London' });
+    expect(parsePublishRequest({ visibility: 'public', releaseAt: null }, now)).toMatchObject({ releaseAt: null });
+    for (const bad of [now + 60_000, now + 61 * DAY, now - DAY, 'friday', Number.NaN]) expect(() => parsePublishRequest({ visibility: 'public', releaseAt: bad }, now), String(bad)).toThrow();
+    expect(() => parsePublishRequest({ visibility: 'public', releaseTz: 'Mars/Olympus' }, now)).toThrow();
+    expect(() => parseSettingsPatch({ releaseTz: 'Europe/London' }, now)).toThrow(/Nothing to change/);
+    expect(() => parseSettingsPatch({ releaseAt: null }, now)).toThrow();
+    expect(parseSettingsPatch({ releaseAt: now + DAY, releaseTz: 'Asia/Kolkata' }, now)).toEqual({ releaseAt: now + DAY, releaseTz: 'Asia/Kolkata' });
+  });
+
+  it('without the release column a time is refused before anything is published or counted (409)', async () => {
+    scheduling(false);
+    await expect(publish(ctx, { visibility: 'public', releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: SCHEDULING_OFF });
+    expect(store.rows.size).toBe(0);
+    expect(assets.copies).toHaveLength(0);
+    // "Now" still publishes as it always did, and never names the column.
+    await publish(ctx, { visibility: 'public', releaseAt: null });
+    expect(row().releaseAt).toBeUndefined();
+    // Moving a release is refused the same way, and nothing on the row changes.
+    const before = { ...row() };
+    await expect(updatePublication(ctx, { releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: SCHEDULING_OFF });
+    expect(row()).toEqual(before);
+  });
+
+  it('schedules: the gate runs now, the row and card carry the time, the link previews a teaser, and every list waits', async () => {
+    const at = clock + 2 * DAY;
+    const view = await publish(ctx, { visibility: 'public', releaseAt: at, releaseTz: 'America/New_York' });
+    expect(view).toMatchObject({ status: 'live', releaseAt: at, released: false });
+    expect(row().releaseAt).toBe(at);
+    expect(row().safety).toMatchObject({ rating: 'PG', releaseTz: 'America/New_York' });
+    expect(card().releaseAt).toBe(at);
+    expect(card().ogTeaser?.en?.path).toMatch(new RegExp(`^pub/${row().assetKey}/og-en-[0-9a-f]{12}\\.jpg$`));
+    expect(card().ogTeaser!.en!.alt).toMatch(/^Coming soon: Spice Run\. Out .* (EST|GMT-5)$/);
+    expect(assets.puts.map((p) => p.path)).toEqual([card().og.en.path, card().ogTeaser!.en!.path]);
+    // The listing mirror: public, with the time, so Discover and the Library leave it out until then.
+    expect(store.projects.get('proj-1')!.state).toMatchObject({ shareSlug: view.slug, releaseAt: at });
+    // Readers: the slug answers a teaser (no pages) until the time, by project id nothing; then the comic.
+    const early = store.rpcPayload(view.slug!, clock)!;
+    expect(early).toMatchObject({ teaser: true, publication: { releaseAt: at, rating: 'PG' } });
+    expect(early).not.toHaveProperty('doc');
+    expect(await loadPublicByProjectId('proj-1')).toBeNull();
+    expect(payloadOf(row(), (p) => p, clock)).toBeNull();
+    expect(store.rpcPayload(view.slug!, at + 1)?.doc?.pages).toHaveLength(3);
+    expect(payloadOf(row(), (p) => p, at + 1)?.publication.slug).toBe(view.slug);
+    expect(painted).toBe(1);
+  });
+
+  it('an Update keeps the schedule, Change moves it (a new teaser, the old one removed), and Release now clears it', async () => {
+    const at = clock + 2 * DAY;
+    await publish(ctx, { visibility: 'public', releaseAt: at, releaseTz: 'Europe/London' });
+    const first = card().ogTeaser!.en!.path;
+    clock += 1000;
+    await publish(ctx, { visibility: 'public' });
+    expect(row().releaseAt).toBe(at);
+    expect(card().releaseAt).toBe(at);
+    expect(card().ogTeaser!.en!.path).toBe(first);
+    expect(painted).toBe(1); // the unchanged teaser is reused, never painted again
+
+    const later = at + DAY;
+    const moved = await updatePublication(ctx, { releaseAt: later });
+    expect(moved.releaseAt).toBe(later);
+    expect(row().releaseAt).toBe(later);
+    expect(card().ogTeaser!.en!.path).not.toBe(first);
+    expect(assets.removed).toContain(first);
+    expect(store.projects.get('proj-1')!.state.releaseAt).toBe(later);
+
+    const now = await publish(ctx, { visibility: 'public', releaseAt: null });
+    expect(now.releaseAt).toBeUndefined();
+    expect(row().releaseAt).toBeNull();
+    expect(card()).not.toHaveProperty('releaseAt');
+    expect(card()).not.toHaveProperty('ogTeaser');
+    expect(store.projects.get('proj-1')!.state).not.toHaveProperty('releaseAt');
+    expect(store.rpcPayload(row().slug!, clock)?.doc).toBeTruthy();
+  });
+
+  it('once it is out its time can no longer move, an Update clears the column, and unpublishing takes a schedule with it', async () => {
+    const at = clock + DAY;
+    await publish(ctx, { visibility: 'unlisted', releaseAt: at });
+    clock = at + 1;
+    const view = await updatePublication(ctx, { visibility: 'unlisted', allowDownload: false });
+    expect(view.released).toBe(true);
+    await expect(updatePublication(ctx, { releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: ALREADY_OUT });
+    clock += 1000;
+    await publish(ctx, { visibility: 'unlisted' });
+    expect(row().releaseAt).toBeNull();
+    expect(card()).not.toHaveProperty('releaseAt');
+
+    // A comic readers already have never turns back into a Coming soon page: a time on an Update is refused, unchanged.
+    const before = { ...row() };
+    await expect(publish(ctx, { visibility: 'unlisted', releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: ALREADY_OUT });
+    expect(row()).toEqual(before);
+    expect(store.rpcPayload(row().slug!, clock)?.doc).toBeTruthy();
+
+    // Taken down and published again it is a new link, which may be scheduled; unpublishing takes the schedule with it.
+    await unpublish(ctx);
+    await publish(ctx, { visibility: 'unlisted', releaseAt: clock + DAY });
+    expect(row().releaseAt).toBe(clock + DAY);
+    await unpublish(ctx);
+    expect(row()).toMatchObject({ status: 'unpublished', releaseAt: null });
+  });
+
+  it('a new link keeps the schedule and its teaser under the new key', async () => {
+    const at = clock + DAY;
+    await publish(ctx, { visibility: 'public', releaseAt: at });
+    const oldKey = row().assetKey!;
+    await regenerateLink(ctx);
+    expect(row().assetKey).not.toBe(oldKey);
+    expect(card().releaseAt).toBe(at);
+    expect(card().ogTeaser!.en!.path.startsWith(`pub/${row().assetKey}/`)).toBe(true);
+    expect(assets.copies.some((c) => c.dst === card().ogTeaser!.en!.path)).toBe(true);
+    expect(store.rpcPayload(row().slug!, clock)).toMatchObject({ teaser: true });
+    expect(store.projects.get('proj-1')!.state.releaseAt).toBe(at);
   });
 });

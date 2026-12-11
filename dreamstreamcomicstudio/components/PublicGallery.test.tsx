@@ -51,7 +51,8 @@ const db = await import('../services/db');
 const listed = (index: number, name: string, extra: Record<string, unknown> = {}) =>
   row(`comic-${String(index).padStart(3, '0')}`, name, { studioVersion: 4, shareSlug: `Slug${String(index).padStart(13, '0')}` }, { content_rating: 'PG', likes_count: 1, ...extra });
 const manyRows = (count: number) => Array.from({ length: count }, (_, index) => listed(index, `Story ${String(index).padStart(3, '0')}`));
-const LISTING_FILTERS = ['is_public=eq.true', 'is_forced_private=not.is.true', 'state->>studioVersion=eq.4', 'state->>shareSlug=not.is.null', 'content_rating=in.(G,PG,PG-13)'];
+// PUB-5: the last clause keeps a comic scheduled for later off every list until its time.
+const LISTING_FILTERS = ['is_public=eq.true', 'is_forced_private=not.is.true', 'state->>studioVersion=eq.4', 'state->>shareSlug=not.is.null', 'content_rating=in.(G,PG,PG-13)', expect.stringMatching(/^or=\(state->>releaseAt\.is\.null,state->>releaseAt\.lte\.\d{13}\)$/)];
 const WAIT = { timeout: 5000 };
 /** An Original's one line of facts. */
 const metaOf = (card: HTMLElement) => card.querySelector('.library-original-meta')?.textContent;

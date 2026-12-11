@@ -466,3 +466,66 @@ describe('snapshotImagePaths: the Extras and Meet the cast (PUB-4)', () => {
     expect(snapshotImagePaths({ ...base(), cast: [{ id: 'c1', sheet: { status: 'ready', asset: { path: 3 } } }] })).toBeNull();
   });
 });
+
+describe('PUB-5: a scheduled link is a teaser until it comes out', () => {
+  const DAY = 86_400_000;
+  const TEASER = `pub/${KEY}/og-en-fedcba987654.jpg`;
+  const scheduledCard = (releaseAt: number, extra: Record<string, unknown> = {}) => ({ ...publication().card, releaseAt, ogTeaser: { en: { path: TEASER, alt: 'Coming soon: Spice Run. Out Fri 18 Dec · 6:00 pm GMT' } }, ...extra });
+
+  it('the RPC’s teaser answer reaches the reader as the card, the rating, the time and the series pointer, never the pages', async () => {
+    const at = Date.now() + 2 * DAY;
+    stubFetch((name) =>
+      name === 'comic_public_payload'
+        ? { publication: publication({ rating: 'PG', releaseAt: at, card: scheduledCard(at) }), teaser: true, issueOf: { slug: 'Ser1esPage0000001', title: 'Moon Pirates', n: 3, count: 3, extra: 'dropped' } }
+        : null
+    );
+    const res = await call(`/api/comic/public/s/${SLUG}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = await res.json();
+    expect(body).toMatchObject({ teaser: true, publication: { slug: SLUG, releaseAt: at, rating: 'PG', allowDownload: false, startPage: null }, issueOf: { slug: 'Ser1esPage0000001', title: 'Moon Pirates', n: 3, count: 3 } });
+    expect(body).not.toHaveProperty('doc');
+    expect(body).not.toHaveProperty('urls');
+    expect(body.issueOf).not.toHaveProperty('extra');
+    expect(body.publication.assetKey).toBeUndefined();
+    expect(body.publication.card.ogTeaser.en.path).toBe(TEASER);
+    // The designed link card can crop inside pages ("Peek inside"): a teaser never names it, only the words and cover.
+    expect(body.publication.card.og).toEqual({});
+    expect(JSON.stringify(body)).not.toContain('og-en-0123456789ab');
+    expect(body.publication.card).toMatchObject({ title: publication().card.title, releaseAt: at });
+  });
+
+  it('an RPC from before the release SQL still hands back the pages: the card’s own time keeps them back', async () => {
+    const at = Date.now() + DAY;
+    stubFetch((name) => (name === 'comic_public_payload' ? { publication: publication({ card: scheduledCard(at) }), doc: snapshot() } : null));
+    const body = await (await call(`/api/comic/public/s/${SLUG}`)).json();
+    expect(body.teaser).toBe(true);
+    expect(body.publication.releaseAt).toBe(at);
+    expect(body).not.toHaveProperty('doc');
+    expect(body).not.toHaveProperty('urls');
+  });
+
+  it('once the time has passed the comic loads as always; a teaser with no time at all is the dead-link 404', async () => {
+    stubFetch((name) => (name === 'comic_public_payload' ? { publication: publication({ card: scheduledCard(Date.now() - 1000) }), doc: snapshot() } : null));
+    const out = await (await call(`/api/comic/public/s/${SLUG}`)).json();
+    expect(out.teaser).toBeUndefined();
+    expect(Object.keys(out.urls).length).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+    stubFetch((name) => (name === 'comic_public_payload' ? { publication: publication(), teaser: true } : null));
+    expect((await call(`/api/comic/public/s/${SLUG}`)).status).toBe(404);
+  });
+
+  it('link previews and oEmbed show the Coming soon card until the time, then the comic’s own; a teaser under another key is dropped', () => {
+    const origin = 'https://comics.dreamstreamstudio.ai';
+    const at = Date.UTC(2026, 11, 18, 18);
+    const card = validateShareCardRpc(publication({ card: scheduledCard(at) }))!;
+    expect(card.card.releaseAt).toBe(at);
+    expect(oembedFor(card, origin, undefined, undefined, undefined, at - 1)).toMatchObject({ thumbnail_url: `${origin}/og/${KEY}/og-en-fedcba987654.jpg` });
+    expect(oembedFor(card, origin, undefined, undefined, undefined, at + 1)).toMatchObject({ thumbnail_url: `${origin}/og/${KEY}/og-en-0123456789ab.jpg` });
+    const foreign = validateShareCardRpc(publication({ card: scheduledCard(at, { ogTeaser: { en: { path: `pub/${'Z'.repeat(22)}/og-en-fedcba987654.jpg` } } }) }))!;
+    expect(foreign.card.ogTeaser).toBeUndefined();
+    const bogus = validateShareCardRpc(publication({ card: { ...publication().card, releaseAt: 'friday', ogTeaser: { en: { path: TEASER } } } }))!;
+    expect(bogus.card.releaseAt).toBeUndefined();
+    expect(bogus.card.ogTeaser).toBeUndefined();
+  });
+});

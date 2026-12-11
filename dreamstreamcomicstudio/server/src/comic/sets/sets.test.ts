@@ -9,14 +9,15 @@ import { summarizeComicWork } from '../../../../shared/comic/workspaceActivity.j
 import { copyIntoComicPath, createMemoryAssetStore } from '../assets.js';
 import { sanitizePatchOps } from '../jobs.js';
 import type { PublicationRow } from '../publication/index.js';
-import { configurePublication } from '../publication/publication.js';
+import { configurePublication, getPublicationView } from '../publication/publication.js';
 import { createMemoryPublicationStore, mirrorState, type MemoryPublicationStore } from '../publication/store.js';
 import { __resetSessionsForTests, getStudioSession } from '../session.js';
 import { createMemoryDocStore, type MemoryDocStore } from '../store.js';
 import type { AssetStore } from '../types.js';
 import { refuseSetDoc, retitleAfterPatch, SET_DOC_REFUSAL } from './guard.js';
 import { copyIssueAssets, ISSUE_COPY_LIMIT, nextIssueGreeting, seedNextIssue } from './nextIssue.js';
-import { configureSeriesRefresh, publishSeries, refreshSet } from './refresh.js';
+import { configureSeriesRefresh, publishSeries, refreshSet, SERIES_NOT_SCHEDULED } from './refresh.js';
+import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { changeMembers, leaveSeries, retitleMembers, startNextIssue, type SetsDeps } from './service.js';
 import { testContext } from '../orchestrator.fakes.js';
 
@@ -553,6 +554,52 @@ describe('the series page: visibility matrix, refresh, rating, pointers', () => 
       restoreGate();
     }
     expect(readPublicPointer(pubs.rows.get('issue-1')!.snapshot!.issueOf)).toMatchObject({ slug: SLUG('s'), title: 'Moon Pirates', n: 1 });
+  });
+
+  it('PUB-5: an issue’s owner view carries its series’ rhythm while scheduling is on (its When step’s usual day)', async () => {
+    const series = await getStudioSession(SET, OWNER, docs);
+    series.commit([{ op: 'collection', patch: { rhythm: { every: 'week', weekday: 5, hour: 17, tz: 'Europe/London' } } }]);
+    await series.flush();
+    const issue = normalizeDoc({ ...createEmptyDoc('issue-1', 'Issue 1', 1), memberOf: [{ kind: 'series', setId: SET, n: 1, title: 'Moon Pirates' }] });
+    await docs.create({ projectId: 'issue-1', userId: OWNER, doc: issue });
+    const issueSession = await getStudioSession('issue-1', OWNER, docs);
+    const on = await getPublicationView(testContext(issueSession, { assets: assets as never, caps: { ...DEFAULT_CAPS, releaseScheduling: true } }));
+    expect(on.seriesRhythm).toEqual({ every: 'week', weekday: 5, hour: 17, tz: 'Europe/London' });
+    // Scheduling off: nothing is read and nothing is offered.
+    const off = await getPublicationView(testContext(issueSession, { assets: assets as never, caps: DEFAULT_CAPS }));
+    expect(off.seriesRhythm).toBeUndefined();
+  });
+
+  it('PUB-5: an issue still to come is listed with its time; a series that hides upcoming issues says so; a series page is never scheduled', async () => {
+    const NOW = 1_900_000_000_000;
+    const restoreNow = configurePublication({ store: pubs, now: () => NOW });
+    try {
+      pubs.rows.set('issue-1', live('issue-1', 'a', 'public'));
+      pubs.rows.set('issue-2', { ...live('issue-2', 'b', 'public'), card: { ...live('issue-2', 'b', 'public').card, releaseAt: NOW + 86_400_000 } as never });
+      pubs.rows.set('issue-3', { ...live('issue-3', 'c', 'public'), card: { ...live('issue-3', 'c', 'public').card, releaseAt: NOW - 1000 } as never });
+      pubs.rows.set(SET, seriesRow('public'));
+      await refreshSet(SET, OWNER);
+      let page = readPublicSeries(pubs.rows.get(SET)!.snapshot!.series)!;
+      expect(page.members.map((m) => [m.n, m.releaseAt])).toEqual([
+        [1, undefined],
+        [2, NOW + 86_400_000],
+        [3, undefined]
+      ]);
+      expect(page.showUpcoming).toBeUndefined();
+
+      // The owner hides issues still to come: the page carries the choice (readers apply it at read time).
+      const session = await getStudioSession(SET, OWNER, docs);
+      session.commit([{ op: 'collection', patch: { showUpcoming: false } }]);
+      await session.flush();
+      await refreshSet(SET, OWNER);
+      page = readPublicSeries(pubs.rows.get(SET)!.snapshot!.series)!;
+      expect(page.showUpcoming).toBe(false);
+
+      const ctx = testContext(session, { assets: assets as never, caps: { ...DEFAULT_CAPS, releaseScheduling: true } });
+      await expect(publishSeries(ctx, { visibility: 'public', releaseAt: NOW + 86_400_000 })).rejects.toMatchObject({ status: 400, userMessage: SERIES_NOT_SCHEDULED });
+    } finally {
+      restoreNow();
+    }
   });
 });
 
