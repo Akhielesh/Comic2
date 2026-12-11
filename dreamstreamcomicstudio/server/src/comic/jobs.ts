@@ -219,6 +219,7 @@ import { pilotFirst, previousPageFor, runDrawsAnchors, scheduleRun, type RunSche
 import { cropForPanel, cropPanelContext, panelContextBox, PANEL_CROP_CONTEXT, pasteRegion, REGION_FEATHER } from './panelize/raster.js';
 import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
 import { scopePanelCheck } from '../../../shared/comic/panelFix.js';
+import { changeCardOf } from '../../../shared/comic/direct/pictures.js';
 import { panelizeAfterLetter } from './panelize/server.js';
 import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH } from './prompts.js';
 import { InflightJobs, findJobHashAsset, findSpecHashVersion, jobHashOf, reusedLabel } from './reuse.js';
@@ -3931,6 +3932,14 @@ class RenderRun {
    * append it (the reply above carries the live card); UI runs rewrite their progress message
    * in place while it is still the last message, else point to a new message below.
    */
+  /** The chat's Change card for a directed take this Director run drew (shared/comic/direct/pictures.ts changeCardOf). */
+  private directedTakeCard(): Card | undefined {
+    const action = this.action;
+    if (action?.type !== 'fix_panel' || originOf(this.opts) !== 'director' || !coversPlan(action)) return undefined;
+    if (!this.results.some((r) => r.ok && !r.reuse && !r.blocked)) return undefined;
+    return changeCardOf(this.session.doc, action.pageId, action.panelId, newId('card'));
+  }
+
   private async finishProgress(jobs: ImageJob[]) {
     if (!this.progressCard) return;
     const ok = this.results.filter((r) => r.ok);
@@ -3946,6 +3955,10 @@ class RenderRun {
     // over-the-rating notice ride on THIS summary, so the run stays one message.
     const safety = takeRenderSafetyFollowups(this.session);
     if (safety.notices.length) this.notices.push(...safety.notices);
+    // VIS-5: a panel redraw the Director started from the person's words lands with its Change card (Before/After, Keep,
+    // Back to the earlier take · Free, Try another) leading the run's message.
+    const change = this.directedTakeCard();
+    if (change) this.notices.unshift(change);
     const outage = await this.midRunOutage(failed.filter(isUpstreamResult));
     if (outage) this.notices.push(outage.card);
     const unavailable = this.modelUnavailableNotice(failed);

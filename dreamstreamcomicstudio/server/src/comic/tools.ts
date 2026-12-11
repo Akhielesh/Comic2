@@ -121,6 +121,8 @@ import { MODEL_ASK_RE } from './tools/models.js';
 import { PANEL_FIX_HINT_RE } from '../../../shared/comic/panelFix.js';
 import { DESIGN_HINT_RE, LAYOUT_HINT_RE } from '../../../shared/comic/composition/hint.js';
 import { EFFECT_HINT_RE } from '../../../shared/comic/assets/effects.js';
+import { DIRECT_HINT_RE } from '../../../shared/comic/direct/hint.js';
+import { pictureVisualOf } from '../../../shared/comic/direct/pictures.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, layoutAskRefusal, materialGaps, nothingNextSteps } from './replies.js';
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
@@ -608,7 +610,15 @@ export const planCarries = (doc: ComicDoc, action: { type: string; pageIds?: str
     : null;
 };
 
-async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction | HandmadeDrawAction | FixPanelAction, forceGate?: Gate['reason']): Promise<string> {
+async function spend(
+  ctx: StudioContext,
+  turn: DirectorTurn,
+  action: SpendAction | HandmadeDrawAction | FixPanelAction,
+  forceGate?: Gate['reason'],
+  /** VIS-5 (tools/direct.ts): the person asked for this one small step in their own words (the server read it from the
+   *  turn); it starts at once with its quote, and the balance check, budget and a fresher price still stop it. */
+  asked = false
+): Promise<string> {
   // One approval per turn: once a spend is waiting on the user, stop starting more so a turn
   // can't slip many individually-small spends past the 'big' threshold while one is unapproved.
   if (turn.gated) {
@@ -620,7 +630,7 @@ async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction
   // priorUsd lets the 'big' gate weigh this spend against what the turn has already started,
   // not just this one call — so N small edits in a turn still gate once their total is "big".
   const started = await startAction(ctx, action, {
-    confirmed: false,
+    confirmed: asked && !forceGate,
     priorUsd: turn.spentUsd,
     // One "While it draws" card per turn: the run's own folds into one offer_finishing already put up (collectTurnCard).
     collectCard: (card) => collectTurnCard(turn, card),
@@ -2280,9 +2290,11 @@ const visualSchemaFor = (d: ComicDoc, pictures = false) => {
   const schema = d.pages.length
     ? {
         type: 'object',
-        description: 'A picture.',
         properties: {
-          kind: { type: 'string', enum: ['balloon', 'spot', 'cast'] },
+          // VIS-5: shot|mood|pose|face {id} (a Panel sheet tile's id; a shot may also send `angle`, read by
+          // optionVisualOf): "Closer or wider?". No new property (and no description: the kinds say it): the core
+          // prompt's size is capped (golden/scenarios.test.ts), and the direct group's rule names the shape.
+          kind: { type: 'string', enum: ['balloon', 'spot', 'cast', 'shot', 'mood', 'pose', 'face'] },
           id: { type: 'string' },
           lineId: { type: 'string' },
           page: { type: 'integer' },
@@ -2305,7 +2317,7 @@ const visualSchemaFor = (d: ComicDoc, pictures = false) => {
   const kind = schema.properties.kind as { type: string; enum: string[] };
   return {
     ...schema,
-    description: `${schema.description} image {n: find_images no., use: look|character|place, id: who/where}; original {key}.`,
+    description: `${'description' in schema ? `${schema.description} ` : ''}image {n: find_images no., use: look|character|place, id: who/where}; original {key}.`,
     properties: {
       ...schema.properties,
       kind: { ...kind, enum: [...kind.enum, 'image', 'original'] },
@@ -2529,6 +2541,12 @@ export function optionVisualOf(d: ComicDoc, raw: unknown, images: readonly RefAs
   if (!isObject(raw)) return undefined;
   const id = typeof raw.id === 'string' ? raw.id : '';
   switch (raw.kind) {
+    // VIS-5: a direction drawn by the Panel sheet's glyphs, checked against the one vocabulary (direct/pictures.ts).
+    case 'shot':
+    case 'mood':
+    case 'pose':
+    case 'face':
+      return pictureVisualOf(raw);
     case 'preset': {
       const presetId = id || (typeof raw.presetId === 'string' ? raw.presetId : '');
       return presetId && presetId !== HANDMADE_PRESET_ID && getStylePreset(presetId) ? { kind: 'preset', presetId } : undefined;
@@ -2949,6 +2967,8 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   // Effects and sound words ("make it rain on page 3", "speed lines in panel 2", "a BOOM there"): the effects group's own
   // list (shared/comic/assets/effects.ts), which its `when` reads too.
   effects: EFFECT_HINT_RE,
+  // VIS-5: a panel's camera, light, pose or face, or "redraw what I changed" (shared/comic/direct/hint.ts).
+  direct: DIRECT_HINT_RE,
   // `left` only as "what's left / pages left / left to draw": a bare `left` ("top left") made breakdown hot on balloon moves.
   breakdown: new RegExp(String.raw`\b(?:${BREAKDOWN_WORDS})\b|^(?![\s\S]*${PAGE_ACTION})[\s\S]*\b(?:pages?|panels?)\b`, 'i'),
   // models.md §3.8: a model ask ("just switch it to GPT") also wakes the timeline ("switch"); the models group must stay

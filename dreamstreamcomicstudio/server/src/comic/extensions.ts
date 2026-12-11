@@ -49,7 +49,9 @@ export type ToolGroupId =
   // --- STY-4 (style-from-drawings.md § Reuse and refusals): find_images, use_image ---
   | 'style'
   // --- fn-effects (pro-edit.md § Effects for everyone): add_effect, remove_effects, add_sound_word ---
-  | 'effects';
+  | 'effects'
+  // --- VIS-5 (direct.md § The Director in pictures): direct_panel, redraw_changes ---
+  | 'direct';
 
 export interface ToolGroup {
   id: ToolGroupId;

@@ -1631,7 +1631,13 @@ export type OptionVisual =
   | { kind: 'image'; path: string; from: OptionImageFrom; projectId?: string }
   /** A published Studio Original's look (STY-5; shared/comic/originalStyles.ts): its picture and title; a tap adopts it
    *  for free (library_use original:<key>). */
-  | { kind: 'original'; key: string };
+  | { kind: 'original'; key: string }
+  // --- VIS-5 (docs/features/direct.md § The Director in pictures): a direction drawn by the Panel sheet's own glyphs,
+  //     ids from shared/comic/direct/vocab.ts only (direct/pictures.ts pictureVisualOf checks them). "Closer or wider?" ---
+  | { kind: 'shot'; shot: ShotType; angle?: import('./direct/vocab.js').AngleId }
+  | { kind: 'mood'; mood: import('./direct/vocab.js').MoodId }
+  | { kind: 'pose'; pose: import('./direct/vocab.js').PoseId }
+  | { kind: 'face'; face: import('./direct/vocab.js').FaceId };
 
 /** Where an 'image' option's picture lives. A Studio Original's look is its own visual ('original'), a preset's is 'preset'. */
 export type OptionImageFrom = 'comic' | 'image' | 'upload';
@@ -1935,7 +1941,36 @@ export type Card =
   // --- same hand on every page (STY-3): page 1 missed the drawings in Exactly; the run waits on the person ---
   | StyleCheckCard
   // Composed pages (LAY-1): what a layout tool changed, before and after, with Undo while the pages are unchanged.
-  | LayoutChangeCard;
+  | LayoutChangeCard
+  // VIS-5: a directed take the Director started landed (Before/After, Keep, Back to the earlier take, Try another).
+  | ChangeCard;
+
+/**
+ * "Panel 2 on page 3 redrawn" in the chat (VIS-5; docs/features/direct.md § The Director in pictures): a panel redraw the
+ * Director started from the person's words, drawn from their picks (VersionMeta.change). `path` is the take it speaks
+ * for and `parentPath` the drawing it replaced; the card shows Before/After only while the page still shows `path`.
+ * Ids and paths only: the card never stores a price (the take's own costUsd is read from the page).
+ */
+export interface ChangeCard {
+  type: 'change';
+  id: string;
+  pageId: string;
+  panelIds: string[];
+  path: string;
+  parentPath: string;
+}
+
+/** A stored change card, or undefined when malformed (dropped). */
+export const normalizeChangeCard = (v: unknown): ChangeCard | undefined => {
+  if (!isObject(v) || v.type !== 'change' || typeof v.id !== 'string' || !v.id || v.id.length > 80) return undefined;
+  const str = (x: unknown, max: number): string => (typeof x === 'string' && x && x.length <= max ? x : '');
+  const pageId = str(v.pageId, 120);
+  const path = str(v.path, 600);
+  const parentPath = str(v.parentPath, 600);
+  const panelIds = Array.isArray(v.panelIds) ? [...new Set(v.panelIds.filter((id): id is string => typeof id === 'string' && !!id && id.length <= 120))].slice(0, 9) : [];
+  if (!pageId || !path || !parentPath || !panelIds.length) return undefined;
+  return { type: 'change', id: v.id, pageId, panelIds, path, parentPath };
+};
 
 /** One page's layout as a layout change left it (numbers, catalog ids and the page's own row sentence). */
 export interface LayoutSnapshot {
@@ -3665,6 +3700,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'source_note') {
       const next = normalizeSourceNoteCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && (card as { type?: unknown }).type === 'change') {
+      const next = normalizeChangeCard(card);
       if (!next) {
         changed = true;
         continue;

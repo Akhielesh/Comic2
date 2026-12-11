@@ -483,6 +483,12 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       const looks = (card.looks ?? []).map(lookNameOf).filter(Boolean).join(' / ');
       return `[couldn't use that picture: ${sourceRuleWords(card.code, card.limit)}${looks ? ` closest looks offered: ${looks}` : ''}]`;
     }
+    case 'change': {
+      // A directed take the Director started (VIS-5): which panel was redrawn from the person's picks; ids only.
+      const page = cardDoc?.pages.find((p) => p.id === card.pageId);
+      const n = page?.panels.find((p) => p.id === card.panelIds?.[0])?.n;
+      return `[redrew ${page && n ? `panel ${n} on page ${page.n}` : 'a panel'} from their picks; the card shows Before/After with Keep, Back to the earlier take (free) and Try another${tail}]`;
+    }
     case 'layout_change': {
       // A free layout change (LAY-1): which pages took which composition, by catalog name; the book's family when it moved.
       const pages = (Array.isArray(card.changes) ? card.changes : [])

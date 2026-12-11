@@ -49,10 +49,11 @@ describe('director tool schemas', () => {
     for (const tool of ['set_line', 'edit_panel_text']) expect(Object.keys(params.get(tool)!.properties.target.properties!).sort()).toEqual(['line_ids', 'selected', 'speaker', 'text_contains']);
     expect(Object.keys(params.get('dialogue_edit')!.properties.place.properties!)).toHaveLength(8);
     expect(Object.keys(params.get('dialogue_edit')!.properties.style.properties!)).toContain('font');
-    // With pages: a balloon, a spot or a cast member. Before a plan: the setup pictures (a style, a page count, …).
+    // With pages: a balloon, a spot, a cast member, or a direction (VIS-5: shot, mood, pose, face by its tile id). Before
+    // a plan: the setup pictures (a style, a page count, …).
     const visualOf = (p: typeof params) => p.get('ask_user')!.properties.options.items!.properties!.visual as { properties: Record<string, { enum?: string[] }> };
     expect(Object.keys(visualOf(params).properties).sort()).toEqual(['cell', 'id', 'kind', 'lineId', 'page', 'panel']);
-    expect(visualOf(params).properties.kind.enum).toEqual(['balloon', 'spot', 'cast']);
+    expect(visualOf(params).properties.kind.enum).toEqual(['balloon', 'spot', 'cast', 'shot', 'mood', 'pose', 'face']);
     const fresh = testContext(newSession(createEmptyDoc('proj-1')));
     const setup = new Map(buildDirectorTools(fresh, createDirectorTurn({ userText: 'x' })).map((t) => [t.spec.function.name, t.spec.function.parameters as never]));
     expect(Object.keys(visualOf(setup).properties).sort()).toEqual(['count', 'id', 'kind']);
