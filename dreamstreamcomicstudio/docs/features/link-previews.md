@@ -124,3 +124,11 @@ that cannot be drawn falls back to it.
 | Share-link heads | `functions/c/*`, `functions/_shared/shareHead.ts` | the Pages build (Pages Functions) |
 | An old reader link's share head and its mark | `functions/_middleware.ts` | the Pages build; the edge that reads the mark ships with `comics-edge/**` from the same push. While only the edge is live, a public old link shows the Comic Studio head instead of the comic's; while only the middleware is, nothing changes |
 | Per-comic card | `server/src/comic/publication/ogImage.ts` | the backend deploy (`deploy-api-proxy.yml`, `server/**`), then each comic's next publish or Update |
+
+## Series (PUB-2)
+
+A series page is a publication like any comic's: its own slug and its own card (the series' own cover look). Its
+snapshot lists each listed issue with a copy of that issue's cover under the series' own key (`pub/<key>/m/…`). The
+edge serves those copies (`api-proxy/src/publicComic.ts` adds `series.members[].cover.path`). A series card design of
+its own (`ShareCard.set` / `issue`) and a series OG template are left for later
+([`series-and-collections.md`](series-and-collections.md)).

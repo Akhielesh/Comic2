@@ -612,3 +612,17 @@ reader and Book stage, the board's pages and the public reader (`ComicPageView` 
   so editing and change outlines stay in page coordinates.
 
 The whole feature: [`page-compositions.md` § 16](page-compositions.md#16-page-designs-lay-4).
+
+## Series (PUB-2)
+
+- **The series page.** A link to a series (`/c/<slug>` whose snapshot carries `series`) opens
+  `reader/sets/SeriesPage.tsx` in place of a comic. It shows issue 1's cover, "Series · N issues · Rated X", "Start with
+  Issue 1" or "Continue Issue N · page P" (this device's reading history), a Follow button kept on this device
+  (`ds.series.follow.v1`, at most 24), and the issues as rows on a phone or a grid wider.
+- **An issue.** The immersive top bar reads "Moon Pirates · Issue 2 of 4" ("2/4" under 360 px) from the snapshot's
+  `issueOf`. The title page prints "Issue 2 of Moon Pirates". A **Previously…** page (`book.previously`, on with words)
+  is a plate item after the cover, never numbered.
+- **Next issue.** When the reader turns onto an issue's last two pages, `useNextIssue` loads the series page once (an
+  event, never a timer) and fills the End card's "Next: Issue 3" slot. Embeds never show it.
+
+See [`series-and-collections.md`](series-and-collections.md).
