@@ -265,6 +265,19 @@ page), the edge in `api-proxy/src/publicComic.test.ts` and `functions/share.test
 client in `share/releaseSchedule.client.test.tsx` and `reader/sets/scheduledCover.test.tsx` (one timer, no request).
 Gallery: the "Out on Friday" demos in `publish/PublishGallery.tsx`.
 
+## First load
+
+Every surface of this release (the Publish sheet's designers, the published moment, the series and collection studios
+and pages, Print & keep, the When step, the Coming soon page) is lazy. What rides in every page's first load is small
+and on purpose: the Library's listing rule (`services/publicListing.ts`: a comic still to come stays off every list, and
+the Coming soon shelf's inverse), the publication shape check that knows `releaseAt`, and the two state keys a gallery
+card reads (`setKind`, `releaseAt`). With the release's new lazy chunks joining the entry's preload map, the joined
+release first went 867 B over the unchanged ceiling. The release took more than that back out of the entry: the publish
+text check (`shared/comic/safety.ts`, on every page) reads a comic's editions through `shared/comic/i18nState.ts`, so
+the translation helpers and the language registry (`i18n.ts`, `languages.ts`) load with the studio and the readers
+instead. This is the same change, line for line, that the fast-lane and direct-it releases make, so the three merge
+cleanly; `tests/config/platformChunks.test.ts` keeps both out of the entry, under the unchanged ceiling.
+
 ## Left out on purpose
 
 - **PUB-5:** notifications at release (email, push) and a hidden schedule: the Coming soon page is public on purpose.

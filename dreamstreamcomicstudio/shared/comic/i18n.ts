@@ -24,8 +24,10 @@ import { languageSpec, sameLanguage } from './languages.js';
 // Types only (erased at run time): translationProblems.ts re-exports the classifier below, so a value import here
 // would be an import cycle.
 import type { FixKind, LineRef, ProblemKind, TranslationProblem } from './translationProblems.js';
+// The state itself lives on its own so the publish text check (safety.ts) can read it without this module.
+import { EMPTY_I18N, i18nOf } from './i18nState.js';
 
-export const EMPTY_I18N: I18nState = { editions: {}, glossary: [] };
+export { EMPTY_I18N, i18nOf };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const clampNum = (v: unknown, lo: number, hi: number): number | undefined =>
@@ -181,8 +183,6 @@ export const normalizeI18n = (raw: unknown, sourceLang: string): I18nState => {
     .filter((t): t is GlossaryTerm => !!t && !seen.has(t.id) && !!seen.add(t.id));
   return { editions, glossary };
 };
-
-export const i18nOf = (doc: ComicDoc): I18nState => doc.i18n ?? EMPTY_I18N;
 
 // ── Source hashes ────────────────────────────────────────────────────────────
 
