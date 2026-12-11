@@ -68,6 +68,28 @@ describe('AuthPage on Atlas', () => {
     expect(alert.className).not.toMatch(/animate-|red-\d/);
   });
 
+  it('never offers Google inside the DreamStream app (Google refuses embedded web views); email and password stay', async () => {
+    vi.mocked(googleSignInAvailable).mockClear();
+    vi.mocked(googleSignInAvailable).mockResolvedValue(true);
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage: vi.fn() } } };
+    try {
+      render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} />);
+      await settle();
+      expect(screen.queryByRole('button', { name: 'Continue with Google' })).toBeNull();
+      expect(googleSignInAvailable).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(/Email or username/)).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Password/)).toBeInTheDocument();
+      cleanup();
+      // Outside the app (no `dsBridge` handler) nothing changes: available Google shows.
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} />);
+      expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      vi.mocked(googleSignInAvailable).mockResolvedValue(false);
+    }
+  });
+
   it('exposes Google only when available and retains the requested voice workspace', async () => {
     vi.mocked(googleSignInAvailable).mockResolvedValueOnce(true);
     render(<AuthPage initialMode="signup" returnToWorkspace="voice" onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} />);
