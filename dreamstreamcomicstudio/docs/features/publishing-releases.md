@@ -221,8 +221,8 @@ Schedules are never hidden: the teaser is public on purpose.
 `server/sql/comic_release_schedule.sql` (test: `server/sql/tests/comic_release_schedule.test.sql`). Apply it **after**
 `comic_publications.sql`, `comic_discovery.sql`, `comic_reader_library.sql` and `studio_original_collection.sql` (owner
 decision 20: after fx-public and fx-library), and again after any of those is re-applied (each `create or replace` puts
-back a body without the release clause). It is additive and idempotent: the `release_at` column with a 61-day check and
-an index; a private helper `comic_release_private.teaser` (no client grants); and anchored edits of
+back a body without the release clause). It is additive and idempotent: the `release_at` column with a check (at most 61 days
+after the row's last change, so a release moved later is still allowed) and an index; a private helper `comic_release_private.teaser` (no client grants); and anchored edits of
 `comic_public_payload` (the teaser shape before the time), `comic_publication_track` (counts nothing before it),
 `comic_discover_list` (lists nothing before it) and the account Library view `comic_reader_private.listed`. Each edit
 checks the body it expects and stops the whole file (one transaction) on anything else, so a diverged database is never
