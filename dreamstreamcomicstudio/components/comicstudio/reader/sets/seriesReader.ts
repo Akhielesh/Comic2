@@ -4,7 +4,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ComicDoc } from '../../../../shared/comic/doc';
-import { nextMemberAfter, readPublicPointer, readPublicSeries, type PublicSeries, type PublicSetMember } from '../../../../shared/comic/release/set';
+import { nextMemberAfter, nextVisibleAfter, readPublicPointer, readPublicSeries, visibleMembers, type PublicSeries, type PublicSetMember } from '../../../../shared/comic/release/set';
+import { releasedMembers } from '../../../../shared/comic/release/schedule';
 import { libraryReads } from '../../../../services/libraryDiscovery';
 import { loadPublicComicBySlug } from '../../studioApi';
 
@@ -72,8 +73,14 @@ export function rememberSeriesPlace(slug: string, page: number, lastPage: number
  * Where this device left off in a series: the most recent issue read and its page, from this device's series places
  * (and this tab's Library history, which a guest's public reading also keeps).
  */
-export function continueIn(series: PublicSeries | null, reads: { slug: string; page: number; lastPage: number; at: number }[] = deviceReads()): { member: PublicSetMember; page: number } | null {
-  if (!series) return null;
+export function continueIn(
+  all: PublicSeries | null,
+  reads: { slug: string; page: number; lastPage: number; at: number }[] = deviceReads(),
+  now: number = Date.now()
+): { member: PublicSetMember; page: number } | null {
+  if (!all) return null;
+  // PUB-5: only issues that are out can be continued into (one still to come is its Coming soon page).
+  const series: PublicSeries = { ...all, members: releasedMembers(all.members, now) };
   const bySlug = new Map(series.members.map((m) => [m.slug, m]));
   const hit = reads.filter((r) => bySlug.has(r.slug)).sort((a, b) => b.at - a.at)[0];
   if (!hit) return null;
@@ -101,6 +108,9 @@ export interface NextIssueLink {
   label: string;
   title: string;
   coverUrl?: string;
+  /** PUB-5: the next issue is still to come (its time), and the series page to wait on. */
+  availableAt?: number;
+  seriesHref?: string;
 }
 
 /**
@@ -124,10 +134,19 @@ export function useNextIssue(doc: ComicDoc | null, nearEnd: boolean, load: typeo
         done.current = slug;
         const read = readPublicSeries((payload?.doc as ComicDoc | undefined)?.series);
         const series = read?.kind === 'series' ? read : null;
-        const member = nextMemberAfter(series, pointer.n);
+        // PUB-5: the next issue a reader may see now: one that is out, or one still to come where the series shows them.
+        const now = Date.now();
+        const member = nextVisibleAfter(series, pointer.n, now);
         if (!member) return;
         const cover = member.cover?.path ? (payload.urls as Record<string, string> | undefined)?.[member.cover.path] : undefined;
-        setNext({ href: `/c/${member.slug}`, label: `Issue ${member.n}`, title: member.title, ...(cover ? { coverUrl: cover } : {}) });
+        const upcoming = typeof member.releaseAt === 'number' && member.releaseAt > now;
+        setNext({
+          href: `/c/${member.slug}`,
+          label: `Issue ${member.n}`,
+          title: member.title,
+          ...(cover ? { coverUrl: cover } : {}),
+          ...(upcoming ? { availableAt: member.releaseAt, seriesHref: `/c/${slug}` } : {})
+        });
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -198,8 +217,10 @@ export function useStoryPlace(slug: string | undefined, inSlug: string | null, l
       .then((payload) => {
         if (controller.signal.aborted) return;
         const doc = payload?.doc as ComicDoc | undefined;
-        const set = readPublicSeries(doc?.series);
-        if (!set || set.kind !== 'collection') return;
+        const read = readPublicSeries(doc?.series);
+        if (!read || read.kind !== 'collection') return;
+        // PUB-5: a collection lists the stories that are out (one still to come joins it at its time).
+        const set = { ...read, members: visibleMembers(read, Date.now()) };
         const at = set.members.findIndex((m) => m.slug === slug);
         if (at < 0) return;
         const next = set.members[at + 1];

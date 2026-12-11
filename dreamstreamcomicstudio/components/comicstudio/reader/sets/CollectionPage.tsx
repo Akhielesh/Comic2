@@ -8,7 +8,7 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import { contentsOf, storiesWord, WRAPPERS } from '../../../../shared/comic/release/collection';
-import { readPublicPointer, readPublicSeries } from '../../../../shared/comic/release/set';
+import { readPublicPointer, readPublicSeries, visibleMembers } from '../../../../shared/comic/release/set';
 import { cn } from '../../../../lib/utils';
 import { FOCUS_RING, HEADING, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL } from '../../../chat/studioDesign';
 import { ReportDialog } from '../../safety/ReportDialog';
@@ -32,7 +32,9 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ doc, urls, slug,
   const set = useMemo(() => readPublicSeries(doc.series), [doc.series]);
   const front = set?.front ?? { wrapper: 'magazine' as const };
   const theme = WRAPPERS[front.wrapper];
-  const members = set?.members ?? [];
+  // PUB-5: a collection lists the stories that are out when the page opens (one still to come joins at its time).
+  const [now] = useState(Date.now);
+  const members = useMemo(() => visibleMembers(set, now), [set, now]);
   const contents = contentsOf(members);
   const issue = readPublicPointer(doc.issueOf);
   const title = doc.brief?.title || doc.cover?.title || 'Collection';

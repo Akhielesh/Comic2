@@ -66,6 +66,7 @@ import { readPublicPointer } from '../../shared/comic/release/set';
 
 const SeriesPage = React.lazy(() => import('./reader/sets/SeriesPage'));
 const CollectionPage = React.lazy(() => import('./reader/sets/CollectionPage'));
+const ScheduledCover = React.lazy(() => import('./reader/sets/ScheduledCover'));
 
 export type PublicComicSource =
   | { kind: 'slug'; slug: string; embed?: boolean }
@@ -844,6 +845,31 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
   const bootStart = pc.boot?.page !== undefined && start.page === undefined ? { ...start, page: pc.boot.page } : start;
   const { track: rawTrack } = pc;
   const track = useCallback((type: 'view' | 'complete' | 'share', lang?: string, channel?: ShareChannel) => rawTrack(type, channel, lang), [rawTrack]);
+  // PUB-5: a link still to come is its Coming soon page (the edge sent no pages). The boot card paints it at once when the
+  // edge's clock said so; the answer from the API decides after that.
+  const teaser = pc.status === 'teaser' ? pc.teaser : null;
+  const bootTeaser = !teaser && pc.status === 'loading' && pc.boot?.releaseAt !== undefined && pc.boot.releaseAt > Date.now() ? pc.boot : null;
+  if (teaser || bootTeaser) {
+    const card = teaser ? teaser.publication.card : bootTeaser!.card;
+    const releaseAt = teaser ? teaser.publication.releaseAt : bootTeaser!.releaseAt!;
+    return (
+      <React.Suspense fallback={null}>
+        <ScheduledCover
+          slug={slug}
+          title={card.title || 'Comic'}
+          {...(card.description ? { description: card.description } : {})}
+          {...(card.coverUrl ? { coverUrl: card.coverUrl } : {})}
+          {...(card.kindLabel ? { kindLabel: card.kindLabel } : {})}
+          {...(teaser?.publication.rating ? { rating: teaser.publication.rating } : {})}
+          releaseAt={releaseAt}
+          {...(teaser?.issueOf ? { issueOf: teaser.issueOf } : {})}
+          embed={embedMode}
+          onReadNow={pc.retry}
+          {...(onClose ? { onClose } : {})}
+        />
+      </React.Suspense>
+    );
+  }
   // PUB-2: a series link is its series page (its issues, Start or Continue, Follow), never a reader of its own; it keeps
   // the public pages' way home, Library link and Report.
   if (pc.data?.doc?.series?.kind === 'collection') {
@@ -880,7 +906,7 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
   return (
     <ReaderShell
       mode="slug"
-      status={pc.status}
+      status={pc.status === 'teaser' ? 'loading' : pc.status}
       errorMessage={pc.error}
       onRetry={pc.retry}
       doc={pc.data?.doc ?? null}

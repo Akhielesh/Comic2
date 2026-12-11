@@ -8,7 +8,8 @@
 import React, { useMemo, useState } from 'react';
 import { BellPlus, BellRing, BookOpen, Flag, Home, Library, X } from 'lucide-react';
 import type { ComicDoc } from '../../../../shared/comic/doc';
-import { issuesWord, readPublicSeries } from '../../../../shared/comic/release/set';
+import { issuesWord, readPublicSeries, visibleMembers } from '../../../../shared/comic/release/set';
+import { arrivesShort, deviceZone, isUnreleased, spokenWhen } from '../../../../shared/comic/release/schedule';
 import { cn } from '../../../../lib/utils';
 import { FOCUS_RING, HEADING, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL } from '../../../chat/studioDesign';
 import { IconButton } from '../../../ds/IconButton';
@@ -66,9 +67,14 @@ export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating,
   const [reportOpen, setReportOpen] = useState(false);
   const series = useMemo(() => readPublicSeries(doc.series), [doc.series]);
   const [followed, setFollowedState] = useState(() => followedSeries().includes(slug));
-  const resume = useMemo(() => continueIn(series), [series]);
-  const members = series?.members ?? [];
-  const first = members[0];
+  // PUB-5: worked out when the page opens (no timer): issues still to come show as "Arrives …" (unless the series hides
+  // them) and are never where Start or Continue leads.
+  const [now] = useState(Date.now);
+  const [tz] = useState(deviceZone);
+  const resume = useMemo(() => continueIn(series, undefined, now), [series, now]);
+  const members = useMemo(() => visibleMembers(series, now), [series, now]);
+  const out = members.filter((m) => !isUnreleased(m.releaseAt, now));
+  const first = out[0];
   const urlOf = (path?: string) => (path && urls ? urls[path] : undefined);
   const hero = urlOf(doc.cover?.render?.asset?.path) ?? urlOf(first?.cover?.path);
   const title = doc.brief?.title || doc.cover?.title || 'Series';
@@ -86,7 +92,7 @@ export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating,
           {hero && <img src={hero} alt={`Cover of ${title}`} className={cn('mx-auto w-40 shadow-[shadow:var(--ds-shadow-lift)] md:mx-0 md:w-full', RADIUS_PANEL)} />}
           <div className="min-w-0 text-center md:text-start">
             <p className={OVERLINE}>
-              Series · {issuesWord(members.length)}
+              Series · {issuesWord(out.length)}
               {rating ? ` · Rated ${rating}` : ''}
             </p>
             <h1 className={cn(HEADING, 'mt-2 text-[30px] leading-tight [overflow-wrap:anywhere] md:text-[44px]')} dir="auto">
@@ -126,9 +132,14 @@ export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating,
           <ol className="mt-3 grid gap-2 md:grid-cols-2 md:gap-4 lg:grid-cols-4 2xl:grid-cols-6">
             {members.map((m) => {
               const cover = urlOf(m.cover?.path);
+              const upcoming = isUnreleased(m.releaseAt, now);
               return (
-                <li key={m.slug}>
-                  <a href={`/c/${m.slug}`} className={cn('flex gap-3 p-2 hover:bg-[var(--ds-hover)] md:flex-col md:p-0', RADIUS_PANEL, FOCUS_RING)}>
+                <li key={m.slug} data-upcoming={upcoming ? '' : undefined}>
+                  <a
+                    href={`/c/${m.slug}`}
+                    aria-label={upcoming ? `Issue ${m.n}, ${m.title}: arrives ${spokenWhen(m.releaseAt!, tz)}` : undefined}
+                    className={cn('flex gap-3 p-2 hover:bg-[var(--ds-hover)] md:flex-col md:p-0', RADIUS_PANEL, FOCUS_RING)}
+                  >
                     <span className={cn('block w-16 shrink-0 overflow-hidden bg-[var(--ds-well)] md:w-full', RADIUS_CONTROL)}>
                       <span className="block aspect-[2/3]">{cover && <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover object-top" />}</span>
                     </span>
@@ -137,8 +148,8 @@ export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating,
                       <span className="block text-[15px] font-semibold [overflow-wrap:anywhere]" dir="auto">
                         {m.title}
                       </span>
-                      <span className="block text-[12px] text-[var(--ds-muted)]">
-                        {m.pageCount ? `${m.pageCount} ${m.pageCount === 1 ? 'page' : 'pages'}` : ''}
+                      <span className="block text-[12px] tabular-nums text-[var(--ds-muted)]">
+                        {upcoming ? arrivesShort(m.releaseAt!, tz) : m.pageCount ? `${m.pageCount} ${m.pageCount === 1 ? 'page' : 'pages'}` : ''}
                         {m.rating ? ` · ${m.rating}` : ''}
                       </span>
                     </span>
