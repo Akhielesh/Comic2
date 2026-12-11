@@ -9,6 +9,7 @@ import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus'
 import { readPosition } from '../immersive/readerPrefs';
 import { reviewSceneDoc } from '../../../qa/app/scenes/review';
 import { ReviewScreen } from './ReviewScreen';
+import { frameIsStill, framePageLabel } from './DeviceFrames';
 import { DEMO_NOTES } from './reviewDemo';
 import { REVIEW_FAILED } from './reviewModel';
 
@@ -122,5 +123,50 @@ describe('ReviewScreen', () => {
     await waitFor(() => expect(phone.textContent).not.toBe(before));
     // … and the owner's own place ("Continue from page N") stayed where it was.
     expect(readPosition(doc.id)).toBeNull();
+  });
+
+  it('one stepper turns all three screens together, from the cover to the last page', async () => {
+    render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} initialPage={0} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
+    const stepper = within(dialog).getByRole('group', { name: 'Page on all three screens' });
+    expect(stepper).toHaveTextContent('Cover');
+    expect(within(stepper).getByRole('button', { name: 'Previous page on all three screens' })).toBeDisabled();
+    fireEvent.click(within(stepper).getByRole('button', { name: 'Next page on all three screens' }));
+    await waitFor(() => expect(stepper).toHaveTextContent(`Page 1 of ${doc.pages.length}`));
+    // Every frame re-opens on that page (each is keyed by it).
+    for (const device of ['phone', 'tablet', 'desktop']) expect(dialog.querySelector(`[data-device="${device}"]`)).not.toBeNull();
+    expect(readPosition(doc.id)).toBeNull();
+  });
+
+  it('on a touch screen a frame drawn smaller than its device is a still picture; the stepper still pages it', async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('prefers-reduced-motion') || query.includes('pointer: coarse'),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+    render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} initialPage={0} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
+    for (const device of ['phone', 'tablet', 'desktop']) {
+      const frame = dialog.querySelector(`[data-device="${device}"] [data-frame-still]`) as HTMLElement | null;
+      expect(frame, device).not.toBeNull();
+      expect(frame!.hasAttribute('inert'), device).toBe(true);
+    }
+    const stepper = within(dialog).getByRole('group', { name: 'Page on all three screens' });
+    fireEvent.click(within(stepper).getByRole('button', { name: 'Next page on all three screens' }));
+    await waitFor(() => expect(stepper).toHaveTextContent(`Page 1 of ${doc.pages.length}`));
+  });
+
+  it('a frame is still only on a touch screen and only when drawn smaller than its device; the stepper names the cover', () => {
+    expect(frameIsStill(true, 0.86)).toBe(true);
+    expect(frameIsStill(true, 1)).toBe(false);
+    expect(frameIsStill(false, 0.4)).toBe(false);
+    expect(framePageLabel(0, 12)).toBe('Cover');
+    expect(framePageLabel(3, 12)).toBe('Page 3 of 12');
+    expect(framePageLabel(40, 12)).toBe('Page 12 of 12');
   });
 });

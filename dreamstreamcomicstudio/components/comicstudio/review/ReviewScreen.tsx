@@ -189,7 +189,17 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
         )}
       >
         <div ref={framesRef} className="min-w-0 scroll-mt-24">
-          <DeviceFrames doc={doc} urlFor={studio.urlFor} page={page} marked={marked} swipe={swipe} />
+          <DeviceFrames
+            doc={doc}
+            urlFor={studio.urlFor}
+            page={page}
+            marked={marked}
+            swipe={swipe}
+            onPage={(n) => {
+              setPage(n);
+              setMarked([]);
+            }}
+          />
         </div>
         <div className={cn('min-w-0', wide ? 'sticky top-24' : '')}>
           {notesCard}

@@ -957,7 +957,10 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
   off, so paging or a layout pick in a frame never moves the owner's own place or layout) in a **phone** (375 × 667),
   **tablet** (820 × 1180) and **desktop** (1440 × 900) frame, each laid out at the device's size and scaled to its
   column. Side by side from 1200 px wide with the notes beside them; below that the notes follow, and on a phone the
-  frames sit in one swipeable row with a 44 px dot per frame.
+  frames sit in one swipeable row with a 44 px dot per frame. One page stepper under the frames ("Cover", "Page 3 of
+  12", Previous and Next page on all three screens) turns all three screens together. On a touch screen a frame drawn
+  smaller than its device (every frame on a phone or a tablet) is a still picture (`inert`): its reader's own buttons
+  would be smaller than a finger there, so the stepper and Show me move it.
 - **The Director's notes** (`DirectorNotesCard`, from `shared/comic/directorNotes.ts`), ranked majors first: the page
   checks (QC), the phone proof, the continuity ledger (`lintContinuity`; each issue its own note, keyed by its words
   too, so two slips of one person on one page are two notes), the cast cards (`lintLook`) and each edition's lines
