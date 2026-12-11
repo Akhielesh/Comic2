@@ -322,6 +322,7 @@ private func pageLabel(_ page: PublishedBookPage) -> String {
     page.number == 0 ? "Cover" : "Page \(page.number)"
 }
 
+@MainActor
 private struct PublicationPages: View {
     let book: PublishedBook
     let pages: [PublishedBookPage]
@@ -334,6 +335,8 @@ private struct PublicationPages: View {
     let openWeb: (PublishedBookPage) -> Void
     let reload: () -> Void
 
+    @StateObject private var narrator = PublishedNarrator()
+    @Environment(\.publicationContent) private var content
     @State private var usesSpreads = false
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -375,6 +378,18 @@ private struct PublicationPages: View {
                 .onChange(of: layout.hasSpread, initial: true) { _, spread in usesSpreads = spread }
             }
             pageControls(ComicSpreadPagination(current: index, count: pages.count, usesSpreads: usesSpreads))
+        }
+        .onChange(of: pages[index]) { narrator.stop() }
+        .onChange(of: language) { narrator.stop() }
+        .onChange(of: isReading) { if !isReading { narrator.stop() } }
+        .onDisappear { narrator.stop() }
+        .alert("Couldn’t read this page", isPresented: Binding(
+            get: { narrator.playbackError != nil },
+            set: { if !$0 { narrator.stop() } }
+        )) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(narrator.playbackError ?? "")
         }
     }
 
@@ -444,7 +459,8 @@ private struct PublicationPages: View {
     }
 
     private func pageControls(_ navigation: ComicSpreadPagination) -> some View {
-        HStack {
+        let page = pages[index]
+        return HStack {
             Button {
                 if let previous = navigation.previous { select(pages[previous]) }
             } label: {
@@ -456,11 +472,32 @@ private struct PublicationPages: View {
             .disabled(navigation.previous == nil)
             Spacer()
             Button(action: choosePage) {
-                Text(pageLabel(pages[index]))
+                Text(pageLabel(page))
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .frame(minHeight: 44)
             }
             .accessibilityHint("Choose a page number.")
+            if !page.isWithheld && !page.narrationLines.isEmpty {
+                let title = narrator.isPlaying ? "Stop reading" : "Read to Me"
+                let symbol = narrator.isPlaying ? "stop.fill" : "speaker.wave.2.fill"
+                Button {
+                    if narrator.isPlaying {
+                        narrator.stop()
+                    } else {
+                        narrator.play(page.narrationLines, loadAudio: content.loadAudio)
+                    }
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label(title, systemImage: symbol)
+                            .font(.subheadline).fixedSize(horizontal: true, vertical: false)
+                        Image(systemName: symbol)
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(title)
+                .accessibilityValue(pageLabel(page))
+                .accessibilityIdentifier("reader.readToMe")
+            }
             Spacer()
             Button {
                 if let next = navigation.next { select(pages[next]) }

@@ -9,7 +9,7 @@ fi
 project_dir="$(cd "$(dirname "$0")" && pwd)"
 find_xcode() {
   local candidate
-  for candidate in "${DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null || true)" /Applications/Xcode.app/Contents/Developer; do
+  for candidate in "${DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null || true)" /Applications/Xcode.app/Contents/Developer /Applications/Xcode*.app/Contents/Developer "$HOME/Applications/Xcode.app/Contents/Developer" "$HOME/Downloads/Xcode.app/Contents/Developer"; do
     if [[ -x "$candidate/usr/bin/xcodebuild" ]]; then
       printf '%s\n' "$candidate"
       return 0
@@ -43,4 +43,17 @@ if ! xcrun simctl list runtimes available | awk '/^iOS / {split($2,v,"."); if (v
   "$xcodebuild_bin" -downloadPlatform iOS
 fi
 open -a "${developer%/Contents/Developer}" "$project_dir/ComicStudio.xcodeproj"
-echo "Select the ComicStudio scheme and an iPhone, iPhone Duo, or iPad simulator, then press Command-R."
+selection="$(python3 "$project_dir/scripts/select-simulator.py" iphone)"
+read -r device state <<< "$selection"
+build_dir="$project_dir/DerivedData"
+echo "Building DreamStream Comic Studio for the iPhone simulator…"
+"$xcodebuild_bin" -project "$project_dir/ComicStudio.xcodeproj" -scheme ComicStudio \
+  -configuration Debug -destination "platform=iOS Simulator,id=$device" \
+  -derivedDataPath "$build_dir" build
+app="$build_dir/Build/Products/Debug-iphonesimulator/ComicStudio.app"
+xcrun simctl bootstatus "$device" -b
+xcrun simctl install "$device" "$app"
+bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+xcrun simctl launch --terminate-running-process "$device" "$bundle_id"
+open -a "$developer/Applications/Simulator.app" --args -CurrentDeviceUDID "$device"
+echo "Comic Studio is running. Use the open Xcode project to keep building."

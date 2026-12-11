@@ -159,12 +159,16 @@ struct PublishedComicClient {
         }
     }
 
-    private static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private static func anonymousSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
-        let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+        return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+    }
+
+    private static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let session = anonymousSession()
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw PublishedComicError.unavailable }
@@ -178,12 +182,31 @@ struct PublishedComicClient {
     }
 
     static func artworkData(at url: URL) async throws -> Data {
-        guard PublicArtwork.accepts(url) else { throw PublishedComicError.unavailable }
+        guard PublicAsset.artwork.accepts(url) else { throw PublishedComicError.unavailable }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpShouldHandleCookies = false
         let (data, response) = try await send(request)
         guard response.url == url, response.statusCode == 200,
               ["image/webp", "image/png", "image/jpeg", "application/octet-stream"].contains(response.mimeType) else {
+            throw PublishedComicError.unavailable
+        }
+        return data
+    }
+
+    static func audioData(at url: URL) async throws -> Data {
+        guard PublicAsset.audio.accepts(url) else { throw PublishedComicError.unavailable }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.httpShouldHandleCookies = false
+        let session = anonymousSession()
+        defer { session.finishTasksAndInvalidate() }
+        let (file, response) = try await session.download(for: request)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let http = response as? HTTPURLResponse, http.url == url, http.statusCode == 200,
+              ["audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "application/octet-stream"].contains(http.mimeType),
+              let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (12...128 * 1024 * 1024).contains(size) else { throw PublishedComicError.unavailable }
+        let data = try Data(contentsOf: file, options: .mappedIfSafe)
+        guard data.starts(with: "RIFF".utf8), data.dropFirst(8).starts(with: "WAVE".utf8) else {
             throw PublishedComicError.unavailable
         }
         return data
@@ -210,13 +233,27 @@ struct PublishedComicClient {
     }
 }
 
-private enum PublicArtwork {
+private enum PublicAsset: String {
+    case artwork = #"^pub/[A-Za-z0-9]{22}/[A-Za-z0-9_-]+\.(?:webp|png|jpg|jpeg)\z"#
+    case audio = #"^pub/[A-Za-z0-9]{22}/audio-[a-f0-9]{12}\.wav\z"#
+
     static let storage = ComicCatalogAPI.origin.absoluteString + "/storage/v1/object/public/comic-assets/"
-    static func accepts(_ url: URL) -> Bool {
+    func accepts(_ url: URL) -> Bool {
         let raw = url.absoluteString
-        guard raw.hasPrefix(storage) else { return false }
-        let key = String(raw.dropFirst(storage.count))
-        return key.range(of: #"^pub/[A-Za-z0-9]{22}/[A-Za-z0-9_-]+\.(?:webp|png|jpg|jpeg)\z"#, options: .regularExpression) != nil
+        guard raw.hasPrefix(Self.storage) else { return false }
+        let path = String(raw.dropFirst(Self.storage.count))
+        return path.range(of: rawValue, options: .regularExpression) != nil
+    }
+}
+
+struct PublishedNarrationLine: Equatable, Sendable {
+    let text: String
+    let language: String
+    let clipURL: URL?
+
+    fileprivate static func line(_ words: PublishedTranscriptRun, clipURL: URL?) -> Self? {
+        let text = words.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return text.isEmpty ? nil : Self(text: text, language: words.language, clipURL: clipURL)
     }
 }
 
@@ -244,6 +281,7 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     let number: Int
     let imageURL: URL?
     let transcriptRuns: [PublishedTranscriptRun]
+    let narrationLines: [PublishedNarrationLine]
     var transcript: String { transcriptRuns.map(\.text).joined() }
     let isWithheld: Bool
     let needsWebRenderer: Bool
@@ -256,6 +294,7 @@ struct PublishedBook: Sendable {
     private let publication: Publication
     private let doc: Snapshot
     private let artwork: [String: URL]
+    private let recordings: [String: [String: URL]]
     let preview: PublishedComicPreview
     let languages: [String]
     let defaultLanguage: String
@@ -305,14 +344,15 @@ struct PublishedBook: Sendable {
         var resolved: [String: URL] = [:]
         for render in renders where render.withheld != "safety" {
             guard let path = render.asset?.path, !path.isEmpty else { continue }
-            guard let value = payload.urls[path], value == PublicArtwork.storage + path,
-                  let url = URL(string: value), PublicArtwork.accepts(url) else { throw PublishedComicError.unavailable }
+            guard let value = payload.urls[path], value == PublicAsset.storage + path,
+                  let url = URL(string: value), PublicAsset.artwork.accepts(url) else { throw PublishedComicError.unavailable }
             let candidate = path.split(separator: "/")[1]
             guard key == nil || key == candidate else { throw PublishedComicError.unavailable }
             key = candidate
             resolved[path] = url
         }
         artwork = resolved
+        recordings = doc.castAudio?.resolved(urls: payload.urls, key: key) ?? [:]
     }
 
     func title(in language: String) -> String {
@@ -328,6 +368,8 @@ struct PublishedBook: Sendable {
 
     func pages(in language: String) -> [PublishedBookPage] {
         let edition = edition(in: language)
+        let audioEdition = recordings[language] != nil ? language : matchEdition(language, in: recordings.keys.sorted())
+        let clips = audioEdition.flatMap { recordings[$0] } ?? [:]
         var output: [PublishedBookPage] = []
         let sourceLanguage = doc.format?.language ?? defaultLanguage
         if let cover = doc.cover, let render = cover.render, render.isReadable {
@@ -339,7 +381,10 @@ struct PublishedBook: Sendable {
                               PublishedTranscriptRun(cover.readerAlt ?? "", "en")]
             let runs = PublishedTranscriptRun.join(coverLines.filter { !$0.text.isEmpty }.map { [$0] }, separator: "\n")
             output.append(PublishedBookPage(id: "cover", number: 0,
-                                            imageURL: image(for: render), transcriptRuns: runs, isWithheld: render.withheld == "safety",
+                                            imageURL: image(for: render), transcriptRuns: runs,
+                                            narrationLines: cover.narration(brief: doc.brief, edition: edition, source: sourceLanguage,
+                                                                            language: language, clips: clips),
+                                            isWithheld: render.withheld == "safety",
                                             needsWebRenderer: cover.lettering == "overlay" || hasCastPlate, storyPlate: nil))
         }
         let names = (doc.cast ?? []).reduce(into: [String: String]()) { $0[$1.id] = $1.name }
@@ -370,6 +415,8 @@ struct PublishedBook: Sendable {
             output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: image(for: page.render),
                                             transcriptRuns: page.transcript(edition: edition, names: names, rtl: isRightToLeft,
                                                                             source: sourceLanguage, language: language),
+                                            narrationLines: page.narration(edition: edition, rtl: isRightToLeft, source: sourceLanguage,
+                                                                          language: language, clips: clips),
                                             isWithheld: page.render?.withheld == "safety", needsWebRenderer: needsWeb, storyPlate: plate))
         }
         return output
@@ -404,7 +451,7 @@ struct PublishedBook: Sendable {
 private struct Snapshot: Decodable, Sendable {
     struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
     struct Book: Decodable { let castPage, firstPageRight: Bool? }
-    struct Brief: Decodable { let title: String? }
+    struct Brief: Decodable { let title, logline: String? }
     struct Character: Decodable { let id, name: String; let sheet: Render? }
     struct Asset: Decodable { let path: String }
     struct Box: Decodable { let x, y, w, h: Double }
@@ -415,21 +462,76 @@ private struct Snapshot: Decodable, Sendable {
         let qc: QC?
         var isReadable: Bool { withheld == "safety" || asset?.path.isEmpty == false }
     }
-    struct Cover: Decodable { let render: Render?; let title, tagline, readerAlt, lettering: String? }
+    struct Cover: Decodable {
+        let render: Render?
+        let title, tagline, readerAlt, lettering: String?
+
+        func narration(brief: Brief?, edition: Edition?, source: String, language: String, clips: [String: URL]) -> [PublishedNarrationLine] {
+            guard render?.withheld != "safety" else { return [] }
+            // Cover words take precedence over the brief, as in the web narration script.
+            let fields = [
+                ("title", [title, brief?.title], [edition?.cover?.title?.text ?? title, edition?.brief?.title?.text ?? brief?.title]),
+                ("tagline", [tagline, brief?.logline], [edition?.cover?.tagline?.text ?? tagline, edition?.brief?.logline?.text ?? brief?.logline])
+            ]
+            func firstWords(_ values: [String?]) -> String {
+                values.compactMap { $0?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") }.first { !$0.isEmpty } ?? ""
+            }
+            return fields.compactMap { key, original, localized in
+                let text = firstWords(localized)
+                guard !text.isEmpty else { return nil }
+                return PublishedNarrationLine(text: text, language: text == firstWords(original) ? source : language, clipURL: clips[key])
+            }
+        }
+    }
     struct Translation: Decodable { let text: String }
     struct EditionTitles: Decodable { let title, tagline, logline: Translation? }
     struct Edition: Decodable { let cover, brief: EditionTitles?; let lines: [String: Translation]? }
     struct Translations: Decodable { let editions: [String: Edition] }
+
+    struct CastAudio: Decodable {
+        private struct Clip: Decodable { let path: String; let ms: Double }
+        private struct Candidate<T: Decodable>: Decodable {
+            let value: T?
+            init(from decoder: Decoder) { value = try? T(from: decoder) }
+        }
+        private enum CodingKeys: String, CodingKey { case editions }
+        private let editions: [String: [String: Clip]]
+
+        // Accept usable recordings even if a neighboring line or edition is malformed.
+        init(from decoder: Decoder) {
+            typealias RawEdition = [String: Candidate<Clip>]
+            let fields = try? decoder.container(keyedBy: CodingKeys.self)
+            let values = try? fields?.decode([String: Candidate<RawEdition>].self, forKey: .editions)
+            editions = (values ?? [:]).compactMapValues { $0.value?.compactMapValues(\.value) }
+        }
+
+        func resolved(urls: [String: String], key: Substring?) -> [String: [String: URL]] {
+            guard let key else { return [:] }
+            let prefix = "pub/\(key)/"
+            return editions.mapValues { edition in
+                edition.compactMapValues { clip in
+                    guard clip.ms > 0, clip.ms <= 600_000, clip.path.hasPrefix(prefix),
+                          let value = urls[clip.path], value == PublicAsset.storage + clip.path,
+                          let url = URL(string: value), PublicAsset.audio.accepts(url) else { return nil }
+                    return url
+                }
+            }
+        }
+    }
     struct Line: Decodable {
         let id, kind, text: String
         let speakerId, lang: String?
         let noTranslate: Bool?
 
-        func spoken(edition: Edition?, names: [String: String], source: String, language: String) -> [PublishedTranscriptRun] {
+        func words(edition: Edition?, source: String, language: String) -> PublishedTranscriptRun {
             let translation = noTranslate == true ? nil : edition?.lines?[id]?.text
             let value = (translation ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !value.isEmpty else { return [] }
-            let content = PublishedTranscriptRun(value, translation == nil ? lang ?? source : language)
+            return PublishedTranscriptRun(value, translation == nil ? lang ?? source : language)
+        }
+
+        func spoken(edition: Edition?, names: [String: String], source: String, language: String) -> [PublishedTranscriptRun] {
+            let content = words(edition: edition, source: source, language: language)
+            guard !content.text.isEmpty else { return [] }
             switch kind {
             case "caption": return [PublishedTranscriptRun("Caption: ", "en"), content]
             case "sfx": return [PublishedTranscriptRun("Sound effect: ", "en"), content]
@@ -457,6 +559,15 @@ private struct Snapshot: Decodable, Sendable {
         let panels: [Panel]?
         let layers: [ComposedElement]?
         let motion: ComposedElement?
+
+        func narration(edition: Edition?, rtl: Bool, source: String, language: String, clips: [String: URL]) -> [PublishedNarrationLine] {
+            guard render?.withheld != "safety" else { return [] }
+            return orderedPanels(rtl: rtl).flatMap { panel in
+                (panel.lines ?? []).compactMap { line in
+                    .line(line.words(edition: edition, source: source, language: language), clipURL: clips[line.id])
+                }
+            }
+        }
 
         func transcript(edition: Edition?, names: [String: String], rtl: Bool,
                         source: String, language: String) -> [PublishedTranscriptRun] {
@@ -510,5 +621,6 @@ private struct Snapshot: Decodable, Sendable {
     let pageDesign: PublishedStoryDesign?
     let handmade: ComposedElement?
     let i18n: Translations?
+    let castAudio: CastAudio?
     let pages: [Page]
 }

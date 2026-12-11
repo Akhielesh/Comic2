@@ -51,8 +51,8 @@ check_simulator() {
       -resultBundlePath "$result" -only-testing:ComicStudioUITests test
     xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
 import json, sys
-if json.load(sys.stdin)["passedTests"] < 2:
-    sys.exit("The iPhone UI suite must pass both the shared-link and bilingual reader tests.")
+if json.load(sys.stdin)["passedTests"] < 3:
+    sys.exit("The iPhone UI suite must pass the shared-link, bilingual reader and Read to Me tests.")
 '
     if [[ -n "${COMIC_SIMULATOR_ARCHIVE:-}" ]]; then
       ditto -c -k --keepParent "$work/Build/Products/Debug-iphonesimulator/ComicStudio.app" "$COMIC_SIMULATOR_ARCHIVE"

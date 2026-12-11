@@ -110,6 +110,86 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(book.webURL(page: 2, language: "hi").absoluteString, canonical + "?p=2&lang=hi")
     }
 
+    func testNarrationFollowsVisualOrderAndSpeaksOnlyTheWrittenLines() throws {
+        let book = try PublishedBook(data: bookFixture("bilingual-book"), for: XCTUnwrap(PublishedComicLink(canonical)))
+        let hindi = book.pages(in: "hi").map(\.narrationLines)
+        XCTAssertEqual(hindi[0].map(\.text), ["मसाले की दौड़", "A courier races."])
+        XCTAssertEqual(hindi[0].map(\.language), ["hi", "en"])
+        XCTAssertEqual(hindi[1].map(\.text), ["चलो!", "भोर में।", "KRAK"])
+        XCTAssertEqual(hindi[1].map(\.language), ["hi", "hi", "en"])
+        XCTAssertEqual(hindi[2].map(\.text), ["कहानी पूरी हुई।", "Come back tomorrow."])
+        XCTAssertEqual(hindi[2].map(\.language), ["hi", "en"])
+        XCTAssertTrue(hindi.flatMap { $0 }.allSatisfy { $0.clipURL == nil })
+    }
+
+    func testNarrationUsesPublicClipsFromOnlyTheSelectedEdition() throws {
+        let prefix = "pub/K1234567890abcdefghijk/audio-"
+        let en = prefix + "111111111111.wav", hi = prefix + "222222222222.wav", regional = prefix + "333333333333.wav"
+        let storage = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/"
+        let data = try bookFixture("bilingual-book") { root in
+            var doc = root["doc"] as! [String: Any]
+            doc["castAudio"] = ["editions": [
+                "en": ["ln_go": ["path": en, "ms": 900], "ln_caption": ["path": en, "ms": 900]],
+                "hi-IN": ["ln_go": ["path": regional, "ms": 850]],
+                "hi": ["title": ["path": hi, "ms": 400], "ln_go": ["path": hi, "ms": 1000]]
+            ]]
+            root["doc"] = doc
+            var urls = root["urls"] as! [String: String]
+            for path in [en, hi, regional] { urls[path] = storage + path }
+            root["urls"] = urls
+        }
+        let book = try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+        let hindi = book.pages(in: "hi")
+        XCTAssertEqual(hindi[0].narrationLines.first?.clipURL?.absoluteString, storage + hi)
+        XCTAssertEqual(hindi[1].narrationLines.map { $0.clipURL?.absoluteString }, [storage + hi, nil, nil])
+        XCTAssertEqual(book.pages(in: "hi-IN")[1].narrationLines.first?.clipURL?.absoluteString, storage + regional)
+        XCTAssertEqual(book.pages(in: "en-US")[1].narrationLines.map { $0.clipURL?.absoluteString }, [storage + en, storage + en, nil])
+        XCTAssertTrue(book.pages(in: "fr")[1].narrationLines.allSatisfy { $0.clipURL == nil })
+    }
+
+    func testEmptyExactEditionUsesDeviceSpeechEvenWhenRegionalRecordingsExist() throws {
+        let path = "pub/K1234567890abcdefghijk/audio-111111111111.wav"
+        let storage = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/"
+        let data = try bookFixture("bilingual-book") { root in
+            var doc = root["doc"] as! [String: Any]
+            doc["castAudio"] = ["editions": ["hi": [:], "hi-IN": ["ln_go": ["path": path, "ms": 500]]]]
+            root["doc"] = doc
+            var urls = root["urls"] as! [String: String]
+            urls[path] = storage + path
+            root["urls"] = urls
+        }
+        let book = try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+        XCTAssertTrue(book.pages(in: "hi").flatMap(\.narrationLines).allSatisfy { $0.clipURL == nil })
+        XCTAssertEqual(book.pages(in: "hi-IN")[1].narrationLines.first?.clipURL?.absoluteString, storage + path)
+    }
+
+    func testMissingMalformedAndForeignRecordingsFallBackIndividually() throws {
+        let prefix = "pub/K1234567890abcdefghijk/"
+        let good = prefix + "audio-111111111111.wav"
+        let foreign = "pub/J1234567890abcdefghijk/audio-111111111111.wav"
+        let missing = prefix + "audio-222222222222.wav"
+        let query = prefix + "audio-333333333333.wav"
+        let storage = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/"
+        let data = try bookFixture("bilingual-book") { root in
+            var doc = root["doc"] as! [String: Any]
+            doc["castAudio"] = ["editions": ["hi": [
+                "title": ["path": good, "ms": 601_000], "tagline": ["path": query, "ms": 99],
+                "ln_go": ["path": foreign, "ms": 1000], "ln_caption": ["path": missing, "ms": 88],
+                "ln_sound": 17, "ln_end": ["path": good, "ms": 400]
+            ], "en": "unavailable"]]
+            root["doc"] = doc
+            var urls = root["urls"] as! [String: String]
+            urls[good] = storage + good
+            urls[foreign] = storage + foreign
+            urls[query] = storage + query + "?token=expired"
+            root["urls"] = urls
+        }
+        let book = try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+        let hindi = book.pages(in: "hi").flatMap(\.narrationLines)
+        XCTAssertEqual(hindi.compactMap(\.clipURL).map(\.absoluteString), [storage + good])
+        XCTAssertEqual(hindi.first { $0.clipURL != nil }?.text, "कहानी पूरी हुई।")
+    }
+
     func testUnavailablePagesAndFallbackWhenNoCover() throws {
         let link = try XCTUnwrap(PublishedComicLink(canonical + "?p=2&lang=de"))
         let data = try bookFixture("bilingual-book") { root in
@@ -199,6 +279,7 @@ final class PublishedComicTests: XCTestCase {
         let page = try XCTUnwrap(book.pages(in: "en").first { $0.number == 1 })
         XCTAssertTrue(page.isWithheld)
         XCTAssertNil(page.imageURL)
+        XCTAssertTrue(page.narrationLines.isEmpty)
         let embed = try XCTUnwrap(PublishedComicLink(canonical + "/embed"))
         XCTAssertTrue(embed.isEmbed)
         XCTAssertThrowsError(try PublishedBook(data: data, for: embed))

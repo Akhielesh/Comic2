@@ -1,4 +1,4 @@
-"""Print an available simulator's UDID and state for check-apple.sh."""
+"""Print an available simulator's UDID and state for the local launcher and CI."""
 
 import json
 import re
@@ -37,24 +37,22 @@ def select(family):
         device = max(candidates, key=lambda candidate: candidate[:3])[3]
         return device["udid"], device["state"]
 
-    if family != "duo":
-        sys.exit(f"Create an iOS 17+ {family} simulator in Xcode’s Device Hub or Devices and Simulators.")
-
-    duo_types = [t["identifier"] for t in inventory["devicetypes"] if matches(t["identifier"], family)]
+    family_label = {"iphone": "iPhone", "duo": "iPhone Duo", "ipad": "iPad"}[family]
+    device_types = [t["identifier"] for t in inventory["devicetypes"] if matches(t["identifier"], family)]
     failures = []
     for _, runtime in sorted(runtimes, reverse=True, key=lambda candidate: candidate[0]):
         supported = {t["identifier"] for t in runtime.get("supportedDeviceTypes", [])}
-        for device_type in duo_types:
+        for device_type in device_types:
             if supported and device_type not in supported:
                 continue
-            result = simctl("create", "Comic Studio iPhone Duo", device_type, runtime["identifier"])
+            result = simctl("create", f"Comic Studio {family_label}", device_type, runtime["identifier"])
             if result.returncode == 0:
                 return result.stdout.strip(), "Shutdown"
             failures.append(result.stderr.strip())
     for failure in failures:
         print(failure, file=sys.stderr)
-    sys.exit("Install the iPhone Duo-compatible iOS 27.1 or newer Simulator runtime in "
-             "Xcode Settings > Components. Then create iPhone Duo in Device Hub and rerun.")
+    sys.exit(f"Install a compatible iOS Simulator runtime in Xcode Settings > Components, "
+             f"then create an {family_label} simulator in Device Hub and rerun.")
 
 
 if __name__ == "__main__":
