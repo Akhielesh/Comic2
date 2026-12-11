@@ -269,6 +269,8 @@ export interface StudioController {
   canUndo: boolean;
   canRedo: boolean;
   undoLabel?: string;
+  /** VIS-2: this visit's undo entries, oldest first (optional: test fakes and older controllers have none). */
+  undoEntries?(): readonly { forward: readonly DocOp[]; inverse: readonly DocOp[]; label: string }[];
   selection: StudioSelection | null;
   setSelection(sel: StudioSelection | null): void;
   /** action → act(); client → runClientAction(); say/label → send(). */

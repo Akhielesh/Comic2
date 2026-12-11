@@ -200,6 +200,12 @@ export interface DirectorBatch {
   at: number;
   /** The stream (one director reply) it came from: batches of one reply undo together. */
   streamId?: string;
+  /** VIS-2: whose Undo it is ('user': a free action or a directed take the person started). Absent: the Director's. */
+  origin?: 'user' | 'director';
+  /** VIS-2: the exact ops to replay, named by the server (events.ts OpsUndo). */
+  explicit?: { forward: DocOp[]; inverse: DocOp[] };
+  /** VIS-2: the notice's second sentence. */
+  note?: string;
 }
 
 /** Keep at most this many director batches queued (the hook drains them every render). */
@@ -685,11 +691,26 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   const origin = event.origin;
   const label = typeof event.label === 'string' && event.label.trim() ? event.label.trim() : undefined;
   // A director edit is undoable: queue it with the exact base it applied to (inverse before apply).
-  const undoInbox = restored
-    ? []
-    : origin === 'director' && event.ops.length
-      ? [...state.undoInbox, { rev: event.rev, before: base, ops: event.ops, ...(label ? { label } : {}), at: now, ...(streamId ? { streamId } : {}) }].slice(-MAX_UNDO_INBOX)
-      : state.undoInbox;
+  // VIS-2: a batch the server says the person can undo (a free action they started, a directed take landing) is queued
+  // the same way, under its own name, whatever its origin (events.ts OpsUndo; sent only when exact).
+  const undo = event.undo && typeof event.undo === 'object' && typeof event.undo.label === 'string' && event.undo.label.trim() ? event.undo : undefined;
+  const queued: DirectorBatch | null = !event.ops.length
+    ? null
+    : undo
+      ? {
+          rev: event.rev,
+          before: base,
+          ops: event.ops,
+          label: undo.label,
+          at: now,
+          origin: origin === 'director' ? 'director' : 'user',
+          ...(Array.isArray(undo.forward) && Array.isArray(undo.inverse) ? { explicit: { forward: undo.forward, inverse: undo.inverse } } : {}),
+          ...(typeof undo.note === 'string' && undo.note ? { note: undo.note } : {})
+        }
+      : origin === 'director'
+        ? { rev: event.rev, before: base, ops: event.ops, ...(label ? { label } : {}), at: now, ...(streamId ? { streamId } : {}) }
+        : null;
+  const undoInbox = restored ? [] : queued ? [...state.undoInbox, queued].slice(-MAX_UNDO_INBOX) : state.undoInbox;
 
   return withView({
     ...state,

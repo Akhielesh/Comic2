@@ -147,7 +147,7 @@ import { useStudioMode } from './useStudioMode';
 import { requestOpenSettings, settingsSectionOf } from './openSettings';
 import { requestNewComic } from './newComic';
 import { API_KEYS_HREF } from '../usage/links';
-import { isNoopOn, makeUndoEntry, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
+import { explicitUndoEntry, isNoopOn, makeUndoEntry, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
 // --- history (versions plan §8, §6.1; H0 seams — the intents are stubs until H5) ---
 import { handleHistoryIntent, historyUndoFallback, matchHistoryIntent, type HistoryIntentHost } from './history/intents';
 import { requestOpenHistory } from './history/index';
@@ -1099,7 +1099,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (announce) {
         noticeId = say(
           dir === 'undo'
-            ? { kind: 'undo', text: `Undid: ${entry.label}.`, action: 'redo' }
+            ? { kind: 'undo', text: `Undid: ${entry.label}.${entry.note ? ` ${entry.note}` : ''}`, action: 'redo' }
             : { kind: 'redo', text: `Redid: ${entry.label}.`, action: 'undo' }
         );
       }
@@ -1109,6 +1109,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   );
 
   const undo = useCallback(() => void historyStep('undo', false), [historyStep]);
+  /** VIS-2: this visit's undo entries, oldest first (the Redraw tray's Keep the old drawing reads their inverses). */
+  const undoEntries = useCallback(() => undoRef.current.stacks().undo, []);
   const redo = useCallback(() => void historyStep('redo', false), [historyStep]);
 
   // ── Comic History seams (versions plan §8, §6.4) ───────────────────────────
@@ -1160,7 +1162,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     for (const b of undoInbox) {
       const reply = b.streamId ? `reply:${b.streamId}` : undefined;
       const group = reply && !brokenRepliesRef.current.has(reply) ? reply : undefined;
-      const entry = makeUndoEntry(b.before, b.ops, { origin: 'director', label: b.label, rev: b.rev, at: b.at, ...(group ? { group } : {}) });
+      // VIS-2: a batch the server named as the person's (a free action they started, a directed take) is its own entry.
+      const base = { origin: b.origin ?? ('director' as const), label: b.label, rev: b.rev, at: b.at, ...(b.note ? { note: b.note } : {}) };
+      const entry = b.explicit
+        ? explicitUndoEntry(b.explicit.forward, b.explicit.inverse, base)
+        : makeUndoEntry(b.before, b.ops, { ...base, ...(group && !b.origin ? { group } : {}) });
       if (entry) undoRef.current.record(entry);
       else if (reply && b.ops.some((op) => CLIENT_PATCHABLE_OPS.has(op?.op))) {
         if (brokenRepliesRef.current.size > 200) brokenRepliesRef.current.clear();
@@ -2146,6 +2152,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       undo,
       redo,
       canUndo,
+      undoEntries,
       canRedo,
       ...(undoLabel ? { undoLabel } : {}),
       ...(redoLabel ? { redoLabel } : {}),
@@ -2221,6 +2228,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       undo,
       redo,
       canUndo,
+      undoEntries,
       canRedo,
       undoLabel,
       redoLabel,
