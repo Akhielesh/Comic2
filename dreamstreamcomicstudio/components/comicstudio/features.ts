@@ -30,7 +30,6 @@ import { feature as lettering } from './lettering/index';
 import { feature as timeline } from './timeline/index';
 import { feature as refs } from './refs/index';
 import { feature as share } from './share/index';
-import { feature as sets } from './sets/index';
 import { feature as safety } from './safety/index';
 import { feature as i18n } from './i18n/index';
 import { feature as immersive } from './immersive/index';
@@ -54,6 +53,8 @@ import { feature as handmade } from './handmade/index';
 import { feature as style } from './style/index';
 // --- Page layouts (LAY-1, page-compositions.md): the layout card in the conversation; the folder loads lazily ---
 import { feature as layout } from './layout/index';
+// --- Series (PUB-2, series-and-collections.md): the Director's next-issue card; its folder loads lazily ---
+import { feature as sets } from './sets/index';
 
 export type {
   AdminSectionRegistration,
@@ -112,7 +113,7 @@ let cache: Registries | null = null;
 /** Every feature module, in precedence order. */
 export const featureModules = (): readonly FeatureModule[] =>
   [
-    breakdown, lettering, timeline, refs, share, sets, safety, i18n, immersive, library, mobile, usage, models, insights, reliability,
+    breakdown, lettering, timeline, refs, share, safety, i18n, immersive, library, mobile, usage, models, insights, reliability,
     // Handmade Books: the newest feature folder, at the end of the features; only the pro editor's group and History
     // follow it (their own rules: the editor's modules sit right before History, which stays last).
     handmade,
@@ -120,6 +121,8 @@ export const featureModules = (): readonly FeatureModule[] =>
     style,
     // Page layouts: the layout card the Director's layout tools post (after Your drawings lead, the newest folder).
     layout,
+    // Series: the next-issue card the Director's series tools post (after Page layouts, the newest folder).
+    sets,
     // The pro editor and its companions (pro plan §10 Wave 3), before History. Each is listed once it registers
     // something: the K2b stubs register nothing, so the registries are exactly what they were without them.
     ...[editor, confidence, consistency, save, guide].filter(hasRegistrations),

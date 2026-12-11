@@ -31,10 +31,11 @@ export interface SeriesPageProps {
 
 const HEADER_LINK = 'inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]';
 
-/** The public pages' chrome around a series page: the way home (or close), the Library, and Report. English. */
+/** The public pages' chrome around a series page: the way home (or close), the Library, and Report. English. At 320 px the
+ * two links keep their words and the series title between them truncates. */
 const SeriesHeader: React.FC<{ title: string; canReport: boolean; onReport(): void; onClose?: () => void }> = ({ title, canReport, onReport, onClose }) => (
   <header
-    className="relative z-30 flex items-center gap-1 border-b border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] py-1.5"
+    className="flex items-center gap-1 border-b border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] py-1.5"
     style={{ paddingTop: 'max(6px, var(--sa-top))', paddingLeft: 'max(10px, var(--sa-left))', paddingRight: 'max(10px, var(--sa-right))' }}
     data-testid="series-page-header"
   >
@@ -44,14 +45,14 @@ const SeriesHeader: React.FC<{ title: string; canReport: boolean; onReport(): vo
       </IconButton>
     ) : (
       <a href="/" className={cn(HEADER_LINK, RADIUS_CONTROL, FOCUS_RING)}>
-        <Home className="h-4 w-4" aria-hidden /> <span className="max-[359px]:sr-only">DreamStream</span>
+        <Home className="h-4 w-4" aria-hidden /> DreamStream
       </a>
     )}
     <p className="min-w-0 flex-1 truncate px-1 text-[13px] text-[var(--ds-muted)]" dir="auto">
       {title}
     </p>
     <a href={LIBRARY_HREF} className={cn(HEADER_LINK, RADIUS_CONTROL, FOCUS_RING)}>
-      <Library className="h-4 w-4" aria-hidden /> <span className="max-[359px]:sr-only">Library</span>
+      <Library className="h-4 w-4" aria-hidden /> Library
     </a>
     {canReport && (
       <IconButton label="Report this series" onClick={onReport}>
