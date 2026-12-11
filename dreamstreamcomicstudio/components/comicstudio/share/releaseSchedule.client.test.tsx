@@ -188,3 +188,17 @@ describe('a series’ rhythm (Release one a week)', () => {
     expect(screen.queryByRole('button', { name: /Release one/ })).toBeNull();
   });
 });
+
+describe('the When chips are a radio group', () => {
+  it('one tab stop; the arrows move the choice along the chips', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<WhenPicker value={null} onChange={onChange} now={NOW} tz={LONDON} />);
+    const radios = screen.getAllByRole('radio');
+    expect(radios.filter((r) => r.tabIndex === 0)).toHaveLength(1);
+    fireEvent.keyDown(radios[0], { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(Date.UTC(2026, 11, 11, 19));
+    rerender(<WhenPicker value={Date.UTC(2026, 11, 11, 19)} onChange={onChange} now={NOW} tz={LONDON} />);
+    fireEvent.keyDown(screen.getByRole('radio', { name: /Tonight/ }), { key: 'ArrowLeft' });
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+});

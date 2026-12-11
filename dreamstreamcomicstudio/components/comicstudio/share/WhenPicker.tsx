@@ -59,14 +59,32 @@ export const WhenPicker: React.FC<WhenPickerProps> = ({ value, onChange, now, tz
       <h3 id={headingId} className={cn(OVERLINE, 'm-0')}>
         When
       </h3>
-      <div role="radiogroup" aria-labelledby={headingId} className={cn(SEGMENTED_TRACK, 'flex w-full overflow-x-auto [scrollbar-width:none]')}>
-        {chips.map((c) => {
+      <div
+        role="radiogroup"
+        aria-labelledby={headingId}
+        className={cn(SEGMENTED_TRACK, 'flex w-full overflow-x-auto [scrollbar-width:none]')}
+        onKeyDown={(e) => {
+          // A radio group: the arrows move the choice (and the focus) along the chips; Tab leaves the group.
+          const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+          if (!step || disabled) return;
+          e.preventDefault();
+          const at = Math.max(0, chips.findIndex((c) => c.at === value));
+          const next = chips[(at + step + chips.length) % chips.length];
+          setOpen(false);
+          onChange(next.at);
+          (e.currentTarget.querySelector(`[data-chip="${next.id}"]`) as HTMLElement | null)?.focus();
+        }}
+      >
+        {chips.map((c, i) => {
           const on = c.at === value;
+          const tabbable = on || (!chips.some((x) => x.at === value) && i === 0);
           return (
             <button
               key={c.id}
               type="button"
               role="radio"
+              data-chip={c.id}
+              tabIndex={tabbable ? 0 : -1}
               aria-checked={on}
               aria-label={c.spoken}
               disabled={disabled}
