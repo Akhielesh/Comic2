@@ -4,8 +4,8 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-11, with "Read, languages and coming back": a real Table read made only after Approve, the app
-staying in English while a comic's lettering changes language, and a seamless return to a tab or the phone app.
+Last updated: 2026-12-11, with "Accounts for the App Store": Delete my account with a 30-day grace period, and Sign
+in with Apple, hidden until its keys are configured.
 
 ## How work ships
 
@@ -48,33 +48,31 @@ staying in English while a comic's lettering changes language, and a seamless re
 | #333, #334 | Customization release 2, make my comic in two taps: Read to me in every reader, on the device and free; the right book for its reader (a bedtime story becomes a 4-page picture book on its own); a Simple start that ends on one Book card and one "Make it!"; typing help on the device that never touches names; the whole plan readable in the real reader before anything is drawn; a premiere when the book is finished, with Meet the cast. #334 gave one slow word-list test its own time limit. No SQL. |
 | #335 | Customization release 3, your drawings lead: a person's own drawings can set the look of their comic and go with every page; one small paid read turns them into words on a Look card corrected with taps; every page is measured for the same hand, page 1 first; any picture from your own comics can become the look, a character or a place; the nine Studio Originals offer "Use this look" and "Start a comic like this". No SQL. |
 | #338 | Customization release 4, Originals-grade layouts: tap a drawn panel to fix only that panel; every page laid out for its moment from a catalog modelled on the Studio Originals, free to change with Undo; pages drawn into their planned frames and checked honestly; Layout mode to shape gutters, slants, edges and shadows by hand; page designs (paper, margins, running heads, page numbers); the Originals' page designs one tap away. No SQL. |
+| #341 | Read, languages and coming back: a real Table read, a cast of AI voices made only after the person sees its cost and taps Approve, with "Readers hear the cast" for shared and public links when the author turns it on; the app and every reader stay in English while a comic's lettering changes language, and readers still choose the edition; coming back to a tab or the phone app is one quiet catch-up that reattaches running work. SQL waiting to be applied, in order: `server/sql/comic_private_audio.sql`, then `server/sql/comic_public_audio.sql`. |
 
-## In this release (Read, languages and coming back)
+## In this release (Accounts for the App Store)
 
 | Package | What the person sees |
 | --- | --- |
-| A real Table read | When the story is finished, "Hear a table read" shows its cost first and records nothing until Approve: a cast of AI voices performs the script, played in the reader. Flag a line to redo it, with its cost stated; a line already recorded again costs nothing. The author can turn on "Readers hear the cast" so shared and public links play the recordings; otherwise readers keep the free Read to me on their device. |
-| The app stays in English | Translation changes only the comic's lettering. Every reader's controls, the studio and shared copies stay in English, readers still choose the edition they read, and one app-language seam is kept for the languages the app will gain later. |
-| Coming back is seamless | Switching tabs or closing the phone app and coming back runs one quiet catch-up instead of a resync storm, shows no false errors, reattaches to work still running (a Table read included), keeps open tabs in step, and a turn that was cut off can continue. |
+| Delete my account | Settings has Delete my account. Typing DELETE confirms it; the person is signed out at once and their comics and profile are hidden everywhere. For 30 days, signing in again shows a Keep my account screen that cancels the deletion; after 30 days the account and its data are removed for good. Young creators are asked to fetch a grown-up first. |
+| Sign in with Apple | A Sign in with Apple button on the web, and a native token exchange for the iPhone app. Both stay hidden until the Apple keys are configured; email, password and Google sign-in are unchanged. |
 
-SQL waiting to be applied, in order: `server/sql/comic_private_audio.sql` (until it is applied, a Table read says after
-Approve that it can't save its recordings yet, and nothing is recorded or spent), then `server/sql/comic_public_audio.sql`
-(needed only for "Readers hear the cast").
+SQL waiting to be applied, in order (neither depends on the other): `server/sql/apple_login.sql` (before the Apple keys
+are set), then `server/sql/account_deletion.sql` (deploy the email Worker with this release so it knows the
+account-deletion message). Until each is applied, its feature stays hidden.
 
 ## Building now
 
 Three lanes build at the same time (the owner asked for speed; each package gets one combined review, and every
 release still passes the full checks before it ships):
 
-- **Accounts for the App Store** (ships next): Delete my account, with typed confirmation, immediate sign-out, a
-  30-day grace period that signing in cancels, and removal after it ends; Sign in with Apple, hidden until its keys
-  are configured.
-- **Customization release 5: Direct it with pictures.**
-- **Customization release 7: Publishing and editions** (it needs only releases 1 to 4).
+- **Customization release 5: Direct it with pictures** (in its final checks).
+- **Customization release 7: Publishing and editions** (in its final checks).
+- **The web side of the iPhone app:** the Studio bridge, the comics sign-in handoff, a sign-in verification page for
+  the app's own email sign-in, fold-to-turn in the embedded reader, and Google sign-in hidden inside the app (Google
+  does not allow it in an app's built-in web view).
 
-Next to start: the web side of the iPhone app (the Studio bridge, the comics sign-in handoff, a sign-in verification
-page for the app's own email sign-in, and fold-to-turn in the embedded reader). An iOS app is being built alongside;
-its contract with this codebase is in `docs/ios/`.
+An iOS app is being built alongside; its contract with this codebase is in `docs/ios/`.
 
 ## Next
 
@@ -115,7 +113,8 @@ agent and Approve; the Director sees and finishes; finish and feel) are placed i
   connection banner shows (38 % and 34 %); the composer work in the customization releases takes this up.
 - Release 3: ten of the Studio Original look crops are worth a second look by eye before the looks are promoted (Harbor
   pages 4 and 14, Table Nine page 4, Orchard page 5, Margin page 20, Glass Hills pages 4 and 17, Fox page 6, Hat Shop
-  page 13, Night Atlas page 8), and the reader's End card strings in 19 languages want a native speaker's review.
+  page 13, Night Atlas page 8). (The reader's End card strings no longer need a
+  native speaker's review: since #341 every reader's controls are English.)
 - Release 3: the same-hand style test (`server/scripts/styleEval.ts`) is written and has never been run; running it is
   the owner's paid step.
 - Read, languages and coming back: the Table read's voice model has been tested only against a stand-in provider (no
