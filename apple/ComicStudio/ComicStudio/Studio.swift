@@ -96,11 +96,11 @@ struct StudioView: View {
 
 extension View {
     @MainActor @ViewBuilder
-    func comicEditor(item: Binding<Comic?>) -> some View {
+    func comicEditor(item: Binding<Comic?>, onSave: @escaping () -> Void = {}) -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
-            sheet(item: item) { comic in EditorView(comic: comic) }
+            sheet(item: item) { comic in EditorView(comic: comic, onSave: onSave) }
         } else {
-            fullScreenCover(item: item) { comic in EditorView(comic: comic) }
+            fullScreenCover(item: item) { comic in EditorView(comic: comic, onSave: onSave) }
         }
     }
 }
@@ -112,6 +112,7 @@ struct EditorView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let original: Comic
+    private let onSave: () -> Void
     @State private var draft: Comic
     @State private var selectedPage: UUID?
     @State private var selectedPanel: UUID?
@@ -119,8 +120,9 @@ struct EditorView: View {
     @State private var saveError: String?
     @State private var loadingPhotos: Set<UUID> = []
 
-    init(comic: Comic) {
+    init(comic: Comic, onSave: @escaping () -> Void = {}) {
         original = comic
+        self.onSave = onSave
         _draft = State(initialValue: comic)
         _selectedPage = State(initialValue: comic.pages.first?.id)
         _selectedPanel = State(initialValue: comic.pages.first?.panels.first?.id)
@@ -178,6 +180,7 @@ struct EditorView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !loadingPhotos.isEmpty)
+                        .accessibilityIdentifier("localEditor.save")
                 }
             }
             .confirmationDialog(pendingAction?.question ?? "",
@@ -199,6 +202,7 @@ struct EditorView: View {
             Section("Comic details") {
                 TextField("Title", text: $draft.title)
                     .accessibilityLabel("Comic title")
+                    .accessibilityIdentifier("localEditor.title")
                 TextField("Author", text: $draft.author)
                     .accessibilityLabel("Comic author")
                 Picker("Color palette", selection: $draft.palette) {
@@ -231,6 +235,7 @@ struct EditorView: View {
                         }), axis: .vertical)
                             .lineLimit(2...8)
                             .accessibilityLabel("Panel caption")
+                            .accessibilityIdentifier("localEditor.caption")
                         ArtworkPicker(panel: current, palette: draft.palette) { artwork in
                             editPanel(current.id, on: pageID) { item in
                                 item.artwork = artwork
@@ -351,6 +356,7 @@ struct EditorView: View {
         draft.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         draft.author = draft.author.trimmingCharacters(in: .whitespacesAndNewlines)
         if store.save(draft) {
+            onSave()
             dismiss()
         } else {
             saveError = store.errorMessage ?? "Please try saving again."

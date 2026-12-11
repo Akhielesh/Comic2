@@ -8,7 +8,7 @@ struct LibraryView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var search = ""
     @State private var filter = ShelfFilter.all
-    @State private var openingPublication = false
+    @State private var newDraft: Comic?
     @State private var choosingPDF = false
     @State private var importingPDF = false
 
@@ -49,6 +49,7 @@ struct LibraryView: View {
                                     ShelfCover(comic: comic, pdfURL: store.pdfURL(for: comic))
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityIdentifier("localLibrary.comic.\(comic.id.uuidString)")
                             }
                         }
                     }
@@ -56,21 +57,26 @@ struct LibraryView: View {
                 .padding(20)
             }
             .background(StudioTheme.paper)
-            .navigationTitle("Library")
+            .navigationTitle("On this device")
             .searchable(text: $search, prompt: "Search titles or authors")
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { openingPublication = true } label: {
-                        Label("Open a shared comic", systemImage: "link")
-                    }
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Create comic", systemImage: "square.and.pencil") { newDraft = store.newComic() }
+                        .labelStyle(.titleAndIcon)
+                        .keyboardShortcut("n")
+                        .accessibilityIdentifier("localLibrary.create")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { choosingPDF = true } label: {
                         Label("Import PDF", systemImage: "square.and.arrow.down")
                     }
                     .disabled(importingPDF)
                 }
             }
-            .sheet(isPresented: $openingPublication) { PublishedReaderView() }
+            .comicEditor(item: $newDraft) {
+                search = ""
+                if filter == .pdfs { filter = .studio }
+            }
             .navigationDestination(for: UUID.self) { id in
                 ReaderView(comicID: id)
             }
@@ -94,6 +100,14 @@ struct LibraryView: View {
                     }
                 }
             }
+            .alert("On-device library", isPresented: Binding(
+                get: { store.errorMessage != nil },
+                set: { if !$0 { store.errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.errorMessage ?? "")
+            }
         }
     }
 
@@ -102,8 +116,8 @@ struct LibraryView: View {
             ContentUnavailableView.search(text: search)
         } else if filter == .studio {
             ContentUnavailableView(
-                "No studio comics yet", systemImage: "pencil.and.outline",
-                description: Text("Save a comic from the Studio to read it here.")
+                "No drafts yet", systemImage: "pencil.and.outline",
+                description: Text("Choose Create comic to start your first draft.")
             )
         } else {
             ContentUnavailableView {
@@ -119,7 +133,7 @@ struct LibraryView: View {
 
 private enum ShelfFilter: String, CaseIterable {
     case all = "All"
-    case studio = "Studio"
+    case studio = "Drafts"
     case pdfs = "PDFs"
 
     func includes(_ comic: Comic) -> Bool {
@@ -276,6 +290,7 @@ struct ReaderView: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ComicExportButton(comic: comic)
                         Button("Edit", systemImage: "pencil") { editing = comic }
+                            .accessibilityIdentifier("localReader.edit")
                     }
                 }
             }

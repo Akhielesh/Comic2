@@ -19,7 +19,7 @@ def matches(device_type, family):
     return "ipad" in model
 
 
-def select(family):
+def select(family, preferred_id=None):
     inventory = json.loads(simctl("list", "-j", check=True).stdout)
     runtimes = []
     candidates = []
@@ -32,6 +32,8 @@ def select(family):
         runtimes.append((version, runtime))
         for device in inventory["devices"].get(runtime["identifier"], []):
             if device["isAvailable"] and matches(device.get("deviceTypeIdentifier", device["name"]), family):
+                if device["udid"] == preferred_id:
+                    return device["udid"], device["state"]
                 candidates.append((device["state"] == "Booted", version, device["name"], device))
     if candidates:
         device = max(candidates, key=lambda candidate: candidate[:3])[3]
@@ -56,4 +58,4 @@ def select(family):
 
 
 if __name__ == "__main__":
-    print(*select(sys.argv[1]))
+    print(*select(*sys.argv[1:]))

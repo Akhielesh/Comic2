@@ -37,6 +37,33 @@ trap cleanup EXIT
 
 build=(xcodebuild -project ComicStudio.xcodeproj -scheme ComicStudio -configuration Debug -derivedDataPath "$work")
 
+export_screenshots() {
+  local result="$1" destination="$2" exported="$work/attachments"
+  xcrun xcresulttool export attachments --path "$result" --output-path "$exported"
+  python3 - "$exported" "$destination" <<'PYTHON'
+import json
+import shutil
+import sys
+from pathlib import Path
+
+exported, destination = map(Path, sys.argv[1:])
+destination.mkdir(parents=True, exist_ok=True)
+manifest = json.loads((exported / "manifest.json").read_text())
+expected = {"local-editor", "local-reader", "published-reader"}
+saved = set()
+for test in manifest:
+    for attachment in test.get("attachments", []):
+        name = attachment.get("suggestedHumanReadableName", "")
+        for screen in expected:
+            if name.startswith("design-" + screen) and name.lower().endswith(".png"):
+                source = exported / attachment["exportedFileName"]
+                shutil.copyfile(source, destination / (screen + ".png"))
+                saved.add(screen)
+if expected != saved:
+    sys.exit("Missing iPhone design screenshots: " + ", ".join(sorted(expected - saved)))
+PYTHON
+}
+
 check_simulator() {
   local family="$1" selection device state app bundle result
   selection=$(python3 scripts/select-simulator.py "$family")
@@ -51,9 +78,12 @@ check_simulator() {
       -resultBundlePath "$result" -only-testing:ComicStudioUITests test
     xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
 import json, sys
-if json.load(sys.stdin)["passedTests"] < 3:
-    sys.exit("The iPhone UI suite must pass the shared-link, bilingual reader and Read to Me tests.")
+if json.load(sys.stdin)["passedTests"] < 5:
+    sys.exit("The iPhone UI suite must pass all five reader and local creation tests.")
 '
+    if [[ -n "${COMIC_SCREENSHOTS_DIR:-}" ]]; then
+      export_screenshots "$result" "$COMIC_SCREENSHOTS_DIR"
+    fi
     if [[ -n "${COMIC_SIMULATOR_ARCHIVE:-}" ]]; then
       ditto -c -k --keepParent "$work/Build/Products/Debug-iphonesimulator/ComicStudio.app" "$COMIC_SIMULATOR_ARCHIVE"
     fi

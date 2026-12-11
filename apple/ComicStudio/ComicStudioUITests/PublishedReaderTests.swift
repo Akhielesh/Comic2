@@ -5,7 +5,7 @@ final class PublishedReaderTests: XCTestCase {
     @MainActor
     func testHindiDeepLinkPageNavigationAndEditionSwitch() throws {
         continueAfterFailure = false
-        let app = openHindiReader(publication: try bilingualStoryFixture())
+        let app = openReader(publication: try bilingualStoryFixture())
         XCTAssertTrue(app.navigationBars["मसाले की दौड़"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Page 2"].exists)
         XCTAssertTrue(app.images["Page 2 artwork"].waitForExistence(timeout: 5))
@@ -37,7 +37,7 @@ final class PublishedReaderTests: XCTestCase {
         continueAfterFailure = false
         let bundle = Bundle(for: PublishedReaderTests.self)
         let wav = try XCTUnwrap(bundle.url(forResource: "silent-cast-line", withExtension: "wav"))
-        let app = openHindiReader(publication: try bilingualStoryFixture(withCastRecording: true),
+        let app = openReader(publication: try bilingualStoryFixture(withCastRecording: true),
                                   audio: try Data(contentsOf: wav))
         let readToMe = app.buttons["reader.readToMe"]
         XCTAssertTrue(readToMe.waitForExistence(timeout: 10))
@@ -60,14 +60,30 @@ final class PublishedReaderTests: XCTestCase {
     }
 
     @MainActor
-    private func openHindiReader(publication: String, audio: Data? = nil) -> XCUIApplication {
+    func testReadStudioOriginalPage() throws {
+        continueAfterFailure = false
+        // Offline projection of server/assets/originals/parrots/book.json and its second lettered page.
+        let bundle = Bundle(for: PublishedReaderTests.self)
+        let metadata = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
+        let image = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
+        let app = openReader(publication: try String(contentsOf: metadata, encoding: .utf8),
+                             link: "https://comics.dreamstreamstudio.ai/c/DSOriginalBird001?p=2&lang=en",
+                             artwork: try Data(contentsOf: image))
+        XCTAssertTrue(app.navigationBars["The Weaver and the Seventh Parrot"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.images["Page 2 artwork"].waitForExistence(timeout: 5))
+        attachDesignScreenshot(app, named: "published-reader")
+    }
+
+    @MainActor
+    private func openReader(publication: String, link: String = "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
+                            artwork: Data? = nil, audio: Data? = nil) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["COMIC_UI_TEST_PUBLICATION"] = publication
         if let audio {
             app.launchEnvironment["COMIC_UI_TEST_AUDIO"] = audio.base64EncodedString()
         }
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 32)).pngData { draw in
+        let image = artwork ?? UIGraphicsImageRenderer(size: CGSize(width: 96, height: 32)).pngData { draw in
             UIColor.systemBlue.setFill()
             draw.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
         }
@@ -81,7 +97,7 @@ final class PublishedReaderTests: XCTestCase {
         let input = app.textFields["sharedLink.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
-        input.typeText("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi")
+        input.typeText(link)
         app.buttons["sharedLink.preview"].tap()
         return app
     }

@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [package, iphone, duo, ipad, catalyst]
+        check: [package, iphone, duo, ipad, catalyst, live-preview]
     defaults:
       run:
         working-directory: apple/ComicStudio
@@ -38,13 +38,31 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
       - name: Run Apple check
+        if: matrix.check != 'live-preview'
         env:
+          COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-iPhone-Screens
           COMIC_SIMULATOR_ARCHIVE: ${{ runner.temp }}/ComicStudio-Simulator.zip
         run: ./scripts/check-apple.sh "${{ matrix.check }}"
+      - name: Build and launch the live preview once
+        if: matrix.check == 'live-preview'
+        run: |
+          # Point the launcher's public branch at this job's exact checkout.
+          git update-ref refs/heads/codex/apple-comic-studio HEAD
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.file://$GITHUB_WORKSPACE/.git.insteadOf"
+          export GIT_CONFIG_VALUE_0=https://github.com/Akhielesh/Comic2.git
+          ./Live-Preview-on-Mac.command --once
       - name: Save tested simulator app
         if: matrix.check == 'iphone'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ComicStudio-Simulator
           path: ${{ runner.temp }}/ComicStudio-Simulator.zip
+          if-no-files-found: error
+      - name: Save iPhone design screenshots
+        if: matrix.check == 'iphone'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ComicStudio-iPhone-Screens
+          path: ${{ runner.temp }}/ComicStudio-iPhone-Screens/*.png
           if-no-files-found: error

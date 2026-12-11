@@ -2,6 +2,10 @@
 
 Browse published DreamStream comics, read shared editions, and open the account dashboard and Studio from one Apple app. For the hardware research, interaction decisions, web parity work and release milestones, see [the device and build plan](DEVICE-AND-BUILD-PLAN.md).
 
+## Review the app as it changes
+
+Double-click **Live-Preview-on-Mac.command** on a Mac with Xcode. Complete any first-launch prompts. The launcher downloads the Apple project from the public DreamStream development branch, builds it, and opens an iPhone simulator. Leave the launcher window open while you review. It checks for changes and installs each successful app update over the previous version, keeping saved comics on the simulator. Save your work before an update relaunches the app. Press **Control-C** in the launcher window to stop watching.
+
 ## Run on a Mac
 
 1. Open **Set-up-on-Mac.command**. It opens the project in Xcode, builds the app and launches it in an iPhone simulator. On first launch, complete any setup prompts Xcode shows. The script downloads a simulator runtime and creates an iPhone if needed. Xcode 27.2 requires macOS Tahoe 26.6 or later. The project needs the iOS 27.1 SDK or newer and targets iOS and iPadOS 17 or newer. [Apple’s Xcode requirements](https://developer.apple.com/xcode/system-requirements)
@@ -15,9 +19,10 @@ Browse published DreamStream comics, read shared editions, and open the account 
 - **Read to Me** plays the selected page aloud. When a published line has a cast recording for the selected edition, the reader plays that clip. Otherwise it uses a device voice for the language of the text. Tap **Stop reading** to end playback. Turning the page or changing editions also stops it.
 - **iPhone Duo.** In the native reader, open the device fully, enable **Page-turn options → Fold to turn pages**, fold partway, then reopen. Reduce Motion suppresses the decorative tilt. Keep the buttons available for testing with VoiceOver and Switch Control. [Device Hub](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub)
 - **My comics** opens the protected DreamStream dashboard. **Studio** opens the production web Studio. These views share WebKit's persistent website data store. Use the website’s email sign-in for in-app access. Google sign-in is available in a separate browser session. Pricing and approvals use the existing Studio flow.
+- **On device** lets you create a comic without signing in. Add pages and panels, write captions, choose photos, then save and reopen the draft. You can also import PDFs and export a comic as a PDF. These files stay on the device.
 
 Public-book bookmarks stay on the device. The app offers Apple Handoff for a public page and edition on devices using the same Apple Account. Verify Handoff on signed devices. Native account sign-in, offline downloads and notifications are pending. Universal links also need the signed app’s associated-domain entitlement and the deployed Apple association file. The public URL paste flow works independently of this setup.
 
 ## Verification
 
-Run `swift test` for catalog, publication, caption, and fold recognizer tests. On a compatible Mac, `./scripts/check-apple.sh all` also runs the iPhone UI tests, launches the app on iPhone Duo and iPad simulators, and compiles the Mac Catalyst target. The iPhone tests cover shared-link validation and a bilingual page-two reader fixture. Physical fold calibration and authenticated account flows need a device or account test. The Apple CI workflow saves the simulator app after the iPhone checks pass.
+Run `swift test` for catalog, publication, narration, caption and fold recognizer tests. On a compatible Mac, `./scripts/check-apple.sh all` also runs the iPhone UI tests, launches the app on iPhone Duo and iPad simulators, and compiles the Mac Catalyst target. The iPhone suite covers shared links, a bilingual reader, Read to Me, and saving and reopening a local draft. CI uploads the tested simulator app and screenshots of the published reader, local reader and editor. A separate job runs `./Live-Preview-on-Mac.command --once` to check the review launcher. Physical fold calibration and authenticated account flows need a device or account test.

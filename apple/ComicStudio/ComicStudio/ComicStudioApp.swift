@@ -2,15 +2,18 @@ import SwiftUI
 
 @main
 struct ComicStudioApp: App {
+    @StateObject private var localComics = ComicStore()
+
     var body: some Scene {
         WindowGroup {
             WorkspaceView()
+                .environmentObject(localComics)
         }
     }
 }
 
 private struct WorkspaceView: View {
-    private enum Section: String { case library, myComics, studio }
+    private enum Section: String { case library, myComics, studio, onDevice }
 
     private struct ReaderDestination: Identifiable {
         let id = UUID()
@@ -44,6 +47,7 @@ private struct WorkspaceView: View {
                 Tab("Library", systemImage: "books.vertical", value: Section.library) { library }
                 Tab("My comics", systemImage: "person.crop.square", value: Section.myComics) { MyComicsView() }
                 Tab("Studio", systemImage: "pencil.and.outline", value: Section.studio) { WebStudioView() }
+                Tab("On device", systemImage: "internaldrive", value: Section.onDevice) { LibraryView() }
             }
             .tabViewStyle(.sidebarAdaptable)
         } else {
@@ -57,6 +61,9 @@ private struct WorkspaceView: View {
                 WebStudioView()
                     .tabItem { Label("Studio", systemImage: "pencil.and.outline") }
                     .tag(Section.studio)
+                LibraryView()
+                    .tabItem { Label("On device", systemImage: "internaldrive") }
+                    .tag(Section.onDevice)
             }
         }
     }
