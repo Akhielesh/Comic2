@@ -5,20 +5,24 @@
 // reader and book settings. Its stage is never computed (workspaceActivity.ts: a series has no stages).
 
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { isSetDoc } from '../../../../shared/comic/release/set.js';
+import { isCollectionDoc, isSetDoc } from '../../../../shared/comic/release/set.js';
 import { logger } from '../../lib/logger.js';
 import { StudioError, type StudioContext } from '../types.js';
 
-/** The edits a series accepts (its title and logline, cover words, reader and book settings, link card). */
-export const SET_DOC_PATCH_OPS: ReadonlySet<string> = new Set(['brief', 'cover', 'reader', 'book', 'release']);
+/**
+ * The edits a set accepts (its title and logline, cover words, reader and book settings, link card, and a collection's
+ * own design: PUB-3's `collection` op, which refuses anything but a collection).
+ */
+export const SET_DOC_PATCH_OPS: ReadonlySet<string> = new Set(['brief', 'cover', 'reader', 'book', 'release', 'collection']);
 
 export const SET_DOC_REFUSAL = 'This is a series page: open one of its issues to plan or draw, or use “+ Issue” to start the next one.';
+export const COLLECTION_DOC_REFUSAL = 'This is a collection: open one of its stories to plan or draw, or add a comic you made.';
 
 /** Throws the plain refusal when `doc` is a series (optionally allowing one edit op). */
 export function refuseSetDoc(doc: { set?: unknown } | null | undefined, op?: string): void {
   if (!isSetDoc(doc)) return;
   if (op && SET_DOC_PATCH_OPS.has(op)) return;
-  throw new StudioError('BAD_REQUEST', SET_DOC_REFUSAL, { status: 400 });
+  throw new StudioError('BAD_REQUEST', isCollectionDoc(doc) ? COLLECTION_DOC_REFUSAL : SET_DOC_REFUSAL, { status: 400 });
 }
 
 /**

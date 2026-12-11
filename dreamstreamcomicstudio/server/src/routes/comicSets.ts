@@ -2,7 +2,9 @@
 //
 //   POST /api/comic/projects/:id/next-issue      → { projectId, setId, n, doc, urls }   Start issue N+1 from comic :id
 //   POST /api/comic/sets                         { fromProjectId } → { setId }         make a series around one comic
-//   PUT  /api/comic/projects/:id/set/members     { add } | { remove } | { order } → { members }   (:id is the series)
+//                                                { kind:'collection', projectIds, wrapper?, family?, masthead?, title? }
+//                                                → { setId }                           make a collection (PUB-3)
+//   PUT  /api/comic/projects/:id/set/members     { add } | { remove } | { order } → { members }   (:id is the set)
 //   POST /api/comic/projects/:id/leave-sets      → { ok: true }                        before a delete (My comics)
 //
 // Mounted on /api/comic AFTER the global requireAuth (routes/comicMounts.ts), behind requireActiveUser() and the publish
@@ -16,7 +18,8 @@ import { studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
 import { createSupabaseAssetStore } from '../comic/assets.js';
 import { spendIsByok } from '../comic/jobs.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
-import { changeMembers, createSeriesFrom, leaveSeries, startNextIssue, type MembersChange, type SetsDeps } from '../comic/sets/service.js';
+import { changeMembers, createCollection, createSeriesFrom, leaveSets, startNextIssue, type MembersChange, type SetsDeps } from '../comic/sets/service.js';
+import { SET_LIMITS, SET_WRAPPERS, type SetWrapper } from '../../../shared/comic/release/set.js';
 import { createSupabaseDocStore } from '../comic/store.js';
 import { StudioError, type AssetStore, type DocStore } from '../comic/types.js';
 
@@ -98,7 +101,30 @@ export function createComicSetsRouter(deps: ComicSetsRouterDeps = {}): Router {
     '/sets',
     handle(async (req, res) => {
       const userId = userOf(req);
-      const from = isObject(req.body) && typeof req.body.fromProjectId === 'string' ? req.body.fromProjectId : '';
+      const body = isObject(req.body) ? req.body : {};
+      if (body.kind === 'collection') {
+        // A collection of the person's own comics (PUB-3). Every id is checked here and loaded owner-scoped there.
+        const ids = Array.isArray(body.projectIds) ? body.projectIds : [];
+        if (ids.length > SET_LIMITS.stories || !ids.every((id) => typeof id === 'string' && PROJECT_ID.test(id))) {
+          throw new StudioError('BAD_REQUEST', `Pick up to ${SET_LIMITS.stories} of your comics.`, { status: 400 });
+        }
+        const wrapper = typeof body.wrapper === 'string' && (SET_WRAPPERS as readonly string[]).includes(body.wrapper) ? (body.wrapper as SetWrapper) : undefined;
+        const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max * 4) : undefined);
+        reply(
+          res,
+          201,
+          await createCollection(setsDeps(), {
+            userId,
+            projectIds: ids as string[],
+            ...(wrapper ? { wrapper } : {}),
+            family: body.family === true,
+            ...(text(body.masthead, SET_LIMITS.mastheadChars) ? { masthead: text(body.masthead, SET_LIMITS.mastheadChars) } : {}),
+            ...(text(body.title, SET_LIMITS.titleChars) ? { title: text(body.title, SET_LIMITS.titleChars) } : {})
+          })
+        );
+        return;
+      }
+      const from = typeof body.fromProjectId === 'string' ? body.fromProjectId : '';
       if (!PROJECT_ID.test(from)) throw new StudioError('BAD_REQUEST', 'Pick a comic to start the series with.', { status: 400 });
       reply(res, 201, await createSeriesFrom(setsDeps(), { userId, projectId: from }));
     })
@@ -122,7 +148,7 @@ export function createComicSetsRouter(deps: ComicSetsRouterDeps = {}): Router {
   router.post(
     '/projects/:id/leave-sets',
     handle(async (req, res) => {
-      await leaveSeries(setsDeps(), { userId: userOf(req), projectId: idOf(req) });
+      await leaveSets(setsDeps(), { userId: userOf(req), projectId: idOf(req) });
       reply(res, 200, { ok: true });
     })
   );

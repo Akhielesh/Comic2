@@ -25,16 +25,23 @@ import { DEFAULT_FORMAT, DEFAULT_SETTINGS, type AssetRef, type ComicDoc } from '
 import { PUBLISH_DEFAULTS, type PublishReadiness, type PublishRequest, type ShareCard } from '../../../../shared/comic/publication.js';
 import { youngCreatorOf } from '../../../../shared/comic/capabilities.js';
 import {
+  isCollectionDoc,
   isSetDoc,
   issuesWord,
   maxRating,
+  readPublicFront,
   readPublicPointer,
   seriesOf,
+  setsOf,
   visibilityAtLeast,
+  type PublicCollectionFront,
   type PublicSeries,
   type PublicSeriesPointer,
-  type PublicSetMember
+  type PublicSetMember,
+  type SetKind
 } from '../../../../shared/comic/release/set.js';
+import { collectionLabel, coverFromOf, coverLinesOf, storiesWord, wrapperOf } from '../../../../shared/comic/release/collection.js';
+import { composeSetCover, isSetCoverPath } from './cover.js';
 import { logger } from '../../lib/logger.js';
 import type { PublicationRow } from '../publication/index.js';
 import {
@@ -60,7 +67,7 @@ import type { AssetStore, DocStore, StudioContext } from '../types.js';
 
 // ── Dependencies (injectable for tests) ──────────────────────────────────────
 
-type CopyAssets = Pick<AssetStore, 'copyObject' | 'remove'>;
+type CopyAssets = Pick<AssetStore, 'copyObject' | 'remove' | 'loadDataUrl' | 'putObject'>;
 let overrides: { docs?: DocStore; assets?: CopyAssets } = {};
 let defaultDocs: DocStore | null = null;
 let defaultAssets: CopyAssets | null = null;
@@ -139,30 +146,50 @@ async function memberRows(userId: string, ids: readonly string[]): Promise<Map<s
 const issuesUnreadable = () =>
   new PublishError('NOT_AVAILABLE', 'The issues couldn’t be read just now, so nothing changed. Try again in a moment.', { status: 503, code: 'NOT_AVAILABLE' });
 
-/** The issues a series at `visibility` lists, in series order (the rule above), with their public cards. */
+/** Why a member is not on a set page (the owner's studio shows it: "Publish it first"). */
+type MemberState = NonNullable<NonNullable<PublishReadiness['series']>['stories']>[number];
+
+/**
+ * The members a set at `visibility` lists, in order (the rule above), with their public cards. `states`, when given,
+ * collects every member's state for the owner's readiness view (never published).
+ */
 async function listedMembers(
   userId: string,
   members: { projectId: string; n: number }[],
   visibility: 'unlisted' | 'public',
-  known?: Map<string, PublicationRow>
+  known?: Map<string, PublicationRow>,
+  states?: MemberState[]
 ): Promise<Listed[]> {
   const rows = known ?? (await memberRows(userId, members.map((m) => m.projectId)));
   if (!rows) throw issuesUnreadable();
   const out: Listed[] = [];
   for (const m of [...members].sort((a, b) => a.n - b.n)) {
     const row = rows.get(m.projectId);
-    if (!row || !isLiveish(row) || row.status !== 'live' || !row.snapshot) continue;
+    const card0 = (row?.card && (row.card as ShareCard).v === 1 ? row.card : null) as ShareCard | null;
+    const title = cleanText(card0?.title || row?.snapshot?.brief?.title || '', 200);
+    if (!row || !isLiveish(row) || row.status !== 'live' || !row.snapshot) {
+      // A held story's row is left out of the batch read (getMany), so "gone" and "held" read the same here.
+      states?.push({ projectId: m.projectId, state: row?.status === 'suspended' ? 'held' : 'unpublished', ...(title ? { title } : {}) });
+      continue;
+    }
     const rating = publicationRatingOf(row);
-    if (!rating || !visibilityAtLeast(row.visibility, visibility)) continue;
-    const card = (row.card && (row.card as ShareCard).v === 1 ? row.card : null) as ShareCard | null;
+    if (!rating) {
+      states?.push({ projectId: m.projectId, state: 'unrated', ...(title ? { title } : {}) });
+      continue;
+    }
+    if (!visibilityAtLeast(row.visibility, visibility)) {
+      states?.push({ projectId: m.projectId, state: 'less_public', rating, ...(title ? { title } : {}) });
+      continue;
+    }
+    states?.push({ projectId: m.projectId, state: 'listed', rating, ...(title ? { title } : {}) });
     out.push({
       memberId: m.projectId,
       row,
       card: {
         slug: row.slug,
         n: m.n,
-        title: cleanText(card?.title || row.snapshot.brief?.title || `Issue ${m.n}`, 200),
-        ...(card?.description ? { description: cleanText(card.description, 200) } : {}),
+        title: title || `Issue ${m.n}`,
+        ...(card0?.description ? { description: cleanText(card0.description, 200) } : {}),
         pageCount: Array.isArray(row.snapshot.pages) ? row.snapshot.pages.length : 0,
         ...(row.snapshot.format?.pageAspect ? { aspect: row.snapshot.format.pageAspect } : {}),
         rating
@@ -199,17 +226,75 @@ async function copyCovers(assets: CopyAssets, assetKey: string, listed: Listed[]
 const coversHeld = (row: PublicationRow | null | undefined, assetKey: string): Set<string> =>
   new Set((row?.snapshot?.series?.members || []).map((m) => m.cover?.path).filter((p): p is string => !!p && p.startsWith(`pub/${assetKey}/m/`)));
 
-/** The series' public list (snapshot.series). */
-const publicSeries = (listed: Listed[]): PublicSeries => ({ kind: 'series', count: listed.length, members: listed.map((l) => l.card) });
+/** The set's public list (snapshot.series), with a collection's front. */
+const publicSeries = (kind: SetKind, listed: Listed[], front?: PublicCollectionFront): PublicSeries => ({
+  kind,
+  count: listed.length,
+  members: listed.map((l) => l.card),
+  ...(kind === 'collection' && front ? { front } : {})
+});
 
-/** A series' snapshot: its title and logline, issue 1's cover as its own, and the cards. No pages, no project ids. */
-export function seriesSnapshot(doc: ComicDoc, listed: Listed[], meta: { publicationId: string; publishedAt: number; rev: number }): ComicDoc {
+/**
+ * A collection's public front from its design and the stories listed now: the wrapper, its words (the masthead, the
+ * issue line and the editor's note, checked by the publish gate), the cover lines (the listed stories' own public titles,
+ * minus the ones the person hid), and how the cover is laid out.
+ */
+export function collectionFront(doc: ComicDoc, listed: Listed[]): PublicCollectionFront {
+  const set = doc.set;
+  const from = coverFromOf(set);
+  const lines = coverLinesOf(listed.map((l) => ({ projectId: l.memberId, title: l.card.title })), set?.hiddenLines);
+  const coverSlug = from.kind === 'member' ? listed.find((l) => l.memberId === from.projectId)?.card.slug : undefined;
+  return {
+    wrapper: wrapperOf(set),
+    ...(set?.masthead ? { masthead: cleanText(set.masthead, 40) } : {}),
+    ...(set?.issueLine ? { issueLine: cleanText(set.issueLine, 60) } : {}),
+    ...(set?.note ? { note: set.note.slice(0, 600) } : {}),
+    ...(lines.length ? { lines } : {}),
+    layout: from.kind === 'mosaic' ? from.layout : 'grid',
+    ...(coverSlug ? { coverSlug } : {})
+  };
+}
+
+/**
+ * A collection's cover: the chosen story's copied cover, else the stories' copied covers laid out (sets/cover.ts), else
+ * the first listed story's copy. `have` holds the cover the page already shows (not drawn again when nothing changed).
+ */
+async function collectionCover(assets: CopyAssets, assetKey: string, front: PublicCollectionFront, listed: Listed[], have?: string): Promise<AssetRef | undefined> {
+  const asRef = (c: PublicSetMember['cover']): AssetRef | undefined =>
+    c ? { path: c.path, source: 'derived', at: 0, ...(c.w ? { w: c.w } : {}), ...(c.h ? { h: c.h } : {}) } : undefined;
+  const chosen = front.coverSlug ? listed.find((l) => l.card.slug === front.coverSlug && l.card.cover) : undefined;
+  if (chosen) return asRef(chosen.card.cover);
+  const covers = listed.map((l) => l.card.cover?.path).filter((p): p is string => !!p);
+  const drawn = await composeSetCover(assets, { assetKey, layout: front.layout ?? 'grid', wrapper: front.wrapper, covers, have: new Set(have ? [have] : []) });
+  return drawn ?? asRef(listed.find((l) => l.card.cover)?.card.cover);
+}
+
+/** The listing row's set keys (state.setKind, setCount, setMembers), from the members listed now. */
+const setMirror = (kind: SetKind, listed: Listed[]) => ({ setKind: kind, setCount: listed.length, setMembers: listed.map((l) => ({ s: l.card.slug, n: l.card.n })) });
+
+/** A composed cover and its variant (what a refresh or an Update removes when the cover changes). */
+const coverFiles = (asset: AssetRef | undefined): string[] => (asset ? [asset.path, ...(asset.variants ?? []).map((v) => v.path)] : []);
+
+/**
+ * A set's snapshot: its title and logline, its cover (a series: issue 1's; a collection: `extra.cover`), and the cards
+ * (with a collection's front). No pages, no project ids.
+ */
+export function seriesSnapshot(
+  doc: ComicDoc,
+  listed: Listed[],
+  meta: { publicationId: string; publishedAt: number; rev: number },
+  extra: { front?: PublicCollectionFront; cover?: AssetRef } = {}
+): ComicDoc {
   const first = listed.find((l) => l.card.cover);
-  const title = cleanText(doc.brief?.title || 'Untitled series', 200) || 'Untitled series';
+  const kind: SetKind = isCollectionDoc(doc) ? 'collection' : 'series';
+  const fallback = kind === 'collection' ? 'Untitled collection' : 'Untitled series';
+  const title = cleanText(doc.brief?.title || fallback, 200) || fallback;
   const logline = cleanText(doc.brief?.logline || '', 600);
-  const coverAsset: AssetRef | undefined = first?.card.cover
-    ? { path: first.card.cover.path, source: 'derived', at: meta.publishedAt, ...(first.card.cover.w ? { w: first.card.cover.w } : {}), ...(first.card.cover.h ? { h: first.card.cover.h } : {}) }
-    : undefined;
+  const coverAsset: AssetRef | undefined = extra.cover
+    ? { ...extra.cover, at: meta.publishedAt }
+    : first?.card.cover
+      ? { path: first.card.cover.path, source: 'derived', at: meta.publishedAt, ...(first.card.cover.w ? { w: first.card.cover.w } : {}), ...(first.card.cover.h ? { h: first.card.cover.h } : {}) }
+      : undefined;
   return {
     v: doc.v,
     id: meta.publicationId,
@@ -217,7 +302,7 @@ export function seriesSnapshot(doc: ComicDoc, listed: Listed[], meta: { publicat
     updatedAt: meta.publishedAt,
     rev: meta.rev,
     brief: { title, ...(logline ? { logline } : {}), notes: [] },
-    format: { ...DEFAULT_FORMAT, language: doc.format?.language || 'en', pageAspect: first?.card.aspect || DEFAULT_FORMAT.pageAspect },
+    format: { ...DEFAULT_FORMAT, language: doc.format?.language || 'en', pageAspect: kind === 'collection' ? '2:3' : first?.card.aspect || DEFAULT_FORMAT.pageAspect },
     source: {},
     style: { status: 'empty', refs: [], options: [] },
     cast: [],
@@ -229,7 +314,7 @@ export function seriesSnapshot(doc: ComicDoc, listed: Listed[], meta: { publicat
     spend: { totalUsd: 0, byKind: {}, entries: [] },
     gate: null,
     conversation: [],
-    series: publicSeries(listed)
+    series: publicSeries(kind, listed, extra.front)
   };
 }
 
@@ -293,48 +378,77 @@ export async function dropSeriesLinks(projectIds: readonly string[], userId: str
 
 // ── Refresh ──────────────────────────────────────────────────────────────────
 
-/** Rebuild a live series page from its issues' live rows and re-point every issue. Never throws. */
+/**
+ * Rebuild a live set page from its members' live rows (and, for a series, re-point every issue). A collection inside a
+ * series refreshes that series next (its card there changed). Never throws.
+ */
 export async function refreshSet(setId: string, userId: string): Promise<void> {
+  const parent = await refreshOneSet(setId, userId);
+  if (parent && parent !== setId) await refreshOneSet(parent, userId);
+}
+
+/** One set page's refresh. Returns the series a collection belongs to (refreshed next), else null. */
+async function refreshOneSet(setId: string, userId: string): Promise<string | null> {
   const d = publicationDeps();
   try {
     let setDoc: ComicDoc;
     try {
       setDoc = (await getStudioSession(setId, userId, docs())).doc;
     } catch {
-      return; // the series is gone (or not this person's): nothing to refresh
+      return null; // the set is gone (or not this person's): nothing to refresh
     }
-    if (!isSetDoc(setDoc)) return;
+    if (!isSetDoc(setDoc)) return null;
+    const collection = isCollectionDoc(setDoc);
+    const parent = collection ? seriesOf(setDoc)?.setId ?? null : null;
     const members = setDoc.set!.members;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const row = await d.store.get(setId, userId);
       const rows = await memberRows(userId, members.map((m) => m.projectId));
-      // The issues could not be read: the page keeps its last good list until the next change.
-      if (!rows) return;
+      // The members could not be read: the page keeps its last good list until the next change.
+      if (!rows) return parent;
       if (!row || !isLiveish(row) || row.status !== 'live' || !row.snapshot || !d.store.patchIf) {
-        // No live series page: no issue may point at it.
-        await writePointers(userId, members, null, 0, rows);
-        return;
+        // No live series page: no issue may point at it (a collection's stories carry no pointer).
+        if (!collection) await writePointers(userId, members, null, 0, rows);
+        return parent;
       }
       const assets = await copyAssets();
       const listed = await listedMembers(userId, members, row.visibility, rows);
-      // A dropped issue's cover (held, unpublished, removed, less public) goes FIRST: a held cover never stays up
-      // because a later step failed.
+      const oldCover = row.snapshot.cover?.render?.asset;
+      // A dropped member's cover (held, unpublished, removed, less public) goes FIRST: a held cover never stays up
+      // because a later step failed. A collection's drawn cover shows every story's face, so it goes too.
       const goneFirst = (row.snapshot.series?.members || [])
         .map((m) => m.cover?.path)
         .filter((p): p is string => !!p && !listed.some((l) => p.startsWith(memberCoverPrefix(row.assetKey!, l.memberId))));
-      if (goneFirst.length) await assets.remove(goneFirst).catch((err) => logger.warn('comic_series_cover_remove_failed', { message: (err as Error)?.message }));
+      const drawnGone = collection && goneFirst.length && isSetCoverPath(row.assetKey!, oldCover?.path) ? coverFiles(oldCover) : [];
+      if (goneFirst.length || drawnGone.length) {
+        await assets.remove([...goneFirst, ...drawnGone]).catch((err) => logger.warn('comic_series_cover_remove_failed', { message: (err as Error)?.message }));
+      }
       const held = coversHeld(row, row.assetKey!);
       for (const p of goneFirst) held.delete(p);
       const written = await copyCovers(assets, row.assetKey!, listed, held);
-      const snapshot = seriesSnapshot(setDoc, listed, { publicationId: String(row.snapshot.id || row.id || 'publication'), publishedAt: row.publishedAt ?? d.now(), rev: row.publishedRev });
-      // The series keeps the text it was published with (it passed the gate then): only the list and cover change.
+      // A collection keeps the words, wrapper and layout it was published with (they passed the gate then); its cover
+      // lines follow the stories listed now, and its cover is drawn again only when the covers it shows changed.
+      let extra: { front?: PublicCollectionFront; cover?: AssetRef } = {};
+      if (collection) {
+        const published = readPublicFront(row.snapshot.series?.front) ?? collectionFront(setDoc, listed);
+        const lines = coverLinesOf(listed.map((l) => ({ projectId: l.memberId, title: l.card.title })), setDoc.set?.hiddenLines);
+        const front: PublicCollectionFront = { ...published, ...(lines.length ? { lines } : {}) };
+        if (!lines.length) delete front.lines;
+        if (front.coverSlug && !listed.some((l) => l.card.slug === front.coverSlug)) delete front.coverSlug;
+        extra = { front, cover: await collectionCover(assets, row.assetKey!, front, listed, drawnGone.length ? undefined : oldCover?.path) };
+      }
+      const snapshot = seriesSnapshot(setDoc, listed, { publicationId: String(row.snapshot.id || row.id || 'publication'), publishedAt: row.publishedAt ?? d.now(), rev: row.publishedRev }, extra);
+      // The set keeps the text it was published with (it passed the gate then): only the list and cover change.
       snapshot.brief = row.snapshot.brief;
       snapshot.cover = { ...snapshot.cover, title: row.snapshot.cover?.title };
+      // A collection that is an issue of a series keeps its link there (the series' own refresh keeps it true).
+      if (collection && row.snapshot.issueOf) snapshot.issueOf = row.snapshot.issueOf;
       const rating = maxRating(listed.map((l) => l.card.rating));
       const card = { ...(row.card as ShareCard) };
       const cover = snapshot.cover.render.asset;
       if (cover) card.coverUrl = d.publicUrl(cover.path);
       else delete card.coverUrl;
+      if (collection) card.description = cleanText(card.description, 600) && !/^(Magazine|Anthology|Treasury|Zine|Family shelf) · \d+ stor/.test(card.description || '') ? card.description : `${collectionLabel(setDoc.set)} · ${storiesWord(listed.length)}`;
       const safety = { ...row.safety, ...(rating ? { rating } : {}) };
       if (!rating) delete safety.rating;
       const ok = await d.store.patchIf(setId, userId, { slug: row.slug!, assetKey: row.assetKey!, updatedAt: row.updatedAt }, { snapshot, card, safety });
@@ -342,9 +456,12 @@ export async function refreshSet(setId: string, userId: string): Promise<void> {
         logger.info('comic_series_refresh_raced', { setId });
         continue;
       }
-      // Copies the new list no longer names (an issue's cover that changed) go now.
-      const keep = new Set(written);
-      const stale = (row.snapshot.series?.members || []).map((m) => m.cover?.path).filter((p): p is string => !!p && !keep.has(p) && !goneFirst.includes(p));
+      // Copies the new list no longer names (an issue's cover that changed), and a drawn cover replaced, go now.
+      const keep = new Set([...written, ...coverFiles(cover)]);
+      const stale = [
+        ...(row.snapshot.series?.members || []).map((m) => m.cover?.path),
+        ...(collection && isSetCoverPath(row.assetKey!, oldCover?.path) && !drawnGone.length ? coverFiles(oldCover) : [])
+      ].filter((p): p is string => !!p && !keep.has(p) && !goneFirst.includes(p));
       if (stale.length) await assets.remove(stale).catch(() => undefined);
       try {
         await d.store.mirrorProject({
@@ -356,22 +473,25 @@ export async function refreshSet(setId: string, userId: string): Promise<void> {
           publishedAt: row.publishedAt ?? null,
           listing: { name: snapshot.brief.title, overview: snapshot.brief.logline || '' },
           contentRating: rating ?? null,
-          series: { setKind: 'series', setCount: listed.length }
+          series: setMirror(collection ? 'collection' : 'series', listed)
         });
       } catch (err) {
         logger.warn('comic_publication_mirror_failed', { projectId: setId, message: (err as Error)?.message });
       }
-      await writePointers(userId, members, row, listed.length, rows);
-      return;
+      if (!collection) await writePointers(userId, members, row, listed.length, rows);
+      return parent;
     }
+    return parent;
   } catch (err) {
     logger.warn('comic_series_refresh_failed', { setId, message: (err as Error)?.message });
+    return null;
   }
 }
 
 /**
- * After an issue's public state changed: its series page and its pointer follow. `doc` is the comic as the caller holds
- * it (the takedown passes none: it is read owner-scoped). A series itself refreshes its own page.
+ * After a comic's public state changed: every set it is in follows (its series and its collections; a collection that
+ * is an issue of a series takes that series along), and so does its own pointer. `doc` is the comic as the caller holds
+ * it (the takedown passes none: it is read owner-scoped). A set itself refreshes its own page (and its series).
  */
 export async function refreshSetsOf(projectId: string, userId: string, doc?: ComicDoc): Promise<void> {
   let current = doc;
@@ -383,10 +503,13 @@ export async function refreshSetsOf(projectId: string, userId: string, doc?: Com
     }
   }
   if (isSetDoc(current)) return refreshSet(projectId, userId);
-  const pointer = seriesOf(current);
-  if (pointer) return refreshSet(pointer.setId, userId);
-  // Not in a series (any more): its own snapshot never keeps a link to one.
-  await dropSeriesLinks([projectId], userId);
+  const sets = setsOf(current);
+  if (!seriesOf(current)) {
+    // Not in a series (any more): its own snapshot never keeps a link to one.
+    await dropSeriesLinks([projectId], userId);
+  }
+  // Collections first, then the series (a series' card of this issue is the issue's own; it does not wait on them).
+  for (const p of [...sets].reverse()) await refreshSet(p.setId, userId);
 }
 
 // ── Readiness and publish ───────────────────────────────────────────────────
@@ -394,11 +517,16 @@ export async function refreshSetsOf(projectId: string, userId: string, doc?: Com
 const visibilityOf = (req?: Pick<PublishRequest, 'visibility'>, row?: PublicationRow | null): 'unlisted' | 'public' =>
   req?.visibility === 'public' || req?.visibility === 'unlisted' ? req.visibility : row && isLiveish(row) ? row.visibility : 'unlisted';
 
-/** A series' readiness: at least one issue live at the asked visibility (or more public), and a title. */
+/**
+ * A set's readiness: at least one member live at the asked visibility (or more public), and a title. A family shelf is
+ * read at link-only, whatever is asked. Every member's state comes back for the owner's studio ("Publish it first").
+ */
 export async function seriesReadiness(ctx: StudioContext, doc: ComicDoc, req?: PublishRequest): Promise<PublishReadiness> {
   const row = await publicationDeps().store.get(ctx.projectId, ctx.userId).catch(() => null);
   const members = doc.set?.members ?? [];
-  const listed = await listedMembers(ctx.userId, members, visibilityOf(req, row));
+  const family = doc.set?.kind === 'collection' && doc.set.family === true;
+  const stories: MemberState[] = [];
+  const listed = await listedMembers(ctx.userId, members, family ? 'unlisted' : visibilityOf(req, row), undefined, stories);
   const source = doc.format?.language || 'en';
   return {
     ok: listed.length > 0,
@@ -408,20 +536,27 @@ export async function seriesReadiness(ctx: StudioContext, doc: ComicDoc, req?: P
     stalePages: [],
     safety: { status: 'cleared', blockedPages: [], reasons: [] },
     languages: [{ lang: source, publishable: true, blocking: [], requested: true }],
-    series: { listed: listed.length, total: members.length }
+    series: { listed: listed.length, total: members.length, stories, ...(family ? { family: true as const } : {}) }
   };
 }
 
-/** Publish or update a series page (the Share sheet's publish and "Also update the series page"). */
+/**
+ * Publish or update a set page: a series (the Share sheet's publish and "Also update the series page") or a collection
+ * (its studio's Publish). A family shelf is published by link only, whatever is asked (never the Library).
+ */
 export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
-  const req = parsePublishRequest(rawReq);
+  const parsed = parsePublishRequest(rawReq);
   const d = publicationDeps();
   takePublishBudget(ctx.userId, d.now());
-  return withLock(ctx, async () => {
+  const outcome = await withLock(ctx, async () => {
     const doc = ctx.session.doc;
-    if (!isSetDoc(doc)) throw new PublishError('BAD_REQUEST', 'That comic isn’t a series.', { status: 400, code: 'BAD_REQUEST' });
+    if (!isSetDoc(doc)) throw new PublishError('BAD_REQUEST', 'That comic isn’t a series or a collection.', { status: 400, code: 'BAD_REQUEST' });
+    const collection = isCollectionDoc(doc);
+    const family = collection && doc.set?.family === true;
+    const req: PublishRequest = family ? { ...parsed, visibility: 'unlisted' } : parsed;
+    const what = collection ? (family ? 'family shelf' : 'collection') : 'series';
     const flags = await d.store.projectFlags(ctx.projectId, ctx.userId);
-    if (!flags.exists) throw new PublishError('NOT_FOUND', "That series doesn't exist or you don't have access to it.", { status: 404, code: 'NOT_FOUND' });
+    if (!flags.exists) throw new PublishError('NOT_FOUND', `That ${what} doesn't exist or you don't have access to it.`, { status: 404, code: 'NOT_FOUND' });
     if (flags.forcedPrivate) throw new PublishError('FORBIDDEN', HELD_MESSAGE, { status: 403, code: 'FORBIDDEN' });
     const existing = await d.store.get(ctx.projectId, ctx.userId);
     const live = isLiveish(existing) ? existing : null;
@@ -431,38 +566,52 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
     const listed = await listedMembers(ctx.userId, doc.set!.members, req.visibility);
     if (!listed.length) {
       const where = req.visibility === 'public' ? 'to the Library' : 'with a link';
-      throw new PublishError('NOT_READY', `Publish an issue ${where} first: a series page lists only issues that are published at least as widely as it is.`, {
+      const message = collection
+        ? `Publish a story ${where} first: a ${what} lists only stories that are published at least as widely as it is.`
+        : `Publish an issue ${where} first: a series page lists only issues that are published at least as widely as it is.`;
+      throw new PublishError('NOT_READY', message, {
         status: 422,
         code: 'NOT_READY'
       });
     }
-    // The series' own words (its title and logline) pass the same text check as every published word (platform-paid).
+    // The set's own words (its title and logline; a collection's masthead, issue line and editor's note) pass the same
+    // text check as every published word (platform-paid; publishableText).
     const gate = await d.gate(ctx, doc, { pageIds: [], includeCover: false, languages: [source] });
     if (gate.text?.status === 'blocked' || gate.text?.status === 'over_rating') {
-      throw new PublishError('SAFETY_BLOCKED', "Some of the series' words don't fit the content rules, so it can't be published yet. Edit its title or line and try again.", {
+      throw new PublishError('SAFETY_BLOCKED', `Some of the ${what}'s words don't fit the content rules, so it can't be published yet. Edit ${collection ? 'its words' : 'its title or line'} and try again.`, {
         status: 422,
         code: 'SAFETY_BLOCKED',
         details: { text: true, reasons: gate.text.reasons || [] }
       });
     }
     if (gate.text?.status !== 'pass' || gate.status === 'needs_check') {
-      throw new PublishError('NOT_AVAILABLE', 'Safety checks are unavailable right now, so nothing was published — your series stays private. Try again in a few minutes.', { status: 503, code: 'NOT_AVAILABLE' });
+      throw new PublishError('NOT_AVAILABLE', `Safety checks are unavailable right now, so nothing was published — your ${what} stays private. Try again in a few minutes.`, { status: 503, code: 'NOT_AVAILABLE' });
     }
 
     const now = d.now();
     const assetKey = fresh ? d.newAssetKey() : live!.assetKey;
     const publicationId = existing?.id || crypto.randomUUID();
-    const assets = { copyObject: ctx.assets.copyObject.bind(ctx.assets), remove: ctx.assets.remove.bind(ctx.assets) };
+    const assets: CopyAssets = {
+      copyObject: ctx.assets.copyObject.bind(ctx.assets),
+      remove: ctx.assets.remove.bind(ctx.assets),
+      loadDataUrl: ctx.assets.loadDataUrl.bind(ctx.assets),
+      putObject: ctx.assets.putObject.bind(ctx.assets)
+    };
     // An Update under the same key reuses the covers the page already holds (their names are fixed by issue and source).
     const written = await copyCovers(assets, assetKey, listed, fresh ? undefined : coversHeld(live, assetKey));
-    const snapshot = seriesSnapshot(doc, listed, { publicationId, publishedAt: now, rev: doc.rev });
+    // A collection: its front (wrapper, words, cover lines, layout) and its cover, drawn from the copies just made.
+    const front = collection ? collectionFront(doc, listed) : undefined;
+    const oldCover = !fresh ? live?.snapshot?.cover?.render?.asset : undefined;
+    const setCover = front ? await collectionCover(assets, assetKey, front, listed, oldCover?.path) : undefined;
+    if (setCover && isSetCoverPath(assetKey, setCover.path) && setCover.path !== oldCover?.path) written.push(...coverFiles(setCover));
+    const snapshot = seriesSnapshot(doc, listed, { publicationId, publishedAt: now, rev: doc.rev }, front ? { front, cover: setCover } : {});
     const rating = maxRating(listed.map((l) => l.card.rating));
     const showCreator = youngCreatorOf(ctx.caps) ? false : req.showCreator ?? existing?.showCreator ?? PUBLISH_DEFAULTS.showCreator;
     const creator = showCreator ? await d.store.publicUsername(ctx.userId) : undefined;
     const card = buildShareCard({ doc, snapshot, languages: [source], publicUrl: d.publicUrl, og: {}, ...(creator ? { creator } : {}) });
-    card.kindLabel = 'Series';
+    card.kindLabel = collection ? collectionLabel(doc.set) : 'Series';
     card.pageCount = 0;
-    if (!card.description) card.description = `Series · ${issuesWord(listed.length)}`;
+    if (!card.description) card.description = collection ? `${collectionLabel(doc.set)} · ${storiesWord(listed.length)}` : `Series · ${issuesWord(listed.length)}`;
     const row: PublicationRow = {
       id: publicationId,
       projectId: ctx.projectId,
@@ -513,23 +662,32 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
         publishedAt: now,
         listing: { name: snapshot.brief.title, overview: snapshot.brief.logline || '' },
         contentRating: rating ?? null,
-        series: { setKind: 'series', setCount: listed.length }
+        series: setMirror(collection ? 'collection' : 'series', listed)
       });
     } catch (err) {
       logger.warn('comic_publication_mirror_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
-    // Old copies under the same key that the new list no longer names; a republished suspension drops its old key.
+    // Old copies under the same key that the new list no longer names (a replaced drawn cover too); a republished
+    // suspension drops its old key.
     if (live && !fresh) {
-      const keep = new Set(written);
-      const stale = (live.snapshot?.series?.members || []).map((m) => m.cover?.path).filter((p): p is string => !!p && p.startsWith(`pub/${assetKey}/`) && !keep.has(p));
+      const keep = new Set([...written, ...coverFiles(cover)]);
+      const stale = [...(live.snapshot?.series?.members || []).map((m) => m.cover?.path), ...(isSetCoverPath(assetKey, oldCover?.path) ? coverFiles(oldCover) : [])]
+        .filter((p): p is string => !!p && p.startsWith(`pub/${assetKey}/`) && !keep.has(p));
       if (stale.length) await ctx.assets.remove(stale).catch(() => undefined);
     } else if (live && live.assetKey !== assetKey) {
       await ctx.assets.removePrefix(`pub/${live.assetKey}/`).catch(() => undefined);
     }
     const ops = mirrorOps(ctx.session.doc, row);
     if (ops.length) ctx.session.commit(ops, { origin: 'job', label: 'Publish' });
-    await writePointers(ctx.userId, doc.set!.members, row, listed.length);
-    logger.info('comic_series_published', { projectId: ctx.projectId, visibility: row.visibility, issues: listed.length, update: !!live });
+    if (!collection) await writePointers(ctx.userId, doc.set!.members, row, listed.length);
+    logger.info(collection ? 'comic_collection_published' : 'comic_series_published', { projectId: ctx.projectId, visibility: row.visibility, members: listed.length, update: !!live, family });
     return { view: await buildView(ctx, ctx.session.doc, row, { stats: false }), blockers: [], firstTime: !live };
   });
+  // A collection that is an issue of a series: the series' card of it follows (outside this set's lock).
+  const parent = isCollectionDoc(ctx.session.doc) ? seriesOf(ctx.session.doc) : null;
+  if (parent) await refreshSet(parent.setId, ctx.userId);
+  return outcome;
 }
+
+/** The same publish by its PUB-3 name (a series or a collection). */
+export const publishSet = publishSeries;

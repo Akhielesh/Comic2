@@ -30,6 +30,7 @@ import { releaseLookOf, releaseLookOps, releaseLookWords, sameReleaseLook, type 
 import { titleIdeas } from '../../../../shared/comic/finish.js';
 import { commitGuarded } from './lettering.js';
 import { isSetDoc, nextIssueCardLabel, seriesOf } from '../../../../shared/comic/release/set.js';
+import { makeCollectionTool } from '../sets/collectionTool.js';
 
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const langName = (l: string) => languageSpec(l)?.english || l;
@@ -93,7 +94,8 @@ export const publishPromptRules = (young = false): string =>
     young
       ? '- COPY: words on a cover or a card name a character, a place or a moment from THIS book; short, plain words; no sales words, no links, @names or prices; nothing from the last part of the story. Call propose_release_copy first; design_release refuses a line that breaks these rules.'
       : '- COPY: words on a cover or a card name a character, a place or a moment from THIS book; no hype or sales words ("epic", "must-read"); no links, @names or prices; no spoilers from the last 40% of the story. Call propose_release_copy for the facts and offer at most 3 lines; design_release refuses a line that breaks these rules.',
-    '- SERIES (start_next_issue, add_to_series — free cards): "make a part 2", "what happens next?" once the book is done → start_next_issue (one card, no question). You never start an issue yourself; the person taps.'
+    '- SERIES (start_next_issue, add_to_series — free cards): "make a part 2", "what happens next?" once the book is done → start_next_issue (one card, no question). You never start an issue yourself; the person taps.',
+    '- COLLECTIONS (make_collection — a free card): "make a magazine of my three dragon comics", "a book of all my stories", "a shelf for grandma" → make_collection {query, kind} (one card, no question; kind family for a family shelf). You never make it yourself; the person taps.'
   ].join('\n');
 
 const str = (v: unknown, max = 40): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -532,7 +534,10 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
     }
   );
 
-  return [publishComic, getShareLink, unpublishComic, updatePublicationTool, designRelease, proposeReleaseCopy, startNextIssueTool, addToSeriesTool];
+  // ── PUB-3: collections (one free card; the person's tap makes it) ──
+  const makeCollection = makeCollectionTool(ctx, turn, kidsWords);
+
+  return [publishComic, getShareLink, unpublishComic, updatePublicationTool, designRelease, proposeReleaseCopy, startNextIssueTool, addToSeriesTool, makeCollection];
 }
 
 export const publishToolGroup: ToolGroup = {
@@ -553,6 +558,7 @@ export const publishToolGroup: ToolGroup = {
     design_release: 'Changing the release look…',
     propose_release_copy: 'Reading the book for release lines…',
     start_next_issue: 'Preparing the next issue card…',
-    add_to_series: 'Preparing the series card…'
+    add_to_series: 'Preparing the series card…',
+    make_collection: 'Finding your stories…'
   }
 };

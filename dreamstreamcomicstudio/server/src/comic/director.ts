@@ -350,7 +350,7 @@ function summaryBody(doc: ComicDoc, compact: boolean, book = ''): string {
   lines.push(`Title: ${clip(b.title, 120) || '(untitled)'}${b.logline ? ` | Logline: ${clip(b.logline, 240)}` : ''}`);
   if (b.premise) lines.push(`Premise: ${clip(b.premise, 600)}`);
   // PUB-2: an issue of a series knows the story so far (a ≤ 60-word tail; the writer gets the whole line).
-  const series = doc.memberOf?.[0];
+  const series = doc.memberOf?.find((p) => p.kind === 'series');
   if (series) {
     const words = (series.soFar || '').split(/\s+/).filter(Boolean);
     const tail = words.length > 60 ? `…${words.slice(-60).join(' ')}` : words.join(' ');
@@ -491,6 +491,9 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
     case 'next_issue':
       // PUB-2: the series card (free; the person's tap does the work).
       return `[offered: ${card.mode === 'series' ? 'make it a series' : nextIssueCardLabel(card).toLowerCase()} (free, one tap)${tail}]`;
+    case 'collection':
+      // PUB-3: the collection card (free; the person's tap makes it). Its stories by title, and the masthead ideas.
+      return `[offered to make a ${card.wrapper} of ${card.stories.map((st) => `"${st.title}"`).join(', ')}${card.mastheads.length ? ` with masthead ideas: ${card.mastheads.join(' / ')}` : ''} (free, one tap)${tail}]`;
     case 'release_look': {
       // PUB-1: a free release-look change (design_release), in catalog words and the person's own short lines.
       const before = releaseLookWords(normalizeReleaseLook(card.before)) || 'the default look';

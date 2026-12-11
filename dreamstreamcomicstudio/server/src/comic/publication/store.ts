@@ -82,12 +82,16 @@ export interface PatchExpect {
  * Written or deleted EXPLICITLY on every mirror, so a value a client forged on its own private row never survives a publish.
  */
 export interface SeriesMirror {
-  setKind?: 'series';
+  setKind?: 'series' | 'collection';
   setCount?: number;
+  /** PUB-3: the members a set page lists now, by slug and number (the Library folds issues and labels them from it). */
+  setMembers?: { s: string; n: number }[];
   seriesSlug?: string;
   issueN?: number;
 }
-export const SERIES_MIRROR_KEYS = ['setKind', 'setCount', 'seriesSlug', 'issueN'] as const;
+export const SERIES_MIRROR_KEYS = ['setKind', 'setCount', 'setMembers', 'seriesSlug', 'issueN'] as const;
+/** At most this many members are mirrored onto a set's listing row (a series holds up to 100). */
+const SET_MEMBERS_MIRROR_MAX = 100;
 
 /** The published listing text (source language) a public gallery row shows. */
 export interface PublishedListing {
@@ -457,9 +461,14 @@ export function mirrorState(
   // PUB-2: the series keys are the server's alone: set from this publish, or removed (a forged one never survives).
   for (const key of SERIES_MIRROR_KEYS) delete state[key];
   const s = m.series;
-  if (s?.setKind === 'series') {
-    state.setKind = 'series';
+  if (s?.setKind === 'series' || s?.setKind === 'collection') {
+    state.setKind = s.setKind;
     if (Number.isInteger(s.setCount) && (s.setCount as number) >= 0) state.setCount = s.setCount;
+    const members = (Array.isArray(s.setMembers) ? s.setMembers : [])
+      .filter((x) => !!x && typeof x.s === 'string' && SLUG_RE.test(x.s) && Number.isInteger(x.n) && x.n >= 1 && x.n <= 100)
+      .slice(0, SET_MEMBERS_MIRROR_MAX)
+      .map((x) => ({ s: x.s, n: x.n }));
+    if (members.length) state.setMembers = members;
   }
   if (s?.seriesSlug && SLUG_RE.test(s.seriesSlug) && Number.isInteger(s.issueN) && (s.issueN as number) >= 1) {
     state.seriesSlug = s.seriesSlug;

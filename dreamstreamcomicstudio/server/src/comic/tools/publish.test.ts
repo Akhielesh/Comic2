@@ -40,7 +40,7 @@ describe('publish tool group', () => {
     expect(publishToolGroup.when!(testContext(undrawn), createDirectorTurn())).toBe(false);
     const { ctx, tools } = toolsFor(drawn());
     expect(publishToolGroup.when!(ctx, createDirectorTurn())).toBe(true);
-    expect(Object.keys(tools).sort()).toEqual(['add_to_series', 'design_release', 'get_share_link', 'propose_release_copy', 'publish_comic', 'start_next_issue', 'unpublish_comic', 'update_publication']);
+    expect(Object.keys(tools).sort()).toEqual(['add_to_series', 'design_release', 'get_share_link', 'make_collection', 'propose_release_copy', 'publish_comic', 'start_next_issue', 'unpublish_comic', 'update_publication']);
     for (const t of Object.values(tools)) {
       expect(t.cost).toBe('free');
       expect(t.spec.function.description.startsWith('FREE — ')).toBe(true);
