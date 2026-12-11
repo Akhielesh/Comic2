@@ -142,6 +142,13 @@ export const LAYOUT_RULE =
 /** A book whose pages can be laid out here (not a handmade book, and something to lay out). */
 const layoutable = (doc: ComicDoc): boolean => !doc.handmade && doc.pages.some((p) => p.panels.length > 0);
 
+/**
+ * The layout and design tools' answer with composed pages off. The group never offers them then; this is the second
+ * lock, because the tools commit through the conflict guard, which does not ask the sanitizer, and a family set that
+ * way would leave a book whose Change button the person's own sanitizer refuses.
+ */
+export const LAYOUTS_OFF = "Page layouts and page designs aren't on for this account yet, so the pages stay as they are.";
+
 const pageByN = (doc: ComicDoc, n: number | undefined): Page | undefined => (n === undefined ? undefined : doc.pages.find((p) => p.n === n));
 
 /** The page numbers a call names: `pages` (a list or one number) or `page`. */
@@ -207,6 +214,7 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       required: ['pages']
     },
     (args) => {
+      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const ns = pageNumbers(args);
@@ -260,6 +268,7 @@ export function shuffleLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
     'Another layout for ONE undrawn page (the next best for its moment). Instant, with Undo.',
     { type: 'object', properties: { page: { type: 'integer', description: 'The page number.' } }, required: ['page'] },
     (args) => {
+      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const page = pageByN(doc, intArg(args.page));
@@ -289,6 +298,7 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
       }
     },
     (args) => {
+      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const family = (LAYOUT_FAMILY_IDS as readonly string[]).includes(String(args.family)) ? (args.family as LayoutFamilyId) : undefined;
@@ -398,6 +408,7 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
       }
     },
     (args) => {
+      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       if (!designable(doc))
         return doc.handmade ? 'This book is drawn by hand, page by page, so its pages keep their own design.' : 'A webtoon scrolls as one long strip, so it has no page design.';
@@ -461,8 +472,11 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
 
 /** A turn that names one panel of a drawn page. */
 const panelFixTurn = (doc: ComicDoc, text: string): boolean => hasDrawnPage(doc) && PANEL_FIX_HINT_RE.test(text);
-/** A turn about page layouts on a book that has some. */
-const layoutTurn = (doc: ComicDoc, text: string): boolean => layoutable(doc) && isLayoutTurn(text);
+/** A turn about page layouts on a book that has some, with composed pages on (off, the sanitizer refuses every new layout,
+ *  and a family committed through the guard would leave a book the person's own controls cannot change). */
+const layoutTurn = (ctx: StudioContext, text: string): boolean => composedPagesOn(ctx.caps) && layoutable(ctx.session.doc) && isLayoutTurn(text);
+/** The layout half for a turn that names no half (the group seated some other way): the book's layouts, flag on. */
+const layoutHalfOn = (doc: ComicDoc, caps: StudioContext['caps'] | undefined): boolean => composedPagesOn(caps) && layoutable(doc);
 /** A turn about the page design (or naming a Studio Original) on a book that can wear one, with composed pages on. */
 const designTurn = (ctx: StudioContext, text: string): boolean =>
   composedPagesOn(ctx.caps) && designable(ctx.session.doc) && (isDesignTurn(text) || !!kitTitleIn(text));
@@ -489,9 +503,9 @@ type Halves = { fix: boolean; layout: boolean; design: boolean };
 const groupHalves = (ctx: StudioContext, text: string): Halves => {
   const doc = ctx.session.doc;
   const fix = panelFixTurn(doc, text);
-  const layout = layoutTurn(doc, text);
+  const layout = layoutTurn(ctx, text);
   const design = designTurn(ctx, text);
-  return fix || layout || design ? { fix, layout, design } : { fix: hasDrawnPage(doc), layout: layoutable(doc), design: false };
+  return fix || layout || design ? { fix, layout, design } : { fix: hasDrawnPage(doc), layout: layoutHalfOn(doc, ctx.caps), design: false };
 };
 /** The halves offered on the context's current turn, so the prompt rules name only tools the turn carries. */
 const offeredHalves = new WeakMap<StudioContext, Halves>();
@@ -509,7 +523,7 @@ export const layoutToolGroup: ToolGroup = {
   id: 'layout',
   priority: 40,
   when: (ctx, turn) =>
-    panelFixTurn(ctx.session.doc, turn.userText || '') || layoutTurn(ctx.session.doc, turn.userText || '') || designTurn(ctx, turn.userText || ''),
+    panelFixTurn(ctx.session.doc, turn.userText || '') || layoutTurn(ctx, turn.userText || '') || designTurn(ctx, turn.userText || ''),
   tools: (ctx, turn) => {
     const halves = groupHalves(ctx, turn.userText || '');
     offeredHalves.set(ctx, halves);
@@ -521,21 +535,16 @@ export const layoutToolGroup: ToolGroup = {
     ];
   },
   promptRules: (doc, ctx) => {
-    const halves = (ctx ? offeredHalves.get(ctx) : undefined) ?? { fix: hasDrawnPage(doc), layout: layoutable(doc), design: false };
+    const halves = (ctx ? offeredHalves.get(ctx) : undefined) ?? { fix: hasDrawnPage(doc), layout: layoutHalfOn(doc, ctx?.caps), design: false };
     return [halves.fix ? FIX_PANEL_RULE : '', halves.layout ? LAYOUT_RULE : '', halves.design ? PAGE_DESIGN_RULE : ''].filter(Boolean).join('\n') || undefined;
   },
-  // The lines follow the halves tools() offered this turn (the toolset asks for the tools first): the design line only
-  // with set_page_design, so with composed pages off the chat's context names no page design. A turn the group was
-  // never asked about (tests, a lone summary) reads the words alone.
+  // The lines follow the halves tools() offered this turn (the toolset asks for the tools first): the layout lines only
+  // with the layout tools and the design line only with set_page_design, so with composed pages off the chat's context
+  // names neither. A turn the group was never asked about (a lone summary, which sees no caps) names neither too.
   summaryLines: (doc, turn) => {
     const offered = turn ? turnHalves.get(turn) : undefined;
-    if (offered) return [...(offered.layout ? layoutSummaryLines(doc) : []), ...(offered.design ? [designSummaryLine(doc)] : [])];
-    const text = turn?.userText || '';
-    const design = designable(doc) && (isDesignTurn(text) || !!kitTitleIn(text));
-    const fix = panelFixTurn(doc, text);
-    const layout = layoutTurn(doc, text);
-    const layoutHalf = fix || layout || design ? layout : layoutable(doc);
-    return [...(layoutHalf ? layoutSummaryLines(doc) : []), ...(design ? [designSummaryLine(doc)] : [])];
+    if (!offered) return [];
+    return [...(offered.layout ? layoutSummaryLines(doc) : []), ...(offered.design ? [designSummaryLine(doc)] : [])];
   },
   activity: {
     fix_panel: 'Fixing a panel',

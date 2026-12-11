@@ -14,7 +14,7 @@ The Panel sheet (`components/comicstudio/layout/direct/`) is the one surface. It
 
 | Where | How it opens |
 |---|---|
-| Pages board | A drawn page card's **Change a panel** (it replaced dr-panelfix's "Fix a panel"). A target over **every** panel (the checked rectangle where `panelEditBounds` has one, otherwise the best rectangle the page knows, `panelBoxesFor`); a tap opens the sheet beside it. Escape on a target leaves pick mode with focus back on the button. |
+| Pages board | A drawn page card's **Change a panel** (it replaced dr-panelfix's "Fix a panel"). A target over **every** panel (the checked rectangle where `panelEditBounds` has one, shown on its frame on a page shown in its frames via `panelShownBox`; otherwise the best rectangle the page knows, `panelBoxesFor`); a tap opens the sheet beside it. Escape on a target leaves pick mode with focus back on the button. |
 | Page editor | Each panel's Camera `<details>` became one **Camera, mood and people** button (with the shot, angle and mood in words beside it). It opens the sheet beside the button; focus goes back to it on close. |
 | Storyboard reader | The panel caption's sheet keeps the beat and lines and gains **Direct this panel** where the studio's own controller is at hand (the owner's Read tab). The sheet's body is drawn inside the reader, so its keys never turn the page. Every pick on a planned panel is free. |
 

@@ -1,6 +1,6 @@
 // "Change a panel" on a drawn page card (docs/features/direct.md, VIS-1): a layer over the page's art with one target
-// per panel (where its edges are checked, the checked rectangle; otherwise the best rectangle the page knows,
-// panelBoxesFor). Tapping one opens that panel's Panel sheet beside it (a popover; a bottom sheet on phones, a side
+// per panel (where its edges are checked, the checked rectangle, shown on its frame on a page shown in its frames;
+// otherwise the best rectangle the page knows, panelBoxesFor). Tapping one opens that panel's Panel sheet beside it (a popover; a bottom sheet on phones, a side
 // sheet on touch tablets): camera, mood and people as pictures, and the quick fixes as its Fix tab. A panel whose edges
 // are not checked can still be directed (every pick is free); its sheet says why it can't be redrawn on its own and
 // offers "Open the page" to mark an area there.
@@ -12,7 +12,7 @@ import { cn } from '../../../lib/utils';
 import type { Page } from '../../../shared/comic/doc';
 import type { DirectTab } from '../../../shared/comic/direct/profile';
 import type { PriceBook } from '../../../shared/comic/modelLock';
-import { panelEditBounds } from '../../../shared/comic/panelEdit';
+import { panelEditBounds, panelShownBox } from '../../../shared/comic/panelEdit';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { FOCUS_RING, Z } from '../../chat/studioDesign';
 import type { StudioController } from '../types';
@@ -47,7 +47,9 @@ const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, onClose, 
   const targets = page.panels
     .map((panel, i) => {
       const bounds = panelEditBounds(page, panel.n);
-      const box = bounds.ok ? bounds.box : boxes[i];
+      // A checked panel on a page shown in its frames: the target sits on the frame (what the card shows), not on the
+      // cut of the drawing. An unchecked one sits on the best rectangle the page knows (its frame there too).
+      const box = bounds.ok ? panelShownBox(page, panel.n, bounds.box) : boxes[i];
       return box ? { panel, box, checked: bounds.ok } : null;
     })
     .filter((t): t is NonNullable<typeof t> => !!t);

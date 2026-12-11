@@ -47,41 +47,45 @@ you already have become looks for free, and the Studio Originals' looks can star
 | #330 | Maintenance and hardening: a share link opens only a comic owned by the person who made it; new invite codes are longer (codes already handed out still work); stricter checks on admin search, tokens and outbound fetches (HTTPS only, so three small chat tools with no HTTPS source are retired: number facts, university lookup and people in space); email buttons open only DreamStream's own sites; accurate privacy and baby-monitor wording; the boarding pass draws its QR code on the device; a pinned Node runtime with a build check; crypto hygiene guards in CI. SQL waiting to be applied, in order: `server/sql/comic_shares.sql`, then `server/sql/mcp_servers.sql`. |
 | #332 | Customization release 1, a Director that talks your way and asks less: one "Plan of work" card with one Approve that then runs every step without polling; the true price on every button that spends; four Director voices (young, simple, balanced, detailed); "Picked for you" cards that change a choice free, with Undo; a receipt with Undo under every reply that changed the comic; a studio and My comics that keep their room on narrow screens. No SQL. |
 | #333, #334 | Customization release 2, make my comic in two taps: Read to me in every reader, on the device and free; the right book for its reader (a bedtime story becomes a 4-page picture book on its own); a Simple start that ends on one Book card and one "Make it!"; typing help on the device that never touches names; the whole plan readable in the real reader before anything is drawn; a premiere when the book is finished, with Meet the cast. #334 gave one slow word-list test its own time limit. No SQL. |
+| #335 | Customization release 3, your drawings lead: a person's own drawings can set the look of their comic and go with every page; one small paid read turns them into words on a Look card corrected with taps; every page is measured for the same hand, page 1 first; any picture from your own comics can become the look, a character or a place; the nine Studio Originals offer "Use this look" and "Start a comic like this". No SQL. |
 
-## In this release (customization release 3: your drawings lead)
+## In this release (customization release 4: Originals-grade layouts)
 
 | Package | What the person sees |
 | --- | --- |
-| Your drawings lead | A person's drawings can become the look of their comic: from the message box's offer, by saying "like my drawings", from a drawing sent with no purpose, or with "Draw like these" on the new Your drawings tile. Up to three drawings go with every page, sheet, cover and edit, on every model, and nothing replaces them unless the person asks. "Exactly like mine" or "Inspired by them", star, hide and remove are free, with Undo. Measuring the drawings is free; the extra pictures sit on the plan's existing line. A kill switch can turn it all off. |
-| What I learned from your drawings | One small paid read turns the drawings into words: a row of the one Approve for a new comic, or a direct ask that states its cost; reading the same drawings again is free. The Look card shows the look's name, its colours and one row per trait, each corrected with taps, free, with Undo. Words describe the marks, never the maker. Young creators get a kids' card. New comic now holds 8 drawings (the Simple start keeps 6). |
-| Same hand on every page | Each saved page is measured for free and says "Same hand" or "Drifting", with what moved. A run draws page 1 first and pauses the rest only on a measured miss in "Exactly like mine"; Keep going needs no second Approve, and nothing is redrawn on its own ("Redraw closer" states its cost). Figures in the drawings join the cast exactly as drawn, free. |
-| Use what's already yours | "Use a look from…" opens the person's own comics and images: any picture becomes the look, a character or a place, free, with Undo, and the Director can find one when asked. When a rule keeps a picture out (another member's comic, a rating above this comic, a photo as a style, a web link), one sentence says why and the closest looks are offered. |
-| Studio Originals as looks | Each of the nine published Studio Originals carries its real look (settings, props and textures from its own pages, never faces, figures or lettering). Signed-in readers get "Start a comic like this" and "Use this look" on the Library card and at the end of the reader; "Mix with my drawings" tags each trait with its source. Shared and public readers stay read-only. Six presets with sample art gain "Use this look" for admins first. |
+| Fix one panel | Tap a drawn panel for quick fixes (hands, match the character sheet, closer, brighter, expression, or say what is wrong); only that panel is redrawn, in the same hand, with its cost stated, Undo and History. |
+| Every page laid out for its moment | The Director picks each page's layout from a catalog modelled on the Studio Originals and says why; the Layout sheet and the page family are free to change, with Undo, and no two pages in a row look the same. |
+| Drawn to the layout | Pages are drawn into their planned frames and checked honestly (fits, loose or off); "Make panels editable" is free. Starts with admins and widens once its paid check has run. |
+| Shape it by hand | Layout mode in the page editor: gutters, corners, slants, edges and shadows by hand, an honest word on whether the art still fits, and "Redraw page 3 to fit" when it does not. |
+| Page designs | Paper, margins, words outside the art, book type, speaker tags, running heads and page numbers, chosen from real mini-pages of your own page. |
+| The Originals' page designs | "Use this page design" on the Library card and at the end of the reader, a From the Library row in the Page design sheet, and the Director can set one when asked. |
 
 No SQL.
 
 ## Building now
 
-**Customization release 4: Originals-grade layouts** builds next, from production once release 3 merges.
+Three lanes build at the same time (the owner asked for speed; each package now gets one combined review instead of two, and every release still passes the full checks before it ships):
+
+- **Read, languages and coming back** (ships next): a real Table read, where a cast of AI voices performs the finished script, made only after the person sees its cost and taps Approve; the app stays in English while a comic's lettering changes language, and readers still choose the language they read in; coming back to a tab or the phone app is seamless, with no resync storm and no false errors, and running work picks up where it was.
+- **Customization release 5: Direct it with pictures.**
+- **Customization release 7: Publishing and editions** (it needs only releases 1 to 4).
+
+An iOS app is being built alongside; its contract with this codebase is in `docs/ios/`.
 
 ## Next
 
-The customization programme ships as eight releases, in this order, each one built from production after the one before
-it merges; releases 1 and 2 have shipped and release 3 is in this release. Editions needs only releases 1 to 4, so it
-may build alongside 5 and 6. The earlier Wave 2 items (the agent and Approve; the Director sees and finishes; finish and
-feel) are placed inside these releases.
+Releases 1 to 3 have shipped, release 4 is in this release, and 5 and 7 are building. The earlier Wave 2 items (the
+agent and Approve; the Director sees and finishes; finish and feel) are placed inside these releases.
 
-4. **Originals-grade layouts.** Fixing one panel without redrawing the page. Page designs like the Studio Originals
-   (splashes, insets, wide and tall frames), chosen per page so no two pages in a row look the same; a Picture book
-   design for young makers. Existing comics keep their layout.
 5. **Direct it with pictures.** A Panel sheet to change a panel by pointing at it, sound words and effects by tap or by
    asking, and the Director looks at the art when asked.
 6. **Point, sketch and pose.** One motion and haptics grammar, then sketching over a panel and posing figures to guide
-   a redraw.
+   a redraw. Builds on release 5 once it ships.
 7. **Publishing and editions.** Series and collections, issue and set covers with lettered titles, magazine-style
    editions, a keepsake print edition (handmade books included), and scheduled releases.
-8. **Studio reach.** Talking to the Director while it works, picking a running turn back up after a reload or a
-   crash, a Director dock in the thumb zone on phones, a first-comic coach, and Chat and Comic Studio as one.
+8. **Studio reach.** Talking to the Director while it works, a Director dock in the thumb zone on phones, a first-comic
+   coach, waiting out a model outage without polling, and Chat and Comic Studio as one. (Picking a running turn back up
+   after a reload moved into "Read, languages and coming back".)
 
 **After the customization releases**
 
