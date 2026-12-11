@@ -4,6 +4,9 @@ An iOS app for DreamStream is being built alongside the web app. This file is th
 build against: the web app and backend in this repository, and the iOS app. Change it by pull request. When the two
 sides disagree, write both positions under "Open questions" in [COORDINATION.md](COORDINATION.md) and the owner decides.
 
+The experience plan, [EXPERIENCE.md](EXPERIENCE.md), sets the bar every screen meets and the order of work; this file
+stays the wire contract (routes, bridge messages, rules).
+
 ## 1. Rules the iOS app keeps, exactly as the web app does
 
 These are product rules, not web details. An iOS build that breaks one does not ship.
@@ -135,7 +138,7 @@ Web plans to ship the verification page, comics session handoff, Studio bridge c
 | Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
 | User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
 
-Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. The owner approved the browser-sheet Google flow on 2026-12-11. GOOG-1 proposes an app-bound, single-use grant returned through `ASWebAuthenticationSession`; enable the native button when Google status reports `native: true`. [GOOG-1 proposal](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) Sign in with Apple depends on the configured keys.
+Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. The owner approved the browser-sheet Google flow on 2026-12-11. GOOG-1 proposes an app-bound, single-use grant returned through `ASWebAuthenticationSession`; the planned native sheet offers Google only when Google status reports `native: true` and Sign in with Apple is also available. [GOOG-1 proposal](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) Sign in with Apple depends on the configured keys.
 
 **Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
 
