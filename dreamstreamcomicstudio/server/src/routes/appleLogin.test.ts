@@ -184,6 +184,17 @@ describe("the iOS app's exchange", () => {
     expect((await post('native', body, null)).status).toBe(503);
     expect(f.issue).not.toHaveBeenCalled();
   });
+  it('the profile step answers 410 once its grant has expired or been used, and 409 identity-mismatch as /native does (the iOS contract)', async () => {
+    f.read.mockResolvedValueOnce(null);
+    const gone = await post('native/complete', { grant, nonce, profile }, null);
+    expect(gone.status).toBe(410);
+    expect(await gone.json()).toEqual({ message: 'This sign-in has expired. Continue with Apple again.' });
+    f.read.mockResolvedValue({ ...stored, data: native });
+    f.issue.mockRejectedValueOnce(new AppleLoginAccountError('identity-mismatch', 'Please sign in with the email address currently associated with your DreamStream account.'));
+    const mismatch = await post('native/complete', { grant, nonce, profile }, null);
+    expect(mismatch.status).toBe(409);
+    expect((await mismatch.json()).code).toBe('identity-mismatch');
+  });
   it('turns an account refusal into its code', async () => {
     f.native.mockResolvedValue(native); f.resolve.mockResolvedValue('bound');
     f.issue.mockRejectedValueOnce(new AppleLoginAccountError('identity-mismatch', 'Use your existing two-step sign-in to access this account.'));

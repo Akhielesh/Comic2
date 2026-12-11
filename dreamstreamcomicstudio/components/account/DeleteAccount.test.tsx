@@ -84,8 +84,35 @@ describe('the sheet', () => {
 
   it('young creators are asked to fetch a grown-up first', async () => {
     openSheet({ young: true });
+    const dialog = await screen.findByRole('dialog', { name: /Delete your account/ });
     expect(await screen.findByText('Ask a grown-up before you do this.')).toBeTruthy();
     expect(screen.getByText(/All your comics, drawings and photos/)).toBeTruthy();
+    // The first thing read, and the first thing a screen reader says with the title: the dialog's description.
+    const describedBy = dialog.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toBe('Ask a grown-up before you do this.');
+    const text = dialog.textContent ?? '';
+    expect(text.indexOf('Ask a grown-up')).toBeGreaterThan(-1);
+    expect(text.indexOf('Ask a grown-up')).toBeLessThan(text.indexOf('You’ll be signed out'));
+  });
+
+  it('everyone else hears what happens at once with the title', async () => {
+    openSheet();
+    const dialog = await screen.findByRole('dialog', { name: 'Delete your account?' });
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toMatch(/signed out everywhere/);
+    expect(dialog.textContent).not.toMatch(/Ask a grown-up/);
+  });
+
+  it('takes the word typed in full width (an IME in full-width mode) and sends it as typed', async () => {
+    openSheet();
+    const button = await screen.findByRole('button', { name: 'Delete my account' });
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'ＤＥＬＥＴＥ' } });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    api.post.mockResolvedValue(SCHEDULED);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(api.post).toHaveBeenCalledWith('/api/account/deletion', { confirm: 'ＤＥＬＥＴＥ' }, { expectedAccountId: 'acct-1' });
   });
 
   it('needs the typed word, then deletes, signs out everywhere and hands back', async () => {
@@ -154,6 +181,64 @@ describe('welcome back during the 30 days', () => {
     render(<AccountDeletionGate />);
     expect(await screen.findByRole('dialog', { name: 'Your account is set to be deleted on January 9, 2027' })).toBeTruthy();
     expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed read is still owed: the choice appears at the next return to the tab, never on a timer', async () => {
+    // A sleeping backend, a 429 or a dropped connection at sign-in: nothing shows, and no banner …
+    api.get.mockRejectedValueOnce(new ApiError('Too many requests', 429));
+    const { container } = render(<AccountDeletionGate view="dashboard" />);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // … and the person comes back to the tab (or the app): the read runs again and the choice is there.
+    api.get.mockResolvedValue(SCHEDULED);
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(await screen.findByRole('dialog', { name: 'Your account is set to be deleted on January 9, 2027' })).toBeTruthy();
+    expect(api.get).toHaveBeenCalledTimes(2);
+    // Answered: later returns, focus and moves read nothing more.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed read is tried again on focus, on the connection coming back, and on a move to another view', async () => {
+    api.get.mockRejectedValue(new Error('offline'));
+    const { rerender } = render(<AccountDeletionGate view="dashboard" />);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(3));
+    // The person moves on in the app (Settings, the studio): the read runs again and this time it answers.
+    api.get.mockResolvedValue(SCHEDULED);
+    rerender(<AccountDeletionGate view="settings" />);
+    expect(await screen.findByRole('dialog', { name: 'Your account is set to be deleted on January 9, 2027' })).toBeTruthy();
+    expect(api.get).toHaveBeenCalledTimes(4);
+    // The same view again changes nothing.
+    rerender(<AccountDeletionGate view="settings" />);
+    expect(api.get).toHaveBeenCalledTimes(4);
+  });
+
+  it('one read at a time: a return while the first read is still out does not send a second', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    api.get.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    render(<AccountDeletionGate view="dashboard" />);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(api.get).toHaveBeenCalledTimes(1);
+    await act(async () => answer(SCHEDULED));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
   it('says when a classic comic stays private after Keep my account', async () => {

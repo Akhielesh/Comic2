@@ -126,6 +126,12 @@ describe('/api/account/deletion', () => {
     expect(calls).toEqual([`request ${ADA}`, 'email ada@example.test', 'signout token-abc']);
   });
 
+  it('takes the word typed in full width, as the sheet does', async () => {
+    const res = await post('', { confirm: 'ＤＥＬＥＴＥ' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).state).toBe('scheduled');
+  });
+
   it('keeps the account, and says plainly when it is too late', async () => {
     await post('', { confirm: 'DELETE' });
     const kept = await post('/cancel', {});
@@ -135,6 +141,38 @@ describe('/api/account/deletion', () => {
     const late = await post('/cancel', {});
     expect(late.status).toBe(409);
     expect((await late.json()).error.code).toBe('PURGING');
+  });
+
+  it('the deletion limiter holds back the two changes, never the status read the welcome-back screen depends on', async () => {
+    const limited = express();
+    limited.use(express.json());
+    limited.use((req, _res, next) => {
+      req.user = { id: ADA, email: 'ada@example.test' };
+      next();
+    });
+    const seen: string[] = [];
+    // A limiter with no room left: every request it sees is refused.
+    const spent: express.RequestHandler = (req, res) => {
+      seen.push(`${req.method} ${req.path}`);
+      res.status(429).json({ error: { code: 'RATE_LIMITED' } });
+    };
+    limited.use('/api/account/deletion', createAccountDeletionRouter({ deps: () => deps, limiter: spent }));
+    const other = limited.listen(0);
+    await new Promise<void>((resolve) => other.once('listening', () => resolve()));
+    const at = `http://127.0.0.1:${(other.address() as AddressInfo).port}/api/account/deletion`;
+    try {
+      current = { user_id: ADA, status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 0, kept_private: 0 };
+      const status = await fetch(at);
+      expect(status.status).toBe(200);
+      expect((await status.json()).state).toBe('scheduled');
+      const send = (path: string, body: unknown) => fetch(`${at}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      expect((await send('', { confirm: 'DELETE' })).status).toBe(429);
+      expect((await send('/cancel', {})).status).toBe(429);
+      expect(seen).toEqual(['POST /', 'POST /cancel']);
+      expect(calls).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => other.close(() => resolve()));
+    }
   });
 
   it('a store that fails says the account was not deleted', async () => {

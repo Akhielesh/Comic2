@@ -20,10 +20,12 @@ caller's own token, and deleting the user at the end).
   account (a paid plan stops renewing today; Stream Studio nurseries it owns close for everyone in them; a classic comic
   anyone with the link can read becomes private for good, even if the account is kept), the 30 days and the date it
   becomes permanent, what is kept and why in one line (receipts at the payment processor, and safety records that no
-  longer name the person; neither holds comics or anything the person wrote), then "Type DELETE to confirm" (any case). The
-  Delete button stays disabled until the word matches; the server checks it too. No amounts, no prices: governed people
+  longer name the person; neither holds comics or anything the person wrote), then "Type DELETE to confirm" (any case, and any
+  width: a Japanese, Chinese or Korean keyboard in full-width mode types ＤＥＬＥＴＥ, which counts). The Delete button
+  stays disabled until the word matches; the server checks it with the same function (`isDeletionConfirmed`). No amounts, no prices: governed people
   never see money, and nobody needs a number to decide this. Young creators (`caps.youngCreator`) read the same truths
-  in shorter words, with "Ask a grown-up before you do this." first. Copy: `shared/accountDeletion.ts` (`deletionCopy`).
+  in shorter words, with "Ask a grown-up before you do this." first: it is the dialog's description, so a screen reader
+  says it with the title when the sheet opens, and what happens at once follows it. Copy: `shared/accountDeletion.ts` (`deletionCopy`).
 - **On Delete:** the request is recorded, this device signs out (`signOutAll`), a toast says "Your account is set to be
   deleted · Sign back in before <date> to keep it", and one email arrives (below). A failure says the account wasn't
   deleted, in calm words mapped from the server's code, and the sheet stays open.
@@ -35,8 +37,11 @@ caller's own token, and deleting the user at the end).
   **Continue deleting** (signs out again, nothing changes). After the 30 days, once the purge has begun: "Your account
   is being deleted" with Sign out only. A failed Keep says the account is still set to be deleted and leaves the
   choice. The gate is mounted afresh at every sign-in and reads the status fresh each time (never from the page's
-  cache: the account may have been deleted from another tab, the iOS app or another device meanwhile); one read per
-  sign-in, never on a timer. A failed read shows nothing.
+  cache: the account may have been deleted from another tab, the iOS app or another device meanwhile). Nothing else
+  stops a scheduled account from being used, so the read is never given up: a failed one (a sleeping backend, a
+  dropped connection, a refusal) shows nothing and no banner, and is tried again at the next moment the person does
+  something (the tab or app shown again, the window focused, the connection back, a move to another view) until an
+  answer arrives. Never on a timer, one read at a time, and once answered it listens no more.
 - **The email** (`account-deletion` template, `shared/email/templates.ts`): essential, sent from the notifications role
   so replies reach a person, no receipt pixel, nothing to sell. It says what already happened, the date it becomes
   permanent (the UTC day, the same date the app shows), "Sign in to keep my account" (Comic Studio's address for people
@@ -48,8 +53,10 @@ the same date wherever the person is.
 
 ## Routes (the iOS app calls the same ones; docs/ios/README.md § 2)
 
-Mounted at `/api/account/deletion` after `requireAuth` (the signed-in account only), behind the account group's limiter
-and its own per-account limiter (20 per 10 minutes). `server/src/routes/accountDeletion.ts`.
+Mounted at `/api/account/deletion` after `requireAuth` (the signed-in account only), behind the account group's limiter.
+The two POSTs also sit behind their own per-account limiter (20 per 10 minutes); the status read does not, so the
+welcome-back screen's read at sign-in is never refused because the account asked or kept too often.
+`server/src/routes/accountDeletion.ts`.
 
 | Route | Body | Answer |
 | --- | --- | --- |

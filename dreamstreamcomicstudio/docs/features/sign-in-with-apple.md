@@ -51,6 +51,13 @@ Apple sign-in may be coming back to this tab (Apple's `apple_finish` or `apple_e
 tab kept). The button and the flow (`components/AppleSignInKit.ts`) load after first paint, only when the probe says
 Apple is configured or a return may be waiting, so visitors pay nothing for Apple while it stays unconfigured.
 
+The profile step a new account fills in after Google or Apple (`components/GoogleAccountProfile.tsx`, with the terms
+preview) loads the same way: as a provider sign-in gets under way, not with the site. It is a plain import, never
+`lazyImportWithRetry`, whose one-time reload would drop the step: a failed load says "The sign-up form didn’t load",
+with Try again and Use another sign-in method, while the provider's answer waits in the tab. The sign-in link landing
+page (`components/AuthCallbackPage.tsx`) stays in the first load, exactly as before: a lazy chunk that failed would
+reload the tab while the link's one-time code was still being used.
+
 1. The tab makes a secret, keeps it in sessionStorage and sends only its SHA-256 (`browserChallenge`) with the
    Turnstile token to `POST /api/auth/apple/start`. The Origin must be one of the exact sign-in origins
    (`LINK_ORIGIN_ALLOWLIST`). The backend saves an encrypted `authorize` row (origin, nonce; 10 minutes) and returns
@@ -98,8 +105,12 @@ The app uses the native Sign in with Apple sheet and the same accounts. It is wr
    `POST /api/auth/apple/native/complete` with `{ grant, nonce, profile: { username, firstName, lastName?, dob,
    acceptedTerms: true, referralCode? } }` (`referralCode`: the 32 lowercase hex characters of the member referral
    link the app was opened from, credited as on the web; anything else is ignored), which answers `{ tokenHash }`, a
-   422 with a fresh `grant` to correct the profile, or an error); `409 { code: 'email-conflict' }`; `400 { message }` (could not be verified, or an address
-   Apple does not host); `503` (Apple or the backend is unavailable: try again from the sheet, since a code works once).
+   422 with a fresh `grant` to correct the profile, or an error); `409 { code: 'email-conflict' }` (the address
+   already has an account: offer its sign-in); `409 { code: 'identity-mismatch' }` from `/native` or
+   `/native/complete` (the account uses two-step sign-in, or its address changed since Apple was linked: show the
+   message and offer the account's existing sign-in); `410` from `/native/complete` (the profile step expired or was
+   used: start again at the native sheet); `400 { message }` (could not be verified, or an address Apple does not
+   host); `503` (Apple or the backend is unavailable: try again from the sheet, since a code works once).
 5. `GET /api/auth/apple/status` answers `{ enabled, native }`; the app shows its Apple button only when `native` is
    true.
 
@@ -169,7 +180,8 @@ first-sign-in name, no linking by email, two-step accounts, referrals, the kept 
 native exchange and its completion, web and app grants never crossing), `server/sql/tests/apple_login.test.sql`,
 `services/appleSignIn.test.ts`, `components/AuthPage.apple.test.tsx`, and the QA scene `qa/app/scenes/auth-apple.tsx` (the
 sign-in card with Apple and Google offered, for the layout smoke, overflow and declutter loops). Google's and email's
-tests are untouched.
+tests are untouched; `components/GoogleAccountProfile.test.tsx` is new and pins that Google's profile step reads and
+sends exactly what it did before Apple came.
 
 ## Left for later
 
@@ -177,6 +189,10 @@ tests are untouched.
   approval as a change to sign-in.
 - Apple's server-to-server notifications (consent withdrawn, relay forwarding turned off): not needed to sign in.
 - One provider-parameterized flow store, account issuer and client attempt for Google and Apple. The Apple files are
-  Google's with Apple's table, subject key and paths, because sharing them means editing Google's sign-in files, which
-  this change left byte for byte as they were; that refactor needs the owner's approval. Until then each Apple file
-  names its Google twin at the top (TWIN), so a fix to one provider's session checks lands in both.
+  Google's with Apple's table, subject key and paths, because sharing them means editing Google's sign-in logic.
+  Google's routes, services and client flow (`server/src/routes/googleLogin.ts`, its services,
+  `services/googleSignIn.ts`) are unchanged; the one Google file this change touched is the profile form:
+  `components/GoogleAccountProfile.tsx` is now `ProviderAccountProfile` with `provider="Google"`, with the same
+  fields, words and payload (pinned by `GoogleAccountProfile.test.tsx`). Sharing the logic needs the owner's approval.
+  Until then each Apple file names its Google twin at the top (TWIN), so a fix to one provider's session checks lands
+  in both.

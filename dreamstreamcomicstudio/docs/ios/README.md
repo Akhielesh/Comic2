@@ -48,8 +48,13 @@ These are product rules, not web details. An iOS build that breaks one does not 
   `{ grant, nonce, profile: { username, firstName, lastName?, dob, acceptedTerms: true, referralCode? } }` for
   `{ tokenHash }` (`referralCode`: the 32 lowercase hex characters of the member referral link the app was opened
   from, credited as on the web; anything else is ignored), or a 422 with a fresh `grant` to correct the profile.
-  `409 email-conflict`: the address already has an account; offer its sign-in, never a link. `400`: not verified, or
-  an address Apple does not host (show the message; offer email sign-up). `503`: Apple or the backend is unavailable.
+  Errors are `{ code?, message }`; branch on the status and `code`, never on the words:
+  `409 email-conflict`: the address already has an account; offer its sign-in, never a link.
+  `409 identity-mismatch` (from `/native` or `/native/complete`): the account uses two-step sign-in, or its address
+  has changed since Apple was linked; show the message and offer the account's existing sign-in (email or Google),
+  never a new account. `410` (from `/native/complete`): the profile step expired or was already used; start again at
+  the native sheet. `400`: not verified, or an address Apple does not host (show the message; offer email sign-up).
+  `503`: Apple or the backend is unavailable.
   Apple's authorization code works once, so every retry starts again at the native sheet, never by resending the same
   request.
 - **Delete my account** (owner decision 29; [docs/features/account-deletion.md](../features/account-deletion.md)). The
@@ -59,8 +64,8 @@ These are product rules, not web details. An iOS build that breaks one does not 
     keptPrivate? }` (`?details=1` adds `{ paidPlan, nurseries, classicPublic }` for the sheet's extra lines;
     `keptPrivate`, scheduled only, feeds `welcomeBackCopy`). Show the Settings row only while `available` is true (false
     until the server's SQL is applied).
-  - `POST /api/account/deletion` with `{ "confirm": "DELETE" }`, sent only after the person typed DELETE (any case) on
-    the sheet. The answer is the status (`scheduled`). The server has already revoked every session, the app's
+  - `POST /api/account/deletion` with `{ "confirm": "DELETE" }`, sent only after the person typed DELETE (any case,
+    and any width: the server folds a full-width ＤＥＬＥＴＥ from a Japanese, Chinese or Korean keyboard) on the sheet. The answer is the status (`scheduled`). The server has already revoked every session, the app's
     included: sign out locally and return to the signed-out start. 400 `CONFIRM_REQUIRED`, 503 `NOT_AVAILABLE`.
   - After every sign-in, read the status fresh (never a copy kept from before the sign-in: the account may have been
     deleted on the web meanwhile) before showing anything else. While `state` is `scheduled`, show
@@ -69,7 +74,10 @@ These are product rules, not web details. An iOS build that breaks one does not 
     `keepAccountCopy` words the confirmation, including a plan that ended meanwhile) and **Continue deleting** (sign
     out, nothing else). Signing in alone changes nothing: only Keep my account cancels. It cannot be dismissed.
     `purging` (or 409 `PURGING` from the cancel) offers Sign out only.
-  - Read the status on sign-in and when Settings opens, never on a timer. A failed read shows nothing.
+  - Read the status on sign-in and when Settings opens, never on a timer. A failed read shows nothing, but the
+    sign-in read is still owed: read again when the app returns to the foreground and on the next screen change until
+    an answer arrives, so a person who signs in during the 30 days always reaches the choice. The read is limited only
+    by the account group's limit; the stricter deletion limit (20 in 10 minutes) holds back the two POSTs alone.
 - **Where the routes are defined:** `server/src/index.ts` mounts every route group; the comic studio lives in
   `server/src/routes/comic.ts` (projects, the per-comic stream `POST /api/comic/projects/:id/stream` that carries
   messages and actions and streams the Director's work back, references and uploads), with `comicLibrary.ts`,

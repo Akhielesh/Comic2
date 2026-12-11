@@ -95,7 +95,8 @@ describe('Continue with Apple', () => {
     returningFromApple();
     page({ checkAppleAvailability: available });
     expect(await screen.findByRole('heading', { level: 1, name: 'Finish your Apple signup' })).toBeInTheDocument();
-    expect(screen.getByText(/Apple is hiding your email\. We will write to you through Apple's private address, x1y2@privaterelay\.appleid\.com\./)).toBeInTheDocument();
+    // The profile step's form loads as the sign-in gets under way (AuthPage `loadProfileStep`), so it may follow the heading.
+    expect(await screen.findByText(/Apple is hiding your email\. We will write to you through Apple's private address, x1y2@privaterelay\.appleid\.com\./)).toBeInTheDocument();
     expect(screen.getByLabelText(/^First name/)).toHaveValue('Ada');
     expect(screen.getByLabelText(/^Last name/)).toHaveValue('Lovelace');
     expect(screen.queryByRole('radiogroup', { name: 'Sign in or join' })).toBeNull();

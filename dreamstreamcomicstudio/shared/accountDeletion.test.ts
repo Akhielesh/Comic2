@@ -21,6 +21,14 @@ describe('account deletion, shared', () => {
     expect(isDeletionConfirmed(true)).toBe(false);
   });
 
+  it('accepts the word typed in full width (a Japanese, Chinese or Korean keyboard), still nothing else', () => {
+    expect(isDeletionConfirmed('ＤＥＬＥＴＥ')).toBe(true);
+    expect(isDeletionConfirmed('ｄｅｌｅｔｅ')).toBe(true);
+    expect(isDeletionConfirmed('\u3000ＤＥＬＥＴＥ\u3000')).toBe(true);
+    expect(isDeletionConfirmed('ＤＥＬＥＴ')).toBe(false);
+    expect(isDeletionConfirmed('削除')).toBe(false);
+  });
+
   it('names the UTC day, the same everywhere', () => {
     expect(deletionDateLabel('2027-01-09T23:30:00.000Z')).toBe('January 9, 2027');
     expect(deletionDateLabel('2027-01-10T00:30:00.000Z')).toBe('January 10, 2027');

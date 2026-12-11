@@ -108,15 +108,19 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
         <form onSubmit={submit} className="grid min-w-0 gap-4">
           <DialogHeader>
             <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription>{copy.atOnce}</DialogDescription>
+            {/* A young creator's sheet starts with "Ask a grown-up": it is the dialog's description, so a screen reader
+                says it with the title when the sheet opens, and what happens at once follows it. */}
+            {copy.askFirst ? (
+              <DialogDescription className={cn(NOTE, 'font-medium', STATUS_SURFACE.attention)}>
+                <AlertTriangle size={16} className={cn('mt-1 shrink-0', TONE_TEXT.warning)} aria-hidden="true" />
+                <span>{copy.askFirst}</span>
+              </DialogDescription>
+            ) : (
+              <DialogDescription>{copy.atOnce}</DialogDescription>
+            )}
           </DialogHeader>
 
-          {copy.askFirst && (
-            <p className={cn(NOTE, 'font-medium', STATUS_SURFACE.attention)}>
-              <AlertTriangle size={16} className={cn('mt-1 shrink-0', TONE_TEXT.warning)} aria-hidden="true" />
-              <span>{copy.askFirst}</span>
-            </p>
-          )}
+          {copy.askFirst && <p className={cn(TEXT, WRAP_TEXT)}>{copy.atOnce}</p>}
 
           <div className="grid gap-2">
             <p className={cn(TEXT, 'font-medium')}>{copy.goesLead}</p>

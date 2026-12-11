@@ -6,11 +6,14 @@
 /** Days between asking and the permanent deletion. Signing back in inside them lets the person keep the account. */
 export const DELETION_GRACE_DAYS = 30;
 
-/** The word the person types to confirm. Matched without regard to case or surrounding spaces. */
+/**
+ * The word the person types to confirm. Matched without regard to case or surrounding spaces, and in any width: a
+ * Japanese, Chinese or Korean keyboard in full-width mode types ＤＥＬＥＴＥ, which NFKC folds to DELETE.
+ */
 export const DELETION_CONFIRM_WORD = 'DELETE';
 
 export const isDeletionConfirmed = (typed: unknown): boolean =>
-  typeof typed === 'string' && typed.trim().toUpperCase() === DELETION_CONFIRM_WORD;
+  typeof typed === 'string' && typed.normalize('NFKC').trim().toUpperCase() === DELETION_CONFIRM_WORD;
 
 /** none: nothing asked. scheduled: inside the grace (can be kept). purging: the permanent deletion is under way. */
 export type DeletionState = 'none' | 'scheduled' | 'purging';

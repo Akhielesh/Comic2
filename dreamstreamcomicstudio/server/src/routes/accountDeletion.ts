@@ -5,7 +5,9 @@
 //   POST /api/account/deletion {confirm}    → DeletionStatus (scheduled); the typed word is checked here too
 //   POST /api/account/deletion/cancel       → { available, state: 'none' } — Keep my account
 //
-// A per-account limiter sits on top of the account group's: deleting is never something to repeat quickly.
+// A per-account limiter sits on top of the account group's for the two POSTs: deleting is never something to repeat
+// quickly. The status read stays under the group's limiter only: the welcome-back screen reads it at sign-in, and
+// again on each return until it gets an answer, and the deletion limiter must never be what keeps that screen away.
 
 import { Router, type RequestHandler } from 'express';
 import { isDeletionConfirmed } from '../../../shared/accountDeletion.js';
@@ -32,7 +34,7 @@ const UNAVAILABLE = { message: 'Deleting an account isn’t available yet. Conta
 export function createAccountDeletionRouter(opts: { deps?: () => DeletionDeps; limiter?: RequestHandler } = {}): Router {
   const deps = opts.deps ?? defaultDeps;
   const router = Router();
-  router.use(opts.limiter ?? createRateLimit({ scope: 'account-deletion', windowMs: 10 * 60_000, maxRequests: 20 }));
+  const changes = opts.limiter ?? createRateLimit({ scope: 'account-deletion', windowMs: 10 * 60_000, maxRequests: 20 });
 
   router.get('/', async (req, res) => {
     const userId = req.user?.id;
@@ -46,7 +48,7 @@ export function createAccountDeletionRouter(opts: { deps?: () => DeletionDeps; l
     }
   });
 
-  router.post('/', async (req, res) => {
+  router.post('/', changes, async (req, res) => {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ error: { message: 'User not authenticated' } });
     if (!isDeletionConfirmed(req.body?.confirm)) {
@@ -62,7 +64,7 @@ export function createAccountDeletionRouter(opts: { deps?: () => DeletionDeps; l
     }
   });
 
-  router.post('/cancel', async (req, res) => {
+  router.post('/cancel', changes, async (req, res) => {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ error: { message: 'User not authenticated' } });
     try {
