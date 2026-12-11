@@ -13,16 +13,21 @@ import { artModeOf, type AssetRef, type ComicDoc, type Page, type RenderState } 
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { castPageShown } from '../../../shared/comic/finish';
 import { previouslyText } from '../../../shared/comic/release/set';
+import { bookSequence, isExtrasSlot } from '../../../shared/comic/book';
 
 export type ReaderMode = 'scroll' | 'page' | 'spread';
+/** The software pages a reader shows: Previously…, Meet the cast, and the Extras after the story (PUB-4). */
+export type ReaderPlate = 'cast' | 'previously' | 'extras_covers' | 'extras_sketches' | 'extras_note';
 
 export interface ReaderItem {
   key: string;
   /** 'plate': a page of the book drawn by software (fn-premiere's Meet the cast, PUB-2's Previously…), never numbered. */
   kind: 'cover' | 'plate' | 'page';
   label: string;
-  /** Which software page a 'plate' item is (timeline/plates.ts). */
-  plate?: 'cast' | 'previously';
+  /** Which software page a 'plate' item is (timeline/plates.ts); PUB-4's Extras come after the last page. */
+  plate?: ReaderPlate;
+  /** "Behind the pages" spans several plates: which one this is (0-based). */
+  part?: number;
   /** A flattened drawing, when present. Fully composed pages render their own frame sources. */
   asset?: AssetRef;
   page?: Page;
@@ -68,6 +73,11 @@ export const readerItems = (doc: ComicDoc): ReaderItem[] => {
         items.push({ key: page.id, kind: 'page', label: `Page ${page.n}`, page, ...artOf(page.render) });
       }
     });
+  // PUB-4: the Extras section after the story (alternate covers, sketches, Behind the pages), before the End card.
+  for (const s of bookSequence(doc, { audience: 'public' })) {
+    if (!isExtrasSlot(s.kind)) continue;
+    items.push({ key: s.key, kind: 'plate', plate: s.kind, label: s.label, ...(s.part ? { part: s.part } : {}) });
+  }
   return items;
 };
 

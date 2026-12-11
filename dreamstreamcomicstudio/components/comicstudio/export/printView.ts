@@ -50,6 +50,8 @@ export interface PrintSheet {
   imageUrl?: string;
   page?: Page;
   plate?: PlateKind;
+  /** "Behind the pages" spans several plates: which one this sheet is. */
+  part?: number;
   /** Width / height of the art. */
   aspect: number;
 }
@@ -95,7 +97,7 @@ export const collectPrintSheets = (doc: ComicDoc, urlFor: UrlFor): { sheets: Pri
   const sheets: PrintSheet[] = [];
   for (const s of slots) {
     if (s.plate) {
-      sheets.push({ key: s.key, kind: 'plate', label: s.label, plate: s.plate, aspect: trimAspectOf(doc) });
+      sheets.push({ key: s.key, kind: 'plate', label: s.label, plate: s.plate, aspect: trimAspectOf(doc), ...(s.part ? { part: s.part } : {}) });
       continue;
     }
     const url = safeImageUrl(s.url);
@@ -250,7 +252,7 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
     .map((s, i) => {
       const label = escapeHtml(s.label);
       if (s.kind === 'plate' && s.plate) {
-        const layout = plateLayout(doc, s.plate);
+        const layout = plateLayout(doc, s.plate, s.part ?? 0);
         const artUrl = layout.art ? safeImageUrl(opts.urlFor?.(layout.art.path)) : undefined;
         // Meet the cast: each figure's sheet through the same url resolver (a missing link keeps the calm frame).
         const figureUrl = (path: string) => safeImageUrl(opts.urlFor?.(path));

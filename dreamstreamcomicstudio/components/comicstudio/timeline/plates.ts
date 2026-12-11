@@ -19,8 +19,11 @@ import { plateThemeOf, type PlateColors } from '../../../shared/comic/release/pl
 import { previouslyText, readPublicSeries, titlePlateSeriesLine } from '../../../shared/comic/release/set';
 import { setFrontOf, type SetSlot } from '../../../shared/comic/book';
 import { storiesWord, WRAPPERS } from '../../../shared/comic/release/collection';
+import { EXTRAS_LIMITS, extrasOf } from '../../../shared/comic/release/extras';
+import type { AssetRef } from '../../../shared/comic/doc';
 
-export type PlateKind = 'title' | 'previously' | 'cast' | 'end' | 'back_cover';
+/** The book's plates; PUB-4 adds the Extras section after The End (alternate covers, sketches, Behind the pages). */
+export type PlateKind = 'title' | 'previously' | 'cast' | 'end' | 'extras_covers' | 'extras_sketches' | 'extras_note' | 'back_cover';
 /**
  * A collection's own plates (PUB-3; shared/comic/book.ts setSequence): a treasury's "This book belongs to" page, the
  * contents with true page numbers, the editor's note, each story's opener, a magazine's "Next issue" and the colophon.
@@ -174,8 +177,11 @@ export function fitPlateText(spec: FitSpec): PlateText | null {
 
 const titleOf = (doc: ComicDoc): string => clean(doc.cover.title) || clean(doc.brief.title) || 'Untitled comic';
 
-/** The plate for a book slot. Pure: same doc ⇒ same layout. */
-export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
+/**
+ * The plate for a book slot. Pure: same doc ⇒ same layout. `part` picks one plate of a section that spans several
+ * ("Behind the pages" holds EXTRAS_LIMITS.notesPerPlate notes a plate).
+ */
+export function plateLayout(doc: ComicDoc, kind: PlateKind, part = 0): PlateLayout {
   const aspect = aspectRatioOf(doc.format.pageAspect) || 2 / 3;
   const W = PLATE_WIDTH;
   const H = Math.round(W / aspect);
@@ -209,6 +215,8 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
   }
 
   if (kind === 'cast') return { ...castLayout(doc, W, H, aspect, lang), colors };
+  if (kind === 'extras_covers' || kind === 'extras_sketches') return { ...picturesLayout(doc, kind, W, H, aspect, lang), colors };
+  if (kind === 'extras_note') return { ...notesLayout(doc, part, W, H, aspect, lang), colors };
 
   if (kind === 'end') {
     texts.push(fitPlateText({ id: 'end', text: 'The End', box: box(0.1, 0.26, 0.8, 0.16), maxSize: 96, minSize: 48, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
@@ -323,7 +331,114 @@ function castLayout(doc: ComicDoc, W: number, H: number, aspect: number, lang: s
   };
 }
 
-export const PLATE_LABEL: Record<PlateKind, string> = { title: 'Title page', previously: 'Previously…', cast: 'Meet the cast', end: 'The End', back_cover: 'Back cover' };
+/** The grid that shows the most of `n` pictures of this shape in the area (1 to 4 columns). */
+export function pictureGrid(n: number, itemAspect: number, area: Box, gap: number, labelH: number): { cols: number; rows: number; w: number; h: number } {
+  let best = { cols: 1, rows: Math.max(1, n), w: 0, h: 0 };
+  for (let cols = 1; cols <= Math.min(4, Math.max(1, n)); cols += 1) {
+    const rows = Math.ceil(n / cols);
+    const cellW = (area.w - gap * (cols - 1)) / cols;
+    const cellH = (area.h - gap * (rows - 1)) / rows - labelH;
+    if (cellW <= 0 || cellH <= 0) continue;
+    const w = Math.min(cellW, cellH * itemAspect);
+    const h = w / itemAspect;
+    if (w * h > best.w * best.h) best = { cols, rows, w, h };
+  }
+  return best;
+}
+
+/**
+ * The Extras' pictures (PUB-4): "Alternate covers" or "Sketches" over a grid of up to eight, each whole (never cropped)
+ * in its own frame; sketches carry their name under them. The same figures mechanism as Meet the cast, so the SVG, the
+ * print view and every canvas export draw them alike.
+ */
+function picturesLayout(doc: ComicDoc, kind: 'extras_covers' | 'extras_sketches', W: number, H: number, aspect: number, lang: string): Omit<PlateLayout, 'colors'> {
+  const ex = extrasOf(doc);
+  const items = (kind === 'extras_covers' ? ex?.covers : ex?.sketches) ?? [];
+  const heading = kind === 'extras_covers' ? 'Alternate covers' : 'Sketches';
+  const box = (x: number, y: number, w: number, h: number): Box => ({ x: x * W, y: y * H, w: w * W, h: h * H });
+  const texts: (PlateText | null)[] = [fitPlateText({ id: 'heading', text: heading, box: box(0.1, 0.05, 0.8, 0.09), maxSize: 64, minSize: 32, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' })];
+  const rules: PlateRule[] = [{ x1: W * 0.44, y1: H * 0.16, x2: W * 0.56, y2: H * 0.16 }];
+  const figures: PlateFigure[] = [];
+  const n = items.length;
+  if (n) {
+    const shapeOf = (a: AssetRef) => (a.w && a.h && a.w > 0 && a.h > 0 ? a.w / a.h : aspect);
+    const mean = items.reduce((s, it) => s + shapeOf(it.asset), 0) / n;
+    const labelH = kind === 'extras_sketches' ? H * 0.045 : 0;
+    const area = box(0.07, 0.2, 0.86, 0.74);
+    const gap = W * 0.03;
+    const grid = pictureGrid(n, mean, area, gap, labelH);
+    const cellW = (area.w - gap * (grid.cols - 1)) / grid.cols;
+    const cellH = (area.h - gap * (grid.rows - 1)) / grid.rows;
+    const blockH = grid.rows * cellH + (grid.rows - 1) * gap;
+    items.forEach((it, i) => {
+      const row = Math.floor(i / grid.cols);
+      const inRow = row === grid.rows - 1 ? n - row * grid.cols : grid.cols;
+      const rowW = inRow * cellW + (inRow - 1) * gap;
+      const cx = area.x + (area.w - rowW) / 2 + (i - row * grid.cols) * (cellW + gap) + cellW / 2;
+      const top = area.y + Math.max(0, (area.h - blockH) / 2) + row * (cellH + gap);
+      // The picture whole inside its cell (contain): the frame is the picture itself, so nothing is cut.
+      const a = shapeOf(it.asset);
+      let w = Math.min(cellW, (cellH - labelH) * a);
+      let h = w / a;
+      if (h > cellH - labelH) {
+        h = cellH - labelH;
+        w = h * a;
+      }
+      const frame: Box = { x: cx - w / 2, y: top + (cellH - labelH - h) / 2, w, h };
+      figures.push({ id: `${kind}-${i}`, path: it.asset.path, frame, image: { ...frame } });
+      if (labelH) texts.push(fitPlateText({ id: `label-${i}`, text: it.label, box: { x: cx - cellW / 2, y: frame.y + h + labelH * 0.12, w: cellW, h: labelH * 0.8 }, maxSize: 24, minSize: 13, lineHeight: 1.15, font: 'body', weight: 600, tone: 'muted', lang, valign: 'top' }));
+    });
+  }
+  return {
+    kind,
+    width: W,
+    height: H,
+    aspect,
+    texts: texts.filter((t): t is PlateText => !!t),
+    rules,
+    figures,
+    alt: kind === 'extras_covers' ? `Alternate covers: ${n} earlier ${n === 1 ? 'cover' : 'covers'}` : `Sketches${n ? `: ${items.map((it) => it.label).join(', ')}` : ''}`
+  };
+}
+
+/** "Behind the pages" (PUB-4): the creator's notes, a few to a plate, each under its page number. */
+function notesLayout(doc: ComicDoc, part: number, W: number, H: number, aspect: number, lang: string): Omit<PlateLayout, 'colors'> {
+  const per = EXTRAS_LIMITS.notesPerPlate;
+  const all = extrasOf(doc)?.notes ?? [];
+  const parts = Math.max(1, Math.ceil(all.length / per));
+  const p = Math.min(Math.max(0, Math.floor(part) || 0), parts - 1);
+  const notes = all.slice(p * per, p * per + per);
+  const box = (x: number, y: number, w: number, h: number): Box => ({ x: x * W, y: y * H, w: w * W, h: h * H });
+  const texts: (PlateText | null)[] = [fitPlateText({ id: 'heading', text: 'Behind the pages', box: box(0.1, 0.06, 0.8, 0.09), maxSize: 64, minSize: 32, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' })];
+  const rules: PlateRule[] = [{ x1: W * 0.44, y1: H * 0.17, x2: W * 0.56, y2: H * 0.17 }];
+  const slot = 0.74 / per;
+  notes.forEach((note, i) => {
+    const y = 0.21 + i * slot;
+    texts.push(fitPlateText({ id: `page-${note.n}`, text: `Page ${note.n}`, box: box(0.12, y, 0.76, slot * 0.18), maxSize: 26, minSize: 15, lineHeight: 1.2, font: 'body', weight: 600, tone: 'accent', lang: 'en', valign: 'top' }));
+    texts.push(fitPlateText({ id: `note-${note.n}`, text: note.text, box: box(0.12, y + slot * 0.2, 0.76, slot * 0.74), maxSize: 28, minSize: 15, lineHeight: 1.4, font: 'display', weight: 400, italic: true, tone: 'ink', lang, valign: 'top' }));
+  });
+  const more = parts > 1 ? ` (${p + 1} of ${parts})` : '';
+  return {
+    kind: 'extras_note',
+    width: W,
+    height: H,
+    aspect,
+    texts: texts.filter((t): t is PlateText => !!t),
+    rules,
+    alt: `Behind the pages${more}${notes.length ? `: ${notes.map((n) => `page ${n.n}, ${n.text}`).join('; ')}` : ''}`
+  };
+}
+
+export const PLATE_LABEL: Record<PlateKind, string> = {
+  title: 'Title page',
+  previously: 'Previously…',
+  cast: 'Meet the cast',
+  end: 'The End',
+  extras_covers: 'Alternate covers',
+  extras_sketches: 'Sketches',
+  extras_note: 'Behind the pages',
+  back_cover: 'Back cover'
+};
 
 export const SET_PLATE_LABEL: Record<SetPlateKind, string> = {
   masthead: 'This book belongs to',

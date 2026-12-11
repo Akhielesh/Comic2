@@ -34,6 +34,7 @@ import { downloadBlob } from '../../../services/download';
 import { captureEvent } from '../../../services/telemetry';
 import { panelBoxesFor } from '../board/pageLayout';
 import { PLATE_COLORS, plateLayout, type PlateKind } from '../timeline/plates';
+import { isExtrasSlot } from '../../../shared/comic/book';
 import { defaultLayerFactory, drawLetteringOnPage, drawSvgNodes } from './canvasDraw';
 import { coverTitleNodes } from './coverTitle';
 import { CANCELLED, ExportError } from './errors';
@@ -166,6 +167,8 @@ export function buildMotionTimeline(doc: ComicDoc, opts: TimelineOptions = {}): 
     }
     // Meet the cast is a page of the book, not a title card: the motion comic goes from the title card to page 1.
     if (slot.kind === 'cast') continue;
+    // The Extras (PUB-4: alternate covers, sketches, Behind the pages) are back matter to read, not title cards.
+    if (isExtrasSlot(slot.kind)) continue;
     // An issue's Previously… recap (PUB-2) is a title card of its own, right after the title.
     if (slot.kind === 'title' || slot.kind === 'previously' || slot.kind === 'end' || slot.kind === 'back_cover') {
       if (opts.plates !== false) push({ kind: 'plate', plate: slot.kind, box: FULL, durationMs: opts.plateMs ?? 2400, reveals: [], carried: [] });

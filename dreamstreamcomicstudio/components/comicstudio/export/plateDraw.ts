@@ -8,7 +8,7 @@ import { PLATE_COLORS, PLATE_FONTS, plateLayout, type PlateKind, type PlateLayou
 import { escapeAttr } from './html';
 
 /** The plate's own layout for this (localized) doc. */
-export const plateFor = (doc: ComicDoc, kind: PlateKind): PlateLayout => plateLayout(doc, kind);
+export const plateFor = (doc: ComicDoc, kind: PlateKind, part = 0): PlateLayout => plateLayout(doc, kind, part);
 
 const ART_RADIUS = 14;
 const ART_PLACEHOLDER = '#e9e2d4';

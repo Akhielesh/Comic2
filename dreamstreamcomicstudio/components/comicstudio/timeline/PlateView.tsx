@@ -19,10 +19,12 @@ export interface PlateViewProps {
   decorative?: boolean;
   /** Precomputed layout (tests, exports). */
   layout?: PlateLayout;
+  /** Which plate of a section that spans several ("Behind the pages"). */
+  part?: number;
 }
 
-export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, className, decorative, layout: given }) => {
-  const layout = useMemo(() => given ?? plateLayout(doc, kind ?? 'title'), [given, doc, kind]);
+export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, className, decorative, layout: given, part = 0 }) => {
+  const layout = useMemo(() => given ?? plateLayout(doc, kind ?? 'title', part), [given, doc, kind, part]);
   const clipId = useId().replace(/:/g, '');
   const artUrl = layout.art ? urlFor?.(layout.art.path) : undefined;
   return (

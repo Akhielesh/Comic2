@@ -23,6 +23,7 @@ import {
   Type
 } from 'lucide-react';
 import { planUsd } from '../../../shared/comic/priceBook';
+import { isExtrasSlot } from '../../../shared/comic/book';
 import { failClosedMoney } from './bookModel';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { ClipVM } from './bookModel';
@@ -86,6 +87,8 @@ export function clipMenuItems(
   const price = opts.price ?? failClosedMoney;
   const writeUsd = opts.writeUsd ?? planUsd(1, false);
   const busyReason = clip.busy ? `${clip.label} is still drawing — wait for it to finish.` : undefined;
+  // PUB-4: the Extras' plates are chosen in the Publish sheet's Extras row, not here.
+  if (clip.plate && isExtrasSlot(clip.kind)) return [];
   if (clip.plate) {
     return [
       {

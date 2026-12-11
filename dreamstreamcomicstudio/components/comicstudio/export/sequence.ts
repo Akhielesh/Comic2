@@ -6,7 +6,8 @@
 // signed yet and every image the safety check withheld is reported in `skipped` with the reason —
 // never silently dropped, and a withheld image is never fetched (it never reaches a download).
 
-import { bookSequence, type BookSlotKind } from '../../../shared/comic/book';
+import { bookSequence, isExtrasSlot, type BookSlotKind } from '../../../shared/comic/book';
+import { extrasOf } from '../../../shared/comic/release/extras';
 import { i18nOf, localizeDoc } from '../../../shared/comic/i18n';
 import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
 import { canServeToOwner } from '../../../shared/comic/safety';
@@ -37,8 +38,10 @@ export interface ExportSlot {
   url?: string;
   /** Software plate (free). */
   plate?: PlateKind;
-  /** Meet the cast: each figure's sheet path → its URL (loaded when the plate is drawn; a missing one keeps its frame). */
+  /** Meet the cast and the Extras: each figure's path → its URL (loaded when the plate is drawn; a missing one keeps its frame). */
   figureUrls?: Record<string, string>;
+  /** "Behind the pages" spans several plates: which one this slot is. */
+  part?: number;
   /** Width / height of the art (asset size, else the book's page aspect). */
   aspect: number;
 }
@@ -62,7 +65,16 @@ export const trimAspectOf = (doc: Pick<ComicDoc, 'format'>): number => {
 const assetAspect = (doc: ComicDoc, asset?: AssetRef): number =>
   asset?.w && asset?.h && asset.w > 0 && asset.h > 0 ? asset.w / asset.h : trimAspectOf(doc);
 
-const plateFile: Record<PlateKind, string> = { title: 'title', previously: 'previously', cast: 'meet-the-cast', end: 'end', back_cover: 'back-cover' };
+const plateFile: Record<PlateKind, string> = {
+  title: 'title',
+  previously: 'previously',
+  cast: 'meet-the-cast',
+  end: 'end',
+  extras_covers: 'alternate-covers',
+  extras_sketches: 'sketches',
+  extras_note: 'behind-the-pages',
+  back_cover: 'back-cover'
+};
 
 /** Cover, plates and drawn pages in reading order, plus what was left out and why. */
 export function collectExportSlots(doc: ComicDoc, urlFor: UrlFor, opts: CollectOptions = {}): { slots: ExportSlot[]; skipped: string[] } {
@@ -71,16 +83,17 @@ export function collectExportSlots(doc: ComicDoc, urlFor: UrlFor, opts: CollectO
   const skipped: string[] = [];
   for (const s of bookSequence(doc, { audience: 'studio' })) {
     if (opts.finishedPagesOnly && s.kind !== 'page') continue;
-    if (s.kind === 'title' || s.kind === 'previously' || s.kind === 'cast' || s.kind === 'end' || s.kind === 'back_cover') {
+    if (s.kind === 'title' || s.kind === 'previously' || s.kind === 'cast' || s.kind === 'end' || s.kind === 'back_cover' || isExtrasSlot(s.kind)) {
       if (!withPlates) continue;
       const figureUrls: Record<string, string> = {};
-      if (s.kind === 'cast') {
-        for (const m of castPlateMembers(doc)) {
-          const url = urlFor(m.asset);
-          if (url) figureUrls[m.asset.path] = url;
-        }
+      // Meet the cast and the Extras' pictures (PUB-4) draw figures: each picture through the export's own urlFor (a
+      // public download resolves only published copies; one that can't be resolved keeps its calm frame).
+      const figures = s.kind === 'cast' ? castPlateMembers(doc).map((m) => m.asset) : s.kind === 'extras_covers' ? (extrasOf(doc)?.covers ?? []).map((c) => c.asset) : s.kind === 'extras_sketches' ? (extrasOf(doc)?.sketches ?? []).map((c) => c.asset) : [];
+      for (const a of figures) {
+        const url = urlFor(a);
+        if (url) figureUrls[a.path] = url;
       }
-      picked.push({ key: s.key, kind: s.kind, label: s.label, plate: s.kind, aspect: trimAspectOf(doc), ...(s.kind === 'cast' ? { figureUrls } : {}) });
+      picked.push({ key: s.key, kind: s.kind, label: s.label, plate: s.kind, aspect: trimAspectOf(doc), ...(figures.length ? { figureUrls } : {}), ...(s.part ? { part: s.part } : {}) });
       continue;
     }
     const asset = s.kind === 'cover' ? doc.cover.render.asset : s.page?.render.asset;
@@ -119,7 +132,7 @@ export function collectExportSlots(doc: ComicDoc, urlFor: UrlFor, opts: CollectO
     // or foreign snapshot) falls back to the slot index, so no "../" can reach a ZIP entry.
     const n = p.page?.n;
     const pageNo = typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 100_000 ? n : i;
-    const what = p.plate ? plateFile[p.plate] : p.kind === 'cover' ? 'cover' : `page-${String(pageNo).padStart(2, '0')}`;
+    const what = p.plate ? `${plateFile[p.plate]}${p.part ? `-${p.part + 1}` : ''}` : p.kind === 'cover' ? 'cover' : `page-${String(pageNo).padStart(2, '0')}`;
     return { ...p, fileBase: `${padIndex(i, total)}-${what}` };
   });
   return { slots, skipped };
