@@ -142,6 +142,18 @@ Milestone 1 covers sign-in. Create account and Forgot password open the web flow
 
 **Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
 
+### 3.3 IOS-2 Studio Back agreement
+
+Both teams have agreed on the following interface for IOS-2. Implementation is pending on web and iOS. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
+
+| Result | Web action | Native action |
+| --- | --- | --- |
+| `{status:"consumed"}` | Close the topmost dialog or sheet, or go back one route within Studio. | Keep Studio visible. |
+| `{status:"root"}` | Report that the workspace has nothing left to go back to. | Dismiss Studio once. |
+| `{status:"busy"}` | Report that a transition is in progress. | Ignore this gesture. |
+
+Web sends `nav.state {canGoBack, modalOpen}` to keep the native edge-swipe affordance in sync. Web sends `nav.leave` when the person uses Studio’s own Close. With v2 active, disable WebKit’s history swipe so a single gesture triggers one action. Keep an explicit Close available for older Studio versions. [Navigation plan](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2)
+
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
 | Item | Decision | Who builds what |
