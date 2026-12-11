@@ -6,9 +6,10 @@
 //
 // Close: the X, Escape or the system Back (one Back layer). Focus is held inside while open and goes back to what
 // opened it. The screen spends nothing on its own: Set aside is a free patch, a fix is a free studio action, free ops or
-// a tab, "Fix panel N" opens that panel's quick fixes under its note (the Pages board's own, each with its price, and a
-// fix starts only on a tap), and "Look closer" sends the person's own message to the Director, whose reply states its
-// small cost. Look closer and a fix that opens a tab hand over to the studio: the review closes (and its host with it,
+// a tab, "Fix panel N" opens that panel's Panel sheet on its Fix tab under its note (VIS-1's one way into a panel: the
+// quick fixes, the "Changed since drawn" bar and Redraw panel N, each with its price, and a paid fix starts only on the
+// person's tap, as on the board), and "Look closer" sends the person's own message to the Director, whose reply states
+// its small cost. Look closer and a fix that opens a tab hand over to the studio: the review closes (and its host with it,
 // onLeave), the chat comes forward, and a message the studio could not take right now waits in the message box.
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,19 +25,17 @@ import { useFormFactor } from '../mobile/useFormFactor';
 import type { StudioController } from '../types';
 import { actOutcomeOf } from '../actOutcome';
 import { composeInStudio, keepRefusedInComposer } from '../conversation/composerBus';
-import { studioByok } from '../board/boardModel';
-import { useStudioPrices } from '../usage/useStudioPrices';
 import { DeviceFrames } from './DeviceFrames';
 import { DirectorNotesCard } from './DirectorNotesCard';
 import { dismissOps, fixRunOf, lookCloserText, REVIEW_FAILED } from './reviewModel';
 
-// One panel's quick fixes (dr-panelfix), loaded when a "Fix panel N" opens.
-const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
+// One panel's Panel sheet (VIS-1), loaded when a "Fix panel N" opens: the same sheet the board and the editor open.
+const DirectPanel = React.lazy(() => import('../layout/direct/DirectPanel'));
 
-/** One panel's quick fixes under its note: the person's price sheet is read only once a "Fix panel N" opens. */
-const ReviewPanelFix: React.FC<{ studio: StudioController; doc: ComicDoc; pageId: string; panelId: string }> = ({ studio, doc, pageId, panelId }) => {
-  const prices = useStudioPrices(studio);
-  return <PanelFixes studio={studio} pageId={pageId} panelId={panelId} byok={studioByok(studio, doc)} {...(prices ? { prices } : {})} autoFocus />;
+/** The note's panel, its Panel sheet opened on the Fix tab under the note (it may step to the page's other panels). */
+const ReviewPanelSheet: React.FC<{ studio: StudioController; pageId: string; panelId: string; onClose: () => void }> = ({ studio, pageId, panelId, onClose }) => {
+  const [current, setCurrent] = useState(panelId);
+  return <DirectPanel studio={studio} pageId={pageId} panelId={current} onPanel={setCurrent} onClose={onClose} initialTab="fix" autoFocus />;
 };
 
 export interface ReviewScreenProps {
@@ -152,10 +151,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
     composeInStudio({ focus: false });
     void keepRefusedInComposer(studio.send(text), text);
   };
-  const renderPanelFix = (note: DirectorNote) =>
+  const renderPanelFix = (note: DirectorNote, close: () => void) =>
     note.panelFix ? (
       <Suspense fallback={<p className={cn('m-0 text-[12px]', MUTED)}>Loading the fixes…</p>}>
-        <ReviewPanelFix studio={studio} doc={doc} pageId={note.panelFix.pageId} panelId={note.panelFix.panelId} />
+        <ReviewPanelSheet studio={studio} pageId={note.panelFix.pageId} panelId={note.panelFix.panelId} onClose={close} />
       </Suspense>
     ) : null;
 

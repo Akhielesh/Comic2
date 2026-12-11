@@ -30,6 +30,7 @@
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
+import type { DirectTab } from '../../../shared/comic/direct/profile';
 import { loadProExtras } from '../lettering/pro/proExtras';
 import { useViewHidden } from '../editor/layers/viewHidden';
 import {
@@ -59,6 +60,7 @@ import {
   Undo2,
   Unlock,
   WandSparkles,
+  Wrench,
   X
 } from 'lucide-react';
 import { artModeOf, findPage, knownLayersOf, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
@@ -183,7 +185,6 @@ import { EffectsButton } from './EffectsEntry';
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
 // VIS-2: the Redraw tray for this page (lazy, in the layout folder).
 const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
-const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
 // VIS-1: the Panel sheet (camera, mood, people and the quick fixes as pictures), loaded on first use.
 const PanelSheet = React.lazy(() => import('../layout/direct/PanelSheet'));
 /** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
@@ -844,9 +845,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const [lettering, setLettering] = useState(true);
   // VIS-1: the Panel sheet, opened from a panel's "Camera, mood and people" (focus goes back to that button on close).
   const [directPanelId, setDirectPanelId] = useState<string | null>(null);
+  // The tab the Panel sheet opens on: the one used last, or Fix from the "Where" pick's "Fix panel N".
+  const [directTab, setDirectTab] = useState<DirectTab | undefined>(undefined);
   const directAnchor = useRef<HTMLElement | null>(null);
-  const openDirect = useCallback((panelId: string, anchor: HTMLElement) => {
+  const openDirect = useCallback((panelId: string, anchor: HTMLElement, tab?: DirectTab) => {
     directAnchor.current = anchor;
+    setDirectTab(tab);
     setDirectPanelId(panelId);
   }, []);
   const closeDirect = useCallback(() => {
@@ -2437,9 +2441,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           Mark an area for a local edit. The previous version is kept below.
         </p>
         {fixPanel && (
-          <Suspense fallback={null}>
-            <PanelFixes key={fixPanel.id} studio={studio} pageId={sourcePage.id} panelId={fixPanel.id} byok={byok} {...(prices ? { prices } : {})} className="mt-3 border-t border-[var(--ds-hairline)] pt-3" />
-          </Suspense>
+          // The Panel sheet is the one way into a panel (VIS-1): its Fix tab holds the quick fixes, beside the panel's
+          // "Changed since drawn" bar and its Redraw panel N, as on the board.
+          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 border-t border-[var(--ds-hairline)] pt-3">
+            <GhostButton size="xs" disabled={busy} aria-haspopup="dialog" onClick={(e) => openDirect(fixPanel.id, e.currentTarget, 'fix')} data-testid="pe-fix-panel">
+              <Wrench className="h-3 w-3" aria-hidden /> Fix panel {fixPanel.n}
+            </GhostButton>
+            <span className="min-w-0 text-[11px] leading-snug text-[var(--ds-muted)]">Quick fixes in the Panel sheet, each with its price.</span>
+          </div>
         )}
       </section>
       <PageObjects doc={doc} page={sourcePage} studio={studio} region={region} onMark={() => changeMode('markup')} />
@@ -2684,7 +2693,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         </div>
         {directPanelId && (
           <Suspense fallback={null}>
-            <PanelSheet open onClose={closeDirect} studio={studio} pageId={sourcePage.id} panelId={directPanelId} anchorRef={directAnchor} edition={!!lang} />
+            <PanelSheet open onClose={closeDirect} studio={studio} pageId={sourcePage.id} panelId={directPanelId} anchorRef={directAnchor} edition={!!lang} {...(directTab ? { initialTab: directTab } : {})} />
           </Suspense>
         )}
       </section>

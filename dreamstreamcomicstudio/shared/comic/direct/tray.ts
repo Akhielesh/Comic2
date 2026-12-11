@@ -7,7 +7,12 @@
 //   - a page becomes one page job (render_pages for that page, force) when three or more of its panels changed and the
 //     page job is cheaper, when it is out of date beyond its panels (redrawMeta pageWideStale: style, lettering,
 //     continuity, a sheet drawn again), when a changed panel has no checked edges (a panel can't be redrawn alone), or
-//     when its drawing predates the per-panel record (what changed can't be told).
+//     when its drawing predates the per-panel record (what changed can't be told);
+//   - a drawing made before the page-wide record (every comic drawn before VIS-1: parts per panel, no `page`) still gets
+//     its panels' own jobs; each says before the spend that the page keeps reading out of date until it is redrawn
+//     whole (pageStays: a panel redraw can't certify what it can't see).
+// A panel job that draws the person's picks is a directed redraw: its quote carries the longer page check (owner
+// decision 15, panelJobUsd `directed`), as the server's re-quote of the same action does.
 // Quotes come only from the shared price book (estimateDocJobs, quoteRenderPages): the server re-quotes the same lists,
 // so the price a button shows is the price the gate names.
 //
@@ -31,7 +36,7 @@ import { estimateDocJobs, quoteRenderPages } from '../plan.js';
 import { canServeToOwner } from '../safety.js';
 import { compactOps } from '../undo.js';
 import { compileChangeInstruction, redrawPicks } from './instruction.js';
-import { pageWideStale } from './redrawMeta.js';
+import { pageStaysStale, pageWideStale } from './redrawMeta.js';
 import { lightLayersOn } from './light.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -59,6 +64,8 @@ export interface TrayItem {
   light: boolean;
   /** A page job: why. */
   why?: TrayPageWhy;
+  /** A panel job on a page drawn before the page-wide record: the page keeps reading out of date after it (said first). */
+  pageStays?: boolean;
   /** The one paid action this item sends (its quote bound). */
   action: SpendAction;
   usd: number;
@@ -117,9 +124,13 @@ export const pageJobUsd = (doc: ComicDoc, pageId: string, o: Pick<TrayOptions, '
     ...(o.prices ? { prices: o.prices } : {})
   }).usd;
 
-/** One panel redraw on this comic's model (the Panel sheet's Redraw prices the same list). */
-export const panelJobUsd = (doc: ComicDoc, o: Pick<TrayOptions, 'byok' | 'prices'>): number =>
-  estimateDocJobs(doc, panelFixJobs(), { byok: o.byok, ...(o.prices ? { prices: o.prices } : {}) }).usd;
+/**
+ * One panel redraw on this comic's model (the Panel sheet's Redraw prices the same list). `directed`: it draws the
+ * person's picks (fix_panel mode 'redraw' with picks), so its page check is the longer one (owner decision 15) and the
+ * quote carries it, exactly as the server's re-quote of that action does.
+ */
+export const panelJobUsd = (doc: ComicDoc, o: Pick<TrayOptions, 'byok' | 'prices'>, directed = false): number =>
+  estimateDocJobs(doc, panelFixJobs(), { byok: o.byok, ...(o.prices ? { prices: o.prices } : {}), ...(directed ? { directedCheck: true } : {}) }).usd;
 
 const pageItem = (doc: ComicDoc, page: Page, reasons: StaleReason[], why: TrayPageWhy, o: TrayOptions): TrayItem => {
   const usd = pageJobUsd(doc, page.id, o);
@@ -148,7 +159,8 @@ export function redrawTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
   const busyPages: RedrawTray['busy'] = [];
   const only = o.pageIds ? new Set(o.pageIds) : null;
   let panelUsd: number | null = null;
-  const onePanel = () => (panelUsd ??= panelJobUsd(doc, o));
+  let directedUsd: number | null = null;
+  const onePanel = (directed = true) => (directed ? (directedUsd ??= panelJobUsd(doc, o, true)) : (panelUsd ??= panelJobUsd(doc, o)));
   for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
     if (only && !only.has(page.id)) continue;
     if (!page.render.asset?.path) continue;
@@ -181,10 +193,12 @@ export function redrawTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
         continue;
       }
     }
+    // Drawn before the page-wide record: each panel's own change is still its job, and the page keeps reading out of date.
+    const stays = pageStaysStale(doc, page);
     for (const panel of changed) {
       const own = reasons.filter((r) => r.panelId === panel.id);
-      const usd = onePanel();
       const picks = redrawPicks(doc, page, panel, own);
+      const usd = onePanel(picks.length > 0);
       items.push({
         id: `${page.id}:${panel.id}`,
         pageId: page.id,
@@ -195,6 +209,7 @@ export function redrawTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
         reasons: reasonWords(own),
         changes: own.length,
         light: own.some((r) => r.part === 'mood') && lightLayersOn(page, panel.id).length > 0,
+        ...(stays ? { pageStays: true } : {}),
         action: {
           type: 'fix_panel',
           pageId: page.id,
@@ -231,8 +246,9 @@ export const itemAction = (item: TrayItem, kid = false): string => {
   return item.kind === 'page' ? `Redraw page ${item.pageN}` : `Redraw panel ${item.panelNs[0]}`;
 };
 
-/** Why a page item is the whole page, in words (null for a panel job). */
+/** Why a page item is the whole page, or what a panel job leaves out of date, in words (null when nothing needs saying). */
 export const itemWhy = (item: TrayItem): string | null => {
+  if (item.kind === 'panel') return item.pageStays ? `Drawn before changes were recorded panel by panel, so page ${item.pageN} stays out of date until it’s redrawn whole.` : null;
   switch (item.why) {
     case 'cheaper':
       return `One page redraw is cheaper than ${item.panelIds.length} panel redraws.`;

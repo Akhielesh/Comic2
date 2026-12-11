@@ -159,6 +159,20 @@ describe('add_sound_word', () => {
     expect(await sound(art, { page: 1, panel: 1, word: 'BOOM!' })).toMatch(/drawn into the art.*needs a redraw \(paid\)/);
     expect(art.session.doc.pages[0].panels[0].lines).toEqual(bookDoc('in_art').pages[0].panels[0].lines);
   });
+
+  it('a page not drawn yet, or whose art the safety check holds back, is named and left alone (as add_effect and the drawer do)', async () => {
+    const s = setup(bookDoc(), 'put a BOOM on page 3 panel 2');
+    const before = JSON.stringify(s.session.doc.pages[2]);
+    expect(await sound(s, { page: 3, panel: 2, word: 'BOOM!' })).toBe("Page 3 isn't drawn yet, so it was left alone (sound words go over drawn art).");
+    expect(JSON.stringify(s.session.doc.pages[2])).toBe(before);
+    const doc = bookDoc();
+    doc.pages[1].render.asset = { ...doc.pages[1].render.asset!, safety: { quarantined: true, at: 1 } };
+    const held = setup(doc, 'a BOOM on page 2 panel 1');
+    const lines = JSON.stringify(held.session.doc.pages[1].panels[0].lines);
+    expect(await sound(held, { page: 2, panel: 1, word: 'BOOM!' })).toBe('The art on page 2 is held back by the safety check, so it was left alone.');
+    expect(JSON.stringify(held.session.doc.pages[1].panels[0].lines)).toBe(lines);
+    expect(held.session.doc.pages[1].balloons).toEqual(doc.pages[1].balloons);
+  });
 });
 
 describe('the work receipt', () => {

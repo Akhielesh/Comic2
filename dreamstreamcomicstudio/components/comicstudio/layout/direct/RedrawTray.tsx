@@ -8,7 +8,10 @@
 //                     budget and a fresher price still stop it)
 //   Redraw all        two or more jobs, past the big-spend line or under confirm 'always': ONE Approve here first;
 //                     then the jobs run one after another (each waits for the one before to finish: no timers), and
-//                     the run stops at the first refusal, gate, failure or dropped connection and says so. The comic's
+//                     the run stops at the first refusal, gate or failure and says so. A dropped connection (the phone
+//                     locked, the network went: decision 25) is no stop: the run holds the approved rest and carries on
+//                     by itself once the doc shows the job in flight landed, or offers Carry on (no second Approve)
+//                     when nothing says whether it started. The comic's
 //                     budget is the server's gate, never the tray's: the run takes only the jobs that fit under it, and
 //                     a job past it is sent alone so its one Approve is the chat's (trayRunPlan)
 //
@@ -60,14 +63,54 @@ interface RunState {
   ended?: string;
 }
 
+/** The job whose stream dropped mid-run, and what its page showed when it was sent. */
+export interface InFlightJob {
+  id: string;
+  pageId: string;
+  from?: string;
+  errorBefore?: string;
+  updatedBefore?: number;
+  /** The doc showed its page drawing since. */
+  sawBusy?: boolean;
+}
+
+/** A "Redraw all" whose stream dropped (decision 25): the approved rest, kept until the job in flight settles. */
+interface PausedRun {
+  inFlight: InFlightJob;
+  rest: string[];
+  approved: Record<string, number>;
+  overBudget: number;
+  total: number;
+  done: number;
+}
+
+/**
+ * What the doc says of a job whose stream dropped (pure): its page is drawing, it landed (the page shows a new drawing),
+ * it ended without one (a new error, or drawn-then-back with the same drawing), or nothing says yet (the request may
+ * never have reached the server, or the catch-up hasn't read it).
+ */
+export const lostJobState = (doc: Pick<ComicDoc, 'pages'>, job: InFlightJob): 'drawing' | 'landed' | 'ended' | 'unknown' => {
+  const page = doc.pages.find((p) => p.id === job.pageId);
+  if (!page) return 'ended';
+  const r = page.render;
+  if (r.status === 'queued' || r.status === 'rendering') return 'drawing';
+  if (r.asset?.path && r.asset.path !== job.from) return 'landed';
+  if (r.error && (r.error !== job.errorBefore || r.updatedAt !== job.updatedBefore)) return 'ended';
+  return job.sawBusy ? 'ended' : 'unknown';
+};
+
 const NOT_ENOUGH = 'BILLING_DENIED';
 
-/** The closing words of an outcome that stopped a job (null: it started or finished). */
-export const stopWords = (outcome: StudioActOutcome | null, kid = false): string | null => {
-  if (!outcome || outcome.aborted) return null;
+/**
+ * The closing words of an outcome that stopped a job (null: it started or finished, or its stream only dropped: a
+ * dropped connection is never a problem to the person, decision 25, and the doc shows what became of it). `young`: the
+ * account is a young creator's (caps.youngCreator, owner decision 3), the only one told to ask a grown-up.
+ */
+export const stopWords = (outcome: StudioActOutcome | null, young = false): string | null => {
+  if (!outcome || outcome.aborted || outcome.lost) return null;
   if (outcome.gated) return 'Waiting for your Approve in the chat.';
   if (outcome.ok) return null;
-  if (outcome.code === NOT_ENOUGH) return kid ? 'Not enough drawing time left. Ask a grown-up for more.' : 'Not enough left for this redraw. The chat says how to go on.';
+  if (outcome.code === NOT_ENOUGH) return young ? 'Not enough drawing time left. Ask a grown-up for more.' : 'Not enough left for this redraw. The chat says how to go on.';
   return `${outcome.error?.trim() || 'That redraw didn’t start.'}${outcome.retryable ? ' Try again when you’re ready.' : ''}`;
 };
 
@@ -106,6 +149,8 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const cost = useCostFormat(studio.caps);
   // The big-picture words follow the Panel sheet's one rule (kidsControlsOf = LAY's layoutAudienceOf).
   const kid = kidsControlsOf(doc, studio.caps ?? undefined);
+  // Out of credit: only a young creator is told to ask a grown-up (owner decision 3); the big-picture words are not it.
+  const young = studio.caps?.youngCreator === true;
   const ff = useFormFactor();
   const phone = ff.widthClass === 'compact';
   const listId = useId();
@@ -114,6 +159,8 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const [open, setOpen] = useState(!!defaultOpen);
   const [approving, setApproving] = useState<{ reason: TrayApproveReason; ids: string[]; usd: Record<string, number>; total: number; overBudget: number } | null>(null);
   const [run, setRun] = useState<RunState | null>(null);
+  const [paused, setPaused] = useState<PausedRun | null>(null);
+  const runAllRef = useRef<((ids: string[], approved: Record<string, number>, overBudget: number, budgetGate: boolean, from?: { done: number; total: number }) => Promise<void>) | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Bumped by Keep (the kept takes live outside React) and Keep the old drawing.
   const [, bump] = useState(0);
@@ -154,6 +201,32 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   }, [approving]);
 
   const opts = useMemo(() => ({ byok, ...(prices ? { prices } : {}), ...(pageIds ? { pageIds } : {}) }), [byok, prices, pageIds]);
+
+  // A run whose stream dropped carries on by itself once the doc shows the job in flight landed (no second Approve: the
+  // prices it approved still bind), and ends in plain words when the doc shows it ended without a drawing. No timers:
+  // the catch-up's doc is what moves it.
+  useEffect(() => {
+    if (!paused) return;
+    const state = lostJobState(doc, paused.inFlight);
+    if (state === 'drawing') {
+      if (!paused.inFlight.sawBusy) setPaused({ ...paused, inFlight: { ...paused.inFlight, sawBusy: true } });
+      return;
+    }
+    if (state === 'landed') {
+      setPaused(null);
+      void runAllRef.current?.(paused.rest, paused.approved, paused.overBudget, false, { done: paused.done + 1, total: paused.total });
+      return;
+    }
+    if (state === 'ended') {
+      setPaused(null);
+      const left = paused.rest.length;
+      setRun({
+        total: paused.total,
+        done: paused.done,
+        ended: `${paused.done ? `${paused.done} of ${paused.total} redrawn. ` : ''}Redraw ${paused.done + 1} didn’t finish${left ? `, so ${plural(left, 'redraw')} after it didn’t start` : ''}. Nothing more was used.`
+      });
+    }
+  }, [doc, paused]);
   const tray = useMemo(() => redrawTray(doc, opts), [doc, opts]);
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   // Cheap (one pass over the pages), and read every render: Keep changes what it returns without changing the doc.
@@ -198,7 +271,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       return next;
     });
     fire(item.id, async () => {
-      const words = stopWords(await send(item), kid);
+      const words = stopWords(await send(item), young);
       if (words) setNotes((n) => ({ ...n, [item.id]: words }));
     });
   };
@@ -209,31 +282,57 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
    * may still be drawing at the server, so the run stops there rather than start the next beside it. `overBudget`: the
    * jobs the budget left out, said at the end; `budgetGate`: the one job sent meets the server's budget gate.
    */
-  const runAll = async (ids: string[], approved: Record<string, number>, overBudget: number, budgetGate: boolean) => {
-    setRun({ total: ids.length, done: 0 });
-    let done = 0;
-    for (const id of ids) {
+  const runAll = async (ids: string[], approved: Record<string, number>, overBudget: number, budgetGate: boolean, from?: { done: number; total: number }) => {
+    // `from`: a run carrying on after a dropped connection (its count so far and its whole length).
+    const total = from?.total ?? ids.length;
+    let done = from?.done ?? 0;
+    setRun({ total, done });
+    for (const [index, id] of ids.entries()) {
       const fresh = redrawTray(docRef.current, opts).items.find((i) => i.id === id);
       if (!fresh) continue; // already up to date (drawn by an earlier job, or kept as it was)
       if (priceMoved(approved[id] ?? fresh.usd, fresh.usd)) {
-        setRun({ total: ids.length, done, ended: `The price moved since you approved, so ${plural(ids.length - done, 'redraw')} didn’t start. Nothing more was used.` });
+        setRun({ total, done, ended: `The price moved since you approved, so ${plural(total - done, 'redraw')} didn’t start. Nothing more was used.` });
         return;
       }
+      const page = docRef.current.pages.find((p) => p.id === fresh.pageId);
+      const inFlight: InFlightJob = { id, pageId: fresh.pageId, from: page?.render.asset?.path, errorBefore: page?.render.error, updatedBefore: page?.render.updatedAt };
       const outcome = await send(fresh);
       if (outcome?.aborted) {
-        setRun({ total: ids.length, done, ended: `${done ? `${done} of ${ids.length} redrawn. ` : ''}${STILL_DRAWING}` });
+        setRun({ total, done, ended: `${done ? `${done} of ${total} redrawn. ` : ''}${STILL_DRAWING}` });
         return;
       }
-      const words = outcome?.gated && budgetGate ? 'It goes over the budget set for this comic, so it waits for your Approve in the chat.' : stopWords(outcome, kid);
+      // The connection dropped (decision 25): the job may be drawing at the server. The approved rest waits for the doc
+      // to say how it went, and carries on with no second Approve.
+      if (outcome?.lost) {
+        setPaused({ inFlight, rest: ids.slice(index + 1), approved, overBudget, total, done });
+        setRun({ total, done });
+        return;
+      }
+      const words = outcome?.gated && budgetGate ? 'It goes over the budget set for this comic, so it waits for your Approve in the chat.' : stopWords(outcome, young);
       if (words) {
-        setRun({ total: ids.length, done, ended: `${done ? `${done} of ${ids.length} redrawn. ` : ''}${words}${budgetGate ? budgetRest(overBudget) : ''}` });
+        setRun({ total, done, ended: `${done ? `${done} of ${total} redrawn. ` : ''}${words}${budgetGate ? budgetRest(overBudget) : ''}` });
         return;
       }
       done += 1;
-      setRun({ total: ids.length, done });
+      setRun({ total, done });
     }
-    const all = kid ? 'All drawn again!' : `${done === ids.length ? 'All' : `${done} of ${ids.length}`} redrawn.`;
-    setRun({ total: ids.length, done, ended: `${overBudget && done === ids.length ? `${done === 1 ? 'Redrawn.' : `${done} redrawn.`}` : all}${budgetRest(overBudget)}` });
+    const all = kid ? 'All drawn again!' : `${done === total ? 'All' : `${done} of ${total}`} redrawn.`;
+    setRun({ total, done, ended: `${overBudget && done === total ? `${done === 1 ? 'Redrawn.' : `${done} redrawn.`}` : all}${budgetRest(overBudget)}` });
+  };
+  runAllRef.current = runAll;
+
+  /** Carry on with a dropped run whose first job nothing speaks for (it may never have started): same approval. */
+  const carryOn = () => {
+    const p = paused;
+    if (!p) return;
+    setPaused(null);
+    void runAll([p.inFlight.id, ...p.rest], p.approved, p.overBudget, false, { done: p.done, total: p.total });
+  };
+  const stopPaused = () => {
+    const p = paused;
+    if (!p) return;
+    setPaused(null);
+    setRun({ total: p.total, done: p.done, ended: `${p.done ? `${p.done} of ${p.total} redrawn. ` : ''}Stopped here. A redraw that was still drawing lands on its own.` });
   };
 
   const redrawAll = () => {
@@ -271,7 +370,16 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
         : kid
           ? 'All drawn'
           : 'Everything is up to date';
-  const status = running ? `Redrawing ${run!.done + 1} of ${run!.total}…` : run?.ended ?? (online ? '' : 'You’re offline. Redraw when you’re back online.');
+  // A dropped run: drawing, or waiting for the doc to say (it carries on by itself when the redraw lands).
+  const pausedState = paused ? lostJobState(doc, paused.inFlight) : null;
+  const status = paused
+    ? pausedState === 'unknown' && !studio.busy && online
+      ? `The connection dropped during redraw ${paused.done + 1} of ${paused.total}. If it started, it lands on its own; the rest are still approved.`
+      : `Redrawing ${paused.done + 1} of ${paused.total}… The rest follow when it lands.`
+    : running
+      ? `Redrawing ${run!.done + 1} of ${run!.total}…`
+      : run?.ended ?? (online ? '' : 'You’re offline. Redraw when you’re back online.');
+  const offerCarryOn = !!paused && pausedState === 'unknown' && !studio.busy && online;
 
   const itemRow = (item: TrayItem) => {
     const page = pageOf(item.pageId);
@@ -400,6 +508,16 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className={cn('m-0 mt-1 text-[12px] leading-snug outline-none empty:hidden', running || run?.ended ? 'text-[var(--ds-ink)]' : MUTED)} data-testid="tray-status">
         {status}
       </p>
+      {offerCarryOn && (
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5" data-testid="tray-paused">
+          <GhostButton size="sm" className="coarse:min-h-11" onClick={carryOn} data-testid="tray-carry-on">
+            Carry on <span className={cn('font-normal', MUTED)}>· {plural(paused!.rest.length + 1, 'redraw')} approved</span>
+          </GhostButton>
+          <GhostButton size="sm" className="coarse:min-h-11" onClick={stopPaused} data-testid="tray-stop">
+            Stop here
+          </GhostButton>
+        </div>
+      )}
       {phone ? (
         <BottomSheet open={open} onClose={() => setOpen(false)} label="Changes waiting to be redrawn" title={kid ? 'To draw' : 'Changes waiting'} anchorRef={barRef} detents={['half', 'full']}>
           <div className="min-w-0 px-4 pb-4">{list}</div>

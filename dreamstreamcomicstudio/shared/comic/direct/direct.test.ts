@@ -11,7 +11,7 @@ import { directEdit, type DirectChange } from './ops';
 import { compileChangeInstruction, redrawPicks, panelReasons } from './instruction';
 import { controlsProfile, kidsControlsOf } from './profile';
 import { nextTweaksFor } from './suggest';
-import { pageWideStale, panelRedrawMeta } from './redrawMeta';
+import { pageStaysStale, pageWideStale, panelRedrawMeta } from './redrawMeta';
 
 /** The v5 book with page 1 drawn from its own plan (parts and spec hash stamped, as a fresh render would be). */
 const drawnDoc = (): ComicDoc => {
@@ -304,9 +304,20 @@ describe('panel-scoped redraws keep every other panel’s reasons', () => {
     // The style: no panel redraw draws it.
     const restyled = applyOps(shot, [{ op: 'style', patch: { spec: `${shot.style.spec} Heavy ink washes.` } } as never]);
     expect(pageWideStale(restyled, restyled.pages[0])).toBe(true);
-    // Drawn before the page-wide record (or before parts): what else changed can't be told.
+    // Drawn before the page-wide record: the panel's own change is still its own (each panel redraw draws it), but no
+    // panel redraw can certify the rest of the page, so the page stays out of date after it (said before the spend).
     const { page: _page, sheets: _sheets, ...older } = shot.pages[0].render.parts!;
-    expect(pageWideStale(shot, { ...shot.pages[0], render: { ...shot.pages[0].render, parts: older } })).toBe(true);
+    const olderPage = { ...shot.pages[0], render: { ...shot.pages[0].render, parts: older } };
+    expect(pageWideStale(shot, olderPage)).toBe(false);
+    expect(pageStaysStale(shot, olderPage)).toBe(true);
+    expect(pageStaysStale(shot, shot.pages[0])).toBe(false);
+    // Once that panel is redrawn (its entry current, the parent's hash kept), nothing per panel is left to name: the page.
+    const redrawn = panelRedrawMeta(shot, olderPage, olderPage.render, ['pg_1_p2'], true);
+    expect(redrawn.specHash).toBe(olderPage.render.specHash);
+    const after = { ...olderPage, render: { ...olderPage.render, ...redrawn } };
+    expect(staleReasons(shot, after)).toEqual([]);
+    expect(pageWideStale(shot, after)).toBe(true);
+    // Before parts at all: what changed can't be told.
     expect(pageWideStale(shot, { ...shot.pages[0], render: { ...shot.pages[0].render, parts: undefined } })).toBe(true);
     // The page's continuity: a page-wide reason.
     const cont = applyOps(drawn, [{ op: 'continuity', pageId: 'pg_1', patch: { notes: ['Later that night, the lantern is out.'] } }]);

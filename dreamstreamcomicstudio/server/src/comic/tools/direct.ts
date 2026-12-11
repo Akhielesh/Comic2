@@ -61,6 +61,10 @@ const busy = (page: Page): boolean => page.render.status === 'queued' || page.re
 const hasPanels = (doc: ComicDoc): boolean => doc.pages.some((p) => p.panels.length > 0);
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** A panel redraw on a page drawn before the page-wide record: what it leaves out of date (said with its price). */
+const pageStaysNote = (pageN: number): string => `Page ${pageN} stays out of date until it’s redrawn whole: it was drawn before changes were recorded panel by panel.`;
+const lowerFirst = (s: string): string => (s ? s[0].toLowerCase() + s.slice(1) : s);
+
 /** The words a handmade book answers with (its pages are the child's; the Panel sheet's tiles are not for them). */
 export const HANDMADE_REFUSAL = "Refused: this is a handmade book. Its pages are the child's own drawing, so their camera, light and faces stay as drawn, and a new drawing of a page always waits for Approve. Nothing was changed or spent.";
 
@@ -245,17 +249,20 @@ export function directPanelTool(ctx: StudioContext, turn: DirectorTurn): Directo
       const cost = costFormatterFor(ctx);
       if (!item) return `${said} Saved to the plan (free); the drawing already matches it. ${notes}`.trim();
       const price = cost.approx(item.usd);
+      // A drawing made before the page-wide record: the panel's redraw draws its change, and the page keeps reading out
+      // of date until it is redrawn whole (the tray says the same before its spend).
+      const stays = item.kind === 'panel' && item.pageStays ? ` ${pageStaysNote(page.n)}` : '';
       const wantsNow = args.redraw === 'now' && targeted && asksRedrawNow(turn.userText);
       if (!wantsNow) {
         const why = args.redraw === 'now' && !asksToStage(turn.userText) ? ' (a redraw starts only when they ask for it on that panel)' : '';
         const what = item.kind === 'page' ? `Redraw page ${page.n} · ${price}` : `Redraw panel ${panel.n} · ${price}`;
-        return `${said} Staged, free${why}: it waits in the Redraw tray (${what}). Undo is on the receipt. ${notes}`.trim();
+        return `${said} Staged, free${why}: it waits in the Redraw tray (${what}).${stays} Undo is on the receipt. ${notes}`.trim();
       }
       if (item.kind === 'page') {
         return `${said} Saved to the plan (free). Page ${page.n} needs a whole-page redraw to show it (${price}): the Redraw tray offers it, or they can ask for page ${page.n} to be redrawn. ${notes}`.trim();
       }
       const started = await startAsked(ctx, turn, item.action, item.usd);
-      return `${started} Plan saved first: ${said} ${notes}`.trim();
+      return `${started}${stays} Plan saved first: ${said} ${notes}`.trim();
     }
   );
 }
@@ -284,7 +291,8 @@ export function redrawChangesTool(ctx: StudioContext, turn: DirectorTurn): Direc
       const cost = costFormatterFor(ctx);
       const busyNote = tray.busy.length ? ` ${tray.busy.length === 1 ? `Page ${tray.busy[0].n} is` : `Pages ${list(tray.busy.map((b) => String(b.n)))} are`} drawing now; ${tray.busy.length === 1 ? 'its' : 'their'} changes wait until it finishes.` : '';
       if (!tray.items.length) return `Nothing is waiting: every drawn page matches its plan.${busyNote}`;
-      const what = (i: TrayItem) => `${i.kind === 'page' ? `page ${i.pageN}` : `panel ${i.panelNs[0]} on page ${i.pageN}`} (${i.reasons.join('; ')}) · ${cost.approx(i.usd)}`;
+      const what = (i: TrayItem) =>
+        `${i.kind === 'page' ? `page ${i.pageN}` : `panel ${i.panelNs[0]} on page ${i.pageN}`} (${i.reasons.join('; ')}) · ${cost.approx(i.usd)}${i.kind === 'panel' && i.pageStays ? `; ${lowerFirst(pageStaysNote(i.pageN))}` : ''}`;
       if (tray.items.length === 1) {
         const item = tray.items[0];
         if (asksRedrawNow(turn.userText)) return `${await startAsked(ctx, turn, item.action, item.usd)} (${what(item)})${busyNote}`;

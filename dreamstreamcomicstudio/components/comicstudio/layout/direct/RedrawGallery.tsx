@@ -56,7 +56,7 @@ export const redrawDemoDoc = (state: RedrawDemoState, opts: { kids?: boolean } =
       origin: 'edit' as const,
       costUsd: 0.048,
       updatedAt: 2,
-      change: { kind: 'direct' as const, panelIds: ['pn_direct_2'], picks: ['shot:close_up'] },
+      change: { kind: 'direct' as const, panelIds: ['pn_direct_2'], picks: ['shot:close_up'], followed: [{ pick: 'shot:close_up', words: 'close-up', result: 'yes' as const }] },
       history: [{ ...page.render.asset!, ...(page.render.parts ? { parts: page.render.parts } : {}) }]
     };
     const landed = { ...doc, pages: [{ ...page, render }] };

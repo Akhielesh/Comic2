@@ -298,8 +298,8 @@ describe('Panel sheet: the bottom bar', () => {
     const { page: _page, sheets: _sheets, ...older } = changed.pages[0].render.parts!;
     changed.pages[0].render = { ...changed.pages[0].render, parts: older };
     expect(directBarOf(changed, changed.pages[0], changed.pages[0].panels[1])).toMatchObject({ kind: 'changed', canRedraw: true, pageToo: true });
-    // Another panel with nothing of its own to draw points at the page.
-    expect(directBarOf(changed, changed.pages[0], changed.pages[0].panels[2])).toMatchObject({ kind: 'page', canRedraw: false });
+    // Another panel with nothing of its own to draw reads current: the change is panel 2's own, and its redraw draws it.
+    expect(directBarOf(changed, changed.pages[0], changed.pages[0].panels[2])).toMatchObject({ kind: 'current', canRedraw: false });
     // What the server will do agrees: this panel's redraw keeps the page out of date.
     const meta = panelRedrawMeta(changed, changed.pages[0], changed.pages[0].render, [PANEL], true);
     expect(meta.specHash).toBe(changed.pages[0].render.specHash);
@@ -376,5 +376,25 @@ describe('Panel sheet: a landed redraw', () => {
     expect(screen.getByTestId('direct-redraw')).toBeTruthy();
     fireEvent.click(screen.getByTestId('direct-earlier'));
     await waitFor(() => expect(actCalls(studio).some((a) => a.type === 'restore_render' && a.path === from)).toBe(true));
+  });
+});
+
+describe('the bar on a page drawn before the page-wide record (VIS-1 parts per panel only)', () => {
+  it('the changed panel offers its own redraw and says the page stays out of date; another panel reads current', async () => {
+    const { directBarOf } = await import('./directModel');
+    const { directDemoDoc } = await import('./DirectGallery');
+    const { directEdit } = await import('../../../../shared/comic/direct/ops');
+    const { applyOps } = await import('../../../../shared/comic/ops');
+    const base = directDemoDoc('drawn');
+    const older = { ...base, pages: base.pages.map((p) => { const { page: _p, sheets: _s, ...parts } = p.render.parts!; return { ...p, render: { ...p.render, parts } }; }) };
+    const edit = directEdit(older, { pageId: older.pages[0].id, panelId: 'pn_direct_2' }, { kind: 'shot', shot: 'close_up' });
+    if (edit.ok === false) throw new Error(edit.reason);
+    const doc = applyOps(older, edit.ops);
+    const page = doc.pages[0];
+    const changed = directBarOf(doc, page, page.panels.find((p) => p.id === 'pn_direct_2')!);
+    expect(changed).toMatchObject({ kind: 'changed', canRedraw: true, pageToo: true });
+    expect(changed.line).toContain('stays out of date until it’s redrawn whole');
+    const other = page.panels.find((p) => p.id !== 'pn_direct_2')!;
+    expect(directBarOf(doc, page, other).kind).toBe('current');
   });
 });

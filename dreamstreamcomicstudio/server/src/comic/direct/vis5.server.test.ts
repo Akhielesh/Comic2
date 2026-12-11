@@ -175,6 +175,21 @@ describe('direct_panel', () => {
     expect(change).toMatchObject({ type: 'change', pageId: page.id, panelIds: [panel.id], path: page.render.asset!.path, parentPath: own('p1') });
   });
 
+  it('a page drawn before this release (parts per panel, no page-wide record) still gets its one-panel redraw, said with what it leaves', async () => {
+    const doc = bookDoc();
+    const { page: _page, sheets: _sheets, ...older } = doc.pages[0].render.parts!;
+    doc.pages[0].render = { ...doc.pages[0].render, parts: older };
+    const { session, ctx } = await setup(doc);
+    const turn = createDirectorTurn({ userText: 'Make page 1 panel 2 a low-angle close-up' });
+    const out = String(await directPanelTool(ctx, turn).execute({ page: 1, panel: 2, shot: 'close_up', angle: 'low', redraw: 'now' }));
+    expect(out).toMatch(/^Started drawing .*panel 2 on page 1 \(≈ \$\d/);
+    expect(out).toContain('Page 1 stays out of date until it’s redrawn whole: it was drawn before changes were recorded panel by panel.');
+    expect(out).not.toMatch(/whole-page redraw/);
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(1);
+    expect(P1(session.doc).render.change).toMatchObject({ kind: 'direct', panelIds: [P1(session.doc).panels[1].id] });
+  });
+
   it('governed: the start states a share of the allowance, never "$"', async () => {
     const { ctx } = await setup(bookDoc(), { caps: { ...DEFAULT_CAPS } });
     const turn = createDirectorTurn({ userText: 'Make page 1 panel 2 a close-up' });

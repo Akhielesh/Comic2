@@ -21,8 +21,10 @@
 // as its words and names them as picks). A fix that only repairs the drawing ("Fix the hands") does not draw what
 // changed in the plan: the panel keeps the parent's entry, and with it its reasons.
 //
-// pageWideStale is the same rule read from the Panel sheet's side: the page is out of date for something no panel
-// redraw can draw, so the sheet points at the page and says so before anyone spends on a panel.
+// pageWideStale is the same rule read from the Panel sheet's and the tray's side: the page is out of date for something
+// no panel redraw can draw, so they point at the page. pageStaysStale is what they say before anyone spends on a panel:
+// the page keeps reading out of date after that redraw (a change beyond the panels, or a drawing made before the
+// page-wide record, whose panels' own changes are still redrawn one panel at a time).
 
 import { isPageStale, pageSpecHash, type ComicDoc, type Page, type RenderState, type VersionMeta, type VersionParts } from '../doc.js';
 import { pagePartOf, partsOf, sheetPartsOf } from '../parts.js';
@@ -70,14 +72,35 @@ export function panelRedrawMeta(
 }
 
 /**
- * The drawn page is out of date for something no panel redraw can draw: a version without parts or drawn before the
- * page-wide record (what changed can't be told), a change beyond the panels (style, layout, in-art lines, format, a
- * sheet drawn again), or the page's continuity, a place's look or a prop. False when the page is current or every
- * change is a panel's own (each panel's redraw makes the page current).
+ * The drawn page is out of date for something no panel redraw can draw: a version without parts (what changed can't be
+ * told), a change beyond the panels (style, layout, in-art lines, format, a sheet drawn again, read from the page-wide
+ * record), or the page's continuity, a place's look or a prop. False when the page is current or every change is a
+ * panel's own (each panel's redraw draws it).
+ *
+ * A version drawn before the page-wide record (parts with panels but no `page`, every comic drawn before VIS-1) can't
+ * certify what moved beyond its panels, but its panels' own changes are still theirs: while a panel has one, that is
+ * the change, and each panel's redraw draws it (the page then keeps reading out of date: pageStaysStale). With no panel
+ * change left, the page is out of date for something no panel names, so only the page can bring it up to date.
  */
 export function pageWideStale(doc: ComicDoc, page: Page): boolean {
   if (!isPageStale(doc, page)) return false;
   const parts = page.render.parts;
-  if (!parts?.page || !pageFrameHeld(doc, page, parts)) return true;
-  return staleReasons(doc, page).some((r) => !r.panelId || !page.panels.some((p) => p.id === r.panelId));
+  if (!parts) return true;
+  const reasons = staleReasons(doc, page);
+  if (reasons.some((r) => !r.panelId || !page.panels.some((p) => p.id === r.panelId))) return true;
+  if (parts.page) return !pageFrameHeld(doc, page, parts);
+  return reasons.length === 0;
 }
+
+/**
+ * The page still reads out of date after its changed panels are redrawn (panelRedrawMeta keeps the parent's hash):
+ * something beyond its panels changed (pageWideStale), or the drawing predates the page-wide record, so no panel redraw
+ * can certify the rest of the page. Said before anyone spends on a panel.
+ */
+export function pageStaysStale(doc: ComicDoc, page: Page): boolean {
+  if (!isPageStale(doc, page)) return false;
+  return !page.render.parts?.page || pageWideStale(doc, page);
+}
+
+/** The drawing predates the page-wide record (parts without `page`): a panel redraw draws its change and certifies nothing else. */
+export const drawnBeforePageRecord = (page: Pick<Page, 'render'>): boolean => !!page.render.parts && !page.render.parts.page;

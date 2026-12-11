@@ -99,7 +99,7 @@ describe('ReviewScreen', () => {
     window.removeEventListener(COMPOSE_EVENT, onCompose);
   });
 
-  it('a page check about one measured panel opens that panel\'s quick fixes under the note, and only on a tap', async () => {
+  it('a page check about one measured panel opens that panel\'s Panel sheet on its Fix tab under the note, and only on a tap', async () => {
     const note = { ...DEMO_NOTES[0], panelFix: { pageId: 'pg_2', panelId: 'pn_3', panel: 3 } };
     render(<ReviewScreen studio={studioStub()} doc={doc} notes={[note]} onClose={() => undefined} />);
     const toggle = screen.getByRole('button', { name: 'Fix panel 3' });
@@ -107,7 +107,10 @@ describe('ReviewScreen', () => {
     expect(screen.queryByTestId('note-panel-fixes')).toBeNull();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByTestId('note-panel-fixes')).toBeInTheDocument();
+    const host = screen.getByTestId('note-panel-fixes');
+    // The Panel sheet itself (VIS-1's one way into a panel), never a second quick-fix host; nothing was sent.
+    expect(await within(host).findByTestId('direct-panel', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(host).queryByTestId('panel-fixes-host')).toBeNull();
   });
 
   it('the device frames are previews: no Full screen, and paging one never moves the owner\'s place', async () => {

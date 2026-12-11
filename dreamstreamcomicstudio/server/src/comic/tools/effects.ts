@@ -225,6 +225,13 @@ export function addSoundWordTool(ctx: StudioContext, turn: DirectorTurn): Direct
       const panelN = int(args.panel);
       const panel = panelN !== undefined ? page.panels.find((p) => p.n === panelN) : page.panels.length === 1 ? page.panels[0] : undefined;
       if (!panel) throw toolArgError(panelN === undefined ? `Which panel of page ${page.n}? It has panels 1–${page.panels.length}.` : `Page ${page.n} has panels 1–${page.panels.length}.`);
+      // The rule add_effect and the drawer follow: a page not drawn yet, or one whose art the safety check holds back
+      // (said apart: it IS drawn), is named and left alone.
+      if (!drawn(page)) {
+        return page.render.status === 'ready' && !!page.render.asset?.path
+          ? `The art on page ${page.n} is held back by the safety check, so it was left alone.`
+          : `Page ${page.n} isn't drawn yet, so it was left alone (sound words go over drawn art).`;
+      }
       const look = isSoundFace(args.look) ? args.look : 'filled_stroke';
       const r = soundWordOps(doc, page, panel.id, String(args.word ?? ''), look);
       if (!r.ok) return doc.format.lettering === 'in_art' ? `${r.reason} Painting a sound word into the art itself needs a redraw (paid).` : r.reason;

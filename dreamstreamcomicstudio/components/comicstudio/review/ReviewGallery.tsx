@@ -35,7 +35,7 @@ const Panel: React.FC<{ width?: number }> = ({ width }) => {
         onFix={demo.onFix}
         onLook={demo.onLook}
         renderPanelFix={(note) => (
-          <p className={cn('m-0 text-[12px]', MUTED)}>Panel {note.panelFix?.panel}’s quick fixes open here, as on the Pages board: each shows its price and starts only on a tap.</p>
+          <p className={cn('m-0 text-[12px]', MUTED)}>Panel {note.panelFix?.panel}’s Panel sheet opens here on its Fix tab, as on the Pages board: each fix shows its price and starts only on a tap.</p>
         )}
         headingLevel={3}
       />

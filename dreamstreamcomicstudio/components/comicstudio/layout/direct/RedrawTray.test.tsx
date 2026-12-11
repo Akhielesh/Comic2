@@ -14,7 +14,8 @@ import type { StudioActOutcome, StudioController } from '../../types';
 import { __resetPanelFixRuns } from '../panelFixModel';
 import { directDemoDoc } from './DirectGallery';
 import { redrawDemoDoc, RedrawGallery } from './RedrawGallery';
-import { RedrawTray } from './RedrawTray';
+import { lostJobState, RedrawTray, stopWords } from './RedrawTray';
+import { partsOf } from '../../../../shared/comic/parts';
 import { BeforeAfter } from './BeforeAfter';
 import { __resetKeptTakes } from './ChangeCard';
 import { studioReducer, initialStudioState, type StudioReducerAction, type StudioState } from '../../studioReducer';
@@ -128,6 +129,80 @@ describe('RedrawTray', () => {
     fireEvent.click(screen.getByTestId('tray-approve-go'));
     await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toBe('The run stopped here. A redraw that was still drawing lands on its own.'));
     expect(act).toHaveBeenCalledTimes(1);
+  });
+
+  it('a dropped connection is no stop: the approved rest carries on by itself once the doc shows the job landed', async () => {
+    const lost: StudioActOutcome = { ok: false, aborted: false, retryable: true, gated: false, lost: true, error: 'The connection dropped before the studio answered.' };
+    const act = vi.fn(async (): Promise<StudioActOutcome> => (act.mock.calls.length === 1 ? lost : OK));
+    const doc = redrawDemoDoc('many');
+    const studio = makeStudio(doc, { act });
+    const { rerender } = render(<RedrawTray studio={studio} doc={doc} byok defaultOpen />);
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    fireEvent.click(screen.getByTestId('tray-approve-go'));
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    // Calm words, never "Try again", and nothing started beside the job in flight.
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toMatch(/connection dropped during redraw 1 of 2|Redrawing 1 of 2/));
+    expect(screen.getByTestId('tray-status').textContent).not.toMatch(/Try again/);
+    // The catch-up shows panel 2's redraw landed (a new drawing, its panel current): panel 3's job follows, no Approve.
+    const page = doc.pages[0];
+    const parts = { ...page.render.parts!, panels: { ...page.render.parts!.panels, pn_direct_2: partsOf(doc, page).panels!.pn_direct_2 } };
+    const landed = { ...doc, pages: [{ ...page, render: { ...page.render, parts, asset: { ...page.render.asset!, path: 'gallery/direct-page-after.svg' }, parentPath: page.render.asset!.path } }] };
+    rerender(<RedrawTray studio={{ ...studio, doc: landed }} doc={landed} byok defaultOpen />);
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('tray-approve')).toBeNull();
+    expect((act.mock.calls[1] as unknown as [{ type: string; panelId: string }])[0]).toMatchObject({ type: 'fix_panel', panelId: 'pn_direct_3' });
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toBe('All redrawn.'));
+  });
+
+  it('a dropped run nothing speaks for offers Carry on (no second Approve) or Stop here', async () => {
+    const lost: StudioActOutcome = { ok: false, aborted: false, retryable: true, gated: false, lost: true };
+    const act = vi.fn(async (): Promise<StudioActOutcome> => (act.mock.calls.length === 1 ? lost : OK));
+    mount(redrawDemoDoc('many'), { act, busy: false });
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    fireEvent.click(screen.getByTestId('tray-approve-go'));
+    await waitFor(() => expect(screen.getByTestId('tray-carry-on')).toBeTruthy());
+    expect(screen.getByTestId('tray-status').textContent).toBe('The connection dropped during redraw 1 of 2. If it started, it lands on its own; the rest are still approved.');
+    for (const button of screen.getAllByTestId('tray-redraw')) expect(button).toBeDisabled();
+    fireEvent.click(screen.getByTestId('tray-carry-on'));
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(3));
+    expect(screen.queryByTestId('tray-approve')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toBe('All redrawn.'));
+  });
+
+  it('lostJobState reads the doc: drawing, landed, ended with a new error, or not known yet', () => {
+    const doc = redrawDemoDoc('one');
+    const page = doc.pages[0];
+    const job = { id: 'x', pageId: page.id, from: page.render.asset!.path, errorBefore: undefined, updatedBefore: page.render.updatedAt };
+    const withRender = (patch: Partial<typeof page.render>) => ({ pages: [{ ...page, render: { ...page.render, ...patch } }] });
+    expect(lostJobState(doc, job)).toBe('unknown');
+    expect(lostJobState(withRender({ status: 'rendering' }), job)).toBe('drawing');
+    expect(lostJobState(withRender({ asset: { ...page.render.asset!, path: 'new.png' } }), job)).toBe('landed');
+    expect(lostJobState(withRender({ error: 'The model was busy.', updatedAt: 99 }), job)).toBe('ended');
+    expect(lostJobState(doc, { ...job, sawBusy: true })).toBe('ended');
+  });
+
+  it('a dropped connection is never a stop word; only a young creator is told to ask a grown-up', () => {
+    expect(stopWords({ ok: false, aborted: false, retryable: true, gated: false, lost: true, error: 'The connection dropped.' })).toBeNull();
+    const broke: StudioActOutcome = { ok: false, aborted: false, retryable: false, gated: false, code: 'BILLING_DENIED', error: 'Not enough credit.' };
+    expect(stopWords(broke)).toBe('Not enough left for this redraw. The chat says how to go on.');
+    expect(stopWords(broke, true)).toBe('Not enough drawing time left. Ask a grown-up for more.');
+  });
+
+  it('an adult writing a storybook gets the normal way on when credit runs out; a young creator asks a grown-up', async () => {
+    const base = directDemoDoc('changed');
+    const storybook = { ...base, format: { ...base.format, kind: 'storybook' as const } };
+    const broke = vi.fn(async (): Promise<StudioActOutcome> => ({ ok: false, aborted: false, retryable: false, gated: false, code: 'BILLING_DENIED', error: 'Not enough credit.' }));
+    const adult = makeStudio(storybook, { act: broke });
+    render(<RedrawTray studio={{ ...adult, caps: { ...adult.caps, youngCreator: undefined } as unknown as typeof adult.caps }} doc={storybook} byok defaultOpen />);
+    fireEvent.click(screen.getByTestId('tray-redraw'));
+    await waitFor(() => expect(screen.getByTestId('tray-item').textContent).toContain('Not enough left for this redraw. The chat says how to go on.'));
+    expect(screen.getByTestId('tray-item').textContent).not.toContain('grown-up');
+    cleanup();
+    __resetPanelFixRuns();
+    const young = makeStudio(storybook, { act: broke });
+    render(<RedrawTray studio={{ ...young, caps: { ...young.caps, youngCreator: true } }} doc={storybook} byok defaultOpen />);
+    fireEvent.click(screen.getByTestId('tray-redraw'));
+    await waitFor(() => expect(screen.getByTestId('tray-item').textContent).toContain('Ask a grown-up for more.'));
   });
 
   it('a drawing over the comic’s rating shows the veil’s words, never the art, in its thumbnail', () => {

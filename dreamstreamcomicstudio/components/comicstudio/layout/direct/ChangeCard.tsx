@@ -3,6 +3,8 @@
 //
 //   "Panel 2 redrawn · ≈ $0.05"   what was spent, in the viewer's own money words (a share for governed people)
 //   Before/After                  the panel then and now (BeforeAfter: side by side, a slider on phones, Blink, hold)
+//   Followed: close-up ✓ · …      what the take's own page check read of the picks (owner decision 15; followed.ts),
+//                                 in symbols and in words; absent until that check lands, or when it read nothing
 //   [Keep]                        the card goes (this visit); the take stays
 //   [Back to the earlier take · Free]
 //                                 the take's own Undo when it is the newest edit (it brings the light filter back too),
@@ -26,6 +28,7 @@ import { panelBoxOf } from '../../../../shared/comic/assets/effects';
 import { compileChangeInstruction } from '../../../../shared/comic/direct/instruction';
 import { panelJobUsd } from '../../../../shared/comic/direct/tray';
 import { sanitizePicks } from '../../../../shared/comic/direct/vocab';
+import { followedItemsOf, followedLine } from '../../../../shared/comic/direct/followed';
 import { MUTED, RADIUS_PANEL } from '../../../chat/studioDesign';
 import type { StudioController } from '../../types';
 import { actOutcomeOf } from '../../actOutcome';
@@ -99,7 +102,10 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const r = page.render;
   const panelId = r.change?.panelIds?.[0];
   const panel = page.panels.find((p) => p.id === panelId);
-  const usd = useMemo(() => panelJobUsd(doc, { byok, ...(prices ? { prices } : {}) }), [doc, byok, prices]);
+  // Try another sends the take's picks again: a directed redraw, its longer check in the quote (owner decision 15).
+  const directed = sanitizePicks(r.change?.picks).length > 0;
+  const usd = useMemo(() => panelJobUsd(doc, { byok, ...(prices ? { prices } : {}) }, directed), [doc, byok, prices, directed]);
+  const followed = followedLine(followedItemsOf(r.change));
   if (!panel || !r.asset?.path || !r.parentPath) return null;
   const after = r.asset.path;
   const before = r.parentPath;
@@ -164,6 +170,15 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
       <SafetyVeil asset={veilAsset} rating={rating}>
         <BeforeAfter beforeUrl={studio.urlFor(before, { width: 640 })} afterUrl={studio.urlFor(after, { width: 640 })} box={box} imgAspect={imgAspect} label={label} phone={phone} kid={kid} />
       </SafetyVeil>
+      {followed && (
+        <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-followed">
+          <span aria-hidden="true">
+            <span className={MUTED}>Followed: </span>
+            {followed.text}
+          </span>
+          <span className="sr-only">{followed.spoken}</span>
+        </p>
+      )}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <GhostButton size="sm" className="coarse:min-h-11" onClick={keep} data-testid="change-keep">
           <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> Keep

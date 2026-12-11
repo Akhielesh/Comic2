@@ -84,8 +84,9 @@ has a label, a kid word, the words stored in the plan and the checkable sentence
 | not drawn | "Saved to the plan · free" | none |
 | drawn, matches | "Drawn · matches the plan" | none |
 | drawn, changed | "Changed since drawn · 2 changes · needs a redraw" | **Redraw panel 2 · ≈ $0.04** |
-| drawn, changed, and the page also out of date beyond its panels | "… · needs a redraw · page 3 stays out of date until it's redrawn whole" (said before the spend) | **Redraw panel 2 · ≈ $0.04** (it draws this panel's change) |
-| drawn, this panel matches, the page out of date for a change no panel redraw can draw (a version drawn before the page-wide record, or its style, in-art lettering, continuity or a cast sheet changed) | "Page 3 changed since it was drawn · redraw the page to show it" | none (a panel redraw can't bring it up to date) |
+| drawn, changed, and the page stays out of date after it (a change beyond its panels, or a drawing made before the page-wide record: `pageStaysStale`) | "… · needs a redraw · page 3 stays out of date until it's redrawn whole" (said before the spend) | **Redraw panel 2 · ≈ $0.04** (it draws this panel's change) |
+| drawn, this panel matches, the page out of date for a change no panel redraw can draw (its style, in-art lettering, continuity or a cast sheet changed) | "Page 3 changed since it was drawn · redraw the page to show it" | none (a panel redraw can't bring it up to date) |
+| drawn before the page-wide record, no panel change left to name (its changed panels were redrawn, or something beyond them moved) | "Page 3 stays out of date until it's redrawn whole · drawn before changes were recorded panel by panel" | none |
 | changed, edges not checked | the same line and `panelEditBounds`'s reason | **Open the page** (mark an area there) |
 | drawing | "Page 3 is being drawn. Changes wait until it finishes." | none; tiles read-only |
 | held back by the safety check | "Saved to the plan · free. … redraw the page safer from the board." | none |
@@ -126,8 +127,10 @@ drawing). Otherwise the
 version keeps the parent's hash, with exactly the remaining reasons. A version drawn before the page-wide record
 existed (every page drawn before this release) keeps its hash too (what moved can't be known), and a parent drawn before
 parts existed stays without: one panel never certifies the others. The sheet reads the same rule before anyone spends
-(`pageWideStale`): a changed panel on such a page still offers its redraw, and its line says the page stays out of date
-until it is redrawn whole; a panel with nothing of its own to draw points at the page. A fix that repairs the drawing
+(`pageStaysStale`): a changed panel on such a page still offers its redraw, and its line says the page stays out of date
+until it is redrawn whole. On a drawing made before the page-wide record, another panel's own change is that panel's
+(`pageWideStale` is false while a panel has one), so the Panel sheet, the Redraw tray and the Director all offer the
+one-panel redraw; only once no panel has a change left does the page read as needing a whole redraw. A fix that repairs the drawing
 as it is ("Fix the hands", the Director's own redraws, "Redraw panel N to fit") keeps the parent's entry, so a plan
 change it did not draw still reads as a change.
 
@@ -216,7 +219,7 @@ studio was open (`trayGate.ts trayMayShow`, a light module: the doc, the per-pan
 | Each item | the panel's picture (the page cropped to its box; a drawing over the comic's rating or still being checked shows the veil's words, "Rated PG-13" or "Checking…", never the art), its reasons in words ("Panel 2: the shot, the mood"), **Redraw panel 2 · price** (or Redraw page 3, or **Redraw in this light for real** when a light filter stands in), and **Keep the old drawing · free** where possible. |
 | Prices | only the shared price book (`estimateDocJobs(panelFixJobs)`, `quoteRenderPages`), the lists the server re-quotes; muted ink beside ink buttons; a share of usage for people on DreamStream's allowance. |
 | One tap | the person's direct ask: it starts at once with its quote; the server's balance check, budget and a fresher price still stop it ("Waiting for your Approve in the chat.", "Not enough left for this redraw. The chat says how to go on."). |
-| Redraw all | asks for ONE Approve in the tray (`trayApproveReason`: two or more jobs, past the big-spend line or confirm 'always'), then runs the jobs one after another, each re-read fresh and sent when the one before finished (no timers). The comic's budget is never the tray's to approve: only the server's budget gate can pass it, so `trayRunPlan` takes just the jobs that still fit under it ("One more waits: it goes over the budget set for this comic"), and when not even the first fits that one is sent alone and the server's gate is its one Approve, in the chat. A price that moved past the approved one by more than the plan's tolerance, a refusal, a gate, a failure, or a stream that ended without an answer (the phone locked, the connection went: "The run stopped here. A redraw that was still drawing lands on its own.") stops the run and says how many ran; it never starts the next job beside one that may still be drawing. Focus moves to Approve when it appears and back to Redraw all (or the status line) when it goes. |
+| Redraw all | asks for ONE Approve in the tray (`trayApproveReason`: two or more jobs, past the big-spend line or confirm 'always'), then runs the jobs one after another, each re-read fresh and sent when the one before finished (no timers). The comic's budget is never the tray's to approve: only the server's budget gate can pass it, so `trayRunPlan` takes just the jobs that still fit under it ("One more waits: it goes over the budget set for this comic"), and when not even the first fits that one is sent alone and the server's gate is its one Approve, in the chat. A price that moved past the approved one by more than the plan's tolerance, a refusal, a gate, a failure, or a stream the person stopped stops the run and says how many ran; it never starts the next job beside one that may still be drawing. A dropped connection (the phone locked, the network went: RES-1's `lost`, owner decision 25) is no stop and never an error: the run keeps its approved jobs and their approved prices (`lostJobState` reads the doc): once the catch-up shows the job in flight landed, the rest carry on by themselves with no second Approve; if the doc shows it ended without a drawing, the run says so and starts nothing more; if nothing says whether it started, **Carry on** (no second Approve) or **Stop here**. A single item whose stream dropped shows no "Try again" (the doc shows what became of it). Out of credit, only a young creator (`caps.youngCreator`, owner decision 3) reads "Ask a grown-up for more"; everyone else, storybook authors included, reads "The chat says how to go on". Focus moves to Approve when it appears and back to Redraw all (or the status line) when it goes. |
 | Keep the old drawing | `keepOldDrawingOps`: the exact inverses of this visit's edits that touch only that item's panels (from the studio's undo stack, `StudioController.undoEntries`), taken until those panels match the drawing again; one free, undoable patch. Changes made before this visit can't be reverted exactly (parts are fingerprints), so it isn't offered and the item says to change it back in the Panel sheet. |
 | States | hidden, one, many, approve, running ("Redrawing 1 of 2…" in a polite live region), a page drawing ("Page 3 is being drawn · its changes wait"), failed, not enough, waiting for Approve, offline (disabled, "You're offline"). Kid words follow the Panel sheet's rule (`kidsControlsOf`). |
 
@@ -268,14 +271,22 @@ pictures); QA scene `redraw-tray` (`&state=one|many|drawing|take`, `&who=key|all
 session.commit), `layout/direct/RedrawTray.test.tsx`, `useStudio.undo.test.tsx` (the note, the drawing-changed guard),
 `mobile/touch/touch.test.tsx` (finger taps), `qa/app/scenes/redraw-tray.test.tsx`.
 
+**What was followed (owner decision 15).** A directed redraw (fix_panel mode 'redraw' with the person's picks: the
+Panel sheet's Redraw panel N, the tray's panel jobs, the Change card's Try another and the Director's `direct_panel`)
+always runs the v2 page check, whatever COMIC_QC_V2 says, with one more item: each panel's framing as drawn
+(`vision.ts` `framingVisionRubric`/`readFraming`, a ShotType, numbered after any handmade or style item). Its quote
+carries that longer check, `DIRECTED_CHECK_EXTRA_USD` (about $0.0013) inside the redraw's price: the client prices it
+with `panelJobUsd(doc, o, directed)` / `estimateDocJobs(…, { directedCheck })` and the server re-quotes the same action
+with `priceImageJobs(…, coversPlan(action))`, both through `plan.ts directedQcExtraUsd`, so the button's price is the
+gate's. A plain quick fix keeps today's check and price. When the take's check lands, `shared/comic/direct/followed.ts`
+`followedOf` compares the reading of that panel with the picks — a shot (one rung away on the camera ladder is "close"),
+a face (through the expression's words; the same family is "close"), where someone stands (the centre against a side
+is "close") and a gaze at us or to a side — and the server stores it on the take (`VersionChange.followed`). A pick the
+check can't see (an angle, a light, a lens, a pose, what someone holds) or a reading it left out is never claimed. The
+Change card then says it under Before/After, in symbols and in words for a screen reader: "Followed: close-up ✓ · Maya
+on the left ✓ · Maya happy ~ close". Until the check lands, or when it read nothing, the card shows Before/After alone.
+
 **Left out on purpose (VIS-2):**
-- "Followed: close-up ✓ · …" on the Change card, the page check's per-panel framing item, the v2 check forced on
-  directed redraws and its +$0.0013 quote part (owner decision 15, decided yes, still to build): the page check stores
-  none of what it reads per character today (vision.ts turns its acting reading into side-flip remarks only), so the
-  line needs a new stored reading, a framing item in the v2 schema, the panel-scoped check to keep it, and one quote
-  part changed in lock-step on the client's `panelJobUsd` and the server's `fix_panel` re-quote; and a "✓" is a claim
-  to the person that no paid eval may confirm in this release. It is its own reviewed change in the money path; until
-  it lands the card shows Before/After without the Followed line (decision 15's own fallback wording).
 - The 'change' card in the chat: the Director has no way to start a directed take in this release (its `fix_panel`
   tool sends no picks), so a chat card would have nothing to show on the day it shipped. VIS-5 adds the Director's
   directed takes (`direct_panel`, `redraw_changes`) and with them the Card type, its settle rules and its CardRenderer

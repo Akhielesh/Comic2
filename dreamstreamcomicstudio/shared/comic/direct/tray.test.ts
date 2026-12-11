@@ -11,7 +11,8 @@ import { inverseOps, undoOfCommit, PAID_TAKE_UNDO_NOTE } from '../undo';
 import { directEdit, type DirectChange } from './ops';
 import { LIGHT_FILTERS, isLightLayer, lightFilterOps, lightLandedOps, lightLayersOn } from './light';
 import { MOODS } from './vocab';
-import { itemAction, keepOldDrawingOps, redrawTray, trayApproveReason, trayLine, trayRunPlan, type RevertEntry } from './tray';
+import { itemAction, itemWhy, keepOldDrawingOps, panelJobUsd, redrawTray, trayApproveReason, trayLine, trayRunPlan, type RevertEntry } from './tray';
+import { DIRECTED_CHECK_EXTRA_USD } from '../models';
 
 const person = (id: string, name: string): Character => ({ id, name, tier: 'lead', look: { summary: `${name}, a test person.` }, refs: [], sheet: emptyRender() });
 const BOX = (i: number) => ({ x: (i % 2) * 0.5 + 0.01, y: Math.floor(i / 2) * 0.5 + 0.01, w: 0.48, h: 0.48 });
@@ -75,7 +76,7 @@ describe('redrawTray (VIS-2)', () => {
     if (item.action.type !== 'fix_panel') return;
     expect(item.action.mode).toBe('redraw');
     expect(item.action.picks).toEqual(expect.arrayContaining(['shot:close_up', 'mood:night', 'face:laughing']));
-    const quote = estimateDocJobs(doc, panelFixJobs(), { byok: true }).usd;
+    const quote = estimateDocJobs(doc, panelFixJobs(), { byok: true, directedCheck: true }).usd;
     expect(item.usd).toBe(quote);
     expect(item.action.quotedUsd).toBe(quote);
     expect(tray.usd).toBe(quote);
@@ -86,7 +87,7 @@ describe('redrawTray (VIS-2)', () => {
     let doc = drawnDoc();
     for (const id of ['pn_1_1', 'pn_1_2', 'pn_1_3']) doc = pick(doc, 'pg_1', id, [{ kind: 'shot', shot: 'wide' }]);
     const tray = redrawTray(doc, o);
-    const panel = estimateDocJobs(doc, panelFixJobs(), { byok: true }).usd;
+    const panel = estimateDocJobs(doc, panelFixJobs(), { byok: true, directedCheck: true }).usd;
     const page = quoteRenderPages(doc, { pageIds: ['pg_1'], force: true, byok: true, tier: doc.settings.quality }).usd;
     if (page < 3 * panel) {
       expect(tray.items).toHaveLength(1);
@@ -116,6 +117,32 @@ describe('redrawTray (VIS-2)', () => {
     const legacy = { ...doc, pages: doc.pages.map((p) => ({ ...p, render: { ...p.render, parts: undefined } })) };
     const changed = pick(legacy, 'pg_1', 'pn_1_2', [{ kind: 'shot', shot: 'close_up' }]);
     expect(redrawTray(changed, o).items[0]).toMatchObject({ kind: 'page', why: 'legacy', reasons: ['Page 1 changed since it was drawn'] });
+  });
+
+  it('a page drawn before the page-wide record (parts per panel, no `page`) gets its panel job, and says the page stays out of date', () => {
+    const doc = drawnDoc();
+    const older = { ...doc, pages: doc.pages.map((p) => { const { page: _p, sheets: _s, ...parts } = p.render.parts!; return { ...p, render: { ...p.render, parts } }; }) };
+    const changed = pick(older, 'pg_1', 'pn_1_2', [{ kind: 'shot', shot: 'close_up' }]);
+    const tray = redrawTray(changed, o);
+    expect(tray.items).toHaveLength(1);
+    const item = tray.items[0];
+    expect(item).toMatchObject({ kind: 'panel', pageStays: true, reasons: ['Panel 2: the shot'] });
+    expect(item.action).toMatchObject({ type: 'fix_panel', panelId: 'pn_1_2', mode: 'redraw', picks: expect.arrayContaining(['shot:close_up']) });
+    expect(itemWhy(item)).toBe('Drawn before changes were recorded panel by panel, so page 1 stays out of date until it’s redrawn whole.');
+    expect(itemAction(item)).toBe('Redraw panel 2');
+    // A page with the page-wide record says nothing more.
+    expect(itemWhy(redrawTray(pick(drawnDoc(), 'pg_1', 'pn_1_2', [{ kind: 'shot', shot: 'close_up' }]), o).items[0])).toBeNull();
+  });
+
+  it('a panel job that draws the picks is priced with the longer page check (owner decision 15), as the server re-quotes it', () => {
+    const doc = pick(drawnDoc(), 'pg_1', 'pn_1_2', [{ kind: 'shot', shot: 'close_up' }]);
+    const item = redrawTray(doc, o).items[0];
+    const plain = estimateDocJobs(doc, panelFixJobs(), { byok: true }).usd;
+    const directed = estimateDocJobs(doc, panelFixJobs(), { byok: true, directedCheck: true }).usd;
+    expect(directed).toBeCloseTo(plain + DIRECTED_CHECK_EXTRA_USD, 4);
+    expect(item.usd).toBe(directed);
+    expect(panelJobUsd(doc, o, true)).toBe(directed);
+    expect(panelJobUsd(doc, o)).toBe(plain);
   });
 
   it('counts pages and filters to one page for the editor', () => {

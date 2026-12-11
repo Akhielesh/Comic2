@@ -71,7 +71,7 @@ describe('pure helpers', () => {
 // The editor's lazy chunks load before any test waits on one of them (the Redraw tray's and the quick fixes' share the
 // module loader; a cold load must never eat a findBy timeout).
 beforeAll(async () => {
-  await Promise.all([import('../layout/direct/RedrawTray'), import('../layout/PanelFixes')]);
+  await Promise.all([import('../layout/direct/RedrawTray'), import('../layout/PanelFixes'), import('../layout/direct/PanelSheet')]);
 });
 
 describe('PageEditor', () => {
@@ -187,18 +187,22 @@ describe('PageEditor', () => {
     expect(screen.queryByTestId('region-chip')).toBeNull();
   });
 
-  it('picking a panel offers its quick fixes under the edit (docs/features/pro-edit.md § Fix one panel); a tap redraws only that panel', async () => {
+  it('picking a panel offers Fix panel N, which opens the Panel sheet on its Fix tab (the one way into a panel); a tap redraws only that panel', async () => {
     const { studio } = open('pg_1', withPanelBounds());
-    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    expect(screen.queryByTestId('pe-fix-panel')).toBeNull();
     fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '3' } });
-    const fixes = await screen.findByTestId('panel-fixes');
+    // No quick fixes inline under the edit: the button opens the Panel sheet, whose Fix tab holds them.
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    fireEvent.click(screen.getByTestId('pe-fix-panel'));
+    const sheet = await screen.findByTestId('panel-sheet', {}, { timeout: 5000 });
+    const fixes = await within(sheet).findByTestId('panel-fixes', {}, { timeout: 5000 });
     expect(within(fixes).getByRole('heading', { name: 'Quick fixes · panel 3' })).toBeInTheDocument();
     fireEvent.click(within(fixes).getByRole('button', { name: 'Fix the hands' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
     expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', pageId: 'pg_1', panelId: 'pg_1_p3', mode: 'fix', quotedUsd: expect.any(Number) }));
     // A marked area is a local edit, not a panel fix.
     fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '' } });
-    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    expect(screen.queryByTestId('pe-fix-panel')).toBeNull();
   });
 
   it('a panel without checked edges says why once (the scope line), with no quick fixes repeating it', async () => {

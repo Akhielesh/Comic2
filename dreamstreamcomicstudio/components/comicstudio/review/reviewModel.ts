@@ -1,8 +1,8 @@
 // Review my comic (dr-eye; docs/features/comic-studio-v4.md § Review my comic): what each note's buttons do, pure so
 // the card, the screen, the QA scene and the tests share one answer. Nothing here spends: Dismiss is a free patch, a fix
 // is a free studio action, free ops or a tab, and "Look closer" is a message the person sends (the Director states its
-// small cost). The one paid way on, "Fix panel N", is the Pages board's own panel fixes (PanelFixes): each chip shows
-// its price and starts only on the person's tap.
+// small cost). The one paid way on, "Fix panel N", opens that panel's Panel sheet on its Fix tab (the board's own quick
+// fixes and Redraw panel N): each shows its price and starts only on the person's tap.
 
 import type { ClientAction, ComicDoc } from '../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';

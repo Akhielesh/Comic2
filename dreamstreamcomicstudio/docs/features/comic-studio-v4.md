@@ -969,8 +969,8 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
   is about marked), a one-tap **free fix** where there is one (Re-place the balloons is the core `relayout_balloons`
   action; Renumber the panels is Layout mode's free ops; an edition opens its Languages review; a cast note's "Open
   the Cast tab"), **Fix panel N** for a page check about one panel whose edges the drawing check measured (that
-  panel's quick fixes, `PanelFixes`, open under the note: each shows its price in ink and starts only on a tap, as on
-  the Pages board; the person's price sheet is read only once it opens), **Look closer at page N** (sends that message
+  panel's Panel sheet opens under the note on its Fix tab — VIS-1's one way into a panel, with its "Changed since
+  drawn" bar and Redraw panel N — each fix shows its price in ink and starts only on a tap, as on the Pages board), **Look closer at page N** (sends that message
   to the Director: a direct ask, whose reply states its small cost) and **Set aside** / **Bring back**. A page check
   sets aside through the #311 `finding` op, tied to the drawing it checked; anything else through
   `settings.notes.dismissed` at the note's hash, so it comes back when what it is about changes. A free change the

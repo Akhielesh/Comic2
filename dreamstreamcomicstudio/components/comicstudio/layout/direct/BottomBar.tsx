@@ -78,8 +78,11 @@ export const BottomBar: React.FC<BottomBarProps> = ({ studio, doc, page, panel, 
   const { run, runRef, setRun } = usePanelRun(doc, page.id, panel.id);
   const [undoError, setUndoError] = useState<string | null>(null);
   const bar = directBarOf(doc, page, panel, { kid });
-  // One panel job on this comic's model (the server prices fix_panel from the same list: shared panelFixJobs).
-  const usd = useMemo(() => estimateDocJobs(doc, panelFixJobs(), { byok, ...(prices ? { prices } : {}) }).usd, [doc, byok, prices]);
+  // One panel job on this comic's model (the server prices fix_panel from the same list: shared panelFixJobs). A redraw
+  // that carries the person's picks is a directed one: its longer page check is in its quote (owner decision 15), as in
+  // the server's re-quote of the same action.
+  const directed = bar.kind === 'changed' && redrawPicks(doc, page, panel, bar.reasons).length > 0;
+  const usd = useMemo(() => estimateDocJobs(doc, panelFixJobs(), { byok, ...(prices ? { prices } : {}), ...(directed ? { directedCheck: true } : {}) }).usd, [doc, byok, prices, directed]);
   const price = cost.quote(usd);
   // Only a redraw sent from here speaks in this bar (a quick fix's chips speak in the Fix tab).
   const ours = run && run.fixId === 'direct' ? run : null;

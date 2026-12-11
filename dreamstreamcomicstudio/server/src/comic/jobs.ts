@@ -134,6 +134,7 @@ import {
   coverNeedsDraw,
   foldExtraRefs,
   styleQcExtraUsd,
+  directedQcExtraUsd,
   missingSheetsFor as planMissingSheets,
   pageTargets as planPageTargets,
   quoteRenderPages,
@@ -147,6 +148,7 @@ import { comicImageCapacity, comicTextCapacity } from './generationCapacity.js';
 import { blockedPaths, nearestReadyBefore, withoutAssets } from '../../../shared/comic/sendable.js';
 import {
   HANDMADE_QC_EXTRA_USD,
+  DIRECTED_CHECK_EXTRA_USD,
   IMAGE_MODELS,
   PLATFORM_MARKUP,
   QC_USD_PER_PAGE,
@@ -206,6 +208,7 @@ import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
+import { followedOf, type FollowedItem } from '../../../shared/comic/direct/followed.js';
 import { compileFixPanel, coversPlan, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
 import { lightLandedOps } from '../../../shared/comic/direct/light.js';
 import { inverseOps as inverseOpsOf, PAID_TAKE_UNDO_NOTE } from '../../../shared/comic/undo.js';
@@ -1154,7 +1157,9 @@ export const priceImageJobs = (
   jobs: { kind: ImageJobKind; count: number; label?: string }[],
   byok: boolean,
   prices?: PriceBook,
-  pin: RunPin = runPinOf(doc)
+  pin: RunPin = runPinOf(doc),
+  /** A directed redraw (a panel redraw that draws the person's picks): its check is the longer one (owner decision 15). */
+  directed = false
 ): SpendEstimate =>
   estimateJobs(jobs, pin.quality, {
     override: pin.imageModelOverride,
@@ -1162,8 +1167,9 @@ export const priceImageJobs = (
     ...(pin.lock ? { lock: pin.lock } : {}),
     ...(prices ? { prices } : {}),
     // A handmade book's page check reads the child's cover too, and a samples-led comic's reads the best drawing (one
-    // more image either way): every checked image says so (plan.ts styleQcExtraUsd).
-    ...(styleQcExtraUsd(doc) ? { qcExtraUsd: styleQcExtraUsd(doc) } : {})
+    // more image either way): every checked image says so (plan.ts styleQcExtraUsd). A directed redraw's check also
+    // reads the framing and acting (plan.ts directedQcExtraUsd: the client's panelJobUsd prices the same part).
+    ...(directedQcExtraUsd(doc, directed) ? { qcExtraUsd: directedQcExtraUsd(doc, directed) } : {})
   });
 
 /**
@@ -1228,7 +1234,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
   const pin = runPinOf(doc);
   // Ship 2 seams (pro plan §5.3): a panel fix prices its 'panel' jobs (actions/panelFix.ts: the locked model one tier
   // down + one check run); adding detail prices its writer pass (actions/consistency.ts). Same functions as their gates.
-  if (action.type === 'fix_panel') return priceImageJobs(doc, fixPanelJobs(doc, action), byok, prices, pin);
+  if (action.type === 'fix_panel') return priceImageJobs(doc, fixPanelJobs(doc, action), byok, prices, pin, coversPlan(action));
   if (action.type === 'enrich_pages') return enrichPagesQuote(doc, action, byok);
   if (action.type === 'render_pages') {
     const q = renderPagesQuote(doc, action, byok, pin);
@@ -2948,7 +2954,7 @@ interface ImageJob {
   /** fix_panel: the panel's verified rectangle the `__panel__` crop is made from (panelEditBounds at the start). */
   panelBox?: Box;
   /** fix_panel: the page check after the save is scoped to this panel (`parent`: the report of the drawing it replaced). */
-  panelCheck?: { n: number; parent?: QcReport };
+  panelCheck?: { n: number; parent?: QcReport; picks?: string[] };
   /** Turn the model's image into what is stored (fix_panel: paste into a copy of the page; edit_page: region paste-back). */
   finish?: (input: { drawn: string; base: () => Promise<string>; doc: ComicDoc; aspect: string }) => Promise<string | null>;
   /** The model's image can't be stored as it came: no finished image = the job fails honestly (paid, nothing changed). */
@@ -3660,7 +3666,8 @@ class RenderRun {
       panelId: panel.id,
       panelBox,
       panelCrop,
-      panelCheck: { n: panel.n, ...(page.render.qc ? { parent: page.render.qc } : {}) },
+      // A directed redraw's check is the longer one (owner decision 15): it reads what the picks asked for.
+      panelCheck: { n: panel.n, ...(page.render.qc ? { parent: page.render.qc } : {}), ...(coversPlan(action) ? { picks } : {}) },
       singleRequest: true,
       losslessSave: true,
       assertCurrent,
@@ -5681,7 +5688,7 @@ export async function letterPage(
    * is still the page's drawing, the lettering is left exactly as it is and the frames are not detected again (only
    * that panel's pixels changed).
    */
-  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string }; undoLabel?: string } = {}
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string; picks?: string[] }; undoLabel?: string } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
@@ -5698,6 +5705,9 @@ export async function letterPage(
   let safety: SafetyVerdict | undefined;
   let visionRan = false;
   let visionError: StudioError | undefined;
+  // A directed redraw (owner decision 15): the panel's redraw drew the person's picks.
+  const directed = !!opts.panel?.picks?.length;
+  let followed: FollowedItem[] | undefined;
   if (dataUrl && !signal.aborted && (!stored || opts.forceVision)) {
     const end = activity(ctx, `Checking page ${page.n}`, 'text');
     const tracker = newTextSpendTracker();
@@ -5707,8 +5717,11 @@ export async function letterPage(
       // Ship 2 (B3): the software reference board rides the same check call ({ board } once contactSheet.ts builds it).
       // Only `board` is taken, and before the fixed keys: a helper can never swap the billed LLM, the image or the signal.
       const extras = await checkExtras(ctx, doc, page, signal);
-      // P5-QC (COMIC_QC_V2): acting, gaze, sides, inscriptions; an edit with collapsed heads keeps its parent's marks.
-      const qcV2 = p5FlagOn('qcV2', ctx.caps?.admin === true) ? { qcV2: { previousMarks: lastTrustedMarks(page) } } : {};
+      // P5-QC (COMIC_QC_V2): acting, gaze, sides, inscriptions; an edit with collapsed heads keeps its parent's marks. A
+      // directed redraw runs it whatever the flag says, with the panels' framing too (owner decision 15: its quote
+      // carried DIRECTED_CHECK_EXTRA_USD), so the Change card can say what was followed.
+      const qcV2 =
+        p5FlagOn('qcV2', ctx.caps?.admin === true) || directed ? { qcV2: { previousMarks: lastTrustedMarks(page), ...(directed ? { framing: true } : {}) } } : {};
       // Handmade Books: the child's cover (the style board) rides the same call as THE ARTIST'S OWN DRAWING — by the rule
       // the quote used (handmadeCheckReadsCover), and only when the style meter's fit is there to merge its answer with.
       const handmadeCheck = handmadeFit && handmadeCheckReadsCover(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
@@ -5727,6 +5740,18 @@ export async function letterPage(
         ...(styleCheck ? { style: styleCheck } : {})
       });
       visionRan = true;
+      // A directed redraw: what the redrawn panel followed, from the reading of that panel only (followed.ts).
+      if (directed && analysis.read && opts.panel) {
+        const n = opts.panel.n;
+        const panel = page.panels.find((p) => p.n === n);
+        const shot = analysis.read.framing.find((f) => f.panel === n)?.shot;
+        if (panel) {
+          followed = followedOf(doc, panel, opts.panel.picks ?? [], {
+            ...(shot ? { shot } : {}),
+            acting: analysis.read.acting.filter((a) => a.panel === n).map(({ panel: _p, ...a }) => a)
+          });
+        }
+      }
       // Ship 2 (B3): readings → findings with fix offers and score caps ($0, pure; the stub keeps the report as it is).
       qc = findingsFor(ctx, analysis.qc, doc, page);
       if (handmadeFit) qc = { ...qc, handmade: { fit: handmadeFit, ...(analysis.handmade?.sameHand !== undefined ? { sameHand: analysis.handmade.sameHand } : {}), ...(analysis.handmade?.drift.length ? { drift: analysis.handmade.drift } : {}), ...(analysis.handmade?.cast.length ? { cast: analysis.handmade.cast } : {}) } };
@@ -5743,7 +5768,7 @@ export async function letterPage(
         logger.warn('comic_page_qc_failed', { projectId: ctx.projectId, pageId, code: error.code, message: error.message });
       }
     } finally {
-      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0), tracker.byok);
+      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0) + (directed ? DIRECTED_CHECK_EXTRA_USD : 0), tracker.byok);
       recordTextSpend(ctx, tracker, 'qc', `Check page ${page.n}`);
       // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
       if (tracker.calls) {
@@ -5792,7 +5817,9 @@ export async function letterPage(
   if (!balloons) balloons = overlay ? placeStoredBalloons(ctx.session.doc, current, qc ?? (current.render.asset ? current.render.qc : undefined)) : [];
   // A panel fix leaves the lettering exactly as it is (the frames did not move).
   const ops: DocOp[] = opts.panel ? [] : [{ op: 'balloons', pageId, balloons: mergeBalloons(current, balloons, overlay) }];
-  if (qc) ops.unshift({ op: 'render', target: { kind: 'page', id: pageId }, patch: { qc } });
+  // A directed take's check says what it followed (the Change card's line), on the take it read only.
+  const change = qc && followed && opts.panel && current.render.change?.panelIds?.length ? { ...current.render.change, followed } : undefined;
+  if (qc) ops.unshift({ op: 'render', target: { kind: 'page', id: pageId }, patch: { qc, ...(change ? { change } : {}) } });
   if (ops.length) {
     if (opts.undoLabel) {
       // VIS-2: a free relayout the person started is theirs to undo (the balloons back where they were). A check that

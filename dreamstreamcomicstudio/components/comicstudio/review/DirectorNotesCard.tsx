@@ -24,8 +24,8 @@ export interface DirectorNotesCardProps {
   onFix?(note: DirectorNote): void | Promise<void>;
   /** "Look closer at page N": a message to the Director. */
   onLook?(page: number): void;
-  /** A note's panel quick fixes (note.panelFix), shown under it while its "Fix panel N" is open. */
-  renderPanelFix?(note: DirectorNote): React.ReactNode;
+  /** A note's panel (note.panelFix): its Panel sheet on the Fix tab, shown under it while its "Fix panel N" is open. */
+  renderPanelFix?(note: DirectorNote, close: () => void): React.ReactNode;
   /** A note whose action is running (its buttons wait). */
   busyKey?: string | null;
   /** The heading's level inside the host (default 2). */
@@ -134,7 +134,7 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
         </div>
         {fixesOpen && panelFix ? (
           <div id={fixesId} className="min-w-0 border-t border-[var(--ds-hairline-soft)] pt-2" data-testid="note-panel-fixes">
-            {renderPanelFix!(note)}
+            {renderPanelFix!(note, () => setFixOpen(null))}
           </div>
         ) : null}
       </li>

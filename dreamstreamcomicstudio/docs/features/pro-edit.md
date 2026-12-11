@@ -435,9 +435,10 @@ copy of the page, a new version. The lettering stays exactly as it was, and Undo
   the page** to mark an area there. Clicks inside the layer never open the editor, and Escape on a target leaves pick
   mode with focus back on **Change a panel**. Compact cards (a phone's default two columns) have it too ("Tap a
   panel."), with the sheet as a bottom sheet.
-- **Page editor:** choosing a panel under **Where** shows the same quick fixes under the edit box, after "Mark an area
-  for a local edit", when that panel's edges are checked. Otherwise the scope line under **Where** gives
-  `panelEditBounds`'s reason once and no quick fixes show. A marked area stays a local edit (no quick fixes).
+- **Page editor:** choosing a panel under **Where** offers **Fix panel N** under the edit box, after "Mark an area
+  for a local edit", when that panel's edges are checked: it opens the Panel sheet on its Fix tab (VIS-1's one way into
+  a panel), where the quick fixes sit beside the panel's "Changed since drawn" bar and its Redraw panel N. Otherwise the
+  scope line under **Where** gives the reason once.
 - **Director:** "fix the hands in panel 2 on page 3" offers the `fix_panel` tool (Director group `layout`,
   `server/src/comic/tools/layout.ts`; its one `when` is a drawn page plus shared `PANEL_FIX_HINT_RE`). A fix the
   Director starts always waits for Approve (gate reason `redraw`): the card quotes it in the person's money words.
@@ -724,7 +725,8 @@ whole_page?}` (weather without a panel goes in every panel of the page; the othe
 needs none; undrawn pages, and pages whose art the safety check holds back, are named and left alone; an effect already
 there is kept; a refusal such as the 12-effect limit is said once, naming every place), `remove_effects {pages, panel?,
 effect?}` (a locked effect stays, named with how to unlock it, as the drawer and the handles keep it), `add_sound_word
-{page, panel?, word, look?}` (overlay lettering only; painted-in lettering needs a paid redraw, which is not this tool).
+{page, panel?, word, look?}` (overlay lettering only; painted-in lettering needs a paid redraw, which is not this tool;
+like `add_effect`, a page not drawn yet or whose art the safety check holds back is named and left alone).
 Offered on a turn about effects or sound words (`EFFECT_HINT_RE`, also `GROUP_HINTS.effects`) when the book has a drawn
 page; the rule `EFFECTS_RULE` keeps them free and never a redraw, unless the person asks for the effect painted into the
 art itself (then the redraw is quoted as usual). Each commits through the conflict guard with origin director, so the

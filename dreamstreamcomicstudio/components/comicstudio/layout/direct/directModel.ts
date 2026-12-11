@@ -6,8 +6,9 @@
 //             panel N; when the page is also out of date beyond its panels (redrawMeta pageWideStale), the line says
 //             before the spend that the page stays out of date until it is redrawn whole
 //   page      drawn, this panel matches its plan, and the page is out of date for a change no panel redraw can draw
-//             (a version drawn before the page-wide record, or its style, lettering, continuity or a cast sheet
-//             changed): the line points at the page and nothing here spends
+//             (its style, lettering, continuity or a cast sheet changed, or a drawing made before the page-wide record
+//             with no panel change left to name): the line points at the page and nothing here spends. While another
+//             panel of an older drawing has its own change, that change is that panel's and this panel reads current.
 //   busy      the page is drawing: the tiles wait
 //   held      the page's art is held back by the safety check: picks are free, a panel redraw can't run
 // A changed panel whose edges are not checked (panelEditBounds) cannot be redrawn on its own: the line says why and
@@ -17,7 +18,7 @@ import type { ComicDoc, Page, Panel } from '../../../../shared/comic/doc';
 import { panelEditBounds } from '../../../../shared/comic/panelEdit';
 import { canServeToOwner } from '../../../../shared/comic/safety';
 import { panelReasons } from '../../../../shared/comic/direct/instruction';
-import { pageWideStale } from '../../../../shared/comic/direct/redrawMeta';
+import { drawnBeforePageRecord, pageStaysStale, pageWideStale } from '../../../../shared/comic/direct/redrawMeta';
 import type { StaleReason } from '../../../../shared/comic/anchors';
 import type { DirectTab } from '../../../../shared/comic/direct/profile';
 
@@ -62,9 +63,14 @@ export function directBarOf(doc: ComicDoc, page: Page, panel: Panel, opts: { kid
   // Out of date for something no panel redraw draws (drawn before the page-wide record, or a change to the page's
   // style, lettering, continuity or a cast sheet): only drawing the page again brings it up to date. Another panel's
   // own change is that panel's (its sheet offers its redraw), so this panel still matches.
-  const pageToo = pageWideStale(doc, page);
+  const pageToo = pageStaysStale(doc, page);
   if (!changes) {
-    if (pageToo) {
+    if (pageWideStale(doc, page)) {
+      // A drawing made before the page-wide record with nothing left to name per panel (its panels were redrawn, or
+      // something beyond them moved): only a redraw of the whole page brings it up to date.
+      if (drawnBeforePageRecord(page)) {
+        return { ...base, kind: 'page', line: opts.kid ? `Draw page ${page.n} again to bring it all up to date.` : `Page ${page.n} stays out of date until it’s redrawn whole · drawn before changes were recorded panel by panel` };
+      }
       return { ...base, kind: 'page', line: opts.kid ? `Page ${page.n} changed. Draw the page again to see it.` : `Page ${page.n} changed since it was drawn · redraw the page to show it` };
     }
     return { ...base, kind: 'current', line: opts.kid ? 'Drawn.' : 'Drawn · matches the plan' };

@@ -276,6 +276,11 @@ export interface VersionChange {
   kind: 'direct';
   panelIds?: string[];
   picks?: string[];
+  /**
+   * What the drawing followed, per checkable pick (owner decision 15): written by the take's own page check (the v2
+   * check a directed redraw always runs), absent until it lands or when it could not read the panel.
+   */
+  followed?: { pick: string; words: string; result: 'yes' | 'close' | 'missed' }[];
 }
 /** Every VersionMeta key (asset replacement clears exactly these). */
 export const VERSION_META_KEYS: readonly (keyof VersionMeta)[] = [

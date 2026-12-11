@@ -21,6 +21,8 @@ const ALLOWED = [
   'components/comicstudio/layout/PanelPickLayer.tsx',
   // VIS-5: the chat's Change card, registered lazily by the layout feature module (owner's studio chat only).
   'components/comicstudio/layout/index.ts',
+  // Review my comic (dr-eye): a note's "Fix panel N" opens the Panel sheet on its Fix tab (the owner's studio only).
+  'components/comicstudio/review/ReviewScreen.tsx',
   'qa/app/scenes/direct.tsx',
   'qa/app/scenes/redraw-tray.tsx'
 ];
