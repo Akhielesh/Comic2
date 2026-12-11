@@ -12,6 +12,17 @@ const verifier = new OAuth2Client();
 const randomToken = () => randomBytes(32).toString('base64url');
 export const validGoogleFlowToken = (token: unknown): token is string => typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
 export const browserChallenge = (secret: string): string => createHash('sha256').update(secret).digest('base64url');
+/**
+ * The origin an iOS app attempt is bound to, for Google here and for Apple (appleLoginFlow.ts re-exports it). Never
+ * an allowlisted web origin, so a web grant and an app grant never cross.
+ */
+export const APP_FLOW_ORIGIN = 'app';
+/**
+ * Where Google's callback sends an app attempt (docs/features/google-sign-in.md#the-ios-app): the iOS app's bundle ID
+ * as a private-use scheme, which the app's ASWebAuthenticationSession waits for. A constant: no request field can
+ * change it.
+ */
+export const GOOGLE_APP_RETURN_URL = 'ai.dreamstreamstudio.comicstudio:/auth/google';
 interface AuthorizeData { origin: string; nonce: string; verifier: string }
 interface CompletionData { identity: GoogleLoginIdentity; authoritativeEmail: boolean; origin: string }
 interface Stages { authorize: AuthorizeData; complete: CompletionData }
