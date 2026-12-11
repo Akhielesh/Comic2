@@ -144,6 +144,15 @@ export const zonePlace = (tz: string): string => {
   return (zone.split('/').pop() || zone).replace(/_/g, ' ');
 };
 
+/** This device's IANA zone (UTC when it can't say): what the person's own times are read in. */
+export const deviceZone = (): string => {
+  try {
+    return safeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return 'UTC';
+  }
+};
+
 /** The Publish sheet's line under the chips: "Your time · Europe/London". */
 export const zoneLine = (tz: string): string => `Your time · ${safeZone(tz)}`;
 
