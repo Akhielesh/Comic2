@@ -349,7 +349,9 @@ refused whole), `components/comicstudio/share/PrintKeepSheet.test.tsx` (tiles as
 in two panes, reader words, the dedication, the unstretched preview, the phone sheet's safe areas and sticky footer),
 `components/comicstudio/immersive/CreatorNote.test.tsx` (the note strip is the same on every page while notes are on;
 the note never over the art), `components/comicstudio/timeline/extrasClips.test.tsx` (each "Behind the pages" clip
-draws its own part; "Change the Extras"), the storyboard order test, the undo property test and the history table.
+draws its own part; "Change the Extras"), the PUB-4 block in `components/comicstudio/board/PageEditor.test.tsx` (the
+page's "Note for readers" saves up to 280 letters and clears when emptied), the storyboard order test, the undo property
+test and the history table.
 QA scene `print-keep` (`qa/app/scenes/print-keep.tsx`: the owner's sheet on each tile, kids, a reader, the Extras row),
 measured by the layout smoke at every width. Gallery: "Print & keep" (`share/PrintGallery.tsx`: the sheet for the owner
 and a reader, the Extras row and the Extras plates).
