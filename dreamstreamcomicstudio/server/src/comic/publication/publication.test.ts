@@ -265,6 +265,71 @@ describe('buildPublicSnapshot (allow-list, exact key sets)', () => {
   });
 });
 
+/** richDoc with the Extras on (PUB-4): its earlier cover, both drawn sheets and a note under page 1. */
+function extrasRichDoc(): ComicDoc {
+  const doc = richDoc();
+  doc.pages = doc.pages.map((p) => (p.n === 1 ? { ...p, readerNote: 'The spice market is my grandmother’s street.' } : p));
+  doc.release = { v: 1, extras: { on: true, altCovers: [asset('cover-old').path], notes: true, sketches: doc.cast.map((c) => c.sheet.asset!.path) } };
+  return doc;
+}
+
+describe('PUB-4: the Extras in the published comic (allow-list, exact key sets)', () => {
+  it('adds exactly `extras` (pub/ copies, names, the notes mark) and `readerNote` on a noted page, nothing private', () => {
+    const doc = extrasRichDoc();
+    const cleared = new Set([asset('cover-old').path, ...doc.cast.map((c) => c.sheet.asset!.path)]);
+    const plan = { ...planSnapshot(doc, { assetKey: 'K'.repeat(22), pageIds: doc.pages.map((p) => p.id), includeCover: true, languages: ['en'], extrasCleared: cleared }), publicationId: 'pub-uuid', publishedAt: 77, rev: 9 };
+    const snapshot = buildPublicSnapshot(doc, plan);
+    expect(keys(snapshot)).toEqual(
+      ['book', 'brief', 'cast', 'conversation', 'cover', 'createdAt', 'extras', 'format', 'gate', 'i18n', 'id', 'letterStyle', 'pages', 'places', 'planStatus', 'reader', 'rev', 'settings', 'source', 'spend', 'style', 'updatedAt', 'v'].sort()
+    );
+    expect(keys(snapshot.extras)).toEqual(['covers', 'notes', 'sketches', 'v']);
+    const extras = snapshot.extras as { covers: AssetRef[]; sketches: { asset: AssetRef; label: string }[] };
+    for (const c of extras.covers) expect(keys(c)).toEqual(['at', 'h', 'path', 'source', 'w']);
+    for (const sk of extras.sketches) {
+      expect(keys(sk)).toEqual(['asset', 'label']);
+      expect(keys(sk.asset)).toEqual(['at', 'h', 'path', 'source', 'w']);
+    }
+    const noted = snapshot.pages.find((p) => p.n === 1)!;
+    expect(keys(noted)).toEqual(['balloons', 'id', 'layout', 'n', 'panels', 'readerNote', 'render', 'summary']);
+    for (const p of snapshot.pages.filter((x) => x.n !== 1)) expect(keys(p)).toEqual(['balloons', 'id', 'layout', 'n', 'panels', 'render', 'summary']);
+    const json = JSON.stringify(snapshot);
+    for (const secret of [...Object.values(PRIVATE), 'PRIVATE-HISTORY']) expect(json).not.toContain(secret);
+    expect(json).not.toMatch(/u\/user-1|proj-1/);
+    for (const path of [...json.matchAll(/"path":"([^"]+)"/g)].map((m) => m[1])) expect(path).toMatch(/^pub\/K{22}\/(cover|page|x)-[0-9a-f]{12}(-w(480|1080))?\.webp$/);
+  });
+
+  it('publish hands the gate the Extras pictures and copies only those it passed; a blocked one is left out, never the publish', async () => {
+    const doc = extrasRichDoc();
+    setup(doc);
+    const [maya, arjun] = doc.cast.map((c) => c.sheet.asset!.path);
+    let handed: string[] = [];
+    restore();
+    restore = configurePublication({
+      store,
+      gate: (async (c: unknown, d: ComicDoc, o: { pageIds: string[]; includeCover: boolean; extras?: AssetRef[] }) => {
+        handed = (o.extras ?? []).map((a) => a.path);
+        const verdicts: Record<string, SafetyStatus> = { [asset('cover-old').path]: 'pass', [maya]: 'pass', [arjun]: 'blocked' };
+        return { ...(await gateFor()(c, d, o)), extras: Object.fromEntries(handed.map((p) => [p, verdicts[p] ?? 'unchecked'])) };
+      }) as never,
+      now: () => clock,
+      renderOg: fakeOg,
+      publicUrl: (p) => `https://cdn.test/${p}`
+    });
+    const view = await publish(ctx, { visibility: 'unlisted' });
+    expect(view.status).toBe('live');
+    expect(handed.sort()).toEqual([asset('cover-old').path, maya, arjun].sort());
+    const row = store.rows.get('proj-1')!;
+    const published = row.snapshot!.extras as { covers?: AssetRef[]; sketches?: { asset: AssetRef; label: string }[]; notes?: true };
+    expect(published.covers).toHaveLength(1);
+    expect(published.sketches?.map((s) => s.label)).toEqual([doc.cast[0].name]);
+    expect(published.notes).toBe(true);
+    // Only the passed pictures were copied, under the publication's own prefix.
+    const extraCopies = assets.copies.filter((c) => /\/(x|cover)-[0-9a-f]{12}\.webp$/.test(c.dst) && [asset('cover-old').path, maya, arjun].includes(c.src));
+    expect(extraCopies.map((c) => c.src).sort()).toEqual([asset('cover-old').path, maya].sort());
+    expect(extraCopies.every((c) => c.dst.startsWith(`pub/${row.assetKey}/`))).toBe(true);
+  });
+});
+
 describe('PUB-1: the release look in the published comic', () => {
   const designed = () => {
     const doc = richDoc();

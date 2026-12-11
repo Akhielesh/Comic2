@@ -873,7 +873,8 @@ export function isServableToOwner(asset?: AssetRef): boolean {
 export async function runPublishGate(
   ctx: StudioContext,
   doc: ComicDoc,
-  opts: { pageIds: string[]; includeCover: boolean; languages: string[] }
+  /** `extras` (PUB-4): the Extras pictures, judged in the same pool; their verdicts never block the publish. */
+  opts: { pageIds: string[]; includeCover: boolean; languages: string[]; extras?: AssetRef[] }
 ): Promise<PublishGateResult> {
   return runPublishGateImpl(ctx, doc, opts);
 }

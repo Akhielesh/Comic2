@@ -201,8 +201,9 @@ on the device and costs $0: no server render, no model, no price anywhere on the
 
 ### The sheet (`share/PrintKeepSheet.tsx`)
 
-A ds Dialog with up to three tiles in a radiogroup ("How to print it"). The owner sees three; a handmade book shows
-the booklet and the keepsake (owner decision 19, no print-shop file); readers and a collection see the first two.
+A ds Dialog with up to three tiles in a radiogroup ("How to print it": one Tab stop, the arrow keys move and choose,
+Home and End jump, mirrored right to left; the ds roving helper Segmented uses). The owner sees three; a handmade book
+shows the booklet and the keepsake (owner decision 19, no print-shop file); readers and a collection see the first two.
 
 1. **Print at home** (kids: "Print my book"): a booklet on A4 or Letter (`Segmented`; Letter by default only where
    the locale's region uses it, `defaultPaperFor`), folded and stapled. An illustrated three-step guide ("Print on
@@ -213,18 +214,30 @@ the booklet and the keepsake (owner decision 19, no print-shop file); readers an
    printer's multiple of 4 with "My notes" pages, and the **preflight** ("Check each page"): one list, a heading per
    page, each saying "Sharp" (≥ 300 dpi), "Good"
    (200-299) or "May look soft · try Digest" (the largest smaller trim that reaches Good), plus "Move this caption in
-   from the edge" when lettering leaves the 0.25 in safe area. One truth line above Download, for example
+   from the edge" when lettering leaves the 0.25 in safe area. A reader can't move a caption, so a reader's list says it
+   as a fact instead ("Words sit close to the edge on this page"; summary "1 page has words near the edge"). On a phone
+   the list is a disclosure ("Check each page"); in the two-pane layout it is always open and "Check each page" is a
+   heading, not a button. One truth line above Download, for example
    "Print: Good at Digest size · RGB colour, ask your printer to convert".
 3. **Family keepsake** (owner only): the Family link, "Who is it for?" (writes the existing
-   `ReaderSettings.dedication`, ≤ 140, the field fn-premiere writes too; coalesced, Undo in the toast), a sheet of four
-   QR cards (cover, title, who it is for, "Scan to read", dashed cut lines) and the booklet. Without a link yet the
-   tile says "The cards open the Family link. Send it as a Family link first." with "Share as a Family link".
+   `ReaderSettings.dedication` with fn-premiere's own words and limit, `shared/comic/finish.ts dedicationFor` and
+   `DEDICATION_CHARS`: "Grandma" is kept as "For Grandma", a sentence the person wrote is kept as written; the field
+   shows what was saved; Undo in the toast), a sheet of four QR cards (cover, title, who it is for, "Scan to read",
+   dashed cut lines) and the booklet. The hint says where the words go: "It goes on the cards, and inside the cover
+   when people read it online." Without a link yet the tile says "The cards open the Family link. Send it as a Family
+   link first." with "Share as a Family link".
 
-Layout: on a phone the sheet fills the screen (`--app-h`), the tiles stack, the preflight folds into a Collapse and
-Download stays in a sticky footer; from 768 px it is two panes (a page preview with the trim and bleed drawn over it
-| the options), at most 960 px wide. The footer holds a determinate `Progress` ("Page 7 of 24"), Cancel while it
-works, and "Made on this device. Free." The result is said in words ("Saved <file>: 24 pages, 2 of them “My notes”.",
-"… 1 couldn’t be drawn and was left out."), never a code.
+Layout: on a phone, and on a phone turned on its side, the sheet fills the screen (`--app-h`) inside the safe areas
+(its header clears the status bar and the notch: `--sa-top`, `--sa-left`, `--sa-right`), the tiles stack, the
+preflight folds into a Collapse and Download stays in a sticky footer that carries the bottom safe area. Two panes (the
+first page as it prints, with the trim and the safe area drawn over it | the options), at most 960 px wide, only when
+there is room both ways: `(min-width: 768px) and (min-height: 600px)` (`PRINT_WIDE_QUERY`). The preview shows the same
+page the preflight reads first, in its printed shape: a page with a page design sits on its paper with the art in the
+art's own box (`PagePrintFacts.live`), never stretched (`preserveAspectRatio` meet); its height is capped at half the
+screen so the options and Download stay in reach. The footer holds a determinate `Progress` ("Page 7 of 24"), Cancel
+while it works, and "Made on this device. Free." The result is said in words ("Saved <file>: 24 pages, 2 of them “My
+notes”.", "… 1 couldn’t be drawn and was left out.", " Drawn at 250 dpi to fit this device’s memory."), never a
+code.
 
 ### How the files are made (`components/comicstudio/export/`)
 
@@ -241,17 +254,27 @@ works, and "Made on this device. Free." The result is said in words ("Saved <fil
   BleedBox set and optional crop marks outside the bleed. The art fills the bleed box (`fitArt`: cover when its shape
   is within 6% of the trim's, else placed whole on paper) and its outer pixels are mirrored into the bleed
   (`mirrorBleed`). Padding pages ("My notes") go before the back cover. Pages render one at a time and are released
-  before the next; the dpi steps down under a small device memory budget (`printDpiFor`, never below 200). File:
-  `<title>-print-<trim>.pdf`.
+  before the next. **Memory**: a PDF is held whole until it is saved (every page's pictures, then a second copy when it
+  is written), so before anything is drawn the WHOLE file is planned against this device's export budget (the ZIP's,
+  `zipMemory.ts zipMemoryBudget`: a phone 256 MB, a computer 768 MB, else ~8 % of the device's memory):
+  `shared/comic/release/print.ts planShopMemory` adds what every page leaves in the file (its JPEG art and words layer,
+  pessimistic bytes a pixel) and one page's canvases, and steps the dpi down from 300 in 25s, never below 200. A file too
+  big even then is refused in words before any work (`ExportError` 'too_big'): "This magazine is too big to print on
+  this device (240 pages would need about 396 MB of memory). Print each story from its own page or use a computer." (a
+  book: "This book is …"; when a smaller trim fits, "Print it at A5 size or use a computer."). A file drawn under 300
+  dpi says so in its result line. File: `<title>-print-<trim>.pdf`.
 - `booklet.ts` (home): landscape A4/Letter sheets, two pages per side in saddle-stitch order (`shared/comic/release/
-  impose.ts`: 8 pages print as [8,1]/[2,7], [6,3]/[4,5]), 0.25 in margin, a fold gap, 200 dpi, "My notes" pages.
+  impose.ts`: 8 pages print as [8,1]/[2,7], [6,3]/[4,5]), 0.25 in margin, a fold gap, "My notes" pages, 200 dpi. The
+  whole booklet is planned the same way (`planPrintMemory`, plates kept as PNG): stepped down to no less than 150 dpi
+  (a home printer still prints it well), else refused in the same words.
 - `keepsakeCard.ts`: four cards per sheet, the QR drawn as vector squares from the same `qrMatrix` the share sheet
   shows; refused for anything but an https link.
 - PDF writing is the lazy `@cantoo/pdf-lib` chunk the PDF export already loads; nothing lands in the first load.
 
 ### Shared rules (`shared/comic/release/`)
 
-`print.ts` (trims, bleed, safe area, papers, `padCount`, `printBoxes`, `fitArt`, `artDpi`, `printDpiFor`),
+`print.ts` (trims, bleed, safe area, papers, `padCount`, `printBoxes`, `fitArt`, `artDpi`, the whole-file memory plan
+`planPrintMemory` / `planShopMemory` / `smallerTrimThatFits`),
 `preflight.ts` (`qualityOf`, `preflightPage` with the planned lettering boxes measured by the registry estimate, and
 `preflightBook` with the truth line), `impose.ts` (`saddleStitch`, `bookletSides`).
 
@@ -271,6 +294,10 @@ checked like pages. Free.") and a part per kind:
 - **Sketches**: ready character sheets (drawn, not a reference upload), place sheets and the style board, up to 8.
 
 The row is hidden for a handmade book and a collection. Every tap is a free client patch (`release_extras`) with Undo.
+On the board the Extras show as plate clips after The End; each "Behind the pages" clip draws its own part of the notes
+(`ClipVM.part`), and tapping an Extras clip, or its one menu item "Change the Extras", opens the Share sheet with the
+Extras row unfolded and in view (`share/openShare.ts openShareSheet('extras')`, the sheet's `start: 'extras'`). The
+owner's "Read the plan" (storyboard) keeps the Extras after the last page, as the reader does.
 When the publish gate leaves a picture out, the row says how many in one line ("2 pictures don’t fit this comic’s
 rating and are left out."), never a blocker.
 
@@ -305,14 +332,27 @@ rating and are left out."), never a blocker.
 
 ## Tests
 
-`shared/comic/release/print.test.ts` (imposition for 8/12/16 pages, page boxes, fit, dpi labels and budget, paper by
-region, preflight safe area and truth line, Extras normalize/candidates/ops/Undo, the sequence places Extras after The
-End), `components/comicstudio/export/printEdition.test.ts` (mirrored bleed pixels, PDF size = trim + bleed with
-TrimBox/BleedBox, crop marks, a 240-page magazine rendered one page at a time under the budget with "Page 7 of 240",
-Cancel, padding before the back cover, the Letter booklet, downloads-off refusal),
-`server/src/comic/publication/snapshot.extras.test.ts` (copies, key set, notes absent when off, a blocked sketch left
-out, edge paths), the undo property test and the history table. Gallery: "Print & keep" (`share/PrintGallery.tsx`:
-the sheet for the owner and a reader, the Extras row and the Extras plates).
+`shared/comic/release/print.test.ts` (imposition for 8/12/16 pages, page boxes, fit, dpi labels, the whole-file memory
+plan: a short book at 300 dpi, a long one stepped down within the budget, refused past 200, a smaller trim offered;
+paper by region, preflight safe area and truth line, Extras normalize/candidates/ops/Undo, the sequence places Extras
+after The End), `components/comicstudio/export/printEdition.test.ts` (mirrored bleed pixels, PDF size = trim + bleed
+with TrimBox/BleedBox, crop marks, a 240-page magazine on the default device budgets: refused in words on a phone before
+anything is drawn, printed one page at a time on a computer at the planned dpi within the budget with "Page 7 of 240";
+a book offered a smaller size; Cancel, padding before the back cover, the Letter booklet and its own memory plan,
+downloads-off refusal), `server/src/comic/publication/snapshot.extras.test.ts` (copies, notes absent when off, a sketch
+the gate did not clear left out, sanitizers), the PUB-4 block in `publication.test.ts` (the exact snapshot key set with
+Extras and a page note; publish hands the gate the Extras pictures and copies only those it passed),
+`server/src/comic/safety/publishGate.test.ts` (Extras judged in the same pool: blocked, over the rating, unchecked and
+passed each mapped by path, never a blocker, the pages and status unchanged, the new verdict committed and reused at
+$0), `api-proxy/src/publicComic.test.ts` (the edge's image list adds the Extras and the cast crops; a malformed list is
+refused whole), `components/comicstudio/share/PrintKeepSheet.test.tsx` (tiles as a radio group, the preflight heading
+in two panes, reader words, the dedication, the unstretched preview, the phone sheet's safe areas and sticky footer),
+`components/comicstudio/immersive/CreatorNote.test.tsx` (the note strip is the same on every page while notes are on;
+the note never over the art), `components/comicstudio/timeline/extrasClips.test.tsx` (each "Behind the pages" clip
+draws its own part; "Change the Extras"), the storyboard order test, the undo property test and the history table.
+QA scene `print-keep` (`qa/app/scenes/print-keep.tsx`: the owner's sheet on each tile, kids, a reader, the Extras row),
+measured by the layout smoke at every width. Gallery: "Print & keep" (`share/PrintGallery.tsx`: the sheet for the owner
+and a reader, the Extras row and the Extras plates).
 
 ## Left out on purpose
 

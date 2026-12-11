@@ -655,7 +655,9 @@ next issue). English chrome. See series-and-collections.md.
   creator’s notes" in reader settings (off by default, remembered per device in `readerPrefs.creatorNotes`; the switch
   appears only when a note exists), the note of each page on screen (both pages of a spread) shows as a quiet card in a
   strip of its own at the bottom of the reading room (`immersive/CreatorNote.tsx`, 96 px). The stage is given that much
-  less height, so the note never covers the art. "Page 3" is English chrome; the note is the creator's words
+  less height, so the note never covers the art. The strip is kept for the whole read while the notes are on and the
+  book has any (`noteStripHeight`), empty under a page without a note, so turning between pages never resizes the
+  stage, never re-decides spread or single, and never re-requests the images. "Page 3" is English chrome; the note is the creator's words
   (`dir="auto"`). Notes never reach the reader while the author keeps them private: the snapshot carries `readerNote`
   only while the Extras' notes are on.
 - **Print downloads.** While the author leaves downloads on, the public reader's download menu adds "Print at home" and

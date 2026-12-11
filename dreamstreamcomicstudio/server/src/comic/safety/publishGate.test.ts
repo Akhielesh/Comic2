@@ -601,3 +601,72 @@ describe('runPublishGate: one pool for the pictures, the words alongside (PUB-2)
     expect(JSON.parse(timing()[2])).toMatchObject({ images: 12, imagesChecked: 12, imagesUnusable: 1, textWindows: 1, textChecked: true, textUnusable: 1, status: 'needs_check' });
   });
 });
+
+describe('PUB-4: the Extras pictures in the publish gate', () => {
+  const asset = (name: string, safety?: { assessed: 'G' | 'PG-13' | 'X'; by: 'check' }) => ({
+    path: `u/user-1/p/proj-1/img/${name}.webp`,
+    source: 'generated' as const,
+    at: 1,
+    ...(safety ? { safety: { ...safety, at: 1 } } : {})
+  });
+  const extrasGateDoc = async () => {
+    const doc = plannedDoc();
+    for (const page of doc.pages) page.render = { ...emptyRender(), status: 'ready', asset: { ...asset(page.id), safety: { assessed: 'G', at: 1, by: 'check' } } };
+    doc.cover.render = { ...emptyRender(), status: 'ready', asset: { ...asset('cover'), safety: { assessed: 'G', at: 1 } }, history: [asset('cover-old')] };
+    doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: asset('sheet-blocked', { assessed: 'X', by: 'check' }) };
+    doc.cast[1].sheet = { ...emptyRender(), status: 'ready', asset: asset('sheet-over', { assessed: 'PG-13', by: 'check' }) };
+    doc.places[0].sheet = { ...emptyRender(), status: 'ready', asset: asset('sheet-fresh') };
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    const data = await img();
+    for (const page of doc.pages) ctx.assetsFake.files.set(page.render.asset!.path, data);
+    ctx.assetsFake.files.set(asset('cover').path, data);
+    ctx.assetsFake.files.set(asset('sheet-fresh').path, data);
+    ctx.assetsFake.missing.add(asset('cover-old').path); // can't be read now: it stays unchecked, never passed
+    session.commit([{ op: 'settings', patch: { rating: 'PG' } }]);
+    return { ctx, session };
+  };
+  const EXTRAS = ['sheet-blocked', 'sheet-over', 'cover-old', 'sheet-fresh'];
+
+  it('judges each picture in the same pool and maps every path; a blocked, over-rated or unchecked one never blocks or changes the pages', async () => {
+    const { ctx, session } = await extrasGateDoc();
+    const plain = await runPublishGate(ctx, session.doc, ALL);
+    const extras = EXTRAS.map((n) => [...session.doc.cast.map((c) => c.sheet.asset), ...session.doc.places.map((p) => p.sheet.asset), ...session.doc.cover.render.history].find((a) => a?.path === asset(n).path)!);
+    const gate = await runPublishGate(ctx, session.doc, { ...ALL, extras });
+    // Every Extras picture has its own verdict, by its live path.
+    expect(gate.extras).toEqual({
+      [asset('sheet-blocked').path]: 'blocked',
+      [asset('sheet-over').path]: 'over_rating',
+      [asset('cover-old').path]: 'unchecked',
+      [asset('sheet-fresh').path]: 'pass'
+    });
+    // Never a blocker: the publish status, the pages, the cover and the stored blockers are what they are without them.
+    expect(gate.status).toBe('cleared');
+    expect(gate.status).toBe(plain.status);
+    expect(gate.pages).toEqual(plain.pages);
+    expect(gate.cover).toEqual(plain.cover);
+    expect(session.doc.safety?.publish).toMatchObject({ ok: true, blockers: [] });
+    // A change in an Extras verdict is part of what was checked (its line is in the hash), so a stale clearance never
+    // passes for a new one.
+    expect(gate.checkedHash).not.toBe(plain.checkedHash);
+  });
+
+  it('commits the new verdict (asset_meta) so a republish reuses it at $0; a picture that couldn’t be read stays unchecked', async () => {
+    const { ctx, session } = await extrasGateDoc();
+    const pick = () => EXTRAS.map((n) => [...session.doc.cast.map((c) => c.sheet.asset), ...session.doc.places.map((p) => p.sheet.asset), ...session.doc.cover.render.history].find((a) => a?.path === asset(n).path)!);
+    const visionCalls = () => fakes.llm.calls.filter((c) => c.jsonSchema?.name === 'comic_safety_image').length;
+    await runPublishGate(ctx, session.doc, { ...ALL, extras: pick() });
+    // The fresh sheet was checked now (one image call), and its verdict lives on the live doc's asset.
+    expect(visionCalls()).toBe(1);
+    expect(session.doc.places[0].sheet.asset?.safety).toMatchObject({ assessed: expect.any(String), by: 'check' });
+    // The stored verdicts were reused as they were (never re-checked, never loosened).
+    expect(session.doc.cast[0].sheet.asset?.safety?.assessed).toBe('X');
+    const costs = fakes.store.costs.length;
+    const again = await runPublishGate(ctx, session.doc, { ...ALL, extras: pick() });
+    expect(again.extras?.[asset('sheet-fresh').path]).toBe('pass');
+    expect(again.extras?.[asset('cover-old').path]).toBe('unchecked');
+    // Republishing: nothing is checked again for the pictures that have a verdict.
+    expect(visionCalls()).toBe(1);
+    expect(fakes.store.costs.length).toBe(costs);
+  });
+});
