@@ -56,6 +56,7 @@ import {
 } from './release/set.js';
 import type { ReleaseLookCard } from './release/look.js';
 import type { CollectionCard } from './release/collection.js';
+import { normalizeReaderNote, type PublicExtras } from './release/extras.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -962,6 +963,11 @@ export interface Page {
   balloons: Balloon[];
   /** Starts a chapter here (reader scrubber marks, End-card TOC). ≤ 60 chars. Not hashed. */
   chapterTitle?: string;
+  /**
+   * PUB-4: the creator's note for readers under this page ("Behind the pages", ≤ 280, one paragraph). Published only while
+   * the Extras notes are on (release/extras.ts); readers switch it on themselves. Not hashed.
+   */
+  readerNote?: string;
   // ── Ship 2 (K2a; pro plan §5.2). Optional and never hashed: a page without them renders exactly as before. ──
   /** 'panels' = the page is shown as its panel frames (read through artModeOf, which falls back to 'page'). */
   artMode?: 'panels';
@@ -2153,6 +2159,8 @@ export interface ComicDoc {
   series?: PublicSeries;
   /** PUB-2, PUBLIC SNAPSHOTS ONLY: an issue's link to its series page (sets/refresh.ts). Never on a live doc. */
   issueOf?: PublicSeriesPointer;
+  /** PUB-4, PUBLIC SNAPSHOTS ONLY: the published Extras section (pub/ copies; release/extras.ts). Never on a live doc. */
+  extras?: PublicExtras;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -3291,6 +3299,12 @@ export const normalizePage = (p: Page, i: number): Page => {
   if (typeof page.chapterTitle === 'string' && page.chapterTitle.trim()) {
     page.chapterTitle = page.chapterTitle.trim().slice(0, DOC_LIMITS.chapterTitleChars);
   } else delete page.chapterTitle;
+  // PUB-4: absent stays absent (older pages deep-equal); a note is one clean paragraph of ≤ 280 characters.
+  if (page.readerNote !== undefined) {
+    const note = normalizeReaderNote(page.readerNote);
+    if (note) page.readerNote = note;
+    else delete page.readerNote;
+  }
   return normalizePageShip2(page); // Ship 2 (frames, layers, continuity, balloon rot/minH): only when present
 };
 

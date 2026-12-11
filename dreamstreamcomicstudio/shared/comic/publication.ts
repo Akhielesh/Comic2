@@ -117,6 +117,8 @@ export interface PublishReadiness {
    * not printed. Guide-only overlays are never published and never listed. Absent when there are none (older views too).
    */
   leftOutPictures?: Array<{ n: number; photos: number; frames: number }>;
+  /** PUB-4: Extras pictures that can't go out at this rating (blocked or over it). Never a blocker. Absent when none. */
+  leftOutExtras?: number;
   /**
    * PUB-2: a series page's issues: how many would be listed at the asked visibility (live, at least as public as the
    * series), and how many the series holds. Present only for a series.

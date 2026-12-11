@@ -108,6 +108,8 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   memberOf: 'excluded',
   // Public snapshots only (never on a live doc).
   series: 'excluded',
+  // PUB-4: the published Extras section (public snapshots only).
+  extras: 'excluded',
   issueOf: 'excluded'
 };
 

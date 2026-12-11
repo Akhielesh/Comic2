@@ -151,7 +151,8 @@ export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch,
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
-import { normalizeReleaseCard, type ReleaseCard } from './release/card.js';
+import { normalizeReleaseCard, withReleasePart, type ReleaseCard } from './release/card.js';
+import { normalizeExtras, normalizePrint, normalizeReaderNote, type ReleaseExtras, type ReleasePrint } from './release/extras.js';
 import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, type SeriesPointer } from './release/set.js';
 import { applyCollectionPatch, type CollectionPatch } from './release/collection.js';
 import type { LookRestore } from './style/lookRestore.js';
@@ -210,6 +211,10 @@ export type DocOp =
   | { op: 'cover'; patch: Partial<Omit<Cover, 'render'>> }
   /** PUB-1: the link card's design (release/card.ts); null clears it (back to today's Cover card). Free. */
   | { op: 'release'; card: ReleaseCard | null }
+  /** PUB-4: the Extras section (release/extras.ts): on, alternate covers, notes, sketches; null clears it. Free. */
+  | { op: 'release_extras'; extras: ReleaseExtras | null }
+  /** PUB-4: the owner's last print choices (trim, crop marks, home paper); null clears them. Free. */
+  | { op: 'release_print'; print: ReleasePrint | null }
   /**
    * PUB-3: a collection's own design (release/collection.ts): wrapper, family shelf, masthead, issue line, editor's note,
    * cover and hidden cover lines. Never its stories (server-only `set`). A no-op on anything but a collection. Free.
@@ -624,6 +629,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   'place_remove', 'page', 'panel', 'line', 'balloons', 'balloon', 'cover', 'plan_status',
   // --- PUB-1: the link card's design (server/src/comic/sanitize/release.ts) ---
   'release',
+  // --- PUB-4: the Extras section and the print choices (server/src/comic/sanitize/release.ts) ---
+  'release_extras', 'release_print',
   // --- PUB-3: a collection's design (server/src/comic/sanitize/collection.ts) ---
   'collection',
   // v5
@@ -2135,6 +2142,14 @@ const mergePanelPatch = (panel: Panel, patch: Partial<Omit<Panel, 'lines'>>): Pa
 };
 
 /** A `page` patch without the keys their own ops own (frames, overlays, continuity). Same object when it has none. */
+/** The doc with its release set, or without one when nothing is left of it. */
+const withRelease = (doc: ComicDoc, release: ComicDoc['release']): ComicDoc => {
+  if (release) return { ...doc, release };
+  const next = { ...doc };
+  delete next.release;
+  return next;
+};
+
 const pagePatchOf = (patch: Partial<Omit<Page, 'panels' | 'render' | 'balloons'>>): Partial<Omit<Page, 'panels' | 'render' | 'balloons'>> => {
   if (!isObject(patch) || !PAGE_OBJECT_KEYS.some((k) => k in patch)) return patch;
   const out = { ...patch };
@@ -2340,7 +2355,19 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       };
     case 'page': {
       const patch = pagePatchOf(op.patch); // Ship 2: frames, overlays and continuity have their own ops
-      return { ...doc, pages: mapPage(doc, op.id, (p) => ({ ...p, ...patch })) };
+      return {
+        ...doc,
+        pages: mapPage(doc, op.id, (p) => {
+          const next: Page = { ...p, ...patch };
+          // PUB-4: the note for readers clears to ABSENT (null or empty), never to a stored null.
+          if ('readerNote' in patch) {
+            const note = normalizeReaderNote(next.readerNote);
+            if (note) next.readerNote = note;
+            else delete next.readerNote;
+          }
+          return next;
+        })
+      };
     }
     case 'page_panels':
       return {
@@ -2387,14 +2414,20 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return set === doc.set || !set ? doc : { ...doc, set };
     }
     case 'release': {
-      if (op.card === null) {
-        if (!doc.release) return doc;
-        const next = { ...doc };
-        delete next.release;
-        return next;
-      }
+      // The card is one part of the release: the Extras and the print choices (PUB-4) stay as they are.
+      if (op.card === null) return doc.release?.card ? withRelease(doc, withReleasePart(doc.release, 'card', undefined)) : doc;
       const card = normalizeReleaseCard(op.card);
-      return card ? { ...doc, release: { v: 1, card } } : doc;
+      return card ? withRelease(doc, withReleasePart(doc.release, 'card', card)) : doc;
+    }
+    case 'release_extras': {
+      if (op.extras === null) return doc.release?.extras ? withRelease(doc, withReleasePart(doc.release, 'extras', undefined)) : doc;
+      const extras = normalizeExtras(op.extras);
+      return extras ? withRelease(doc, withReleasePart(doc.release, 'extras', extras)) : doc;
+    }
+    case 'release_print': {
+      if (op.print === null) return doc.release?.print ? withRelease(doc, withReleasePart(doc.release, 'print', undefined)) : doc;
+      const print = normalizePrint(op.print);
+      return print ? withRelease(doc, withReleasePart(doc.release, 'print', print)) : doc;
     }
     case 'plan_status':
       return { ...doc, planStatus: op.status };

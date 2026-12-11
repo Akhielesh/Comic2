@@ -25,12 +25,19 @@ import { aspectFromSize, aspectMatches } from './models.js';
 import { isPanelSourceArchive } from './history/apply.js';
 import { castPageShown } from './finish.js';
 import { previouslyText, readPublicSeries, SET_WRAPPERS, type SetWrapper } from './release/set.js';
+import { extrasOf, notePlateCount } from './release/extras.js';
 
-export type BookSlotKind = 'cover' | 'title' | 'previously' | 'cast' | 'page' | 'end' | 'back_cover';
+/** PUB-4: the Extras section's plates, after The End (release/extras.ts). */
+export type ExtrasSlotKind = 'extras_covers' | 'extras_sketches' | 'extras_note';
+export type BookSlotKind = 'cover' | 'title' | 'previously' | 'cast' | 'page' | 'end' | ExtrasSlotKind | 'back_cover';
+export const EXTRAS_SLOT_KINDS: readonly ExtrasSlotKind[] = ['extras_covers', 'extras_sketches', 'extras_note'];
+export const isExtrasSlot = (kind: string): kind is ExtrasSlotKind => (EXTRAS_SLOT_KINDS as readonly string[]).includes(kind);
 export interface BookSlot {
-  key: string; // 'cover' | 'title' | 'previously' | 'cast' | page.id | 'end' | 'back_cover'
+  key: string; // 'cover' | 'title' | 'previously' | 'cast' | page.id | 'end' | 'extras_covers' | 'extras_sketches' | 'extras_note-N' | 'back_cover'
   kind: BookSlotKind;
   label: string;
+  /** "Behind the pages" spans as many plates as its notes need: which one this is (0-based). */
+  part?: number;
   page?: Page;
   asset?: AssetRef;
   plate?: boolean; // drawn by software, free
@@ -81,7 +88,8 @@ export function aspectMismatch(doc: ComicDoc, asset?: AssetRef): { want: AspectR
 
 /**
  * studio: includes undrawn pages; public: drawn pages + enabled plates only. Order: cover → title → Previously… (PUB-2:
- * an issue's recap, while on with words) → Meet the cast → pages by n → end → back cover. Meet the cast (fn-premiere) shows only while switched on with at least one sheet to
+ * an issue's recap, while on with words) → Meet the cast → pages by n → end → the Extras (PUB-4: alternate covers,
+ * sketches, Behind the pages) → back cover. Meet the cast (fn-premiere) shows only while switched on with at least one sheet to
  * show (shared/comic/finish.ts castPageShown); in a public snapshot those are the published crops.
  */
 export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'public' } = {}): BookSlot[] {
@@ -102,6 +110,14 @@ export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'publi
     slots.push({ key: page.id, kind: 'page', label: `Page ${page.n}`, page, asset: page.render.asset, drawn, status: clipStatus(doc, page) });
   }
   if (book.endPage) slots.push({ key: 'end', kind: 'end', label: 'The End', plate: true, drawn: true, status: 'ready' });
+  // PUB-4: the Extras section, after The End and before the back cover (only what it holds).
+  const extras = extrasOf(doc);
+  if (extras?.covers.length) slots.push({ key: 'extras_covers', kind: 'extras_covers', label: 'Alternate covers', plate: true, drawn: true, status: 'ready' });
+  if (extras?.sketches.length) slots.push({ key: 'extras_sketches', kind: 'extras_sketches', label: 'Sketches', plate: true, drawn: true, status: 'ready' });
+  const noteParts = extras ? notePlateCount(extras.notes) : 0;
+  for (let part = 0; part < noteParts; part += 1) {
+    slots.push({ key: part ? `extras_note-${part + 1}` : 'extras_note', kind: 'extras_note', label: noteParts > 1 ? `Behind the pages (${part + 1} of ${noteParts})` : 'Behind the pages', part, plate: true, drawn: true, status: 'ready' });
+  }
   if (book.backCover === 'auto') slots.push({ key: 'back_cover', kind: 'back_cover', label: 'Back cover', plate: true, drawn: true, status: 'ready' });
   return slots;
 }

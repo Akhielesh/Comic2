@@ -6,6 +6,7 @@
 // (server publication/snapshot.ts). A doc without them normalizes exactly as before.
 
 import type { Box } from '../doc.js';
+import { normalizeExtras, normalizePrint, type ReleaseExtras, type ReleasePrint } from './extras.js';
 
 /** The six link-card designs. 'cover' is today's card, byte-identical (server ogImage.ts). */
 export const CARD_TEMPLATES = ['cover', 'poster', 'panel', 'quote', 'issue', 'peek'] as const;
@@ -60,6 +61,10 @@ export interface ReleaseCard {
 export interface ReleaseState {
   v: 1;
   card?: ReleaseCard;
+  /** PUB-4: the Extras section the owner picked (release/extras.ts). */
+  extras?: ReleaseExtras;
+  /** PUB-4: the owner's last print choices (release/extras.ts, release/print.ts). */
+  print?: ReleasePrint;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -143,7 +148,18 @@ export const normalizeReleaseCard = (raw: unknown): ReleaseCard | undefined => {
 export const normalizeRelease = (raw: unknown): ReleaseState | undefined => {
   if (!isObj(raw)) return undefined;
   const card = normalizeReleaseCard(raw.card);
-  return card ? { v: 1, card } : undefined;
+  const extras = normalizeExtras(raw.extras);
+  const print = normalizePrint(raw.print);
+  if (!card && !extras && !print) return undefined;
+  return { v: 1, ...(card ? { card } : {}), ...(extras ? { extras } : {}), ...(print ? { print } : {}) };
+};
+
+/** The release with one part set (or cleared with undefined); undefined when nothing is left. */
+export const withReleasePart = <K extends 'card' | 'extras' | 'print'>(release: ReleaseState | undefined, key: K, value: ReleaseState[K] | undefined): ReleaseState | undefined => {
+  const next: ReleaseState = { ...(release ?? { v: 1 }), v: 1 };
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next.card || next.extras || next.print ? next : undefined;
 };
 
 /** The template's name, as the tiles and the summary row say it. */

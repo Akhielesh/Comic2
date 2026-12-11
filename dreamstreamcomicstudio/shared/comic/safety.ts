@@ -205,6 +205,13 @@ export const publishableText = (doc: ComicDoc, langs?: string[]): string => {
   if (doc.book?.previously?.on && doc.book.previously.text) parts.push(str(doc.book.previously.text));
   // PUB-3: a collection's own words (its masthead, issue line and editor's note), only when it has them.
   if (doc.set?.kind === 'collection') for (const w of [doc.set.masthead, doc.set.issueLine, doc.set.note]) if (w) parts.push(str(w));
+  // PUB-4: the creator's notes under the pages, only while the Extras notes are on (they are published only then), and a
+  // picked place sheet's name (its sketch label; cast names are read above). Nothing is added for any other doc.
+  const extras = doc.release?.extras;
+  if ((extras?.on && extras.notes) || (doc.extras as { notes?: unknown } | undefined)?.notes === true) {
+    for (const p of [...doc.pages].sort((a, b) => a.n - b.n)) parts.push(str(p.readerNote));
+  }
+  if (extras?.on && extras.sketches?.length) for (const pl of doc.places ?? []) if (pl.sheet?.asset?.path && extras.sketches.includes(pl.sheet.asset.path)) parts.push(str(pl.name));
   const editions = i18nOf(doc).editions;
   for (const lang of [...(langs || [])].sort()) {
     const e = editions[lang];
