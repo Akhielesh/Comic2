@@ -4,8 +4,8 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-11, with "Accounts for the App Store": Delete my account with a 30-day grace period, and Sign
-in with Apple, hidden until its keys are configured.
+Last updated: 2026-12-11, with the iPhone and iPad experience plan (`docs/ios/EXPERIENCE.md`), after "Accounts for the
+App Store" shipped.
 
 ## How work ships
 
@@ -49,30 +49,28 @@ in with Apple, hidden until its keys are configured.
 | #335 | Customization release 3, your drawings lead: a person's own drawings can set the look of their comic and go with every page; one small paid read turns them into words on a Look card corrected with taps; every page is measured for the same hand, page 1 first; any picture from your own comics can become the look, a character or a place; the nine Studio Originals offer "Use this look" and "Start a comic like this". No SQL. |
 | #338 | Customization release 4, Originals-grade layouts: tap a drawn panel to fix only that panel; every page laid out for its moment from a catalog modelled on the Studio Originals, free to change with Undo; pages drawn into their planned frames and checked honestly; Layout mode to shape gutters, slants, edges and shadows by hand; page designs (paper, margins, running heads, page numbers); the Originals' page designs one tap away. No SQL. |
 | #341 | Read, languages and coming back: a real Table read, a cast of AI voices made only after the person sees its cost and taps Approve, with "Readers hear the cast" for shared and public links when the author turns it on; the app and every reader stay in English while a comic's lettering changes language, and readers still choose the edition; coming back to a tab or the phone app is one quiet catch-up that reattaches running work. SQL waiting to be applied, in order: `server/sql/comic_private_audio.sql`, then `server/sql/comic_public_audio.sql`. |
+| #343 | Accounts for the App Store: Delete my account (typed confirmation, signed out and hidden at once, a 30-day grace that signing in cancels, removed after it ends) and Sign in with Apple on the web and for the iPhone app, each hidden until its SQL and keys are in. SQL waiting to be applied, in order: `server/sql/apple_login.sql` (before the Apple keys), then `server/sql/account_deletion.sql`. |
 
-## In this release (Accounts for the App Store)
+## In this release (the iPhone and iPad experience plan)
 
-| Package | What the person sees |
-| --- | --- |
-| Delete my account | Settings has Delete my account. Typing DELETE confirms it; the person is signed out at once and their comics and profile are hidden everywhere. For 30 days, signing in again shows a Keep my account screen that cancels the deletion; after 30 days the account and its data are removed for good. Young creators are asked to fetch a grown-up first. |
-| Sign in with Apple | A Sign in with Apple button on the web, and a native token exchange for the iPhone app. Both stay hidden until the Apple keys are configured; email, password and Google sign-in are unchanged. |
-
-SQL waiting to be applied, in order (neither depends on the other): `server/sql/apple_login.sql` (before the Apple keys
-are set), then `server/sql/account_deletion.sql` (deploy the email Worker with this release so it knows the
-account-deletion message). Until each is applied, its feature stays hidden.
+Docs only. `docs/ios/EXPERIENCE.md` is the plan the iOS app and this codebase build against: the bar every screen
+meets, the navigation map, sign-in with Apple, Google and email, the journeys with every screen's states, the native
+reader and Table read, the embedded studio and its bridge, seamless return, payments, accessibility and performance
+budgets, the App Review checklist, who builds what in order (web packages IOS-2 to IOS-12), and the open questions
+with recommended answers. No code, no SQL.
 
 ## Building now
 
-Three lanes build at the same time (the owner asked for speed; each package gets one combined review, and every
-release still passes the full checks before it ships):
+- **The web side of the iPhone app (IOS-1):** the Studio bridge, the comics sign-in handoff, a sign-in verification
+  page for the app's own email sign-in, fold-to-turn in the embedded reader, and Google hidden inside the app's web view.
+- **Google sign-in in the iPhone app (GOOG-1):** Continue with Google on the app's own sign-in screen opens a secure
+  browser sheet and returns to the app; the web's Google sign-in is unchanged.
+- **Customization release 5: Direct it with pictures** and **release 7: Publishing and editions** (both in their final
+  checks).
 
-- **Customization release 5: Direct it with pictures** (in its final checks).
-- **Customization release 7: Publishing and editions** (in its final checks).
-- **The web side of the iPhone app:** the Studio bridge, the comics sign-in handoff, a sign-in verification page for
-  the app's own email sign-in, fold-to-turn in the embedded reader, and Google sign-in hidden inside the app (Google
-  does not allow it in an app's built-in web view).
-
-An iOS app is being built alongside; its contract with this codebase is in `docs/ios/`.
+Next for the iPhone app, from `docs/ios/EXPERIENCE.md` § 11: App Store readiness (IOS-6), Report and Block (IOS-4), My
+comics cards and the owner's reading list (IOS-3), and a grown-up's permission for young creators (IOS-12), then the
+bridge's second version and push notifications (IOS-2, IOS-5).
 
 ## Next
 

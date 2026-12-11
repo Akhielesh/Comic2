@@ -4,6 +4,9 @@ An iOS app for DreamStream is being built alongside the web app. This file is th
 build against: the web app and backend in this repository, and the iOS app. Change it by pull request. When the two
 sides disagree, write both positions under "Open questions" in [COORDINATION.md](COORDINATION.md) and the owner decides.
 
+The experience plan, [EXPERIENCE.md](EXPERIENCE.md), sets the bar every screen meets and the order of work; this file
+stays the wire contract (routes, bridge messages, rules).
+
 ## 1. Rules the iOS app keeps, exactly as the web app does
 
 These are product rules, not web details. An iOS build that breaks one does not ship.
