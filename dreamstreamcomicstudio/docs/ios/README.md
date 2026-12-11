@@ -54,7 +54,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
   has changed since Apple was linked; show the message and offer the account's existing sign-in (email or Google),
   never a new account. `410` (from `/native/complete`): the profile step expired or was already used; start again at
   the native sheet. `400`: not verified, or an address Apple does not host (show the message; offer email sign-up).
-  `503`: Apple or the backend is unavailable.
+  `503`: Apple or the backend is unavailable. `429`: too many tries, the sign-in limit described for Google below.
   Apple's authorization code works once, so every retry starts again at the native sheet, never by resending the same
   request.
 - **Google sign-in** (owner decision 31, 2026-12-11; [the full contract](../features/google-sign-in.md#the-ios-app)).
@@ -65,7 +65,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
   2. Get a fresh verification token from `turnstile-native.html?action=native_signin` (§ 3.2), then
      `POST /api/auth/google/native/start` with `{ appChallenge, captchaToken }` (no session header, no `Origin`). The
      answer is `{ authorizationUrl }`; `400` is a malformed challenge or a failed verification (get a fresh token);
-     `503` is unavailable.
+     `503` is unavailable; `429` is the sign-in limit (after step 5).
   3. Open `authorizationUrl` in `ASWebAuthenticationSession` with `callbackURLScheme`
      `ai.dreamstreamstudio.comicstudio` (the app's bundle ID; the server's return URL is a constant, nothing in a request
      changes it) and `prefersEphemeralWebBrowserSession = false`, so a person already signed in to Google in Safari
@@ -83,9 +83,15 @@ These are product rules, not web details. An iOS build that breaks one does not 
      `referralCode` is as for Apple); `422 { code: 'invalid-profile' | 'username-taken', message, grant }` (correct the
      profile and post the new `grant` with the same `appSecret`); `409 email-conflict` (offer the existing sign-in,
      never a link); `409 identity-mismatch` (two-step sign-in, or the address changed: show the message and offer the
-     existing sign-in); `410` (expired after 10 minutes, already used, or not this attempt's secret: start again at
-     step 1); `400` (malformed, or an address Google does not vouch for: show the message and offer email sign-up);
-     `503`. Branch on the status and `code`, never on the words.
+     existing sign-in); `410` (expired 10 minutes after the sheet came back, already used, or not this attempt's secret:
+     start again at step 1); `400` (malformed, or an address Google does not vouch for: show the message and offer
+     email sign-up); `503`; `429` (the limit below). Branch on the status and `code`, never on the words.
+
+  Each provider's routes, `status` included, have one limit, the web's: 60 requests per 10 minutes per network
+  address. Over it, a route answers `429` with `Retry-After` (seconds) and a different body,
+  `{ error: { message, code: 'RATE_LIMITED' } }`, whose words are not for people. Say there were too many tries and
+  start again from the beginning once `Retry-After` has passed (by then a grant, or Apple's code, may have expired);
+  a `429` from `status` means the button stays hidden for now.
 - **Delete my account** (owner decision 29; [docs/features/account-deletion.md](../features/account-deletion.md)). The
   app uses the web's three routes and the web's words (`shared/accountDeletion.ts`: `deletionCopy`,
   `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date):

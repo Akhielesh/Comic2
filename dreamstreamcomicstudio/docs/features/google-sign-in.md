@@ -77,7 +77,8 @@ The contract is in [docs/ios/README.md](../ios/README.md) § 2. In short:
    only; `appChallenge = base64url(SHA-256(appSecret))`, also 43 characters.
 2. Get a fresh token from the verification page (`turnstile-native.html?action=native_signin`, § 3.2) and
    `POST /api/auth/google/native/start` with `{ appChallenge, captchaToken }`. Answers: `{ authorizationUrl }`; `400`
-   (a malformed challenge, or the verification failed: get a fresh token); `503` (unavailable).
+   (a malformed challenge, or the verification failed: get a fresh token); `503` (unavailable); `429` (the limit,
+   below).
 3. Open `authorizationUrl` in `ASWebAuthenticationSession` with `callbackURLScheme` `ai.dreamstreamstudio.comicstudio`
    and `prefersEphemeralWebBrowserSession = false`.
 4. The session completes with `ai.dreamstreamstudio.comicstudio:/auth/google#google_finish=<grant>` or
@@ -87,12 +88,15 @@ The contract is in [docs/ios/README.md](../ios/README.md) § 2. In short:
    `profile: { username, firstName, dob, acceptedTerms: true, referralCode? }`. Answers are the web's: `{ tokenHash }`;
    `{ needsProfile: true, firstName, email }`; `422 { code: 'invalid-profile' | 'username-taken', message, grant }`
    (correct the profile and post the new grant with the same secret); `409 email-conflict`; `409 identity-mismatch`;
-   `410` (expired after 10 minutes, already used, or not this attempt's secret: start again); `400` (malformed, or an
-   address Google does not vouch for); `503`.
+   `410` (expired 10 minutes after the sheet came back, already used, or not this attempt's secret: start again);
+   `400` (malformed, or an address Google does not vouch for); `503`; `429` (the limit, below).
 
 The app's routes stand on the same verification challenge and the same limit as the web's (the `google-login` limit:
-60 requests per 10 minutes per address, as for Apple). Nothing new is configured for the app: it uses the web's Google
-OAuth client and its registered callback, so `native` is true exactly when `enabled` is.
+60 requests per 10 minutes per address, as for Apple). Over the limit, any of them, `status` included, answers `429`
+with `Retry-After` (seconds) and the limiter's own body, `{ error: { message, code: 'RATE_LIMITED' } }`, rather than
+the routes' `{ code?, message }`: the app says there were too many tries and starts again after that wait. Nothing
+new is configured for the app: it uses the web's Google OAuth client and its registered callback, so `native` is true
+exactly when `enabled` is.
 
 ## Setup for the owner
 

@@ -110,7 +110,9 @@ The app uses the native Sign in with Apple sheet and the same accounts. It is wr
    `/native/complete` (the account uses two-step sign-in, or its address changed since Apple was linked: show the
    message and offer the account's existing sign-in); `410` from `/native/complete` (the profile step expired or was
    used: start again at the native sheet); `400 { message }` (could not be verified, or an address Apple does not
-   host); `503` (Apple or the backend is unavailable: try again from the sheet, since a code works once).
+   host); `503` (Apple or the backend is unavailable: try again from the sheet, since a code works once); `429` (the
+   route's limit, below: `{ error: { message, code: 'RATE_LIMITED' } }` with `Retry-After` in seconds; try again from
+   the sheet after that wait).
 5. `GET /api/auth/apple/status` answers `{ enabled, native }`; the app shows its Apple button only when `native` is
    true.
 

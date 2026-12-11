@@ -241,11 +241,26 @@ describe('the app finishes', () => {
     expect(f.issue).not.toHaveBeenCalled();
     expect(await (await post('native/complete', { grant, appSecret, profile })).json()).toEqual({ tokenHash: 'hash' });
   });
-  it('expires with the flow store, ten minutes after the start', async () => {
-    const appSecret = secret();
-    const grant = await grantFor(appSecret);
+  it("gives Google ten minutes from the start, then the grant ten minutes from Google's answer", async () => {
+    const appSecret = secret(), slowSecret = secret();
+    const startedAt = Date.now();
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + 11 * 60_000);
+    vi.setSystemTime(startedAt);
+    const state = (await startApp(appSecret)).searchParams.get('state')!;
+    const slowState = (await startApp(slowSecret)).searchParams.get('state')!;
+    // Nine minutes in Google's sheet: the start's state still holds, and the grant gets its own ten minutes.
+    vi.setSystemTime(startedAt + 9 * 60_000);
+    const back = await callback({ state, code: 'fixture-code' });
+    const grant = new URLSearchParams(new URL(back.headers.get('location')!).hash.slice(1)).get('google_finish')!;
+    expect(grant).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // Past ten minutes from the start, Google's answer no longer finds its state.
+    vi.setSystemTime(startedAt + 10 * 60_000 + 1);
+    expect((await callback({ state: slowState, code: 'fixture-code' })).status).toBe(400);
+    // Eighteen minutes after the start, nine after Google's answer: still redeemable.
+    vi.setSystemTime(startedAt + 18 * 60_000);
+    expect(await (await post('native/complete', { grant, appSecret })).json()).toEqual({ needsProfile: true, firstName: 'Ada', email: identity.email });
+    // Just past ten minutes after Google's answer: gone.
+    vi.setSystemTime(startedAt + 19 * 60_000 + 1);
     const late = await post('native/complete', { grant, appSecret, profile });
     expect(late.status).toBe(410);
     expect(await late.json()).toEqual({ message: expiredWords });

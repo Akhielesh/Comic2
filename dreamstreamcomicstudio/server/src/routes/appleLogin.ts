@@ -1,8 +1,9 @@
 // Sign in with Apple (docs/features/sign-in-with-apple.md): googleLogin.ts's routes for Apple, plus the iOS app's
 // identity token exchange. Hidden until configured; mounted at /api/auth/apple with Google's rate limit, and the
 // form_post callback mounted before CORS (server/src/index.ts).
-// TWIN: /start, complete() and the callback's grant rules are googleLogin.ts's (whose complete() also serves the iOS
-// app's Google flow); a change to their origin, challenge, captcha or grant rules belongs in both.
+// TWIN: /start, complete() and finishAppleAuthorization's grant rules are googleLogin.ts's start(), complete() and
+// finishGoogleAuthorization (whose start() and complete() also serve the iOS app's Google flow); a change to their
+// origin, challenge, captcha or grant rules belongs in both.
 import { COMICS_ORIGIN } from '../../../services/productHost.js';
 import { Router, type Request, type Response } from 'express';
 import { LINK_ORIGIN_ALLOWLIST } from '../services/authEmailLinks.js';
