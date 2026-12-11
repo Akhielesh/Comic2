@@ -277,6 +277,8 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
           }}
           options={PRINT_TRIMS.map((id) => ({ value: id, label: TRIM_SPECS[id].label }))}
           fullWidth
+          // Each size keeps its own word's width and they share what is left: equal shares cut "Comic book" short on a phone.
+          className="[&>[role=radio]]:flex-auto"
           disabled={!!busy}
         />
         <p className="m-0 text-[12px] text-[var(--ds-muted)]">

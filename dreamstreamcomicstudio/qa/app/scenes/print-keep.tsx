@@ -83,7 +83,7 @@ const Scene: React.FC = () => {
     ...(view === 'owner' ? { link: 'https://comics.example/c/lantern-thief', dedication: 'For Grandma, with love' } : {})
   };
   return (
-    <main aria-labelledby="print-keep-scene-title" className={cn('min-h-[100dvh] min-w-0 px-4 py-6 sm:px-6', CANVAS_BG, INK)} data-qa-scene="print-keep">
+    <main aria-labelledby="print-keep-scene-title" className={cn('min-h-[100dvh] min-w-0 py-6', wide ? 'px-6' : 'px-4', CANVAS_BG, INK)} data-qa-scene="print-keep">
       <h1 id="print-keep-scene-title" className={cn(HEADING, 'm-0 mb-1 text-[20px]')}>
         {title}
       </h1>
@@ -102,7 +102,9 @@ const Scene: React.FC = () => {
           {!open && (
             <section
               aria-labelledby="print-keep-panel-title"
-              className={cn('mt-4 min-w-0 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', RADIUS_PANEL, wide ? 'max-w-[960px]' : 'max-w-[720px]')}
+              // Two panes in a box as wide as the dialog; on a phone the column the full-height sheet gives it (the page's
+              // own 16 px sides, at most 720 px), so the panel is measured at the width it really gets.
+              className={cn('mt-4 min-w-0', wide ? cn('max-w-[960px] border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', RADIUS_PANEL) : 'max-w-[720px]')}
               data-part="print-keep-panel"
             >
               <h2 id="print-keep-panel-title" className={cn(HEADING, 'm-0 mb-3 text-[17px]')}>

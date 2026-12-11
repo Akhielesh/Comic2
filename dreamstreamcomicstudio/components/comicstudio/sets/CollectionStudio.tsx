@@ -47,6 +47,12 @@ export interface CollectionStudioProps {
 }
 
 const STEPS = ['Stories', 'Style', 'Cover', 'Words', 'Publish'] as const;
+/**
+ * The step row: each step keeps its own word's width (equal shares cut "Stories" and "Publish" short), with a little less
+ * padding on a phone so all five fit at 320 px; should a wider face not fit, the row scrolls sideways (the nav around it)
+ * instead of cutting a word.
+ */
+const STEP_ITEMS_FIT = 'max-w-none [&>[role=radio]]:flex-[1_0_auto] [&>[role=radio]]:px-2 sm:[&>[role=radio]]:px-3';
 type Step = (typeof STEPS)[number];
 const STORY_STATE: Record<CollectionStoryState, string> = { listed: '', unpublished: 'Publish it first', less_public: 'Shared more narrowly than the collection', held: 'Held for review', unrated: 'Waiting for its check' };
 /** A handmade book never goes out from here: its Share sheet asks about the artist's name first. */
@@ -588,7 +594,8 @@ export const CollectionStudio: React.FC<CollectionStudioProps> = ({ studio, onBa
           <button type="button" onClick={onBack} className={cn('inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] font-medium hover:bg-[var(--ds-hover)]', RADIUS_CONTROL)}>
             <ArrowLeft className="h-4 w-4" aria-hidden /> My comics
           </button>
-          <Button type="button" variant="ghost" size="sm" disabled={!studio.canUndo} onClick={() => studio.undo()} aria-label={undoWords} title={`${undoWords} (Ctrl+Z)`}>
+          {/* It may give way to My comics on a narrow screen (its word cut short, its name whole), never push the page wider. */}
+          <Button type="button" variant="ghost" size="sm" className="min-w-0 shrink" disabled={!studio.canUndo} onClick={() => studio.undo()} aria-label={undoWords} title={`${undoWords} (Ctrl+Z)`}>
             <Undo2 className="h-4 w-4" aria-hidden /> Undo
           </Button>
         </div>
@@ -599,7 +606,7 @@ export const CollectionStudio: React.FC<CollectionStudioProps> = ({ studio, onBa
           {doc.brief.title || 'Untitled collection'}
         </h1>
         <nav aria-label="Steps" className="mt-4 overflow-x-auto">
-          <Segmented<Step> label="Step" value={step} onChange={setStep} options={STEPS.map((s) => ({ value: s, label: s }))} />
+          <Segmented<Step> label="Step" value={step} onChange={setStep} options={STEPS.map((s) => ({ value: s, label: s }))} className={STEP_ITEMS_FIT} />
         </nav>
       </div>
       <p className="sr-only" role="status" aria-live="polite">
