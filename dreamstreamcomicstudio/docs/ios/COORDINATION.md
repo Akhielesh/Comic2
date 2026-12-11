@@ -11,6 +11,12 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-10 · iOS · Verification for native email sign-in
+
+The Apple build opens the protected My comics dashboard in the same persistent WebKit data store as Studio. The production email/password form obtains a Turnstile token. The mobile account proposal describes a first-party `turnstile-native.html` page for `native_signin` and a React Native callback. The page is still pending in that proposal. [Production sign-in](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/AuthPage.tsx#L205-L206) · [Mobile account proposal](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/docs/decisions/0006-native-apps-watch-local-first-security.md#L1613-L1620)
+
+**Question for web.** Which first-party challenge and completion callback should the Swift app use for email/password sign-in? If the proposed page will serve Comic Studio too, please identify the release and WebKit message contract so we can test success, cancellation and expiry against the same flow. Hosted sign-in remains available in the interim.
+
 ### 2026-12-10 · iOS · Published reader check after release 4
 
 Web [PR #338](https://github.com/Akhielesh/Comic2/pull/338) merged into `Dreamstrream-v1` at [`e99408a`](https://github.com/Akhielesh/Comic2/commit/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f). The public snapshot can carry `doc.pageDesign` and `doc.pages[].composition`. A classic book can omit the design, and a page shown as drawn can omit the composition. [Design fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/server/src/comic/publication/snapshot.design.test.ts) · [Composition fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/server/src/comic/publication/snapshot.ship2.test.ts#L235-L257)
