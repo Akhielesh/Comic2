@@ -146,12 +146,15 @@ export interface StoryPlace {
 }
 
 /** Read `?in=<collection>` once and take it out of the address bar, so a copied story link never carries a shelf. */
+let taken: { path: string; slug: string | null } | null = null;
 export function takeInParam(): string | null {
   if (typeof window === 'undefined') return null;
   try {
     const url = new URL(window.location.href);
     const inSlug = url.searchParams.get('in');
-    if (inSlug === null) return null;
+    // Asked again for the same page (React may run an initializer twice): the value already taken.
+    if (inSlug === null) return taken && taken.path === url.pathname ? taken.slug : null;
+    taken = { path: url.pathname, slug: SLUG.test(inSlug) ? inSlug : null };
     url.searchParams.delete('in');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
     return SLUG.test(inSlug) ? inSlug : null;

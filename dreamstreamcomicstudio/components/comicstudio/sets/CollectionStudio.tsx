@@ -146,10 +146,12 @@ export const CollectionStudio: React.FC<CollectionStudioProps> = ({ studio, onBa
   const target = set.family ? 'unlisted' : visibility;
   const publishWaiting = () =>
     run(async () => {
-      // Each story goes out through its own normal publish, one after another, each with its own check.
+      // Each story goes out through its own normal publish, one after another, each with its own check. A young
+      // creator's stories go out by link here: the Library is a grown-up's yes, story by story, in its own Share sheet.
+      const storyVisibility = kids ? 'unlisted' : target;
       for (const [i, m] of waiting.entries()) {
         setSaid(`Publishing ${i + 1} of ${waiting.length}: ${titleOf(m.projectId)}`);
-        await publish(m.projectId, { visibility: target });
+        await publish(m.projectId, { visibility: storyVisibility });
       }
       setView(await readPublication(doc.id));
     }, `${waiting.length === 1 ? 'The story is' : 'The stories are'} published.`);
