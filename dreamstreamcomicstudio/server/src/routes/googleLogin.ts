@@ -1,7 +1,7 @@
 // Google sign-in (docs/features/google-sign-in.md): the web's routes, and the iOS app's browser-sheet flow (owner
 // decision 31) on the same state store, checks and account rules. The app's attempt is bound to APP_FLOW_ORIGIN and
 // its secret, and Google's callback sends it back to the app's fixed return URL.
-// TWIN: start, complete and the callback's grant rules are appleLogin.ts's for Google; a change to their origin,
+// TWIN: appleLogin.ts mirrors start(), complete() and the callback's grant rules for Apple; a change to their origin,
 // challenge, captcha or grant rules belongs in both.
 import { COMICS_ORIGIN } from '../../../services/productHost.js';
 import { Router, type Request, type Response } from 'express';

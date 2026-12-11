@@ -1,7 +1,8 @@
 // @vitest-environment node
 // Google sign-in for the iOS app (docs/features/google-sign-in.md#the-ios-app): the real routes and the real flow store
-// (googleLoginFlow.ts) over an in-memory google_login_flows table. Only Google's token exchange, the account service
-// and Turnstile are stood in for. The web's own route tests (googleLogin.test.ts) are unchanged.
+// (googleLoginFlow.ts: state rows, challenge binding, expiry, the authorize request) over an in-memory
+// google_login_flows table with a pass-through cipher. Google's token exchange, the readiness probe, the account
+// service and Turnstile are stood in for. The web's own route tests (googleLogin.test.ts) are unchanged.
 import express from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
