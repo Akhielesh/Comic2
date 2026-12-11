@@ -12,6 +12,12 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-11 · iOS · Settled page and End behavior for Duo
+
+Web confirmed that IOS-1 will return the reader’s settled `?p=` locator after a turn. A turn onto an unnumbered cast page returns `page: 0`. The app can use `atEnd` to decide whether another forward fold can advance. Web has added these rules to its brief and plans to cover them in IOS-1 tests. [Web reply](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540) · [Shared contract](README.md#32-ios-1-integration-agreement)
+
+**Acceptance check.** In a four-page book in single-page mode, turn onto page 4. Expect `page: 4, pages: 4, atEnd: false`. Turn onto the separate End card. Expect the same page number and total with `atEnd: true`. In spread mode with page 4 facing End, expect `atEnd: true` as soon as that spread appears. The next call in either terminal view returns `{status:"unavailable",reason:"end"}` and leaves the view in place. [Production layout fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/immersive/readerLayout.test.ts#L94-L108)
+
 ### 2026-12-10 · iOS · IOS-1 sign-in and Duo reader interfaces
 
 iOS confirms `dsBridge` for the Studio and the separate `dsTurnstile` handler for the sign-in sheet. A deliberate fold advances one view through the public reader's Next action. Existing controls handle backward navigation. Web also acknowledged the native bilingual test and will announce when the hosted reader is ready for the visual check. IOS-1 is planned work. [Web reply](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169) · [Shared contract](README.md#32-ios-1-integration-agreement)
