@@ -1,0 +1,230 @@
+// VIS-2: the Redraw tray, the Change card and Before/After (synthetic comic only; nothing is drawn or spent).
+
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ComicDoc } from '../../../../shared/comic/doc';
+import { applyOps } from '../../../../shared/comic/ops';
+import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops';
+import { redrawTray, type RevertEntry } from '../../../../shared/comic/direct/tray';
+import { resetUsageStatus, showUsagePrices } from '../../conversation/testing/fixtures';
+import { makeStudio } from '../../board/__fixtures__/sampleDoc';
+import type { StudioActOutcome, StudioController } from '../../types';
+import { __resetPanelFixRuns } from '../panelFixModel';
+import { directDemoDoc } from './DirectGallery';
+import { redrawDemoDoc, RedrawGallery } from './RedrawGallery';
+import { RedrawTray } from './RedrawTray';
+import { BeforeAfter } from './BeforeAfter';
+import { __resetKeptTakes } from './ChangeCard';
+import { studioReducer, initialStudioState, type StudioReducerAction, type StudioState } from '../../studioReducer';
+import { explicitUndoEntry } from '../../useUndo';
+import { makeSampleDoc } from '../../conversation/testing/fixtures';
+
+const OK: StudioActOutcome = { ok: true, aborted: false, retryable: false, gated: false };
+
+const pick = (doc: ComicDoc, panelId: string, changes: DirectChange[], log?: RevertEntry[]): ComicDoc => {
+  let next = doc;
+  for (const change of changes) {
+    const edit = directEdit(next, { pageId: next.pages[0].id, panelId }, change);
+    if (edit.ok === false) throw new Error(edit.reason);
+    log?.push({ forward: edit.ops, inverse: edit.undo });
+    next = applyOps(next, edit.ops);
+  }
+  return next;
+};
+
+const mount = (doc: ComicDoc, overrides: Partial<StudioController> = {}) => {
+  const studio = makeStudio(doc, overrides);
+  render(<RedrawTray studio={studio} doc={doc} byok defaultOpen />);
+  return studio;
+};
+
+beforeEach(() => {
+  __resetPanelFixRuns();
+  __resetKeptTakes();
+});
+afterEach(() => {
+  cleanup();
+  resetUsageStatus();
+});
+
+describe('RedrawTray', () => {
+  it('stays hidden while every drawing matches its plan', () => {
+    const { container } = render(<RedrawTray studio={makeStudio(directDemoDoc('drawn'))} doc={directDemoDoc('drawn')} byok />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('one change: the line, the reasons, its price in ink, and a tap is a direct ask with the quote', async () => {
+    const doc = directDemoDoc('changed');
+    const act = vi.fn(async () => OK);
+    mount(doc, { act });
+    expect(screen.getByTestId('tray-line').textContent).toBe('2 changes waiting · page 1');
+    const item = screen.getByTestId('tray-item');
+    expect(item.textContent).toContain('Panel 2: the shot, the mood');
+    const button = within(item).getByTestId('tray-redraw');
+    expect(button.textContent).toMatch(/^Redraw in this light for real · /);
+    fireEvent.click(button);
+    const quote = redrawTray(doc, { byok: true }).items[0].usd;
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', pageId: 'pg_direct_1', panelId: 'pn_direct_2', mode: 'redraw', quotedUsd: quote, picks: expect.arrayContaining(['shot:close_up', 'mood:night']) }));
+  });
+
+  it('people on the allowance read a share of their usage, never dollars', () => {
+    showUsagePrices(1.2);
+    const doc = redrawDemoDoc('many');
+    const studio = makeStudio(doc, { caps: { ...makeStudio().caps, usage: { governed: true } } as StudioController['caps'] });
+    render(<RedrawTray studio={studio} doc={doc} byok={false} defaultOpen />);
+    expect(screen.getByTestId('redraw-tray').textContent).not.toContain('$');
+  });
+
+  it('Redraw all asks for one Approve, then runs the jobs one after another', async () => {
+    const doc = redrawDemoDoc('many');
+    let release: (() => void) | null = null;
+    const act = vi.fn(() => new Promise<StudioActOutcome>((resolve) => (release = () => resolve(OK))));
+    mount(doc, { act });
+    expect(screen.getAllByTestId('tray-item')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    expect(act).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tray-approve').textContent).toContain('Redraw 2 changes on page 1?');
+    fireEvent.click(screen.getByTestId('tray-approve-go'));
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    // The second waits for the first to finish (no timers).
+    await act_(() => release!());
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(2));
+    expect(act.mock.calls.map((c) => (c as unknown as [{ panelId: string }])[0].panelId)).toEqual(['pn_direct_2', 'pn_direct_3']);
+    await act_(() => release!());
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toBe('All redrawn.'));
+  });
+
+  it('a refusal stops the run and says so; not enough credit points at the chat', async () => {
+    const doc = redrawDemoDoc('many');
+    const act = vi.fn(async (): Promise<StudioActOutcome> => ({ ok: false, aborted: false, retryable: false, gated: false, code: 'BILLING_DENIED', error: 'Not enough credit.' }));
+    mount(doc, { act });
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    fireEvent.click(screen.getByTestId('tray-approve-go'));
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toContain('Not enough left for this redraw. The chat says how to go on.'));
+    expect(act).toHaveBeenCalledTimes(1);
+  });
+
+  it('a gated job says it waits for Approve in the chat', async () => {
+    const doc = directDemoDoc('changed');
+    mount(doc, { act: vi.fn(async () => ({ ...OK, gated: true })) });
+    fireEvent.click(screen.getByTestId('tray-redraw'));
+    await waitFor(() => expect(screen.getByTestId('tray-item').textContent).toContain('Waiting for your Approve in the chat.'));
+  });
+
+  it('Keep the old drawing puts this visit’s picks back for free, with one Undo', () => {
+    const log: RevertEntry[] = [];
+    const doc = pick(directDemoDoc('drawn'), 'pn_direct_2', [{ kind: 'shot', shot: 'close_up' }, { kind: 'mood', mood: 'night' }], log);
+    const patch = vi.fn(async () => undefined);
+    mount(doc, { patch, undoEntries: () => log.map((e) => ({ ...e, label: 'pick' })) });
+    fireEvent.click(screen.getByTestId('tray-keep'));
+    expect(patch).toHaveBeenCalledTimes(1);
+    const [ops, opts] = patch.mock.calls[0] as unknown as [Parameters<typeof applyOps>[1], { undo: boolean; label: string }];
+    expect(opts).toEqual({ undo: true, label: 'Keep the old drawing of panel 2' });
+    expect(redrawTray(applyOps(doc, ops), { byok: true }).items).toEqual([]);
+  });
+
+  it('offline: nothing can start, and it says why', () => {
+    const spy = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    mount(directDemoDoc('changed'));
+    expect(screen.getByTestId('tray-redraw')).toBeDisabled();
+    expect(screen.getByTestId('tray-status').textContent).toContain('You’re offline');
+    spy.mockRestore();
+  });
+
+  it('kid words', () => {
+    const doc = redrawDemoDoc('one', { kids: true });
+    render(<RedrawTray studio={makeStudio(doc)} doc={doc} byok defaultOpen />);
+    expect(screen.getByTestId('tray-redraw').textContent).toMatch(/^Draw panel 2 again/);
+  });
+
+  it('the gallery shows every state', () => {
+    render(<RedrawGallery />);
+    for (const id of ['one', 'many', 'drawing', 'take', 'kids']) expect(screen.getByTestId(`redraw-gallery-${id}`)).toBeTruthy();
+    expect(within(screen.getByTestId('redraw-gallery-drawing')).getByTestId('tray-line').textContent).toContain('is being drawn');
+  });
+});
+
+describe('ChangeCard', () => {
+  it('a landed directed take: Back to the earlier take is free (restore_render), Try another is a priced redraw', async () => {
+    const doc = redrawDemoDoc('take');
+    const act = vi.fn(async () => OK);
+    mount(doc, { act });
+    const card = screen.getByTestId('change-card');
+    expect(card.textContent).toContain('Panel 2 on page 1 redrawn');
+    fireEvent.click(within(card).getByTestId('change-back'));
+    await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'restore_render', target: { kind: 'page', id: 'pg_direct_1' }, path: 'gallery/direct-page.svg' }));
+    fireEvent.click(within(card).getByTestId('change-again'));
+    await waitFor(() => expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', panelId: 'pn_direct_2', mode: 'redraw', picks: ['shot:close_up'] })));
+  });
+
+  it('Back uses the take’s own Undo while it is the newest edit; Keep hides the card', () => {
+    const doc = redrawDemoDoc('take');
+    const undo = vi.fn();
+    const act = vi.fn(async () => OK);
+    mount(doc, { act, undo, canUndo: true, undoLabel: 'redraw of panel 2 on page 1' });
+    fireEvent.click(screen.getByTestId('change-back'));
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(act).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('change-keep'));
+    expect(screen.queryByTestId('change-card')).toBeNull();
+  });
+});
+
+describe('BeforeAfter', () => {
+  it('phones get a range with spoken values; hold shows the earlier take; Blink swaps on a tap', () => {
+    render(<BeforeAfter beforeUrl="a" afterUrl="b" imgAspect={2 / 3} label="Panel 2" phone />);
+    const range = screen.getByRole('slider');
+    expect(range.getAttribute('aria-valuetext')).toBe('50% of the earlier take showing');
+    fireEvent.change(range, { target: { value: '80' } });
+    expect(range.getAttribute('aria-valuetext')).toBe('80% of the earlier take showing');
+    const hold = screen.getByTestId('before-after-hold');
+    fireEvent.pointerDown(hold);
+    expect(screen.getByTestId('before-after').getAttribute('data-view')).toBe('hold');
+    fireEvent.pointerUp(hold);
+    fireEvent.click(screen.getByTestId('before-after-blink'));
+    expect(screen.getByTestId('before-after-before')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('before-after-blink'));
+    expect(screen.getByTestId('before-after-after')).toBeTruthy();
+  });
+
+  it('wide screens show both side by side, and holding \\ shows the earlier take', () => {
+    render(<BeforeAfter beforeUrl="a" afterUrl="b" imgAspect={2 / 3} label="Panel 2" phone={false} />);
+    expect(screen.getByTestId('before-after').getAttribute('data-view')).toBe('side');
+    fireEvent.keyDown(window, { key: '\\' });
+    expect(screen.getByTestId('before-after').getAttribute('data-view')).toBe('hold');
+    fireEvent.keyUp(window, { key: '\\' });
+    expect(screen.getByTestId('before-after').getAttribute('data-view')).toBe('side');
+  });
+});
+
+describe('server-named undo (reducer and entry)', () => {
+  const T = 1_760_000_100_000;
+  const run = (state: StudioState, ...actions: StudioReducerAction[]) => actions.reduce(studioReducer, state);
+  it('a user batch carrying undo is queued with its exact pair and note; one without is not', () => {
+    const loaded = run(initialStudioState(), { type: 'load_success', doc: makeSampleDoc({ rev: 5 }), urls: {}, now: T });
+    const started = run(loaded, { type: 'stream_start', streamId: 's1', kind: 'action', now: T });
+    const target = { kind: 'page' as const, id: 'p1' };
+    const forward = [{ op: 'render_use' as const, target, path: 'b.png', at: 1 }];
+    const inverse = [{ op: 'render_use' as const, target, path: 'a.png', at: 1 }];
+    const withUndo = run(started, {
+      type: 'stream_event',
+      streamId: 's1',
+      now: T,
+      event: { type: 'ops', rev: 6, ops: [{ op: 'note_add', text: 'n' }], origin: 'job', undo: { label: 'redraw of panel 2 on page 1', forward, inverse, note: 'What was spent stays spent.' } }
+    });
+    expect(withUndo.undoInbox).toEqual([expect.objectContaining({ rev: 6, origin: 'user', label: 'redraw of panel 2 on page 1', explicit: { forward, inverse }, note: 'What was spent stays spent.' })]);
+    const plain = run(started, { type: 'stream_event', streamId: 's1', now: T, event: { type: 'ops', rev: 6, ops: [{ op: 'note_add', text: 'n' }], origin: 'user' } });
+    expect(plain.undoInbox).toEqual([]);
+    const entry = explicitUndoEntry(forward, inverse, { origin: 'user', label: 'redraw of panel 2 on page 1', at: T, note: 'What was spent stays spent.' });
+    expect(entry).toMatchObject({ forward, inverse, note: 'What was spent stays spent.', label: 'redraw of panel 2 on page 1' });
+    expect(explicitUndoEntry([], inverse, { origin: 'user', at: T })).toBeNull();
+  });
+});
+
+const act_ = async (fn: () => void) => {
+  await act(async () => {
+    fn();
+  });
+};

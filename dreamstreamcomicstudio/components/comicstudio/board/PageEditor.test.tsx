@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DocOp } from '../../../shared/comic/ops';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
@@ -66,6 +66,12 @@ describe('pure helpers', () => {
     const toSpeech = lineKindOps(page, panel, sfx, 'speech')[0] as Extract<DocOp, { op: 'line' }>;
     expect(toSpeech.patch).toEqual({ kind: 'speech', speakerId: 'ch_maya' });
   });
+});
+
+// The editor's lazy chunks load before any test waits on one of them (the Redraw tray's and the quick fixes' share the
+// module loader; a cold load must never eat a findBy timeout).
+beforeAll(async () => {
+  await Promise.all([import('../layout/direct/RedrawTray'), import('../layout/PanelFixes')]);
 });
 
 describe('PageEditor', () => {

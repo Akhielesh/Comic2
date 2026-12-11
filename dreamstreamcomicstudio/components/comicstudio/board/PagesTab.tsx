@@ -17,6 +17,7 @@
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { trayMayShow } from '../../../shared/comic/direct/light';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
@@ -68,6 +69,8 @@ import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderO
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the pick layer and its quick fixes load on first use. */
 const PanelPickLayer = React.lazy(() => import('../layout/PanelPickLayer'));
+// VIS-2: the Redraw tray (lazy; it loads only once some page is drawn).
+const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
 // The Layout sheet (LAY-1, page-compositions.md): every layout this page can take, free; loads on first open.
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 // Drawn to the layout (LAY-2): the page's notice after a drawing into cells (loose / off); loads when a page has one.
@@ -1190,6 +1193,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       />
       <BookLayoutRow studio={studio} doc={doc} />
       <PageDesignRow studio={studio} doc={doc} />
+      {doc.pages.some((p) => trayMayShow(doc, p)) && (
+        <React.Suspense fallback={null}>
+          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} />
+        </React.Suspense>
+      )}
       {notice && (
         <p role="status" className="rounded-xl bg-[var(--ds-well)] px-3 py-2 text-[12px] text-[var(--ds-ink)]">
           {notice}

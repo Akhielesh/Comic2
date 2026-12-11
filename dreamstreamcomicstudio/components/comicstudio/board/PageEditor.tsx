@@ -29,6 +29,7 @@
 // overwritten from another language. Safety: the art sits in a SafetyVeil at the comic's rating.
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { trayMayShow } from '../../../shared/comic/direct/light';
 import { loadProExtras } from '../lettering/pro/proExtras';
 import { useViewHidden } from '../editor/layers/viewHidden';
 import {
@@ -177,6 +178,8 @@ import { PageDesignButton } from './PageDesignEntry';
 import { EffectsButton } from './EffectsEntry';
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
+// VIS-2: the Redraw tray for this page (lazy, in the layout folder).
+const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
 const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
 // VIS-1: the Panel sheet (camera, mood, people and the quick fixes as pictures), loaded on first use.
 const PanelSheet = React.lazy(() => import('../layout/direct/PanelSheet'));
@@ -2282,6 +2285,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // ── Tools ── (one section each, so the Pro dock can place them; today's tools sheet and aside keep this order)
   const aiSection = (
     <>
+      {trayMayShow(doc, sourcePage) && (
+        <Suspense fallback={null}>
+          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} pageIds={[sourcePage.id]} className="mb-3" />
+        </Suspense>
+      )}
       {/* Edit with AI (peek) */}
       <section aria-labelledby="pe-ai">
         <SectionTitle id="pe-ai" icon={<WandSparkles className="h-3.5 w-3.5" />}>

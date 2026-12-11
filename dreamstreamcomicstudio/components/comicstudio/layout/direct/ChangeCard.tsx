@@ -1,0 +1,173 @@
+// The Change card (VIS-2; docs/features/direct.md § The Change card): the page editor's and the board's card for the
+// newest directed take (a panel redraw that drew the person's Panel sheet picks: VersionMeta.change, server-written).
+//
+//   "Panel 2 redrawn · ≈ $0.05"   what was spent, in the viewer's own money words (a share for governed people)
+//   Before/After                  the panel then and now (BeforeAfter: side by side, a slider on phones, Blink, hold)
+//   [Keep]                        the card goes (this visit); the take stays
+//   [Back to the earlier take · Free]
+//                                 the take's own Undo when it is the newest edit (it brings the light filter back too),
+//                                 else a free switch of versions (restore_render). The new take stays in Versions.
+//   [Try another · price]         the same panel drawn again from its plan, a direct ask at its price (fix_panel)
+//
+// Ink only: no colour on or beside a price or a control that spends. No timers, no requests of its own.
+
+import React, { useMemo, useState } from 'react';
+import { Check, RotateCcw } from 'lucide-react';
+import { cn } from '../../../../lib/utils';
+import type { ComicDoc, Page } from '../../../../shared/comic/doc';
+import type { PriceBook } from '../../../../shared/comic/modelLock';
+import { panelEditBounds } from '../../../../shared/comic/panelEdit';
+import { canServeToOwner } from '../../../../shared/comic/safety';
+import { panelBoxOf } from '../../../../shared/comic/assets/effects';
+import { compileChangeInstruction } from '../../../../shared/comic/direct/instruction';
+import { panelJobUsd } from '../../../../shared/comic/direct/tray';
+import { sanitizePicks } from '../../../../shared/comic/direct/vocab';
+import { MUTED, RADIUS_PANEL } from '../../../chat/studioDesign';
+import type { StudioController } from '../../types';
+import { actOutcomeOf } from '../../actOutcome';
+import { normalizeUndoLabel } from '../../useUndo';
+import { useCostFormat } from '../../board/costFormat';
+import { GhostButton, useClickGuard } from '../../board/ui';
+import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
+import { BeforeAfter } from './BeforeAfter';
+
+// ── Which take the card speaks for ───────────────────────────────────────────
+
+const kept = new Set<string>();
+const keyOf = (docId: string, path: string) => `${docId}:${path}`;
+
+/** Keep: the card for this take goes for the rest of the visit. */
+export const keepTake = (docId: string, path: string): void => {
+  kept.add(keyOf(docId, path));
+};
+/** Tests and the QA harness only. */
+export const __resetKeptTakes = (): void => kept.clear();
+
+/** The undo label a directed take lands under (jobs.ts panelFix takeUndo). */
+export const takeUndoLabel = (panelN: number, pageN: number): string => `redraw of panel ${panelN} on page ${pageN}`;
+
+/** The newest page (of `pageIds`, else every page) whose current drawing is a directed take not yet kept. */
+export function changedTakeOf(doc: ComicDoc, pageIds?: readonly string[]): Page | null {
+  let best: Page | null = null;
+  for (const page of doc.pages) {
+    if (pageIds && !pageIds.includes(page.id)) continue;
+    const r = page.render;
+    if (r.status !== 'ready' || !r.asset?.path || !r.change?.panelIds?.length || !r.parentPath) continue;
+    if (kept.has(keyOf(doc.id, r.asset.path))) continue;
+    if (!best || (r.updatedAt ?? 0) > (best.render.updatedAt ?? 0)) best = page;
+  }
+  return best;
+}
+
+export interface ChangeCardProps {
+  studio: StudioController;
+  doc: ComicDoc;
+  page: Page;
+  byok: boolean;
+  prices?: PriceBook;
+  phone: boolean;
+  kid?: boolean;
+  /** The card was kept (the host stops showing it). */
+  onKeep?: () => void;
+}
+
+export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok, prices, phone, kid, onKeep }) => {
+  const cost = useCostFormat(studio.caps);
+  const { busyKey, fire } = useClickGuard(2500);
+  const [note, setNote] = useState<string | null>(null);
+  const r = page.render;
+  const panelId = r.change?.panelIds?.[0];
+  const panel = page.panels.find((p) => p.id === panelId);
+  const usd = useMemo(() => panelJobUsd(doc, { byok, ...(prices ? { prices } : {}) }), [doc, byok, prices]);
+  if (!panel || !r.asset?.path || !r.parentPath) return null;
+  const after = r.asset.path;
+  const before = r.parentPath;
+  const imgAspect = r.asset.w && r.asset.h ? r.asset.w / r.asset.h : 2 / 3;
+  const box = panelBoxOf(doc, page, panel.id) ?? null;
+  const label = `Panel ${panel.n}`;
+  const spent = typeof r.costUsd === 'number' && r.costUsd > 0 ? cost.quote(r.costUsd) : null;
+  const canTry = canServeToOwner(r.asset) && panelEditBounds(page, panel.n).ok === true;
+
+  const keep = () => {
+    keepTake(doc.id, after);
+    onKeep?.();
+  };
+
+  const back = () =>
+    fire('back', async () => {
+      setNote(null);
+      // The take's own Undo while it is the newest edit (it puts the light filter back too); else a free version switch.
+      if (studio.canUndo && studio.undoLabel === normalizeUndoLabel(takeUndoLabel(panel.n, page.n))) {
+        studio.undo();
+        return;
+      }
+      const outcome = actOutcomeOf(await studio.act({ type: 'restore_render', target: { kind: 'page', id: page.id }, path: before }));
+      if (outcome && !outcome.ok && !outcome.aborted) setNote(outcome.error?.trim() || 'That didn’t go through. Every version is still in History.');
+    });
+
+  const tryAnother = () =>
+    fire('again', async () => {
+      setNote(null);
+      const picks = sanitizePicks(r.change?.picks);
+      const instruction = compileChangeInstruction(doc, page, panel, []);
+      const key = panelFixKey(doc.id, page.id, panel.id);
+      const sent: PanelFixRun = { fixId: 'direct', from: after, usd, errorBefore: r.error, updatedBefore: r.updatedAt };
+      rememberPanelFixRun(key, sent);
+      let outcome: ReturnType<typeof actOutcomeOf> = null;
+      try {
+        outcome = actOutcomeOf(
+          await studio.act({ type: 'fix_panel', pageId: page.id, panelId: panel.id, mode: 'redraw', instruction, ...(picks.length ? { picks } : {}), quotedUsd: usd })
+        );
+      } catch {
+        outcome = { ok: false, aborted: false, retryable: true, gated: false };
+      }
+      rememberPanelFixRun(key, settlePanelFixRun(sent, outcome));
+      if (outcome?.gated) setNote('Waiting for your Approve in the chat.');
+      else if (outcome && !outcome.ok && !outcome.aborted) setNote(outcome.error?.trim() || 'That redraw didn’t start. Nothing was drawn.');
+    });
+
+  return (
+    <section
+      aria-label={`${label} redrawn`}
+      data-testid="change-card"
+      className={cn('flex min-w-0 max-w-[560px] flex-col gap-2 border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] p-3', RADIUS_PANEL)}
+    >
+      <p className="m-0 text-[13px] font-medium text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+        {kid ? `Panel ${panel.n} is drawn again!` : `${label} on page ${page.n} redrawn`}
+        {spent && <span className={cn('font-normal tabular-nums', MUTED)}> · {spent}</span>}
+      </p>
+      <BeforeAfter beforeUrl={studio.urlFor(before, { width: 640 })} afterUrl={studio.urlFor(after, { width: 640 })} box={box} imgAspect={imgAspect} label={label} phone={phone} kid={kid} />
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <GhostButton size="sm" className="coarse:min-h-11" onClick={keep} data-testid="change-keep">
+          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> Keep
+        </GhostButton>
+        <GhostButton
+          size="sm"
+          className="min-w-0 coarse:min-h-11"
+          busy={busyKey === 'back'}
+          keepFocusWhileBusy
+          onClick={back}
+          aria-label={`Back to the earlier take of panel ${panel.n} (free). The new take stays in Versions; what was spent stays spent.`}
+          data-testid="change-back"
+        >
+          <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="min-w-0 truncate">{kid ? 'Go back' : 'Back to the earlier take'}</span>{' '}
+          <span className={cn('shrink-0 font-normal', MUTED)}>· Free</span>
+        </GhostButton>
+        {canTry && (
+          <GhostButton size="sm" className="min-w-0 coarse:min-h-11" busy={busyKey === 'again'} keepFocusWhileBusy onClick={tryAnother} data-testid="change-again">
+            <span className="shrink-0">{kid ? 'Try again' : 'Try another'}</span>{' '}
+            <span className={cn('min-w-0 truncate font-normal tabular-nums', MUTED)}>· {cost.quote(usd)}</span>
+          </GhostButton>
+        )}
+      </div>
+      <p className={cn('m-0 text-[11px] leading-snug', MUTED)}>The earlier take stays in Versions either way, and going back is free.</p>
+      {note && (
+        <p role="status" className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+          {note}
+        </p>
+      )}
+    </section>
+  );
+};
+
+export default ChangeCard;

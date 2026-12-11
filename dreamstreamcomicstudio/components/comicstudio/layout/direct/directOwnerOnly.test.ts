@@ -15,9 +15,12 @@ const SHEET_IMPORT = /(?:from\s*|import\(\s*)['"](?:\.\.?\/)+(?:components\/)?(?
 const ALLOWED = [
   'components/chat/ComponentGallery.tsx',
   'components/comicstudio/board/PageEditor.tsx',
+  // VIS-2: the Redraw tray above the page list.
+  'components/comicstudio/board/PagesTab.tsx',
   'components/comicstudio/confidence/StoryboardReader.tsx',
   'components/comicstudio/layout/PanelPickLayer.tsx',
-  'qa/app/scenes/direct.tsx'
+  'qa/app/scenes/direct.tsx',
+  'qa/app/scenes/redraw-tray.tsx'
 ];
 
 const READERS = [

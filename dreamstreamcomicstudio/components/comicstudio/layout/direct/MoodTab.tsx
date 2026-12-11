@@ -6,6 +6,7 @@ import React, { Suspense, useRef, useState } from 'react';
 import { CloudRain } from 'lucide-react';
 import { Segmented } from '../../../ds/Segmented';
 import { effectsCanGoOn } from '../../../../shared/comic/assets/effects';
+import { lightFiltersCanGoOn, lightLayersOn } from '../../../../shared/comic/direct/light';
 import { MOODS, moodIdOfValue, type MoodId } from '../../../../shared/comic/direct/vocab';
 import type { StudioController } from '../../types';
 import { MoodGlyph } from '../../library/procedural/DirectGlyphs';
@@ -52,6 +53,17 @@ export const MoodTab: React.FC<TabProps & { studio: StudioController }> = ({ stu
       <SectionHeading>{kid ? 'Light' : 'Light and mood'}</SectionHeading>
       <TileGrid label="Light" options={options} value={value} onChange={(mood) => apply({ kind: 'mood', mood, ...(scope === 'page' ? { scope: 'page' as const } : {}) })} profile={profile} testId="direct-moods" />
       {!now && panel.mood?.trim() && <QuietLine>Now: {panel.mood}</QuietLine>}
+      {lightFiltersCanGoOn(page) && (
+        <QuietLine>
+          {lightLayersOn(page, panel.id).length
+            ? kid
+              ? 'You can see the new light now. Draw it again to make it real.'
+              : `The light shows as a free filter on the drawing until panel ${panel.n} is redrawn.`
+            : kid
+              ? 'Pick a light to see it on the drawing.'
+              : 'A light you pick shows at once as a free filter on the drawing.'}
+        </QuietLine>
+      )}
       {canWeather && (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-1.5">
           <span ref={weatherAnchor} className="inline-flex">
