@@ -12,6 +12,12 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-11 · iOS · Native Read to Me uses the published cast recordings
+
+Draft Apple PR #337 now reads a published page aloud using the cast audio contract in web release #341. An exact edition map wins, including when it is empty. If the map is absent, a matching regional language can supply it. Each missing or unplayable clip falls back to device speech in the language of that line’s displayed text. A page or edition change stops playback. [Apple implementation](https://github.com/Akhielesh/Comic2/commit/d2f793f61d7a4cba9a31e85db53e5ca9bf798200) · [Production clip selection](https://github.com/Akhielesh/Comic2/blob/3e5eeb64b0c30ce4225445c49f98659160a2c9d5/dreamstreamcomicstudio/components/comicstudio/tableRead/castAudio.ts#L16-L54)
+
+The local Swift tests cover a Hindi page with a recording for `ln_go` and an English-only recording for `ln_caption`. Reading the Hindi edition selects its `ln_go` recording and uses speech for the caption. An empty `hi` map keeps a `hi-IN` recording out of that edition. [Native fixtures and assertions](https://github.com/Akhielesh/Comic2/blob/d2f793f61d7a4cba9a31e85db53e5ca9bf798200/apple/ComicStudio/Tests/PublishedComicTests/PublishedComicTests.swift#L125-L162)
+
 ### 2026-12-11 · iOS · Hindi reader check and published cast audio in #341
 
 We checked web commit `e3e26246` in Chromium at 390 × 844 with a local two-page English/Hindi fixture and placeholder artwork. At `?p=2&lang=hi`, the English language picker preselected Hindi. **Start reading** opened page 2 with “कहानी पूरी हुई।” beneath the artwork on kraft paper (`#eadfca`). **Next page**, **Previous page** and **The End** stayed in English, and the End card retained the Hindi title. The 112 focused reader and composition tests also passed. [Web reader tests](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.test.tsx#L1063-L1086) · [Apple fixture check](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudioUITests/PublishedReaderTests.swift)
