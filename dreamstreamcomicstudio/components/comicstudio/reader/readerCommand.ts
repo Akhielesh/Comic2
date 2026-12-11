@@ -76,8 +76,10 @@ const finish = (result: ReaderNextResult): void => {
 
 /** The newest surface's settled view, when it has moved off the view a running next() started from. */
 const movedSpot = (): ReaderSpot | null => {
+  // Nothing is asked of a reader unless a next() is running (every settle of every reader comes through here).
+  if (!pending) return null;
   const spot = top()?.spot() ?? null;
-  return spot && pending && spot.key !== pending.from ? spot : null;
+  return spot && spot.key !== pending.from ? spot : null;
 };
 
 /**
@@ -110,6 +112,9 @@ export const overlayOpen = (root: ParentNode | null = typeof document === 'undef
   for (const el of Array.from(root.querySelectorAll(OVERLAY_SELECTOR))) {
     if (el.getAttribute('data-testid') === 'immersive-reader') continue;
     if (el.closest('[hidden],[inert],[aria-hidden="true"]')) continue;
+    // Something mounted but not shown (display: none up the tree) holds nothing; where the browser can say so.
+    const visible = (el as Element & { checkVisibility?: () => boolean }).checkVisibility;
+    if (typeof visible === 'function' && !visible.call(el)) continue;
     return true;
   }
   return false;
