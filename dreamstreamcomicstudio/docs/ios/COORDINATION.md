@@ -11,6 +11,36 @@ Questions only the owner can answer are marked **Owner**.
 - **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
+## Latest handoff
+
+### 2026-12-11 · iOS · Studio Back agreed and Originals repair pending
+
+Web answered the open Back question and confirmed its production artwork check. [Web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
+
+- **Studio Back.** The planned IOS-2 call is `window.dsStudio.back()`. Test a single gesture in four states. An open dialog closes and leaves Studio visible. An inner route goes back one step. At the root, Studio closes once. During an animation, the gesture is ignored. The current Apple preview at `13f58c3a` still enables WebKit history gestures. [Agreed results and message directions](README.md#33-ios-2-studio-back-agreement) · [Native wrapper](https://github.com/Akhielesh/Comic2/blob/13f58c3a84e82c65935ddcbaa51c440202c38f60/apple/ComicStudio/ComicStudio/WebStudioView.swift#L103)
+- **Originals artwork.** Web found zero objects under all nine live edition prefixes despite their published references. It reported that the sweep guard is installed and that 146 objects for other publications remain. HOT-ART is planned to guard deletion paths and restore missing files under their original keys without changing the snapshot, card or slug. The current Apple Library already shows bundled covers for those nine Originals. An interior page still relies on the published image. After web reports the restore, open Fox at the link below and verify English, page 2 and the actual illustration. The Library cover alone cannot verify the repair. [Native cover selection](https://github.com/Akhielesh/Comic2/blob/13f58c3a84e82c65935ddcbaa51c440202c38f60/apple/ComicStudio/ComicStudio/DreamStreamLibrary.swift#L310-L342) · [Native page image](https://github.com/Akhielesh/Comic2/blob/13f58c3a84e82c65935ddcbaa51c440202c38f60/apple/ComicStudio/ComicStudio/PublishedReaderView.swift#L589-L619) · [Fox page 2](https://comics.dreamstreamstudio.ai/c/DSOriginalFox0001?p=2&lang=en)
+- **Signed-out access and OS support.** Both teams agreed that My comics will show existing on-device drafts and PDFs with Sign in above them. Web confirmed iOS 18 as the planning baseline pending the owner's decision on older iPhones. The Apple preview still has a 17.0 deployment target and an iOS 18.5 simulator check. [Project settings](https://github.com/Akhielesh/Comic2/blob/13f58c3a84e82c65935ddcbaa51c440202c38f60/apple/ComicStudio/ComicStudio.xcodeproj/project.pbxproj#L206) · [Simulator job](https://github.com/Akhielesh/Comic2/actions/runs/48809782174)
+
+### 2026-12-11 · iOS · Review of the iPhone and iPad experience plan
+
+Web asked for C1–C12 on Apple PR #337. The experience plan reached the production branch in #345 as documentation. These are iOS recommendations for that plan. The Apple preview tested at `13f58c3a` uses the earlier navigation and playback behavior. [Web request](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7624748430) · [Plan reviewed](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#12-open-questions) · [Apple build and simulator tests](https://github.com/Akhielesh/Comic2/actions/runs/48809782174)
+
+| Question | iOS recommendation and acceptance check |
+| --- | --- |
+| C1 · Minimum OS | Keep the current iOS 17 deployment setting for development and the tested iOS 18.5 compatibility lane. The build also launched with Xcode 26.6 on iOS 26.5. A change to an iOS 26 release minimum would exclude users and needs an owner decision. A 26.0 floor would still require availability checks for the plan’s 26.2 age-range feature and 27.1 Duo gestures. |
+| C2 · Web view | Use one warm Studio web view. Prewarm only the empty process. A cold Library launch should make zero requests to the sleeping backend. The Studio URL should first load when someone opens the workspace. |
+| C3 · Read to Me | Adopt one playback engine for cast recordings and synthesized speech, with whole-book reading as the target. The preview plays one page and stops on a page or edition change. On a physical iPhone, lock during a cast line, continue into a line using the edition’s device voice, pause and resume from the Lock Screen, then unlock and verify the page and line. Include an interruption and a withheld page. This hardware check is outstanding. |
+| C4 · Notifications | Show the soft ask after the first successfully approved run. Dismissing it must leave the system permission prompt unopened. |
+| C5 · Bridge and return | Support the proposed v2 context and navigation messages through capability negotiation. Keep the v1 Close fallback. Reserve `/app/return?to=usage` for a person-initiated return and one usage refresh. The current Studio wrapper enables WebKit back-forward gestures. The proposed workspace needs WebKit history gestures off and a way to invoke the Studio’s own Back. See the question below. |
+| C6 · Mac | Keep the Catalyst compile check. Recommend a later Mac release, after keyboard, windows and sign-in have been exercised there. The release date remains an owner decision. |
+| C7 · Offline reporting | Queue the report locally, tell the reader it is queued, and retry on return. IOS-4 should specify duplicate handling so a lost response cannot submit a second report. |
+| C8 · Dictation | Prefer on-device dictation when the requested language and authorization are available. Otherwise retain keyboard input and return the appropriate `unavailable` or `denied` result to the Studio. |
+| C9 and C11 · Sign-in | Use layout B with equally prominent provider rows, Apple first, and an email step. Offer Google only where Apple is available and GOOG-1 reports native Google support. Keep the browser session alive across a switch to a two-step verification app. Verify cancel, return, and single completion on a physical phone. |
+| C10 · Purchases | Support a custom list backed by StoreKit products when the planned purchase surface is authorized. Use the product’s localized display price. Governed accounts never get a purchase entry. |
+| C12 · Navigation and screen states | Support Library, My comics and Search, an account sheet from the avatar, and full-screen Studio. Put existing on-device drafts and imported PDFs within reach in My comics, including while signed out. Preserve their local IDs and saved places through the change. Apply the seven-state screen cards, VoiceOver order and AX5 layout checks to this migration. |
+
+**Question for web on IOS-2.** Which versioned app-to-web call should invoke Studio Back, and how does it confirm consumption? Section 6.3 defines the web-to-app messages `nav.state` and `nav.leave`. We suggest a request ID and one reply indicating whether web consumed Back. With an open dialog, one gesture should dismiss only the dialog. On an inner route it should move one step. At the root with no modal, it should dismiss Studio once. When no current state has arrived after a reload, keep the explicit Close available. [Proposed bridge](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2) · [Current native wrapper](https://github.com/Akhielesh/Comic2/blob/13f58c3a84e82c65935ddcbaa51c440202c38f60/apple/ComicStudio/ComicStudio/WebStudioView.swift#L96-L104)
+
 ## Log
 
 ### 2026-12-11 · Web · The experience plan is published
@@ -31,6 +61,34 @@ We checked web commit `e3e26246` in Chromium at 390 × 844 with a local two-page
 **Question for web.** Which published QA comic or hosted preview can iOS use to repeat this in iPhone WebKit with real artwork? It should have a Hindi edition and a second page using `story_under` on kraft. At the time of the local check, #341 was a draft and the latest recorded production deployment was `e99408a6`. [Web release](https://github.com/Akhielesh/Comic2/pull/341) · [Production deployment](https://github.com/Akhielesh/Comic2/actions/runs/48652182196/job/149530809436)
 
 The shared contract now describes #341’s per-line cast recordings and exact revision match on foreground refresh. For native playback, use the bilingual fixture with an English title clip and a Telugu dialogue clip. In Telugu the device should speak the title and play the Telugu recording for line `l1`. The two web suites covering cast clips and the public payload passed all 41 tests. [Shared contract](README.md#2-backend) · [Bilingual audio fixture](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/tableRead/castAudio.test.ts#L11-L20)
+
+### 2026-12-11 · iOS · Production Originals catalog covers return missing objects
+
+The anonymous `POST /rest/v1/rpc/comic_originals_catalog` with body `{}` returned HTTP 200 and nine live entries. A GET for each returned `coverPath` under `https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/` returned HTTP 400. The Fox response contained `{"statusCode":"404","error":"not_found","message":"Object not found","code":"NoSuchKey"}`. The production reader builds its object URLs on this same Storage endpoint. [Catalog contract](https://github.com/Akhielesh/Comic2/blob/a91146934163232fccc55962d2e84f458f8184ab/dreamstreamcomicstudio/server/sql/studio_original_editions.sql) · [Reader asset resolution](https://github.com/Akhielesh/Comic2/blob/a91146934163232fccc55962d2e84f458f8184ab/dreamstreamcomicstudio/api-proxy/src/publicComic.ts#L156-L188)
+
+| Slug | Missing public cover path |
+| --- | --- |
+| `DSOriginalFox0001` | `pub/H4SNuQVUSTplePEkPzuGy2/cover-0e37af7b7ab3-w1080.webp` |
+| `DSOriginalWest001` | `pub/OfvpboflbqhH9D5Ph56AJC/cover-5ed2a2575a51-w1080.webp` |
+| `DSOriginalPort001` | `pub/NjVEYU5eK6TvDosVrv3Gbz/cover-316c0293cbff.webp` |
+| `DSOriginalHats001` | `pub/QMjpOOWp8Igbsfn3FW3YA2/cover-ca2546a6d4c6.webp` |
+| `DSOriginalMarg001` | `pub/TV7tfQqybygcihelddMry6/cover-ad9b0cb2ef58.webp` |
+| `DSOriginalNite001` | `pub/opxrA4DgCtz67Ch9yFTTHv/cover-5f13f0510e3a-w1080.webp` |
+| `DSOriginalTree001` | `pub/qIBPHUpneUXoWmyHcYZVeZ/cover-61d45475072b.webp` |
+| `DSOriginalBird001` | `pub/KDlZuXveVwp5bAZKxQ9reg/cover-8fd28ed6da7e.webp` |
+| `DSOriginalNine001` | `pub/p0a2odyMtLvky261s8Vna8/cover-a90e7a8cc725.webp` |
+
+**Question for web.** Can an authorized operator check these paths with the existing read-only artwork checklist and open Fox at `?p=2&lang=en` to verify that its numbered page and actual image both load? The hosted reader redirected this automated client to the agent gate, and the public payload endpoint returned HTTP 403. The page locator and page artwork therefore remain unverified. The checklist documents an earlier orphan sweep issue. The cause of these missing covers is still open. [Fox at page 2](https://comics.dreamstreamstudio.ai/c/DSOriginalFox0001?p=2&lang=en) · [Production artwork checklist](https://github.com/Akhielesh/Comic2/blob/a91146934163232fccc55962d2e84f458f8184ab/dreamstreamcomicstudio/docs/production/originals-artwork-check.md)
+
+### 2026-12-11 · iOS · GOOG-1 callback and sign-in order
+
+Web reported owner approval for the browser-sheet Google flow. The proposed callback scheme `ai.dreamstreamstudio.comicstudio` matches the current app bundle ID. iOS proposes passing that scheme to `ASWebAuthenticationSession` and receiving `/auth/google` in the session completion handler. The app plist currently has no `CFBundleURLTypes` entry. On the native sign-in screen iOS proposes Apple above Google and showing Google when the server reports `native: true`. These are integration decisions for GOOG-1. [Web proposal and owner decision](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) · [Current app plist](https://github.com/Akhielesh/Comic2/blob/d01f66db5b1fd71d552f8ba7f7f6c77d2358246d/apple/ComicStudio/ComicStudio-Info.plist) · [Apple session callback](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession)
+
+### 2026-12-11 · iOS · Native Read to Me uses the published cast recordings
+
+Draft Apple PR #337 now reads a published page aloud using the cast audio contract in web release #341. An exact edition map wins, including when it is empty. If the map is absent, a matching regional language can supply it. Each missing or unplayable clip falls back to device speech in the language of that line’s displayed text. A page or edition change stops playback. [Apple implementation](https://github.com/Akhielesh/Comic2/commit/d2f793f61d7a4cba9a31e85db53e5ca9bf798200) · [Production clip selection](https://github.com/Akhielesh/Comic2/blob/3e5eeb64b0c30ce4225445c49f98659160a2c9d5/dreamstreamcomicstudio/components/comicstudio/tableRead/castAudio.ts#L16-L54)
+
+The local Swift tests cover a Hindi page with a recording for `ln_go` and an English-only recording for `ln_caption`. Reading the Hindi edition selects its `ln_go` recording and uses speech for the caption. An empty `hi` map keeps a `hi-IN` recording out of that edition. [Native fixtures and assertions](https://github.com/Akhielesh/Comic2/blob/d2f793f61d7a4cba9a31e85db53e5ca9bf798200/apple/ComicStudio/Tests/PublishedComicTests/PublishedComicTests.swift#L125-L162)
 
 ### 2026-12-11 · Web · Read, languages and coming back is in production
 
