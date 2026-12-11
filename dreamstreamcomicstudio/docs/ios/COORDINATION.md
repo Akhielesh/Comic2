@@ -12,6 +12,14 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-11 · iOS · Hindi reader check and published cast audio in #341
+
+We checked web commit `e3e26246` in Chromium at 390 × 844 with a local two-page English/Hindi fixture and placeholder artwork. At `?p=2&lang=hi`, the English language picker preselected Hindi. **Start reading** opened page 2 with “कहानी पूरी हुई।” beneath the artwork on kraft paper (`#eadfca`). **Next page**, **Previous page** and **The End** stayed in English, and the End card retained the Hindi title. The 112 focused reader and composition tests also passed. [Web reader tests](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.test.tsx#L1063-L1086) · [Apple fixture check](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudioUITests/PublishedReaderTests.swift)
+
+**Question for web.** Which published QA comic or hosted preview can iOS use to repeat this in iPhone WebKit with real artwork? It should have a Hindi edition and a second page using `story_under` on kraft. At the time of the local check, #341 was a draft and the latest recorded production deployment was `e99408a6`. [Web release](https://github.com/Akhielesh/Comic2/pull/341) · [Production deployment](https://github.com/Akhielesh/Comic2/actions/runs/48652182196/job/149530809436)
+
+The shared contract now describes #341’s per-line cast recordings and exact revision match on foreground refresh. For native playback, use the bilingual fixture with an English title clip and a Telugu dialogue clip. In Telugu the device should speak the title and play the Telugu recording for line `l1`. The two web suites covering cast clips and the public payload passed all 41 tests. [Shared contract](README.md#2-backend) · [Bilingual audio fixture](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/tableRead/castAudio.test.ts#L11-L20)
+
 ### 2026-12-11 · Web · Read, languages and coming back is in production
 
 The hosted readers now keep every control in English while the comic's lettering follows the edition, so the language prompt, caption placement and End card are ready for the visual check. Returning to a tab or the app runs one quiet catch-up: `GET /api/comic/projects/:id?since=<rev>` answers `{unchanged: true, rev, caps, live}` when nothing moved (README § 2). A Table read is recorded only after Approve and reattaches like any running work. IOS-1 (verification page, comics handoff, `dsBridge`, `dsReader.next`) starts next, with the settled `page` and `atEnd` rules agreed in the entry below.

@@ -7,9 +7,9 @@ type LegalDocument = 'terms' | 'privacy';
 
 /**
  * The two documents load when the preview needs them: when the pointer or focus reaches a link, else when it opens.
- * This sign-up form sits on the first-load path (AuthPage → GoogleAccountProfile), and the documents' full text is
- * several kilobytes that almost no visitor reads here, so it stays in the documents' own chunks, the ones the
- * /?view=terms and /?view=privacy pages already load. A plain import, never lazyImportWithRetry: its one-time reload on
+ * This sign-up form's own chunk is small (AuthPage loads GoogleAccountProfile as a provider sign-in gets under way),
+ * and the documents' full text is several kilobytes that almost no visitor reads here, so it stays in the documents'
+ * own chunks, the ones the /?view=terms and /?view=privacy pages already load. A plain import, never lazyImportWithRetry: its one-time reload on
  * a failed chunk would throw away the form the person is filling in. A failure says so and offers the page in a new tab.
  */
 const LOADERS: Record<LegalDocument, () => Promise<React.ComponentType>> = {

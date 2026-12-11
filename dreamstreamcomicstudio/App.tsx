@@ -12,6 +12,8 @@ const LearnHub = lazyImportWithRetry(() => import('./components/LearnHub').then(
 const PublicGallery = lazyImportWithRetry(() => import('./components/PublicGallery').then(module => ({ default: module.PublicGallery })));
 const PublicProfile = lazyImportWithRetry(() => import('./components/PublicProfile').then(module => ({ default: module.PublicProfile })));
 const AccountSettings = lazyImportWithRetry(() => import('./components/AccountSettings').then(module => ({ default: module.AccountSettings })));
+// Signing back in during a deletion's 30 days: the Keep my account / Continue deleting screen (loaded only when signed in).
+const AccountDeletionGate = lazyImportWithRetry(() => import('./components/account/AccountDeletionGate'));
 const PrivacyPolicy = lazyImportWithRetry(() => import('./components/PrivacyPolicy').then(module => ({ default: module.PrivacyPolicy })));
 const TermsOfService = lazyImportWithRetry(() => import('./components/TermsOfService').then(module => ({ default: module.TermsOfService })));
 const SharedViewer = lazyImportWithRetry(() => import('./components/SharedViewer').then(module => ({ default: module.SharedViewer })));
@@ -41,11 +43,13 @@ import { AccountProvider, accountPersonOf, type AccountContextValue } from './co
 import { settingsBackTarget, useAccountSettingsListener, type AccountResume } from './components/account/accountNav';
 import { useProductAccess, PRODUCT_LABELS, type ProductId } from './services/productAccess';
 import { AuthPage } from './components/AuthPage';
+// Eager, as before: a lazy chunk that failed would reload the tab while the link's one-time code is still being used.
 import { AuthCallbackPage } from './components/AuthCallbackPage';
 import { getPrivateProfile, getPublicProject, incrementViewCount } from './services/db';
 import { queueChatSeed, setPendingChatModel } from './services/chatStorage';
 import { getLocalOwner } from './services/localOwner';
 import { captureInviteCodeFromUrl, clearPendingInviteCode, getPendingInviteCode, redeemInvite } from './services/invites';
+import { appleSignInAvailable } from './services/appleSignInStatus';
 import { persistUiState } from './services/viewState';
 import { isSettingsTab, type SettingsTab } from './components/settingsTabs';
 import {
@@ -1492,6 +1496,7 @@ const App: React.FC = () => {
               returnToWorkspace={currentView === 'images' ? 'images' : currentView === 'chat'
                 ? (new URLSearchParams(window.location.search).get('voice') === '1' ? 'voice' : 'chat') : undefined}
               pendingInviteCode={getPendingInviteCode()}
+              checkAppleAvailability={appleSignInAvailable}
               onLoginSuccess={() => {
                 if (pendingReaderTarget) {
                   const target = pendingReaderTarget;
@@ -1760,6 +1765,12 @@ const App: React.FC = () => {
               }}
               inStudio={effectiveView === 'comicstudio'}
             />
+          </Suspense>
+        )}
+
+        {user && (
+          <Suspense fallback={null}>
+            <AccountDeletionGate key={user.id} view={effectiveView} />
           </Suspense>
         )}
 

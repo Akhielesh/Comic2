@@ -118,6 +118,7 @@ import {
   scheduleVariantBackfill,
   type SteerNote,
   type SteerRefusal,
+  type StopScope,
   type StudioSession
 } from '../comic/session.js';
 import { streamLiveWork } from '../comic/liveAttach.js';
@@ -208,24 +209,9 @@ export const cooldownMessage = (until: number, now = Date.now()): string => {
  * - With no turn in flight, Stop is "Stop drawing": every queued render of the session stops
  *   (images already drawing finish and are kept).
  */
-interface StopScope {
-  /** Controllers of message requests whose director turn has not ended. */
-  turns: Set<AbortController>;
-  /** Controllers a later turn swapped out while work started under them may still run. */
-  earlier: Set<AbortController>;
-  /** Open stream requests. Each stays open until the work it started has settled, so at 0 nothing uses `earlier`. */
-  open: number;
-}
-const stopScopes = new WeakMap<StudioSession, StopScope>();
-
-const stopScopeOf = (session: StudioSession): StopScope => {
-  let scope = stopScopes.get(session);
-  if (!scope) {
-    scope = { turns: new Set(), earlier: new Set(), open: 0 };
-    stopScopes.set(session, scope);
-  }
-  return scope;
-};
+// The scope lives on the session (StopScope in comic/session.ts), so deleting an account reaches every controller a
+// Stop could (stopStudioWorkFor).
+const stopScopeOf = (session: StudioSession): StopScope => session.stopScope;
 
 /**
  * Register one stream request with its session's Stop scope; a message that will run (`turn`) gets
