@@ -55,7 +55,8 @@ describe('Studio Originals publication requests', () => {
     expect(await (await done.post('/harbor')).json()).toEqual({state: 'published', slug: 'DSOriginalPort001', restored: 3});
     for (const [message, code] of [
       ['Editorial artwork could not be checked.', 'STORAGE_CHECK_FAILED'],
-      ['Editorial artwork cannot be restored from the bundle.', 'RESTORE_UNSUPPORTED']
+      ['Editorial artwork cannot be restored from the bundle.', 'RESTORE_UNSUPPORTED'],
+      ['The live Studio Original could not be read.', 'EDITION_READ_FAILED']
     ]) {
       const failing = await fixture(vi.fn(async () => { throw new Error(message); }));
       expect((await failing.post('/fox')).status).toBe(202);

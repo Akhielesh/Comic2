@@ -398,7 +398,7 @@ describe('a live edition whose public files went missing', () => {
     await expect(publishBundledOriginal('harbor', root)).rejects.toThrow('could not be checked');
     db.fail.exists = false;
     db.fail.read = true;
-    await expect(publishBundledOriginal('harbor', root)).rejects.toThrow('could not be verified');
+    await expect(publishBundledOriginal('harbor', root)).rejects.toThrow('could not be read');
     expect(db.upload).toHaveBeenCalledTimes(uploads);
     expect(db.objects.has(card.og.en.path)).toBe(false);
     db.fail.read = false;

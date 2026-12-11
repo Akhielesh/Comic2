@@ -197,7 +197,7 @@ export async function publishBundledOriginal(key: OriginalKey, root: string): Pr
       .maybeSingle();
     const row = live.data as { asset_key?: unknown; status?: unknown; snapshot?: unknown; card?: unknown; cover_path?: unknown } | null;
     if (live.error || !row || row.status !== 'live' || row.asset_key !== assetKey || !row.snapshot || typeof row.snapshot !== 'object') {
-      throw new Error('The full live Studio Original could not be verified.');
+      throw new Error('The live Studio Original could not be read.');
     }
     // What this bundle can make, at the exact paths the publisher gives this edition's images (same key, same source).
     const makers = new Map<string, () => Promise<{ bytes: Buffer; mime: string }>>();
@@ -220,7 +220,7 @@ export async function publishBundledOriginal(key: OriginalKey, root: string): Pr
     try {
       named = new Set([...snapshotPaths(row.snapshot as ComicDoc), ...ogCards.keys()]);
     } catch {
-      throw new Error('The full live Studio Original could not be verified.');
+      throw new Error('The live Studio Original could not be read.');
     }
     if (typeof row.cover_path === 'string') named.add(row.cover_path);
     // Every file the live edition names must be one the bundle can make; otherwise write nothing.

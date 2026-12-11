@@ -16,6 +16,7 @@ const failureCodes = new Map([
   ['Editorial artwork checksum mismatch.', 'STORAGE_VERIFY_FAILED'],
   ['Editorial artwork could not be checked.', 'STORAGE_CHECK_FAILED'],
   ['Editorial artwork cannot be restored from the bundle.', 'RESTORE_UNSUPPORTED'],
+  ['The live Studio Original could not be read.', 'EDITION_READ_FAILED'],
   ['The full live Studio Original could not be verified.', 'READER_VERIFY_FAILED']
 ]);
 /** `restored`: public files of a live edition that were missing and were put back (0 for a first publish). */

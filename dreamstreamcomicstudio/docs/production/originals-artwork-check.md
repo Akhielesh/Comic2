@@ -117,6 +117,7 @@ When a book's job fails, its line names a code:
 |---|---|---|
 | `STORAGE_CHECK_FAILED` | Storage didn't answer whether a file exists. Nothing was written. | Run it again later. |
 | `RESTORE_UNSUPPORTED` | The edition names a file the bundle can't make. Nothing was written. | Tell the owner; don't retry. |
+| `EDITION_READ_FAILED` | The live edition couldn't be read. Nothing was written. | Run it again later. |
 | `STORAGE_WRITE_FAILED`, `STORAGE_VERIFY_FAILED` | A file couldn't be stored, or read back the same. Files already stored stay. | Run it again; if it repeats, tell the owner. |
 | `READER_VERIFY_FAILED` | The files were checked (and any missing ones stored), but the live reading copy no longer matches what this version of the publisher would build. | Run steps 3 and 4 above; tell the owner. |
 
