@@ -286,6 +286,25 @@ describe('Panel sheet: the bottom bar', () => {
     expect(screen.getByTestId('direct-bar-line').textContent).toBe('Page 1 changed since it was drawn · redraw the page to show it');
     expect(screen.queryByTestId('direct-redraw')).toBeNull();
   });
+
+  it('a changed panel on a page that stays out of date after its redraw says so before the spend', () => {
+    // Drawn before the page-wide record existed (every page drawn before this release): the panel's redraw draws its
+    // change, but what else moved can't be told, so the page keeps reading out of date until it is redrawn whole.
+    const changed = directDemoDoc('changed');
+    const { page: _page, sheets: _sheets, ...older } = changed.pages[0].render.parts!;
+    changed.pages[0].render = { ...changed.pages[0].render, parts: older };
+    expect(directBarOf(changed, changed.pages[0], changed.pages[0].panels[1])).toMatchObject({ kind: 'changed', canRedraw: true, pageToo: true });
+    // Another panel with nothing of its own to draw points at the page.
+    expect(directBarOf(changed, changed.pages[0], changed.pages[0].panels[2])).toMatchObject({ kind: 'page', canRedraw: false });
+    // What the server will do agrees: this panel's redraw keeps the page out of date.
+    const meta = panelRedrawMeta(changed, changed.pages[0], changed.pages[0].render, [PANEL], true);
+    expect(meta.specHash).toBe(changed.pages[0].render.specHash);
+    mount(makeStudio(changed, { caps: BYOK_CAPS }));
+    expect(screen.getByTestId('direct-bar-line').textContent).toBe('Changed since drawn · 2 changes · needs a redraw · page 1 stays out of date until it’s redrawn whole');
+    expect(screen.getByTestId('direct-redraw')).toBeTruthy();
+    // A page whose only change is this panel's own: no such words (the demo's "changed" state).
+    expect(directBarOf(directDemoDoc('changed'), directDemoDoc('changed').pages[0], directDemoDoc('changed').pages[0].panels[1]).pageToo).toBe(false);
+  });
 });
 
 describe('Panel sheet: big pictures', () => {
@@ -312,6 +331,14 @@ describe('the gallery demo', () => {
     expect(screen.getByTestId('direct-gallery-planned')).toBeTruthy();
     expect(within(screen.getByTestId('direct-gallery-changed')).getByTestId('direct-redraw')).toBeTruthy();
     expect(within(screen.getByTestId('direct-gallery-kids')).getByTestId('direct-magic')).toBeTruthy();
+  });
+
+  it('a Redraw in the gallery answers at once as a preview and never spins', async () => {
+    render(<DirectGallery />);
+    const changed = screen.getByTestId('direct-gallery-changed');
+    fireEvent.click(within(changed).getByTestId('direct-redraw'));
+    await waitFor(() => expect(within(changed).getByTestId('direct-bar-line').textContent).toBe('This is a preview: nothing is drawn or charged here.'));
+    expect(within(changed).getByTestId('direct-redraw').getAttribute('aria-busy')).not.toBe('true');
   });
 });
 

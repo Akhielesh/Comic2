@@ -83,7 +83,8 @@ has a label, a kid word, the words stored in the plan and the checkable sentence
 | not drawn | "Saved to the plan · free" | none |
 | drawn, matches | "Drawn · matches the plan" | none |
 | drawn, changed | "Changed since drawn · 2 changes · needs a redraw" | **Redraw panel 2 · ≈ $0.04** |
-| drawn, the page out of date for a change no panel records (drawn before per-panel parts, or its style, in-art lettering, continuity or a cast sheet changed) | "Page 3 changed since it was drawn · redraw the page to show it" | none (a panel redraw can't bring it up to date) |
+| drawn, changed, and the page also out of date beyond its panels | "… · needs a redraw · page 3 stays out of date until it's redrawn whole" (said before the spend) | **Redraw panel 2 · ≈ $0.04** (it draws this panel's change) |
+| drawn, this panel matches, the page out of date for a change no panel redraw can draw (a version drawn before the page-wide record, or its style, in-art lettering, continuity or a cast sheet changed) | "Page 3 changed since it was drawn · redraw the page to show it" | none (a panel redraw can't bring it up to date) |
 | changed, edges not checked | the same line and `panelEditBounds`'s reason | **Open the page** (mark an area there) |
 | drawing | "Page 3 is being drawn. Changes wait until it finishes." | none; tiles read-only |
 | held back by the safety check | "Saved to the plan · free. … redraw the page safer from the board." | none |
@@ -117,11 +118,15 @@ spec hash only when every difference from the parent's drawing is one the redraw
 the parts, and nothing the spec hash reads beyond the panels moved since the parent was drawn. Every new page version
 records that too (`VersionParts.page`: the panel order, layout, in-art lines, style, format and drawn look, through
 `doc.ts pageFrameOf`; `VersionParts.sheets`: each cast member's sheet). A style change, a balloon edit in an in-art
-lettered comic or a cast sheet drawn again keeps the page out of date through a panel redraw; someone added to the
-redrawn panel is drawn by it. An edit keeps its base's page-wide record (it drew on the base drawing). Otherwise the
+lettered comic or a cast sheet drawn again keeps the page out of date through a panel redraw. Someone new to the page is
+their panels' own change ("who's in it"): each redraw that draws them records the sheet it drew them from, so once
+every panel holding them is redrawn the page is current. An edit keeps its base's page-wide record (it drew on the base
+drawing). Otherwise the
 version keeps the parent's hash, with exactly the remaining reasons. A version drawn before the page-wide record
-existed keeps its hash too (what moved can't be known), and a parent drawn before parts existed stays without: one
-panel never certifies the others. A fix that repairs the drawing
+existed (every page drawn before this release) keeps its hash too (what moved can't be known), and a parent drawn before
+parts existed stays without: one panel never certifies the others. The sheet reads the same rule before anyone spends
+(`pageWideStale`): a changed panel on such a page still offers its redraw, and its line says the page stays out of date
+until it is redrawn whole; a panel with nothing of its own to draw points at the page. A fix that repairs the drawing
 as it is ("Fix the hands", the Director's own redraws, "Redraw panel N to fit") keeps the parent's entry, so a plan
 change it did not draw still reads as a change.
 

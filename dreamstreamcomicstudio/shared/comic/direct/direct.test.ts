@@ -11,7 +11,7 @@ import { directEdit, type DirectChange } from './ops';
 import { compileChangeInstruction, redrawPicks, panelReasons } from './instruction';
 import { controlsProfile, kidsControlsOf } from './profile';
 import { nextTweaksFor } from './suggest';
-import { panelRedrawMeta } from './redrawMeta';
+import { pageWideStale, panelRedrawMeta } from './redrawMeta';
 
 /** The v5 book with page 1 drawn from its own plan (parts and spec hash stamped, as a fresh render would be). */
 const drawnDoc = (): ComicDoc => {
@@ -274,6 +274,43 @@ describe('panel-scoped redraws keep every other panel’s reasons', () => {
     // A version drawn before the page-wide record existed can't say what else moved: it keeps its hash.
     const { page: _page, sheets: _sheets, ...older } = page.render.parts!;
     expect(panelRedrawMeta(doc, page, { ...page.render, parts: older }, ['pg_1_p2'], true).specHash).toBe(page.render.specHash);
+  });
+
+  it('someone added to two panels: each redraw records them, and the second makes the page current', () => {
+    let doc = drawnDoc();
+    const newcomer = doc.cast.find((c) => !doc.pages[0].panels.some((p) => p.castIds.includes(c.id)))!;
+    doc = apply(apply(doc, { kind: 'cast', castId: newcomer.id, present: true }, 2), { kind: 'cast', castId: newcomer.id, present: true }, 3);
+    const page = doc.pages[0];
+    // Panel 3 still reads "who's in it": the first redraw can't make the page current, but it records the newcomer.
+    const one = panelRedrawMeta(doc, page, page.render, ['pg_1_p2'], true);
+    expect(one.specHash).toBe(page.render.specHash);
+    expect(one.parts?.sheets?.[newcomer.id]).toMatch(/^[0-9a-f]{6}$/);
+    expect(staleReasons(doc, page, { parts: one.parts }).map((r) => r.text)).toEqual(["Panel 3: who's in it"]);
+    const drawn2: Page = { ...page, render: { ...page.render, ...one } };
+    const two = panelRedrawMeta(doc, drawn2, drawn2.render, ['pg_1_p3'], true);
+    expect(two.specHash).toBe(pageSpecHash(doc, page));
+    // A fix that didn't draw the plan records nobody.
+    expect(panelRedrawMeta(doc, page, page.render, ['pg_1_p2'], false).parts?.sheets?.[newcomer.id]).toBeUndefined();
+  });
+
+  it('pageWideStale: only what no panel redraw can draw sends the person to the page', () => {
+    const drawn = drawnDoc();
+    expect(pageWideStale(drawn, drawn.pages[0])).toBe(false);
+    // A panel's own change: its redraw makes the page current.
+    const shot = apply(drawn, { kind: 'shot', shot: 'extreme_close_up' }, 2);
+    expect(isPageStale(shot, shot.pages[0])).toBe(true);
+    expect(pageWideStale(shot, shot.pages[0])).toBe(false);
+    // The style: no panel redraw draws it.
+    const restyled = applyOps(shot, [{ op: 'style', patch: { spec: `${shot.style.spec} Heavy ink washes.` } } as never]);
+    expect(pageWideStale(restyled, restyled.pages[0])).toBe(true);
+    // Drawn before the page-wide record (or before parts): what else changed can't be told.
+    const { page: _page, sheets: _sheets, ...older } = shot.pages[0].render.parts!;
+    expect(pageWideStale(shot, { ...shot.pages[0], render: { ...shot.pages[0].render, parts: older } })).toBe(true);
+    expect(pageWideStale(shot, { ...shot.pages[0], render: { ...shot.pages[0].render, parts: undefined } })).toBe(true);
+    // The page's continuity: a page-wide reason.
+    const cont = applyOps(drawn, [{ op: 'continuity', pageId: 'pg_1', patch: { notes: ['Later that night, the lantern is out.'] } }]);
+    expect(staleReasons(cont, cont.pages[0]).some((r) => r.part === 'continuity')).toBe(true);
+    expect(pageWideStale(cont, cont.pages[0])).toBe(true);
   });
 
   it('a parent without parts never certifies: no parts, the parent’s hash', () => {

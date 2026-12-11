@@ -122,7 +122,7 @@ export const CONSISTENCY_LIMITS = {
   notes: 3,
   directionBackground: 4,
   findings: 16,
-  /** Keys a VersionParts record holds (panels + places + props). */
+  /** Keys a VersionParts record holds (panels + the cast's sheets + places + props). */
   partsKeys: 80,
   anchorKeys: 16,
   /** Place sheets one page attaches, then prop sheets (pro plan §4.2: "≤ 2 place sheets → ≤ 2 prop sheets");
