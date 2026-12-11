@@ -640,3 +640,24 @@ See [`series-and-collections.md`](series-and-collections.md).
 collection lists the story — shows "Story 2 of 4 · Contents" with a segmented strip in the HUD (`StoryStrip`,
 ReaderHud.tsx) and "Next story: <title>" as the End card's one filled button (`EndCardActions.nextStory`, ahead of a
 next issue). English chrome. See series-and-collections.md.
+
+## The Extras section and the creator's notes (PUB-4)
+
+- **Extras plates.** When the author published Extras, the readers add them after The End and before the back cover as
+  plate items (`readerModel`: `extras_covers` "Alternate covers", `extras_sketches` "Sketches", `extras_note` "Behind the
+  pages", four notes a plate), never numbered and never counted in "Page 3 of 12". They are drawn by the shared plate
+  layouts (`timeline/plates.ts`) from the snapshot's `doc.extras` (`pub/` copies only), in English chrome, so the reader,
+  the PDF/ZIP export and the print files match. The transcript reads each plate's own description (its alt text:
+  "Alternate covers: 3 earlier covers", "Sketches: Pip, Look board", "Behind the pages: page 3, …"); Read to me reads
+  Meet the cast only and passes over the "Previously…" and Extras plates (before, it read the cast's names over any
+  plate). The motion comic skips them.
+- **The creator's note under the page.** When the published comic carries notes and the reader switches on "Show the
+  creator’s notes" in reader settings (off by default, remembered per device in `readerPrefs.creatorNotes`; the switch
+  appears only when a note exists), the note of each page on screen (both pages of a spread) shows as a quiet card in a
+  strip of its own at the bottom of the reading room (`immersive/CreatorNote.tsx`, 96 px). The stage is given that much
+  less height, so the note never covers the art. "Page 3" is English chrome; the note is the creator's words
+  (`dir="auto"`). Notes never reach the reader while the author keeps them private: the snapshot carries `readerNote`
+  only while the Extras' notes are on.
+- **Print downloads.** While the author leaves downloads on, the public reader's download menu adds "Print at home" and
+  "Print-ready PDF" (owner decision 18), made on the reader's device from the published snapshot
+  (`features/publishing-releases.md` § Print & keep). A collection page adds "Print the magazine".

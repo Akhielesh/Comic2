@@ -178,3 +178,147 @@ right and right to left with no price on the button). Gallery: "Publishing a rel
 - `Cover.lines` and the `{ kind: 'issue' }` badge: they mean something only for sets (PUB-3) and series (PUB-2).
 - A free drag of the title: it snaps to thirds (three choices, keyboard first).
 - Three side-by-side mocks from 1440 px: one mock with its Light/Dark chat switch.
+
+# Print & keep and the Extras section (PUB-4)
+
+A finished comic can be held in the hand and kept: a fold-and-staple booklet from a home printer, a print-shop PDF that
+comes out right, and a family keepsake with QR cards. A collector's Extras section (alternate covers, Meet the cast,
+the creator's notes behind the pages, sketches) publishes after The End and is checked like pages. Everything is made
+on the device and costs $0: no server render, no model, no price anywhere on these surfaces. No SQL.
+
+## Print & keep
+
+### Where it opens
+
+- **The published moment**: "Print & keep" for grown-ups, "Print my book" for kids (`publish/PublishedMoment.tsx`).
+- **The live Share sheet**: a row "Print & keep · Booklet, print shop PDF, keepsake cards" ("Booklet and QR cards" for
+  a handmade book; "Print my book" for kids; `share/ShareSheet.tsx`).
+- **The owner End card** (studio Read view): one ghost "Print & keep" among the next steps, grown-ups only (kids keep
+  their three steps; `immersive/PremiereNextSteps.tsx`, `board/ReaderTab.tsx`).
+- **The public reader's download menu**, only while the author leaves downloads on (owner decision 18): "Print at
+  home" and "Print-ready PDF" (`PublicComicReader.tsx`, loads `share/ReaderPrintKeep.tsx` on first tap).
+- **A collection page**: "Print the magazine" (`reader/sets/CollectionPage.tsx`), the whole collection in one file.
+
+### The sheet (`share/PrintKeepSheet.tsx`)
+
+A ds Dialog with up to three tiles in a radiogroup ("How to print it"). The owner sees three; a handmade book shows
+the booklet and the keepsake (owner decision 19, no print-shop file); readers and a collection see the first two.
+
+1. **Print at home** (kids: "Print my book"): a booklet on A4 or Letter (`Segmented`; Letter by default only where
+   the locale's region uses it, `defaultPaperFor`), folded and stapled. An illustrated three-step guide ("Print on
+   both sides, flip on the short edge", "Fold the stack in half", "Staple twice on the fold") and "Pages come in
+   fours; any space left at the end becomes “My notes” pages to write or draw on".
+2. **Print shop PDF**: four trims as a radiogroup (Comic book 6.625×10.25 in, Digest 5.5×8.5 in, A5 148×210 mm,
+   Square 8×8 in) with "0.125 in (3 mm) bleed on every side", a "Crop marks" switch, the page count padded to the
+   printer's multiple of 4 with "My notes" pages, and the **preflight** ("Check each page"): one list, a heading per
+   page, each saying "Sharp" (≥ 300 dpi), "Good"
+   (200-299) or "May look soft · try Digest" (the largest smaller trim that reaches Good), plus "Move this caption in
+   from the edge" when lettering leaves the 0.25 in safe area. One truth line above Download, for example
+   "Print: Good at Digest size · RGB colour, ask your printer to convert".
+3. **Family keepsake** (owner only): the Family link, "Who is it for?" (writes the existing
+   `ReaderSettings.dedication`, ≤ 140, the field fn-premiere writes too; coalesced, Undo in the toast), a sheet of four
+   QR cards (cover, title, who it is for, "Scan to read", dashed cut lines) and the booklet. Without a link yet the
+   tile says "The cards open the Family link. Send it as a Family link first." with "Share as a Family link".
+
+Layout: on a phone the sheet fills the screen (`--app-h`), the tiles stack, the preflight folds into a Collapse and
+Download stays in a sticky footer; from 768 px it is two panes (a page preview with the trim and bleed drawn over it
+| the options), at most 960 px wide. The footer holds a determinate `Progress` ("Page 7 of 24"), Cancel while it
+works, and "Made on this device. Free." The result is said in words ("Saved <file>: 24 pages, 2 of them “My notes”.",
+"… 1 couldn’t be drawn and was left out."), never a code.
+
+### How the files are made (`components/comicstudio/export/`)
+
+- `printSources.ts`: the pages to print. The owner's comic (`bookPrintSource`) goes through the one export sequence
+  (`sequence.ts collectExportSlots`: cover, the opening plates, the pages, The End, the Extras plates, the back cover)
+  in the current language. A reader's copy reads the public snapshot only (`pub/` images, a published language, the
+  author's download switch, a handmade book's masked cover). A collection (`collectionPrintSource`) walks PUB-3's
+  `setSequence` with each story's real page count and draws its plates through `setPlateLayout`; it is refused in words
+  when any story turned downloads off ("“<title>” can’t be printed in the collection: its author turned off
+  downloads.").
+- `rasterize.ts` gains `layer: 'art' | 'letters'`: the same pipeline draws only the picture, or only the words on a
+  transparent canvas, so the print file keeps lettering sharp over a JPEG picture.
+- `printEdition.ts` (print shop): each PDF page is the trim plus 0.125 in bleed (`printBoxes`), with TrimBox and
+  BleedBox set and optional crop marks outside the bleed. The art fills the bleed box (`fitArt`: cover when its shape
+  is within 6% of the trim's, else placed whole on paper) and its outer pixels are mirrored into the bleed
+  (`mirrorBleed`). Padding pages ("My notes") go before the back cover. Pages render one at a time and are released
+  before the next; the dpi steps down under a small device memory budget (`printDpiFor`, never below 200). File:
+  `<title>-print-<trim>.pdf`.
+- `booklet.ts` (home): landscape A4/Letter sheets, two pages per side in saddle-stitch order (`shared/comic/release/
+  impose.ts`: 8 pages print as [8,1]/[2,7], [6,3]/[4,5]), 0.25 in margin, a fold gap, 200 dpi, "My notes" pages.
+- `keepsakeCard.ts`: four cards per sheet, the QR drawn as vector squares from the same `qrMatrix` the share sheet
+  shows; refused for anything but an https link.
+- PDF writing is the lazy `@cantoo/pdf-lib` chunk the PDF export already loads; nothing lands in the first load.
+
+### Shared rules (`shared/comic/release/`)
+
+`print.ts` (trims, bleed, safe area, papers, `padCount`, `printBoxes`, `fitArt`, `artDpi`, `printDpiFor`),
+`preflight.ts` (`qualityOf`, `preflightPage` with the planned lettering boxes measured by the registry estimate, and
+`preflightBook` with the truth line), `impose.ts` (`saddleStitch`, `bookletSides`).
+
+## The Extras section
+
+### What the owner sees (`publish/ExtrasRow.tsx`)
+
+In the Publish sheet before a first publish and in the live sheet, for grown-ups: "Extras · Alternate covers, Behind
+the pages · Change". Change opens a list with one switch "Publish Extras after The End" ("A collector's section,
+checked like pages. Free.") and a part per kind:
+
+- **Alternate covers**: earlier covers of THIS comic from its history and archive (never the current cover, never an
+  upload, only art the owner may see), picked in order, up to 8.
+- **Meet the cast**: fn-premiere's own switch (`book.castPage`) and plate; one switch, never a second page.
+- **Behind the pages**: the creator's notes. A note is written on the board under a page ("Note for readers", up to
+  280 letters, one paragraph; `board/PageEditor.tsx`); the switch publishes them. With no note yet the part says so.
+- **Sketches**: ready character sheets (drawn, not a reference upload), place sheets and the style board, up to 8.
+
+The row is hidden for a handmade book and a collection. Every tap is a free client patch (`release_extras`) with Undo.
+When the publish gate leaves a picture out, the row says how many in one line ("2 pictures don’t fit this comic’s
+rating and are left out."), never a blocker.
+
+### What gets published
+
+- The Extras come after The End and before the back cover (`shared/comic/book.ts bookSequence`): `extras_covers`,
+  `extras_sketches`, then `extras_note` plates ("Behind the pages", four notes a plate). They are plates, never
+  numbered pages, drawn by the shared plate layouts (`timeline/plates.ts`), so the readers, the PDF/ZIP export and the
+  print files show the same thing. The motion comic skips them.
+- The publish gate judges the Extras pictures in the same image pool as the pages and cover, with the same verdict
+  store (a republish reuses verdicts at $0). A picture that is blocked, over the comic's rating or unchecked is left out;
+  it never blocks the publish. The notes are words: the gate reads them with the rest of the book
+  (`publishableText`) only while notes are on.
+- The snapshot copies only art the studio made (server-written, generated, derived or library) that passed:
+  covers to `pub/<key>/cover-<sha12>`, sketches to `pub/<key>/x-<sha12>`, and writes `doc.extras = { v: 1, covers?,
+  sketches?: { asset, label }[], notes?: true }` and each page's `readerNote` only while notes are on. The edge's
+  public image list (`api-proxy/src/publicComic.ts snapshotImagePaths`) adds those paths; the "changes since publishing"
+  fingerprint adds the Extras only when set, so older comics keep theirs. Copies are best effort: a failed copy leaves
+  that picture out, never the publish.
+
+## Data (JSON in the doc; no SQL)
+
+- `ComicDoc.release` keeps any of `card` (PUB-1), `extras` and `print`. `extras?: { on; altCovers?: string[] (≤ 8
+  paths); notes?: boolean; sketches?: string[] (≤ 8 paths) }`; `print?: { trim; marks?; paper? }` (the owner's last
+  print choices, remembered by the sheet). `Page.readerNote?` (≤ 280, one paragraph). `normalizeDoc` clamps and drops;
+  a doc without them is unchanged.
+- Snapshot only: `ComicDoc.extras` (above). A history section "extras: excluded" (it is never in a live doc).
+- Client ops `release_extras { extras | null }` and `release_print { print | null }` (both free, invertible, in Undo
+  and the history sections). The server sanitizer keeps only paths that are this comic's own candidates and refuses
+  Extras on a handmade book; the `page` patch takes `readerNote` (`''` clears it). The `release` op now keeps the other
+  parts when it changes the card.
+
+## Tests
+
+`shared/comic/release/print.test.ts` (imposition for 8/12/16 pages, page boxes, fit, dpi labels and budget, paper by
+region, preflight safe area and truth line, Extras normalize/candidates/ops/Undo, the sequence places Extras after The
+End), `components/comicstudio/export/printEdition.test.ts` (mirrored bleed pixels, PDF size = trim + bleed with
+TrimBox/BleedBox, crop marks, a 240-page magazine rendered one page at a time under the budget with "Page 7 of 240",
+Cancel, padding before the back cover, the Letter booklet, downloads-off refusal),
+`server/src/comic/publication/snapshot.extras.test.ts` (copies, key set, notes absent when off, a blocked sketch left
+out, edge paths), the undo property test and the history table. Gallery: "Print & keep" (`share/PrintGallery.tsx`:
+the sheet for the owner and a reader, the Extras row and the Extras plates).
+
+## Left out on purpose
+
+- CMYK, PDF/X and a cover wrap with a spine: colour management and spine width depend on the printer's stock; the file
+  is RGB and says so in one line.
+- A print-shop file for a handmade book (owner decision 19 adds the booklet and the QR cards only). A public link has
+  no handmade marker, so a reader of a handmade book's public link sees both reader tiles; the file is made from the
+  same public pages and masked cover the reader's PDF download already gives.
+- The Director offering print: the sheet is one tap from every surface above.

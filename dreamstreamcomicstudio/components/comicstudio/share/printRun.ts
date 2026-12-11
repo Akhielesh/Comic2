@@ -17,7 +17,7 @@ import type { ExportProgress } from '../export/batch';
 type Ctl = { signal: AbortSignal; onProgress(p: ExportProgress): void };
 
 const doneShop = (r: { fileName: string; pages: number; padded: number; failed: unknown[] }) =>
-  `Saved ${r.fileName}: ${r.pages} pages${r.padded ? `, ${r.padded} of them “My notes”` : ''}.${r.failed.length ? ` ${r.failed.length} couldn’t be drawn and were left out.` : ''}`;
+  `Saved ${r.fileName}: ${r.pages} pages${r.padded ? `, ${r.padded} of them “My notes”` : ''}.${r.failed.length ? ` ${r.failed.length} couldn’t be drawn and ${r.failed.length === 1 ? 'was' : 'were'} left out.` : ''}`;
 const doneBooklet = (r: { fileName: string; sheets: number; failed: unknown[] }) =>
   `Saved ${r.fileName}: ${r.sheets} ${r.sheets === 1 ? 'sheet' : 'sheets'} to print on both sides.${r.failed.length ? ` ${r.failed.length} ${r.failed.length === 1 ? 'page' : 'pages'} couldn’t be drawn.` : ''}`;
 

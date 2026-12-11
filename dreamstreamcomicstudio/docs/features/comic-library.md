@@ -83,3 +83,14 @@ card's design never reach the snapshot (`features/publishing-releases.md`).
 - Q-PRO4K: Model Lab D1 now runs on the model-test key, so it must be set before the owner clicks.
 - Making `spend` / `calls` required in `runner.ts` once every caller passes them.
 - Assets published before provenance existed carry none until rebuilt (production had 0 library rows at S2a).
+
+## Print & keep and Extras in exports (PUB-4)
+
+- The PDF and ZIP exports follow the one export sequence, so a comic with Extras exports its Extras plates after The
+  End and before the back cover (`export/sequence.ts`: one `plate-…` file per plate, a numbered suffix for each part of
+  "Behind the pages"). The motion comic leaves them out.
+- The print files (home booklet, print-shop PDF, keepsake QR cards) are made on the device by `export/printEdition.ts`,
+  `export/booklet.ts` and `export/keepsakeCard.ts` from the same sequence; a reader's or a collection's copy reads only
+  the public snapshot and is refused while downloads are off (`features/publishing-releases.md` § Print & keep).
+- The Library listing is unchanged: Extras pictures are `pub/` copies of the comic's own published snapshot and never
+  appear as Library assets.

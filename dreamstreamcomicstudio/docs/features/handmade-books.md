@@ -704,6 +704,15 @@ says "The cover is the child's own drawing, kept exactly as drawn", the client `
 title style on it, `cover_from_page` is refused, and the Director's `design_release` changes only its link card
 (`features/publishing-releases.md`).
 
+### Print & keep (PUB-4, owner decision 19)
+
+A handmade book can be printed and kept: the Print & keep sheet offers the home booklet ("Print at home" / kids "Print my
+book") and the Family keepsake (QR cards and the booklet), and no print-shop tile. The owner's print shows the real cover
+(the child's own drawing, exactly as drawn); anything made from a public link (a reader's "Print at home" or
+"Print-ready PDF") uses NB-5's masked cover, the one the public reader shows. The Extras section is never offered for a
+handmade book (the row hides itself and the server sanitizer refuses `release_extras` on one), so no earlier cover, sheet
+or note of a child's book is published that way (`features/publishing-releases.md` § Print & keep).
+
 ## Data (JSON in the doc; no SQL)
 
 `doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline,
