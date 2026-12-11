@@ -8,7 +8,7 @@ import { foldLine, issueLabels, setCardLine, setCardOf, setShelves } from '../li
 import { followedSeries, setFollowed } from '../../../services/seriesFollow';
 import { takeInParam, useStoryPlace } from '../reader/sets/seriesReader';
 import { CollectionCard } from './CollectionCard';
-import { collectionCardModel, familyShelves, groupSeries } from './setsModel';
+import { collectionCardModel, groupSeries } from './setsModel';
 
 const SLUG = (c: string) => c.repeat(17);
 const row = (id: string, kind: unknown, extra: Record<string, unknown> = {}) => ({
@@ -98,7 +98,7 @@ describe('the Director’s collection card', () => {
 });
 
 describe('My comics', () => {
-  it('a collection is a stack of its stories; its stories keep their own cards; family shelves are found', () => {
+  it('a collection is a stack of its stories; its stories keep their own cards; a family shelf says so', () => {
     const rows = new Map<string, never>([
       ['c', { set: { kind: 'collection', count: 3, family: true } } as never],
       ['a', { series: undefined } as never]
@@ -108,6 +108,5 @@ describe('My comics', () => {
     expect(groups.size).toBe(0);
     const model = collectionCardModel({ stage: {}, pending: true, stageWord: '', status: '', next: null, canRead: true }, { count: 3, family: true });
     expect(model).toMatchObject({ stageWord: 'Family shelf', status: '3 stories', canRead: false, series: { count: 3 } });
-    expect(familyShelves([{ id: 'c' }, { id: 'a' }], rows).map((p) => p.id)).toEqual(['c']);
   });
 });

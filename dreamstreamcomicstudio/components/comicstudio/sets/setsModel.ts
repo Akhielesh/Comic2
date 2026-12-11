@@ -149,10 +149,6 @@ export function collectionCardModel<M extends CardWords>(model: M, set: { count:
   };
 }
 
-/** The person's family shelves (PUB-3), from the one stage read: "Add to <shelf>?" after a family publish. */
-export const familyShelves = <T extends { id: string; name?: string }>(projects: readonly T[], rows: ReadonlyMap<string, Pick<ComicStageRow, 'set'>> | undefined): T[] =>
-  projects.filter((p) => rows?.get(p.id)?.set?.kind === 'collection' && rows.get(p.id)?.set?.family);
-
 /** "Start issue N" for a comic's own card: issue 2 for a comic on its own, the next number for an unfolded issue. */
 export const nextIssueEntry = (projectId: string, row: Pick<ComicStageRow, 'set' | 'series'> | undefined): { from: string; n: number } | undefined =>
   row?.set ? undefined : { from: projectId, n: row?.series ? row.series.n + 1 : 2 };
