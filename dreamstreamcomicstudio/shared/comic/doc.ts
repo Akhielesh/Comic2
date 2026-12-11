@@ -263,6 +263,17 @@ export interface VersionMeta {
    * GC-protected with its version.
    */
   paperless?: string;
+  /**
+   * VIS-2: a directed take (a panel redraw that drew the person's Panel sheet picks): the panels it drew and the
+   * vocabulary pick ids it carried. Server-written, never hashed; the Change card and the take's Undo read it.
+   */
+  change?: VersionChange;
+}
+/** VersionMeta.change (VIS-2; docs/features/direct.md § The Change card). */
+export interface VersionChange {
+  kind: 'direct';
+  panelIds?: string[];
+  picks?: string[];
 }
 /** Every VersionMeta key (asset replacement clears exactly these). */
 export const VERSION_META_KEYS: readonly (keyof VersionMeta)[] = [
@@ -270,7 +281,9 @@ export const VERSION_META_KEYS: readonly (keyof VersionMeta)[] = [
   // --- Ship 2 (K2a) ---
   'cuts', 'parts', 'anchorKeys',
   // --- Handmade Books ---
-  'paperless'
+  'paperless',
+  // --- VIS-2 ---
+  'change'
 ];
 
 export type RenderStatus = 'none' | 'queued' | 'rendering' | 'ready' | 'failed' | 'stale';

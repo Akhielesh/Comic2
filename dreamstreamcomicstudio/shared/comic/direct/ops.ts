@@ -17,6 +17,7 @@
 import type { ComicDoc, DirectionLens, Page, Panel, PanelCastDirection, PanelDirection, PanelUserSet, ShotType } from '../doc.js';
 import type { DocOp } from '../ops.js';
 import { editOf, refuse, type EditResult } from '../editor/scene.js';
+import { lightFilterOps } from './light.js';
 import {
   angleOf,
   FACES,
@@ -163,6 +164,9 @@ export function directEdit(doc: ComicDoc, target: DirectTarget, change: DirectCh
         ops.push({ op: 'panel', pageId: page.id, id: p.id, patch: { mood, userSet } as unknown as Partial<Panel> });
       }
       if (!ops.length) return refuse(entry ? 'It’s already that light.' : 'There is no light to clear.');
+      // VIS-2: on a drawn page the light shows at once as a free filter over those panels (one Undo with the pick);
+      // Auto takes it away. A page not drawn yet takes none (lightFilterOps).
+      ops.push(...lightFilterOps(doc, page, panels.map((p) => p.id), entry ? entry.id : null));
       const what = entry ? entry.label : 'Light on auto';
       return finish(ops, change.scope === 'page' ? `${what} on page ${page.n}` : label(what, n, entry ? 'in' : 'for'), entry ? `mood:${entry.id}` : null);
     }

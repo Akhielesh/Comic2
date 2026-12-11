@@ -1,0 +1,309 @@
+// The Redraw tray (VIS-2; docs/features/direct.md § The Redraw tray). Pure, so every state is tested without a screen.
+//
+// redrawTray reads every drawn page that is out of date (staleReasons: what changed since it was drawn) and turns it
+// into the smallest paid jobs that bring it up to date:
+//   - every change to one panel is ONE job: fix_panel mode 'redraw' with the words and picks VIS-1 compiles from those
+//     changes (instruction.ts), priced from panelFixJobs, the list the server prices it from;
+//   - a page becomes one page job (render_pages for that page, force) when three or more of its panels changed and the
+//     page job is cheaper, when it is out of date beyond its panels (redrawMeta pageWideStale: style, lettering,
+//     continuity, a sheet drawn again), when a changed panel has no checked edges (a panel can't be redrawn alone), or
+//     when its drawing predates the per-panel record (what changed can't be told).
+// Quotes come only from the shared price book (estimateDocJobs, quoteRenderPages): the server re-quotes the same lists,
+// so the price a button shows is the price the gate names.
+//
+// Spending: one item tapped is the person's direct ask (it starts at once and states its cost; the server's balance
+// check, budget and a fresher price still stop it). "Redraw all" asks for ONE Approve in the tray when it is two or more
+// jobs, past the big-spend line, under confirm 'always' or crossing the comic's budget (trayApproveReason).
+//
+// Keep the old drawing (keepOldDrawingOps) is free: the exact inverses of this visit's picks on that item's panels, from
+// the studio's undo stack. Changes made before this visit can't be reverted exactly (parts are fingerprints), so it is
+// offered only where the revert makes the item current.
+
+import { confirmPolicyFor, isPageStale, type ComicDoc, type Page } from '../doc.js';
+import { applyOps, type DocOp, type SpendAction } from '../ops.js';
+import type { PriceBook } from '../modelLock.js';
+import { staleReasons, type StaleReason } from '../anchors.js';
+import { panelEditBounds } from '../panelEdit.js';
+import { panelFixJobs } from '../panelFix.js';
+import { estimateDocJobs, quoteRenderPages } from '../plan.js';
+import { canServeToOwner } from '../safety.js';
+import { compactOps } from '../undo.js';
+import { compileChangeInstruction, redrawPicks } from './instruction.js';
+import { pageWideStale } from './redrawMeta.js';
+import { lightLayersOn } from './light.js';
+
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const listNs = (ns: readonly number[]): string =>
+  ns.length <= 1 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`;
+
+/** Why a page is one page job instead of its panels' own. */
+export type TrayPageWhy = 'cheaper' | 'page' | 'unchecked' | 'legacy';
+
+export interface TrayItem {
+  /** `${pageId}:${panelId}` for a panel job, `${pageId}:page` for a page job. */
+  id: string;
+  pageId: string;
+  pageN: number;
+  kind: 'panel' | 'page';
+  /** The panels this job draws (a page job: the changed ones it covers). */
+  panelIds: string[];
+  panelNs: number[];
+  /** What changed, in words: "Panel 2: the shot, the mood". */
+  reasons: string[];
+  /** How many changes it draws. */
+  changes: number;
+  /** A light filter stands in for this panel's mood until it is redrawn. */
+  light: boolean;
+  /** A page job: why. */
+  why?: TrayPageWhy;
+  /** The one paid action this item sends (its quote bound). */
+  action: SpendAction;
+  usd: number;
+}
+
+export interface RedrawTray {
+  items: TrayItem[];
+  /** Drawn pages with changes that are drawing right now (their changes wait). */
+  busy: { pageId: string; n: number }[];
+  /** Changes waiting in all items. */
+  changes: number;
+  /** Page numbers with something waiting, ascending. */
+  pageNs: number[];
+  /** "Redraw all": the items' summed quote. */
+  usd: number;
+}
+
+export interface TrayOptions {
+  byok: boolean;
+  prices?: PriceBook;
+  /** Only these pages (the page editor shows its own page's items). */
+  pageIds?: readonly string[];
+}
+
+const drawnAndServable = (page: Page): boolean =>
+  page.render.status === 'ready' && !!page.render.asset?.path && canServeToOwner(page.render.asset);
+
+const busy = (page: Page): boolean => page.render.status === 'queued' || page.render.status === 'rendering';
+
+/** "Panel 2: the shot, the mood" per panel, then the page-wide reasons as written. */
+export const reasonWords = (reasons: readonly StaleReason[]): string[] => {
+  const byPanel = new Map<number, string[]>();
+  const rest: string[] = [];
+  for (const r of reasons) {
+    if (typeof r.panel === 'number') {
+      const words = r.text.replace(/^Panel \d+:\s*/, '');
+      const list = byPanel.get(r.panel) ?? [];
+      if (!list.includes(words)) list.push(words);
+      byPanel.set(r.panel, list);
+    } else if (!rest.includes(r.text)) rest.push(r.text);
+  }
+  const panels = [...byPanel.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([n, words]) => (words.length === 1 && /is new$/.test(words[0]) ? words[0] : `Panel ${n}: ${words.join(', ')}`));
+  return [...panels, ...rest];
+};
+
+/** The page's own price for one fresh take (the same quote "Redraw page" sends). */
+export const pageJobUsd = (doc: ComicDoc, pageId: string, o: Pick<TrayOptions, 'byok' | 'prices'>): number =>
+  quoteRenderPages(doc, {
+    pageIds: [pageId],
+    force: true,
+    byok: o.byok,
+    tier: doc.settings.quality,
+    ...(doc.settings.imageModelOverride ? { modelOverride: doc.settings.imageModelOverride } : {}),
+    ...(o.prices ? { prices: o.prices } : {})
+  }).usd;
+
+/** One panel redraw on this comic's model (the Panel sheet's Redraw prices the same list). */
+export const panelJobUsd = (doc: ComicDoc, o: Pick<TrayOptions, 'byok' | 'prices'>): number =>
+  estimateDocJobs(doc, panelFixJobs(), { byok: o.byok, ...(o.prices ? { prices: o.prices } : {}) }).usd;
+
+const pageItem = (doc: ComicDoc, page: Page, reasons: StaleReason[], why: TrayPageWhy, o: TrayOptions): TrayItem => {
+  const usd = pageJobUsd(doc, page.id, o);
+  const panelIds = [...new Set(reasons.map((r) => r.panelId).filter((id): id is string => !!id && page.panels.some((p) => p.id === id)))];
+  const panelNs = panelIds.map((id) => page.panels.find((p) => p.id === id)!.n).sort((a, b) => a - b);
+  const words = reasons.length ? reasonWords(reasons) : [`Page ${page.n} changed since it was drawn`];
+  return {
+    id: `${page.id}:page`,
+    pageId: page.id,
+    pageN: page.n,
+    kind: 'page',
+    panelIds,
+    panelNs,
+    reasons: words,
+    changes: Math.max(1, reasons.length),
+    light: panelIds.some((id) => lightLayersOn(page, id).length > 0),
+    why,
+    action: { type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd },
+    usd
+  };
+};
+
+/** The tray's items for the comic as it stands (pure). */
+export function redrawTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
+  const items: TrayItem[] = [];
+  const busyPages: RedrawTray['busy'] = [];
+  const only = o.pageIds ? new Set(o.pageIds) : null;
+  let panelUsd: number | null = null;
+  const onePanel = () => (panelUsd ??= panelJobUsd(doc, o));
+  for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
+    if (only && !only.has(page.id)) continue;
+    if (!page.render.asset?.path) continue;
+    const reasons = page.render.parts ? staleReasons(doc, page) : [];
+    const legacy = !page.render.parts && isPageStale(doc, page);
+    if (!reasons.length && !legacy) continue;
+    if (busy(page)) {
+      busyPages.push({ pageId: page.id, n: page.n });
+      continue;
+    }
+    // Held back by the safety check, or not ready: the board's own "Redraw safer" speaks for it.
+    if (!drawnAndServable(page)) continue;
+    if (legacy) {
+      items.push(pageItem(doc, page, [], 'legacy', o));
+      continue;
+    }
+    if (pageWideStale(doc, page)) {
+      items.push(pageItem(doc, page, reasons, 'page', o));
+      continue;
+    }
+    const changed = page.panels.filter((p) => reasons.some((r) => r.panelId === p.id)).sort((a, b) => a.n - b.n);
+    if (changed.some((p) => panelEditBounds(page, p.n).ok === false)) {
+      items.push(pageItem(doc, page, reasons, 'unchecked', o));
+      continue;
+    }
+    if (changed.length >= 3) {
+      const whole = pageJobUsd(doc, page.id, o);
+      if (whole < changed.length * onePanel()) {
+        items.push(pageItem(doc, page, reasons, 'cheaper', o));
+        continue;
+      }
+    }
+    for (const panel of changed) {
+      const own = reasons.filter((r) => r.panelId === panel.id);
+      const usd = onePanel();
+      const picks = redrawPicks(doc, page, panel, own);
+      items.push({
+        id: `${page.id}:${panel.id}`,
+        pageId: page.id,
+        pageN: page.n,
+        kind: 'panel',
+        panelIds: [panel.id],
+        panelNs: [panel.n],
+        reasons: reasonWords(own),
+        changes: own.length,
+        light: own.some((r) => r.part === 'mood') && lightLayersOn(page, panel.id).length > 0,
+        action: {
+          type: 'fix_panel',
+          pageId: page.id,
+          panelId: panel.id,
+          mode: 'redraw',
+          instruction: compileChangeInstruction(doc, page, panel, own),
+          ...(picks.length ? { picks } : {}),
+          quotedUsd: usd
+        },
+        usd
+      });
+    }
+  }
+  const pageNs = [...new Set(items.map((i) => i.pageN))].sort((a, b) => a - b);
+  return {
+    items,
+    busy: busyPages,
+    changes: items.reduce((n, i) => n + i.changes, 0),
+    pageNs,
+    usd: round4(items.reduce((sum, i) => sum + i.usd, 0))
+  };
+}
+
+/** "3 changes waiting · pages 3 and 5" (kid words: "3 changes to draw · page 3"). */
+export const trayLine = (tray: Pick<RedrawTray, 'changes' | 'pageNs'>, kid = false): string => {
+  const where = tray.pageNs.length === 1 ? `page ${tray.pageNs[0]}` : `pages ${listNs(tray.pageNs)}`;
+  return `${plural(tray.changes, 'change')} ${kid ? 'to draw' : 'waiting'} · ${where}`;
+};
+
+/** The item's button words: "Redraw panel 2", "Redraw page 3", "Redraw in this light for real". */
+export const itemAction = (item: TrayItem, kid = false): string => {
+  if (kid) return item.kind === 'page' ? `Draw page ${item.pageN} again` : `Draw panel ${item.panelNs[0]} again`;
+  if (item.light && item.kind === 'panel') return 'Redraw in this light for real';
+  return item.kind === 'page' ? `Redraw page ${item.pageN}` : `Redraw panel ${item.panelNs[0]}`;
+};
+
+/** Why a page item is the whole page, in words (null for a panel job). */
+export const itemWhy = (item: TrayItem): string | null => {
+  switch (item.why) {
+    case 'cheaper':
+      return `One page redraw is cheaper than ${item.panelIds.length} panel redraws.`;
+    case 'page':
+      return `Something beyond its panels changed, so the whole page is drawn again.`;
+    case 'unchecked':
+      return `A changed panel's edges aren't checked, so the whole page is drawn again.`;
+    case 'legacy':
+      return `Drawn before changes were recorded panel by panel, so the whole page is drawn again.`;
+    default:
+      return null;
+  }
+};
+
+/** Why "Redraw all" waits for one Approve in the tray, or null (it may start at once). */
+export type TrayApproveReason = 'several' | 'big' | 'always' | 'budget';
+
+export function trayApproveReason(doc: Pick<ComicDoc, 'settings' | 'spend'>, items: readonly Pick<TrayItem, 'usd'>[], governed: boolean): TrayApproveReason | null {
+  const usd = round4(items.reduce((sum, i) => sum + i.usd, 0));
+  const budget = typeof doc.settings.budgetUsd === 'number' && Number.isFinite(doc.settings.budgetUsd) && doc.settings.budgetUsd > 0 ? doc.settings.budgetUsd : undefined;
+  if (budget !== undefined && round4(doc.spend.totalUsd + usd) > budget + 1e-9) return 'budget';
+  if (items.length >= 2) return 'several';
+  const policy = confirmPolicyFor(doc.settings, governed);
+  if (policy === 'always') return 'always';
+  const line = Number.isFinite(doc.settings.bigSpendUsd) ? doc.settings.bigSpendUsd : 0.5;
+  if (policy !== 'never' && usd > line) return 'big';
+  return null;
+}
+
+/** One undo-stack entry as the tray reads it (useUndo's UndoEntry has these). */
+export interface RevertEntry {
+  forward: readonly DocOp[];
+  inverse: readonly DocOp[];
+}
+
+/** The entry only changes these panels of this page (their plan, or their light filter). */
+const touchesOnly = (entry: RevertEntry, pageId: string, panelIds: ReadonlySet<string>, page: Page): boolean =>
+  entry.forward.length > 0 &&
+  entry.forward.every((op) => {
+    if (op.op === 'panel') return op.pageId === pageId && panelIds.has(op.id);
+    if (op.op === 'layer') {
+      if (op.pageId !== pageId) return false;
+      const layer = (page.layers ?? []).find((l) => l.id === op.id);
+      const clip = layer?.clip ?? (op.patch && typeof op.patch === 'object' ? (op.patch as { clip?: string }).clip : undefined);
+      return !!clip && panelIds.has(clip);
+    }
+    return false;
+  });
+
+/**
+ * Keep the old drawing: the exact inverse ops (newest first) of this visit's edits that touch only this item's panels,
+ * taken until the item's panels match the drawing again. Null when no such revert makes them current (changes made
+ * before this visit, or an edit that also changed other panels).
+ */
+export function keepOldDrawingOps(doc: ComicDoc, item: Pick<TrayItem, 'pageId' | 'panelIds'>, entries: readonly RevertEntry[]): DocOp[] | null {
+  const pageOf = (d: ComicDoc) => d.pages.find((p) => p.id === item.pageId);
+  const page0 = pageOf(doc);
+  if (!page0?.render.parts || !item.panelIds.length) return null;
+  const ids = new Set(item.panelIds);
+  const open = (d: ComicDoc): number => {
+    const p = pageOf(d);
+    return p ? staleReasons(d, p).filter((r) => r.panelId && ids.has(r.panelId)).length : 0;
+  };
+  if (!open(doc)) return null;
+  let cur = doc;
+  const collected: DocOp[] = [];
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    const page = pageOf(cur);
+    if (!page || !touchesOnly(entry, item.pageId, ids, page)) continue;
+    cur = applyOps(cur, [...entry.inverse]);
+    collected.push(...entry.inverse);
+    if (!open(cur)) return compactOps(collected);
+  }
+  return null;
+}

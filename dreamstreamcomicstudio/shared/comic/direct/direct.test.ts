@@ -130,7 +130,8 @@ describe('one tile, one change (the part it marks out of date)', () => {
     expect(auto.pages[0].panels[1].userSet).toBeUndefined();
     expect(auto.pages[0].panels[1].shot).toBe('wide');
     const lit = directEdit(drawnDoc(), T(), { kind: 'mood', mood: 'night', scope: 'page' });
-    expect(lit.ok && lit.ops).toHaveLength(3);
+    // The page is drawn, so the light also lays its free filters (VIS-2; tray.test.ts): three panel ops here.
+    expect(lit.ok && lit.ops.filter((op) => op.op === 'panel')).toHaveLength(3);
     expect(lit.ok && lit.label).toBe('Night on page 1');
   });
 
@@ -150,7 +151,7 @@ describe('one tile, one change (the part it marks out of date)', () => {
     const doc = apply(drawnDoc(), { kind: 'mood', mood: 'night' }, 2);
     expect(doc.pages[0].panels[2].mood).toBe('tense');
     const r = directEdit(doc, T(), { kind: 'mood', mood: 'auto', scope: 'page' });
-    expect(r.ok && r.ops).toHaveLength(1);
+    expect(r.ok && r.ops.filter((op) => op.op === 'panel')).toHaveLength(1);
     const after = applyOps(doc, r.ok ? r.ops : []);
     expect(after.pages[0].panels[2].mood).toBe('tense');
     expect(after.pages[0].panels[1].mood ?? null).toBeNull();
