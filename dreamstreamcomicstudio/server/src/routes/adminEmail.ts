@@ -34,7 +34,9 @@ const SYSTEM_ONLY = new Set<string>([
   'auth-reauthentication',
   'auth-invite',
   'auth-security-notice',
-  'newsletter-confirm'
+  'newsletter-confirm',
+  // Sent by a deletion request only (routes/accountDeletion.ts): never hand-composed.
+  'account-deletion'
 ]);
 
 adminEmailRouter.get('/templates', (_req, res) => {

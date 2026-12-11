@@ -775,7 +775,8 @@ light, again in a dark panel. The overlays have their own scene, `qa/app/scenes/
 each (they start closed, so an open modal never hides the page from the smoke), the Toast host and a static card in
 every status. The content kit has its own scene too, `qa/app/scenes/ds-content.tsx` (DS-R1). DS-3 (S2): the comics landing, the
 sign-in card, the tester invite, Project info and its image gallery, and the legacy share link's state views compose the
-DS primitives and recipes; their guard baselines are 0; QA scenes landing, auth, auth-signin, auth-access, shared. The
+DS primitives and recipes; their guard baselines are 0; QA scenes landing, auth, auth-signin, auth-access, auth-apple
+(Sign in with Apple configured), shared. The
 sign-in card's "Register interest" renders `WaitlistForm` kind `access` on the page tokens: the DS Field and Input
 (email, first name), the "What would you like to make?" quick picks (native checkboxes in a `fieldset` with a legend,
 drawn as FilterChips-shaped chips, 44 px under a coarse pointer), the "Anything else?" Textarea with its visible limit,

@@ -57,9 +57,11 @@ import { catalogMaintenanceRouter } from './routes/catalogMaintenance.js';
 import { modelShowcaseRouter } from './routes/modelShowcase.js';
 import { telemetryRouter } from './routes/telemetry.js';
 import { lifecycleEmailOnRequest, startLifecycleEmail } from './services/lifecycleEmail.js';
+import { accountPurgeOnRequest, startAccountPurge } from './services/accountDeletion.js';
 import { newsletterRouter } from './routes/newsletter.js';
 import { usernameRouter } from './routes/username.js';
 import { googleLoginRouter } from './routes/googleLogin.js';
+import { appleLoginRouter, finishAppleAuthorization } from './routes/appleLogin.js';
 import { authEmailRouter } from './routes/authEmail.js';
 import { authHandoffRouter } from './routes/authHandoff.js';
 import { emailRouter } from './routes/email.js';
@@ -70,6 +72,7 @@ import { requireAdmin, requireModerator, requireResearcher } from './middleware/
 import { memberReferralsRouter } from './routes/memberReferrals.js';
 import { invitesRouter } from './routes/invites.js';
 import { accountRouter } from './routes/account.js';
+import { accountDeletionRouter } from './routes/accountDeletion.js';
 import { accountStudiosRouter } from './routes/accountStudios.js';
 import { contactRouter } from './routes/contact.js';
 import { learnRouter } from './routes/learn.js';
@@ -104,6 +107,9 @@ app.use(applySecurityHeaders);
 // Lifecycle email drains on real traffic (at most one queue pass a minute, after the request is handed on), never on
 // a timer, so an idle container sleeps (services/lifecycleEmail.ts).
 app.use(lifecycleEmailOnRequest);
+// Due account deletions (30 days after Delete my account) are purged the same way: on real traffic, at most one pass
+// an hour, after the request is handed on, never on a timer (services/accountDeletion.ts).
+app.use(accountPurgeOnRequest);
 // Gzip responses — the model catalog is a large JSON payload (~440KB uncompressed); compressing it
 // to a fraction of that prevents slow transfers and the intermittent HTTP/2 stream resets they cause.
 // Explicitly skip Server-Sent Event streams (chat/generation), where buffering would stall delivery.
@@ -115,6 +121,11 @@ app.use(
     }
   })
 );
+// Sign in with Apple's return URL. Apple's page POSTs it (form_post) from https://appleid.apple.com, an origin the
+// CORS check below refuses, so it mounts first with its own small form parser and Google's sign-in rate limit. It
+// carries no session: the one-time state row it names is its only credential (routes/appleLogin.ts).
+const appleLoginRateLimit = createRateLimit({ scope: 'apple-login', windowMs: 600_000, maxRequests: 60 });
+app.post('/api/auth/apple/callback', appleLoginRateLimit, express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 10 }), finishAppleAuthorization);
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -234,6 +245,7 @@ app.use('/api/auth/username/check', createRateLimit({ scope: 'username-check', w
 app.use('/api/auth/username/signin', createRateLimit({ scope: 'username-signin', windowMs: 600_000, maxRequests: 25 }));
 app.use('/api/auth/username', usernameRouter);
 app.use('/api/auth/google', createRateLimit({ scope: 'google-login', windowMs: 600_000, maxRequests: 60 }), googleLoginRouter);
+app.use('/api/auth/apple', appleLoginRateLimit, appleLoginRouter);
 app.use('/api/auth/email', authEmailRateLimit, optionalAuth, authEmailRouter);
 // Email open-tracking pixel (public — fetched by the recipient's mail client, no session).
 app.use('/api/email', systemRateLimit, emailRouter);
@@ -338,6 +350,8 @@ app.use('/api/account/studios', systemRateLimit, accountStudiosRouter);
 // Sign-in handoff between DreamStream and Stream Studio (stream.dreamstreamstudio.ai): a one-time
 // link for the caller's own account. Has its own per-account limiter (10/min).
 app.use('/api/auth/handoff', authHandoffRouter);
+// Delete my account: status, request, Keep my account (routes/accountDeletion.ts; its own per-account limiter too).
+app.use('/api/account/deletion', systemRateLimit, accountDeletionRouter);
 app.use('/api/account', systemRateLimit, accountRouter);
 app.use('/api/contact', systemRateLimit, contactRouter); // Settings › Contact (signed in; 5/hour, 20/day per user in the router)
 // Account connectors (authenticated): catalog, connect, sync, disconnect, query, dashboard.
@@ -368,6 +382,7 @@ const httpServer = app.listen(PORT, () => {
   // Autopilot pilot loop (in-process). No-op unless VENTURES_ENABLED && VENTURES_PILOT_INLINE.
   startInlineVenturesRunner();
   startLifecycleEmail();
+  startAccountPurge();
   // Persist the code-defined connector catalog (enablement/admin config). Best-effort.
   void seedConnectorCatalog();
 });

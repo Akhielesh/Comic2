@@ -371,3 +371,35 @@ describe('Comic Studio creative mail', () => {
     }
   });
 });
+
+describe('account-deletion email', () => {
+  it('is an essential, reply-able notice with the date and the one way back', () => {
+    expect(isMarketing('account-deletion')).toBe(false);
+    expect(senderRoleFor('account-deletion')).toBe('notifications');
+    const out = renderEmail('account-deletion', {
+      firstName: 'Ada',
+      purgeDate: 'January 9, 2027',
+      signInUrl: 'https://comics.dreamstreamstudio.ai/?view=dashboard'
+    });
+    expect(out.subject).toBe('Your DreamStream Studio account will be deleted on January 9, 2027');
+    for (const body of [out.html, out.text]) {
+      expect(body).toContain('January 9, 2027');
+      expect(body).toContain('Keep my account');
+      expect(body).toContain('https://comics.dreamstreamstudio.ai/?view=dashboard');
+    }
+    expect(out.text).toContain('You were signed out everywhere');
+    // It promises only what Keep my account restores (a plan may have ended; a classic comic stays private).
+    expect(out.text).toContain('your comics, share links and Library listings come back as they were');
+    expect(out.text).not.toMatch(/everything comes back/);
+    // Nothing to sell and nothing tracked.
+    expect(out.html).not.toMatch(/unsubscribe/i);
+    expect(out.html).not.toContain('/api/email/o/');
+  });
+
+  it('falls back to the studio and a plain date when params are missing, and escapes what it is given', () => {
+    const out = renderEmail('account-deletion', { firstName: '<b>x</b>' });
+    expect(out.subject).toContain('deleted in 30 days');
+    expect(out.html).not.toContain('<b>x</b>');
+    expect(out.html).toContain('Sign in to keep my account');
+  });
+});

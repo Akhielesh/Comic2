@@ -4,7 +4,8 @@ import { signInWithUsername } from '../services/usernames';
 import { userFacingErrorMessage } from '../services/apiErrors';
 import React, { useEffect, useRef, useState } from 'react';
 import { cancelGoogleSignIn, completeGoogleSignIn, googleSignInAvailable, pendingGoogleSignIn, startGoogleSignIn, type GoogleProfile } from '../services/googleSignIn';
-import { GoogleAccountProfile } from './GoogleAccountProfile';
+import type { AppleProfile, AppleProfilePrompt } from '../services/appleSignIn';
+import { appleSignInMayBeReturning, type appleSignInAvailable } from '../services/appleSignInStatus';
 import { getSignupReferralCode } from '../services/memberReferrals';
 import type { AuthWorkspace } from '../shared/authWorkspace';
 import { getAuthPersistMode, setAuthPersistMode, supabase } from '../services/supabase';
@@ -16,6 +17,8 @@ import { clearSignInIntents } from '../services/pendingSignIn';
 import { isComicsHost, mainFrontPageUrl } from '../services/productHost';
 import { Button } from './ds/Button';
 import { Checkbox } from './ds/Checkbox';
+import { ErrorState } from './ds/ErrorState';
+import { LoadingState } from './ds/LoadingState';
 import { Field } from './ds/Field';
 import { IconButton } from './ds/IconButton';
 import { Input } from './ds/Input';
@@ -44,6 +47,11 @@ interface AuthPageProps {
     returnToWorkspace?: AuthWorkspace;
     returnToOriginal?: string;
     checkGoogleAvailability?: typeof googleSignInAvailable;
+    /**
+     * Sign in with Apple's readiness check (services/appleSignInStatus.ts `appleSignInAvailable`). The app passes it;
+     * without it the page offers no Apple button and asks the backend nothing.
+     */
+    checkAppleAvailability?: typeof appleSignInAvailable;
     /** Optional product invitation to redeem after the email is verified. */
     pendingInviteCode?: string | null;
 }
@@ -60,7 +68,19 @@ export const INVITE_CODE = 'inline-block max-w-full [overflow-wrap:anywhere]';
 /** The code itself, inside INVITE_CODE: monospace (the full stop after it keeps the sentence's face). */
 export const INVITE_CODE_TEXT = 'font-mono font-medium';
 
-export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivacy, onOpenTerms, initialMode = 'signin', onModeChange, pendingInviteCode = null, returnToWorkspace, returnToOriginal, checkGoogleAvailability = googleSignInAvailable }) => {
+/** Continue with Apple's button and flow, fetched after first paint and only when needed (components/AppleSignInKit.ts). */
+const loadAppleKit = () => import('./AppleSignInKit');
+type AppleKit = Awaited<ReturnType<typeof loadAppleKit>>;
+/**
+ * The profile a new account fills in once Google or Apple verified its address (components/GoogleAccountProfile.tsx):
+ * only someone finishing a provider sign-up needs it, so it loads as a provider sign-in gets under way, not with the
+ * site. A plain import, never lazyImportWithRetry, whose one-time reload would drop the step the person is on: a
+ * failed load says so and offers Try again, while the provider's answer waits in the tab.
+ */
+const loadProfileStep = () => import('./GoogleAccountProfile');
+type ProfileStep = Awaited<ReturnType<typeof loadProfileStep>>;
+
+export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivacy, onOpenTerms, initialMode = 'signin', onModeChange, pendingInviteCode = null, returnToWorkspace, returnToOriginal, checkGoogleAvailability = googleSignInAvailable, checkAppleAvailability }) => {
     const [takenUsername, setTakenUsername] = useState('');
     const [googleConflict, setGoogleConflict] = useState(false);
     const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -78,6 +98,38 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
         });
         return () => request.abort();
     }, [checkGoogleAvailability]);
+    /** Apple's kit once the backend says Apple is configured (the button shows with it); null keeps it hidden. */
+    const [appleKit, setAppleKit] = useState<AppleKit | null>(null);
+    /** The kit as soon as anything loaded it (a returning sign-in loads it without the button), for synchronous calls. */
+    const appleKitRef = useRef<AppleKit | null>(null);
+    const withAppleKit = () => loadAppleKit().then(kit => (appleKitRef.current = kit));
+    const [appleProfile, setAppleProfile] = useState<AppleProfilePrompt | null>(null);
+    const [appleConflict, setAppleConflict] = useState(false);
+    const appleCallbackHandled = useRef(false);
+    const [appleLoading, setAppleLoading] = useState(false);
+    useEffect(() => {
+        if (!checkAppleAvailability) return;
+        const request = new AbortController();
+        void checkAppleAvailability(request.signal).then(enabled => enabled ? withAppleKit() : null).then(kit => {
+            if (kit && !request.signal.aborted) setAppleKit(kit);
+        }, () => undefined);
+        return () => request.abort();
+    }, [checkAppleAvailability]);
+    /** A provider verified the address and a new account needs its profile: Google's or Apple's, never both. */
+    const providerProfile = googleProfile ?? appleProfile;
+    const anyProviderLoading = googleLoading || appleLoading;
+    const [profileStep, setProfileStep] = useState<ProfileStep | null>(null);
+    const [profileStepFailed, setProfileStepFailed] = useState(false);
+    const fetchProfileStep = () => {
+        setProfileStepFailed(false);
+        loadProfileStep().then(setProfileStep, () => setProfileStepFailed(true));
+    };
+    // Fetched as a provider sign-in starts or returns, and again when the step itself is needed (a fetch that failed
+    // while the provider was still answering gets a second go before the person sees anything).
+    const profileStepNeeded = providerProfile !== null;
+    useEffect(() => {
+        if ((anyProviderLoading || profileStepNeeded) && !profileStep) fetchProfileStep();
+    }, [anyProviderLoading, profileStepNeeded]);
     const [error, setError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
     const [captchaToken, setCaptchaToken] = useState('');
@@ -188,6 +240,61 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
         } catch (err) {
             setError(userFacingErrorMessage(err, 'Google sign-in could not start. Try again or continue with email.'));
             setGoogleLoading(false);
+            if (turnstileEnabled()) { setCaptchaToken(''); resetTurnstile(); }
+        }
+    };
+
+    // Sign in with Apple: Google's flow, its own attempt and state (services/appleSignIn.ts).
+    const finishApple = async (profile?: AppleProfile) => {
+        setAppleLoading(true);
+        setError(null);
+        setAppleConflict(false);
+        try {
+            const result = await (await withAppleKit()).completeAppleSignIn(profile);
+            if (result.needsProfile === true) {
+                setAppleProfile({ email: result.email, firstName: result.firstName, lastName: result.lastName, privateEmail: result.privateEmail });
+            } else {
+                clearSignInIntents();
+                if (result.destination) window.location.replace(result.destination);
+                else onLoginSuccess();
+            }
+        } catch (err) {
+            const code = (err as { code?: string })?.code;
+            if (code === 'username-taken' && profile) setTakenUsername(profile.username);
+            if (code === 'email-conflict') setAppleConflict(true);
+            setError(userFacingErrorMessage(err, 'Apple sign-in could not finish. Try again or use email.'));
+        } finally { setAppleLoading(false); }
+    };
+    useEffect(() => {
+        // Apple's flow loads only when its return may be in the address or the tab kept an attempt.
+        const resume = () => {
+            if (appleCallbackHandled.current || !appleSignInMayBeReturning()) return;
+            void withAppleKit().then(kit => {
+                if (appleCallbackHandled.current) return;
+                const pending = kit.pendingAppleSignIn();
+                if (!pending) return;
+                appleCallbackHandled.current = true;
+                if (pending === 'error') setError('Apple sign-in was cancelled or expired. Try again or use email.');
+                else void finishApple();
+            }, () => undefined);
+        };
+        resume();
+        window.addEventListener('hashchange', resume);
+        return () => window.removeEventListener('hashchange', resume);
+    }, []);
+
+    const handleApple = async () => {
+        if (anyProviderLoading || isLoading) return;
+        setError(null);
+        setMessage(null);
+        setAppleLoading(true);
+        setAuthPersistMode(rememberMe ? 'local' : 'session');
+        try {
+            if (turnstileEnabled() && !captchaToken) throw new Error('Please complete the verification challenge.');
+            await (await withAppleKit()).startAppleSignIn(returnToWorkspace, captchaToken || undefined);
+        } catch (err) {
+            setError(userFacingErrorMessage(err, 'Apple sign-in could not start. Try again or continue with email.'));
+            setAppleLoading(false);
             if (turnstileEnabled()) { setCaptchaToken(''); resetTurnstile(); }
         }
     };
@@ -367,7 +474,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
         }
     };
 
-    const resetNotices = () => { setError(null); setMessage(null); setPendingVerificationEmail(null); setGoogleConflict(false); };
+    /** "Use another sign-in method" on the profile step: the provider's attempt ends and the card goes back to sign in. */
+    const cancelProviderProfile = () => {
+        if (appleProfile) {
+            appleKitRef.current?.cancelAppleSignIn();
+            setAppleProfile(null);
+        } else {
+            cancelGoogleSignIn();
+            setGoogleProfile(null);
+        }
+        chooseSignIn();
+    };
+    const resetNotices = () => { setError(null); setMessage(null); setPendingVerificationEmail(null); setGoogleConflict(false); setAppleConflict(false); };
     const choice: 'signin' | 'join' = mode === 'signin' || mode === 'forgot' || mode === 'magic-link' ? 'signin' : 'join';
     const chooseSignIn = () => { setMode('signin'); onModeChange?.('signin'); resetNotices(); };
     const chooseJoin = () => { setMode('signup'); onModeChange?.('signup'); resetNotices(); };
@@ -392,7 +510,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
             <div className={`w-full max-w-md overflow-hidden ${RADIUS_PANEL} border border-[var(--ds-hairline)] bg-[var(--ds-surface)] ${SHADOW_SOFT}`}>
                 {/* On the reset and sign-in-link steps "Sign in" is already the checked radio, so the Segmented sends no
                     change: a press on it (click, Space or Enter) still goes back to the password step, as the old tab did. */}
-                {!googleProfile && <div className="border-b border-[var(--ds-hairline-soft)] p-3" onClick={onChoiceClick}>
+                {!providerProfile && <div className="border-b border-[var(--ds-hairline-soft)] p-3" onClick={onChoiceClick}>
                     <Segmented
                         label="Sign in or join"
                         fullWidth
@@ -407,8 +525,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
 
                 <div className="p-6 sm:p-8">
                     <header className="mb-6">
-                        <h1 className={`text-[length:var(--ds-text-2xl)] leading-8 ${HEADING}`}>{googleProfile ? 'Finish your Google signup' : heading.title}</h1>
-                        {heading.body && !googleProfile ? <p className="mt-1.5 text-[length:var(--ds-text-base)] text-[var(--ds-muted)]">{heading.body}</p> : null}
+                        <h1 className={`text-[length:var(--ds-text-2xl)] leading-8 ${HEADING}`}>{googleProfile ? 'Finish your Google signup' : appleProfile ? 'Finish your Apple signup' : heading.title}</h1>
+                        {heading.body && !providerProfile ? <p className="mt-1.5 text-[length:var(--ds-text-base)] text-[var(--ds-muted)]">{heading.body}</p> : null}
                     </header>
 
                     {pendingInviteCode && (
@@ -420,8 +538,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                             </span>
                         </div>
                     )}
-                    {googleConflict && <Button type="button" variant="outline" className="mb-4 w-full" onClick={() => { setGoogleConflict(false); chooseSignIn(); }}>Sign in with my existing account</Button>}
+                    {(googleConflict || appleConflict) && <Button type="button" variant="outline" className="mb-4 w-full" onClick={() => { setGoogleConflict(false); setAppleConflict(false); chooseSignIn(); }}>Sign in with my existing account</Button>}
                     {googleLoading && !googleProfile && <p role="status" className="mb-4 text-[var(--ds-muted)]">Connecting to Google…</p>}
+                    {appleLoading && !appleProfile && <p role="status" className="mb-4 text-[var(--ds-muted)]">Connecting to Apple…</p>}
                     {error && (
                         <div role="alert" className={`mb-6 flex items-start gap-2 ${RADIUS_CONTROL} border p-3 text-[length:var(--ds-text-base)] ${STATUS_SURFACE.error}`}>
                             <AlertCircle aria-hidden className={`mt-0.5 size-4 shrink-0 ${STATUS_INK.error}`} />
@@ -453,21 +572,28 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                         </div>
                     )}
 
-                    {!googleProfile && googleEnabled && (mode === 'signup' || mode === 'signin') && (
-                        <div className="mb-5">
-                            <Button type="button" variant="outline" size="lg" className="w-full" loading={googleLoading} disabled={isLoading} onClick={handleGoogle}>
+                    {!providerProfile && (googleEnabled || appleKit) && (mode === 'signup' || mode === 'signin') && (
+                        <div className="mb-5 flex flex-col gap-3">
+                            {appleKit && <appleKit.AppleSignInButton loading={appleLoading} disabled={isLoading || googleLoading} onClick={() => void handleApple()} />}
+                            {googleEnabled && <Button type="button" variant="outline" size="lg" className="w-full" loading={googleLoading} disabled={isLoading || appleLoading} onClick={handleGoogle}>
                                 Continue with Google
-                            </Button>
-                            <p className="mt-4 text-center text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Or continue with email</p>
+                            </Button>}
+                            <p className="mt-1 text-center text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Or continue with email</p>
                         </div>
                     )}
-                    {googleProfile ? (
-                        <GoogleAccountProfile {...googleProfile} maxDob={maxSignupDob} busy={googleLoading} takenUsername={takenUsername} onEditUsername={() => setTakenUsername('')}
-                            onSubmit={profile => void finishGoogle(profile)} onCancel={() => {
-                                cancelGoogleSignIn();
-                                setGoogleProfile(null);
-                                chooseSignIn();
-                            }} />
+                    {providerProfile && !profileStep ? (
+                        profileStepFailed ? (
+                            <div className="space-y-3">
+                                <ErrorState variant="inline" title="The sign-up form didn’t load" description="Check your connection and try again." onRetry={fetchProfileStep} />
+                                <Button type="button" variant="ghost" className="w-full" onClick={cancelProviderProfile}>Use another sign-in method</Button>
+                            </div>
+                        ) : <LoadingState variant="inline" title="Loading the sign-up form…" />
+                    ) : appleProfile && profileStep ? (
+                        <profileStep.ProviderAccountProfile provider="Apple" {...appleProfile} maxDob={maxSignupDob} busy={appleLoading} takenUsername={takenUsername} onEditUsername={() => setTakenUsername('')}
+                            onSubmit={profile => void finishApple(profile)} onCancel={cancelProviderProfile} />
+                    ) : googleProfile && profileStep ? (
+                        <profileStep.GoogleAccountProfile {...googleProfile} maxDob={maxSignupDob} busy={googleLoading} takenUsername={takenUsername} onEditUsername={() => setTakenUsername('')}
+                            onSubmit={profile => void finishGoogle(profile)} onCancel={cancelProviderProfile} />
                     ) : <form onSubmit={handleAuth} className="space-y-4">
                         {mode === 'signup' && (
                             <SignupUsername value={username} onChange={value => { setUsername(value); setTakenUsername(''); }} taken={takenUsername}
@@ -633,7 +759,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                             </div>
                         )}
 
-                        <Button type="submit" size="lg" loading={isLoading} disabled={googleLoading} className="h-11 w-full">
+                        <Button type="submit" size="lg" loading={isLoading} disabled={anyProviderLoading} className="h-11 w-full">
                             {mode === 'signin'
                                 ? 'Enter Studio'
                                 : mode === 'magic-link'

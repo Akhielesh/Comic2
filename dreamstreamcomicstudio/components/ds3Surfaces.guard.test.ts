@@ -25,6 +25,7 @@ import { APP_ROOT, VARIANT, findHandRolledOverlines, findInLiterals, withoutVari
 
 const OWNED = [
   'components/AuthPage.tsx',
+  'components/AppleSignInButton.tsx',
   'components/RedeemInvite.tsx',
   'components/modals/ProjectInfoModal.tsx',
   'components/modals/MasterGalleryModal.tsx',
@@ -35,6 +36,7 @@ const SCENES = [
   'qa/app/scenes/auth.tsx',
   'qa/app/scenes/auth-signin.tsx',
   'qa/app/scenes/auth-access.tsx',
+  'qa/app/scenes/auth-apple.tsx',
   'qa/app/scenes/shared.tsx',
   'qa/app/scenes/landing.tsx'
 ];

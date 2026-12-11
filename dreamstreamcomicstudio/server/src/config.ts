@@ -438,6 +438,20 @@ export const GOOGLE_OAUTH_REDIRECT_URL = (
   process.env.GOOGLE_OAUTH_REDIRECT_URL
   || `${EMAIL_PUBLIC_BASE_URL || `http://localhost:${PORT}`}/api/connectors/oauth/callback`
 ).trim();
+// --- Sign in with Apple (docs/features/sign-in-with-apple.md) ---------------------------------------------------
+// Hidden until the owner sets them: /api/auth/apple/status reports the web button only with the Team ID, the
+// Services ID, the Key ID and the private key, and the iOS app's exchange only with the bundle ID in place of the
+// Services ID. APPLE_PRIVATE_KEY is the .p8 key's text and is a SECRET: a D1 backend_env row or a Worker secret,
+// never api-proxy/wrangler.jsonc. Literal "\n" sequences (one-line storage) are read as line breaks.
+export const APPLE_TEAM_ID = (process.env.APPLE_TEAM_ID || '').trim();
+export const APPLE_SERVICES_ID = (process.env.APPLE_SERVICES_ID || '').trim();
+export const APPLE_BUNDLE_ID = (process.env.APPLE_BUNDLE_ID || '').trim();
+export const APPLE_KEY_ID = (process.env.APPLE_KEY_ID || '').trim();
+export const APPLE_PRIVATE_KEY = (process.env.APPLE_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
+// The Return URL registered on the Services ID — MUST match it exactly. Apple accepts https only.
+export const APPLE_LOGIN_REDIRECT_URL = (
+  process.env.APPLE_LOGIN_REDIRECT_URL || `${APP_PUBLIC_URL}/api/auth/apple/callback`
+).trim();
 // Where the browser lands AFTER the callback completes. Must be the SAME origin as the
 // app the user clicked "Connect" from (the popup posts its result to window.opener on
 // this origin). The connect/error params are appended by the callback; a global relay in
