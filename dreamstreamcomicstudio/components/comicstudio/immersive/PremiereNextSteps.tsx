@@ -7,7 +7,8 @@
 //     (PUB-2: one free tap, the studio's own button in `startIssue`).
 //   - Young creators and the simple voice: Read it again, Read to me, Make another, in the done chips' one order
 //     (shared/comic/chipPolicy.ts doneSteps): a young creator hears it first, so Read to me leads; simple reads first.
-//     The first step is the filled one. No Library, no prices.
+//     The first step is the filled one. No Library, no prices. Kept to these three (KID's chip policy): a young creator's
+//     Make book 2 is on My comics and the Director's card, not here.
 // Ink on the paper like the rest of the End card (END_CARD_RECIPES): no colour, no spark, and nothing beside the price.
 
 import React from 'react';
@@ -27,7 +28,7 @@ export interface PremiereNextStepsProps {
   cover?: { price: string; onDraw(): void } | null;
   onReadToMe?: () => void;
   onMakeAnother?: () => void;
-  /** PUB-2: the studio's Start issue 2 / Make book 2 button (free), shown after the other steps. */
+  /** PUB-2: the studio's Start issue 2 button (free), after the grown-ups' other steps (never in the kids' three). */
   startIssue?: React.ReactNode;
 }
 
@@ -65,7 +66,6 @@ export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voic
             <Icon className={ICON} aria-hidden /> {label}
           </button>
         ))}
-        {startIssue}
       </div>
     );
   }
