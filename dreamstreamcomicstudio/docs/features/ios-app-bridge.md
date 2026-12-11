@@ -28,8 +28,8 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
 `{v:1, id, type, ...payload}` and `postMessage` answers with a Promise of `{v:1, id, status, ...data}`.
 
 - Every request carries a fresh `id` and resolves **exactly once** with `success`, `cancelled`, `unavailable` or
-  `denied`. A reply that is not a Promise, a rejection, a reply of another shape or for another `id`, and a request
-  the app never answers are all `unavailable`.
+  `denied`. A reply that is not a Promise, a rejection, a reply of another shape (one without `v: 1` or without the
+  request's `id` included) or for another `id`, and a request the app never answers are all `unavailable`.
 - The deadline is a **local timer started by that request and cleared by its answer** (`BRIDGE_TIMEOUT_MS`):
   3 s for `bridge.hello` and `app.context`, 2 s for `haptics.play`, 30 s for `auth.handoff` (the backend may be waking),
   2 min for `mic.request`, 10 min for `media.pick` and `share.open` (a person is choosing). Nothing calls `/api` on a
@@ -48,7 +48,7 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
 | `bridge.hello` | `version`, `actions` | `version: 1`, `actions` | Once per page (App starts it in the app). |
 | `app.context` | nothing | `surface` (`studio` \| `reader`), `buyOnWeb` (boolean) | Once per page. `buyOnWeb` true only where the storefront allows buying on the web (the US, owner decision 27). |
 | `auth.handoff` | `sn` (the Studio's own nonce), `path` (allowlisted Studio path) | `url` (the one-time link) | § 3. |
-| `media.pick` | `source` (`library` \| `camera`), `max` (1-20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` base64 | JPEG, PNG or WebP only (send HEIC as JPEG), 15 MB each decoded, never more than `max`; anything else is dropped before it is decoded. |
+| `media.pick` | `source` (`library` \| `camera`), `max` (1-20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` base64 | JPEG, PNG or WebP only (send HEIC as JPEG), 15 MB each decoded, never more than `max`; anything else is refused before it is decoded, and the person is told (below). |
 | `mic.request` | nothing | (granted) | `denied` stops dictation with "To talk, turn on the microphone for DreamStream in Settings, then try again." |
 | `haptics.play` | `style` (`selection`) | nothing | Fire and forget. |
 | `share.open` | `title`, `url`, `text?` | nothing | `cancelled` / `denied` is a quiet no; `unavailable` uses the web's share or copy. |
@@ -57,10 +57,13 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
 
 - **Photos and the camera.** The composer's Photo library and Take a photo rows (and the "Use a look from…" sheet's
   Files row) and the drawing tray's Add my drawings and Take a photo buttons ask the app (`pickImagesFromApp`); the
-  photos it returns go through exactly the same checks and preparation as picked files. Cancelling adds nothing and
-  opens nothing. When the app cannot, today's file picker opens (a web view may need a second tap for it, because the
-  first tap's user activation was spent on the app). Other file inputs (the references drawer, the handmade bench,
-  page objects) keep the web view's own picker.
+  photos it returns go through exactly the same checks and preparation as picked files. A photo the Studio cannot take
+  (over 15 MB, or not a JPEG, PNG or WebP it can read) is never dropped in silence: the composer's notice line and the
+  tray's line say so ("That photo is over 15 MB — choose a smaller one.", "That photo couldn’t be opened — choose a JPG,
+  PNG or WebP.", or "N photos couldn’t come along — …" for several; `pickRefusedLine`), and the others still come.
+  Cancelling adds nothing and opens nothing. When the app cannot, today's file picker opens (a web view may need a
+  second tap for it, because the first tap's user activation was spent on the app). Other file inputs (the references
+  drawer, the handmade bench, page objects) keep the web view's own picker.
 - **The microphone.** On-device (Whisper) dictation asks the app after the model is ready and before the browser opens
   the microphone (`requestMicFromApp`). `granted`, or an app that cannot ask, goes on to the browser's own request as
   before. Browser dictation (Web Speech) must start inside the tap and is not gated.
@@ -68,10 +71,13 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
   timeline and the handmade order strip now use it too) plays the app's selection tick inside the app and vibrates on
   Android elsewhere. Reduced motion or Haptics off stays silent everywhere.
 - **Share.** `useShareCapabilities().share` opens the app's share sheet first in the Studio, then Web Share, then copy.
-- **Top-up links.** A credit card's own-key "Top up" links show inside the app only when `app.context` says
-  `buyOnWeb: true`; they are `target="_blank"` links, which the app opens in Safari. Governed people never had a buy
-  link and still have none; their "Ask for a top-up" is a `mailto:` link, which the app hands to Mail (a web view does
-  not open one by itself).
+- **Top-up links.** One rule, `buyLinksAllowed(useAppBridge())`, for every top-up link: on the web they show as
+  before; inside the app only when `app.context` says `buyOnWeb: true` (until it answers, none show). That covers a
+  credit card's own-key "Top up" links, Settings → API keys' "Add funds" pill on each provider and "Add funds" under
+  the OpenRouter balance, and a dashboard-only provider's "Open provider dashboard" link, which goes to the provider's
+  billing page on the web and to its own key console in the app without `buyOnWeb`. They are `target="_blank"` links,
+  which the app opens in Safari. Governed people never had a buy link and still have none; their "Ask for a top-up" is
+  a `mailto:` link, which the app hands to Mail (a web view does not open one by itself).
 
 ## 3. Signing the Studio in
 
@@ -92,6 +98,13 @@ A signed-out Studio inside the app does not show the landing. `App.tsx` (comics 
 
 Anything else (the app does not offer the action, says no, times out, or returns another URL) leaves the normal
 sign-in page, never the landing. Access and refresh tokens never cross the bridge.
+
+**Signing out stays signed out.** Only a page that started signed out asks. Once someone is signed in on a page, a
+signed-out Studio there is their own doing (Sign out, Delete my account, a session that ended), and the page never asks
+the app to sign it straight back in. Sign out in the web Studio (`handleSignedOut`) also leaves a hold in this web
+view's storage (`ds.appSignedOut`, `services/appHost.ts`) and shows the sign-in page: later pages in the web view do not
+ask either, until someone signs in there again (which lifts it). The app's own sign-out or account switch clears the
+web view's data (README § 3.1), and with it the hold, so the next account is signed in by a fresh hand-off.
 
 The backend half (`server/src/routes/authHandoff.ts`, `shared/comicsHandoff.ts`): `to: "comics"` works whatever the
 Stream host switch says (`live` and `main` are unchanged), its origin is the `COMICS_ORIGIN` constant, its path a
@@ -135,9 +148,12 @@ it `window.dsReader` is undefined. The app runs `return await window.dsReader.ne
 ## 6. Tests
 
 `services/appBridge.test.ts` (inert outside the app, envelope, resolve-once, timeouts cleared, hello once, context,
-public pages never asking, the hand-off's nonce, loop guard and URL checks, each action's fallback),
-`server/src/routes/authHandoff.test.ts` and `server/src/services/authEmailLinks.test.ts` (the `comics` destination),
-`shared/comicsHandoff.test.ts`, `tests/edge/turnstileNative.test.ts` (the page's posts, headers, routing and edge
-branding), `components/comicstudio/reader/readerCommand.test.tsx` and the fold-to-turn block in
+public pages never asking, the hand-off's nonce, loop guard, sign-out hold and URL checks, refused photos, each action's
+fallback), `App.appSignIn.test.tsx` (the real App: a signed-out page asks once; Sign out and a session that ends never
+ask again), `server/src/routes/authHandoff.test.ts` and `server/src/services/authEmailLinks.test.ts` (the `comics`
+destination), `shared/comicsHandoff.test.ts`, `tests/edge/turnstileNative.test.ts` (the page's posts, headers, routing
+and edge branding), `components/comicstudio/reader/readerCommand.test.tsx` and the fold-to-turn block in
 `PublicComicReader.test.tsx`, and the in-app cases in `AuthPage.atlas.test.tsx`, `CreditCard.test.tsx`,
-`DrawingTray.test.tsx`, `useDictation.test.ts`, `touch.test.tsx` and `services/fullscreen.test.ts`.
+`KeyBalancePanel.test.tsx`, `ProviderActivity.test.tsx`, `ApiConfiguration.validation.test.tsx`,
+`StudioComposer.test.tsx`, `DrawingTray.test.tsx`, `useDictation.test.ts`, `touch.test.tsx` and
+`services/fullscreen.test.ts`.

@@ -3,7 +3,7 @@
 // only where the app allows them, and each action falling back to the web when the app cannot.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { inAppWebView } from './appHost';
+import { APP_SIGNED_OUT_KEY, forgetAppSignOut, inAppWebView, noteAppSignOut } from './appHost';
 import {
   BRIDGE_TIMEOUT_MS,
   HANDOFF_PAUSE_MS,
@@ -16,6 +16,7 @@ import {
   buyLinksAllowed,
   fileFromPick,
   pickImagesFromApp,
+  pickRefusedLine,
   playHapticFromApp,
   readReply,
   requestMicFromApp,
@@ -106,14 +107,27 @@ describe('a request', () => {
       throw new Error('gone');
     });
     await expect(bridgeRequest('haptics.play')).resolves.toMatchObject({ status: 'unavailable' });
-    for (const bad of [{ status: 'maybe' }, { v: 2, status: 'success' }, { id: 'other', status: 'success' }, 'not json', null, [1]]) {
-      installApp(() => Promise.resolve(bad));
-      await expect(bridgeRequest('haptics.play'), JSON.stringify(bad)).resolves.toMatchObject({ status: 'unavailable' });
+    const bad: Array<(m: Message) => unknown> = [
+      (m) => ({ v: 1, id: m.id, status: 'maybe' }),
+      (m) => ({ v: 2, id: m.id, status: 'success' }),
+      () => ({ v: 1, id: 'other', status: 'success' }),
+      // The wire format needs both: a reply without its version or without this request's id is not a reply.
+      () => ({ status: 'success' }),
+      () => ({ v: 1, status: 'success' }),
+      (m) => ({ id: m.id, status: 'success' }),
+      () => 'not json',
+      () => null,
+      () => [1]
+    ];
+    for (const shape of bad) {
+      installApp((m) => Promise.resolve(shape(m)));
+      await expect(bridgeRequest('haptics.play'), String(shape)).resolves.toMatchObject({ status: 'unavailable' });
     }
     // A JSON string reply is read as an object.
     installApp((m) => Promise.resolve(JSON.stringify({ v: 1, id: m.id, status: 'denied' })));
     await expect(bridgeRequest('mic.request')).resolves.toEqual({ status: 'denied', data: {} });
-    expect(readReply({ status: 'cancelled', extra: 1 }, 'x')).toEqual({ status: 'cancelled', data: { extra: 1 } });
+    expect(readReply({ v: 1, id: 'x', status: 'cancelled', extra: 1 }, 'x')).toEqual({ status: 'cancelled', data: { extra: 1 } });
+    expect(readReply({ status: 'cancelled', extra: 1 }, 'x')).toEqual({ status: 'unavailable', data: {} });
   });
 
   it('resolves exactly once: unavailable at its timeout, and a late reply changes nothing', async () => {
@@ -251,6 +265,17 @@ describe('auth.handoff', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('never asks after the person signed out of the Studio in this web view, until someone signs in here', async () => {
+    const { sent } = app(['auth.handoff'], { 'auth.handoff': reply('denied') });
+    noteAppSignOut();
+    expect(window.localStorage.getItem(APP_SIGNED_OUT_KEY)).toBe('1');
+    await expect(signInFromApp({ location: location(), navigate: vi.fn() })).resolves.toBe('skipped');
+    expect(sent.filter((m) => m.type === 'auth.handoff')).toHaveLength(0);
+    forgetAppSignOut();
+    await expect(signInFromApp({ location: location(), navigate: vi.fn() })).resolves.toBe('failed');
+    expect(sent.filter((m) => m.type === 'auth.handoff')).toHaveLength(1);
+  });
+
   it('skips without asking off the comics host, without the action, or without a place to keep its stamp', async () => {
     const { sent } = app(['media.pick']);
     await expect(signInFromApp({ location: location() })).resolves.toBe('skipped');
@@ -277,6 +302,8 @@ describe('the actions fall back to the web when the app cannot', () => {
     expect(picked.status).toBe('picked');
     const files = picked.status === 'picked' ? picked.files : [];
     expect(files.map((f) => [f.name, f.type, f.size])).toEqual([['a.png', 'image/png', 7], ['photo-3.jpg', 'image/jpeg', 7]]);
+    // The PDF did not come along, and the caller is told so (never a silent no).
+    expect(picked.status === 'picked' && picked.refused).toEqual(['unreadable']);
     for (const status of ['cancelled', 'denied']) {
       resetAppBridgeForTests();
       app(['media.pick'], { 'media.pick': reply(status) });
@@ -292,12 +319,29 @@ describe('the actions fall back to the web when the app cannot', () => {
     expect(bridgeOffers('media.pick')).toBe(false);
   });
 
-  it('media.pick: an oversized or malformed photo is never decoded into a File', () => {
-    expect(fileFromPick({ type: 'image/png', data: 'A'.repeat(Math.ceil((MAX_PICK_BYTES * 4) / 3) + 16) }, 0)).toBeNull();
-    expect(fileFromPick({ type: 'image/png', data: '%%%not base64' }, 0)).toBeNull();
-    expect(fileFromPick({ type: 'image/png', data: '' }, 0)).toBeNull();
-    expect(fileFromPick(null, 0)).toBeNull();
-    expect(fileFromPick({ name: '../../etc/<x>.png', type: 'image/png', data: png }, 0)?.name).toBe('....etcx.png');
+  it('media.pick: an oversized or malformed photo is never decoded into a File, and says why', () => {
+    expect(fileFromPick({ type: 'image/png', data: 'A'.repeat(Math.ceil((MAX_PICK_BYTES * 4) / 3) + 16) }, 0)).toBe('too_big');
+    expect(fileFromPick({ type: 'image/png', data: '%%%not base64' }, 0)).toBe('unreadable');
+    expect(fileFromPick({ type: 'image/png', data: '' }, 0)).toBe('unreadable');
+    expect(fileFromPick({ type: 'image/heic', data: png }, 0)).toBe('unreadable');
+    expect(fileFromPick(null, 0)).toBe('unreadable');
+    expect((fileFromPick({ name: '../../etc/<x>.png', type: 'image/png', data: png }, 0) as File).name).toBe('....etcx.png');
+  });
+
+  it('media.pick: photos the Studio refuses come back as reasons, in one line of house words', async () => {
+    const huge = 'A'.repeat(Math.ceil((MAX_PICK_BYTES * 4) / 3) + 16);
+    app(['media.pick'], { 'media.pick': reply('success', { files: [{ type: 'image/png', data: huge }] }) });
+    await startAppBridge();
+    await expect(pickImagesFromApp({ source: 'library', max: 3 })).resolves.toEqual({ status: 'picked', files: [], refused: ['too_big'] });
+    expect(pickRefusedLine(['too_big'])).toBe('That photo is over 15 MB — choose a smaller one.');
+    expect(pickRefusedLine(['unreadable'])).toBe('That photo couldn’t be opened — choose a JPG, PNG or WebP.');
+    expect(pickRefusedLine(['unreadable', 'too_big'])).toBe('2 photos couldn’t come along — use JPG, PNG or WebP photos under 15 MB.');
+    expect(pickRefusedLine([])).toBeNull();
+    // An app that answers success with no photo at all is the same as cancelling.
+    resetAppBridgeForTests();
+    app(['media.pick'], { 'media.pick': reply('success', { files: [] }) });
+    await startAppBridge();
+    await expect(pickImagesFromApp({ source: 'library', max: 3 })).resolves.toEqual({ status: 'none' });
   });
 
   it('mic.request: granted and not offered go on; denied stops', async () => {

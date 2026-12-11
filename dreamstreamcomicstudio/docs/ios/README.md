@@ -87,7 +87,8 @@ On the first-party Studio main frame, each request carries an ID and completes o
 
 **Wire format (shipped in IOS-1).** The handler is `dsBridge`, registered as a `WKScriptMessageHandlerWithReply`. The
 page posts `{v:1, id, type, ...payload}`; the reply is `{v:1, id, status, ...data}` with the request's `id`. A reply
-that is not a Promise, a rejection, another shape or another `id` counts as `unavailable`, as does no reply before the
+that is not a Promise, a rejection, another shape (including one without `v: 1` or without the `id`) or another `id`
+counts as `unavailable`, as does no reply before the
 page's own deadline (3 s for `bridge.hello` and `app.context`, 2 s for `haptics.play`, 30 s for `auth.handoff`, 2 min
 for `mic.request`, 10 min for `media.pick` and `share.open`). The page says `bridge.hello` once per load and reads
 `app.context` once if offered; an action that answers `unavailable` is not asked again on that page. Pages under `/c/`
@@ -105,9 +106,11 @@ and `/share/` never post to `dsBridge`.
 
 Links the Studio opens with `target="_blank"` (a top-up provider page) and `mailto:` links (a governed person's "Ask
 for a top-up") need the app to hand them to Safari and Mail. With `buyOnWeb` false or no `app.context`, the Studio shows
-no top-up link at all. The web half is described in [features/ios-app-bridge.md](../features/ios-app-bridge.md).
+no top-up link at all (credit cards, Settings → API keys and the provider balance alike). A `media.pick` photo the
+Studio cannot take (not JPEG, PNG or WebP, or over 15 MB) is refused with a line saying why; the others still come. The
+web half is described in [features/ios-app-bridge.md](../features/ios-app-bridge.md).
 
-**Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff.
+**Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff. The Studio asks only on a page that started signed out: a sign-out on a signed-in page (Sign out, Delete my account, a session that ended) never asks the app to sign it straight back in, and after the web Studio's own Sign out it keeps a hold in its website data (`ds.appSignedOut`) and shows its sign-in page on later pages too, until someone signs in there or native sign-out clears the data.
 
 **Foreground recovery.** The embedded Studio owns its stream while visible. For a native progress screen, restore the last state and read the project once on foreground. If work is live, use `URLSession.bytes(for:)` to consume server-sent events from `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Treat background cancellation as normal and leave the original action running. Acceptance check: background during an approved draw, return, and see the same draw finish with one charge.
 

@@ -13,6 +13,7 @@ import { ExternalLink, RefreshCw, Wallet } from 'lucide-react';
 import { formatUsd } from '../../shared/comic/models';
 import { getProviderDef } from '../../shared/providers';
 import { keyBalanceView, useKeyBalance } from '../../services/keyBalance';
+import { buyLinksAllowed, useAppBridge } from '../../services/appBridge';
 import { cn } from '../../lib/utils';
 import { Button } from '../ds';
 import { FOCUS_RING, INK, MUTED, SECTION_CARD, TEXT_2XL } from '../chat/studioDesign';
@@ -21,6 +22,8 @@ const FUNDS_URL = getProviderDef('openrouter')?.fundsUrl ?? 'https://openrouter.
 
 export function KeyBalancePanel({ ownerId }: { ownerId: string }) {
   const balance = useKeyBalance(ownerId);
+  // Inside the iOS app, Add funds shows only where the app's storefront allows buying on the web (owner decision 27).
+  const buyLinks = buyLinksAllowed(useAppBridge());
   if (!balance.scope) return null;
   const report = balance.report;
   const view = keyBalanceView(report);
@@ -70,12 +73,17 @@ export function KeyBalancePanel({ ownerId }: { ownerId: string }) {
       )}
       {facts.length > 0 && <p className={cn('mt-2 text-xs tabular-nums', MUTED)}>{facts.join(' · ')}</p>}
       <p className={cn('mt-2 text-xs', MUTED)}>
-        Comic Studio checks this before a paid step starts and stops a drawing run if the key runs out, so nothing more is charged.{' '}
-        <a href={FUNDS_URL} target="_blank" rel="noreferrer" className={cn('inline-flex items-center gap-1 font-semibold underline underline-offset-2', INK, FOCUS_RING)}>
-          Add funds
-          <ExternalLink aria-hidden className="size-3" />
-          <span className="sr-only">(opens OpenRouter in a new tab)</span>
-        </a>
+        Comic Studio checks this before a paid step starts and stops a drawing run if the key runs out, so nothing more is charged.
+        {buyLinks && (
+          <>
+            {' '}
+            <a href={FUNDS_URL} target="_blank" rel="noreferrer" className={cn('inline-flex items-center gap-1 font-semibold underline underline-offset-2', INK, FOCUS_RING)}>
+              Add funds
+              <ExternalLink aria-hidden className="size-3" />
+              <span className="sr-only">(opens OpenRouter in a new tab)</span>
+            </a>
+          </>
+        )}
       </p>
     </section>
   );

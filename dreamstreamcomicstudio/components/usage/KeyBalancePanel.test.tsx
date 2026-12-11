@@ -6,6 +6,7 @@ import type { ProviderBalanceReport } from '../../shared/providerBalances';
 import { checkPersonalProviderBalance } from '../../services/accountProviderUsage';
 import { getProviderKeyValue } from '../../services/apiKeys';
 import { __resetKeyBalanceForTests, seedKeyBalance } from '../../services/keyBalance';
+import { resetAppBridgeForTests, startAppBridge } from '../../services/appBridge';
 import { KeyBalancePanel } from './KeyBalancePanel';
 import { PersonalProviderBalance } from './ProviderActivity';
 
@@ -86,6 +87,48 @@ describe('the OpenRouter balance in Settings', () => {
     // The DS Button's own invalid-state edge (aria-invalid only) is not colour on the money.
     const markup = container.innerHTML.replace(/aria-\[invalid=true\]:[^\s"]+/g, '');
     expect(markup).not.toMatch(/--ds-(?:hue|spark|success|warning|danger)|text-(?:red|amber|green)-/);
+  });
+});
+
+// IOS-1 (owner decision 27): inside the DreamStream iOS app, Add funds shows only where the app says its storefront
+// allows buying on the web; outside the app it always shows (the test above).
+describe('Add funds inside the DreamStream iOS app', () => {
+  const installApp = (context: Record<string, unknown> | null) => {
+    resetAppBridgeForTests();
+    const postMessage = (m: { id: string; type: string }) =>
+      Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 1, actions: context ? ['app.context'] : [] }
+          : { v: 1, id: m.id, status: 'success', ...context }
+      );
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+  };
+  afterEach(() => {
+    delete (window as unknown as { webkit?: unknown }).webkit;
+    resetAppBridgeForTests();
+  });
+
+  it('is hidden without buyOnWeb (or before the app has said), and shows where the storefront allows it', async () => {
+    seedKeyBalance(reading());
+    for (const context of [null, { surface: 'studio', buyOnWeb: false }]) {
+      installApp(context);
+      await act(async () => {
+        await startAppBridge();
+      });
+      const { unmount } = render(<KeyBalancePanel ownerId="owner-synthetic" />);
+      expect(screen.getByText('$12.40')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Add funds/ })).toBeNull();
+      unmount();
+    }
+    installApp({ surface: 'studio', buyOnWeb: true });
+    // Before app.context answers: no link yet.
+    const { unmount } = render(<KeyBalancePanel ownerId="owner-synthetic" />);
+    expect(screen.queryByRole('link', { name: /Add funds/ })).toBeNull();
+    await act(async () => {
+      await startAppBridge();
+    });
+    expect(screen.getByRole('link', { name: /Add funds/ })).toHaveAttribute('href', 'https://openrouter.ai/settings/credits');
+    unmount();
   });
 });
 

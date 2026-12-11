@@ -14,7 +14,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { COMICS_ORIGIN } from './productHost';
-import { appBridgePort as handlerPort, type AppBridgePort } from './appHost';
+import { appBridgePort as handlerPort, signedOutInApp, type AppBridgePort } from './appHost';
 import { SIGN_IN_NONCE_PARAM, markSignInStarted } from './pendingSignIn';
 import { comicsHandoffPathFor } from '../shared/comicsHandoff';
 
@@ -78,8 +78,9 @@ export const readReply = (value: unknown, id: string): BridgeResult => {
   }
   if (!reply || typeof reply !== 'object' || Array.isArray(reply)) return UNAVAILABLE;
   const { v, id: replyId, status, ...data } = reply as Record<string, unknown>;
-  if (v !== undefined && v !== APP_BRIDGE_VERSION) return UNAVAILABLE;
-  if (replyId !== undefined && replyId !== id) return UNAVAILABLE;
+  // The wire format (README § 3.1): `{v:1, id, status, ...}`, with this request's own id. A reply without either is
+  // not one, whatever its status says.
+  if (v !== APP_BRIDGE_VERSION || replyId !== id) return UNAVAILABLE;
   if (typeof status !== 'string' || !STATUSES.has(status)) return UNAVAILABLE;
   return { status: status as BridgeStatus, data };
 };
@@ -301,7 +302,9 @@ export type AppSignInResult = 'navigating' | 'skipped' | 'failed';
  * The signed-out Studio inside the app asks the app to sign it in (`auth.handoff`): it records its own sign-in nonce
  * (services/pendingSignIn, the same record every emailed link uses), sends it with the page it is on, and opens the
  * one-time link the app returns, whose callback then signs in without a confirm step because the nonce matches. At most
- * once per page load and once per ten minutes per tab; anything but a good link leaves the normal sign-in in place.
+ * once per page load and once per ten minutes per tab, never after the person signed out here (appHost
+ * `signedOutInApp`), and App asks only on a page that started signed out; anything but a good link leaves the normal
+ * sign-in in place.
  */
 export const signInFromApp = async (
   opts: { location?: Pick<Location, 'origin' | 'pathname' | 'search'>; navigate?: (url: string) => void; now?: number } = {}
@@ -309,7 +312,8 @@ export const signInFromApp = async (
   const location = opts.location ?? (typeof window === 'undefined' ? undefined : window.location);
   const now = opts.now ?? Date.now();
   if (!location || location.origin !== COMICS_ORIGIN || !appBridgePort()) return 'skipped';
-  if (triedRecently(now)) return 'skipped';
+  // The person signed out of the Studio in this web view: it stays signed out until they sign in here.
+  if (signedOutInApp() || triedRecently(now)) return 'skipped';
   const bridge = await startAppBridge();
   if (!bridge.actions.has('auth.handoff')) return 'skipped';
   // Without a stamp a failure could ask again on every load: no stamp, no automatic hand-off.
@@ -332,32 +336,55 @@ export const MAX_PICK_BYTES = 15 * 1024 * 1024;
 
 const EXTENSION: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
-/** A picked photo from the app's reply (`{name, type, data: base64}`), or null when it is not one the Studio takes. */
-export const fileFromPick = (entry: unknown, index: number): File | null => {
-  if (!entry || typeof entry !== 'object') return null;
+/** Why a photo the app sent did not come along: larger than MAX_PICK_BYTES, or not a JPEG, PNG or WebP it could read. */
+export type PickRefusal = 'too_big' | 'unreadable';
+
+/**
+ * A picked photo from the app's reply (`{name, type, data: base64}`) as a File, or why the Studio does not take it. An
+ * oversized photo is refused before it is decoded.
+ */
+export const fileFromPick = (entry: unknown, index: number): File | PickRefusal => {
+  if (!entry || typeof entry !== 'object') return 'unreadable';
   const { name, type, data } = entry as Record<string, unknown>;
-  if (typeof type !== 'string' || !PICK_TYPES.has(type) || typeof data !== 'string' || !data) return null;
+  if (typeof type !== 'string' || !PICK_TYPES.has(type) || typeof data !== 'string' || !data) return 'unreadable';
   // base64 is 4 characters per 3 bytes: refuse an oversized photo before decoding it.
-  if (Math.floor((data.length * 3) / 4) > MAX_PICK_BYTES + 3) return null;
+  if (Math.floor((data.length * 3) / 4) > MAX_PICK_BYTES + 3) return 'too_big';
   let bytes: Uint8Array;
   try {
     const binary = atob(data);
     bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   } catch {
-    return null;
+    return 'unreadable';
   }
-  if (!bytes.length || bytes.length > MAX_PICK_BYTES) return null;
+  if (!bytes.length) return 'unreadable';
+  if (bytes.length > MAX_PICK_BYTES) return 'too_big';
   const safeName = typeof name === 'string' ? name.replace(/[^\w .()-]/g, '').trim().slice(0, 80) : '';
   return new File([bytes], safeName || `photo-${index + 1}.${EXTENSION[type]}`, { type });
 };
 
-export type PickOutcome = { status: 'picked'; files: File[] } | { status: 'none' } | { status: 'fallback' };
+/**
+ * One line for the photos the app sent that could not come along, in the house words of the web pickers' own refusals
+ * (refs/downscale PREPARE_COPY), or null when every photo came. The composer and the drawing tray show it where they
+ * show their own notices, so a refused photo is never a silent no.
+ */
+export const pickRefusedLine = (refused: readonly PickRefusal[]): string | null => {
+  if (!refused.length) return null;
+  const mb = Math.round(MAX_PICK_BYTES / 1024 / 1024);
+  if (refused.length > 1) return `${refused.length} photos couldn’t come along — use JPG, PNG or WebP photos under ${mb} MB.`;
+  return refused[0] === 'too_big' ? `That photo is over ${mb} MB — choose a smaller one.` : 'That photo couldn’t be opened — choose a JPG, PNG or WebP.';
+};
+
+/**
+ * `picked`: the photos the Studio takes, and why any others did not come (`files` may be empty when none could).
+ * `none`: the person cancelled or said no. `fallback`: the app could not.
+ */
+export type PickOutcome = { status: 'picked'; files: File[]; refused: PickRefusal[] } | { status: 'none' } | { status: 'fallback' };
 
 /**
  * The app's photo picker or camera (`media.pick`), for a Studio control that asked `bridgeOffers('media.pick')` in its
- * tap. `none`: the person cancelled or said no (nothing more happens); `fallback`: the app could not, so the control
- * opens today's file picker (and does so from now on).
+ * tap. `none`: nothing more happens; `picked`: the control adds `files` and says `pickRefusedLine(refused)` when there
+ * is one; `fallback`: the control opens today's file picker (and does so from now on).
  */
 export const pickImagesFromApp = async (opts: { source: 'library' | 'camera'; max: number }): Promise<PickOutcome> => {
   const max = Math.max(1, Math.min(20, Math.floor(opts.max)));
@@ -368,8 +395,15 @@ export const pickImagesFromApp = async (opts: { source: 'library' | 'camera'; ma
     return { status: 'fallback' };
   }
   const entries = Array.isArray(reply.data.files) ? reply.data.files.slice(0, max) : [];
-  const files = entries.map(fileFromPick).filter((f): f is File => !!f);
-  return files.length ? { status: 'picked', files } : { status: 'none' };
+  if (!entries.length) return { status: 'none' };
+  const files: File[] = [];
+  const refused: PickRefusal[] = [];
+  entries.forEach((entry, index) => {
+    const read = fileFromPick(entry, index);
+    if (typeof read === 'string') refused.push(read);
+    else files.push(read);
+  });
+  return { status: 'picked', files, refused };
 };
 
 // ── mic.request ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -22,10 +22,15 @@ agreed below. [Web half](../features/ios-app-bridge.md)
   own `sn` and `path`, and opens the URL you return only if it is the comics `/auth/callback` with that same `sn`.
   Refuse once (any non-`success`): the Studio shows its sign-in page, not the landing, and does not ask again in that
   tab for ten minutes.
+- **Sign-out check.** Sign in through the hand-off, then tap Sign out in the Studio's account menu: the Studio shows its
+  sign-in page and sends no `auth.handoff`, then or after the web view reloads, until someone signs in there. Your own
+  sign-out clears the web view's website data, so the next account gets a fresh hand-off.
+- **Replies.** Every reply carries `v: 1` and the request's `id`; one without either is read as `unavailable`.
 - **Storefront.** Send `app.context` with `buyOnWeb: true` only on the US storefront. Without it the Studio shows no
   top-up link inside the app. Two links need native handling: a `target="_blank"` top-up provider page (open in
   Safari) and a governed person's `mailto:` "Ask for a top-up" (open in Mail).
-- **Photos.** Return JPEG, PNG or WebP (HEIC as JPEG), 15 MB each at most, no more than `max`. `cancelled` adds nothing.
+- **Photos.** Return JPEG, PNG or WebP (HEIC as JPEG), 15 MB each at most, no more than `max`; any other photo is
+  refused with a line saying why. `cancelled` adds nothing.
   `unavailable` makes the Studio use the web view's file picker from then on; that first fallback may need a second tap,
   because the tap's user activation went to the bridge request.
 - **Question for iOS.** Should `haptics.play` take more styles than `selection`? The web sends only `selection` today.

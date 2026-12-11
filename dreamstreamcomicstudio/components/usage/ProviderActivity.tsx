@@ -5,6 +5,7 @@ import { getProviderDef } from '../../shared/providers';
 import { PROVIDER_BALANCE_CAPABILITIES, type ProviderBalanceReport } from '../../shared/providerBalances';
 import { fetchAccountProviderUsage, checkPersonalProviderBalance } from '../../services/accountProviderUsage';
 import { keyBalanceFor, seedKeyBalance, subscribeKeyBalance, useOwnKeyScope } from '../../services/keyBalance';
+import { buyLinksAllowed, useAppBridge } from '../../services/appBridge';
 import { ALL_PROVIDERS, PROVIDER_META, type ApiKeyProvider } from '../../services/apiKeys';
 import { Button } from '../ds';
 import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, SECTION_CARD } from '../chat/studioDesign';
@@ -121,6 +122,10 @@ export function PersonalProviderBalance({ ownerId, provider, hasKey, enabled, sc
   }, [scope]);
   const capability = PROVIDER_BALANCE_CAPABILITIES[provider];
   const dashboardOnly = capability === 'dashboard';
+  // The dashboard link goes to the provider's billing page, a top-up page: inside the iOS app only where its storefront
+  // allows buying on the web (owner decision 27); elsewhere in the app it opens the provider's own console instead.
+  const buyLinks = buyLinksAllowed(useAppBridge());
+  const dashboardUrl = (buyLinks ? getProviderDef(provider)?.fundsUrl : null) ?? PROVIDER_META[provider].keysUrl;
   // OpenRouter: the one reading the balance panel above and the studio header share (services/keyBalance.ts), so a
   // "Check now" there shows here too instead of an older saved figure beside a newer one.
   const ownScope = useOwnKeyScope();
@@ -175,7 +180,7 @@ export function PersonalProviderBalance({ ownerId, provider, hasKey, enabled, sc
         <ProviderReading report={current} />
       </div>}
       {view?.notice && <p role="status" className={`text-xs ${MUTED}`}>{view.notice}</p>}
-      {dashboardOnly && <a href={getProviderDef(provider)?.fundsUrl ?? PROVIDER_META[provider].keysUrl} target="_blank" rel="noreferrer" className={`inline-block text-xs font-semibold underline underline-offset-2 ${INK} ${FOCUS_RING}`}>Open provider dashboard</a>}
+      {dashboardOnly && <a href={dashboardUrl} target="_blank" rel="noreferrer" className={`inline-block text-xs font-semibold underline underline-offset-2 ${INK} ${FOCUS_RING}`}>Open provider dashboard</a>}
     </section>
   );
 }

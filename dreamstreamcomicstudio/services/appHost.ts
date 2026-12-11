@@ -2,7 +2,8 @@
 //
 // The app runs the Comic Studio and the public reader in a WKWebView and registers one WebKit message handler,
 // `dsBridge`, on it. Its presence is the only signal: nothing here writes a global, adds a listener or asks the app
-// anything. Outside the app every function here answers "no" at once. Kept tiny on purpose: the sign-in page and App
+// anything. Outside the app every function here answers "no" at once (the sign-out hold below is only ever written
+// inside it). Kept tiny on purpose: the sign-in page and App
 // read it on every page's first load; everything else (the requests, their timeouts, the actions) is in
 // services/appBridge.ts, loaded only where it is needed.
 
@@ -28,6 +29,38 @@ export const appBridgePort = (): AppBridgePort | null => {
 
 /** True inside the DreamStream app's web view (the Studio or an embedded reader). */
 export const inAppWebView = (): boolean => appBridgePort() !== null;
+
+/**
+ * Set when the person signs out of the web Studio inside the app. The Studio then stays signed out, on this page and
+ * the next ones, instead of asking the app to sign it straight back in (`auth.handoff`), until someone signs in here or
+ * the app itself signs out or switches accounts, which clears this web view's data (docs/ios/README.md § 3.1). This web
+ * view's own localStorage; read and written only inside the app.
+ */
+export const APP_SIGNED_OUT_KEY = 'ds.appSignedOut';
+
+export const noteAppSignOut = (): void => {
+  try {
+    window.localStorage.setItem(APP_SIGNED_OUT_KEY, '1');
+  } catch {
+    /* storage unavailable: this page still never asks again (App's own guard) */
+  }
+};
+
+export const forgetAppSignOut = (): void => {
+  try {
+    window.localStorage.removeItem(APP_SIGNED_OUT_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+export const signedOutInApp = (): boolean => {
+  try {
+    return window.localStorage.getItem(APP_SIGNED_OUT_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 /** The bridge client itself, loaded on demand (never in a page's first load). */
 export const loadAppBridge = () => import('./appBridge');

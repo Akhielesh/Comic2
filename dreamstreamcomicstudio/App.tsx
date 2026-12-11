@@ -89,7 +89,7 @@ import { openLiveApp } from './services/liveLink';
 import { mainFrontPageUrl } from './services/productHost';
 import { useMemberHint } from './hooks/useMemberHint';
 import { safeNext } from './services/safeNext';
-import { inAppWebView, loadAppBridge } from './services/appHost';
+import { forgetAppSignOut, inAppWebView, loadAppBridge, noteAppSignOut, signedOutInApp } from './services/appHost';
 import { useAuthLinkCallback } from './hooks/useAuthLinkCallback';
 import { layerMark } from './components/comicstudio/mobile/layerHandoff';
 import type { AppNav } from './services/appHistory';
@@ -490,7 +490,10 @@ const App: React.FC = () => {
   // Inside the DreamStream iOS app (Studio bridge v1, docs/features/ios-app-bridge.md): say hello to the app once, and
   // when the Studio opens signed out, ask the app to sign it in (auth.handoff) instead of showing the landing. While it
   // asks, the loader says so; a hand-off that is refused or fails leaves the normal sign-in page, and it is never asked
-  // again on this page (nor more than once in ten minutes in this tab), so it can never loop. Outside the app: nothing.
+  // again on this page (nor more than once in ten minutes in this tab), so it can never loop. Only a page that started
+  // signed out asks: once someone is signed in here, a signed-out Studio is their own doing (Sign out, Delete my
+  // account, a session that ended) and never a cue to sign straight back in; after a Sign out (handleSignedOut) later
+  // pages in this web view do not ask either, until someone signs in here again. Outside the app: nothing.
   const [appSignIn, setAppSignIn] = useState<'idle' | 'asking'>('idle');
   const appSignInAsked = useRef(false);
   useEffect(() => {
@@ -498,10 +501,21 @@ const App: React.FC = () => {
     void loadAppBridge().then((bridge) => bridge.startAppBridge()).catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (authLoading || user || appSignInAsked.current || !comicsHost.active || publicComicRoute || !inAppWebView()) return;
+    if (authLoading || !inAppWebView()) return;
+    if (user) {
+      appSignInAsked.current = true;
+      forgetAppSignOut();
+      return;
+    }
+    if (appSignInAsked.current || !comicsHost.active || publicComicRoute) return;
     const path = window.location.pathname.replace(/\/+$/, '');
     if (path === '/auth/callback' || path.startsWith('/share/')) return;
     appSignInAsked.current = true;
+    if (signedOutInApp()) {
+      // Signed out on purpose in this web view: its own sign-in page, never the app's account behind the person's back.
+      setCurrentView((view) => (view === 'home' ? 'auth' : view));
+      return;
+    }
     setAppSignIn('asking');
     void loadAppBridge()
       .then((bridge) => bridge.signInFromApp())
@@ -1327,7 +1341,11 @@ const App: React.FC = () => {
     authLink.reset();
     setPendingReaderTarget(null);
     setPendingStudioTarget(null);
-    setCurrentView('home');
+    // Inside the iOS app the sign-out stays one (the Studio never asks the app to sign it straight back in, on this page
+    // or the next) and a signed-out Studio is its sign-in page, not the marketing landing.
+    const inApp = inAppWebView();
+    if (inApp) noteAppSignOut();
+    setCurrentView(inApp ? 'auth' : 'home');
     clearReaderUrlParams();
   };
 

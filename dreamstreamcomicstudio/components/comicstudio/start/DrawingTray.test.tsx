@@ -225,6 +225,32 @@ describe('DrawingTray inside the DreamStream app', () => {
     expect(click).not.toHaveBeenCalled();
   });
 
+  it('a picture the app sends that the tray cannot take is named in the notice line, never dropped in silence', async () => {
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    install({
+      status: 'success',
+      files: [
+        { name: 'sketch.png', type: 'image/png', data: PNG_1PX },
+        { name: 'scan.heic', type: 'image/heic', data: PNG_1PX }
+      ]
+    });
+    await bridge.startAppBridge();
+    render(<Harness d={deps()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('sketch.png'));
+    expect(screen.getByRole('status')).toHaveTextContent('That photo couldn’t be opened — choose a JPG, PNG or WebP.');
+    cleanup();
+    // None it can take: the line alone, and no tile.
+    bridge.resetAppBridgeForTests();
+    install({ status: 'success', files: [{ name: 'scan.heic', type: 'image/heic', data: PNG_1PX }] });
+    await bridge.startAppBridge();
+    render(<Harness d={deps()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('That photo couldn’t be opened — choose a JPG, PNG or WebP.'));
+    expect(screen.queryByRole('list', { name: 'Your drawings' })).toBeNull();
+  });
+
   it('outside the app the file picker opens in the same tap', () => {
     const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
     render(<Harness d={deps()} />);

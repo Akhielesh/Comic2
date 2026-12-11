@@ -114,7 +114,7 @@ import { useTypingHelp } from '../typing/useTypingHelp';
 import { useTypingHelpOn } from '../typing/useTypingHelpOn';
 import { protectedWordsOf } from '../typing/typingHelp';
 import { TypingHelpRow } from '../typing/TypingHelpRow';
-import { bridgeOffers, pickImagesFromApp } from '../../../services/appBridge';
+import { bridgeOffers, pickImagesFromApp, pickRefusedLine } from '../../../services/appBridge';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
 
@@ -1710,7 +1710,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
 
   /** A row of the attach sheet (44 px, 48 on touch); picking it opens the native picker in the same tap. */
   // Photos: inside the iOS app, its own photo picker or camera when it offers one (Studio bridge `media.pick`), else the
-  // file picker exactly as before. Cancelling there adds nothing; an app that cannot hands over to the file picker.
+  // file picker exactly as before. Cancelling there adds nothing; a photo the Studio cannot take is named in the notice
+  // line, as a refused file is here; an app that cannot hands over to the file picker.
   const pickPhotos = (source: 'library' | 'camera') => {
     const input = source === 'camera' ? cameraInputRef : photoInputRef;
     if (!bridgeOffers('media.pick')) {
@@ -1718,8 +1719,14 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       return;
     }
     void pickImagesFromApp({ source, max: MAX_IMAGES }).then((picked) => {
-      if (picked.status === 'picked') void addFiles(picked.files);
-      else if (picked.status === 'fallback') input.current?.click();
+      if (picked.status === 'fallback') {
+        input.current?.click();
+        return;
+      }
+      if (picked.status !== 'picked') return;
+      const refused = pickRefusedLine(picked.refused);
+      if (refused) showNotice(refused);
+      if (picked.files.length) void addFiles(picked.files);
     });
   };
 
