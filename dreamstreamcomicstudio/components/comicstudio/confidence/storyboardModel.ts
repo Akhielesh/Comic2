@@ -11,6 +11,7 @@
 
 import type { ComicDoc, Page, Panel } from '../../../shared/comic/doc';
 import { blueprintPage } from '../../../shared/comic/pageGeometry';
+import { isExtrasSlot } from '../../../shared/comic/book';
 import { hasReadablePage, readerItems, type ReaderItem } from '../reader/readerModel';
 
 /** The HUD's words on a view that holds a page not drawn yet (and on a fully drawn one). */
@@ -25,19 +26,23 @@ export const undrawnPlannedPages = (doc: Pick<ComicDoc, 'pages'>): Page[] =>
 export const storyboardOffered = (doc: Pick<ComicDoc, 'pages'> | null | undefined): boolean => !!doc && undrawnPlannedPages(doc).length > 0;
 
 /**
- * The storyboard's reading order: the cover when it is drawn, then EVERY page in page order. A page with readable art
+ * The storyboard's reading order: the cover when it is drawn, the opening plates, then EVERY page in page order, then the
+ * Extras the reader shows after the story. A page with readable art
  * is the normal reader's own item (its art, its stand-ins, withheld rules); any other page is a storyboard item that
  * carries its blueprint. A page with no panels yet is kept too, so the numbering stays the book's.
  */
 export const storyboardItems = (doc: ComicDoc): ReaderItem[] => {
   const drawn = readerItems(doc);
   const byPage = new Map(drawn.filter((it) => it.kind === 'page' && it.page).map((it) => [it.page!.id, it]));
-  // The cover and the software pages that open the book (Meet the cast) stay where the reader has them.
-  const out: ReaderItem[] = drawn.filter((it) => it.kind === 'cover' || it.kind === 'plate');
+  const extras = (it: ReaderItem) => it.kind === 'plate' && !!it.plate && isExtrasSlot(it.plate);
+  // The cover and the software pages that open the book (Previously…, Meet the cast) stay where the reader has them;
+  // the Extras (PUB-4: alternate covers, sketches, Behind the pages) close it, after the last page, as in the reader.
+  const out: ReaderItem[] = drawn.filter((it) => it.kind === 'cover' || (it.kind === 'plate' && !extras(it)));
   for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
     const item = byPage.get(page.id);
     out.push(item ?? { key: page.id, kind: 'page', label: `Page ${page.n}`, page: blueprintPage(doc, page), storyboard: true });
   }
+  out.push(...drawn.filter(extras));
   return out;
 };
 

@@ -206,6 +206,8 @@ export interface ClipVM {
   continuity: boolean;
   /** w/h for the thumbnail box (aspect-true). */
   ratio: number;
+  /** A section that spans several plates ("Behind the pages"): which one this clip is (0-based). */
+  part?: number;
   qcScore?: number;
   blocked: boolean;
 }
@@ -269,6 +271,7 @@ export function bookClips(doc: ComicDoc): ClipVM[] {
       mismatch: target && slot.drawn ? aspectMismatch(doc, asset) : null,
       continuity: slot.page ? continuityHint(doc, slot.page) : false,
       ratio: slot.plate ? pageRatio(doc) : assetRatio(doc, asset),
+      ...(slot.part ? { part: slot.part } : {}),
       ...(typeof render?.qc?.score === 'number' ? { qcScore: render.qc.score } : {}),
       blocked: !!asset && !canServeToOwner(asset)
     };

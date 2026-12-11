@@ -45,6 +45,7 @@ import { PlateEditor } from './PlateView';
 import { PLATE_LABEL, type PlateKind } from './plates';
 import type { PlateKind as BookPlateKind } from './bookModel';
 import { isExtrasSlot } from '../../../shared/comic/book';
+import { openShareSheet } from '../share/openShare';
 import { AddClip, TimelineClip } from './TimelineClip';
 import { UndoToast, useTimelineEdit } from './UndoToast';
 import { VersionStack } from './VersionStack';
@@ -361,7 +362,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     else if (clip.kind === 'cover') {
       if (clip.versions > 0) openVersions(clip);
       else studio.setTab('pages');
-    } else if (clip.plate && !isExtrasSlot(clip.kind)) setDialog({ kind: 'plate', plate: clip.kind as PlateKind });
+    } else if (clip.plate && isExtrasSlot(clip.kind)) openShareSheet('extras'); // PUB-4: changed in the Share sheet's Extras row
+    else if (clip.plate) setDialog({ kind: 'plate', plate: clip.kind as PlateKind });
   };
   const runAction = (clip: ClipVM, action: ClipAction) => {
     switch (action) {
@@ -402,6 +404,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         return studio.setTab('pages');
       case 'plate_edit':
         return setDialog({ kind: 'plate', plate: clip.kind as PlateKind });
+      case 'extras':
+        return openShareSheet('extras');
       case 'plate_hide':
         if (isExtrasSlot(clip.kind)) return;
         edit.commit([{ op: 'book', patch: plateOffPatch(clip.kind as BookPlateKind, doc.book) }], `${clip.label} hidden`, { label: 'Change book pages' });

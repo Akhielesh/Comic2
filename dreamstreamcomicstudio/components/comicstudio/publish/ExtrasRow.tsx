@@ -8,7 +8,7 @@
 // Free: every change is one release_extras op with Undo; the pictures are checked and copied only when published. A
 // picture that can't go out at the comic's rating is said in one line (readiness.leftOutExtras), never a blocker.
 
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { castPlateMembers } from '../../../shared/comic/finish';
@@ -26,6 +26,8 @@ export interface ExtrasRowProps {
   disabled?: boolean;
   /** Start open (the Gallery). */
   defaultOpen?: boolean;
+  /** Unfold and bring the row into view: the Share sheet opened from a board's Extras clip ("Change the Extras"). */
+  reveal?: boolean;
 }
 
 /** The Extras after one part is switched (pictures: on picks up to 8 in order, off clears the list; stale picks drop). */
@@ -100,9 +102,16 @@ const Picks: React.FC<{ items: ExtraCandidate[]; picked: readonly string[]; urlF
   </ul>
 );
 
-export const ExtrasRow: React.FC<ExtrasRowProps> = ({ studio, doc, view, disabled, defaultOpen = false }) => {
+export const ExtrasRow: React.FC<ExtrasRowProps> = ({ studio, doc, view, disabled, defaultOpen = false, reveal = false }) => {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
+  const rowRef = useRef<HTMLElement>(null);
+  // Asked for (the board's "Change the Extras"): unfold and bring the row into view, even in a sheet already mounted.
+  useEffect(() => {
+    if (!reveal) return;
+    setOpen(true);
+    rowRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [reveal]);
   if (doc.handmade || doc.set) return null;
   const ex = prunedExtras(doc);
   const on = !!ex?.on;
@@ -114,7 +123,7 @@ export const ExtrasRow: React.FC<ExtrasRowProps> = ({ studio, doc, view, disable
   const leftOut = view?.readiness?.leftOutExtras ?? 0;
   const readersSee = on ? readerNotesOf(doc).length : 0;
   return (
-    <section aria-label="Extras" className="min-w-0" data-part="extras-row">
+    <section ref={rowRef} aria-label="Extras" className="min-w-0" data-part="extras-row">
       <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)} className={cn('flex min-h-11 w-full items-center justify-between gap-3 text-left', RADIUS_CONTROL, FOCUS_RING)}>
         <span className="min-w-0 truncate text-[14px] text-[var(--ds-ink)]">
           <span className={cn(OVERLINE, 'mr-1.5')}>Extras</span> {extrasSummary(doc)}

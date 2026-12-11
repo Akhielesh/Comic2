@@ -36,6 +36,26 @@ describe('the Extras row', () => {
     expect(covers.querySelectorAll('button[aria-pressed="true"]')).toHaveLength(1);
   });
 
+  it('opened from the board ("Change the Extras") it unfolds and comes into view; the Gallery opens it without scrolling', () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const studio = { patch: vi.fn(), urlFor: () => 'data:,' } as never;
+      const { rerender } = render(<ExtrasRow studio={studio} doc={extrasDoc()} />);
+      const toggle = screen.getByRole('button', { name: /Extras/ });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      rerender(<ExtrasRow studio={studio} doc={extrasDoc()} reveal />);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(scroll).toHaveBeenCalledTimes(1);
+      scroll.mockClear();
+      render(<ExtrasRow studio={studio} doc={extrasDoc()} defaultOpen />);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('is not offered for a handmade book', () => {
     const { container } = render(<ExtrasRow studio={{ patch: vi.fn(), urlFor: () => '' } as never} doc={{ ...extrasDoc(), handmade: {} as ComicDoc['handmade'] }} defaultOpen />);
     expect(container.innerHTML).toBe('');

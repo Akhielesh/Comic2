@@ -9,6 +9,12 @@ import { RADIUS_PANEL } from '../../chat/studioDesign';
 /** The strip's height in px (three lines of a note and its page label). */
 export const CREATOR_NOTE_STRIP = 96;
 
+/**
+ * The strip the stage gives up while the reader shows the notes: the same on every page of the book (a page without a
+ * note leaves it empty), so turning a page never resizes the art. None while the notes are off or the book has none.
+ */
+export const noteStripHeight = (shown: boolean, notesInBook: number): number => (shown && notesInBook > 0 ? CREATOR_NOTE_STRIP : 0);
+
 export interface ShownNote {
   pageId: string;
   n: number;

@@ -74,8 +74,9 @@ export interface ShareSheetProps {
   open: boolean;
   onClose(): void;
   /** 'library': open on the Library choice (the premiere End card's "Publish to the Library"), as a tap on
-   *  "Library + link" would: a young creator's grown-up check and a live comic's ask-first still come first. */
-  start?: 'library';
+   *  "Library + link" would: a young creator's grown-up check and a live comic's ask-first still come first.
+   *  'extras': open with the Extras row unfolded (PUB-4: a board's Extras clip, "Change the Extras"). */
+  start?: 'library' | 'extras';
 }
 
 type Layout = 'bottom' | 'side' | 'dialog' | 'wide';
@@ -525,7 +526,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const extrasPart = () =>
     suspended ? null : (
       <React.Suspense fallback={null}>
-        <ExtrasRow studio={studio} doc={doc} view={view} disabled={busy} />
+        <ExtrasRow studio={studio} doc={doc} view={view} disabled={busy} reveal={start === 'extras'} />
       </React.Suspense>
     );
   const lookPart = () =>

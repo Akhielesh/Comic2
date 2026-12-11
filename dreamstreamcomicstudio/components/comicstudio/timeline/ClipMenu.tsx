@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Copy,
   Crop,
   EyeOff,
@@ -46,7 +47,8 @@ export type ClipAction =
   | 'cover_redesign'
   | 'cover_text'
   | 'plate_edit'
-  | 'plate_hide';
+  | 'plate_hide'
+  | 'extras';
 
 export interface ClipMenuItem {
   action: ClipAction;
@@ -87,8 +89,8 @@ export function clipMenuItems(
   const price = opts.price ?? failClosedMoney;
   const writeUsd = opts.writeUsd ?? planUsd(1, false);
   const busyReason = clip.busy ? `${clip.label} is still drawing — wait for it to finish.` : undefined;
-  // PUB-4: the Extras' plates are chosen in the Publish sheet's Extras row, not here.
-  if (clip.plate && isExtrasSlot(clip.kind)) return [];
+  // PUB-4: the Extras' plates are chosen in the Publish sheet's Extras row: their one item opens it there.
+  if (clip.plate && isExtrasSlot(clip.kind)) return [{ action: 'extras', label: 'Change the Extras', meta: 'Free', icon: icon(BookOpen) }];
   if (clip.plate) {
     return [
       {
