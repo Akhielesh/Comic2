@@ -83,28 +83,40 @@ struct DreamStreamLibrary: View {
                 .accessibilityIdentifier("library.toolbar.openShared")
                 .keyboardShortcut("o", modifiers: [.command, .shift])
             }
-            let stackActions = typeSize >= .xxLarge
-            let layout = stackActions
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
-            layout {
-                Text("Library")
-                    .font(.system(size: mastheadSize, weight: .black, design: .serif))
-                    .tracking(-2)
-                    .accessibilityAddTraits(.isHeader)
-                if !stackActions { Spacer(minLength: 0) }
-                Button(action: onCreate) {
-                    Label("Create comic", systemImage: "square.and.pencil")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .overlay { RoundedRectangle(cornerRadius: 5).stroke(ink.opacity(0.42), lineWidth: 1) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    libraryTitle.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    createComicButton.fixedSize(horizontal: true, vertical: false)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("library.create")
+                VStack(alignment: .leading, spacing: 4) {
+                    libraryTitle
+                    createComicButton
+                }
             }
             Rectangle().fill(ink).frame(height: 2).padding(.top, 7)
         }
+    }
+
+    private var libraryTitle: some View {
+        Text("Library")
+            .font(.system(size: mastheadSize, weight: .black, design: .serif))
+            .tracking(-2)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var createComicButton: some View {
+        Button(action: onCreate) {
+            Label("Create comic", systemImage: "square.and.pencil")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .overlay { RoundedRectangle(cornerRadius: 5).stroke(ink.opacity(0.42), lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("library.create")
     }
 
     @ViewBuilder private func catalog(width: CGFloat) -> some View {
