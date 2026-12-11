@@ -33,6 +33,10 @@
 // every panel opens its Panel sheet), and each panel's Camera <details> in the editor is one "Camera, mood and people"
 // button that opens the Panel sheet. Pinned by layout/PanelFixes.test.tsx, layout/direct/DirectPanel.test.tsx and
 // board/PageEditor.test.tsx.
+//
+// VIS-5 (deliberate, flag-independent, refreshed): the Lettering gallery's tiles letter this page's own lines over its
+// art (PresetGallery `sample`) instead of the built-in sample. Pinned by layout/direct/vis5.test.tsx and
+// board/PageEditor.letteringStyle.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

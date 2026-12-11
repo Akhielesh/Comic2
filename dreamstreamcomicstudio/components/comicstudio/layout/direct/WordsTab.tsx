@@ -10,7 +10,9 @@
 //   Move bubbles off faces · Free
 //                     relayout_balloons on this page (free; its Undo is the studio's, VIS-2)
 // Painted-in lettering (format.lettering 'in_art') says so in one line and shows nothing to tap. The big-picture variant
-// shows four big style cards and the page, nothing else. No colour, no price: every control here is free.
+// shows four big style cards and the page, nothing else. On a phone the styles are one sideways row (PresetGallery's
+// chips), so Text size and Move bubbles off faces stay in reach. A translated edition (the page editor's language
+// switch) shows the styles but leaves them to the original language. No colour, no price: every control here is free.
 
 import React, { useMemo, useState } from 'react';
 import type { ComicDoc, Page } from '../../../../shared/comic/doc';
@@ -26,6 +28,7 @@ import { GhostButton } from '../../board/ui';
 import { LETTERING_STYLE_UNDO, PresetGallery, SampleArt, pageSampleOf, sampleDocFor } from '../../lettering/PresetGallery';
 import { presetOps } from '../../lettering/styleOps';
 import { useLetteringFontsReady } from '../../lettering/useLetteringFontsReady';
+import { useFormFactor } from '../../mobile/useFormFactor';
 import { fontsForDoc } from '../../../../shared/comic/lettering/fonts';
 import { ChipRadios, type ChipOption } from './tiles';
 
@@ -87,6 +90,7 @@ export interface WordsTabProps {
 }
 
 export const WordsTab: React.FC<WordsTabProps> = ({ studio, doc, page, kid, edition = false }) => {
+  const ff = useFormFactor();
   const [trying, setTrying] = useState<LetteringPresetId | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const sample = useMemo(() => pageSampleOf(studio, doc, page), [studio.urlFor, studio.caps, doc, page]);
@@ -138,6 +142,8 @@ export const WordsTab: React.FC<WordsTabProps> = ({ studio, doc, page, kid, edit
           disabled={edition}
           sample={sample}
           onPreview={preview}
+          // Phones (narrow, or short in landscape): one sideways row. The big-picture variant keeps its four big cards.
+          variant={!kid && (ff.widthClass === 'compact' || ff.heightClass === 'compact') ? 'chips' : 'grid'}
           {...(kid ? { only: KID_STYLE_IDS } : {})}
         />
         {edition && <p className={cn('m-0 mt-1 text-[12px] leading-snug', MUTED)}>The lettering style belongs to the original language. Switch to it to change the style.</p>}

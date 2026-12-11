@@ -42,6 +42,8 @@ export interface DirectPanelProps {
   initialTab?: DirectTab;
   /** Focus the first control when it opens (a sheet or a popover). */
   autoFocus?: boolean;
+  /** A translated edition is shown (the page editor's language switch): Words leaves the lettering style to the original. */
+  edition?: boolean;
 }
 
 const TAB_ICONS: Record<DirectTab, React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
@@ -62,7 +64,7 @@ const typing = (el: EventTarget | null): boolean => {
   return node.isContentEditable || node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT';
 };
 
-export const DirectPanel: React.FC<DirectPanelProps> = ({ studio, pageId, panelId, onPanel, onClose, onOpenPage, initialTab, autoFocus }) => {
+export const DirectPanel: React.FC<DirectPanelProps> = ({ studio, pageId, panelId, onPanel, onClose, onOpenPage, initialTab, autoFocus, edition = false }) => {
   const doc = studio.doc;
   const ff = useFormFactor();
   const prices = useStudioPrices(studio);
@@ -220,7 +222,7 @@ export const DirectPanel: React.FC<DirectPanelProps> = ({ studio, pageId, panelI
           </TabsContent>
           {tabs.includes('words') && (
             <TabsContent value="words">
-              <WordsTab studio={studio} doc={doc} page={page} kid={big} />
+              <WordsTab studio={studio} doc={doc} page={page} kid={big} edition={edition} />
             </TabsContent>
           )}
           {tabs.includes('fix') && (

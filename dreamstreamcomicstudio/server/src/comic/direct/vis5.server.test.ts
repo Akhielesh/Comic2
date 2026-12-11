@@ -12,14 +12,14 @@ import { normalizeDoc, normalizeChangeCard, pageSpecHash, type AssetRef, type Ca
 import { aspectRatioOf } from '../../../../shared/comic/models.js';
 import { partsOf } from '../../../../shared/comic/parts.js';
 import { directEdit } from '../../../../shared/comic/direct/ops.js';
-import { asksRedrawNow, asksToStage, DIRECT_HINT_RE } from '../../../../shared/comic/direct/hint.js';
-import { changeCardOf, pictureVisualOf, pictureWords } from '../../../../shared/comic/direct/pictures.js';
+import { asksAbout, asksRedrawNow, asksToStage, DIRECT_HINT_RE } from '../../../../shared/comic/direct/hint.js';
+import { changeCardOf, pictureVisualOf } from '../../../../shared/comic/direct/pictures.js';
 import { cardSettle } from '../../../../shared/comic/settle.js';
 import { JOB_TIMINGS } from '../jobs.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { buildTurnToolset, createDirectorTurn, optionVisualOf } from '../tools.js';
 import { toolGroups } from '../tools/index.js';
-import { directPanelTool, directToolGroup, redrawChangesTool, DIRECT_RULE } from '../tools/direct.js';
+import { directPanelTool, directToolGroup, redrawChangesTool, DIRECT_RULE, HANDMADE_REFUSAL } from '../tools/direct.js';
 import { checkRenderSafety, onRenderVerdict } from '../safety/index.js';
 import { analyzePageRender } from '../vision.js';
 
@@ -40,24 +40,29 @@ const solid = async (w: number, h: number, rgb: readonly number[]) =>
   `data:image/png;base64,${(await sharp({ create: { width: w, height: h, channels: 3, background: { r: rgb[0], g: rgb[1], b: rgb[2] } } }).png().toBuffer()).toString('base64')}`;
 const BOXES = [{ x: 0, y: 0, w: 1, h: 0.5 }, { x: 0, y: 0.5, w: 0.5, h: 0.5 }, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }];
 
-/** plannedDoc with page 1 drawn, its frames confirmed, current (parts and spec hash), sheets drawn; confirm 'big'. */
-const bookDoc = (): ComicDoc => {
+/** plannedDoc with page 1 (or the first `pages` pages) drawn, frames confirmed, current (parts and spec hash), sheets
+ *  drawn; confirm 'big'. */
+const bookDoc = (pages = 1): ComicDoc => {
   const doc = plannedDoc();
   doc.planStatus = 'approved';
   doc.cast = doc.cast.map((c) => ({ ...c, sheet: { status: 'ready', asset: drawn(`sheet-${c.id}`), history: [] } }));
-  const page = doc.pages[0];
-  const cuts: PanelCuts = { status: 'ok', by: 'user', at: 1, cuts: page.panels.map((p, i) => ({ panelId: p.id, drawn: i + 1, box: BOXES[i] ?? BOXES[0], conf: 1 })) };
-  doc.pages[0] = { ...page, render: { status: 'ready', asset: drawn('p1'), history: [], cuts } };
-  doc.pages[0].render = { ...doc.pages[0].render, parts: partsOf(doc, doc.pages[0]), specHash: pageSpecHash(doc, doc.pages[0]) };
+  for (let i = 0; i < pages; i++) {
+    const page = doc.pages[i];
+    const cuts: PanelCuts = { status: 'ok', by: 'user', at: 1, cuts: page.panels.map((p, k) => ({ panelId: p.id, drawn: k + 1, box: BOXES[k] ?? BOXES[0], conf: 1 })) };
+    doc.pages[i] = { ...page, render: { status: 'ready', asset: drawn(`p${i + 1}`), history: [], cuts } };
+    doc.pages[i].render = { ...doc.pages[i].render, parts: partsOf(doc, doc.pages[i]), specHash: pageSpecHash(doc, doc.pages[i]) };
+  }
   doc.settings = { ...doc.settings, confirm: 'big', bigSpendUsd: 0.5 };
   return doc;
 };
+const handmade = (doc: ComicDoc): ComicDoc => ({ ...doc, handmade: { v: 1 } as unknown as ComicDoc['handmade'] });
 
 const setup = async (doc: ComicDoc = bookDoc(), opts: Parameters<typeof testContext>[1] = {}) => {
   const session = newSession(doc);
   const ctx = testContext(session, opts);
   ctx.assetsFake.generatedSize = { w: W, h: H };
   ctx.assetsFake.files.set(own('p1'), await solid(W, H, [20, 80, 140]));
+  ctx.assetsFake.files.set(own('p2'), await solid(W, H, [60, 120, 40]));
   ctx.imagesFake.behave = async (req) => {
     const w = 200;
     const h = Math.round(w / aspectRatioOf(req.aspect));
@@ -94,6 +99,17 @@ describe('when the direct group is offered', () => {
     expect(on('this one, but scarier', { pageId: 'pg_1', panelN: 2 })).toBe(true);
   });
 
+  it('never on a handmade book (its pages are the child’s), and its tools refuse in words there', async () => {
+    const { ctx } = await setup(handmade(bookDoc()));
+    expect(directToolGroup.when!(ctx, createDirectorTurn({ userText: 'make page 2 panel 1 a close-up' }))).toBe(false);
+    expect(directToolGroup.when!(ctx, createDirectorTurn({ userText: 'x', focus: { pageId: 'pg_1', panelN: 2 } }))).toBe(false);
+    const turn = createDirectorTurn({ userText: 'Make page 1 panel 2 a close-up' });
+    expect(await directPanelTool(ctx, turn).execute({ page: 1, panel: 2, shot: 'close_up', redraw: 'now' })).toBe(HANDMADE_REFUSAL);
+    expect(await redrawChangesTool(ctx, turn).execute({})).toBe(HANDMADE_REFUSAL);
+    expect(P1(ctx.session.doc).panels[1].shot).toBe('medium');
+    expect(ctx.session.doc.gate).toBeNull();
+  });
+
   it('inactive: the toolset, rules and summary are byte for byte what they were without the group', async () => {
     const { ctx } = await setup();
     const turn = createDirectorTurn({ userText: 'draw page 2' });
@@ -116,6 +132,26 @@ describe('when the direct group is offered', () => {
     expect(asksRedrawNow('make it night but don’t redraw yet')).toBe(false);
     expect(asksRedrawNow('make it night, do not redraw yet')).toBe(false);
     expect(DIRECT_HINT_RE.test('give her a big smile')).toBe(true);
+    // A price question, a "should I…?" or a "don't spend / never redraw" is never an ask to spend now.
+    for (const say of [
+      'How much would it cost to redraw my changes?',
+      'What would it cost to redraw everything I changed?',
+      'Should I redraw my changes?'
+    ]) {
+      expect(asksRedrawNow(say), say).toBe(false);
+      expect(asksAbout(say), say).toBe(true);
+    }
+    for (const say of [
+      "Don't spend anything yet, make page 1 panel 2 a close-up",
+      'Don’t spend anything yet, make page 1 panel 2 a close-up',
+      'Never redraw anything without asking me. Make page 1 panel 2 a close-up'
+    ]) {
+      expect(asksRedrawNow(say), say).toBe(false);
+      expect(asksToStage(say), say).toBe(true);
+    }
+    // A polite ask is still an ask; a question beside it that names no change does not undo it.
+    expect(asksRedrawNow('Can you make page 1 panel 2 a close-up?')).toBe(true);
+    expect(asksRedrawNow('Is panel 2 too wide? Make page 1 panel 2 a close-up.')).toBe(true);
   });
 });
 
@@ -189,6 +225,73 @@ describe('direct_panel', () => {
     expect(P1(session.doc).panels[1].shot).toBe('extreme_close_up');
   });
 
+  it('"don’t spend anything yet" with a change stages it, whatever the model passes', async () => {
+    const { session, ctx } = await setup();
+    const turn = createDirectorTurn({ userText: "Don't spend anything yet, make page 1 panel 2 a close-up" });
+    const out = String(await directPanelTool(ctx, turn).execute({ page: 1, panel: 2, shot: 'close_up', redraw: 'now' }));
+    expect(out).toMatch(/^Close-up on panel 2\. Staged, free: it waits in the Redraw tray/);
+    expect(session.doc.gate).toBeNull();
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+  });
+
+  it('one turn starts ONE direct-ask redraw: a second panel on another page waits for Approve', async () => {
+    const { session, ctx } = await setup(bookDoc(2));
+    const turn = createDirectorTurn({ userText: 'Make page 1 panel 2 and page 2 panel 1 close-ups' });
+    const first = String(await directPanelTool(ctx, turn).execute({ page: 1, panel: 2, shot: 'close_up', redraw: 'now' }));
+    expect(first).toMatch(/^Started drawing /);
+    const second = String(await directPanelTool(ctx, turn).execute({ page: 2, panel: 1, shot: 'close_up', redraw: 'now' }));
+    expect(second).not.toMatch(/^Started drawing /);
+    expect(session.doc.gate?.status).toBe('open');
+    expect(session.doc.gate?.action.type).toBe('fix_panel');
+    expect(turn.gated).toBe(true);
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(1);
+    // Both plan changes were saved (free) either way.
+    expect(P1(session.doc).panels[1].shot).toBe('close_up');
+    expect(session.doc.pages[1].panels[0].shot).toBe('close_up');
+  });
+
+  it('"On page 1, make panel 2 a close-up" names the panel for the tool AND the session guard: a USER-SET camera changes', async () => {
+    const base = bookDoc();
+    const set = directEdit(base, { pageId: 'pg_1', panelId: base.pages[0].panels[1].id }, { kind: 'shot', shot: 'wide' });
+    if (set.ok === false) throw new Error(set.reason);
+    const { session, ctx } = await setup(base);
+    session.commit(set.ops, { origin: 'user' });
+    const turn = createDirectorTurn({ userText: 'On page 1, make panel 2 a close-up' });
+    session.directing = { text: turn.userText };
+    const out = String(await directPanelTool(ctx, turn).execute({ page: 1, panel: 2, shot: 'close_up', redraw: 'stage' }));
+    expect(P1(session.doc).panels[1].shot).toBe('close_up');
+    expect(out).toMatch(/^Close-up on panel 2\. Staged, free/);
+  });
+
+  it('the reply says only what the commit changed: a change the session guard kept back is never claimed', async () => {
+    const base = bookDoc();
+    const set = directEdit(base, { pageId: 'pg_1', panelId: base.pages[0].panels[1].id }, { kind: 'shot', shot: 'wide' });
+    if (set.ok === false) throw new Error(set.reason);
+    const { session, ctx } = await setup(base);
+    session.commit(set.ops, { origin: 'user' });
+    // The tool's turn names the panel, but the session's own turn (its last word on every Director commit) does not.
+    const turn = createDirectorTurn({ userText: 'make page 1 panel 2 a close-up' });
+    session.directing = { text: 'make every shot closer' };
+    const out = String(await directPanelTool(ctx, turn).execute({ page: 1, panel: 2, shot: 'close_up', redraw: 'now' }));
+    expect(P1(session.doc).panels[1].shot).toBe('wide');
+    expect(out).toMatch(/^Nothing changed on panel 2\./);
+    expect(out).not.toMatch(/Close-up on panel 2|Started drawing|Saved to the plan/);
+    expect(session.doc.gate).toBeNull();
+  });
+
+  it('a page that is redrawing keeps its art: the change waits in the tray (never "isn’t drawn yet")', async () => {
+    const doc = bookDoc();
+    doc.pages[0] = { ...doc.pages[0], render: { ...doc.pages[0].render, status: 'rendering' } };
+    const { session, ctx } = await setup(doc);
+    const turn = createDirectorTurn({ userText: 'Make page 1 panel 2 a close-up' });
+    const out = String(await directPanelTool(ctx, turn).execute({ page: 1, panel: 2, shot: 'close_up', redraw: 'now' }));
+    expect(out).toMatch(/^Close-up on panel 2\. Saved to the plan \(free\)\. Page 1 is drawing now, so the change waits in the Redraw tray\./);
+    expect(session.doc.gate).toBeNull();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+  });
+
   it('refuses ids outside the vocabulary with the list', async () => {
     const { ctx } = await setup();
     expect(String(await directPanelTool(ctx, createDirectorTurn({ userText: 'x' })).execute({ page: 1, panel: 2, shot: 'dolly_zoom' }))).toMatch(/shot is one of: auto, establishing/);
@@ -233,6 +336,24 @@ describe('redraw_changes', () => {
     expect(ctx.imagesFake.calls).toHaveLength(1);
   });
 
+  it('a price question or a "should I…?" about one job only quotes it: nothing starts and no approval opens', async () => {
+    for (const userText of ['How much would it cost to redraw my changes?', 'Should I redraw my changes?']) {
+      const doc = bookDoc();
+      const { session, ctx } = await setup(doc);
+      const edit = directEdit(session.doc, { pageId: 'pg_1', panelId: doc.pages[0].panels[2].id }, { kind: 'shot', shot: 'wide' });
+      if (edit.ok === false) throw new Error(edit.reason);
+      session.commit(edit.ops, { origin: 'user' });
+      const turn = createDirectorTurn({ userText });
+      const out = String(await redrawChangesTool(ctx, turn).execute({}));
+      expect(out, userText).toMatch(/^1 change waiting: panel 3 on page 1 .* · ≈ \$.*Nothing started/);
+      expect(session.doc.gate, userText).toBeNull();
+      expect(turn.nextSteps).toEqual([{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
+      await ctx.settled();
+      expect(ctx.imagesFake.calls, userText).toHaveLength(0);
+      expect(session.doc.spend.totalUsd).toBe(0);
+    }
+  });
+
   it('nothing waiting says so', async () => {
     const { ctx } = await setup();
     expect(String(await redrawChangesTool(ctx, createDirectorTurn({ userText: 'redraw my changes' })).execute({}))).toMatch(/^Nothing is waiting/);
@@ -249,8 +370,6 @@ describe('picture questions (ask_user visuals)', () => {
     expect(optionVisualOf(doc, { kind: 'face', face: 'Laughing' })).toEqual({ kind: 'face', face: 'laughing' });
     for (const bad of [{ kind: 'shot', id: 'dolly' }, { kind: 'mood' }, { kind: 'pose', pose: 3 }, { kind: 'face', id: 'smug' }, 'shot']) expect(optionVisualOf(doc, bad)).toBeUndefined();
     expect(pictureVisualOf({ kind: 'shot', id: 'extreme close up' })).toEqual({ kind: 'shot', shot: 'extreme_close_up' });
-    expect(pictureWords({ kind: 'shot', shot: 'close_up', angle: 'low' })).toBe('Close-up, from below');
-    expect(pictureWords({ kind: 'face', face: 'angry' }, true)).toBe('Cross');
   });
 
   it('a stored option card keeps its direction pictures through load', () => {

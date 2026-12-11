@@ -175,6 +175,9 @@ export interface DirectorTurn {
   sourceSaved: boolean;
   /** USD of image spends this turn has already started without approval (per-turn 'big' gate). */
   spentUsd: number;
+  /** VIS-5 (tools/direct.ts startAsked): paid steps this turn started as the person's direct ask. Only the first one may
+   *  start without Approve; a second waits for it. */
+  directAsks?: number;
   /** A spend this turn is waiting on the user's approval — stop starting more. */
   gated: boolean;
   /** Paid writer calls (plan/revise/source analysis) made this turn. */

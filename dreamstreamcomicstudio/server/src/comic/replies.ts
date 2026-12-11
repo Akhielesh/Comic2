@@ -39,6 +39,7 @@ import { PRO_EDIT_OPS_PATCHABLE } from '../../../shared/comic/ops.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { formatUsd, type ImageJobKind } from '../../../shared/comic/models.js';
 import { coverNeedsDraw, estimateDocJobs, pageTargets } from '../../../shared/comic/plan.js';
+import { NEGATED_DRAW_RE, PRICE_QUESTION_RE } from '../../../shared/comic/spendWords.js';
 import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './decided.js';
 import type { DirectorTurn } from './tools.js';
 import type { Voice } from '../../../shared/comic/voice.js';
@@ -94,9 +95,9 @@ export const REDRAW_RE =
   /\b(re-?draw|redo|re-?do|again|another (?:take|version|one|try|go)|new (?:take|version|drawing)|different (?:take|version)|re-?render|re-?generate|regenerate|start over|from scratch)\b/i;
 /** The user wants to skip reviewing a plan written this turn. */
 export const SKIP_REVIEW_RE = /\b(just|straight|skip|right away|immediately)\b.*\b(draw|render|generate|paint)|\b(draw|render|generate) (?:it |them |everything |all )?(?:all )?(?:now|right now|immediately|straight away)\b|\bno need to (?:show|review)\b/i;
-const NEGATED_DRAW_RE = /\b(?:don'?t|do not|dont|never|no need to|not yet|without|before you|stop)\b[^.?!]{0,24}\b(?:draw|render|generate|paint|spend)/i;
-/** A question about what something costs (never a draw by itself; the plan of work answers it for the whole comic). */
-export const PRICE_QUESTION_RE = /\b(how much|what would it cost|cost(?:s)?\b|price|pricing|quote|estimate)\b/i;
+// NEGATED_DRAW_RE ("don't draw", "never spend") and PRICE_QUESTION_RE ("how much would it cost") live in
+// shared/comic/spendWords.ts: the Director's direct ask (direct/hint.ts asksRedrawNow) reads the same words.
+export { PRICE_QUESTION_RE };
 /** Complaints / feedback about drawn art (never a reason to spend by itself). */
 export const COMPLAINT_RE =
   /\b(bad|wrong|ugly|weird|awful|terrible|off|creepy|blurry|messy|broken|not right|isn'?t right|doesn'?t (?:look|match|represent|resemble)|does not (?:look|match|represent|resemble)|don'?t like|do not like|hate|not like (?:her|him|them|my|the)|looks? (?:off|strange|odd|wrong|bad))\b/i;

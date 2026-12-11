@@ -70,6 +70,16 @@ describe('USER-SET', () => {
     expect([...targetedPanelIds(doc, { focus: { pageId: 'pg_1', panelIds: ['pg_1_p3'] } })]).toEqual(['pg_1_p3']);
     expect([...targetedPanelIds(doc, { focus: { pageId: 'pg_1', panelN: 1 } })]).toEqual(['pg_1_p1']);
     expect([...targetedPanelIds(doc, null)]).toEqual([]);
+    // VIS-5: "panel 2" with ONE page named in the same words is that page's panel (the Director's direct_panel reads
+    // this same function, so the two never disagree); two pages named, or a page the book lacks, name no bare panel.
+    expect([...targetedPanelIds(doc, { text: 'On page 1, make panel 2 a close-up' })]).toEqual(['pg_1_p2']);
+    expect([...targetedPanelIds(doc, { text: 'On page 1, make panel 2 a close-up', focus: { pageId: 'pg_2' } })]).toEqual(['pg_1_p2']);
+    const two = targetedPanelIds(doc, { text: 'make panel 2 on page 1 and panel 3 on page 2 close-ups' });
+    expect(two.has('pg_1_p2')).toBe(true);
+    expect(two.has('pg_2_p2')).toBe(false);
+    expect(two.has('pg_1_p3')).toBe(false);
+    expect([...targetedPanelIds(doc, { text: 'make panel 2 like page 1 and page 2' })]).toEqual([]);
+    expect([...targetedPanelIds(doc, { text: 'On page 99, make panel 2 a close-up', focus: { pageId: 'pg_1' } })]).toEqual([]);
   });
 
   it('an untargeted Director op keeps the person’s fields and drops what is left empty; a targeted one may change them', () => {

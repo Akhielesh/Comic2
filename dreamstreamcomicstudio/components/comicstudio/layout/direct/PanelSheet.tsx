@@ -24,9 +24,11 @@ export interface PanelSheetProps {
   onPanelChange?: (panelId: string) => void;
   onOpenPage?: () => void;
   initialTab?: DirectTab;
+  /** A translated edition is shown (the page editor): the Words tab leaves the lettering style to the original. */
+  edition?: boolean;
 }
 
-export const PanelSheet: React.FC<PanelSheetProps> = ({ open, onClose, studio, pageId, panelId, anchorRef, onPanelChange, onOpenPage, initialTab }) => {
+export const PanelSheet: React.FC<PanelSheetProps> = ({ open, onClose, studio, pageId, panelId, anchorRef, onPanelChange, onOpenPage, initialTab, edition }) => {
   const [current, setCurrent] = useState(panelId);
   useEffect(() => setCurrent(panelId), [panelId]);
   const n = studio.doc?.pages.find((p) => p.id === pageId)?.panels.find((p) => p.id === current)?.n;
@@ -47,7 +49,7 @@ export const PanelSheet: React.FC<PanelSheetProps> = ({ open, onClose, studio, p
       className="w-[min(420px,calc(100vw-24px))]"
     >
       <div data-testid="panel-sheet">
-        <DirectPanel studio={studio} pageId={pageId} panelId={current} onPanel={move} onClose={onClose} onOpenPage={onOpenPage} initialTab={initialTab} autoFocus />
+        <DirectPanel studio={studio} pageId={pageId} panelId={current} onPanel={move} onClose={onClose} onOpenPage={onOpenPage} initialTab={initialTab} autoFocus edition={edition} />
       </div>
     </AdaptiveSheet>
   );

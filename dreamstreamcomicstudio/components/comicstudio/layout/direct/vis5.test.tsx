@@ -13,6 +13,7 @@ import { OptionsCard } from '../../conversation/cards/OptionsCard';
 import { __resetKeptTakes, keepTake } from './ChangeCard';
 import { ChatChangeCard } from './ChatChangeCard';
 import { IN_ART_WORDS, speakerShapeOps, textSizeOps, WordsTab } from './WordsTab';
+import { DirectPanel } from './DirectPanel';
 
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-vis5' } }) }));
 
@@ -54,6 +55,13 @@ describe('picture questions (OptionsCard)', () => {
       for (const kind of ['shot', 'mood', 'pose']) expect(container.querySelector(`[data-visual="${kind}"] svg`), kind).toBeTruthy();
       // The shot's angle is its own small glyph; colour never carries it (ink only).
       expect(container.querySelectorAll('[data-visual="shot"] svg').length).toBeGreaterThanOrEqual(2);
+      // Sized by the tile, never in pixels (a fixed 72 px glyph overflowed the 88 px phone tile): every glyph fills a
+      // share of its box, and the angle is a corner badge over the shot, not a second glyph beside it.
+      for (const svg of container.querySelectorAll('[data-visual] svg')) expect(svg.getAttribute('width'), svg.outerHTML.slice(0, 60)).toBe('72%');
+      const badge = container.querySelector('[data-visual="shot"] [data-slot="picture-angle"]');
+      expect(badge?.className).toMatch(/\babsolute\b/);
+      expect(badge?.querySelector('svg')).toBeTruthy();
+      expect(container.querySelector('[data-visual="shot"]')?.className).toMatch(/\brelative\b/);
       fireEvent.click(screen.getByRole('button', { name: /Closer/ }));
       expect(studio.send).toHaveBeenCalledWith('Closer', expect.objectContaining({ card: { id: 'card_cw', choiceIds: ['o1'] } }));
     });
@@ -145,6 +153,40 @@ describe('the Words tab', () => {
     const text = container.textContent ?? '';
     expect(ownWords.some((w) => text.includes(w.slice(0, 12)))).toBe(true);
     expect(text).not.toContain('Meanwhile…');
+  });
+
+  it('on a phone the styles are one sideways row (Text size stays in reach); tablets and desktops keep the grid', () => {
+    const doc = makeSampleDoc();
+    const group = () => screen.getAllByRole('radiogroup', { name: 'Lettering style' })[0];
+    setWidth(320);
+    const phone = render(<WordsTab studio={makeStudio(doc)} doc={doc} page={doc.pages[0]} kid={false} />);
+    expect(group().className).toMatch(/overflow-x-auto/);
+    expect(screen.getByTestId('words-size')).toBeTruthy();
+    phone.unmount();
+    setWidth(768);
+    render(<WordsTab studio={makeStudio(doc)} doc={doc} page={doc.pages[0]} kid={false} />);
+    expect(group().className).not.toMatch(/overflow-x-auto/);
+  });
+
+  it('kids on a phone keep their four big cards (not the row)', () => {
+    setWidth(320);
+    const doc = makeSampleDoc();
+    render(<WordsTab studio={makeStudio(doc)} doc={doc} page={doc.pages[0]} kid />);
+    expect(screen.getAllByRole('radio')).toHaveLength(4);
+    expect(screen.getAllByRole('radiogroup', { name: 'Lettering style' })[0].className).not.toMatch(/overflow-x-auto/);
+  });
+
+  it('a translated edition (the editor’s language switch) reaches Words through the Panel sheet: styles shown, none chosen', () => {
+    const doc = makeSampleDoc();
+    const studio = makeStudio(doc);
+    const page = doc.pages[0];
+    render(<DirectPanel studio={studio} pageId={page.id} panelId={page.panels[0].id} onPanel={() => undefined} onClose={() => undefined} initialTab="words" edition />);
+    const radios = screen.getAllByRole('radio').filter((r) => r.closest('[aria-label="Lettering style"]'));
+    expect(radios.length).toBeGreaterThan(0);
+    expect(radios.every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    expect(screen.getByText(/belongs to the original language/)).toBeTruthy();
+    fireEvent.click(radios.find((r) => /Noir/.test(r.textContent ?? ''))!);
+    expect(studio.patch).not.toHaveBeenCalled();
   });
 
   it('painted-in lettering says so in one line and shows nothing to tap', () => {

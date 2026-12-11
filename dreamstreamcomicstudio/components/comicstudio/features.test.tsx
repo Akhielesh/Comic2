@@ -123,9 +123,10 @@ describe('features registry', () => {
     // breakdown (mock) wins over timeline's duplicate; refs is the real P1-REFS card.
     // credit is the real usage feature's money card (credit-safety.md); model_outage is the real W-M reliability card;
     // handmade_plan is Handmade Books' storyboard card; look is the Look card, source_note the "Can't use that one" note
-    // and style_check the Style check (Your drawings lead); layout_change the layout card (page layouts, LAY-1); history is
-    // Comic History's (registered last, lowest precedence).
-    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'history']);
+    // and style_check the Style check (Your drawings lead); layout_change the layout card (page layouts, LAY-1) and change
+    // the chat's Change card for a directed take (the same module, VIS-5); history is Comic History's (registered last,
+    // lowest precedence).
+    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'change', 'history']);
     expect(registeredCard('notice')).toBeUndefined();
     expect(BUILTIN_CARD_TYPES.has('recap')).toBe(true);
     // history (real, 510) sits right after the mocked media tab (500).
@@ -157,7 +158,7 @@ describe('features registry', () => {
     expect(mods[mods.length - 3]).toBe(styleFeature);
     expect(mods[mods.length - 2]).toBe(layoutFeature);
     expect(mods[mods.length - 1]).toBe(historyFeature);
-    expect(layoutFeature.cards?.map((c) => c.type)).toEqual(['layout_change']);
+    expect(layoutFeature.cards?.map((c) => c.type)).toEqual(['layout_change', 'change']);
     // M1-PICKER-UI: the picker host under the header; M1-MODEL-LAB: the admin Model Lab. Insights lives inside the
     // Cost card and the Spending sheet, so it registers nothing.
     expect(modelsFeature.headerSlots?.map((h) => h.id)).toEqual(['model-picker']);

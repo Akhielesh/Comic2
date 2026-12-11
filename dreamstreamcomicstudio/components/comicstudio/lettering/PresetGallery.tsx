@@ -23,6 +23,7 @@ import { FOCUS_RING, RADIUS_CONTROL, RADIUS_PILL } from '../../chat/studioDesign
 import { letteringNodes, planOutline } from './svgMarkup';
 import { svgNodeToReact } from './LetteringSvg';
 import { useLetteringFontsReady } from './useLetteringFontsReady';
+import { planLetteringCached } from './useLetterPlans';
 import { cx, useElementSize } from '../board/ui';
 import { proFieldsWritable, proLooks } from '../editor/inspector/proSwitch';
 import { applyOps } from '../../../shared/comic/ops';
@@ -204,11 +205,19 @@ const useSeen = (ref: React.RefObject<Element | null>): boolean => {
   return seen;
 };
 
-/** This page lettered in one style, over its art: the gallery's tiles and the Words tab's "This page" both draw it. */
+/**
+ * This page lettered in one style, over its art: the gallery's tiles and the Words tab's "This page" both draw it. Planned
+ * through the studio's plans cache (keyed by what lettering reads), so an edit elsewhere in the comic — another page, the
+ * cast, a setting — hands back the same plans instead of lettering eight styles again.
+ */
 export const SampleArt: React.FC<{ sample: LetteringSample; id: LetteringPresetId; measure: Measure; className?: string; label?: string }> = ({ sample, id, measure, className, label }) => {
   const ref = useRef<HTMLSpanElement>(null);
   const seen = useSeen(ref);
-  const plans = useMemo(() => (seen ? planLettering(sampleDocFor(sample, id), sample.page, sample.aspect, measure) : []), [seen, sample, id, measure]);
+  const plans = useMemo(() => {
+    if (!seen) return [];
+    const doc = sampleDocFor(sample, id);
+    return planLetteringCached(doc, doc.pages[0] ?? sample.page, sample.aspect, measure);
+  }, [seen, sample, id, measure]);
   return (
     <span ref={ref} className={cx('flex h-full w-full items-center justify-center bg-[var(--ds-reader-paper-back)]', className)} data-sample-style={id} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       <span className="relative block h-full max-w-full overflow-hidden" style={{ aspectRatio: String(sample.aspect) }}>

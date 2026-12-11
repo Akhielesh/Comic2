@@ -5,8 +5,6 @@
 // can only name a tile that exists. The model may write the id in the kind's own field ({kind:'shot', shot:'close_up'})
 // or in `id` ({kind:'shot', id:'close_up'}). Anything else is undefined: the option keeps working without its picture.
 //
-// pictureWords says the picture in words (the tile's label), for screen readers and the settled line.
-//
 // changeCardOf is the chat card a landed take earns when the Director started it from the person's words: the page's
 // current drawing is a directed take (VersionMeta.change, server-written) for the panel that run redrew.
 
@@ -52,24 +50,6 @@ export function pictureVisualOf(raw: unknown): PictureVisual | undefined {
     default:
       return undefined;
   }
-}
-
-/** The picture in words ("Close-up from below", "Night", "Run", "Laughing"); '' for a picture this build does not know. */
-export function pictureWords(v: unknown, kid = false): string {
-  const p = pictureVisualOf(v);
-  if (!p) return '';
-  if (p.kind === 'shot') {
-    const shot = shotOf(p.shot)!;
-    const angle = p.angle ? angleOf(p.angle) : undefined;
-    const name = kid ? shot.kid : shot.label;
-    return angle && angle.id !== 'eye' ? `${name}, ${(kid ? angle.kid : angle.label).toLowerCase()}` : name;
-  }
-  if (p.kind === 'mood') {
-    const mood = moodOf(p.mood)!;
-    return kid ? mood.kid : mood.label;
-  }
-  const entry = p.kind === 'pose' ? POSES.find((x) => x.id === p.pose)! : FACES.find((x) => x.id === p.face)!;
-  return kid ? entry.kid : entry.label;
 }
 
 /** The chat card for a directed take that landed on `pageId` (undefined unless the page's drawing is that take). */

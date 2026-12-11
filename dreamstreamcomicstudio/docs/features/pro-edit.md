@@ -737,5 +737,7 @@ pictures in print).
 The lettering style gallery can letter a real page (`PresetGallery sample`): each style drawn by the engine on that
 page's own lines and balloons over a small copy of its art, planned only once a tile has been in view. With
 `onPreview`, holding a tile (touch), resting on it (mouse) or holding Space tries the style with no op; a tap is one
-undoable `letter_style`. The page editor's Lettering gallery and the Panel sheet's Words tab both use it; Words adds
-per-speaker bubble shapes, text size and Move bubbles off faces (docs/features/direct.md § 11).
+undoable `letter_style`. In the page editor the try-on re-letters the page being edited itself (letting go reverts; never
+in a translated edition, where the styles are disabled). The Panel sheet's Words tab shows it on its own copy of the
+page, as one sideways row of styles on phones, and adds per-speaker bubble shapes, text size and Move bubbles off faces
+(docs/features/direct.md § 11).

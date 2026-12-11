@@ -7,7 +7,9 @@
 //
 // respectUserSet keeps those fields on a Director `panel` or `page_panels` op aimed at a panel the turn did not name
 // (the person's focus — the editor's selected panels or panel — or words like "page 3 panel 2", "panel 2 on page 3", or
-// "panel 2" with a page in focus). A turn that names the panel may change them. carryUserSet is the writer's re-plan
+// "panel 2" with one page named in the same words ("On page 3, make panel 2 a close-up"), a page in focus or a one-page
+// book). A turn that names the panel may change them. The Director's direct_panel (tools/direct.ts) reads the same
+// function, so what it says it changed is what this guard lets through. carryUserSet is the writer's re-plan
 // merge: a rewritten page keeps the person's fields on the same-numbered panel (writer.ts normalizePlan).
 // userSetLine is the Director summary's one line, so it knows what not to touch.
 
@@ -24,8 +26,10 @@ export interface UserSetTurn {
 const PAGE_PANEL = /\bpage\s*(\d{1,3})\s*,?\s*panel\s*(\d{1,2})\b/gi;
 const PANEL_PAGE = /\bpanel\s*(\d{1,2})\s*(?:on|of|in)\s*page\s*(\d{1,3})\b/gi;
 const PANEL_ALONE = /\bpanel\s*(\d{1,2})\b/gi;
+const PAGE_ALONE = /\bpage\s*(\d{1,3})\b/gi;
 
-/** The panels a turn names (ids): its focus, then "page 3 panel 2", "panel 2 on page 3", "panel 2" on the focused page. */
+/** The panels a turn names (ids): its focus, then "page 3 panel 2", "panel 2 on page 3", then "panel 2" on the one page the
+ *  words name ("On page 3, make panel 2 a close-up"), else on the focused page or a one-page book. */
 export function targetedPanelIds(doc: Pick<ComicDoc, 'pages'>, turn: UserSetTurn | null | undefined): Set<string> {
   const out = new Set<string>();
   if (!turn) return out;
@@ -49,9 +53,15 @@ export function targetedPanelIds(doc: Pick<ComicDoc, 'pages'>, turn: UserSetTurn
     add(pageByN(Number(m[2])), Number(m[1]));
     named = true;
   }
-  // "panel 2" alone names a panel of the page in focus (or of a one-page book).
+  // "panel 2" alone names a panel of the one page the same words name, else of the page in focus (or a one-page book).
+  // Words that name two pages, or a page the book does not have, name no panel this way.
   if (!named) {
-    const page = focusPage ?? (doc.pages.length === 1 ? doc.pages[0] : undefined);
+    const saidPages = new Set([...text.matchAll(PAGE_ALONE)].map((m) => Number(m[1])));
+    const page = saidPages.size
+      ? saidPages.size === 1
+        ? pageByN([...saidPages][0])
+        : undefined
+      : (focusPage ?? (doc.pages.length === 1 ? doc.pages[0] : undefined));
     if (page) for (const m of text.matchAll(PANEL_ALONE)) add(page, Number(m[1]));
   }
   return out;

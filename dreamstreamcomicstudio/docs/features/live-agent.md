@@ -1006,7 +1006,9 @@ studio is open (`takesLanded`, `StudioController.takeLanded`): only those get th
 
 The `direct` group (docs/features/direct.md § 11): `direct_panel` makes the Panel sheet's own free edits from the
 person's words, and starts one panel redraw at once only when their words asked for it now on a panel they named
-(read by the server, never the model's say-so), with its cost in the reply; "try" stages it for the Redraw tray.
-`redraw_changes` quotes the tray: one job asked for starts, two or more point to the tray's one Approve. ask_user can
+(read by the server, never the model's say-so: a price question, a "should I…?" or a "don't spend" never counts), with
+its cost in the reply; "try" stages it for the Redraw tray, and a second panel in the same turn waits for Approve.
+`redraw_changes` quotes the tray: one job asked for starts, one asked about is only quoted, two or more point to the
+tray's one Approve. Neither tool runs on a handmade book. ask_user can
 show shot, mood, pose and face pictures (`{kind, id}`, vocabulary ids only; an unknown one is dropped and its option
 stays). A redraw the Director started lands with the chat's Change card on its run's message.

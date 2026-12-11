@@ -7,21 +7,24 @@
 //   direct_panel {page, panel, shot?, angle?, lens?, mood?, scope?, people?, redraw?}
 //                       FREE plan edit (origin director, through the conflict guard; the receipt row has its Undo).
 //                       On a drawn page the change is staged for the Redraw tray, unless redraw 'now' AND the person's
-//                       own words asked for it now (asksRedrawNow, read by the server from the turn) on a panel their
-//                       turn names: then ONE panel redraw starts at once as their direct ask, with its quote in the
-//                       reply; past the big-spend line, under "always ask" or over the budget it waits for Approve;
-//                       the balance check still stops it. A panel the person set in the Panel sheet (USER-SET) keeps
-//                       what they chose unless the turn names that panel.
+//                       own words asked for it now (asksRedrawNow, read by the server from the turn: never a price
+//                       question, a "should I…?" or a "don't spend") on a panel their turn names (targetedPanelIds,
+//                       the session guard's own reading): then ONE panel redraw starts at once as their direct ask,
+//                       with its quote in the reply; past the big-spend line, under "always ask", over the budget or
+//                       as the turn's second paid step it waits for Approve; the balance check still stops it. A
+//                       panel the person set in the Panel sheet (USER-SET) keeps what they chose unless the turn names
+//                       that panel. The reply says only what the commit really changed.
 //   redraw_changes {pages?}
-//                       The Redraw tray's quote. One job the person asked for directly starts at once; one job they
-//                       did not ask for in words waits for Approve; two or more go to the tray, whose Redraw all asks
-//                       for one Approve (a next step opens it). Nothing here prices on its own: the tray's list is the
-//                       one the server re-quotes.
+//                       The Redraw tray's quote. One job the person asked for directly starts at once; asked about
+//                       ("how much would it cost…", "should I…?") it is only quoted; otherwise it waits for Approve;
+//                       two or more go to the tray, whose Redraw all asks for one Approve (a next step opens it).
+//                       Nothing here prices on its own: the tray's list is the one the server re-quotes.
+// Never on a handmade book: its pages are the child's own, and their drawing always waits for Approve (jobs.ts).
 
 import { resolveCharacter, type ComicDoc, type DirectionLens, type Page, type Panel, type PanelCastDirection, type ShotType } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp, type SpendAction } from '../../../../shared/comic/ops.js';
 import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops.js';
-import { DIRECT_HINT_RE, asksRedrawNow, asksToStage } from '../../../../shared/comic/direct/hint.js';
+import { DIRECT_HINT_RE, asksAbout, asksRedrawNow, asksToStage } from '../../../../shared/comic/direct/hint.js';
 import { redrawTray, trayLine, type TrayItem } from '../../../../shared/comic/direct/tray.js';
 import { ANGLES, FACES, GAZES, LENS_ENTRIES, MOODS, POSES, SHOTS, STAGE_COLS, STAGE_ROWS, type AngleId, type FaceId, type GazeId, type MoodId, type PoseId } from '../../../../shared/comic/direct/vocab.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
@@ -52,16 +55,29 @@ const POSE_IDS = POSES.map((p) => p.id);
 const GAZE_IDS = GAZES.map((g) => g.id);
 const SPOT_IDS = STAGE_COLS.flatMap((c) => STAGE_ROWS.map((r) => `${c.pos}-${r.depth}`));
 
-const drawn = (page: Page): boolean => page.render.status === 'ready' && !!page.render.asset?.path;
+/** Drawn: the page has art (a redraw that is running keeps the art it replaces). */
+const drawn = (page: Page): boolean => !!page.render.asset?.path;
 const busy = (page: Page): boolean => page.render.status === 'queued' || page.render.status === 'rendering';
 const hasPanels = (doc: ComicDoc): boolean => doc.pages.some((p) => p.panels.length > 0);
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** "page 3 panel 2" said any way the person says it (targetedPanelIds), or "panel 2 … page 3" in one message. */
-export function turnTargets(doc: ComicDoc, turn: Pick<DirectorTurn, 'userText' | 'focus'>, page: Page, panel: Panel): boolean {
-  if (targetedPanelIds(doc, { text: turn.userText, ...(turn.focus ? { focus: turn.focus } : {}) }).has(panel.id)) return true;
-  const text = (turn.userText || '').slice(0, 2000);
-  return new RegExp(`\\bpanel\\s*${panel.n}\\b`, 'i').test(text) && new RegExp(`\\bpage\\s*${page.n}\\b`, 'i').test(text);
+/** The words a handmade book answers with (its pages are the child's; the Panel sheet's tiles are not for them). */
+export const HANDMADE_REFUSAL = "Refused: this is a handmade book. Its pages are the child's own drawing, so their camera, light and faces stay as drawn, and a new drawing of a page always waits for Approve. Nothing was changed or spent.";
+
+/** The panel the person's turn names: exactly the session guard's reading (targetedPanelIds), so the two never differ. */
+export function turnTargets(doc: ComicDoc, turn: Pick<DirectorTurn, 'userText' | 'focus'>, panel: Panel): boolean {
+  return targetedPanelIds(doc, { text: turn.userText, ...(turn.focus ? { focus: turn.focus } : {}) }).has(panel.id);
 }
+
+/** Whether a change's panel edits really landed: each key it set reads, on the committed doc, what the plan meant. */
+const landedOn = (live: Page | undefined, expected: Page | undefined, ops: readonly DocOp[]): boolean =>
+  ops.every((op) => {
+    if (op.op !== 'panel' || !op.patch || typeof op.patch !== 'object') return true;
+    const now = live?.panels.find((p) => p.id === op.id) as unknown as Record<string, unknown> | undefined;
+    const meant = expected?.panels.find((p) => p.id === op.id) as unknown as Record<string, unknown> | undefined;
+    // The person's flags may stay theirs (the session guard keeps them on a panel the turn did not name).
+    return !!now && Object.keys(op.patch).every((k) => k === 'userSet' || sameJson(now[k], meant?.[k]));
+  });
 
 /** The changes a call asks for, in the Panel sheet's own terms (unknown ids are refused with the list). */
 function changesOf(doc: ComicDoc, panel: Panel, args: Record<string, unknown>): { change: DirectChange; part: 'camera' | 'mood' | 'people' }[] {
@@ -123,9 +139,15 @@ async function trayItemFor(ctx: StudioContext, doc: ComicDoc, page: Page, panelI
   return { item: panelId ? tray.items.find((i) => i.panelIds.includes(panelId)) : tray.items[0], items: tray.items };
 }
 
-/** One tray job the person asked for in words: at once within the big-spend line, else through Approve. */
+/**
+ * One tray job the person asked for in words: at once within the big-spend line, else through Approve. Only the turn's
+ * first paid step can be its direct ask ("one panel redraw starts at once"): a second one, or one after this turn already
+ * started a spend, waits for Approve like the tray's Redraw all of two.
+ */
 async function startAsked(ctx: StudioContext, turn: DirectorTurn, action: SpendAction, usd: number): Promise<string> {
-  const waits = directAskWaits(ctx.session.doc, { usd } as Parameters<typeof directAskWaits>[1], turn.spentUsd, neverAskOffFor(ctx));
+  const again = (turn.directAsks ?? 0) > 0 || turn.spentUsd > 0;
+  const waits = again || directAskWaits(ctx.session.doc, { usd } as Parameters<typeof directAskWaits>[1], turn.spentUsd, neverAskOffFor(ctx));
+  if (!waits) turn.directAsks = (turn.directAsks ?? 0) + 1;
   return directorSpend(ctx, turn, action, waits ? 'policy' : undefined, !waits);
 }
 
@@ -165,6 +187,7 @@ export function directPanelTool(ctx: StudioContext, turn: DirectorTurn): Directo
     },
     async (args) => {
       const doc = ctx.session.doc;
+      if (doc.handmade) return HANDMADE_REFUSAL;
       const pageN = int(args.page);
       const page = pageN === undefined ? undefined : doc.pages.find((p) => p.n === pageN);
       if (!page) throw toolArgError(doc.pages.length ? `Pass a page number from 1 to ${doc.pages.length}.` : 'This comic has no pages yet.');
@@ -174,11 +197,11 @@ export function directPanelTool(ctx: StudioContext, turn: DirectorTurn): Directo
       const changes = changesOf(doc, panel, args);
       if (!changes.length) throw toolArgError('Pass at least one of shot, angle, lens, mood or people.');
       // USER-SET: what the person chose in the Panel sheet stays theirs unless this turn names the panel.
-      const targeted = turnTargets(doc, turn, page, panel);
+      const targeted = turnTargets(doc, turn, panel);
       const kept = new Set<string>();
       let working = doc;
       const ops: DocOp[] = [];
-      const labels: string[] = [];
+      const edits: { ops: DocOp[]; label: string }[] = [];
       const refused: string[] = [];
       for (const { change, part } of changes) {
         if (!targeted && panel.userSet?.[part]) {
@@ -191,22 +214,33 @@ export function directPanelTool(ctx: StudioContext, turn: DirectorTurn): Directo
           continue;
         }
         ops.push(...edit.ops);
-        labels.push(edit.label);
+        edits.push({ ops: edit.ops, label: edit.label });
         working = applyOps(working, edit.ops);
       }
       const keptNote = kept.size
         ? `Panel ${panel.n} keeps ${list([...kept])} the person chose in the Panel sheet; they can name the panel ("page ${page.n} panel ${panel.n}") to change it.`
         : '';
       if (!ops.length) return [keptNote, ...new Set(refused)].filter(Boolean).join(' ') || 'Nothing to change.';
-      const label = labels.length === 1 ? labels[0] : `${labels[0]} and ${labels.length - 1} more`;
+      const label = edits.length === 1 ? edits[0].label : `${edits[0].label} and ${edits.length - 1} more`;
       const g = commitGuarded(ctx, turn, ops, label);
-      if (!g.allowed.length) return [g.note, keptNote].filter(Boolean).join(' ');
-      const said = `${labels.join('; ')}.`;
-      const notes = [keptNote, [...new Set(refused)].join(' '), g.note].filter(Boolean).join(' ');
-      if (!drawn(page)) return `${said} Free: page ${page.n} isn't drawn yet, so the plan is all there is to change. Undo is on the receipt. ${notes}`.trim();
       const after = ctx.session.doc;
-      const livePage = after.pages.find((p) => p.id === page.id) ?? page;
-      if (busy(livePage)) return `${said} Saved to the plan (free). Page ${page.n} is drawing now, so the change waits in the Redraw tray. ${notes}`.trim();
+      const livePage = after.pages.find((p) => p.id === page.id);
+      // Say only what the commit really changed: the conflict guard may hold an edit back, and the session's own
+      // USER-SET guard has the last word on every Director commit.
+      const allowed = new Set(g.allowed);
+      const expected = working.pages.find((p) => p.id === page.id);
+      const landed = edits.filter((e) => e.ops.every((op) => allowed.has(op)) && landedOn(livePage, expected, e.ops));
+      const notes = [keptNote, [...new Set(refused)].join(' '), g.note].filter(Boolean).join(' ');
+      if (!landed.length || !livePage || sameJson(livePage, page)) return [`Nothing changed on panel ${panel.n}.`, notes].filter(Boolean).join(' ');
+      const missed = edits.length - landed.length;
+      const said = `${landed.map((e) => e.label).join('; ')}.${missed ? ` ${missed === 1 ? 'One other change' : `${missed} other changes`} didn't land.` : ''}`;
+      // A page drawing now keeps its art until the new take lands: the change waits in the tray (and not as "not drawn").
+      // A first drawing under way may or may not have read the plan yet: the tray offers the change if it missed it.
+      if (busy(livePage))
+        return drawn(livePage)
+          ? `${said} Saved to the plan (free). Page ${page.n} is drawing now, so the change waits in the Redraw tray. ${notes}`.trim()
+          : `${said} Saved to the plan (free). Page ${page.n} is being drawn for the first time; if that drawing started before this change, the Redraw tray offers it once it lands. ${notes}`.trim();
+      if (!drawn(livePage)) return `${said} Free: page ${page.n} isn't drawn yet, so the plan is all there is to change. Undo is on the receipt. ${notes}`.trim();
       const { item } = await trayItemFor(ctx, after, livePage, panel.id);
       const cost = costFormatterFor(ctx);
       if (!item) return `${said} Saved to the plan (free); the drawing already matches it. ${notes}`.trim();
@@ -238,6 +272,7 @@ export function redrawChangesTool(ctx: StudioContext, turn: DirectorTurn): Direc
     },
     async (args) => {
       const doc = ctx.session.doc;
+      if (doc.handmade) return HANDMADE_REFUSAL;
       const ns = Array.isArray(args.pages) ? args.pages.map(int).filter((n): n is number => n !== undefined) : [];
       const missing = ns.filter((n) => !doc.pages.some((p) => p.n === n));
       if (missing.length) throw toolArgError(doc.pages.length ? `This comic has pages 1–${doc.pages.length}.` : 'This comic has no pages yet.');
@@ -252,9 +287,14 @@ export function redrawChangesTool(ctx: StudioContext, turn: DirectorTurn): Direc
       const what = (i: TrayItem) => `${i.kind === 'page' ? `page ${i.pageN}` : `panel ${i.panelNs[0]} on page ${i.pageN}`} (${i.reasons.join('; ')}) · ${cost.approx(i.usd)}`;
       if (tray.items.length === 1) {
         const item = tray.items[0];
-        const asked = asksRedrawNow(turn.userText);
-        const started = asked ? await startAsked(ctx, turn, item.action, item.usd) : await directorSpend(ctx, turn, item.action, 'policy');
-        return `${started} (${what(item)})${busyNote}`;
+        if (asksRedrawNow(turn.userText)) return `${await startAsked(ctx, turn, item.action, item.usd)} (${what(item)})${busyNote}`;
+        // Asked about it ("how much would it cost to redraw my changes?", "should I redraw them?") or ruled a spend out:
+        // the quote only. Nothing starts and no approval card opens; the tray redraws it with one tap.
+        if (asksAbout(turn.userText) || asksToStage(turn.userText)) {
+          pushNextSteps(turn, [{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
+          return `1 change waiting: ${what(item)}. Nothing started: they asked about it. The Redraw tray (above the pages) redraws it with one tap, or they can say "redraw it".${busyNote}`;
+        }
+        return `${await directorSpend(ctx, turn, item.action, 'policy')} (${what(item)})${busyNote}`;
       }
       // Two or more: the tray's Redraw all asks for ONE Approve and runs them one after another (never two gates here).
       pushNextSteps(turn, [{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
@@ -270,9 +310,9 @@ export const directSummaryLines = (doc: ComicDoc): string[] => {
   return tray.items.length ? [`Redraw tray: ${trayLine(tray)}`] : [];
 };
 
-/** A turn about directing a panel (or redrawing what changed), or one with a panel in focus. */
+/** A turn about directing a panel (or redrawing what changed), or one with a panel in focus; never a handmade book. */
 const directTurn = (doc: ComicDoc, turn: DirectorTurn): boolean =>
-  hasPanels(doc) && (DIRECT_HINT_RE.test(turn.userText || '') || typeof turn.focus?.panelN === 'number' || !!turn.focus?.panelIds?.length);
+  !doc.handmade && hasPanels(doc) && (DIRECT_HINT_RE.test(turn.userText || '') || typeof turn.focus?.panelN === 'number' || !!turn.focus?.panelIds?.length);
 
 export const directToolGroup: ToolGroup = {
   id: 'direct',

@@ -331,7 +331,8 @@ describe('the Layers eye reaches the canvas (PE-INSPECT wave note 3, wired at th
   it('hiding a balloon in this view removes its drawing and hit box from the editor canvas; showing it brings both back; no op', async () => {
     const { studio } = open({});
     const hitOf = (id: string) => document.querySelector(`[data-testid="balloon-hit"][data-line-id="${id}"]`);
-    const drawnOf = (id: string) => document.querySelector(`svg [data-line-id="${id}"]`);
+    // On the canvas: the side panel's Lettering gallery letters this page's own lines in each style too (VIS-5).
+    const drawnOf = (id: string) => document.querySelector('[data-testid="editor-canvas-area"]')?.querySelector(`svg [data-line-id="${id}"]`) ?? null;
     await waitFor(() => expect(hitOf('pg_1_l1')).not.toBeNull());
     expect(drawnOf('pg_1_l1')).not.toBeNull();
     act(() => void setViewHidden('pg_1', 'pg_1_l1', true));

@@ -66,14 +66,15 @@ import { composedPagesOn, isComposed } from '../../../shared/comic/composition/f
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
 import { dockMaxHeight, layoutWords, presentationFor, RAIL_PX } from './layoutPresentation';
-import type { DocOp, StudioAction } from '../../../shared/comic/ops';
+import { applyOps, type DocOp, type StudioAction } from '../../../shared/comic/ops';
+import { announce } from '../../ds/announce';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
 import { i18nOf } from '../../../shared/comic/i18n';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { ACCENT_SOFT_BG, OVERLAY, RADIUS_CONTROL, RADIUS_PANEL, RADIUS_PILL, SCRIM, STATUS_SURFACE, TONE_CHIP, TONE_FILL, TONE_TEXT, TRANSITION, Z } from '../../chat/studioDesign';
 import { IN_ART_LETTERING_NOTE, MADE_IN_PRO_CHIP, PRO_FREE_FOOTER } from '../../../shared/comic/pro/types';
-import { PRO_BUBBLE_SHAPES, PRO_SFX_EFFECTS, PRO_STYLE_KEYS } from '../../../shared/comic/lettering/style';
+import { LETTERING_PRESETS, PRO_BUBBLE_SHAPES, PRO_SFX_EFFECTS, PRO_STYLE_KEYS, type LetteringPresetId } from '../../../shared/comic/lettering/style';
 import { BalloonEditorExtrasContext, NO_BALLOON_EXTRAS, type BalloonEditorExtras } from './BalloonLayer';
 import { useProEditor, type ProEditorState, type ProPanelProps } from '../editor/useProEditor';
 // The Easy path loads the switch, the key table, the shell's state and the lazy doors only; the Pro view's modules
@@ -920,6 +921,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const [layoutPreview, setLayoutPreview] = useState<ComicDoc | null>(null);
   /** The doc as an overlay drag leaves it (fn-effects: the effect follows the finger); null between gestures. */
   const [overlayPreview, setOverlayPreview] = useState<ComicDoc | null>(null);
+  /** VIS-5: the lettering style being tried on the page (hold, rest 300 ms or Space on a Lettering tile); no op is sent,
+   *  letting go reverts. null between gestures. */
+  const [letterTry, setLetterTry] = useState<LetteringPresetId | null>(null);
   /** Where Layout mode's panel bar goes (a dock, a rail or the popover's layer, in the stage, outside the zoom). */
   const [layoutBarHost, setLayoutBarHost] = useState<HTMLDivElement | null>(null);
   const [layoutDockRef, layoutDock] = useElementSize<HTMLDivElement>();
@@ -965,8 +969,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     () => (!layoutLive && overlayPreview ? (lang ? editionViewDoc(overlayPreview, lang) : overlayPreview) : null),
     [layoutLive, overlayPreview, lang]
   );
-  const stageDoc = layoutLive ?? overlayLive ?? vDoc;
-  const stagePage = (layoutLive ?? overlayLive)?.pages.find((p) => p.id === sourcePage.id) ?? page;
+  // The Lettering gallery's try-on: the page lettered in the style being tried, exactly as a tap would set it (presetOps).
+  // Never in an edition (the gallery is disabled there: the style belongs to the original language).
+  const letterLive = useMemo(
+    () => (!layoutLive && !overlayLive && letterTry && !lang ? applyOps(doc, presetOps(letterTry)) : null),
+    [layoutLive, overlayLive, letterTry, lang, doc]
+  );
+  const stageDoc = layoutLive ?? overlayLive ?? letterLive ?? vDoc;
+  const stagePage = (layoutLive ?? overlayLive ?? letterLive)?.pages.find((p) => p.id === sourcePage.id) ?? page;
   const sourceName = languageLabel(doc.format.language);
   const switchOptions = useMemo(() => languageSwitchOptions(doc), [doc]);
   const editionTexts = useMemo(() => {
@@ -2154,6 +2164,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           <div className="absolute inset-3 flex min-w-0 items-center justify-center coarse:inset-6 sm:inset-6">
             <div
               ref={pageBoxRef}
+              data-trying={letterLive ? (letterTry ?? undefined) : undefined}
               style={{ width: pageWidth ? `${pageWidth}px` : '100%', maxWidth: '100%' }}
               className={pro.on ? 'shadow-[shadow:var(--ds-shadow-overlay)]' : 'shadow-[0_10px_40px_rgba(0,0,0,0.25)]'}
               // A balloon taken on the page (after picking its line in the tools) opens its panel as usual.
@@ -2587,13 +2598,18 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             Lettering
           </SectionTitle>
           {/* A translated edition shows the styles but leaves them to the original language (one line says so). */}
-          {/* VIS-5: the styles drawn on this page's own lines over its art; hold or rest on one to try it there. */}
+          {/* VIS-5: the styles drawn on this page's own lines over its art; hold, rest on one (300 ms) or hold Space to try
+              it on the page itself (no op; letting go reverts), tap to choose it. */}
           <PresetGallery
             value={doc.letterStyle?.presetId ?? 'classic'}
             onChange={(id) => apply(presetOps(id), LETTERING_STYLE_UNDO)}
             lang={lang ?? doc.format.language}
             disabled={!!lang}
             sample={letterSample}
+            onPreview={(id) => {
+              setLetterTry(id);
+              if (id) announce(`Trying ${LETTERING_PRESETS[id as keyof typeof LETTERING_PRESETS]?.name ?? 'a style'} on page ${sourcePage.n}. Let go to go back.`);
+            }}
           />
           {lang && <p className="px-1 text-[12px] leading-snug text-[var(--ds-muted)]">{EDITION_LETTERING_NOTE}</p>}
           <div className="flex flex-wrap items-center gap-2">
@@ -2665,7 +2681,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         </div>
         {directPanelId && (
           <Suspense fallback={null}>
-            <PanelSheet open onClose={closeDirect} studio={studio} pageId={sourcePage.id} panelId={directPanelId} anchorRef={directAnchor} />
+            <PanelSheet open onClose={closeDirect} studio={studio} pageId={sourcePage.id} panelId={directPanelId} anchorRef={directAnchor} edition={!!lang} />
           </Suspense>
         )}
       </section>
