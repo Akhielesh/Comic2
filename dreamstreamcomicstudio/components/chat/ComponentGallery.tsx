@@ -1744,6 +1744,8 @@ const PublishShowcase = React.lazy(() => import('../comicstudio/publish/PublishG
 const SeriesShowcase = React.lazy(() => import('../comicstudio/sets/SeriesGallery'));
 /** Collections (PUB-3): the Director's card, the four wrappers and layouts, the story strip, the shelves and the collection page (synthetic). */
 const CollectionShowcase = React.lazy(() => import('../comicstudio/sets/CollectionGallery'));
+/** Print & keep and the Extras (PUB-4): the sheet's tiles, the Extras row, the Extras plates and the creator's note. */
+const PrintShowcase = React.lazy(() => import('../comicstudio/share/PrintGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1944,6 +1946,7 @@ export const ComicStudioGallerySection: React.FC = () => (
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the series showcase" />}>
           <SeriesShowcase />
           <CollectionShowcase />
+          <PrintShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

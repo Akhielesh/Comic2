@@ -870,6 +870,7 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
           slug={slug}
           rating={pc.data.publication?.rating}
           kindLabel={pc.data.publication?.card?.kindLabel}
+          publication={pc.data.publication}
           embed={embedMode}
           canReport={!isOwner && identityReady && SLUG_RE.test(slug)}
           onClose={onClose}

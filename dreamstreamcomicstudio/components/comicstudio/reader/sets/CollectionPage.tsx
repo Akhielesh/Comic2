@@ -5,7 +5,11 @@
 // from 768 px the cover sits beside the contents. Read-only; English chrome (owner decision 24).
 
 import React, { useMemo, useState } from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Printer } from 'lucide-react';
+import type { PublicPublicationInfo } from '../../../../shared/comic/publication';
+import { publicDownloadsAllowed } from '../../export/publicLanguages';
+import { loadPublicComicBySlug } from '../../studioApi';
+import { collectionPrintRun } from '../../share/printRun';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import { contentsOf, storiesWord, WRAPPERS } from '../../../../shared/comic/release/collection';
 import { readPublicPointer, readPublicSeries } from '../../../../shared/comic/release/set';
@@ -25,10 +29,15 @@ export interface CollectionPageProps {
   embed?: boolean;
   canReport?: boolean;
   onClose?: () => void;
+  /** PUB-4: the collection's publication (its download switch): "Print the magazine" while downloads are on. */
+  publication?: PublicPublicationInfo;
 }
 
-export const CollectionPage: React.FC<CollectionPageProps> = ({ doc, urls, slug, rating, kindLabel, embed = false, canReport = false, onClose }) => {
+const PrintKeepSheet = React.lazy(() => import('../../share/PrintKeepSheet'));
+
+export const CollectionPage: React.FC<CollectionPageProps> = ({ doc, urls, slug, rating, kindLabel, embed = false, canReport = false, onClose, publication }) => {
   const [reportOpen, setReportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const set = useMemo(() => readPublicSeries(doc.series), [doc.series]);
   const front = set?.front ?? { wrapper: 'magazine' as const };
   const theme = WRAPPERS[front.wrapper];
@@ -70,6 +79,12 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ doc, urls, slug,
             <a href={story(contents[0].slug)} data-primary="" className={cn('mt-5 inline-flex min-h-11 items-center gap-2 bg-[var(--ds-ink)] px-5 text-[15px] font-semibold text-[var(--ds-canvas)]', RADIUS_CONTROL, FOCUS_RING)}>
               <BookOpen className="h-4 w-4" aria-hidden /> Start reading
             </a>
+          )}
+          {/* PUB-4: the whole collection as one magazine, made on this device from the stories' public pages. */}
+          {!embed && publication && urls && publicDownloadsAllowed(publication) && contents.length > 0 && (
+            <button type="button" onClick={() => setPrintOpen(true)} className={cn('ml-2 mt-5 inline-flex min-h-11 items-center gap-2 border border-[var(--ds-hairline)] px-4 text-[15px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, FOCUS_RING)} data-part="collection-print">
+              <Printer className="h-4 w-4" aria-hidden /> Print the magazine
+            </button>
           )}
           <section aria-labelledby="contents" className={cn('mt-6 p-4 sm:p-5', RADIUS_PANEL)} style={{ background: theme.paper, color: theme.ink }}>
             <h2 id="contents" className={cn(OVERLINE, 'm-0')} style={{ color: theme.ink }}>
@@ -126,6 +141,19 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ doc, urls, slug,
         </footer>
       )}
       {canReport && !embed && <ReportDialog slug={slug} open={reportOpen} onClose={() => setReportOpen(false)} title="Report this collection" />}
+      {printOpen && publication && urls && (
+        <React.Suspense fallback={null}>
+          <PrintKeepSheet
+            open
+            onClose={() => setPrintOpen(false)}
+            mode="reader"
+            collection
+            title={title}
+            previewUrl={cover}
+            run={collectionPrintRun({ publication, doc, urls }, (s, signal) => loadPublicComicBySlug(s, { signal }), contents.map((c) => c.slug))}
+          />
+        </React.Suspense>
+      )}
     </main>
   );
 };
