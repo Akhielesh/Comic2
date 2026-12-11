@@ -9,6 +9,7 @@
 
 import type { MastheadPresetId } from '../lettering/masthead.js';
 import { passingCopy, type CopyFacts } from './copyCheck.js';
+import type { SetRhythm } from './schedule.js';
 import {
   normalizeSet,
   SET_LIMITS,
@@ -262,7 +263,10 @@ export function mastheadIdeas(stories: readonly StoryFacts[], opts: { kids?: boo
 
 // ── The person's edit (`collection` op) ──────────────────────────────────────
 
-/** What the person may change about a collection (null clears a field). Never its stories: those are server actions. */
+/**
+ * What the person may change about a set (null clears a field): a collection's dress, or (PUB-5) a series' rhythm and
+ * whether its page shows issues still to come. Never the members: those are server actions.
+ */
 export interface CollectionPatch {
   wrapper?: SetWrapper | null;
   family?: boolean;
@@ -271,29 +275,39 @@ export interface CollectionPatch {
   note?: string | null;
   cover?: SetCoverFrom | null;
   hiddenLines?: string[] | null;
+  /** PUB-5, a series: how often it comes out (null: no rhythm). */
+  rhythm?: SetRhythm | null;
+  /** PUB-5, a series: false hides issues not out yet from its page; true (or null) shows them again. */
+  showUpcoming?: boolean | null;
 }
 export const COLLECTION_PATCH_KEYS = ['wrapper', 'family', 'masthead', 'issueLine', 'note', 'cover', 'hiddenLines'] as const;
+/** PUB-5: the keys a series' own settings take through the same op. */
+export const SERIES_PATCH_KEYS = ['rhythm', 'showUpcoming'] as const;
+/** The keys this set kind takes (a collection its dress, a series its rhythm). */
+export const setPatchKeys = (kind: ComicSet['kind'] | undefined): readonly string[] => (kind === 'series' ? SERIES_PATCH_KEYS : kind === 'collection' ? COLLECTION_PATCH_KEYS : []);
 
-/** A collection with `patch` applied (members and kind kept), cleaned. A series, or no set, is returned unchanged. */
+/** A set with `patch` applied (members and kind kept), cleaned. Keys another kind takes are ignored; no set: unchanged. */
 export function applyCollectionPatch(set: ComicSet | undefined, patch: CollectionPatch): ComicSet | undefined {
-  if (!set || set.kind !== 'collection' || !patch || typeof patch !== 'object') return set;
+  if (!set || !patch || typeof patch !== 'object') return set;
+  const keys = setPatchKeys(set.kind);
+  if (!keys.length) return set;
   const next: Record<string, unknown> = { ...set };
-  for (const key of COLLECTION_PATCH_KEYS) {
+  for (const key of keys) {
     if (!(key in patch)) continue;
     const value = (patch as Record<string, unknown>)[key];
-    if (value === null || value === undefined || (key === 'family' && value !== true)) delete next[key];
+    if (value === null || value === undefined || (key === 'family' && value !== true) || (key === 'showUpcoming' && value !== false)) delete next[key];
     else next[key] = value;
   }
   return normalizeSet(next) ?? set;
 }
 
-/** The patch that puts a collection's design back as it was before `patch` (the Undo of a `collection` op). */
+/** The patch that puts a set's own settings back as they were before `patch` (the Undo of a `collection` op). */
 export function invertCollectionPatch(set: ComicSet | undefined, patch: CollectionPatch): CollectionPatch {
   const out: Record<string, unknown> = {};
-  for (const key of COLLECTION_PATCH_KEYS) {
+  for (const key of setPatchKeys(set?.kind)) {
     if (!(key in (patch ?? {}))) continue;
     const was = (set as unknown as Record<string, unknown> | undefined)?.[key];
-    out[key] = key === 'family' ? was === true : was === undefined ? null : was;
+    out[key] = key === 'family' ? was === true : key === 'showUpcoming' ? was !== false : was === undefined ? null : was;
   }
   return out as CollectionPatch;
 }

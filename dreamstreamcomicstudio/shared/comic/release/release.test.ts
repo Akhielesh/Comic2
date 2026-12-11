@@ -11,7 +11,7 @@ import { copyCheck, copyFactsOf, passingCopy } from './copyCheck';
 import { quotePick } from './quotePick';
 import { cropPick, fitCrop, pictureablePages } from './cropPick';
 import { contrastRatio, ensureContrast, faceCover, facesClear, hammingHex, luminance, luminanceOfHex, squareSafe, swatchesOf, SQUARE_SAFE } from './designChecks';
-import { cardLayout, textBoxes, CARD_CROP_ASPECT, type CardInput } from './cardLayout';
+import { cardLayout, teaserCardLayout, textBoxes, CARD_CROP_ASPECT, type CardInput } from './cardLayout';
 import { cardInputOf, cardMeta, cardTemplateReady, drawnCardOf } from './cardInput';
 import { releaseDoc } from './__fixtures__/releaseDoc';
 import { MASTHEAD_PRESETS, mastheadBox, thirdOf } from '../lettering/masthead';
@@ -247,6 +247,27 @@ describe('card layout', () => {
     expect(cardTemplateReady(doc, 'issue')).toEqual({ ok: false, why: expect.stringContaining('badge') });
     expect(cardTemplateReady({ ...doc, cover: { ...doc.cover, badge: { kind: 'text', text: 'No. 3' } } }, 'issue').ok).toBe(true);
     expect(cardInputOf(doc, words, { template: 'peek' }).peeks).toHaveLength(3);
+  });
+
+  it.each([
+    ['en', 'The Lantern Thief'],
+    ['en', 'The Extraordinarily Long Adventures of Mira and the Lantern Market Thieves'],
+    ['ar', 'سارق الفوانيس في السوق القديم عند منتصف الليل']
+  ])('the Coming soon card (PUB-5) keeps every word in the square, apart, with the time in English (%s: %s)', (lang, title) => {
+    const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+    const plan = teaserCardLayout({ title, titleFont: 'bangers', titleCase: 'upper', when: 'Out Fri 18 Dec · 6:00 pm GMT', meta: 'Comic · 6 pages', chip: 'Rated PG', lang, hasCover: true }, estimateMeasure);
+    expect(plan.template).toBe('teaser');
+    const boxes = textBoxes(plan, estimateMeasure);
+    expect(boxes.map((b) => b.role)).toEqual(expect.arrayContaining(['eyebrow', 'title', 'line', 'chip', 'meta']));
+    for (const b of boxes) expect(squareSafe(b.rect), `${b.role} ${JSON.stringify(b.rect)}`).toBe(true);
+    for (let i = 0; i < boxes.length; i += 1)
+      for (let j = i + 1; j < boxes.length; j += 1) expect(overlap(boxes[i].rect, boxes[j].rect), `${boxes[i].role} meets ${boxes[j].role}`).toBe(false);
+    const line = plan.texts.find((t) => t.role === 'line')!;
+    expect(line.lang).toBe('en');
+    expect(plan.texts.find((t) => t.role === 'title')!.dir).toBe(lang === 'ar' ? 'rtl' : 'ltr');
+    // The cover rides outside the square as decoration; without one the card is words on the ground.
+    expect(plan.images.map((i) => i.slot)).toEqual(['backdrop', 'thumb']);
+    expect(teaserCardLayout({ title, titleFont: 'bangers', titleCase: 'upper', when: 'Out Fri 18 Dec', meta: 'Comic', lang, hasCover: false }, estimateMeasure).images).toEqual([]);
   });
 });
 
