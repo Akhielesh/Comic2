@@ -20,6 +20,7 @@ import { cn } from '../../../../lib/utils';
 import { MUTED, OVERLINE } from '../../../chat/studioDesign';
 import { announce } from '../../../ds/announce';
 import type { StudioController } from '../../types';
+import { actOutcomeOf } from '../../actOutcome';
 import { castName } from '../../board/boardModel';
 import { GhostButton } from '../../board/ui';
 import { LETTERING_STYLE_UNDO, PresetGallery, SampleArt, pageSampleOf, sampleDocFor } from '../../lettering/PresetGallery';
@@ -180,9 +181,15 @@ export const WordsTab: React.FC<WordsTabProps> = ({ studio, doc, page, kid, edit
             size="sm"
             disabled={edition}
             data-testid="words-relayout"
-            onClick={() => {
+            onClick={async () => {
               setNote(null);
-              void Promise.resolve(studio.act({ type: 'relayout_balloons', pageId: page.id })).catch(() => setNote('The bubbles didn’t move. Try again in a moment.'));
+              let outcome: ReturnType<typeof actOutcomeOf> = null;
+              try {
+                outcome = actOutcomeOf(await studio.act({ type: 'relayout_balloons', pageId: page.id }));
+              } catch {
+                outcome = { ok: false, aborted: false, retryable: true, gated: false };
+              }
+              if (outcome && !outcome.ok && !outcome.aborted) setNote(outcome.error?.trim() || 'The bubbles didn’t move. Try again in a moment.');
             }}
           >
             Move bubbles off faces <span className={cn('font-normal', MUTED)}>· Free</span>
