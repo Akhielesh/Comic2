@@ -140,6 +140,12 @@ again (`decodeDiscoverPage`, `decodeDiscoverShelves`), so a field the RPC adds b
   rows of the page only (their cover copies). The shelves are 7 such passes, cached at the edge. Past ~10k public
   comics, add per-sort indexes and split the ranking per sort.
 
+### PUB-5: scheduled releases
+
+`server/sql/comic_release_schedule.sql` (ask-first, after `comic_discovery.sql` and `comic_reader_library.sql`) adds
+`release_at` and makes `comic_discover_list` (and so the shelves and search) leave out a publication whose time is still
+ahead, as the client listing rule does. See `publishing-releases.md` § Out on Friday.
+
 ## 4. Seeding featured picks (service role / SQL editor)
 
 ```sql

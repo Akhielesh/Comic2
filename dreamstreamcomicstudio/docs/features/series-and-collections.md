@@ -145,6 +145,24 @@ own colours and on a page design's paper.
 - A ⋯ entry in the side panel. Start issue lives on the My comics card menu, the Share sheet, the End card, the series
   studio and the Director's card.
 
+## Rhythm and issues still to come (PUB-5)
+
+A series can keep a **release rhythm** (`set.rhythm`: every week, two weeks or month; a weekday; an hour; the owner's
+zone) and say whether its page shows **issues still to come** (`set.showUpcoming: false` hides them; absent shows them).
+Both travel by the existing `collection` op, which on a series takes only these two keys (`SERIES_PATCH_KEYS`; Undo puts
+them back), and the series sanitizer cleans them (`sanitizeSeriesPatch`). Nothing runs on the rhythm: it suggests the
+usual-day chip and drives **Release one a week** in the series studio (`sets/SeriesRhythm.tsx`), which schedules the
+drawn, unpublished issues one per slot (`rhythmSlots`; "a month" is the first such weekday of each month), each checked
+and published now with its own day, one at a time, with a row per issue saying how it went. Shown only while scheduling
+is on (`caps.releaseScheduling`).
+
+The series page lists an issue still to come with its time (`PublicSetMember.releaseAt`, written by the refresh while
+it is ahead); readers decide at read time (`visibleMembers`, `nextVisibleAfter`): "Arrives Fri 18 Dec" on its tile,
+never where Start or Continue leads, and the End card's next issue says when with Add to calendar. A series page itself
+is never scheduled (`publishSeries` refuses a time with 400). A collection lists only its stories that are out; a
+collection can be scheduled like a comic (its teaser card says "Magazine · N stories"). See
+`publishing-releases.md` § Out on Friday.
+
 ## Collections, magazines and family shelves (PUB-3)
 
 A collection is a set project like a series (`ComicDoc.set.kind = 'collection'`, pages `[]`): a magazine, an anthology,
