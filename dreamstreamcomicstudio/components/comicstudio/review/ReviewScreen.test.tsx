@@ -1,0 +1,126 @@
+// Review my comic (dr-eye): a free change that did not save never says "Set aside" or "Done"; "Look closer" brings the
+// chat forward, closes its host and keeps a message the studio could not take in the message box; the device frames are
+// previews (no Full screen, and paging one never moves the owner's own place). Synthetic comic and notes only.
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { StudioController } from '../types';
+import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus';
+import { readPosition } from '../immersive/readerPrefs';
+import { reviewSceneDoc } from '../../../qa/app/scenes/review';
+import { ReviewScreen } from './ReviewScreen';
+import { DEMO_NOTES } from './reviewDemo';
+import { REVIEW_FAILED } from './reviewModel';
+
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-review-test' } }) }));
+
+const realMatchMedia = window.matchMedia;
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('prefers-reduced-motion'),
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false
+  })) as unknown as typeof window.matchMedia;
+  Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+  try {
+    window.localStorage.clear();
+  } catch {
+    /* no storage */
+  }
+});
+afterEach(() => {
+  cleanup();
+  window.matchMedia = realMatchMedia;
+});
+
+const doc = reviewSceneDoc();
+const studioStub = (over: Partial<Record<keyof StudioController, unknown>> = {}): StudioController =>
+  ({
+    doc,
+    caps: {},
+    patch: vi.fn(async () => undefined),
+    act: vi.fn(async () => ({ ok: true, gated: false, aborted: false, retryable: false })),
+    send: vi.fn(async () => 'sent'),
+    runClientAction: vi.fn(),
+    urlFor: () => undefined,
+    ...over
+  }) as unknown as StudioController;
+
+const liveRegion = (dialog: HTMLElement) => within(dialog).getAllByRole('status').find((n) => !n.closest('[data-testid="director-notes"]'))!;
+
+describe('ReviewScreen', () => {
+  it('a Set aside the studio could not save says so, never "Set aside"', async () => {
+    const patch = vi.fn(async (_ops: unknown, opts?: { onFailed?: (retryable: boolean) => void }) => {
+      opts?.onFailed?.(true);
+    });
+    render(<ReviewScreen studio={studioStub({ patch })} doc={doc} notes={DEMO_NOTES} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
+    const row = dialog.querySelector('[data-note="proof:overflow:pg_4"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Set aside' }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    await waitFor(() => expect(liveRegion(dialog)).toHaveTextContent(REVIEW_FAILED));
+    expect(liveRegion(dialog).textContent).not.toMatch(/Set aside\./);
+  });
+
+  it('a free fix the studio refused says so, never "Done"', async () => {
+    const act = vi.fn(async () => ({ ok: false, gated: false, aborted: false, retryable: true }));
+    render(<ReviewScreen studio={studioStub({ act })} doc={doc} notes={DEMO_NOTES} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
+    const row = dialog.querySelector('[data-note="proof:overflow:pg_4"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /Re-place the balloons/ }));
+    await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'relayout_balloons', pageId: 'pg_4' }));
+    await waitFor(() => expect(liveRegion(dialog)).toHaveTextContent(REVIEW_FAILED));
+    expect(liveRegion(dialog).textContent).not.toMatch(/Done/);
+  });
+
+  it('Look closer closes the review and its host, brings the chat forward, and keeps a refused message in the box', async () => {
+    const asks: ComposeRequest[] = [];
+    const onCompose = (e: Event) => asks.push((e as CustomEvent<ComposeRequest>).detail);
+    window.addEventListener(COMPOSE_EVENT, onCompose);
+    const send = vi.fn(async () => 'refused');
+    const onClose = vi.fn();
+    const onLeave = vi.fn();
+    render(<ReviewScreen studio={studioStub({ send })} doc={doc} notes={DEMO_NOTES} onClose={onClose} onLeave={onLeave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Look closer at page 2' }));
+    expect(onClose).toHaveBeenCalled();
+    expect(onLeave).toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith('Look closer at page 2 and tell me what you see.');
+    // The chat comes forward without taking focus (no keyboard on a phone) …
+    expect(asks[0]).toEqual({ focus: false });
+    // … and the message the studio could not take waits in the message box.
+    await waitFor(() => expect(asks).toContainEqual({ text: 'Look closer at page 2 and tell me what you see.', append: true }));
+    window.removeEventListener(COMPOSE_EVENT, onCompose);
+  });
+
+  it('a page check about one measured panel opens that panel\'s quick fixes under the note, and only on a tap', async () => {
+    const note = { ...DEMO_NOTES[0], panelFix: { pageId: 'pg_2', panelId: 'pn_3', panel: 3 } };
+    render(<ReviewScreen studio={studioStub()} doc={doc} notes={[note]} onClose={() => undefined} />);
+    const toggle = screen.getByRole('button', { name: 'Fix panel 3' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('note-panel-fixes')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('note-panel-fixes')).toBeInTheDocument();
+  });
+
+  it('the device frames are previews: no Full screen, and paging one never moves the owner\'s place', async () => {
+    render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
+    expect(within(dialog).queryByRole('button', { name: /full screen/i })).toBeNull();
+    const phone = dialog.querySelector('[data-device="phone"]') as HTMLElement;
+    // Turn back a page in the phone frame (it opens on the first noted page).
+    const back = within(phone).getAllByRole('button', { name: /previous page/i })[0];
+    const before = phone.textContent;
+    fireEvent.click(back);
+    // The frame really turned (its page counter moved) …
+    await waitFor(() => expect(phone.textContent).not.toBe(before));
+    // … and the owner's own place ("Continue from page N") stayed where it was.
+    expect(readPosition(doc.id)).toBeNull();
+  });
+});

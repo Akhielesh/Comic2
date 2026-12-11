@@ -13,6 +13,7 @@
 // on a finished book returns `nothing` for $0 with next steps. Every description carries its
 // cost class ("FREE — …", "TEXT ≈$0.01 — …", "PAID (quoted) — …").
 
+import { isLookTurn } from '../../../shared/comic/lookGate.js';
 import {
   CAST_KINDS,
   POS9,
@@ -223,6 +224,9 @@ export interface DirectorTurn {
   /** find_images (STY-4, tools/style.ts): the person's own pictures found this turn, numbered from 1. ask_user's
    *  `image` visual and use_image name them by that number; nothing here is ever another member's. */
   foundImages?: FoundImage[];
+  /** look_at_pages (dr-eye, tools/look.ts): the drawn pages' previews the Director asked to see; director.ts sends them
+   *  as one message right after the round's tool results, then clears them. */
+  lookImages?: import('../ai/providers/types.js').MessagePart[];
 }
 
 /** One picture find_images found: its library item id (shared/comic/style/sourceRules.ts), where it lives, its words. */
@@ -3040,6 +3044,8 @@ export const styleTurnRelevant = (turn: Pick<DirectorTurn, 'userText'>, doc: Pic
 const groupRelevant = (g: ToolGroup, turn: DirectorTurn, doc: ComicDoc): boolean => {
   const hint = GROUP_HINTS[g.id];
   if (g.id === 'style') return styleTurnRelevant(turn, doc);
+  // dr-eye: a turn asking how a named (or open) page looks seats the look group first, like any group its words name.
+  if (g.id === 'look') return isLookTurn(turn.userText || '', { focusPage: !!turn.focus?.pageId });
   if (g.id === 'refs' && (turn.attachments.length || turn.images.length)) return true;
   // Selected balloons: "swap these two", "move it up a bit" are about them even with no lettering word, but not when a
   // page is the object ("delete page 4" with a balloon still selected is a timeline ask; lettering would trim it).

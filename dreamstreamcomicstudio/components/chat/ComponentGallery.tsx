@@ -1744,6 +1744,8 @@ const EffectsShowcase = React.lazy(() => import('../comicstudio/editor/assets/Ef
 const DirectShowcase = React.lazy(() => import('../comicstudio/layout/direct/DirectGallery'));
 /** Redraw your changes (VIS-2): the Redraw tray (one, many, drawing, kids) and the Change card's Before/After (synthetic comic only). */
 const RedrawShowcase = React.lazy(() => import('../comicstudio/layout/direct/RedrawGallery'));
+/** Review my comic (dr-eye): the Director's notes card, wide and at 320 px (synthetic notes only). */
+const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1953,6 +1955,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the Redraw tray demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Redraw tray showcase" />}>
           <RedrawShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Review my comic: the Director’s notes on the whole comic, from checks the studio already ran, for free. Each note shows where it is, offers a free fix where there is one, and asks the Director to look closer only when the person taps it.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the review demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the review showcase" />}>
+          <ReviewShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

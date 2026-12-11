@@ -23,6 +23,8 @@ import { layoutToolGroup } from './layout.js';
 // --- Release 5 (direct): fn-effects' free effects and sound words. ---
 import { effectsToolGroup } from './effects.js';
 import { directToolGroup } from './direct.js';
+// --- Release 5 (direct, dr-eye): look_at_pages and set_continuity. ---
+import { lookToolGroup } from './look.js';
 // --- Ship 2 (pro plan §4.7; K2b stub, B10 replaces it). Listed only once its package enables it. ---
 import { consistencyToolGroup, consistencyToolGroupEnabled } from './consistency.js';
 
@@ -49,6 +51,7 @@ const registry = createKeyedRegistry<ToolGroup>({
       // Release 5 (direct): add_effect, remove_effects, add_sound_word, behind the group's one `when` (EFFECT_HINT_RE).
       effectsToolGroup,
       directToolGroup, // Release 5 (direct, VIS-5): direct_panel, redraw_changes
+      lookToolGroup, // Release 5 (direct, dr-eye): look_at_pages, set_continuity
       ...(historyToolGroupEnabled() ? [historyToolGroup] : []),
       ...(consistencyToolGroupEnabled() ? [consistencyToolGroup] : [])
     ]

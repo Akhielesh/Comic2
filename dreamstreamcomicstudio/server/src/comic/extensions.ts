@@ -51,7 +51,9 @@ export type ToolGroupId =
   // --- fn-effects (pro-edit.md § Effects for everyone): add_effect, remove_effects, add_sound_word ---
   | 'effects'
   // --- VIS-5 (direct.md § The Director in pictures): direct_panel, redraw_changes ---
-  | 'direct';
+  | 'direct'
+  // --- dr-eye (comic-studio-v4.md § The Director's eye): look_at_pages, set_continuity ---
+  | 'look';
 
 export interface ToolGroup {
   id: ToolGroupId;

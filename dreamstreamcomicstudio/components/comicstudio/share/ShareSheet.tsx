@@ -49,6 +49,9 @@ import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 import { useFormFactor } from '../mobile/useFormFactor';
 
+// Review my comic (dr-eye): a free look over the whole comic before it goes to the Library, its own chunk on first use.
+const ReviewScreen = React.lazy(() => import('../review/ReviewScreen'));
+
 export interface ShareSheetProps {
   studio: StudioController;
   open: boolean;
@@ -202,6 +205,10 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [reviewing, setReviewing] = useState(false);
+  // While Review my comic is open over the sheet, the review owns the keyboard (its own Escape, Back and focus).
+  const reviewingRef = useRef(false);
+  reviewingRef.current = reviewing;
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [dragY, setDragY] = useState(0);
@@ -301,6 +308,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     document.body.style.overflow = 'hidden';
     const t = window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus() ?? panelRef.current?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
+      if (reviewingRef.current) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onCloseRef.current();
@@ -579,6 +587,14 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
             {busy ? 'Working…' : 'List it in the Library'}
           </button>
         </div>
+        {/* dr-eye: a free look over the whole comic (the studio's own checks, three screens) before it goes out. */}
+        <p className="m-0 mt-1 text-right text-[12px] text-[var(--ds-muted)]">
+          Not sure yet?{' '}
+          <button type="button" onClick={() => setReviewing(true)} data-action="review-comic" className={`min-h-[44px] rounded-lg px-1 font-medium text-[var(--ds-ink)] underline underline-offset-2 ${FOCUS_RING}`}>
+            Review my comic first
+          </button>{' '}
+          (free)
+        </p>
       </div>
     ) : (
       confirm && (
@@ -922,6 +938,13 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 sm:px-5">{body}</div>
       </div>
+      {reviewing && (
+        <React.Suspense fallback={null}>
+          {/* Look closer and a fix that opens a tab hand over to the studio: the sheet closes with the review, so the
+              reply (and the tab) are in sight. */}
+          <ReviewScreen studio={studio} doc={doc} onClose={() => setReviewing(false)} onLeave={onClose} />
+        </React.Suspense>
+      )}
     </div>,
     document.body
   );

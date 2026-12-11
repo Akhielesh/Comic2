@@ -903,6 +903,95 @@ acting entry is about 30–40 tokens):
   references and quotes are unchanged. `COMIC_IDENTITY_NOTICES` (identity findings in the chat notice) stays unset
   until Ship 2.
 
+### 6.11 The Director's eye and Review my comic (dr-eye)
+
+**It looks only when asked.** The `look` tool group (`server/src/comic/tools/look.ts`, one line in `tools/index.ts`)
+is offered on a turn whose words ask to see how a page looks (`shared/comic/lookGate.ts`: "look at", "take a look",
+"how does … look", "does … look right?", "check / review page 3", "can you see", "any problems with …") or say
+something is visibly wrong (wrong, ugly, cramped, blurry, hard to read, too dark, off-model…), AND name a page or the
+cover ("page 3", "p.3", "the cover"), or the person has a page open. A change asked in look words ("make page 3 look
+scarier"), a check of the words ("check the spelling on page 4", "fix the error in page 2's caption"), "change the look
+of page 3" and a bare "I see" are not asks to look. A look turn seats the group first, like any group its words name.
+Everything else ("add a dragon on page 2") never sees it. There is no timer and no automatic look.
+
+- `look_at_pages {pages?, cover?}` shows the Director at most **2** drawn pages (the cover counts as one) per turn, as
+  768 px previews loaded like the turn's attachments. They join the transcript as one message right after the round's
+  tool results (`takeLookImages`, `director.ts`), so they ride the Director's own billed calls and their balance check.
+  An undrawn, held-back or safety-blocked drawing is never sent, and a page already looked at this turn is answered
+  with "already looked at this turn (answer from what you saw)". The tool's answer carries what the studio already
+  knows about each page: its active page-check notes, who wears, holds and is marked with what there (the continuity
+  ledger), and its phone proof.
+- **The cost is stated, and it is what was sent.** The person asked directly, so the look starts at once, and the reply
+  ends with one line the studio writes (never the model): "Looking at page 3 cost <1¢." on an own key or an admin view
+  (a dollar amount once it passes a cent), "Looking at pages 2 and 4 used <0.1% of your usage." for people on
+  DreamStream's allowance (never $ or ¢; "a tiny share of your usage" when it rounds to nothing). The pictures stay in
+  the turn's transcript, so every later call of the turn carries them again: each call that really went out with them
+  adds one sending (`lookCallSent`; `estimateLookUsd` prices one sending: each picture's input tokens at the Director
+  model's input price, with the platform markup unless it is their own key). A turn that ends before any call carried
+  them (a question asked in the same round, a failure, a Stop) sent nothing and says nothing about a cost.
+- **Free fixes first.** `set_continuity {page, who, field, value}` (free, through the conflict guard, with its receipt
+  and Undo) sets what someone wears, carries or is marked with from a page on, the ledger the next drawings follow
+  (`shared/comic/pageCorrection.ts`, the same op as Continuity review). The rule (`LOOK_RULE`) points the Director at
+  set_line / edit_panel_text for words, arrange_balloons for balloons and fit_render for a drawing that doesn't fit.
+  Paid fixes stay quoted behind Approve: the group brings `fix_panel` (the layout group's tool) unless the turn names
+  one panel (then the layout group offers it), and `edit_page` is core.
+
+**NOTICED.** `shared/comic/noticed.ts` picks at most one note for the Director to mention: a live major note from
+`directorNotes` (below) that was not set aside, snoozed at the same hash, muted, or brought up in the last 6 messages.
+It is the very last line of the summary tail (`summarizeDocForDirector` `opts.noticed`). Never while an Approve is
+open, a plan of work waits for its Approve, or the last reply holds a card that waits for an answer (KID-1's chip
+policy), never on a side question, and young voices read the studio's words through `plainCopy`. The Director ends the
+sentence that brings it up with the mark `[[noticed]]`; the studio takes the mark out of the stream (a tail that may
+still grow into it waits for the next piece) and out of the reply, and the mark is the only thing that counts as a
+mention: a reply that merely names the same page, or a short cast name inside another word, never does. A reply with
+the mark records the note on the message (`msg.noticed`), so it is not brought up again for 6 messages whether or not
+chips could show, and, when it asks nothing open, carries two free chips: **Not now** (quiet until what it is about
+changes) and **Don't mention again**, the free `note_quiet` action (`server/src/comic/actions/noteQuiet.ts`), which
+merges into `settings.notes` on the server so a late tap never undoes a newer answer. It is studio-only: never in the
+reader or on public pages.
+
+**Review my comic** (`components/comicstudio/review/`). A **Review** button in the Read tab (once something is drawn)
+and a "Review my comic first (free)" link in the Library confirm open a full-screen review, with no model call:
+
+- The real reader (`ComicReaderView`, read-only: no share, report, download or full screen, and `rememberReading`
+  off, so paging or a layout pick in a frame never moves the owner's own place or layout) in a **phone** (375 × 667),
+  **tablet** (820 × 1180) and **desktop** (1440 × 900) frame, each laid out at the device's size and scaled to its
+  column. Side by side from 1200 px wide with the notes beside them; below that the notes follow, and on a phone the
+  frames sit in one swipeable row with a 44 px dot per frame.
+- **The Director's notes** (`DirectorNotesCard`, from `shared/comic/directorNotes.ts`), ranked majors first: the page
+  checks (QC), the phone proof, the continuity ledger (`lintContinuity`; each issue its own note, keyed by its words
+  too, so two slips of one person on one page are two notes), the cast cards (`lintLook`) and each edition's lines
+  that block publishing (`translationProblems`). Each note has **Show me** (the frames open on its page, the screens it
+  is about marked), a one-tap **free fix** where there is one (Re-place the balloons is the core `relayout_balloons`
+  action; Renumber the panels is Layout mode's free ops; an edition opens its Languages review; a cast note's "Open
+  the Cast tab"), **Fix panel N** for a page check about one panel whose edges the drawing check measured (that
+  panel's quick fixes, `PanelFixes`, open under the note: each shows its price in ink and starts only on a tap, as on
+  the Pages board; the person's price sheet is read only once it opens), **Look closer at page N** (sends that message
+  to the Director: a direct ask, whose reply states its small cost) and **Set aside** / **Bring back**. A page check
+  sets aside through the #311 `finding` op, tied to the drawing it checked; anything else through
+  `settings.notes.dismissed` at the note's hash, so it comes back when what it is about changes. A free change the
+  studio could not save says so ("That could not be done just now. Nothing changed…"), never "Set aside" or "Done",
+  and focus stays where it was. Look closer and a fix that opens a tab hand over to the studio: the review closes (from
+  the Library confirm, the share sheet closes with it), the chat comes forward without taking focus, and a message the
+  studio could not take right now (the Director busy with Up next off or full, the comic not ready) waits in the
+  message box. Focus moves to the next note after Set aside; Escape, the X and the system Back close it, and focus goes
+  back to what opened it.
+- **The phone proof** (`shared/comic/deviceProof.ts`, pure, from the shared lettering plan): `overflow` (words that
+  don't fit even at the smallest size, or a balloon with no room in its panel), `reading_order` (the panels' numbers,
+  and so their words, run in another order than where they sit; the reader walks them by where they sit, with the
+  shared `readingOrder` Guided View uses, so readers meet them out of order on every screen; where frames are the
+  page's truth the note carries Layout mode's free "Renumber the panels"), `small_type` (a spoken line or caption under
+  the 9 px floor on a 375 × 667 phone even with Guided View framing its panel: the reader's own camera,
+  `shared/comic/guidedCamera.ts`, at its follow zoom cap with its padding; sound effects are display lettering and
+  never count), `sfx_contrast` (a sound effect within 3:1 of its outline, or a mid tone with no outline) and
+  `wide_page` (a page wider than 1.3:1 and wider than the book's own shape, with the share of an upright phone's screen
+  it really fills). A book whose own pages are landscape gets one book note instead ("This book's pages are landscape…",
+  `bookShapeProof`), never one per page. A page lettered in the art gets only the layout checks.
+
+`Settings.notes` (`shared/comic/noteQuiet.ts`: `dismissed` and `snoozed` key → hash, `muted` keys; at most 120 each)
+is absent on every older comic, normalized on read, sanitized in the settings patch (null clears it) and undone with
+the settings op. In the gallery: "Review my comic" (the notes card, wide and at 320 px). QA scene: `review`.
+
 ## 7. Client modules (`components/comicstudio/`)
 `ComicStudio.tsx` (shell), `useStudio.ts` (state + stream), `studioApi.ts`,
 `conversation/*` (pane, message, composer with voice + option panels, cards),
