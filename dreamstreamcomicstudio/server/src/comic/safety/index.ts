@@ -527,7 +527,9 @@ const SKIP_KEYS: ReadonlySet<string> = new Set([
   // PUB-1: the card's design words (enums the sanitizer checks) and a colour.
   'template', 'tone', 'swatch',
   // PUB-3: a collection's dress (enums the sanitizer checks) and the stories whose cover line is hidden (ids).
-  'wrapper', 'layout', 'hiddenLines'
+  'wrapper', 'layout', 'hiddenLines',
+  // PUB-4: the Extras' picked pictures (paths the sanitizer checks) and the print choices (enums).
+  'altCovers', 'sketches', 'trim', 'paper'
 ]);
 const isSkipKey = (k: string) => SKIP_KEYS.has(k) || /(?:Id|Ids|path|Path)$/.test(k);
 /** Categories that make a dialogue line wait for a rewrite (409) when they go past the rating. */

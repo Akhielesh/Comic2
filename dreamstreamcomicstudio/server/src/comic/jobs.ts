@@ -94,6 +94,7 @@ import {
   type VersionMeta,
   confirmPolicyFor
 } from '../../../shared/comic/doc.js';
+import { normalizeReaderNote } from '../../../shared/comic/release/extras.js';
 import {
   CLIENT_PATCHABLE_OPS,
   PRO_EDIT_OPS_PATCHABLE,
@@ -6781,7 +6782,10 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             layout: (v) => str(v, 1000),
             turnHook: clearable((v) => str(v, 500)),
             // Reader look: chapter openers ("" or null clears; the safety patch screen reads the text).
-            chapterTitle: (v) => (v === null || v === '' ? null : str(v, DOC_LIMITS.chapterTitleChars) || undefined)
+            chapterTitle: (v) => (v === null || v === '' ? null : str(v, DOC_LIMITS.chapterTitleChars) || undefined),
+            // PUB-4: the note for readers under this page (one paragraph, ≤ 280; null or '' clears it). The batch-wide
+            // screen reads it and the publish gate checks it again while the Extras notes are on (publishableText).
+            readerNote: (v) => (v === null || v === '' ? null : normalizeReaderNote(v) ?? undefined)
           },
           'page'
         );

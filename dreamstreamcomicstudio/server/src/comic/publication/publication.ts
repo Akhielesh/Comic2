@@ -22,6 +22,7 @@
 
 import crypto from 'node:crypto';
 import { mapAssetRefs, newId, pageSourcePaths, versionsOf, type AssetRef, type Card, type ComicDoc, type Msg, type Page, type RenderState, type SafetyBlocker } from '../../../../shared/comic/doc.js';
+import { extrasOf } from '../../../../shared/comic/release/extras.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { editionReadiness, localizeDoc } from '../../../../shared/comic/i18n.js';
 import { languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
@@ -74,6 +75,7 @@ import {
   ogPath,
   OG_PATH_RE,
   planSnapshot,
+  leftOutExtrasOf,
   snapshotPaths,
   withServerVariants
 } from './snapshot.js';
@@ -480,6 +482,8 @@ export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: Publ
   const safetyStatus: PublishReadiness['safety']['status'] = blockedPages.length ? 'blocked' : unchecked ? 'needs_check' : 'cleared';
   // PD-5: pictures publishing will leave out are listed (never a blocker), so nobody is surprised by the published page.
   const leftOutPictures = leftOutPicturesOf(doc, drawn, rating);
+  // PUB-4: Extras pictures that can't go out at this rating (never a blocker; the Extras row says so).
+  const leftOutExtras = leftOutExtrasOf(doc, rating);
   return {
     ok: drawn.length > 0 && missing.length === 0 && stalePages.length === 0 && safetyStatus !== 'blocked' && languages.every((l) => !l.requested || l.publishable),
     drawnPages: drawn.length,
@@ -488,7 +492,8 @@ export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: Publ
     stalePages,
     safety: { status: safetyStatus, blockedPages, reasons: [...reasons] },
     languages,
-    ...(leftOutPictures.length ? { leftOutPictures } : {})
+    ...(leftOutPictures.length ? { leftOutPictures } : {}),
+    ...(leftOutExtras ? { leftOutExtras } : {})
   };
 }
 
@@ -730,6 +735,29 @@ async function cutCastCrops(
   });
   const { castCrops: _planned, ...rest } = plan;
   return { plan: Object.keys(made).length ? { ...rest, castCrops: made } : rest, written };
+}
+
+/**
+ * PUB-4: copy the planned Extras pictures into pub/ (best-effort: a copy that fails drops that picture from the Extras,
+ * never the publish). A copy the previous snapshot already holds (same picture, so the same pub/ name) is reused.
+ */
+async function copyExtras(ctx: StudioContext, plan: SnapshotPlan, have: Set<string>): Promise<{ plan: SnapshotPlan; written: string[] }> {
+  const ex = plan.extras;
+  if (!ex || (!ex.covers.length && !ex.sketches.length)) return { plan, written: [] };
+  const written: string[] = [];
+  const failed = new Set<string>();
+  await mapLimit([...ex.covers, ...ex.sketches], 4, async (c) => {
+    if (have.has(c.dst)) return;
+    try {
+      await ctx.assets.copyObject(c.src, c.dst);
+      written.push(c.dst);
+    } catch (err) {
+      failed.add(c.src);
+      logger.warn('comic_publish_extra_copy_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  });
+  if (!failed.size) return { plan, written };
+  return { plan: { ...plan, extras: { ...ex, covers: ex.covers.filter((c) => !failed.has(c.src)), sketches: ex.sketches.filter((c) => !failed.has(c.src)) } }, written };
 }
 
 /** Give assets without downscales their 480/1080 variants (P1-STORAGE), best-effort. */
@@ -1016,7 +1044,13 @@ async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise
     // shared publishableText(), which covers every author text the snapshot publishes (titles,
     // logline, tagline, cast names, lines, chapter titles, blurb, credits, dedication, style name
     // and the published translations), so no helper doc is needed.
-    const gate = await d.gate(ctx, doc, { pageIds: candidates.map((p) => p.id), includeCover: wantCover, languages });
+    // PUB-4: the Extras pictures are checked in the same gate (never a blocker: one that does not pass is left out).
+    const extrasAssets = doc.release?.extras?.on ? (() => {
+      const ex = extrasOf(doc);
+      return ex ? [...ex.covers, ...ex.sketches].map((c) => c.asset).filter((a) => isServerArt(a) && a.source !== 'upload') : [];
+    })() : [];
+    const gate = await d.gate(ctx, doc, { pageIds: candidates.map((p) => p.id), includeCover: wantCover, languages, ...(extrasAssets.length ? { extras: extrasAssets } : {}) });
+    const extrasCleared = new Set(Object.entries(gate.extras ?? {}).filter(([, s]) => s === 'pass').map(([p]) => p));
     const decision = interpretGate(doc, gate, candidates.map((p) => p.id), wantCover, exclude);
     // The rating the gate verified this snapshot under, frozen with the row (unknown → none).
     const rating = isContentRating(gate.rating) ? gate.rating : undefined;
@@ -1027,13 +1061,15 @@ async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise
     const publicationId = existing?.id || crypto.randomUUID();
     const prepared = await withVariants(ctx, doc, decision.pageIds, decision.includeCover);
     // Frame and overlay pictures go out only when they pass the rating the gate verified (else the doc's own rating).
-    const basePlan = planSnapshot(prepared, { assetKey, pageIds: decision.pageIds, includeCover: decision.includeCover, languages, defaultLang, ...(rating ? { rating } : {}) });
+    const basePlan = planSnapshot(prepared, { assetKey, pageIds: decision.pageIds, includeCover: decision.includeCover, languages, defaultLang, ...(rating ? { rating } : {}), extrasCleared });
     const prevSnapshotPaths = live?.snapshot ? snapshotPaths(live.snapshot) : [];
     const prevOg = live ? pubPathsOfCard(live.card) : [];
     const have = new Set(fresh ? [] : prevSnapshotPaths);
     const { plan: pagesPlan, copied } = await copyPlanned(ctx, basePlan, have);
-    const { plan: copiedPlan, written: cropsWritten } = await cutCastCrops(ctx, pagesPlan, have, fresh ? new Map() : publishedCropSizes(live?.snapshot));
+    const { plan: croppedPlan, written: cropsWritten } = await cutCastCrops(ctx, pagesPlan, have, fresh ? new Map() : publishedCropSizes(live?.snapshot));
     copied.push(...cropsWritten);
+    const { plan: copiedPlan, written: extrasWritten } = await copyExtras(ctx, croppedPlan, have);
+    copied.push(...extrasWritten);
     const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev };
     const snapshot = buildSnapshot(prepared, plan);
 

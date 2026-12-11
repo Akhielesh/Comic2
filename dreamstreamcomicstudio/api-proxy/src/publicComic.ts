@@ -128,6 +128,16 @@ export function snapshotImagePaths(doc: Record<string, unknown>): string[] | nul
   if (isRecord(doc.cover) && !add(doc.cover.render)) return null;
   if (!Array.isArray(doc.pages)) return null;
   for (const page of doc.pages) if (!isRecord(page) || !add(page.render)) return null;
+  // PUB-4: the Extras' pictures and Meet the cast's crops (pub/<key>/ copies; the prefix check below covers them too).
+  if (isRecord(doc.extras)) {
+    for (const key of ['covers', 'sketches'] as const) {
+      const list = doc.extras[key];
+      if (list === undefined) continue;
+      if (!Array.isArray(list)) return null;
+      for (const item of list) if (!add({ asset: key === 'sketches' && isRecord(item) ? item.asset : item })) return null;
+    }
+  }
+  if (Array.isArray(doc.cast)) for (const c of doc.cast) if (isRecord(c) && isRecord(c.sheet) && c.sheet.status === 'ready' && !add(c.sheet)) return null;
   // PUB-2: a series page's issue covers (its own pub/<key>/m/ copies; the prefix check below covers them too).
   if (isRecord(doc.series) && Array.isArray(doc.series.members)) {
     for (const m of doc.series.members) {

@@ -83,12 +83,31 @@ export interface SnapshotPlan {
    * gate's rating; publish() cuts them (w/h are the crop's size once cut) and drops any it couldn't.
    */
   castCrops?: Record<string, CastCropPlan>;
+  /**
+   * PUB-4: the Extras this publish copies (only pictures that passed the gate at the publication's rating): live path →
+   * its pub/ copy (`cover-<sha12>` for an alternate cover, `x-<sha12>` for a sketch), and whether the creator's notes go
+   * out with the pages. Copied best-effort (a failed copy drops that picture, never the publish).
+   */
+  extras?: ExtrasPlan;
   /** Snapshot `id` (the publication id — never the project id). */
   publicationId?: string;
   /** Snapshot createdAt/updatedAt (published_at, epoch ms). */
   publishedAt?: number;
   /** Snapshot `rev` (published_rev). */
   rev?: number;
+}
+
+/** PUB-4: one picture of the Extras in a publish plan. */
+export interface ExtraCopyPlan {
+  src: string;
+  dst: string;
+  w?: number;
+  h?: number;
+}
+export interface ExtrasPlan {
+  covers: ExtraCopyPlan[];
+  sketches: (ExtraCopyPlan & { label: string })[];
+  notes?: true;
 }
 
 /** One Meet the cast crop of a publish plan (SnapshotPlan.castCrops). */

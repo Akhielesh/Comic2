@@ -12,10 +12,14 @@
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { CARD_TEMPLATES, normalizeReleaseCard, RELEASE_LIMITS } from '../../../../shared/comic/release/card.js';
+import { coverCandidates, EXTRAS_LIMITS, normalizeExtras, normalizePrint, sketchCandidates } from '../../../../shared/comic/release/extras.js';
+import { isPrintTrim } from '../../../../shared/comic/release/print.js';
 import type { OpSanitizer } from '../extensions.js';
 import { StudioError } from '../types.js';
 
 type ReleaseOp = Extract<DocOp, { op: 'release' }>;
+type ExtrasOp = Extract<DocOp, { op: 'release_extras' }>;
+type PrintOp = Extract<DocOp, { op: 'release_print' }>;
 
 const bad = (message: string) => new StudioError('BAD_REQUEST', message, { status: 400 });
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -43,4 +47,45 @@ export const sanitizeRelease: OpSanitizer<ReleaseOp> = {
   }
 };
 
-export const RELEASE_SANITIZERS: OpSanitizer[] = [sanitizeRelease as OpSanitizer];
+/**
+ * PUB-4: the Extras section. Only this comic's own earlier covers and its studio-drawn sheets or look board can be
+ * picked (never an upload, never a handmade book's photos, never a path from anywhere else); each list ≤ 8. Free: the
+ * pictures are checked and copied only when the person publishes (publishGate, snapshot planExtras).
+ */
+export const sanitizeReleaseExtras: OpSanitizer<ExtrasOp> = {
+  op: 'release_extras',
+  sanitize(doc, op) {
+    if (op.extras === null) return { op: 'release_extras', extras: null };
+    const raw = op.extras as unknown;
+    if (!isObject(raw) || typeof raw.on !== 'boolean') throw bad('Turn the Extras on or off.');
+    if (doc.handmade) throw bad('A handmade book keeps its pages as the child made them: it has no Extras.');
+    for (const [key, max, label] of [['altCovers', EXTRAS_LIMITS.altCovers, 'alternate covers'], ['sketches', EXTRAS_LIMITS.sketches, 'sketches']] as const) {
+      const list = raw[key];
+      if (list === undefined) continue;
+      if (!Array.isArray(list) || list.some((p) => typeof p !== 'string')) throw bad(`Pick the ${label} from this comic.`);
+      if (new Set(list).size > max) throw bad(`Pick up to ${max} ${label}.`);
+    }
+    const extras = normalizeExtras(raw);
+    if (!extras) throw bad('Those Extras aren’t ones the studio knows.');
+    const covers = new Set(coverCandidates(doc).map((c) => c.path));
+    if ((extras.altCovers ?? []).some((p) => !covers.has(p))) throw bad('That cover isn’t one of this comic’s earlier covers. Pick another.');
+    const sketches = new Set(sketchCandidates(doc).map((c) => c.path));
+    if ((extras.sketches ?? []).some((p) => !sketches.has(p))) throw bad('That sketch isn’t one of this comic’s drawings. Pick another.');
+    return { op: 'release_extras', extras };
+  }
+};
+
+/** PUB-4: the owner's last print choices (a trim, crop marks, a home paper). Free; nothing is made on the server. */
+export const sanitizeReleasePrint: OpSanitizer<PrintOp> = {
+  op: 'release_print',
+  sanitize(_doc, op) {
+    if (op.print === null) return { op: 'release_print', print: null };
+    const raw = op.print as unknown;
+    if (!isObject(raw) || !isPrintTrim(raw.trim)) throw bad('Pick a print size.');
+    const print = normalizePrint(raw);
+    if (!print) throw bad('That print choice isn’t one the studio knows.');
+    return { op: 'release_print', print };
+  }
+};
+
+export const RELEASE_SANITIZERS: OpSanitizer[] = [sanitizeRelease as OpSanitizer, sanitizeReleaseExtras as OpSanitizer, sanitizeReleasePrint as OpSanitizer];

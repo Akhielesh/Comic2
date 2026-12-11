@@ -55,7 +55,8 @@ import { PUBLIC_KIDS_AUDIENCE, PUBLIC_QC_CHECKED_AT, type ShareCard } from '../.
 import { canServeToPublic, effectiveRating, isKidsAudience, type ContentRating } from '../../../../shared/comic/safety.js';
 import { isSafeStoragePath, variantPathFor } from '../assets.js';
 import { isLibraryPath, pubPath } from '../storagePaths.js';
-import type { CastCropPlan, SnapshotPlan } from './index.js';
+import type { CastCropPlan, ExtrasPlan, SnapshotPlan } from './index.js';
+import { extrasOf, normalizeReaderNote, readPublicExtras, type PublicExtras } from '../../../../shared/comic/release/extras.js';
 import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 
 // ── Text hygiene ─────────────────────────────────────────────────────────────
@@ -187,6 +188,11 @@ export function planSnapshot(
     defaultLang?: string;
     /** The rating the publish gate verified (frame and overlay pictures must pass it); default the doc's effective rating. */
     rating?: ContentRating;
+    /**
+     * PUB-4: the Extras pictures the gate cleared in this publish (their verdicts are committed to the live doc after the
+     * plan's doc was read). Without it, a picture goes out only with a stored verdict at the rating.
+     */
+    extrasCleared?: ReadonlySet<string>;
   }
 ): SnapshotPlan {
   const paths: Record<string, string> = {};
@@ -206,6 +212,7 @@ export function planSnapshot(
   const includeCover = opts.includeCover && !!cover;
   if (includeCover) Object.assign(paths, copiesFor(opts.assetKey, 'cover', withServerVariants(cover!)));
   const castCrops = planCastCrops(doc, opts.assetKey, rating);
+  const extras = planExtras(doc, opts.assetKey, rating, opts.extrasCleared);
   return {
     assetKey: opts.assetKey,
     pageIds,
@@ -213,8 +220,40 @@ export function planSnapshot(
     languages: [...opts.languages],
     ...(opts.defaultLang ? { defaultLang: opts.defaultLang } : {}),
     paths,
-    ...(castCrops ? { castCrops } : {})
+    ...(castCrops ? { castCrops } : {}),
+    ...(extras ? { extras } : {})
   };
+}
+
+/** Art the studio itself made, in a lane no client can rewrite: what an Extras picture must be to go public. */
+const extrasArt = (a: AssetRef): boolean => isServerArt(a) && (a.source === 'generated' || a.source === 'derived' || a.source === 'library');
+
+/**
+ * PUB-4: the Extras this publish copies. Only while the owner's Extras are on (never for a handmade book: extrasOf), only
+ * studio art (isServerArt, never an upload) that passed the check at the publication's rating (the gate's own answer for
+ * this publish when given). A picture that can't go out is left out (readiness lists them); the notes go out with the
+ * pages while they are on.
+ */
+export function planExtras(doc: ComicDoc, assetKey: string, rating: ContentRating, cleared?: ReadonlySet<string>): ExtrasPlan | undefined {
+  if (!doc.release?.extras?.on) return undefined;
+  const ex = extrasOf(doc);
+  if (!ex) return undefined;
+  const ok = (a: AssetRef) => extrasArt(a) && (cleared ? cleared.has(a.path) : canServeToPublic(a, rating));
+  const size = (a: AssetRef) => ({ ...(num(a.w) ? { w: a.w } : {}), ...(num(a.h) ? { h: a.h } : {}) });
+  const covers = ex.covers.filter((c) => ok(c.asset)).map((c) => ({ src: c.asset.path, dst: pubPath(assetKey, 'cover', sha12(c.asset.path)), ...size(c.asset) }));
+  const sketches = ex.sketches.filter((c) => ok(c.asset)).map((c) => ({ src: c.asset.path, dst: pubPath(assetKey, 'x', sha12(c.asset.path)), label: c.label, ...size(c.asset) }));
+  const notes = ex.notes.length > 0;
+  return covers.length || sketches.length || notes ? { covers, sketches, ...(notes ? { notes: true as const } : {}) } : undefined;
+}
+
+/** PUB-4: the Extras' pictures for readiness: every picked picture that can't go out at this rating (blocked, over it, not studio art). */
+export function leftOutExtrasOf(doc: ComicDoc, rating: ContentRating): number {
+  if (!doc.release?.extras?.on) return 0;
+  const ex = extrasOf(doc);
+  if (!ex) return 0;
+  // An unchecked picture is checked at publish (it may well go out): only a verdict that keeps it out counts.
+  const out = (a: AssetRef) => !extrasArt(a) || (!!a.safety?.assessed || !!a.safety?.quarantined ? !canServeToPublic(a, rating) : false);
+  return [...ex.covers, ...ex.sketches].filter((c) => out(c.asset)).length;
 }
 
 /**
@@ -491,6 +530,11 @@ function publicPage(page: Page, n: number, plan: SnapshotPlan, castIds: Readonly
     render: { status: 'ready', asset, history: [], ...(qc ? { qc } : {}) }
   };
   if (typeof page.chapterTitle === 'string' && page.chapterTitle.trim()) out.chapterTitle = page.chapterTitle;
+  // PUB-4: the creator's note under this page, only while the Extras notes are on (never otherwise, not even empty).
+  if (plan.extras?.notes) {
+    const note = normalizeReaderNote(page.readerNote);
+    if (note) out.readerNote = note;
+  }
   const readerAlt = cleanText(page.readerAlt, 1600);
   if (readerAlt) out.readerAlt = readerAlt;
   // Ship 2 (pro plan §8): how the page is shown, as geometry. Absent on a page without these fields (old snapshots stay
@@ -609,6 +653,9 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
   if (design) snapshot.pageDesign = design;
   if (doc.book) snapshot.book = plain(publicBook(doc.book));
   if (doc.reader) snapshot.reader = plain(doc.reader);
+  // PUB-4: the Extras section: the copies made (pub/ paths only, no live path, no verdict), and the notes' mark.
+  const extras = publicExtras(plan, pages);
+  if (extras) snapshot.extras = extras;
   snapshot.i18n = onlyPublishedLines(publicI18n(i18nOf(doc), editions), pages, i18nOf(doc));
   return snapshot;
 }
@@ -642,6 +689,18 @@ function onlyPublishedLines(i18n: NonNullable<ComicDoc['i18n']>, pages: Page[], 
   return { ...i18n, editions };
 }
 
+/** PUB-4: the published Extras (only copies the plan made), or undefined when there is nothing to show. */
+function publicExtras(plan: SnapshotPlan, pages: readonly Page[]): PublicExtras | undefined {
+  const ex = plan.extras;
+  if (!ex) return undefined;
+  const asset = (c: { dst: string; w?: number; h?: number }): AssetRef => ({ path: c.dst, source: 'generated', at: 0, ...(num(c.w) ? { w: c.w } : {}), ...(num(c.h) ? { h: c.h } : {}) });
+  const out: PublicExtras = { v: 1 };
+  if (ex.covers.length) out.covers = ex.covers.map(asset);
+  if (ex.sketches.length) out.sketches = ex.sketches.map((s) => ({ asset: asset(s), label: cleanText(s.label, 60) || 'Sketch' }));
+  if (ex.notes && pages.some((p) => p.readerNote)) out.notes = true;
+  return out.covers || out.sketches || out.notes ? out : undefined;
+}
+
 /** The book settings readers get: everything but the owner's premiere mark (fn-premiere). */
 function publicBook(book: ComicDoc['book']): ComicDoc['book'] {
   if (!book || book.premieredAt === undefined) return book;
@@ -662,6 +721,10 @@ export function snapshotPaths(snapshot: ComicDoc): string[] {
   for (const m of snapshot.series?.members || []) if (m?.cover?.path) out.add(m.cover.path);
   // Meet the cast: the published crops (only ever pub/ copies: buildSnapshot sets nothing else on a public sheet).
   for (const c of snapshot.cast || []) if (c.sheet?.status === 'ready') add(c.sheet.asset);
+  // PUB-4: the Extras' copies.
+  const extras = readPublicExtras(snapshot.extras);
+  for (const a of extras?.covers ?? []) add(a);
+  for (const s of extras?.sketches ?? []) add(s.asset);
   for (const p of snapshot.pages || []) {
     add(p.render?.asset);
     // Ship 2: the pictures published frames and printed overlays show (their opaque copies).
@@ -673,6 +736,12 @@ export function snapshotPaths(snapshot: ComicDoc): string[] {
 // ── Content fingerprint ("changes since publishing") ─────────────────────────
 
 /** Everything a reader would see from the live doc, as one value (hashed by the two fingerprints below). */
+/** PUB-4: what the Extras show, as a value (picked pictures, their names, each page's note while notes are on). */
+const extrasFingerprint = (doc: ComicDoc): unknown => {
+  const ex = extrasOf(doc);
+  return ex ? [ex.covers.map((c) => c.asset.path), ex.sketches.map((s) => [s.asset.path, s.label]), ex.notes.map((n) => [n.pageId, n.text])] : null;
+};
+
 const fingerprintView = (doc: ComicDoc, languages: string[]) => {
   const source = doc.format?.language || 'en';
   const editions = languages.filter((l) => !sameLanguage(l, source));
@@ -692,6 +761,9 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
     ],
     // PUB-1: the link card's design (what the link preview shows), only when the person designed one.
     ...(doc.release?.card ? { releaseCard: doc.release.card } : {}),
+    // PUB-4: the Extras readers get (the pictures picked and the notes), only while they are on, so every comic without
+    // them keeps the fingerprint it was published with.
+    ...(doc.release?.extras?.on ? { extras: extrasFingerprint(doc) } : {}),
     pages: drawnPages(doc).map((p) => {
       const tuple: unknown[] = [
         p.id,
