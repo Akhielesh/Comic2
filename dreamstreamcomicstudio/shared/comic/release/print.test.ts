@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bookletSides, saddleStitch } from './impose.js';
 import { artDpi, BLEED_IN, defaultPaperFor, fitArt, padCount, printBoxes, printDpiFor, PT_PER_IN, TRIM_SPECS } from './print.js';
 import { edgeCount, preflightBook, preflightPage, qualityOf, RGB_NOTE } from './preflight.js';
-import { coverCandidates, extrasOf, normalizeExtras, normalizePrint, normalizeReaderNote, readerNotesOf, sketchCandidates } from './extras.js';
+import { coverCandidates, extrasOf, extrasSummary, normalizeExtras, normalizePrint, normalizeReaderNote, prunedExtras, readerNotesOf, sketchCandidates } from './extras.js';
 import { extrasDoc, coverAsset, sheetPath } from './__fixtures__/extrasDoc.js';
 import { releaseDoc } from './__fixtures__/releaseDoc.js';
 import { normalizeDoc, type ComicDoc } from '../doc.js';
@@ -118,6 +118,19 @@ describe('the Extras data', () => {
     const upload = { ...doc, cover: { ...doc.cover, render: { ...doc.cover.render, history: [{ ...coverAsset(1), source: 'upload' as const }] } } };
     expect(coverCandidates(upload)).toEqual([]);
     expect(coverCandidates({ ...doc, handmade: {} as ComicDoc['handmade'] })).toEqual([]);
+  });
+  it('a pick gone stale (the cover put back on the front, a character gone) is dropped, never a dead end', () => {
+    const doc = extrasDoc();
+    // Cover 1 goes back on the front: it is the current cover now, no longer an alternate one.
+    const back = { ...doc, cover: { ...doc.cover, render: { ...doc.cover.render, asset: coverAsset(1), history: [coverAsset(2), coverAsset(3)] } } };
+    const pruned = prunedExtras(back)!;
+    expect(pruned.altCovers).toEqual([coverAsset(2).path]);
+    expect(pruned.sketches).toEqual(doc.release!.extras!.sketches);
+    // Every character leaves: the sketches list goes, and the summary no longer claims it.
+    const noCast = { ...back, cast: [] };
+    expect('sketches' in prunedExtras(noCast)!).toBe(false);
+    expect(extrasSummary(noCast)).toBe('Alternate covers, Behind the pages');
+    expect(prunedExtras({ ...doc, release: undefined })).toBeUndefined();
   });
   it('places the Extras after The End, notes in parts, and only while on', () => {
     const doc = extrasDoc();

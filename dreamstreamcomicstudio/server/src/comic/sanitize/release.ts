@@ -12,7 +12,7 @@
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { CARD_TEMPLATES, normalizeReleaseCard, RELEASE_LIMITS } from '../../../../shared/comic/release/card.js';
-import { coverCandidates, EXTRAS_LIMITS, normalizeExtras, normalizePrint, sketchCandidates } from '../../../../shared/comic/release/extras.js';
+import { EXTRAS_LIMITS, normalizeExtras, normalizePrint, prunedExtras } from '../../../../shared/comic/release/extras.js';
 import { isPrintTrim } from '../../../../shared/comic/release/print.js';
 import type { OpSanitizer } from '../extensions.js';
 import { StudioError } from '../types.js';
@@ -48,8 +48,8 @@ export const sanitizeRelease: OpSanitizer<ReleaseOp> = {
 };
 
 /**
- * PUB-4: the Extras section. Only this comic's own earlier covers and its studio-drawn sheets or look board can be
- * picked (never an upload, never a handmade book's photos, never a path from anywhere else); each list ≤ 8. Free: the
+ * PUB-4: the Extras section. Only this comic's own earlier covers and its studio-drawn sheets or look board are kept
+ * (never an upload, never a handmade book's photos, never a path from anywhere else); each list ≤ 8. Free: the
  * pictures are checked and copied only when the person publishes (publishGate, snapshot planExtras).
  */
 export const sanitizeReleaseExtras: OpSanitizer<ExtrasOp> = {
@@ -65,12 +65,11 @@ export const sanitizeReleaseExtras: OpSanitizer<ExtrasOp> = {
       if (!Array.isArray(list) || list.some((p) => typeof p !== 'string')) throw bad(`Pick the ${label} from this comic.`);
       if (new Set(list).size > max) throw bad(`Pick up to ${max} ${label}.`);
     }
-    const extras = normalizeExtras(raw);
-    if (!extras) throw bad('Those Extras aren’t ones the studio knows.');
-    const covers = new Set(coverCandidates(doc).map((c) => c.path));
-    if ((extras.altCovers ?? []).some((p) => !covers.has(p))) throw bad('That cover isn’t one of this comic’s earlier covers. Pick another.');
-    const sketches = new Set(sketchCandidates(doc).map((c) => c.path));
-    if ((extras.sketches ?? []).some((p) => !sketches.has(p))) throw bad('That sketch isn’t one of this comic’s drawings. Pick another.');
+    const normalized = normalizeExtras(raw);
+    if (!normalized) throw bad('Those Extras aren’t ones the studio knows.');
+    // A path that is not (or no longer) one of this comic's candidates is dropped, never stored: a forged path goes
+    // nowhere, and a pick gone stale (its cover put back on the front, its sheet redrawn) never blocks a later change.
+    const extras = prunedExtras(doc, normalized)!;
     return { op: 'release_extras', extras };
   }
 };

@@ -137,6 +137,26 @@ export function sketchCandidates(doc: Pick<ComicDoc, 'cast' | 'places' | 'style'
   return out;
 }
 
+/**
+ * The Extras with only pictures that are still this comic's candidates, in the person's order. A pick goes stale when
+ * its cover is put back on the front, its sheet is redrawn or its character leaves the book: it is dropped here (and by
+ * the server's sanitizer), so a later change never trips over it. Empty lists are removed.
+ */
+export function prunedExtras(doc: ComicDoc, extras: ReleaseExtras | undefined = doc.release?.extras): ReleaseExtras | undefined {
+  if (!extras) return undefined;
+  const out: ReleaseExtras = { ...extras };
+  const keep = (key: 'altCovers' | 'sketches', pool: ExtraCandidate[]) => {
+    if (!out[key]) return;
+    const allowed = new Set(pool.map((c) => c.path));
+    const list = out[key]!.filter((p) => allowed.has(p));
+    if (list.length) out[key] = list;
+    else delete out[key];
+  };
+  keep('altCovers', coverCandidates(doc));
+  keep('sketches', sketchCandidates(doc));
+  return out;
+}
+
 // ── What a reader gets (the owner's doc or a snapshot) ───────────────────────
 
 export interface ResolvedExtras {
@@ -208,7 +228,7 @@ export const notePlateCount = (notes: readonly unknown[]): number => Math.ceil(n
 
 /** The Extras row's summary words ("Alternate covers, Behind the pages"), or "Off". */
 export function extrasSummary(doc: ComicDoc): string {
-  const ex = doc.release?.extras;
+  const ex = prunedExtras(doc);
   if (!ex?.on) return 'Off';
   const parts: string[] = [];
   if (ex.altCovers?.length) parts.push('Alternate covers');

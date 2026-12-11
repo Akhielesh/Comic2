@@ -12,7 +12,7 @@ import React, { useId, useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { castPlateMembers } from '../../../shared/comic/finish';
-import { coverCandidates, EXTRAS_LIMITS, extrasSummary, readerNotesOf, sketchCandidates, type ExtraCandidate, type ReleaseExtras } from '../../../shared/comic/release/extras';
+import { coverCandidates, EXTRAS_LIMITS, extrasSummary, prunedExtras, readerNotesOf, sketchCandidates, type ExtraCandidate, type ReleaseExtras } from '../../../shared/comic/release/extras';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, OVERLINE, RADIUS_CONTROL } from '../../chat/studioDesign';
 import { Collapse } from '../../ds/Collapse';
@@ -28,9 +28,9 @@ export interface ExtrasRowProps {
   defaultOpen?: boolean;
 }
 
-/** The Extras after one part is switched (pictures: on picks up to 8 in order, off clears the list). */
+/** The Extras after one part is switched (pictures: on picks up to 8 in order, off clears the list; stale picks drop). */
 export function extrasWith(doc: ComicDoc, part: 'covers' | 'notes' | 'sketches' | 'on', on: boolean): ReleaseExtras {
-  const cur: ReleaseExtras = doc.release?.extras ?? { on: false };
+  const cur: ReleaseExtras = prunedExtras(doc) ?? { on: false };
   if (part === 'on') return { ...cur, on };
   if (part === 'notes') {
     const next: ReleaseExtras = { ...cur, on: true };
@@ -48,7 +48,7 @@ export function extrasWith(doc: ComicDoc, part: 'covers' | 'notes' | 'sketches' 
 
 /** One picture picked or unpicked (≤ 8, in the person's order). */
 export function extrasToggle(doc: ComicDoc, key: 'altCovers' | 'sketches', path: string): ReleaseExtras {
-  const cur: ReleaseExtras = doc.release?.extras ?? { on: true };
+  const cur: ReleaseExtras = prunedExtras(doc) ?? { on: true };
   const list = cur[key] ?? [];
   const max = key === 'altCovers' ? EXTRAS_LIMITS.altCovers : EXTRAS_LIMITS.sketches;
   const nextList = list.includes(path) ? list.filter((p) => p !== path) : list.length >= max ? list : [...list, path];
@@ -104,7 +104,7 @@ export const ExtrasRow: React.FC<ExtrasRowProps> = ({ studio, doc, view, disable
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
   if (doc.handmade || doc.set) return null;
-  const ex = doc.release?.extras;
+  const ex = prunedExtras(doc);
   const on = !!ex?.on;
   const covers = coverCandidates(doc);
   const sketches = sketchCandidates(doc);

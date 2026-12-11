@@ -60,11 +60,15 @@ describe('the published Extras', () => {
 });
 
 describe('the Extras sanitizers', () => {
-  it('takes only this comic’s own earlier covers and drawn sheets', () => {
+  it('keeps only this comic’s own earlier covers and drawn sheets (anything else is dropped, never stored)', () => {
     const doc = extrasDoc();
-    expect(sanitizeReleaseExtras.sanitize(doc, { op: 'release_extras', extras: { on: true, altCovers: [coverAsset(1).path] } }, {} as never)).toEqual({ op: 'release_extras', extras: { on: true, altCovers: [coverAsset(1).path] } });
-    expect(() => sanitizeReleaseExtras.sanitize(doc, { op: 'release_extras', extras: { on: true, altCovers: [coverAsset(3).path] } }, {} as never)).toThrow(/earlier covers/);
-    expect(() => sanitizeReleaseExtras.sanitize(doc, { op: 'release_extras', extras: { on: true, sketches: ['u/other/p/x/img/a.webp'] } }, {} as never)).toThrow(/drawings/);
+    const run = (extras: unknown) => sanitizeReleaseExtras.sanitize(doc, { op: 'release_extras', extras } as never, {} as never);
+    expect(run({ on: true, altCovers: [coverAsset(1).path] })).toEqual({ op: 'release_extras', extras: { on: true, altCovers: [coverAsset(1).path] } });
+    // The current cover is not an alternate one; a path from another comic is nobody's pick.
+    expect(run({ on: true, altCovers: [coverAsset(3).path, coverAsset(2).path] })).toEqual({ op: 'release_extras', extras: { on: true, altCovers: [coverAsset(2).path] } });
+    expect(run({ on: true, sketches: ['u/other/p/x/img/a.webp'] })).toEqual({ op: 'release_extras', extras: { on: true } });
+    expect(() => run({ on: true, altCovers: Array.from({ length: 9 }, (_, i) => `u/user-1/p/p_release/img/c${i}.webp`) })).toThrow(/up to 8/);
+    expect(() => run({ on: 'yes' })).toThrow(/on or off/);
     expect(() => sanitizeReleaseExtras.sanitize({ ...doc, handmade: {} as never }, { op: 'release_extras', extras: { on: true } }, {} as never)).toThrow(/handmade/i);
     expect(sanitizeReleasePrint.sanitize(doc, { op: 'release_print', print: { trim: 'a5', marks: true } }, {} as never)).toEqual({ op: 'release_print', print: { trim: 'a5', marks: true } });
     expect(() => sanitizeReleasePrint.sanitize(doc, { op: 'release_print', print: { trim: 'poster' } as never }, {} as never)).toThrow(/print size/);
