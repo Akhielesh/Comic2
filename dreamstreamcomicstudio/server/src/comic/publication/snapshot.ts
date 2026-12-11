@@ -735,13 +735,13 @@ export function snapshotPaths(snapshot: ComicDoc): string[] {
 
 // ── Content fingerprint ("changes since publishing") ─────────────────────────
 
-/** Everything a reader would see from the live doc, as one value (hashed by the two fingerprints below). */
 /** PUB-4: what the Extras show, as a value (picked pictures, their names, each page's note while notes are on). */
 const extrasFingerprint = (doc: ComicDoc): unknown => {
   const ex = extrasOf(doc);
   return ex ? [ex.covers.map((c) => c.asset.path), ex.sketches.map((s) => [s.asset.path, s.label]), ex.notes.map((n) => [n.pageId, n.text])] : null;
 };
 
+/** Everything a reader would see from the live doc, as one value (hashed by the two fingerprints below). */
 const fingerprintView = (doc: ComicDoc, languages: string[]) => {
   const source = doc.format?.language || 'en';
   const editions = languages.filter((l) => !sameLanguage(l, source));

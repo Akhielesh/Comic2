@@ -2141,7 +2141,6 @@ const mergePanelPatch = (panel: Panel, patch: Partial<Omit<Panel, 'lines'>>): Pa
   return merged;
 };
 
-/** A `page` patch without the keys their own ops own (frames, overlays, continuity). Same object when it has none. */
 /** The doc with its release set, or without one when nothing is left of it. */
 const withRelease = (doc: ComicDoc, release: ComicDoc['release']): ComicDoc => {
   if (release) return { ...doc, release };
@@ -2150,6 +2149,7 @@ const withRelease = (doc: ComicDoc, release: ComicDoc['release']): ComicDoc => {
   return next;
 };
 
+/** A `page` patch without the keys their own ops own (frames, overlays, continuity). Same object when it has none. */
 const pagePatchOf = (patch: Partial<Omit<Page, 'panels' | 'render' | 'balloons'>>): Partial<Omit<Page, 'panels' | 'render' | 'balloons'>> => {
   if (!isObject(patch) || !PAGE_OBJECT_KEYS.some((k) => k in patch)) return patch;
   const out = { ...patch };

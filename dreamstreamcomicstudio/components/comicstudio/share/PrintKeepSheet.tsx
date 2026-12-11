@@ -401,7 +401,7 @@ export const PrintKeepSheet: React.FC<PrintKeepProps & { open: boolean; onClose(
       <DialogContent
         hideClose
         scrimClassName={cn(!wide && 'p-0 place-items-end')}
-        className={cn(wide ? 'max-w-[960px]' : 'h-[var(--app-h,100dvh)] max-h-none max-w-none overflow-y-auto rounded-none p-4', reduce && 'animate-none')}
+        className={cn(wide ? 'max-w-[960px]' : 'flex h-[var(--app-h,100dvh)] max-h-none max-w-none flex-col overflow-y-auto rounded-none p-4', reduce && 'animate-none')}
         aria-describedby="print-keep-desc"
         data-part="print-keep"
       >
@@ -416,7 +416,8 @@ export const PrintKeepSheet: React.FC<PrintKeepProps & { open: boolean; onClose(
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
-        <div className={cn('min-h-0 overflow-y-auto overflow-x-hidden', RADIUS_PANEL)}>
+        {/* On a phone the panel is a column: this part scrolls, so the Download footer stays at the bottom of the screen. */}
+        <div className={cn('min-h-0 overflow-y-auto overflow-x-hidden', !wide && 'flex-1', RADIUS_PANEL)}>
           <PrintKeepPanel {...props} wide={wide} onClose={onClose} />
         </div>
       </DialogContent>
