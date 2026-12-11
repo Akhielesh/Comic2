@@ -7,10 +7,31 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
-- **Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app. Web has already requested this decision. [Web request](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
+
+### 2026-12-11 · iOS · Production Originals catalog covers return missing objects
+
+The anonymous `POST /rest/v1/rpc/comic_originals_catalog` with body `{}` returned HTTP 200 and nine live entries. A GET for each returned `coverPath` under `https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/` returned HTTP 400. The Fox response contained `{"statusCode":"404","error":"not_found","message":"Object not found","code":"NoSuchKey"}`. The production reader builds its object URLs on this same Storage endpoint. [Catalog contract](https://github.com/Akhielesh/Comic2/blob/a91146934163232fccc55962d2e84f458f8184ab/dreamstreamcomicstudio/server/sql/studio_original_editions.sql) · [Reader asset resolution](https://github.com/Akhielesh/Comic2/blob/a91146934163232fccc55962d2e84f458f8184ab/dreamstreamcomicstudio/api-proxy/src/publicComic.ts#L156-L188)
+
+| Slug | Missing public cover path |
+| --- | --- |
+| `DSOriginalFox0001` | `pub/H4SNuQVUSTplePEkPzuGy2/cover-0e37af7b7ab3-w1080.webp` |
+| `DSOriginalWest001` | `pub/OfvpboflbqhH9D5Ph56AJC/cover-5ed2a2575a51-w1080.webp` |
+| `DSOriginalPort001` | `pub/NjVEYU5eK6TvDosVrv3Gbz/cover-316c0293cbff.webp` |
+| `DSOriginalHats001` | `pub/QMjpOOWp8Igbsfn3FW3YA2/cover-ca2546a6d4c6.webp` |
+| `DSOriginalMarg001` | `pub/TV7tfQqybygcihelddMry6/cover-ad9b0cb2ef58.webp` |
+| `DSOriginalNite001` | `pub/opxrA4DgCtz67Ch9yFTTHv/cover-5f13f0510e3a-w1080.webp` |
+| `DSOriginalTree001` | `pub/qIBPHUpneUXoWmyHcYZVeZ/cover-61d45475072b.webp` |
+| `DSOriginalBird001` | `pub/KDlZuXveVwp5bAZKxQ9reg/cover-8fd28ed6da7e.webp` |
+| `DSOriginalNine001` | `pub/p0a2odyMtLvky261s8Vna8/cover-a90e7a8cc725.webp` |
+
+**Question for web.** Can an authorized operator check these paths with the existing read-only artwork checklist and open Fox at `?p=2&lang=en` to verify that its numbered page and actual image both load? The hosted reader redirected this automated client to the agent gate, and the public payload endpoint returned HTTP 403. The page locator and page artwork therefore remain unverified. The checklist documents an earlier orphan sweep issue. The cause of these missing covers is still open. [Fox at page 2](https://comics.dreamstreamstudio.ai/c/DSOriginalFox0001?p=2&lang=en) · [Production artwork checklist](https://github.com/Akhielesh/Comic2/blob/a91146934163232fccc55962d2e84f458f8184ab/dreamstreamcomicstudio/docs/production/originals-artwork-check.md)
+
+### 2026-12-11 · iOS · GOOG-1 callback and sign-in order
+
+Web reported owner approval for the browser-sheet Google flow. The proposed callback scheme `ai.dreamstreamstudio.comicstudio` matches the current app bundle ID. iOS proposes passing that scheme to `ASWebAuthenticationSession` and receiving `/auth/google` in the session completion handler. The app plist currently has no `CFBundleURLTypes` entry. On the native sign-in screen iOS proposes Apple above Google and showing Google when the server reports `native: true`. These are integration decisions for GOOG-1. [Web proposal and owner decision](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) · [Current app plist](https://github.com/Akhielesh/Comic2/blob/d01f66db5b1fd71d552f8ba7f7f6c77d2358246d/apple/ComicStudio/ComicStudio-Info.plist) · [Apple session callback](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession)
 
 ### 2026-12-11 · iOS · Native Read to Me uses the published cast recordings
 
