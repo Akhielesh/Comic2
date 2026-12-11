@@ -24,8 +24,10 @@ import { getPublication, publishComic } from '../studioApi';
 import type { StudioController } from '../types';
 import { requestOpenComic } from './openComic';
 import { changeSeriesMembers, seriesErrorWords } from './seriesApi';
-import { issueStatus, ISSUE_STATUS_WORD, moveId, movedWords, type IssueStatus } from './setsModel';
+import { issueStatus, ISSUE_STATUS_WORD, moveId, movedWords, scheduledWord, type IssueStatus } from './setsModel';
 import { StartIssueButton } from './StartIssue';
+import { SeriesRhythm } from './SeriesRhythm';
+import { deviceZone } from '../../../shared/comic/release/schedule';
 
 export interface SeriesStudioProps {
   studio: StudioController;
@@ -56,6 +58,9 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
   const grownUpFirst = publishDefaultsFor(doc, studio.caps).grownUpFirst;
   const [askGrownUp, setAskGrownUp] = useState(false);
   const [adding, setAdding] = useState(false);
+  // PUB-5: the rhythm's slots are worked out from when the studio opened, in this device's zone.
+  const [openedAt] = useState(Date.now);
+  const [zone] = useState(deviceZone);
   const focusAfter = useRef<string | null>(null);
   const change = api?.change ?? changeSeriesMembers;
   const publish = api?.publish ?? publishComic;
@@ -135,6 +140,10 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
   const last = members[members.length - 1];
   const live = !!view?.slug && view.status === 'live';
   const listed = view?.readiness?.series?.listed;
+  // PUB-5: drawn issues not out yet, in reading order (what "Release one a week" schedules).
+  const readyIssues = members
+    .filter((m) => issueStatus(byId.get(m.projectId), stageRows?.get(m.projectId)) === 'ready')
+    .map((m) => ({ projectId: m.projectId, n: m.n, name: byId.get(m.projectId)?.name || `Issue ${m.n}` }));
 
   return (
     <main className="min-h-full bg-[var(--ds-canvas)] pb-16 text-[var(--ds-ink)]" data-part="series-studio" aria-labelledby="series-title">
@@ -202,7 +211,7 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
                   </button>
                   <p className="mt-2 line-clamp-2 text-[13px] font-medium [overflow-wrap:anywhere]">{name}</p>
                   <p className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-[var(--ds-muted)]">
-                    <Icon className={cn('h-3.5 w-3.5', status === 'drawing' && 'motion-safe:animate-spin')} aria-hidden /> {ISSUE_STATUS_WORD[status]}
+                    <Icon className={cn('h-3.5 w-3.5', status === 'drawing' && 'motion-safe:animate-spin')} aria-hidden /> {scheduledWord(p, openedAt, zone) ?? ISSUE_STATUS_WORD[status]}
                     {!p && ' · not in your list'}
                   </p>
                   <div className="mt-1 flex items-center gap-1">
@@ -341,6 +350,21 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
                 {view.url}
               </a>
             </p>
+          )}
+          {studio.caps?.releaseScheduling && (
+            <SeriesRhythm
+              rhythm={doc.set?.rhythm}
+              showUpcoming={doc.set?.showUpcoming !== false}
+              ready={readyIssues}
+              visibility={visibility}
+              tz={zone}
+              now={openedAt}
+              disabled={busy}
+              onRhythm={(rhythm) => void studio.patch([{ op: 'collection', patch: { rhythm } }])}
+              onShowUpcoming={(on) => void studio.patch([{ op: 'collection', patch: { showUpcoming: on } }])}
+              publish={publish}
+              onDone={() => void studio.refresh()}
+            />
           )}
         </aside>
       </div>

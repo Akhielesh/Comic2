@@ -135,3 +135,56 @@ describe('the Library’s Coming soon shelf', () => {
     expect(empty.container.innerHTML).toBe('');
   });
 });
+
+describe('a series’ rhythm (Release one a week)', () => {
+  it('schedules the drawn issues one per Friday 5 pm, one publish at a time, and says how each went', async () => {
+    const { SeriesRhythm } = await import('../sets/SeriesRhythm');
+    const order: string[] = [];
+    const publish = vi.fn(async (id: string, _request: { releaseAt?: number | null }) => {
+      order.push(id);
+      if (id === 'b') throw new Error('Page 2 didn’t pass the check.');
+      return null;
+    });
+    const onDone = vi.fn();
+    render(
+      <SeriesRhythm
+        rhythm={{ every: 'week', weekday: 5, hour: 17, tz: LONDON }}
+        showUpcoming
+        ready={[
+          { projectId: 'a', n: 2, name: 'Two' },
+          { projectId: 'b', n: 3, name: 'Three' },
+          { projectId: 'c', n: 4, name: 'Four' }
+        ]}
+        visibility="unlisted"
+        tz={LONDON}
+        now={NOW}
+        onRhythm={() => undefined}
+        onShowUpcoming={() => undefined}
+        publish={publish}
+        onDone={onDone}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Release one a week' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(order).toEqual(['a', 'b', 'c']);
+    expect(publish.mock.calls.map((c) => c[1].releaseAt)).toEqual([Date.UTC(2026, 11, 11, 17), Date.UTC(2026, 11, 18, 17), Date.UTC(2026, 11, 25, 17)]);
+    expect(publish.mock.calls[0][1]).toMatchObject({ visibility: 'unlisted', releaseTz: LONDON });
+    expect(screen.getByText(/Issue 2 · Scheduled · Fri 5:00 pm/)).toBeInTheDocument();
+    expect(screen.getByText(/Issue 3 · Page 2 didn’t pass the check\./)).toBeInTheDocument();
+    expect(screen.getByText(/Issue 4 · Scheduled · Fri 25 Dec, 5:00 pm/)).toBeInTheDocument();
+  });
+
+  it('turning the rhythm off and hiding issues still to come go through the callbacks', async () => {
+    const { SeriesRhythm } = await import('../sets/SeriesRhythm');
+    const onRhythm = vi.fn();
+    const onShowUpcoming = vi.fn();
+    render(<SeriesRhythm rhythm={{ every: 'week', weekday: 5, hour: 17 }} showUpcoming ready={[]} visibility="public" tz={LONDON} now={NOW} onRhythm={onRhythm} onShowUpcoming={onShowUpcoming} publish={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('How often'), { target: { value: '' } });
+    expect(onRhythm).toHaveBeenCalledWith(null);
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '0' } });
+    expect(onRhythm).toHaveBeenLastCalledWith({ every: 'week', weekday: 0, hour: 17, tz: LONDON });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Show issues still to come/ }));
+    expect(onShowUpcoming).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole('button', { name: /Release one/ })).toBeNull();
+  });
+});

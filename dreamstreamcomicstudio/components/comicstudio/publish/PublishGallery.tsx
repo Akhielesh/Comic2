@@ -3,7 +3,9 @@
 // them; "Make it look great" open (the cover with its masthead, kicker and badge, the messenger mock with the square
 // guide, the cover and card designers) on the allowance (prices as a share of the usage) and on an own key (dollars);
 // "Who can read it?" as an adult, a family link and a kid see it; the kids' "Pick your favourite picture"; the published
-// moment; and the Director's release look card with its Undo.
+// moment; and the Director's release look card with its Undo. PUB-5 "Out on Friday": the When step (an adult, and a
+// kid's day chips), a scheduled link's Release row, a series' rhythm, the Coming soon page and the Library's Coming
+// soon card, on a fixed Friday morning in London.
 // Taps change the demo's own copy; nothing is sent and nothing spends.
 
 import React from 'react';
@@ -20,6 +22,12 @@ import { PublishedMoment } from './PublishedMoment';
 import { ReleaseLookChatCard } from './ReleaseLookCard';
 import { cardPlanFor } from './publishFlowModel';
 import { WhoTiles, type Who as Reader } from './WhoTiles';
+import { WhenPicker } from '../share/WhenPicker';
+import { ReleaseRow } from '../share/ReleaseRow';
+import { SeriesRhythm } from '../sets/SeriesRhythm';
+import { ScheduledCover } from '../reader/sets/ScheduledCover';
+import { ComingSoonTile } from '../library/ComingSoonShelf';
+import type { SetRhythm } from '../../../shared/comic/release/schedule';
 
 const COLOURS: Array<[string, string]> = [
   ['#1d3557', '#e63946'],
@@ -83,6 +91,34 @@ const LookCard: React.FC = () => {
   return <ReleaseLookChatCard card={card} studio={studio} />;
 };
 
+/** PUB-5 demos: a fixed Friday morning in London, so the chips and words never move. */
+const FRIDAY = Date.UTC(2026, 11, 11, 10, 0);
+const LONDON = 'Europe/London';
+const WhenDemo: React.FC<{ kids?: boolean }> = ({ kids }) => {
+  const [at, setAt] = React.useState<number | null>(null);
+  return <WhenPicker value={at} onChange={setAt} now={FRIDAY} tz={LONDON} kids={kids} />;
+};
+const RhythmDemo: React.FC = () => {
+  const [rhythm, setRhythm] = React.useState<SetRhythm | null>({ every: 'week', weekday: 5, hour: 17, tz: LONDON });
+  const [upcoming, setUpcoming] = React.useState(true);
+  return (
+    <SeriesRhythm
+      rhythm={rhythm ?? undefined}
+      showUpcoming={upcoming}
+      ready={[
+        { projectId: 'demo-3', n: 3, name: 'The far side' },
+        { projectId: 'demo-4', n: 4, name: 'Moonfall' }
+      ]}
+      visibility="unlisted"
+      tz={LONDON}
+      now={FRIDAY}
+      onRhythm={setRhythm}
+      onShowUpcoming={setUpcoming}
+      publish={async () => null}
+    />
+  );
+};
+
 export const PublishGallery: React.FC = () => (
   <div className="min-w-0 space-y-6">
     <Cards />
@@ -109,6 +145,40 @@ export const PublishGallery: React.FC = () => (
     </Demo>
     <Demo title="The Director’s release look card (Undo)">
       <LookCard />
+    </Demo>
+    <Demo title="Out on Friday: When (an adult: Now, the days, a picked day and time)">
+      <WhenDemo />
+    </Demo>
+    <Demo title="Out on Friday: When (a kid: Now and the days, no times)">
+      <WhenDemo kids />
+    </Demo>
+    <Demo title="Out on Friday: a scheduled link’s Release row">
+      <ReleaseRow view={{ releaseAt: Date.UTC(2026, 11, 11, 17), released: false }} tz={LONDON} now={FRIDAY} onReleaseNow={() => undefined} onChange={() => undefined} onCancel={() => undefined} />
+    </Demo>
+    <Demo title="Out on Friday: a series’ rhythm and Release one a week">
+      <RhythmDemo />
+    </Demo>
+    <Demo title="Out on Friday: the Coming soon page readers see">
+      <div className="h-[560px] overflow-auto">
+        <ScheduledCover
+          slug="DemoSoonLink00001"
+          title="The Lantern Thief"
+          description="Mira chases the lights through the market."
+          coverUrl={art(6)}
+          rating="PG"
+          releaseAt={Date.UTC(2026, 11, 18, 18)}
+          issueOf={{ slug: 'DemoSeriesPage001', title: 'Lantern Nights', n: 3 }}
+          embed
+          onReadNow={() => undefined}
+          now={() => FRIDAY}
+          tz={LONDON}
+        />
+      </div>
+    </Demo>
+    <Demo title="Out on Friday: the Library’s Coming soon card">
+      <div className="w-[160px]">
+        <ComingSoonTile card={{ id: 'demo', slug: 'DemoSoonLink00001', name: 'The Lantern Thief', releaseAt: Date.UTC(2026, 11, 18, 18), rating: 'PG' }} tz={LONDON} />
+      </div>
     </Demo>
   </div>
 );

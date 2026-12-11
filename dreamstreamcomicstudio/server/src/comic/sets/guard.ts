@@ -11,7 +11,8 @@ import { StudioError, type StudioContext } from '../types.js';
 
 /**
  * The edits a set accepts (its title and logline, cover words, reader and book settings, link card, and a collection's
- * own design: PUB-3's `collection` op, which refuses anything but a collection).
+ * own design: PUB-3's `collection` op; PUB-5: on a series, the same op carries only its rhythm and whether its page shows
+ * issues still to come).
  */
 export const SET_DOC_PATCH_OPS: ReadonlySet<string> = new Set(['brief', 'cover', 'reader', 'book', 'release', 'collection']);
 
