@@ -17,6 +17,7 @@ import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, RADIUS_ROUND, SHADOW_SOFT, TRAN
 import { Button } from '../../ds/Button';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { PREPARE_COPY, PrepareError, RASTER_ACCEPT_ATTR, prepareImageFile, quickReject, type PreparedImage } from '../refs/downscale';
+import { bridgeOffers, pickImagesFromApp } from '../../../services/appBridge';
 
 /** At most this many drawings come along with the Simple start's first message (the tray's default). */
 export const MAX_DRAWINGS = 6;
@@ -255,6 +256,19 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
     if (input) input.value = '';
     if (chosen.length) tray.add(chosen);
   };
+  // Inside the iOS app: its own photo picker or camera when it offers one (Studio bridge `media.pick`), else the file
+  // picker as before. Cancelling there adds nothing; an app that cannot hands over to the file picker.
+  const choose = (source: 'library' | 'camera') => {
+    const input = source === 'camera' ? camera : pick;
+    if (!bridgeOffers('media.pick')) {
+      input.current?.click();
+      return;
+    }
+    void pickImagesFromApp({ source, max: Math.max(1, tray.max - tray.drawings.length) }).then((picked) => {
+      if (picked.status === 'picked') tray.add(picked.files);
+      else if (picked.status === 'fallback') input.current?.click();
+    });
+  };
   const removeAndRefocus = (drawingId: string) => {
     tray.remove(drawingId);
     // The tile (and its button) goes: the focus lands on Add my drawings, never on the page.
@@ -287,13 +301,13 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
           variant="outline"
           disabled={disabled || tray.full}
           aria-describedby={`${id}-what`}
-          onClick={() => pick.current?.click()}
+          onClick={() => choose('library')}
         >
           <ImagePlus aria-hidden />
           Add my drawings
         </Button>
         {canCapture && (
-          <Button type="button" variant="ghost" disabled={disabled || tray.full} onClick={() => camera.current?.click()}>
+          <Button type="button" variant="ghost" disabled={disabled || tray.full} onClick={() => choose('camera')}>
             <Camera aria-hidden />
             Take a photo
           </Button>

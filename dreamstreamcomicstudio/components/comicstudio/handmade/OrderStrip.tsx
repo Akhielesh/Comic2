@@ -10,6 +10,7 @@ import { IconButton } from '../../ds/IconButton';
 import { FOCUS_RING, MUTED, RADIUS_CONTROL } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import type { OrderItem } from './readModel';
+import { haptic } from '../mobile/touch/pointerPolicy';
 
 export interface OrderStripProps {
   items: OrderItem[];
@@ -82,7 +83,7 @@ export function OrderStrip({ items, keys, thumbOf, onMove, noPhotos }: OrderStri
     }
     dragging.current = true;
     setDrag({ key, before: indexOf(key) });
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(8);
+    haptic(8);
   };
   const clearPress = () => {
     if (press.current?.timer) clearTimeout(press.current.timer);

@@ -1,7 +1,7 @@
 // The `credit` conversation card (credit-safety.md): what happened and what to do, in dollars for the person's own key
 // and in plain words and percentages for people on DreamStream's allowance, with no colour on any action.
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CreditCard } from '../../../shared/comic/credit';
 import type { Msg } from '../../../shared/comic/doc';
@@ -9,6 +9,7 @@ import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { CardRenderer } from '../conversation/cards/CardRenderer';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtures';
 import { creditWords } from './CreditCard';
+import { resetAppBridgeForTests, startAppBridge } from '../../../services/appBridge';
 
 afterEach(resetUsageStatus);
 
@@ -180,5 +181,42 @@ describe('a young creator on DreamStream\'s allowance (owner decision #3)', () =
     expect(creditWords(short).body).toMatch(/Ask for a top-up, or use your own key\.$/);
     // Own key is the person's own money: a young flag never changes it.
     expect(creditWords({ ...stopped }, 0, { young: true }).keyLabel).toBe('Switch key');
+  });
+});
+
+describe('inside the DreamStream iOS app (Studio bridge app.context, owner decision 27)', () => {
+  const installApp = (buyOnWeb: boolean) => {
+    const answer = (m: { id: string; type: string }) =>
+      Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 1, actions: ['app.context'] }
+          : { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb }
+      );
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage: answer } } };
+  };
+  afterEach(() => {
+    delete (window as unknown as { webkit?: unknown }).webkit;
+    resetAppBridgeForTests();
+  });
+
+  it('shows a Top up link only where the app allows buying on the web, and it opens outside the app', async () => {
+    installApp(false);
+    await act(async () => {
+      await startAppBridge();
+    });
+    const first = renderCard(stopped);
+    expect(within(first.section).queryByRole('link', { name: /Top up/ })).toBeNull();
+    // The other ways on stay.
+    expect(within(first.section).getByRole('button', { name: /Switch key/ })).toBeInTheDocument();
+    first.unmount();
+    resetAppBridgeForTests();
+    installApp(true);
+    await act(async () => {
+      await startAppBridge();
+    });
+    const { section } = renderCard(stopped);
+    const top = within(section).getByRole('link', { name: /Top up/ });
+    expect(top).toHaveAttribute('href', 'https://openrouter.ai/settings/credits');
+    expect(top).toHaveAttribute('target', '_blank');
   });
 });

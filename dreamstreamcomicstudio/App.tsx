@@ -89,6 +89,7 @@ import { openLiveApp } from './services/liveLink';
 import { mainFrontPageUrl } from './services/productHost';
 import { useMemberHint } from './hooks/useMemberHint';
 import { safeNext } from './services/safeNext';
+import { inAppWebView, loadAppBridge } from './services/appHost';
 import { useAuthLinkCallback } from './hooks/useAuthLinkCallback';
 import { layerMark } from './components/comicstudio/mobile/layerHandoff';
 import type { AppNav } from './services/appHistory';
@@ -485,6 +486,34 @@ const App: React.FC = () => {
   }, [authLoading, user]);
   // Route uncaught errors / rejections / failed loads into the in-app status bar.
   useEffect(() => installAppStatusCapture(), []);
+
+  // Inside the DreamStream iOS app (Studio bridge v1, docs/features/ios-app-bridge.md): say hello to the app once, and
+  // when the Studio opens signed out, ask the app to sign it in (auth.handoff) instead of showing the landing. While it
+  // asks, the loader says so; a hand-off that is refused or fails leaves the normal sign-in page, and it is never asked
+  // again on this page (nor more than once in ten minutes in this tab), so it can never loop. Outside the app: nothing.
+  const [appSignIn, setAppSignIn] = useState<'idle' | 'asking'>('idle');
+  const appSignInAsked = useRef(false);
+  useEffect(() => {
+    if (!inAppWebView()) return;
+    void loadAppBridge().then((bridge) => bridge.startAppBridge()).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (authLoading || user || appSignInAsked.current || !comicsHost.active || publicComicRoute || !inAppWebView()) return;
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path === '/auth/callback' || path.startsWith('/share/')) return;
+    appSignInAsked.current = true;
+    setAppSignIn('asking');
+    void loadAppBridge()
+      .then((bridge) => bridge.signInFromApp())
+      .catch(() => 'failed' as const)
+      .then((result) => {
+        if (result === 'navigating') return;
+        setAppSignIn('idle');
+        // In the app a signed-out Studio is the sign-in page, never the marketing landing.
+        setCurrentView((view) => (view === 'home' ? 'auth' : view));
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, user, comicsHost.active]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [publicProject, setPublicProject] = useState<Project | null>(null);
   const [viewedProfile, setViewedProfile] = useState<string | null>(null); // username
@@ -1322,8 +1351,8 @@ const App: React.FC = () => {
   // The share reader paints at once from its boot card; it never waits for auth or key checks
   // (owner detection catches up through identityReady).
   const publicComicActive = currentView === 'publiccomic' && !!publicComicRoute;
-  if (!publicComicActive && (isCheckingKey || isHydratingProject || authLoading || comicsHost.leaving)) {
-    return <AppLoader label={comicsHost.leaving ? 'Opening DreamStream…' : isHydratingProject ? 'Opening project…' : 'Loading…'} />;
+  if (!publicComicActive && (isCheckingKey || isHydratingProject || authLoading || comicsHost.leaving || appSignIn === 'asking')) {
+    return <AppLoader label={comicsHost.leaving ? 'Opening DreamStream…' : isHydratingProject ? 'Opening project…' : appSignIn === 'asking' ? 'Signing you in…' : 'Loading…'} />;
   }
 
   // Protection: studio/creation views require an authenticated user. Reading stays open to all.

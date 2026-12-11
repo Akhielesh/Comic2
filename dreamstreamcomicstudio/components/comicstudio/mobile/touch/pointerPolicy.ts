@@ -1,6 +1,8 @@
 // Pointer policy (mobile.md §5.3, §5.7): one place for every touch/pen/mouse threshold, so balloons,
 // mark-up, the filmstrip and the canvas agree on what a tap, a drag and a long-press are.
 
+import { inAppWebView, loadAppBridge } from '../../../../services/appHost';
+
 /** Movement before a press becomes a drag: fingers wobble, pens are precise, mice in between. */
 export const dragSlopPx = (pointerType: string): number => (pointerType === 'touch' ? 10 : pointerType === 'pen' ? 2 : 3);
 
@@ -58,13 +60,32 @@ export const hapticsEnabled = (): boolean => {
   }
 };
 
+/** The DreamStream app's own haptic (services/appBridge.ts playHapticFromApp), once its bridge module has loaded. */
+let appHaptic: ((style?: 'selection') => boolean) | null = null;
+
+/** Inside the iOS app: its haptic engine (Studio bridge `haptics.play`); true when the app plays it. */
+const playInApp = (): boolean => {
+  if (!inAppWebView()) return false;
+  if (appHaptic) return appHaptic('selection');
+  void loadAppBridge().then(
+    (bridge) => {
+      appHaptic = bridge.playHapticFromApp;
+      bridge.playHapticFromApp('selection');
+    },
+    () => undefined
+  );
+  return true;
+};
+
 /**
- * A short haptic tick (long-press fired, lift, snap). Android Chrome only — iOS has no web vibration
- * API, so this is a silent no-op there. Never under reduced motion or with Haptics off.
+ * A short haptic tick (long-press fired, lift, snap). Inside the DreamStream iOS app the app plays it (iOS has no web
+ * vibration); elsewhere Android Chrome vibrates and every other browser stays silent. Never under reduced motion or
+ * with Haptics off.
  */
 export const haptic = (ms = 8): void => {
-  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
   if (prefersReducedMotion() || !hapticsEnabled()) return;
+  if (playInApp()) return;
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
   try {
     navigator.vibrate(ms);
   } catch {

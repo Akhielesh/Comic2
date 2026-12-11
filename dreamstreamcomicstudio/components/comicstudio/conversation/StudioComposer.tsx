@@ -114,6 +114,7 @@ import { useTypingHelp } from '../typing/useTypingHelp';
 import { useTypingHelpOn } from '../typing/useTypingHelpOn';
 import { protectedWordsOf } from '../typing/typingHelp';
 import { TypingHelpRow } from '../typing/TypingHelpRow';
+import { bridgeOffers, pickImagesFromApp } from '../../../services/appBridge';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
 
@@ -1708,6 +1709,20 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   );
 
   /** A row of the attach sheet (44 px, 48 on touch); picking it opens the native picker in the same tap. */
+  // Photos: inside the iOS app, its own photo picker or camera when it offers one (Studio bridge `media.pick`), else the
+  // file picker exactly as before. Cancelling there adds nothing; an app that cannot hands over to the file picker.
+  const pickPhotos = (source: 'library' | 'camera') => {
+    const input = source === 'camera' ? cameraInputRef : photoInputRef;
+    if (!bridgeOffers('media.pick')) {
+      input.current?.click();
+      return;
+    }
+    void pickImagesFromApp({ source, max: MAX_IMAGES }).then((picked) => {
+      if (picked.status === 'picked') void addFiles(picked.files);
+      else if (picked.status === 'fallback') input.current?.click();
+    });
+  };
+
   const attachRow = (key: string, icon: React.ReactNode, label: string, detail: string, onPick: () => void) => (
     <button
       key={key}
@@ -1824,10 +1839,10 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         className="w-72 py-1"
       >
         <div role="menu" aria-label="Add to your message" className="flex flex-col p-1.5">
-          {attachRow('photos', <ImageIcon className="h-4 w-4" />, 'Photo library', 'Character photos or style references', () => photoInputRef.current?.click())}
+          {attachRow('photos', <ImageIcon className="h-4 w-4" />, 'Photo library', 'Character photos or style references', () => pickPhotos('library'))}
           {savedPhotos.length > 0 && attachRow('saved', <ImageIcon className="h-4 w-4" />, 'Saved images', 'Reuse an image from this comic’s inbox', () => setSavedPhotosOpen(true))}
           {doc && styleSamplesOn(studio.caps) && attachRow('mine', <ImagesIcon className="h-4 w-4" />, SOURCE_COPY.composerRow, SOURCE_COPY.composerDetail, () => setSourceOpen(true))}
-          {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', 'Use the camera — a person, a sketch, a place', () => cameraInputRef.current?.click())}
+          {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', 'Use the camera — a person, a sketch, a place', () => pickPhotos('camera'))}
           {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
           {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
           {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Wikipedia and Wikimedia Commons', () => setResearchOpen(true))}
@@ -1864,7 +1879,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       </AdaptiveSheet>
 
       {doc && styleSamplesOn(studio.caps) && (
-        <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => photoInputRef.current?.click()} />
+        <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => pickPhotos('library')} />
       )}
 
       {doc && researchOpen && (
