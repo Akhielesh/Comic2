@@ -21,10 +21,15 @@ private struct WorkspaceView: View {
     }
 
     @SceneStorage("comicStudio.workspace") private var selection = Section.library
+    @EnvironmentObject private var localComics: ComicStore
     @State private var reader: ReaderDestination?
+    @State private var newDraft: Comic?
 
     var body: some View {
         tabs
+            .comicEditor(item: $newDraft) {
+                selection = .onDevice
+            }
             .fullScreenCover(item: $reader) { destination in
                 PublishedReaderView(initialURL: destination.url)
                     #if DEBUG && targetEnvironment(simulator)
@@ -69,7 +74,11 @@ private struct WorkspaceView: View {
     }
 
     private var library: some View {
-        DreamStreamLibrary(onOpen: openComic, onPaste: { reader = ReaderDestination(url: nil) })
+        DreamStreamLibrary(
+            onOpen: openComic,
+            onPaste: { reader = ReaderDestination(url: nil) },
+            onCreate: { newDraft = localComics.newComic() }
+        )
     }
 
     private func openComic(_ url: URL) {

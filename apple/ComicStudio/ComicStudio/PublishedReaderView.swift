@@ -338,9 +338,15 @@ private struct PublicationPages: View {
     @StateObject private var narrator = PublishedNarrator()
     @Environment(\.publicationContent) private var content
     @State private var usesSpreads = false
+    @State private var readingFocus = false
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 244
+
+    private var paper: Color { colorScheme == .dark ? Color(uiColor: .systemBackground) : StudioTheme.paper }
+    private var ink: Color { colorScheme == .dark ? .primary : StudioTheme.ink }
+    private var accent: Color { colorScheme == .dark ? .orange : StudioTheme.accent }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -379,6 +385,9 @@ private struct PublicationPages: View {
             }
             pageControls(ComicSpreadPagination(current: index, count: pages.count, usesSpreads: usesSpreads))
         }
+        .background(paper)
+        .toolbarBackground(paper, for: .navigationBar)
+        .toolbar(readingFocus ? .hidden : .visible, for: .navigationBar)
         .onChange(of: pages[index]) { narrator.stop() }
         .onChange(of: language) { narrator.stop() }
         .onChange(of: isReading) { if !isReading { narrator.stop() } }
@@ -395,7 +404,7 @@ private struct PublicationPages: View {
 
     private func pageView(_ page: PublishedBookPage, paired: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
                 if paired {
                     Button { select(page) } label: {
                         HStack {
@@ -430,16 +439,22 @@ private struct PublicationPages: View {
                     Button("Open web reader") { openWeb(page) }
                 }
                 if !page.isWithheld && !page.transcriptRuns.isEmpty {
-                    if page.storyPlate != nil {
-                        DisclosureGroup("Transcript") { transcript(page) }
-                    } else {
-                        Text("Transcript").font(.headline).accessibilityAddTraits(.isHeader)
+                    DisclosureGroup {
                         transcript(page)
+                            .padding(.bottom, 8)
+                    } label: {
+                        Label("Transcript", systemImage: "text.alignleft")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
+                    .tint(ink)
+                    .padding(.horizontal, readingFocus ? 16 : 6)
                 }
             }
             .frame(maxWidth: 700, alignment: .leading)
-            .padding()
+            .foregroundStyle(ink)
+            .padding(.horizontal, readingFocus ? 0 : 8)
+            .padding(.vertical, readingFocus ? 0 : 6)
             .frame(maxWidth: .infinity)
         }
     }
@@ -460,7 +475,36 @@ private struct PublicationPages: View {
 
     private func pageControls(_ navigation: ComicSpreadPagination) -> some View {
         let page = pages[index]
-        return HStack {
+        return VStack(spacing: 0) {
+            if pages.count > 1 {
+                ProgressView(value: Double(index + 1), total: Double(pages.count))
+                    .progressViewStyle(.linear)
+                    .tint(accent)
+                    .accessibilityHidden(true)
+            } else {
+                Divider()
+            }
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 0) {
+                    pageNavigation(navigation, page: page)
+                    readingTools(page)
+                }
+            } else {
+                HStack(spacing: 2) {
+                    pageNavigation(navigation, page: page)
+                    Spacer(minLength: 0)
+                    readingTools(page)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .foregroundStyle(ink)
+        .background(paper)
+        .environment(\.layoutDirection, book.isRightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private func pageNavigation(_ navigation: ComicSpreadPagination, page: PublishedBookPage) -> some View {
+        HStack(spacing: 0) {
             Button {
                 if let previous = navigation.previous { select(pages[previous]) }
             } label: {
@@ -470,13 +514,32 @@ private struct PublicationPages: View {
             .accessibilityLabel("Previous page")
             .keyboardShortcut(book.isRightToLeft ? .rightArrow : .leftArrow, modifiers: [])
             .disabled(navigation.previous == nil)
-            Spacer()
             Button(action: choosePage) {
-                Text(pageLabel(page))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .frame(minHeight: 44)
+                HStack(spacing: 4) {
+                    Text(pageLabel(page))
+                    Image(systemName: "chevron.down").imageScale(.small)
+                }
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .frame(minWidth: 44, minHeight: 44)
             }
+            .accessibilityLabel(pageLabel(page))
+            .accessibilityValue(Text("\(index + 1) of \(pages.count)"))
             .accessibilityHint("Choose a page number.")
+            Button {
+                if let next = navigation.next { select(pages[next]) }
+            } label: {
+                Image(systemName: book.isRightToLeft ? "chevron.left" : "chevron.right")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Next page")
+            .keyboardShortcut(book.isRightToLeft ? .leftArrow : .rightArrow, modifiers: [])
+            .disabled(navigation.next == nil)
+        }
+        .tint(ink)
+    }
+
+    private func readingTools(_ page: PublishedBookPage) -> some View {
+        HStack(spacing: 4) {
             if !page.isWithheld && !page.narrationLines.isEmpty {
                 let title = narrator.isPlaying ? "Stop reading" : "Read to Me"
                 let symbol = narrator.isPlaying ? "stop.fill" : "speaker.wave.2.fill"
@@ -489,7 +552,7 @@ private struct PublicationPages: View {
                 } label: {
                     ViewThatFits(in: .horizontal) {
                         Label(title, systemImage: symbol)
-                            .font(.subheadline).fixedSize(horizontal: true, vertical: false)
+                            .font(.subheadline.weight(.semibold)).fixedSize(horizontal: true, vertical: false)
                         Image(systemName: symbol)
                     }
                     .frame(minWidth: 44, minHeight: 44)
@@ -497,21 +560,19 @@ private struct PublicationPages: View {
                 .accessibilityLabel(title)
                 .accessibilityValue(pageLabel(page))
                 .accessibilityIdentifier("reader.readToMe")
+                .tint(accent)
             }
-            Spacer()
             Button {
-                if let next = navigation.next { select(pages[next]) }
+                readingFocus.toggle()
             } label: {
-                Image(systemName: book.isRightToLeft ? "chevron.left" : "chevron.right")
+                Image(systemName: readingFocus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                     .frame(minWidth: 44, minHeight: 44)
             }
-            .accessibilityLabel("Next page")
-            .keyboardShortcut(book.isRightToLeft ? .leftArrow : .rightArrow, modifiers: [])
-            .disabled(navigation.next == nil)
+            .accessibilityLabel(readingFocus ? "Exit reading focus" : "Enter reading focus")
+            .accessibilityHint(readingFocus ? "Show the title and reader options." : "Give the artwork more room.")
+            .accessibilityIdentifier("reader.focus")
+            .tint(ink)
         }
-        .padding(.horizontal)
-        .environment(\.layoutDirection, book.isRightToLeft ? .rightToLeft : .leftToRight)
-        .background(.bar)
     }
 }
 

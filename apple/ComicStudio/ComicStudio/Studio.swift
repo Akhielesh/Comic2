@@ -111,6 +111,8 @@ struct EditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private enum Field: Hashable { case title, author, caption }
+    @FocusState private var field: Field?
     private let original: Comic
     private let onSave: () -> Void
     @State private var draft: Comic
@@ -143,29 +145,43 @@ struct EditorView: View {
                     && horizontalSizeClass == .regular
                     && !dynamicTypeSize.isAccessibilitySize
                     && pageIndex != nil
-                HStack(spacing: 0) {
-                    editorForm(inlinePreview: !wide)
-                        .frame(width: wide ? min(500, geometry.size.width * 0.48) : nil)
-                    if wide, let page = pageIndex {
-                        Divider()
+                if wide {
+                    HStack(spacing: 0) {
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("Page \(page + 1) preview")
-                                    .font(.headline)
-                                    .accessibilityAddTraits(.isHeader)
-                                ComicPageView(page: draft.pages[page], palette: draft.palette)
+                            VStack(alignment: .leading, spacing: 24) {
+                                comicDetails
+                                if let page = pageIndex { panelInspector(on: page) }
                             }
-                            .frame(maxWidth: 620)
-                            .padding()
-                            .frame(maxWidth: .infinity)
+                            .padding(24)
                         }
-                        .id(draft.pages[page].id)
+                        .frame(width: min(390, geometry.size.width * 0.4))
+                        if let page = pageIndex { pageWorkbench(at: page, wide: true) }
                     }
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            comicDetails.padding(.horizontal, 18).padding(.vertical, 14)
+                            if let page = pageIndex {
+                                pageWorkbench(at: page, wide: false)
+                                panelInspector(on: page).padding(18)
+                            } else {
+                                Button("Add page", systemImage: "plus", action: addPage)
+                                    .padding()
+                            }
+                        }
+                        .frame(maxWidth: 660)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
             .background(StudioTheme.paper)
+            .foregroundStyle(StudioTheme.ink)
+            .tint(StudioTheme.accent)
             .navigationTitle("Comic editor")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(StudioTheme.paper, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
             .interactiveDismissDisabled(draft != original || !loadingPhotos.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -179,6 +195,8 @@ struct EditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
+                        .fontWeight(.semibold)
+                        .keyboardShortcut("s", modifiers: .command)
                         .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !loadingPhotos.isEmpty)
                         .accessibilityIdentifier("localEditor.save")
                 }
@@ -197,124 +215,230 @@ struct EditorView: View {
         }
     }
 
-    private func editorForm(inlinePreview: Bool) -> some View {
-        Form {
-            Section("Comic details") {
-                TextField("Title", text: $draft.title)
-                    .accessibilityLabel("Comic title")
-                    .accessibilityIdentifier("localEditor.title")
-                TextField("Author", text: $draft.author)
-                    .accessibilityLabel("Comic author")
-                Picker("Color palette", selection: $draft.palette) {
-                    Text("Vermilion").tag(0)
-                    Text("Blue").tag(1)
-                    Text("Ochre").tag(2)
-                }
+    private var comicDetails: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Comic title")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(StudioTheme.ink.opacity(0.7))
+            TextField("Comic title", text: $draft.title)
+                .font(.system(.title, design: .serif, weight: .bold))
+                .textFieldStyle(.plain)
+                .foregroundStyle(StudioTheme.ink)
+                .focused($field, equals: .title)
+                .submitLabel(.done)
+                .onSubmit { field = nil }
+                .accessibilityLabel("Comic title")
+                .accessibilityIdentifier("localEditor.title")
+                .frame(minHeight: 44)
+            Rectangle().fill(StudioTheme.ink).frame(height: 1)
+            let metadataLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                : AnyLayout(HStackLayout(spacing: 14))
+            metadataLayout {
+                byline
+                paletteMenu
             }
-            Section("Pages") {
-                if let page = pageIndex {
-                    pageControls(at: page)
-                } else {
-                    Button("Add page", systemImage: "plus", action: addPage)
-                }
-            }
-            if let page = pageIndex {
-                Section("Panels") {
-                    panelControls(on: page)
-                }
-                if let panel = panelIndex(on: page) {
-                    let pageID = draft.pages[page].id
-                    let current = draft.pages[page].panels[panel]
-                    Section("Panel \(panel + 1)") {
-                        if inlinePreview {
-                            PanelView(panel: current, palette: draft.palette)
-                                .padding(.vertical, 4)
-                        }
-                        TextField("Caption", text: Binding(get: { current.caption }, set: { caption in
-                            editPanel(current.id, on: pageID) { $0.caption = caption }
-                        }), axis: .vertical)
-                            .lineLimit(2...8)
-                            .accessibilityLabel("Panel caption")
-                            .accessibilityIdentifier("localEditor.caption")
-                        ArtworkPicker(panel: current, palette: draft.palette) { artwork in
-                            editPanel(current.id, on: pageID) { item in
-                                item.artwork = artwork
-                                item.imageData = nil
-                            }
-                        } onPhoto: { data in
-                            editPanel(current.id, on: pageID) { $0.imageData = data }
-                        } onLoading: { loading in
-                            if loading {
-                                loadingPhotos.insert(current.id)
-                            } else {
-                                loadingPhotos.remove(current.id)
-                            }
-                        }
-                    }
-                    .id(current.id)
-                }
-                if inlinePreview {
-                    Section {
-                        DisclosureGroup("Page \(page + 1) preview") {
-                            ComicPageView(page: draft.pages[page], palette: draft.palette)
-                        }
-                    }
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-    }
-
-    private func pageControls(at page: Int) -> some View {
-        let pageID = draft.pages[page].id
-        return HStack {
-            Picker("Page", selection: Binding(get: { pageID }, set: { id in
-                selectedPage = id
-                selectedPanel = draft.pages.first { $0.id == id }?.panels.first?.id
-            })) {
-                ForEach(Array(draft.pages.enumerated()), id: \.element.id) { index, item in
-                    Text("\(index + 1) of \(draft.pages.count)").tag(item.id)
-                }
-            }
-            .pickerStyle(.menu)
-            Menu {
-                Button("Add page", systemImage: "plus", action: addPage)
-                if draft.pages.count > 1 {
-                    Button("Delete page", systemImage: "trash", role: .destructive) { pendingAction = .deletePage }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Page actions")
         }
     }
 
-    @ViewBuilder private func panelControls(on page: Int) -> some View {
-        let panels = draft.pages[page].panels
-        if let index = panelIndex(on: page) {
-            HStack {
-                Picker("Panel", selection: Binding(get: { panels[index].id }, set: { selectedPanel = $0 })) {
-                    ForEach(Array(panels.enumerated()), id: \.element.id) { offset, item in
-                        Text("\(offset + 1) of \(panels.count)").tag(item.id)
-                    }
-                }
-                .pickerStyle(.menu)
+    private var byline: some View {
+        HStack(spacing: 6) {
+            Text("By").italic()
+            TextField("Author", text: $draft.author)
+                .textFieldStyle(.plain)
+                .focused($field, equals: .author)
+                .submitLabel(.done)
+                .onSubmit { field = nil }
+                .accessibilityLabel("Comic author")
+        }
+        .font(.subheadline)
+        .frame(minWidth: 110, minHeight: 44)
+    }
+
+    private var paletteMenu: some View {
+        let names = ["Vermilion", "Blue", "Ochre"]
+        let swatches = [StudioTheme.accent, Color(red: 0.21, green: 0.46, blue: 0.58),
+                        Color(red: 0.81, green: 0.56, blue: 0.19)]
+        let selected = names.indices.contains(draft.palette) ? draft.palette : 0
+        return Menu {
+            Picker("Color palette", selection: $draft.palette) {
+                ForEach(names.indices, id: \.self) { index in Text(names[index]).tag(index) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(swatches[selected]).frame(width: 12, height: 12)
+                Text(names[selected])
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Color palette")
+        .accessibilityValue(names[selected])
+    }
+
+    private func pageWorkbench(at page: Int, wide: Bool) -> some View {
+        let item = draft.pages[page]
+        let desk = Color(red: 0.13, green: 0.16, blue: 0.18)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
                 Menu {
-                    Button("Add panel", systemImage: "plus") { addPanel(to: page) }
-                    if panels.count > 1 {
-                        Button("Delete panel", systemImage: "trash", role: .destructive) { pendingAction = .deletePanel }
+                    Picker("Page", selection: Binding(get: { item.id }, set: selectPage)) {
+                        ForEach(Array(draft.pages.enumerated()), id: \.element.id) { index, choice in
+                            Text("Page \(index + 1)").tag(choice.id)
+                        }
+                    }
+                    if draft.pages.count > 1 {
+                        Button("Delete page", systemImage: "trash", role: .destructive) { pendingAction = .deletePage }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.on.doc")
+                        Text("Page \(page + 1) of \(draft.pages.count)")
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
                 }
-                .accessibilityLabel("Panel actions")
+                .accessibilityLabel("Page actions")
+                .accessibilityValue("Page \(page + 1) of \(draft.pages.count)")
+                Spacer(minLength: 4)
+                Button(action: addPage) {
+                    Label("Add page", systemImage: "plus").font(.subheadline.weight(.medium))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("localEditor.addPage")
             }
-        } else {
-            Button("Add panel", systemImage: "plus") { addPanel(to: page) }
+            .foregroundStyle(.white)
+            .padding(.horizontal, wide ? 22 : 16)
+            if wide || item.panels.count > 2 {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        pageProof(item, width: wide ? 500 : 235)
+                    }
+                    .onChange(of: selectedPanel) { _, id in
+                        if let id { proxy.scrollTo(id, anchor: .center) }
+                    }
+                }
+                .frame(height: wide ? nil : 284)
+            } else {
+                pageProof(item, width: item.panels.count == 1 ? 300 : 225)
+            }
         }
+        .background(desk)
+    }
+
+    private func pageProof(_ page: ComicPage, width: CGFloat) -> some View {
+        VStack(spacing: 6) {
+            ForEach(Array(page.panels.enumerated()), id: \.element.id) { offset, panel in
+                Button {
+                    field = nil
+                    selectedPanel = panel.id
+                } label: {
+                    PanelView(panel: panel, palette: draft.palette)
+                        .overlay(alignment: .topLeading) {
+                            if selectedPanel == panel.id {
+                                Image(systemName: "pencil")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(5)
+                                    .background(StudioTheme.accent)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .overlay { Rectangle().strokeBorder(selectedPanel == panel.id ? StudioTheme.accent : .clear, lineWidth: 2) }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit panel \(offset + 1)")
+                .accessibilityValue(panel.caption)
+                .accessibilityAddTraits(selectedPanel == panel.id ? .isSelected : [])
+                .id(panel.id)
+            }
+        }
+        .padding(6)
+        .frame(maxWidth: width)
+        .background(StudioTheme.paper)
+        .shadow(color: .black.opacity(0.3), radius: 4, y: 3)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func panelInspector(on page: Int) -> some View {
+        let pageID = draft.pages[page].id
+        let panels = draft.pages[page].panels
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                if let index = panelIndex(on: page) {
+                    Menu {
+                        Picker("Panel", selection: Binding(get: { panels[index].id }, set: {
+                            selectedPanel = $0
+                            field = nil
+                        })) {
+                            ForEach(Array(panels.enumerated()), id: \.element.id) { offset, choice in
+                                Text("Panel \(offset + 1)").tag(choice.id)
+                            }
+                        }
+                        if panels.count > 1 {
+                            Button("Delete panel", systemImage: "trash", role: .destructive) { pendingAction = .deletePanel }
+                        }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text("Panel \(index + 1)").font(.system(.title2, design: .serif, weight: .bold))
+                            Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .accessibilityLabel("Panel actions")
+                    .accessibilityValue("Panel \(index + 1) of \(panels.count)")
+                }
+                Spacer(minLength: 4)
+                Button { addPanel(to: page) } label: {
+                    Label("Add panel", systemImage: "plus").font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("localEditor.addPanel")
+            }
+            if let index = panelIndex(on: page) {
+                let current = panels[index]
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Caption").font(.subheadline.weight(.semibold))
+                    TextField("Write a caption", text: Binding(get: { current.caption }, set: { text in
+                        editPanel(current.id, on: pageID) { $0.caption = text }
+                    }), axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(2...8)
+                    .focused($field, equals: .caption)
+                    .padding(10)
+                    .background(.white.opacity(0.7))
+                    .overlay { Rectangle().strokeBorder(StudioTheme.ink.opacity(0.45)).allowsHitTesting(false) }
+                    .accessibilityLabel("Panel caption")
+                    .accessibilityIdentifier("localEditor.caption")
+                }
+                ArtworkPicker(panel: current, palette: draft.palette) { artwork in
+                    editPanel(current.id, on: pageID) { item in
+                        item.artwork = artwork
+                        item.imageData = nil
+                    }
+                } onPhoto: { data in
+                    editPanel(current.id, on: pageID) { $0.imageData = data }
+                } onLoading: { loading in
+                    if loading { loadingPhotos.insert(current.id) } else { loadingPhotos.remove(current.id) }
+                }
+                .id(current.id)
+            }
+        }
+    }
+
+    private func selectPage(_ id: UUID) {
+        field = nil
+        selectedPage = id
+        selectedPanel = draft.pages.first { $0.id == id }?.panels.first?.id
     }
 
     private func addPage() {
+        field = nil
         let panel = ComicPanel()
         let page = ComicPage(panels: [panel])
         draft.pages.append(page)
@@ -323,6 +447,7 @@ struct EditorView: View {
     }
 
     private func addPanel(to page: Int) {
+        field = nil
         let panel = ComicPanel(artwork: draft.pages[page].panels.count % 4)
         draft.pages[page].panels.append(panel)
         selectedPanel = panel.id
@@ -406,37 +531,42 @@ private struct ArtworkPicker: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(names.indices, id: \.self) { index in
-                Button {
-                    onArtwork(index)
-                } label: {
-                    PanelArt(artwork: index, palette: palette)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .clipped()
-                        .overlay {
-                            Rectangle().strokeBorder(panel.imageData == nil && panel.artwork == index ? StudioTheme.accent : StudioTheme.ink,
-                                                     lineWidth: panel.imageData == nil && panel.artwork == index ? 4 : 1)
-                        }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Artwork").font(.subheadline.weight(.semibold))
+                Spacer()
+                PhotosPicker(selection: $selection, matching: .images) {
+                    if loading {
+                        ProgressView().accessibilityLabel("Loading photo")
+                    } else {
+                        Label(panel.imageData == nil ? "Use a photo" : "Replace photo", systemImage: "photo")
+                            .font(.subheadline.weight(.medium))
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(names[index])
-                .accessibilityAddTraits(panel.imageData == nil && panel.artwork == index ? .isSelected : [])
+                .frame(minHeight: 44)
                 .disabled(loading)
             }
-        }
-        .padding(.vertical, 4)
-        PhotosPicker(selection: $selection, matching: .images) {
-            HStack {
-                Label(panel.imageData == nil ? "Use a photo" : "Replace photo", systemImage: "photo")
-                if loading {
-                    Spacer()
-                    ProgressView()
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 68, maximum: 150), spacing: 8)], spacing: 6) {
+                ForEach(names.indices, id: \.self) { index in
+                    let chosen = panel.imageData == nil && panel.artwork == index
+                    Button { onArtwork(index) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            PanelArt(artwork: index, palette: palette)
+                                .frame(height: 48)
+                                .overlay { Rectangle().strokeBorder(chosen ? StudioTheme.accent : StudioTheme.ink,
+                                                                     lineWidth: chosen ? 3 : 1) }
+                            Text(names[index])
+                                .font(.caption.weight(chosen ? .bold : .regular))
+                                .foregroundStyle(chosen ? StudioTheme.accent : StudioTheme.ink)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(names[index])
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .disabled(loading)
                 }
             }
         }
-        .disabled(loading)
         .task(id: selection) {
             guard let selection else { return }
             loading = true
