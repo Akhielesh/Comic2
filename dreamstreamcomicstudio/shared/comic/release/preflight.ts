@@ -32,6 +32,8 @@ export interface PagePrintFacts {
   aspect: number;
   /** The lettering's boxes, 0..1 of the printed page. */
   boxes: Box[];
+  /** Where the art sits on the printed page (0..1), when it prints on a page-design plate (paper and margins round it). */
+  live?: Box;
 }
 
 /** The page as it prints: its pixels, its shape and where its words sit (overlay lettering only; in-art words are art). */
@@ -54,7 +56,7 @@ export function pagePrintFacts(doc: ComicDoc, page: Page): PagePrintFacts | null
       boxes.push({ x: live.x + bx.x * live.w, y: live.y + bx.y * live.h, w: bx.w * live.w, h: bx.h * live.h });
     }
   }
-  return { n: page.n, pxW, aspect, boxes };
+  return { n: page.n, pxW, aspect, boxes, ...(plate ? { live: { ...live } } : {}) };
 }
 
 export interface PreflightRow {

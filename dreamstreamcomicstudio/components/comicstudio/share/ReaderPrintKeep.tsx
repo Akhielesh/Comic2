@@ -3,6 +3,7 @@
 // a handmade book's masked cover). The public reader opens it from its download menu while downloads are on.
 
 import React, { useMemo } from 'react';
+import { pagePrintFacts } from '../../../shared/comic/release/preflight';
 import { bookPrintFacts } from '../export/printSources';
 import { publicExportUrlFor, type PublicDownloadSource } from '../export/publicDownload';
 import { PrintKeepSheet, type PrintTile } from './PrintKeepSheet';
@@ -20,6 +21,8 @@ export const ReaderPrintKeep: React.FC<ReaderPrintKeepProps> = ({ src, lang, ini
   const run = useMemo(() => readerPrintRun(src, lang), [src, lang]);
   const urlFor = publicExportUrlFor(src.urls);
   const first = [...src.doc.pages].sort((a, b) => a.n - b.n).find((p) => p.render?.asset?.path);
+  // The preview shows that page in its printed shape (on its page-design paper when it has one).
+  const previewPage = useMemo(() => (first ? (pagePrintFacts(src.doc, first) ?? undefined) : undefined), [src.doc, first]);
   return (
     <PrintKeepSheet
       open
@@ -28,6 +31,7 @@ export const ReaderPrintKeep: React.FC<ReaderPrintKeepProps> = ({ src, lang, ini
       title={src.doc.cover?.title || src.doc.brief?.title || 'Comic'}
       facts={facts}
       previewUrl={urlFor(first?.render.asset)}
+      previewPage={previewPage}
       initial={initial}
       run={run}
     />

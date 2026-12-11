@@ -5,14 +5,18 @@
 //   3. Family keepsake (the owner's): the Family link, "Who is it for?" (the dedication), a QR card sheet and the booklet.
 // Readers (a public link with downloads on) get the first two. Everything is made on this device, free: the host passes
 // `run`, which builds the file from the owner's doc or the public snapshot (printSources.ts) and reports honest progress
-// ("Page 7 of 24") with Cancel. Phone: a full-height sheet, tiles stacked, the preflight folded, Download sticky in the
-// safe area. From 768 px: two panes (the first page with its trim and bleed drawn on it | the options), at most 960 px.
+// ("Page 7 of 24") with Cancel. Phone (and a phone on its side): a full-height sheet inside the safe areas, tiles
+// stacked, the preflight folded, Download sticky at the bottom. From 768 px wide AND 600 px tall: two panes (the first
+// page with its trim and bleed drawn on it, as it prints | the options), at most 960 px.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Copy, Download, Printer, QrCode as QrIcon, Scissors, X } from 'lucide-react';
+import type { Box } from '../../../shared/comic/doc';
 import type { ReleasePrint } from '../../../shared/comic/release/extras';
+import { dedicationFor, DEDICATION_CHARS } from '../../../shared/comic/finish';
 import { BLEED_IN, fitArt, HOME_PAPERS, PAPER_SPECS, PRINT_TRIMS, SAFE_IN, TRIM_SPECS, defaultPaperFor, type HomePaper, type PrintTrim } from '../../../shared/comic/release/print';
 import { EDGE_WORD, preflightBook, type PagePrintFacts } from '../../../shared/comic/release/preflight';
+import { isRtl, nextRovingIndex } from '../../ds/roving';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, TONE_TEXT } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
@@ -44,6 +48,8 @@ export interface PrintKeepProps {
   facts?: readonly PagePrintFacts[];
   /** The first page's picture, for the preview with its trim and bleed. */
   previewUrl?: string;
+  /** That picture's printed shape and, on a page-design plate, where the art sits on the paper (its print facts). */
+  previewPage?: PreviewPage;
   /** The Family link the QR cards open (owner). */
   link?: string;
   /** The dedication already written ("Who is it for?"). */
@@ -61,8 +67,17 @@ export interface PrintKeepProps {
   onShareFirst?(): void;
 }
 
-export const DEDICATION_MAX = 140;
+/** The dedication's length: the same field and limit fn-premiere's "Who is this book for?" writes (shared/comic/finish.ts). */
+export const DEDICATION_MAX = DEDICATION_CHARS;
 
+/** Words a reader sees for lettering near the edge: they can't move it, so it is said as a fact, not an instruction. */
+export const READER_EDGE_WORD = 'Words sit close to the edge on this page';
+
+/** The previewed page: its printed shape and, on a page-design plate, the art's box on the paper (0..1). */
+export type PreviewPage = Pick<PagePrintFacts, 'aspect' | 'live'>;
+
+/** The sheet's own width rule: two panes need room both ways (a phone on its side keeps the full-height sheet). */
+export const PRINT_WIDE_QUERY = '(min-width: 768px) and (min-height: 600px)';
 const TILE_WORDS: Record<PrintTile, { title: string; line: string; Icon: typeof Printer }> = {
   home: { title: 'Print at home', line: 'A booklet to fold and staple', Icon: Printer },
   shop: { title: 'Print shop PDF', line: 'Trim, bleed and crop marks', Icon: Scissors },
@@ -89,17 +104,33 @@ export const HomeGuide: React.FC = () => (
   </ol>
 );
 
-/** The first page with its trim (solid) and the lettering safe area (dashed) drawn over it; the bleed is the frame. */
-export const TrimPreview: React.FC<{ trim: PrintTrim; url?: string; aspect?: number; title: string }> = ({ trim, url, aspect, title }) => {
+/**
+ * The first page as it prints: the page placed on the trim as the print file places it (fitArt), its art inside the page
+ * (on its page-design paper when it has one), never stretched; the trim (solid) and the lettering safe area (dashed) over
+ * it; the bleed is the frame. Its height is capped so the options and Download stay in reach.
+ */
+export const TrimPreview: React.FC<{ trim: PrintTrim; url?: string; page?: PreviewPage; title: string }> = ({ trim, url, page, title }) => {
   const t = TRIM_SPECS[trim];
   const W = t.w + 2 * BLEED_IN;
   const H = t.h + 2 * BLEED_IN;
-  const fit = fitArt(aspect ?? t.w / t.h, trim);
+  const fit = fitArt(page?.aspect ?? t.w / t.h, trim);
+  const sheet = { x: BLEED_IN + fit.x * t.w, y: BLEED_IN + fit.y * t.h, w: fit.w * t.w, h: fit.h * t.h };
+  const live: Box | undefined = page?.live;
+  const art = live ? { x: sheet.x + live.x * sheet.w, y: sheet.y + live.y * sheet.h, w: live.w * sheet.w, h: live.h * sheet.h } : sheet;
   return (
     <figure className="m-0 min-w-0" data-part="trim-preview">
-      <svg viewBox={`0 0 ${W} ${H}`} className={cn('block h-auto w-full max-w-[420px] bg-[var(--ds-raised)]', RADIUS_CONTROL)} role="img" aria-label={`${title} at ${t.label} size, with the trim and the safe area for words`}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className={cn('mx-auto block h-auto w-full bg-[var(--ds-raised)]', RADIUS_CONTROL)}
+        style={{ maxWidth: `min(420px, calc(min(50vh, 560px) * ${(W / H).toFixed(4)}))` }}
+        role="img"
+        aria-label={`${title} at ${t.label} size, with the trim and the safe area for words`}
+      >
         {url ? (
-          <image href={url} x={BLEED_IN + fit.x * t.w} y={BLEED_IN + fit.y * t.h} width={fit.w * t.w} height={fit.h * t.h} preserveAspectRatio="none" />
+          <>
+            {live && <rect data-part="trim-preview-paper" x={sheet.x} y={sheet.y} width={sheet.w} height={sheet.h} fill="var(--ds-surface)" />}
+            <image href={url} x={art.x} y={art.y} width={art.w} height={art.h} preserveAspectRatio="xMidYMid meet" />
+          </>
         ) : (
           <rect x={BLEED_IN} y={BLEED_IN} width={t.w} height={t.h} fill="var(--ds-well)" />
         )}
@@ -114,7 +145,7 @@ export const TrimPreview: React.FC<{ trim: PrintTrim; url?: string; aspect?: num
 };
 
 /** The sheet's body (the Gallery shows it on its own). */
-export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; wide?: boolean }> = (p) => {
+export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; wide?: boolean; phone?: boolean }> = (p) => {
   const tiles: PrintTile[] = p.mode === 'reader' || p.collection ? ['home', 'shop'] : p.handmade ? ['home', 'keepsake'] : ['home', 'shop', 'keepsake'];
   const [tile, setTile] = useState<PrintTile>(p.initial && tiles.includes(p.initial) ? p.initial : tiles[0]);
   const locale = typeof navigator !== 'undefined' ? navigator.language : undefined;
@@ -122,6 +153,9 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
   const [trim, setTrim] = useState<PrintTrim>(p.remembered?.trim ?? 'comic');
   const [marks, setMarks] = useState(!!p.remembered?.marks);
   const [forWhom, setForWhom] = useState(p.dedication ?? '');
+  const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tileTrack = useRef<HTMLDivElement>(null);
+  const reader = p.mode === 'reader';
   const [busy, setBusy] = useState<PrintJob['kind'] | null>(null);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
@@ -130,6 +164,13 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
   const summary = useMemo(() => (p.facts?.length ? preflightBook(p.facts, trim) : null), [p.facts, trim]);
+  // The owner can move a caption; a reader can't, so a reader hears it as a fact.
+  const edgeCount = summary?.edgePages.length ?? 0;
+  const checkSummary = !edgeCount
+    ? 'All set'
+    : reader
+      ? `${edgeCount} ${edgeCount === 1 ? 'page has' : 'pages have'} words near the edge`
+      : `${edgeCount} ${edgeCount === 1 ? 'page needs' : 'pages need'} a look`;
   const remember = (next: Partial<ReleasePrint>) => p.onRemember?.({ trim, ...(marks ? { marks } : {}), paper, ...next } as ReleasePrint);
 
   const go = async (job: PrintJob) => {
@@ -151,20 +192,34 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
     }
   };
 
+  // A radio group that behaves like one (ds roving focus, as Segmented): one Tab stop, the arrow keys move and choose,
+  // Home / End jump to the ends.
+  const onTileKey = (e: React.KeyboardEvent, index: number) => {
+    const next = nextRovingIndex(e.key, index, tiles.map(() => !busy), isRtl(tileTrack.current));
+    if (next === null) return;
+    e.preventDefault();
+    tileRefs.current[next]?.focus();
+    setTile(tiles[next]);
+  };
   const tileRow = (
-    <div role="radiogroup" aria-label="How to print it" className={cn('grid gap-2', tiles.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
-      {tiles.map((id) => {
+    <div ref={tileTrack} role="radiogroup" aria-label="How to print it" className={cn('grid gap-2', tiles.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+      {tiles.map((id, i) => {
         const w = TILE_WORDS[id];
         const on = tile === id;
         const title = id === 'home' && p.kids ? 'Print my book' : w.title;
         return (
           <button
             key={id}
+            ref={(el) => {
+              tileRefs.current[i] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={on}
+            tabIndex={on ? 0 : -1}
             disabled={!!busy}
             onClick={() => setTile(id)}
+            onKeyDown={(e) => onTileKey(e, i)}
             className={cn(
               'flex min-h-14 w-full items-start gap-3 border p-3 text-left transition-colors',
               RADIUS_CONTROL,
@@ -245,12 +300,18 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
       </label>
       {summary && (
         <div className="space-y-2">
-          <button type="button" aria-expanded={checks || !!p.wide} aria-controls="print-preflight" onClick={() => setChecks((v) => !v)} className={cn('flex min-h-11 w-full items-center justify-between gap-2 text-left text-[14px] font-medium text-[var(--ds-ink)]', FOCUS_RING, RADIUS_CONTROL, p.wide && 'pointer-events-none')}>
-            <span>Check each page</span>
-            <span className="text-[12px] font-normal text-[var(--ds-muted)]">
-              {summary.edgePages.length ? `${summary.edgePages.length} ${summary.edgePages.length === 1 ? 'page needs' : 'pages need'} a look` : 'All set'}
-            </span>
-          </button>
+          {/* From the two-pane width the list is always open: a heading, not a button that would do nothing. */}
+          {p.wide ? (
+            <h3 className="m-0 flex min-h-11 w-full items-center justify-between gap-2 text-[14px] font-medium text-[var(--ds-ink)]">
+              <span>Check each page</span>
+              <span className="text-[12px] font-normal text-[var(--ds-muted)]">{checkSummary}</span>
+            </h3>
+          ) : (
+            <button type="button" aria-expanded={checks} aria-controls="print-preflight" onClick={() => setChecks((v) => !v)} className={cn('flex min-h-11 w-full items-center justify-between gap-2 text-left text-[14px] font-medium text-[var(--ds-ink)]', FOCUS_RING, RADIUS_CONTROL)}>
+              <span>Check each page</span>
+              <span className="text-[12px] font-normal text-[var(--ds-muted)]">{checkSummary}</span>
+            </button>
+          )}
           <Collapse open={checks || !!p.wide} id="print-preflight">
             <ul className="m-0 max-h-64 list-none space-y-1 overflow-y-auto p-0" aria-label="Each page as it will print">
               {summary.rows.map((r) => (
@@ -259,7 +320,7 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
                   <p className={cn('m-0 text-[12px]', r.quality === 'soft' ? TONE_TEXT.warning : 'text-[var(--ds-muted)]')}>
                     {r.label} <span className="tabular-nums">· {r.dpi} dpi</span>
                   </p>
-                  {r.edge > 0 && <p className={cn('m-0 text-[12px]', TONE_TEXT.warning)}>{EDGE_WORD}</p>}
+                  {r.edge > 0 && <p className={cn('m-0 text-[12px]', reader ? 'text-[var(--ds-muted)]' : TONE_TEXT.warning)}>{reader ? READER_EDGE_WORD : EDGE_WORD}</p>}
                 </li>
               ))}
             </ul>
@@ -272,7 +333,8 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
     </div>
   );
 
-  const cleanFor = forWhom.trim().slice(0, DEDICATION_MAX);
+  // The same words fn-premiere writes for the same field: "Grandma" is kept as "For Grandma" (shared/comic/finish.ts).
+  const cleanFor = dedicationFor(forWhom);
   const keepsakeBody = (
     <div className="space-y-3" data-part="print-keepsake">
       {p.link ? (
@@ -310,13 +372,18 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
             value={forWhom}
             maxLength={DEDICATION_MAX}
             onChange={(e) => setForWhom(e.currentTarget.value)}
-            onBlur={() => cleanFor !== (p.dedication ?? '').trim() && p.onDedication?.(cleanFor)}
+            onBlur={() => {
+              if (cleanFor !== (p.dedication ?? '').trim()) p.onDedication?.(cleanFor);
+              setForWhom(cleanFor);
+            }}
             placeholder="For Grandma, with love"
             dir="auto"
             className={cn('min-h-11 min-w-0 flex-1 border border-[var(--ds-control-border)] bg-[var(--ds-surface)] px-3 text-[14px] text-[var(--ds-ink)]', RADIUS_CONTROL, FOCUS_RING)}
           />
         </div>
-        <p className="m-0 text-[12px] text-[var(--ds-muted)]">It goes on the cards and inside the book’s first page. {forWhom.length}/{DEDICATION_MAX}</p>
+        <p className="m-0 text-[12px] text-[var(--ds-muted)]">
+          It goes on the cards, and inside the cover when people read it online. <span className="tabular-nums">{forWhom.length}/{DEDICATION_MAX}</span>
+        </p>
       </div>
       <Button variant="ghost" size="sm" onClick={() => setTile('home')}>
         <BookOpen aria-hidden /> Print the booklet too
@@ -336,7 +403,10 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
         : { label: 'Download QR cards', job: { kind: 'cards', paper, ...(cleanFor ? { forWhom: cleanFor } : {}) } as PrintJob, off: !p.link };
 
   const footer = (
-    <div className="sticky bottom-0 -mx-4 space-y-2 border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-4 pb-[max(12px,var(--sa-bottom))] pt-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0">
+    <div
+      data-part="print-footer"
+      className={cn('space-y-2', p.phone && 'sticky bottom-0 border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)] pb-[max(12px,var(--sa-bottom,0px))] pt-3')}
+    >
       {busy && progress && (
         <div className="space-y-1" role="status" aria-live="polite">
           <Progress value={progress.done} max={Math.max(1, progress.total)} label="Making the file" valueText={progress.label} size="sm" />
@@ -378,7 +448,7 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
   if (!p.wide) return body;
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-6">
-      <TrimPreview trim={trim} url={p.previewUrl} aspect={p.facts?.[0]?.aspect} title={p.title} />
+      <TrimPreview trim={trim} url={p.previewUrl} page={p.previewPage} title={p.title} />
       {body}
     </div>
   );
@@ -386,26 +456,37 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
 
 /** The sheet: a full-height sheet on a phone, a two-pane dialog (≤ 960 px) from 768 px. */
 export const PrintKeepSheet: React.FC<PrintKeepProps & { open: boolean; onClose(): void }> = ({ open, onClose, ...props }) => {
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(min-width: 768px)').matches);
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(PRINT_WIDE_QUERY).matches);
   useEffect(() => {
-    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(min-width: 768px)') : undefined;
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.(PRINT_WIDE_QUERY) : undefined;
     if (!mq) return;
     const on = () => setWide(mq.matches);
+    on();
     mq.addEventListener?.('change', on);
     return () => mq.removeEventListener?.('change', on);
   }, []);
   const reduce = useReducedMotion();
   const heading = props.kids ? 'Print my book' : props.collection ? 'Print the magazine' : 'Print & keep';
+  // The full-height sheet on a wide but short screen (a phone on its side, a short window) keeps a readable column.
+  const column = !wide && 'mx-auto w-full max-w-[720px]';
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent
         hideClose
         scrimClassName={cn(!wide && 'p-0 place-items-end')}
-        className={cn(wide ? 'max-w-[960px]' : 'flex h-[var(--app-h,100dvh)] max-h-none max-w-none flex-col overflow-y-auto rounded-none p-4', reduce && 'animate-none')}
+        className={cn(
+          wide
+            ? 'max-w-[960px]'
+            : // The full-height sheet keeps its header out from under the status bar and the notch, and its sides inside the
+              // safe areas; the footer below carries the bottom one.
+              'flex h-[var(--app-h,100dvh)] max-h-none max-w-none flex-col overflow-y-auto rounded-none pb-0 pl-[max(1rem,var(--sa-left,0px))] pr-[max(1rem,var(--sa-right,0px))] pt-[max(1rem,var(--sa-top,0px))]',
+          reduce && 'animate-none'
+        )}
         aria-describedby="print-keep-desc"
         data-part="print-keep"
+        data-layout={wide ? 'wide' : 'sheet'}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className={cn('flex items-start justify-between gap-3', column)}>
           <div className="min-w-0">
             <DialogTitle className="m-0 truncate">{heading}</DialogTitle>
             <DialogDescription id="print-keep-desc" className="m-0 truncate text-[13px] text-[var(--ds-muted)]">
@@ -417,8 +498,8 @@ export const PrintKeepSheet: React.FC<PrintKeepProps & { open: boolean; onClose(
           </button>
         </div>
         {/* On a phone the panel is a column: this part scrolls, so the Download footer stays at the bottom of the screen. */}
-        <div className={cn('min-h-0 overflow-y-auto overflow-x-hidden', !wide && 'flex-1', RADIUS_PANEL)}>
-          <PrintKeepPanel {...props} wide={wide} onClose={onClose} />
+        <div className={cn('min-h-0 overflow-y-auto overflow-x-hidden', !wide && 'flex-1', column, RADIUS_PANEL)}>
+          <PrintKeepPanel {...props} wide={wide} phone={!wide} onClose={onClose} />
         </div>
       </DialogContent>
     </Dialog>

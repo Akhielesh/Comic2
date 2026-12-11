@@ -5,6 +5,7 @@
 import React, { useMemo } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { canServeToOwner } from '../../../shared/comic/safety';
+import { pagePrintFacts } from '../../../shared/comic/release/preflight';
 import { bookPrintFacts } from '../export/printSources';
 import type { StudioController } from '../types';
 import { PrintKeepSheet, type PrintTile } from './PrintKeepSheet';
@@ -27,8 +28,17 @@ export const OwnerPrintKeep: React.FC<OwnerPrintKeepProps> = ({ studio, doc, ope
   const urlFor = studio.urlFor;
   const cover = doc.cover?.render?.asset;
   const coverUrl = cover && canServeToOwner(cover) ? urlFor(cover, { width: 720 }) : undefined;
-  const first = [...doc.pages].sort((a, b) => a.n - b.n).find((p) => p.render?.asset?.path && canServeToOwner(p.render.asset));
+  // The previewed page is the first one the preflight reads (drawn, ready or stale) that the owner may see, shown in its
+  // printed shape (on its page-design paper when it has one), so the preview is what prints.
+  const first = [...doc.pages]
+    .sort((a, b) => a.n - b.n)
+    .find((p) => p.render?.asset?.path && (p.render.status === 'ready' || p.render.status === 'stale') && canServeToOwner(p.render.asset));
   const facts = useMemo(() => (open ? bookPrintFacts(doc) : []), [open, doc]);
+  const previewPage = useMemo(() => {
+    if (!open) return undefined;
+    if (first) return pagePrintFacts(doc, first) ?? undefined;
+    return cover?.w && cover.h ? { aspect: cover.w / cover.h } : undefined;
+  }, [open, doc, first, cover]);
   const run = useMemo(() => ownerPrintRun(doc, (a, o) => (a && typeof a === 'object' && !canServeToOwner(a) ? undefined : urlFor(a, o)), { link, coverUrl }), [doc, urlFor, link, coverUrl]);
   if (!open) return null;
   return (
@@ -41,6 +51,7 @@ export const OwnerPrintKeep: React.FC<OwnerPrintKeepProps> = ({ studio, doc, ope
       handmade={!!doc.handmade}
       facts={facts}
       previewUrl={first?.render.asset ? urlFor(first.render.asset, { width: 720 }) : coverUrl}
+      previewPage={previewPage}
       link={link}
       dedication={doc.reader?.dedication}
       remembered={doc.release?.print}

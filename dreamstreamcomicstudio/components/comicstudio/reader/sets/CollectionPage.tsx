@@ -47,6 +47,9 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ doc, urls, slug,
   const title = doc.brief?.title || doc.cover?.title || 'Collection';
   const urlOf = (path?: string) => (path && urls ? urls[path] : undefined);
   const cover = urlOf(doc.cover?.render?.asset?.path);
+  // The print preview shows the cover in its own shape (never stretched to the trim).
+  const coverAsset = doc.cover?.render?.asset;
+  const coverShape = coverAsset?.w && coverAsset.h ? { aspect: coverAsset.w / coverAsset.h } : undefined;
   const story = (s: string) => `/c/${s}?in=${slug}`;
   return (
     <main className="min-h-full bg-[var(--ds-canvas)] text-[var(--ds-ink)]" data-part="collection-page" lang="en">
@@ -150,6 +153,7 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ doc, urls, slug,
             collection
             title={title}
             previewUrl={cover}
+            previewPage={coverShape}
             run={collectionPrintRun({ publication, doc, urls }, (s, signal) => loadPublicComicBySlug(s, { signal }), contents.map((c) => c.slug))}
           />
         </React.Suspense>
