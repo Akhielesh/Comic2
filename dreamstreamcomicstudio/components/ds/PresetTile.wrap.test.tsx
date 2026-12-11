@@ -21,10 +21,12 @@ describe('PresetTile wrapLabel', () => {
     expect(screen.getByRole('radio', { name: 'Over the shoulder' }).className).toMatch(/\bh-full\b/);
   });
 
-  it('without it the label stays one line and truncates, as before', () => {
+  it('without it the label stays one line and truncates, exactly as before', () => {
     render(<PresetTile label="Noir" art={<span />} selected={false} onSelect={vi.fn()} />);
-    expect(labelOf('Noir').className).toMatch(/\btruncate\b/);
-    expect(screen.getByRole('radio', { name: 'Noir' }).className).not.toMatch(/\bh-full\b/);
+    const tile = screen.getByRole('radio', { name: 'Noir' });
+    expect(tile.querySelector('[data-slot="preset-label"]')).toBeNull();
+    expect(tile.querySelector('.truncate')?.textContent).toBe('Noir');
+    expect(tile.className).not.toMatch(/\bh-full\b/);
   });
 
   it('PresetGrid wrapLabels reaches every tile', () => {

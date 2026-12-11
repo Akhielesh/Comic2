@@ -3,7 +3,7 @@
 
 import React from 'react';
 import type { ProPanelProps } from '../useProEditor';
-import { languageSpec } from '../../../../shared/comic/languages';
+import { languageName } from '../../../../shared/appLanguage';
 import { EffectsPicker } from './EffectsPicker';
 
 export const Panel: React.FC<ProPanelProps> = ({ studio, sourceDoc, sourcePage, editionLang, selectLayers }) => (
@@ -11,7 +11,7 @@ export const Panel: React.FC<ProPanelProps> = ({ studio, sourceDoc, sourcePage, 
     studio={studio}
     doc={sourceDoc}
     page={sourcePage}
-    {...(editionLang ? { editionLang, sourceName: languageSpec(sourceDoc.format.language)?.english || sourceDoc.format.language } : {})}
+    {...(editionLang ? { editionLang, sourceName: languageName(sourceDoc.format.language) } : {})}
     onSelectLayer={(id) => selectLayers([id])}
     testId="pro-assets-panel"
   />

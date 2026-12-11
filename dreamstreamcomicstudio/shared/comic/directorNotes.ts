@@ -16,7 +16,7 @@ import { savedReviewNotes, currentDrawingCheck, type DrawingCheck } from './revi
 import { lintLook } from './world/lookLint.js';
 import { lintContinuity } from './continuity.js';
 import { translationProblems } from './translationProblems.js';
-import { languageSpec } from './languages.js';
+import { languageName } from '../appLanguage.js';
 import { bookShapeProof, deviceProof, type DeviceId, type DeviceProofNote, type DeviceProofOptions } from './deviceProof.js';
 
 export type DirectorNoteSource = 'page_check' | 'look' | 'continuity' | 'language' | 'device';
@@ -207,7 +207,7 @@ export function directorNotes(doc: ComicDoc, opts: DirectorNotesOptions = {}): D
       problems = [];
     }
     if (!problems.length) continue;
-    const name = languageSpec(lang)?.english || lang;
+    const name = languageName(lang);
     const first = problems[0].ref;
     push({
       key: keyOf('lang', lang),

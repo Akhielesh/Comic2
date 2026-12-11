@@ -87,16 +87,13 @@ export function PresetTile({ label, description, hint, art, aspect = '4 / 5', se
         </span>
       ) : null}
       <span className="flex min-w-0 flex-col gap-0.5 px-0.5 pb-0.5">
-        <span
-          data-slot="preset-label"
-          className={
-            wrapLabel
-              ? 'min-w-0 hyphens-auto text-[12px] font-medium leading-tight text-[var(--ds-ink)] [overflow-wrap:anywhere]'
-              : 'min-w-0 truncate text-[13px] font-medium leading-5 text-[var(--ds-ink)]'
-          }
-        >
-          {label}
-        </span>
+        {wrapLabel ? (
+          <span data-slot="preset-label" className="min-w-0 hyphens-auto text-[12px] font-medium leading-tight text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+            {label}
+          </span>
+        ) : (
+          <span className="min-w-0 truncate text-[13px] font-medium leading-5 text-[var(--ds-ink)]">{label}</span>
+        )}
         {description ? <span className="line-clamp-2 text-[12px] leading-4 text-[var(--ds-muted)]">{description}</span> : null}
       </span>
       {/* `hidden`: out of the tile's name and never shown, yet still its description (aria-describedby reads it). */}
