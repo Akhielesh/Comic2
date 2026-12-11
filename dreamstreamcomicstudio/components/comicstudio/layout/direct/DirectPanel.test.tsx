@@ -69,7 +69,7 @@ describe('Panel sheet: tabs and pictures', () => {
   it('four tabs of icon and word; each tab is radiogroups of picture tiles; the current shot says "Now"', () => {
     mount(makeStudio(directDemoDoc('planned'), { caps: BYOK_CAPS }));
     expect(screen.getByTestId('direct-title').textContent).toBe('Page 1 · Panel 2');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Camera', 'Mood', 'People', 'Fix']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Camera', 'Mood', 'People', 'Words', 'Fix']);
     const shots = screen.getByRole('radiogroup', { name: 'Shot' });
     const tiles = within(shots).getAllByRole('radio');
     expect(tiles).toHaveLength(SHOTS.length + 1);
@@ -308,11 +308,11 @@ describe('Panel sheet: the bottom bar', () => {
 });
 
 describe('Panel sheet: big pictures', () => {
-  it('a picture book: Camera · Faces · Light, at most four tiles a row, the Magic row, no lens and no Fix tab', async () => {
+  it('a picture book: Camera · Faces · Light · Words, at most four tiles a row, the Magic row, no lens and no Fix tab', async () => {
     const studio = makeStudio(directDemoDoc('planned', { kids: true }), { caps: BYOK_CAPS });
     mount(studio);
     expect(screen.getByTestId('direct-panel').getAttribute('data-variant')).toBe('big');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Camera', 'Faces', 'Light']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Camera', 'Faces', 'Light', 'Words']);
     const magic = within(screen.getByTestId('direct-magic')).getAllByRole('button');
     expect(magic.map((b) => b.textContent?.trim())).toEqual(['Zoom in', 'Night time', 'Funny face', 'Golden light']);
     expect(screen.queryByRole('button', { name: /More/ })).toBeNull();

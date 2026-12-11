@@ -6,13 +6,15 @@
 import React, { useMemo } from 'react';
 import { cn } from '../../../../lib/utils';
 import { MUTED, OVERLINE } from '../../../chat/studioDesign';
-import { pageSpecHash, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc';
+import { pageSpecHash, type AssetRef, type Card, type ComicDoc } from '../../../../shared/comic/doc';
 import { applyOps } from '../../../../shared/comic/ops';
 import { partsOf } from '../../../../shared/comic/parts';
 import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops';
 import type { StudioController } from '../../types';
 import { directDemoDoc, useDirectDemoStudio } from './DirectGallery';
 import { RedrawTray } from './RedrawTray';
+import { ChatChangeCard } from './ChatChangeCard';
+import { OptionsCard } from '../../conversation/cards/OptionsCard';
 
 export type RedrawDemoState = 'one' | 'many' | 'drawing' | 'take';
 
@@ -88,6 +90,50 @@ const Demo: React.FC<{ title: string; note: string; state: RedrawDemoState; kids
   );
 };
 
+/** VIS-5: "Closer or wider?" as the Director asks it, drawn by the Panel sheet's glyphs (a tap here sends nothing). */
+const PICTURE_QUESTION: Extract<Card, { type: 'options' }> = {
+  type: 'options',
+  id: 'demo_closer_wider',
+  question: 'Closer or wider?',
+  choices: [
+    { id: 'c1', label: 'Closer', consequence: 'Recommended · her face fills the panel', visual: { kind: 'shot', shot: 'close_up', angle: 'low' } },
+    { id: 'c2', label: 'Wider', consequence: 'The whole street in view', visual: { kind: 'shot', shot: 'wide' } },
+    { id: 'c3', label: 'At night', visual: { kind: 'mood', mood: 'night' } },
+    { id: 'c4', label: 'Laughing', visual: { kind: 'face', face: 'laughing' } }
+  ]
+};
+
+const DirectorDemos: React.FC = () => {
+  const initial = useMemo(() => redrawDemoDoc('take'), []);
+  const studio = useRedrawDemoStudio(initial);
+  const page = studio.doc?.pages[0];
+  const card: Extract<Card, { type: 'change' }> | null =
+    page?.render.asset?.path && page.render.parentPath && page.render.change?.panelIds?.length
+      ? { type: 'change', id: 'demo_change', pageId: page.id, panelIds: page.render.change.panelIds, path: page.render.asset.path, parentPath: page.render.parentPath }
+      : null;
+  const message = { id: 'demo_msg', role: 'assistant' as const, text: '', at: 0 };
+  return (
+    <>
+      <figure className="m-0 flex min-w-0 flex-col gap-1.5" data-testid="redraw-gallery-question">
+        <figcaption className="flex min-w-0 flex-col gap-0.5">
+          <span className={OVERLINE}>The Director asks in pictures</span>
+          <span className={cn('text-[12px] leading-snug', MUTED)}>A shot, a light, a pose or a face, drawn by the Panel sheet's own pictures.</span>
+        </figcaption>
+        <OptionsCard card={PICTURE_QUESTION} studio={{ ...studio, send: async () => undefined } as never} />
+      </figure>
+      {card && (
+        <figure className="m-0 flex min-w-0 flex-col gap-1.5" data-testid="redraw-gallery-chat-change">
+          <figcaption className="flex min-w-0 flex-col gap-0.5">
+            <span className={OVERLINE}>A redraw the Director started, in the chat</span>
+            <span className={cn('text-[12px] leading-snug', MUTED)}>"Make panel 2 a close-up at night" lands as this card: keep it, go back for free, or try another.</span>
+          </figcaption>
+          <ChatChangeCard card={card} message={message} studio={studio} />
+        </figure>
+      )}
+    </>
+  );
+};
+
 export const RedrawGallery: React.FC = () => (
   <div className="grid min-w-0 gap-5 lg:grid-cols-2" data-testid="redraw-gallery">
     <Demo title="One change waiting" note="Panel 2 became a close-up at night: a free light filter shows the night now; one panel redraw draws it for real." state="one" testId="redraw-gallery-one" />
@@ -95,6 +141,7 @@ export const RedrawGallery: React.FC = () => (
     <Demo title="While a page draws" note="Changes wait until the page finishes; nothing here can start a second run." state="drawing" testId="redraw-gallery-drawing" />
     <Demo title="A redraw landed" note="Before and after, side by side (a slider on phones): keep it, go back to the earlier take for free, or try another." state="take" testId="redraw-gallery-take" />
     <Demo title="Big pictures" note="A picture book: the same tray in plain words." state="one" kids testId="redraw-gallery-kids" />
+    <DirectorDemos />
   </div>
 );
 

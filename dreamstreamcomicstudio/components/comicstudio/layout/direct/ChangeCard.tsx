@@ -45,6 +45,8 @@ const keyOf = (docId: string, path: string) => `${docId}:${path}`;
 export const keepTake = (docId: string, path: string): void => {
   kept.add(keyOf(docId, path));
 };
+/** The person kept this take's card in this visit (the chat's card reads it too). */
+export const isTakeKept = (docId: string, path: string): boolean => kept.has(keyOf(docId, path));
 /** Tests and the QA harness only. */
 export const __resetKeptTakes = (): void => kept.clear();
 

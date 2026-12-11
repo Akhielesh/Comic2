@@ -7,7 +7,7 @@
 //                             &state=drawn        drawn and matching its plan
 //                             &who=kids           a picture book: Camera · Faces · Light, big tiles and the Magic row
 //                             &who=allowance      on DreamStream's allowance: the redraw's price as a share (no $)
-//                             &tab=mood|people|fix|camera   the tab it opens on
+//                             &tab=mood|people|words|fix|camera   the tab it opens on (words: VIS-5's try-on)
 //
 // Over the browser-safe QA controller (components/comicstudio/testing/qaController.ts): picks apply to the local doc
 // with a real undo stack; a Redraw is recorded in window.__qaOps and nothing is drawn or spent. Synthetic comic only.
@@ -46,7 +46,7 @@ const param = <T extends string>(name: string, allowed: readonly T[], fallback: 
 function DirectScene() {
   const state = useMemo(() => param<DirectDemoState>('state', ['planned', 'drawn', 'changed'], 'planned'), []);
   const who = useMemo(() => param<DirectSceneWho>('who', ['key', 'allowance', 'kids'], 'key'), []);
-  const tab = useMemo(() => param<DirectTab>('tab', ['camera', 'mood', 'people', 'fix'], 'camera'), []);
+  const tab = useMemo(() => param<DirectTab>('tab', ['camera', 'mood', 'people', 'words', 'fix'], 'camera'), []);
   const [init] = useState<QaSceneInit>(() => {
     if (who === 'allowance') publishAllowanceStatus(QA_ALLOWANCE);
     __resetPanelFixRuns();

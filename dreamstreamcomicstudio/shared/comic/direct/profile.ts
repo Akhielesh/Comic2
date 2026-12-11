@@ -9,7 +9,8 @@ import type { StudioCaps } from '../capabilities.js';
 import type { ComicDoc } from '../doc.js';
 import { layoutAudienceOf, type LayoutCaps } from '../composition/audience.js';
 
-export type DirectTab = 'camera' | 'mood' | 'people' | 'fix';
+/** VIS-5 adds Words: the lettering style tried on this page, per-speaker bubbles, text size. */
+export type DirectTab = 'camera' | 'mood' | 'people' | 'words' | 'fix';
 
 export interface ControlsProfile {
   /** 'big': three tabs of big pictures (Camera, Faces, Light) and a Magic row; 'full': every control. */
@@ -40,7 +41,7 @@ export function controlsProfile(
 ): ControlsProfile {
   const compact = ff.widthClass === 'compact';
   if (kidsControlsOf(doc, caps)) {
-    return { variant: 'big', tabs: ['camera', 'people', 'mood'], perRow: compact ? 3 : 4, target: 56, lens: false, scope: false, stage: false, keys: false };
+    return { variant: 'big', tabs: ['camera', 'people', 'mood', 'words'], perRow: compact ? 3 : 4, target: 56, lens: false, scope: false, stage: false, keys: false };
   }
-  return { variant: 'full', tabs: ['camera', 'mood', 'people', 'fix'], perRow: compact ? 4 : 5, target: ff.coarse ? 56 : 44, lens: true, scope: true, stage: true, keys: !ff.coarse };
+  return { variant: 'full', tabs: ['camera', 'mood', 'people', 'words', 'fix'], perRow: compact ? 4 : 5, target: ff.coarse ? 56 : 44, lens: true, scope: true, stage: true, keys: !ff.coarse };
 }

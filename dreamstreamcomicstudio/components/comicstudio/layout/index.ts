@@ -10,10 +10,17 @@ import React, { Suspense } from 'react';
 import type { CardProps, FeatureModule } from '../extensions';
 
 const LayoutChangeChatCard = React.lazy(() => import('./LayoutChangeCard'));
+// VIS-5: a panel redraw the Director started lands with the Change card (Before/After, Keep, Back, Try another).
+const ChatChangeCard = React.lazy(() => import('./direct/ChatChangeCard'));
 
 const LazyLayoutChangeCard: React.FC<CardProps> = ({ card, message, studio }) =>
   React.createElement(Suspense, { fallback: null }, React.createElement(LayoutChangeChatCard, { card: card as never, message, studio } as never));
+const LazyChatChangeCard: React.FC<CardProps> = ({ card, message, studio }) =>
+  React.createElement(Suspense, { fallback: null }, React.createElement(ChatChangeCard, { card: card as never, message, studio } as never));
 
 export const feature: FeatureModule = {
-  cards: [{ type: 'layout_change', Component: LazyLayoutChangeCard }]
+  cards: [
+    { type: 'layout_change', Component: LazyLayoutChangeCard },
+    { type: 'change', Component: LazyChatChangeCard }
+  ]
 };

@@ -19,6 +19,8 @@ const ALLOWED = [
   'components/comicstudio/board/PagesTab.tsx',
   'components/comicstudio/confidence/StoryboardReader.tsx',
   'components/comicstudio/layout/PanelPickLayer.tsx',
+  // VIS-5: the chat's Change card, registered lazily by the layout feature module (owner's studio chat only).
+  'components/comicstudio/layout/index.ts',
   'qa/app/scenes/direct.tsx',
   'qa/app/scenes/redraw-tray.tsx'
 ];

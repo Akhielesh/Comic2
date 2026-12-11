@@ -131,7 +131,7 @@ import { LetteringInspector, PlacementFixChip, TooMuchTextChip, densePanels, rec
 import { BUSY_GRID_SIDE, hasFaceData, loadBusyGrid, reletterAroundArtOps } from '../lettering/busyGrid';
 import { FixEdgesButton, LetteringToolbar } from '../lettering/LetteringToolbar';
 import { LINE_TEXT_MAX } from '../lettering/BalloonTextEditor';
-import { EDITION_LETTERING_NOTE, LETTERING_STYLE_UNDO, PresetGallery } from '../lettering/PresetGallery';
+import { EDITION_LETTERING_NOTE, LETTERING_STYLE_UNDO, PresetGallery, pageSampleOf } from '../lettering/PresetGallery';
 import { useLetterPlans } from '../lettering/useLetterPlans';
 import { holdsOverlaysOn, useLetteringSelection } from '../lettering/useLetteringSelection';
 import { addLineAtOps, deleteLinesOps, duplicateLineOps, fixSafeAreaOps, lockOps, outlineFractions, pinKeepingSizeOps, presetOps, resetPositionOps, tidyOps, zOrderOps } from '../lettering/styleOps';
@@ -892,6 +892,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const takeLanded = studio.takeLanded;
   const trayWork = useMemo(() => trayMayShow(doc, sourcePage, takeLanded), [doc, sourcePage, takeLanded]);
   const trayPageIds = useMemo(() => [sourcePage.id], [sourcePage.id]);
+  // VIS-5: the Lettering gallery letters this page's own lines over its art (memoized: each tile plans once per change).
+  const letterSample = useMemo(() => pageSampleOf(studio, doc, sourcePage), [studio.urlFor, studio.caps, doc, sourcePage]);
   // VIS-2: a two-finger tap on the page undoes, three redo (Preferences › Touch, on by default).
   const fingerUndo = useFingerUndoOn();
   const studioUndoRef = useRef(studio);
@@ -2585,7 +2587,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             Lettering
           </SectionTitle>
           {/* A translated edition shows the styles but leaves them to the original language (one line says so). */}
-          <PresetGallery value={doc.letterStyle?.presetId ?? 'classic'} onChange={(id) => apply(presetOps(id), LETTERING_STYLE_UNDO)} lang={lang ?? doc.format.language} disabled={!!lang} />
+          {/* VIS-5: the styles drawn on this page's own lines over its art; hold or rest on one to try it there. */}
+          <PresetGallery
+            value={doc.letterStyle?.presetId ?? 'classic'}
+            onChange={(id) => apply(presetOps(id), LETTERING_STYLE_UNDO)}
+            lang={lang ?? doc.format.language}
+            disabled={!!lang}
+            sample={letterSample}
+          />
           {lang && <p className="px-1 text-[12px] leading-snug text-[var(--ds-muted)]">{EDITION_LETTERING_NOTE}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <GhostButton

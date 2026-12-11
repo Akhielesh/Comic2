@@ -338,10 +338,10 @@ describe('who gets the big-picture controls', () => {
     const doc = normalizeDoc(historyV5Doc());
     const big = controlsProfile({ youngCreator: true }, doc, { widthClass: 'expanded' });
     expect(big).toMatchObject({ variant: 'big', perRow: 4, target: 56, lens: false, scope: false, stage: false, keys: false });
-    expect(big.tabs).toEqual(['camera', 'people', 'mood']);
+    expect(big.tabs).toEqual(['camera', 'people', 'mood', 'words']);
     const full = controlsProfile({ ratingCeiling: 'PG-13' }, doc, { widthClass: 'expanded', coarse: false });
     expect(full).toMatchObject({ variant: 'full', lens: true, keys: true });
-    expect(full.tabs).toEqual(['camera', 'mood', 'people', 'fix']);
+    expect(full.tabs).toEqual(['camera', 'mood', 'people', 'words', 'fix']);
   });
 });
 

@@ -11,7 +11,7 @@
 // chosen, its hint saying so (switching away drops it from the grid; Undo brings it back); `disabled` (a translated
 // edition) still shows the styles, but no tile can be chosen.
 
-import React, { useId, useMemo } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { createEmptyDoc, type Balloon, type ComicDoc, type Line, type Page } from '../../../shared/comic/doc';
 import { dirOf } from '../../../shared/comic/languages';
@@ -25,6 +25,10 @@ import { svgNodeToReact } from './LetteringSvg';
 import { useLetteringFontsReady } from './useLetteringFontsReady';
 import { cx, useElementSize } from '../board/ui';
 import { proFieldsWritable, proLooks } from '../editor/inspector/proSwitch';
+import { applyOps } from '../../../shared/comic/ops';
+import { canServeToOwner, effectiveRating, safetyStatusOf, type ContentRating } from '../../../shared/comic/safety';
+import { LetteringSvg } from './LetteringSvg';
+import { presetOps } from './styleOps';
 
 const PREVIEW_ASPECT = 1.6;
 /** The sample page's aspect (width / height): what a test plans the sample with. */
@@ -153,6 +157,75 @@ type ProLookRow = { id: string; name: string; blurb: string };
 const lookOf = (id: LetteringPresetId, pro: readonly ProLookRow[]): { name: string; blurb: string } =>
   (Object.prototype.hasOwnProperty.call(LETTERING_PRESETS, id) ? LETTERING_PRESETS[id] : undefined) ?? pro.find((p) => p.id === id) ?? { name: CUSTOM_STYLE_NAME, blurb: CUSTOM_STYLE_HINT };
 
+// ── This page's own lines (VIS-5 try-on; docs/features/direct.md § Words) ─────────────────────────────────────────
+
+/** A comic page to letter instead of the built-in sample: its own lines and balloons, over a small copy of its art. */
+export interface LetteringSample {
+  doc: ComicDoc;
+  page: Page;
+  /** The page's art (absent: paper only, e.g. a page not drawn yet or art the comic's rating keeps veiled). */
+  artUrl?: string;
+  /** The page's width / height. */
+  aspect: number;
+}
+
+/** This page as a sample: its art only when the owner may see it unveiled at the comic's rating (else paper). */
+export const pageSampleOf = (
+  studio: { urlFor: (path: string, opts?: { width?: number }) => string | undefined; caps?: { ratingCeiling?: ContentRating } | null },
+  doc: ComicDoc,
+  page: Page
+): LetteringSample => {
+  const asset = page.render.status === 'ready' ? page.render.asset : undefined;
+  const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
+  const status = asset ? safetyStatusOf(asset.safety, rating) : null;
+  const url = asset?.path && canServeToOwner(asset) && status !== 'over_rating' && status !== 'blocked' ? studio.urlFor(asset.path, { width: 480 }) : undefined;
+  const aspect = asset?.w && asset?.h ? asset.w / asset.h : 2 / 3;
+  return { doc, page, aspect, ...(url ? { artUrl: url } : {}) };
+};
+
+/** The sample's comic with this style picked exactly as a tap picks it (presetOps), on this one page only. */
+export const sampleDocFor = (sample: Pick<LetteringSample, 'doc' | 'page'>, id: LetteringPresetId): ComicDoc =>
+  applyOps({ ...sample.doc, pages: [sample.page] }, presetOps(id));
+
+/** Becomes true once the element has been in view (no IntersectionObserver: at once). Plans only what is seen. */
+const useSeen = (ref: React.RefObject<Element | null>): boolean => {
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (seen || !ref.current || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setSeen(true);
+        io.disconnect();
+      }
+    });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [seen, ref]);
+  return seen;
+};
+
+/** This page lettered in one style, over its art: the gallery's tiles and the Words tab's "This page" both draw it. */
+export const SampleArt: React.FC<{ sample: LetteringSample; id: LetteringPresetId; measure: Measure; className?: string; label?: string }> = ({ sample, id, measure, className, label }) => {
+  const ref = useRef<HTMLSpanElement>(null);
+  const seen = useSeen(ref);
+  const plans = useMemo(() => (seen ? planLettering(sampleDocFor(sample, id), sample.page, sample.aspect, measure) : []), [seen, sample, id, measure]);
+  return (
+    <span ref={ref} className={cx('flex h-full w-full items-center justify-center bg-[var(--ds-reader-paper-back)]', className)} data-sample-style={id} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+      <span className="relative block h-full max-w-full overflow-hidden" style={{ aspectRatio: String(sample.aspect) }}>
+        {sample.artUrl ? <img src={sample.artUrl} alt="" draggable={false} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full select-none object-cover" /> : null}
+        <LetteringSvg plans={plans} aspect={sample.aspect} ariaHidden />
+      </span>
+    </span>
+  );
+};
+
+/** The faces this page needs in every offered style (one batch, like the built-in sample's). */
+const sampleFonts = (sample: LetteringSample, ids: readonly LetteringPresetId[]) => [...new Set(ids.flatMap((id) => fontsForDoc(sampleDocFor(sample, id))))];
+
+/** Hold (touch, 350 ms), hover (fine pointers, 300 ms) or Space on a tile previews its style; letting go reverts. */
+const HOLD_MS = 350;
+const HOVER_MS = 300;
+
 /** Columns by the container's width (PresetGrid's Up / Down step a row of this many). */
 export const presetColumns = (width: number): number => (width < 400 ? 2 : width < 640 ? 3 : 4);
 
@@ -167,22 +240,134 @@ export interface PresetGalleryProps {
   pro?: boolean;
   /** Shown but not choosable (a translated edition: the style belongs to the original language). */
   disabled?: boolean;
+  /** VIS-5: letter this page (its own lines and balloons over its art) instead of the built-in sample. */
+  sample?: LetteringSample;
+  /** VIS-5: press and hold, hover or Space shows a style (no op); null when let go. */
+  onPreview?(id: LetteringPresetId | null): void;
+  /** Only these styles (the big-picture Words tab's four cards); the comic's own style stays first when not among them. */
+  only?: readonly LetteringPresetId[];
 }
 
-export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, variant = 'grid', lang = 'en', pro, disabled = false }) => {
+const NO_IDS: readonly LetteringPresetId[] = [];
+
+/**
+ * The try-on gestures, on the gallery's own element (event delegation: the tiles are PresetGrid's radios, in `ids`
+ * order). Touch or pen: hold 350 ms shows the style, letting go reverts it and the hold never counts as a tap. Mouse:
+ * resting 300 ms on a tile shows it, leaving reverts. Keyboard: Space held on a tile shows it (Enter and the arrow keys
+ * still choose). Nothing here sends an op; no timer outlives the gesture.
+ */
+function usePreviewGestures(ids: readonly LetteringPresetId[], onPreview: ((id: LetteringPresetId | null) => void) | undefined) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shown = useRef<LetteringPresetId | null>(null);
+  const swallowClick = useRef(false);
+  const latest = useRef(onPreview);
+  latest.current = onPreview;
+  const clear = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const show = (id: LetteringPresetId | null) => {
+    if (shown.current === id) return;
+    shown.current = id;
+    latest.current?.(id);
+  };
+  useEffect(() => () => {
+    clear();
+    if (shown.current) latest.current?.(null);
+  }, []);
+  if (!onPreview) return {};
+  const idOf = (target: EventTarget | null, root: HTMLElement): LetteringPresetId | null => {
+    const tile = (target as HTMLElement | null)?.closest?.('[role="radio"]');
+    if (!tile || !root.contains(tile)) return null;
+    const i = Array.from(root.querySelectorAll('[role="radio"]')).indexOf(tile);
+    return i >= 0 ? (ids[i] ?? null) : null;
+  };
+  const end = () => {
+    clear();
+    if (shown.current) {
+      show(null);
+      return true;
+    }
+    return false;
+  };
+  return {
+    onPointerDownCapture: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === 'mouse') return;
+      const id = idOf(e.target, e.currentTarget);
+      clear();
+      if (!id) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        swallowClick.current = true;
+        show(id);
+      }, HOLD_MS);
+    },
+    onPointerUpCapture: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType !== 'mouse') end();
+    },
+    onPointerCancelCapture: () => {
+      swallowClick.current = false;
+      end();
+    },
+    onPointerOverCapture: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType !== 'mouse') return;
+      const id = idOf(e.target, e.currentTarget);
+      clear();
+      if (!id) {
+        show(null);
+        return;
+      }
+      if (shown.current) show(id);
+      else timer.current = setTimeout(() => {
+        timer.current = null;
+        show(id);
+      }, HOVER_MS);
+    },
+    onPointerLeave: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === 'mouse') end();
+    },
+    onClickCapture: (e: React.MouseEvent<HTMLElement>) => {
+      // A hold showed the style: letting go reverts it, and it is not a tap.
+      if (!swallowClick.current) return;
+      swallowClick.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    onKeyDownCapture: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key !== ' ') return;
+      const id = idOf(e.target, e.currentTarget);
+      if (!id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      show(id);
+    },
+    onKeyUpCapture: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      end();
+    },
+    onBlurCapture: () => {
+      end();
+    }
+  };
+}
+
+export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, variant = 'grid', lang = 'en', pro, disabled = false, sample, onPreview, only }) => {
   const writable = proFieldsWritable();
   const withPro = !!pro && writable;
   const allPro = useMemo(() => proLooks(), []);
   const offered = useMemo<readonly LetteringPresetId[]>(
-    () => [...LETTERING_PRESET_IDS, ...((withPro ? allPro.map((l) => l.id) : []) as unknown as LetteringPresetId[])],
-    [withPro, allPro]
+    () => only ?? [...LETTERING_PRESET_IDS, ...((withPro ? allPro.map((l) => l.id) : []) as unknown as LetteringPresetId[])],
+    [withPro, allPro, only]
   );
   // The comic's own style when the list does not hold it (a Pro style set for it, or one this build does not know):
   // first, drawn and chosen, so the grid never shows nothing chosen. Gone from the list once another is picked.
   const ids = useMemo<readonly LetteringPresetId[]>(() => (offered.includes(value) ? offered : [value, ...offered]), [offered, value]);
-  const fonts = useMemo(() => ALL_PRESET_FONTS(lang, ids), [lang, ids]);
+  const fonts = useMemo(() => (sample ? sampleFonts(sample, ids) : ALL_PRESET_FONTS(lang, ids)), [lang, ids, sample]);
+  const preview = usePreviewGestures(ids, disabled ? undefined : onPreview);
   const { measure } = useLetteringFontsReady(fonts, { weights: [400, 500, 600, 700, 800] });
-  const plans = usePresetPlans(lang, measure, ids);
+  const plans = usePresetPlans(lang, measure, sample ? NO_IDS : ids);
   const [sizeRef, size] = useElementSize<HTMLDivElement>();
   const hintId = useId();
   // A right-to-left sample starts at the top right (its caption sits there), so the chosen check takes the top-left
@@ -197,7 +382,7 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
 
   if (variant === 'chips') {
     return (
-      <div role="radiogroup" aria-label="Lettering style" aria-disabled={disabled || undefined} className="-mx-1 flex gap-1.5 overflow-x-auto overscroll-x-contain px-1 pb-1 [scrollbar-width:thin]">
+      <div role="radiogroup" aria-label="Lettering style" aria-disabled={disabled || undefined} className="-mx-1 flex gap-1.5 overflow-x-auto overscroll-x-contain px-1 pb-1 [scrollbar-width:thin]" {...preview}>
         {ids.map((id, i) => {
           const look = lookOf(id, allPro);
           const hint = hintOf(id);
@@ -220,7 +405,7 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
               )}
             >
               <span className={cx('grid h-16 w-full place-items-center overflow-hidden bg-[var(--ds-reader-paper-back)] px-1', RADIUS_PILL)}>
-                <PlansPreview plans={plans.get(id) || []} height={56} />
+                {sample ? <SampleArt sample={sample} id={id} measure={measure} /> : <PlansPreview plans={plans.get(id) || []} height={56} />}
               </span>
               <span data-slot="preset-chip-name" className="px-0.5 text-[12px] font-medium leading-4 text-[var(--ds-ink)]">
                 {look.name}
@@ -248,7 +433,9 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
     hint: hintOf(id),
     ...(rtl ? { checkSide: 'left' as const } : {}),
     disabled,
-    art: (
+    art: sample ? (
+      <SampleArt sample={sample} id={id} measure={measure} className="p-1" />
+    ) : (
       <span className="block h-full w-full bg-[var(--ds-reader-paper-back)] p-1.5">
         <PlansPreview plans={plans.get(id) || []} fill />
       </span>
@@ -256,7 +443,7 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
   }));
   return (
     // Columns follow the CONTAINER, not the window (a 320 px side sheet on a landscape phone, a wide aside or tab).
-    <div ref={sizeRef} className="min-w-0">
+    <div ref={sizeRef} className="min-w-0" {...preview}>
       <PresetGrid<LetteringPresetId> label="Lettering style" options={options} value={value} onChange={pick} columns={presetColumns(size.width)} aspect="4 / 3" />
     </div>
   );

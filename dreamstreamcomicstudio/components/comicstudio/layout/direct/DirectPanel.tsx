@@ -7,7 +7,7 @@
 // Self-contained: the host (PanelSheet) only presents it. Reopens on the tab used last in this visit to the studio.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, Smile, Sparkles, SunMoon, Users, Wrench, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, MessageSquareText, Smile, Sparkles, SunMoon, Users, Wrench, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops';
 import { controlsProfile, type DirectTab } from '../../../../shared/comic/direct/profile';
@@ -26,6 +26,7 @@ import { CameraTab } from './CameraTab';
 import { FixTab } from './FixTab';
 import { MoodTab } from './MoodTab';
 import { PeopleTab } from './PeopleTab';
+import { WordsTab } from './WordsTab';
 import { directBarOf, lastDirectTab, rememberDirectTab } from './directModel';
 
 export interface DirectPanelProps {
@@ -47,11 +48,12 @@ const TAB_ICONS: Record<DirectTab, React.ComponentType<{ className?: string; 'ar
   camera: Camera,
   mood: SunMoon,
   people: Users,
+  words: MessageSquareText,
   fix: Wrench
 };
 
 const tabWord = (tab: DirectTab, big: boolean): string =>
-  tab === 'camera' ? 'Camera' : tab === 'mood' ? (big ? 'Light' : 'Mood') : tab === 'people' ? (big ? 'Faces' : 'People') : 'Fix';
+  tab === 'camera' ? 'Camera' : tab === 'mood' ? (big ? 'Light' : 'Mood') : tab === 'people' ? (big ? 'Faces' : 'People') : tab === 'words' ? 'Words' : 'Fix';
 
 /** A key that types into a field belongs to the field. */
 const typing = (el: EventTarget | null): boolean => {
@@ -216,6 +218,11 @@ export const DirectPanel: React.FC<DirectPanelProps> = ({ studio, pageId, panelI
           <TabsContent value="people">
             <PeopleTab {...tabProps} />
           </TabsContent>
+          {tabs.includes('words') && (
+            <TabsContent value="words">
+              <WordsTab studio={studio} doc={doc} page={page} kid={big} />
+            </TabsContent>
+          )}
           {tabs.includes('fix') && (
             <TabsContent value="fix">
               <FixTab studio={studio} page={page} panel={panel} byok={byok} prices={prices} onOpenPage={onOpenPage} />

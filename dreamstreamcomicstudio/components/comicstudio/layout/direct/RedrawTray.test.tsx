@@ -183,7 +183,9 @@ describe('RedrawTray', () => {
 
   it('the gallery shows every state', () => {
     render(<RedrawGallery />);
-    for (const id of ['one', 'many', 'drawing', 'take', 'kids']) expect(screen.getByTestId(`redraw-gallery-${id}`)).toBeTruthy();
+    for (const id of ['one', 'many', 'drawing', 'take', 'kids', 'question', 'chat-change']) expect(screen.getByTestId(`redraw-gallery-${id}`)).toBeTruthy();
+    // VIS-5: the chat's Change card for the landed take, live (Before/After, Keep, Back · Free, Try another).
+    expect(within(screen.getByTestId('redraw-gallery-chat-change')).getByTestId('chat-change-card').getAttribute('data-state')).toBe('live');
     expect(within(screen.getByTestId('redraw-gallery-drawing')).getByTestId('tray-line').textContent).toContain('is being drawn');
   });
 });

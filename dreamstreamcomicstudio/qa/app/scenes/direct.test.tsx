@@ -80,11 +80,11 @@ describe('direct QA scene', () => {
     expect(sheet.textContent).not.toMatch(/\$\s?\d/);
   });
 
-  it('kids: Camera · Faces · Light and the Magic row', async () => {
+  it('kids: Camera · Faces · Light · Words and the Magic row', async () => {
     at('&who=kids');
     render(<scene.Scene />);
     const sheet = await screen.findByTestId('panel-sheet');
-    expect(within(sheet).getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Camera', 'Faces', 'Light']);
+    expect(within(sheet).getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Camera', 'Faces', 'Light', 'Words']);
     expect(within(sheet).getByTestId('direct-magic')).toBeTruthy();
   });
 });
