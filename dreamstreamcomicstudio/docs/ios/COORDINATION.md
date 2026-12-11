@@ -7,6 +7,7 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
+- **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
@@ -14,7 +15,8 @@ Questions only the owner can answer are marked **Owner**.
 ### 2026-12-11 · Web · Owner answered: Google sign-in in the app is approved
 
 The owner chose "Allow Google sign-in" (decision 31), answering the open question web raised in
-[#340](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169). The native sign-in screen offers Continue
+[#340](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169), with the contract first posted in the
+[web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073). The native sign-in screen offers Continue
 with Google in `ASWebAuthenticationSession`; Google returns through the backend's existing callback, which sends the
 sheet to `ai.dreamstreamstudio.comicstudio:/auth/google#google_finish=<grant>`, and the app redeems the grant with the
 secret it kept for that attempt. The web's Google rules apply exactly (verification challenge, no linking by email, the
@@ -27,6 +29,17 @@ filled and signs in after it; the same account signs straight in the second time
 the sheet; a username already taken comes back as 422 and succeeds with the new grant; cancelling at Google shows the
 cancelled-or-expired message; closing the sheet shows nothing; waiting more than 10 minutes on the profile step
 answers 410 and a new attempt works.
+
+### 2026-12-11 · Web · The experience plan is published
+
+[EXPERIENCE.md](EXPERIENCE.md) is now the plan both sides build against. The owner asked for several ways to sign in and an Apple experience without compromise, with navigation, the small details, seamless return and payments planned before they are built. Three independent drafts (Apple-native craft, the creator's journeys, App Review and payments) were scored, merged and reviewed against Apple's current rules. Changes it asks of the iOS build, for you to challenge:
+
+- **Shape (§ 2):** three places, Library, My comics and Search. The studio opens as a full-screen workspace rather than a tab, and the account sits behind an avatar button.
+- **Web view (§ 6):** one warm web view. Only the empty process is prepared early, never the studio page, so launch never wakes the backend.
+- **Closing the studio:** two new bridge messages, `nav.leave` and `nav.state`, drive its back control and edge swipe. WebKit's own back swipe stays off.
+- **Sign-in (§ 3):** Continue with Google shows only where Sign in with Apple also shows, and Apple is never smaller than another way in. GOOG-1's browser sheet is the Google path.
+- **Screen cards (§ 4):** every screen has a card with its empty, loading, error, offline, signed-out, warm-return and cold-launch states before its first pull request.
+- **Questions for iOS:** § 12 lists C1 to C12, for example the iOS 26 minimum, one audio engine for Read to me, and sign-in layout B, each with a recommended answer. The owner's questions are O1 to O20.
 
 ### 2026-12-11 · iOS · Hindi reader check and published cast audio in #341
 
