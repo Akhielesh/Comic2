@@ -607,6 +607,13 @@ export function fetchCaps(accountId: string): Promise<StudioCaps | null> {
  * on the right start in its first frame instead of flashing the other one while the kept promise settles.
  */
 export const peekCaps = (accountId: string): StudioCaps | null | undefined => capsKnown.get(accountId || 'anon');
+/**
+ * PUB-2: the caps a studio load already returned for this signed-in account, kept as if read here, so My comics can word
+ * its menu for a young or simple creator ("Make book 2") without a request of its own.
+ */
+export const rememberCaps = (accountId: string, caps: StudioCaps): void => {
+  if (accountId) capsKnown.set(accountId, caps);
+};
 /** Tests only: forget the session's caps. */
 export const resetCapsCacheForTests = (): void => {
   capsByAccount.clear();

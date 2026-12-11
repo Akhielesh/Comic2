@@ -15,14 +15,17 @@ import { graphemes, wrapLines } from '../../../shared/comic/textLayout';
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { aspectRatioOf } from '../../../shared/comic/models';
 import { CAST_FIGURE_ASPECT, castPlateMembers } from '../../../shared/comic/finish';
-import { DEFAULT_PLATE_COLORS, plateThemeOf, type PlateColors } from '../../../shared/comic/release/plateTheme';
+import { plateThemeOf, type PlateColors } from '../../../shared/comic/release/plateTheme';
 import { previouslyText, titlePlateSeriesLine } from '../../../shared/comic/release/set';
 
 export type PlateKind = 'title' | 'previously' | 'cast' | 'end' | 'back_cover';
 
 export const PLATE_WIDTH = 1000;
-/** Content colours of the printed plates (paper, ink, accent) for a comic without a page design. */
-export const PLATE_COLORS: Readonly<PlateColors> = DEFAULT_PLATE_COLORS;
+/**
+ * Content colours of the printed plates (paper, ink, accent) for a comic without a page design; a designed comic prints
+ * on its design's paper and ink with this rule colour (shared/comic/release/plateTheme.ts).
+ */
+export const PLATE_COLORS: Readonly<PlateColors> = Object.freeze({ paper: '#f6f1e7', ink: '#221e19', muted: '#6a6157', faint: '#9a9084', accent: '#D97757' });
 export const PLATE_FONTS = {
   display: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
   body: 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif'
@@ -83,7 +86,7 @@ export interface PlateLayout {
   /** Meet the cast: the figures (empty or absent on every other plate). */
   figures?: PlateFigure[];
   /** The colours this plate prints in (plateThemeOf: the page design's paper and ink, else PLATE_COLORS). */
-  colors: PlateColors;
+  colors: Readonly<PlateColors>;
   /** Short description for screen readers and alt text. */
   alt: string;
 }
@@ -176,7 +179,7 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
   const rules: PlateRule[] = [];
   let art: PlateArt | undefined;
   const title = titleOf(doc);
-  const colors = plateThemeOf(doc);
+  const colors = plateThemeOf(doc, PLATE_COLORS);
 
   if (kind === 'title') {
     // PUB-2: an issue prints its series line over the title ("Issue 2 of Moon Pirates", English like "The End").

@@ -11,12 +11,18 @@ import { RADIUS_PANEL, TONE_TEXT } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import type { StudioController } from '../types';
 import { requestOpenComic } from './openComic';
-import { makeSeries, seriesErrorWords } from './seriesApi';
+import { makeSeries, seriesErrorWords, type startNextIssue } from './seriesApi';
 import { StartIssueButton } from './StartIssue';
 
 type NextIssueData = Extract<Card, { type: 'next_issue' }>;
 
-export const NextIssueCard: React.FC<{ card: NextIssueData; message?: Msg; studio: StudioController; api?: { makeSeries?: typeof makeSeries } }> = ({ card, studio, api }) => {
+export const NextIssueCard: React.FC<{
+  card: NextIssueData;
+  message?: Msg;
+  studio: StudioController;
+  /** Tests and the Gallery: the two requests the card can make (nothing is sent when given). */
+  api?: { makeSeries?: typeof makeSeries; startIssue?: typeof startNextIssue; open?: (id: string) => boolean };
+}> = ({ card, studio, api }) => {
   const doc = studio.doc;
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'busy' } | { kind: 'error'; words: string }>({ kind: 'idle' });
   if (!doc) return null;
@@ -27,7 +33,7 @@ export const NextIssueCard: React.FC<{ card: NextIssueData; message?: Msg; studi
     try {
       const { setId } = await (api?.makeSeries ?? makeSeries)(doc.id);
       setState({ kind: 'idle' });
-      requestOpenComic(setId);
+      (api?.open ?? requestOpenComic)(setId);
     } catch (err) {
       setState({ kind: 'error', words: seriesErrorWords(err, 'The series couldn’t be made. Try again.') });
     }
@@ -49,7 +55,7 @@ export const NextIssueCard: React.FC<{ card: NextIssueData; message?: Msg; studi
             </Button>
           )
         ) : (
-          <StartIssueButton projectId={doc.id} n={pointer ? undefined : card.n ?? 2} seriesTitle={pointer?.title ?? card.seriesTitle} kids={!!card.kids} faces={faces} size="sm" />
+          <StartIssueButton projectId={doc.id} n={pointer ? undefined : card.n ?? 2} seriesTitle={pointer?.title ?? card.seriesTitle} kids={!!card.kids} faces={faces} size="sm" api={api?.startIssue} open={api?.open} />
         )}
       </div>
       {state.kind === 'error' && (

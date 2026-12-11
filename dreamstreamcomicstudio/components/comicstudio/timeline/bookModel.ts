@@ -8,6 +8,7 @@
 // ("not recorded"), never estimated into a fact.
 
 import { castPlateMembers } from '../../../shared/comic/finish';
+import { previouslyText, seriesOf } from '../../../shared/comic/release/set';
 import { aspectMismatch, bookSequence, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
 import {
   archiveOf,
@@ -275,7 +276,13 @@ export function bookClips(doc: ComicDoc): ClipVM[] {
 }
 
 export type PlateKind = 'title' | 'previously' | 'cast' | 'end' | 'back_cover';
-export interface GhostPlate { kind: PlateKind; label: string; patch: Partial<BookSettings> }
+export interface GhostPlate {
+  kind: PlateKind;
+  label: string;
+  patch: Partial<BookSettings>;
+  /** The page needs words first: activating it opens its editor (empty) instead of switching it on. */
+  write?: true;
+}
 
 /** Disabled software pages, offered as "+ Title page" chips (free toggles). */
 export function ghostPlates(doc: ComicDoc): GhostPlate[] {
@@ -283,8 +290,10 @@ export function ghostPlates(doc: ComicDoc): GhostPlate[] {
   const b = bookOf(doc);
   const out: GhostPlate[] = [];
   if (!b.titlePage) out.push({ kind: 'title', label: 'Title page', patch: { titlePage: true } });
-  // PUB-2: an issue's Previously… plate, switched off with its words kept, comes back on with them.
+  // PUB-2: an issue's Previously… plate, switched off with its words kept, comes back on with them; an issue with no recap
+  // yet (issue 1 had no blurb or logline) offers it too, opening its editor to write one.
   if (b.previously && !b.previously.on && b.previously.text) out.push({ kind: 'previously', label: 'Previously…', patch: { previously: { on: true, text: b.previously.text } } });
+  else if (seriesOf(doc) && !previouslyText(doc)) out.push({ kind: 'previously', label: 'Previously…', patch: {}, write: true });
   // Meet the cast is offered once a cast member has a sheet to show (shared/comic/finish.ts).
   if (!b.castPage && castPlateMembers(doc).length) out.push({ kind: 'cast', label: 'Meet the cast', patch: { castPage: true } });
   if (!b.endPage) out.push({ kind: 'end', label: '“The End”', patch: { endPage: true } });

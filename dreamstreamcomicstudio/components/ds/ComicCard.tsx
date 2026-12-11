@@ -80,7 +80,6 @@ export interface ComicCardProps {
 /** The card surface: opaque, hairline, the panel radius. A tap anywhere on it that is not a control of its own is
  *  handed to the one primary control (no stretched overlay: it would sit over the corner controls). */
 export const COMIC_CARD = `group/card relative flex min-w-0 flex-col ${RADIUS_PANEL} border border-[var(--ds-hairline)] bg-[var(--ds-surface)] text-[var(--ds-ink)]`;
-/** The primary control inside the heading (the card's focus outline shows its focus; 44 px to a finger). */
 /**
  * A stack of comics (PUB-2: a series in My comics): two hairline sheets offset behind the card, in the card's own surface
  * and hairline tokens, so a series reads as several issues at a glance without a word or a colour. The sheets sit in
@@ -88,7 +87,7 @@ export const COMIC_CARD = `group/card relative flex min-w-0 flex-col ${RADIUS_PA
  */
 export const COMIC_CARD_STACK =
   'shadow-[4px_4px_0_-1px_var(--ds-surface),4px_4px_0_0_var(--ds-hairline),8px_8px_0_-1px_var(--ds-surface),8px_8px_0_0_var(--ds-hairline)]';
-
+/** The primary control inside the heading (the card's focus outline shows its focus; 44 px to a finger). */
 export const COMIC_CARD_PRIMARY = `block min-w-0 cursor-pointer text-left text-inherit no-underline bg-transparent p-0 focus-visible:outline-none ${COARSE_HIT_AREA}`;
 /** A row card's cover box: 48 × 64 (3:4), the plan's list-row cover. */
 const ROW_COVER_ASPECT = '3 / 4';

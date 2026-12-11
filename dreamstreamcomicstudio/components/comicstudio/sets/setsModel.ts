@@ -34,6 +34,31 @@ export function groupSeries<T extends { id: string }>(projects: readonly T[], ro
   return { top: projects.filter((p) => !folded.has(p.id)), groups };
 }
 
+/**
+ * What a series' stacked card stands for in the list's order (My comics' orderMyComics): the newest edit among the
+ * issues folded under it, and whether any of them needs the person. Only series present in `projects` (the issues that
+ * fold), keyed by the series' project id.
+ */
+export function seriesActivity<T extends { id: string; updatedAt: number }>(
+  projects: readonly T[],
+  rows: ReadonlyMap<string, Pick<ComicStageRow, 'set' | 'series'>>,
+  needsYou: (id: string) => boolean
+): Map<string, { at: number; needsYou: boolean }> {
+  const { groups } = groupSeries(projects, rows);
+  const byId = new Map(projects.map((p) => [p.id, p] as const));
+  const out = new Map<string, { at: number; needsYou: boolean }>();
+  for (const g of groups.values()) {
+    let at = 0;
+    let needs = false;
+    for (const issue of g.issues) {
+      at = Math.max(at, byId.get(issue.id)?.updatedAt ?? 0);
+      needs = needs || needsYou(issue.id);
+    }
+    out.set(g.setId, { at, needsYou: needs });
+  }
+  return out;
+}
+
 export type IssueStatus = 'draft' | 'drawing' | 'ready' | 'published';
 export const ISSUE_STATUS_WORD: Record<IssueStatus, string> = { draft: 'Draft', drawing: 'Drawing', ready: 'Ready', published: 'Published' };
 
@@ -76,7 +101,7 @@ interface CardWords {
   next: { label: string; destination: null | string; hint: string } | null;
   canRead: boolean;
   series?: { count: number };
-  nextIssue?: { from: string; n: number };
+  nextIssue?: { from: string; n: number; kids?: true };
 }
 
 /**

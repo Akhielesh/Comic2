@@ -617,12 +617,19 @@ The whole feature: [`page-compositions.md` § 16](page-compositions.md#16-page-d
 
 - **The series page.** A link to a series (`/c/<slug>` whose snapshot carries `series`) opens
   `reader/sets/SeriesPage.tsx` in place of a comic. It shows issue 1's cover, "Series · N issues · Rated X", "Start with
-  Issue 1" or "Continue Issue N · page P" (this device's reading history), a Follow button kept on this device
-  (`ds.series.follow.v1`, at most 24), and the issues as rows on a phone or a grid wider.
+  Issue 1" or "Continue Issue N · page P", a Follow button kept on this device (`ds.series.follow.v1`, at most 24), and
+  the issues as rows on a phone or a grid wider. The public pages' header frames it (DreamStream home, or Close in the
+  app; the Library; Report, through `ReportDialog` by the series' slug) with a "Made with Comic Studio" footer; an embed
+  shows neither.
+- **Where this device left off.** "Continue" reads this device's series places (`ds.series.places.v1` in localStorage,
+  slugs and page numbers only, the newest 48), with this tab's Library history. An issue's reader writes its place on
+  every page turn whenever its snapshot links to a series, whatever the link's visibility (family links too), for a
+  reader who is not signed in; a signed-in reader's places follow their Library history and its consent.
 - **An issue.** The immersive top bar reads "Moon Pirates · Issue 2 of 4" ("2/4" under 360 px) from the snapshot's
   `issueOf`. The title page prints "Issue 2 of Moon Pirates". A **Previously…** page (`book.previously`, on with words)
   is a plate item after the cover, never numbered.
 - **Next issue.** When the reader turns onto an issue's last two pages, `useNextIssue` loads the series page once (an
-  event, never a timer) and fills the End card's "Next: Issue 3" slot. Embeds never show it.
+  event, never a timer) and fills the End card's "Next: Issue 3" slot. Embeds never show it. A read cut short (the
+  reader turned back while it loaded, a failed request) is not counted: the next approach to the end reads it again.
 
 See [`series-and-collections.md`](series-and-collections.md).

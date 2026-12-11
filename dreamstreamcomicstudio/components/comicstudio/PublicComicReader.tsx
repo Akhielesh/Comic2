@@ -61,7 +61,8 @@ import { copyText } from './share/useShareCapabilities';
 import { LIBRARY_HREF } from './share/shareModel';
 import { usePublicComic, type ShareBoot } from './share/usePublicComic';
 import { loadPublicComic } from './studioApi';
-import { useNextIssue } from './reader/sets/seriesReader';
+import { rememberSeriesPlace, useNextIssue } from './reader/sets/seriesReader';
+import { readPublicPointer } from '../../shared/comic/release/set';
 
 const SeriesPage = React.lazy(() => import('./reader/sets/SeriesPage'));
 
@@ -293,6 +294,17 @@ const ReaderShell: React.FC<ShellProps> = ({
     if (libraryReaderId === null) rememberLibraryPage({ slug: readingSlug, visibility: 'public' }, page, lastPageN);
     else if (libraryReaderId) void memberRecorder.current?.record(page, lastPageN);
   }, [readingSlug, libraryReaderId, page, lastPageN]);
+  // PUB-2: an issue of a series keeps this device's place in it, whatever the link's visibility (a family link too), so
+  // the series page can offer "Continue Issue 3 · page 5" tomorrow, in another tab. A reader who is not signed in only:
+  // a member's places follow their Library history and its consent.
+  const seriesIssueSlug =
+    mode === 'slug' && status === 'ready' && !embed && identityReady && !isOwner && libraryReaderId === null && publication?.slug === slug && !!readPublicPointer(doc?.issueOf)
+      ? slug
+      : undefined;
+  useEffect(() => {
+    if (!seriesIssueSlug || !page || lastPageN <= 0) return;
+    rememberSeriesPlace(seriesIssueSlug, page, lastPageN);
+  }, [seriesIssueSlug, page, lastPageN]);
 
   // "Complete" means read through to the end: a link that opens on the last page (?p=, the author's
   // start page) only counts once the reader has been on an earlier page too.
@@ -825,11 +837,20 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
   const bootStart = pc.boot?.page !== undefined && start.page === undefined ? { ...start, page: pc.boot.page } : start;
   const { track: rawTrack } = pc;
   const track = useCallback((type: 'view' | 'complete' | 'share', lang?: string, channel?: ShareChannel) => rawTrack(type, channel, lang), [rawTrack]);
-  // PUB-2: a series link is its series page (its issues, Start or Continue, Follow), never a reader of its own.
+  // PUB-2: a series link is its series page (its issues, Start or Continue, Follow), never a reader of its own; it keeps
+  // the public pages' way home, Library link and Report.
   if (pc.data?.doc?.series) {
     return (
       <React.Suspense fallback={null}>
-        <SeriesPage doc={pc.data.doc} urls={pc.data.urls ?? null} slug={slug} rating={pc.data.publication?.rating} />
+        <SeriesPage
+          doc={pc.data.doc}
+          urls={pc.data.urls ?? null}
+          slug={slug}
+          rating={pc.data.publication?.rating}
+          embed={embedMode}
+          canReport={!isOwner && identityReady && SLUG_RE.test(slug)}
+          onClose={onClose}
+        />
       </React.Suspense>
     );
   }

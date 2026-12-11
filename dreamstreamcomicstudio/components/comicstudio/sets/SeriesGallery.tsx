@@ -67,6 +67,9 @@ const StackDemo: React.FC = () => {
   );
 };
 
+/** The demo's Start issue: "Setting up Issue 2" plays for a moment, then the card says where the new issue would be. */
+const demoStartIssue = () => new Promise<{ projectId: string; setId: string; n: number }>((resolve) => window.setTimeout(() => resolve({ projectId: 'demo-issue-2', setId: 'demo-series', n: 2 }), 1200));
+
 const CardDemo: React.FC<{ mode: 'start' | 'series' }> = ({ mode }) => {
   const doc = React.useMemo(() => releaseDoc(4), []);
   const studio = useGalleryStudio(doc);
@@ -74,7 +77,7 @@ const CardDemo: React.FC<{ mode: 'start' | 'series' }> = ({ mode }) => {
     <NextIssueCard
       card={{ type: 'next_issue', id: `demo-${mode}`, mode, n: 2 }}
       studio={studio}
-      api={{ makeSeries: async () => ({ setId: 'demo-series' }) }}
+      api={{ makeSeries: async () => ({ setId: 'demo-series' }), startIssue: demoStartIssue, open: () => false }}
     />
   );
 };

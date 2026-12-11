@@ -26,7 +26,8 @@ const ProjectInfoModal = React.lazy(() => import('./modals/ProjectInfoModal').th
 import { DataRescue } from './DataRescue';
 import { ReadinessChecklist } from './ReadinessChecklist';
 import { LoadingState } from './ds/LoadingState';
-import { streamStudio } from './comicstudio/studioApi';
+import { peekCaps, streamStudio } from './comicstudio/studioApi';
+import { audienceOf } from './comicstudio/share/shareModel';
 import { isStudioV4Project, studioPageProgress } from '../services/studioDeepLink';
 import { ComicIdeaForm, ComicWorkspaceFrame, WORKSPACE_NAV_DRAWER_BELOW } from './comicstudio/ComicCreationWorkspace';
 import { SimpleStart } from './comicstudio/start/SimpleStart';
@@ -57,7 +58,7 @@ import {
 } from './comicstudio/home/homeModel';
 import { STAGE_LABEL } from '../shared/comic/stage';
 import { withLookBrief } from './comicstudio/library/originalLooks';
-import { groupSeries, nextIssueEntry, seriesCardModel } from './comicstudio/sets/setsModel';
+import { groupSeries, nextIssueEntry, seriesActivity, seriesCardModel } from './comicstudio/sets/setsModel';
 import { NextIssueTransition, useStartNextIssue } from './comicstudio/sets/StartIssue';
 import { leaveSeries } from './comicstudio/sets/seriesApi';
 import { useOpenComicRequests } from './comicstudio/sets/openComic';
@@ -318,6 +319,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   // when its comic does.
   const now = useMemo(() => Date.now(), [projectsLoaded, stages.rows]);
   const models = useCardModels(projects, stages.rows, stages.status, now);
+  // PUB-2: a young or simple creator's cards say "Make book 2" (and "Setting up Book 2"), from the caps this page session
+  // already knows (a studio load or New comic's read; studioApi peekCaps). My comics alone never asks for them.
+  const kidsWords = audienceOf((accountId ? peekCaps(accountId) : undefined) ?? simpleStart.caps ?? null) === 'kid';
 
   const filteredProjects = useMemo(() => {
     const now = Date.now();
@@ -389,8 +393,16 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         matchesStep(project)
       );
     });
-    // The default order puts every comic that waits on the person first ("Needs you"), then the most recently edited.
-    return orderMyComics(matched, sortOption, (project) => !!models.get(project.id)?.needsYou);
+    // The default order puts every comic that waits on the person first ("Needs you"), then the most recently edited. A
+    // series' stacked card stands for the issues folded under it: it needs you when one of them does, and it was edited
+    // when its newest issue was (PUB-2).
+    const stacks = seriesActivity(matched, stages.rows, (id) => !!models.get(id)?.needsYou);
+    return orderMyComics(
+      matched,
+      sortOption,
+      (project) => !!models.get(project.id)?.needsYou || !!stacks.get(project.id)?.needsYou,
+      (project) => Math.max(project.updatedAt, stacks.get(project.id)?.at ?? 0)
+    );
   }, [projects, searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, stages.rows, models]);
 
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -424,6 +436,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         if (entry) next = { ...model, nextIssue: entry };
       }
       if (!next) continue;
+      if (kidsWords && next.nextIssue) next = { ...next, nextIssue: { ...next.nextIssue, kids: true } };
       const key = JSON.stringify([next.status, next.stageWord, next.needsYou, next.series, next.nextIssue]);
       const hit = seriesCards.current.get(id);
       const entry = hit && hit.base === model && hit.key === key ? hit : { base: model, key, model: next };
@@ -432,7 +445,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     }
     seriesCards.current = kept;
     return out;
-  }, [models, series, projects, stages.rows]);
+  }, [models, series, projects, stages.rows, kidsWords]);
   const displayedProjects = listedProjects.slice(0, visibleCount);
   const hasMore = visibleCount < listedProjects.length;
   const resetFilters = () => {
@@ -803,10 +816,14 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
           </div>
 
           {(nextIssue.phase.kind === 'copying' || nextIssue.phase.kind === 'opening') && (
-            <NextIssueTransition n={nextIssue.phase.kind === 'opening' ? nextIssue.phase.started.n : issueN} faces={[]} step={nextIssue.phase.kind} />
+            <NextIssueTransition n={nextIssue.phase.kind === 'opening' ? nextIssue.phase.started.n : issueN} faces={[]} step={nextIssue.phase.kind} kids={kidsWords} />
           )}
-          {nextIssue.phase.kind === 'error' && (
-            <p role="alert" data-part="next-issue-error" className={cn('mb-4 flex flex-wrap items-center gap-2 text-[length:var(--ds-text-sm)]', TONE_TEXT.danger)}>
+          {(nextIssue.phase.kind === 'error' || nextIssue.phase.kind === 'ready') && (
+            <p
+              role={nextIssue.phase.kind === 'error' ? 'alert' : 'status'}
+              data-part="next-issue-error"
+              className={cn('mb-4 flex flex-wrap items-center gap-2 text-[length:var(--ds-text-sm)]', nextIssue.phase.kind === 'error' ? TONE_TEXT.danger : 'text-[var(--ds-muted)]')}
+            >
               {nextIssue.phase.message}
               <Button type="button" variant="ghost" size="sm" onClick={nextIssue.reset}>
                 OK

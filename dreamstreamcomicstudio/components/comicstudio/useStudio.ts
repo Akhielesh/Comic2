@@ -115,6 +115,7 @@ import {
   getPublication,
   isAbortError,
   loadStudioProject,
+  rememberCaps,
   signStudioUrls,
   steerStudio,
   streamStudio,
@@ -720,6 +721,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         if (loadedCaps && mountedRef.current && generation === generationRef.current) {
           setCaps(loadedCaps);
           setCapsFromServer(true);
+          // The account's caps, kept for this page session (My comics' "Make book N" reads them without a request).
+          rememberCaps(accountId, loadedCaps);
         }
         d({ type: 'load_success', doc, urls, now: Date.now() });
         adoptLive(generation, loadedCaps, doc);

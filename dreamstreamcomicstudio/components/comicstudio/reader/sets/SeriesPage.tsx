@@ -1,15 +1,19 @@
-// A series' public page (/c/<slug>; PUB-2): what readers see for a series link. A hero with issue 1's cover and the
+// A series' public page (/c/<slug>; PUB-2): what readers see for a series link. The public pages' header (home or close,
+// the Library, Report) and footer ("Made with Comic Studio") around a hero with issue 1's cover and the
 // series' title and line, "Series · 4 issues · Rated PG", one filled button ("Start with Issue 1", or "Continue Issue 3 ·
 // page 5" from this device's history), Follow (this device only, no account), and the issues as rows on a phone and a
 // grid from 768 px (4-6 columns on a desktop, at most 1440 wide). Read-only: every link is an issue's own /c/<slug>.
 // English chrome (owner decision 24); the series' own words are its source language.
 
 import React, { useMemo, useState } from 'react';
-import { BellPlus, BellRing, BookOpen } from 'lucide-react';
+import { BellPlus, BellRing, BookOpen, Flag, Home, Library, X } from 'lucide-react';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import { issuesWord, readPublicSeries } from '../../../../shared/comic/release/set';
 import { cn } from '../../../../lib/utils';
 import { FOCUS_RING, HEADING, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL } from '../../../chat/studioDesign';
+import { IconButton } from '../../../ds/IconButton';
+import { ReportDialog } from '../../safety/ReportDialog';
+import { LIBRARY_HREF } from '../../share/shareModel';
 import { continueIn, followedSeries, setFollowed } from './seriesReader';
 
 export interface SeriesPageProps {
@@ -17,9 +21,48 @@ export interface SeriesPageProps {
   urls: Record<string, string> | null;
   slug: string;
   rating?: string;
+  /** An embedded page shows no header (its host has its own). */
+  embed?: boolean;
+  /** Not the owner, and who is reading is known: the series' own words can be reported (ReportDialog, by slug). */
+  canReport?: boolean;
+  /** The in-app reader's close (else the header leads home). */
+  onClose?: () => void;
 }
 
-export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating }) => {
+const HEADER_LINK = 'inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]';
+
+/** The public pages' chrome around a series page: the way home (or close), the Library, and Report. English. */
+const SeriesHeader: React.FC<{ title: string; canReport: boolean; onReport(): void; onClose?: () => void }> = ({ title, canReport, onReport, onClose }) => (
+  <header
+    className="relative z-30 flex items-center gap-1 border-b border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] py-1.5"
+    style={{ paddingTop: 'max(6px, var(--sa-top))', paddingLeft: 'max(10px, var(--sa-left))', paddingRight: 'max(10px, var(--sa-right))' }}
+    data-testid="series-page-header"
+  >
+    {onClose ? (
+      <IconButton label="Close" onClick={onClose}>
+        <X className="h-4 w-4" />
+      </IconButton>
+    ) : (
+      <a href="/" className={cn(HEADER_LINK, RADIUS_CONTROL, FOCUS_RING)}>
+        <Home className="h-4 w-4" aria-hidden /> <span className="max-[359px]:sr-only">DreamStream</span>
+      </a>
+    )}
+    <p className="min-w-0 flex-1 truncate px-1 text-[13px] text-[var(--ds-muted)]" dir="auto">
+      {title}
+    </p>
+    <a href={LIBRARY_HREF} className={cn(HEADER_LINK, RADIUS_CONTROL, FOCUS_RING)}>
+      <Library className="h-4 w-4" aria-hidden /> <span className="max-[359px]:sr-only">Library</span>
+    </a>
+    {canReport && (
+      <IconButton label="Report this series" onClick={onReport}>
+        <Flag className="h-4 w-4" />
+      </IconButton>
+    )}
+  </header>
+);
+
+export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating, embed = false, canReport = false, onClose }) => {
+  const [reportOpen, setReportOpen] = useState(false);
   const series = useMemo(() => readPublicSeries(doc.series), [doc.series]);
   const [followed, setFollowedState] = useState(() => followedSeries().includes(slug));
   const resume = useMemo(() => continueIn(series), [series]);
@@ -35,6 +78,7 @@ export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating 
       : null;
   return (
     <main className="min-h-full bg-[var(--ds-canvas)] text-[var(--ds-ink)]" data-part="series-page" lang="en">
+      {!embed && <SeriesHeader title={title} canReport={canReport} onReport={() => setReportOpen(true)} onClose={onClose} />}
       <section className="relative overflow-hidden border-b border-[var(--ds-hairline)]">
         {hero && <img src={hero} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl" />}
         <div className="relative mx-auto grid max-w-[1440px] gap-6 px-4 py-8 sm:px-6 md:grid-cols-[minmax(0,240px)_1fr] md:items-end md:py-12">
@@ -104,6 +148,14 @@ export const SeriesPage: React.FC<SeriesPageProps> = ({ doc, urls, slug, rating 
           </ol>
         )}
       </section>
+      {!embed && (
+        <footer className="mx-auto max-w-[1440px] px-4 pb-8 pt-2 sm:px-6">
+          <a href="/" className={cn('inline-flex min-h-11 items-center px-1 text-[13px] text-[var(--ds-muted)] hover:text-[var(--ds-ink)]', RADIUS_CONTROL, FOCUS_RING)}>
+            Made with Comic Studio
+          </a>
+        </footer>
+      )}
+      {canReport && !embed && <ReportDialog slug={slug} open={reportOpen} onClose={() => setReportOpen(false)} title="Report this series" />}
     </main>
   );
 };

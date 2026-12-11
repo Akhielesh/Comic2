@@ -189,8 +189,11 @@ export interface MyComicCardModel {
   featured: boolean;
   /** PUB-2: a series' own card, drawn as a stack of its issues (sets/setsModel.ts seriesCardModel). */
   series?: { count: number };
-  /** PUB-2: the card menu's "Start issue N", started from comic `from` (the comic itself, or a series' latest issue). */
-  nextIssue?: { from: string; n: number };
+  /**
+   * PUB-2: the card menu's "Start issue N", started from comic `from` (the comic itself, or a series' latest issue);
+   * `kids`: a young or simple creator's words ("Make book N").
+   */
+  nextIssue?: { from: string; n: number; kids?: true };
 }
 
 /** Where each stage place opens from a list (StageStrip opens the same places inside the studio). */
@@ -365,12 +368,18 @@ export type MyComicsSort = 'updated' | 'created' | 'az' | 'za';
  * The list in order. "updated" (the default): comics that need the person first, then the most recently edited; the
  * explicit sorts (created, A–Z, Z–A) are exactly that. Stable: equal comics keep the list's own order.
  */
-export function orderMyComics<T extends Project>(projects: readonly T[], sort: MyComicsSort, needsYou: (project: T) => boolean): T[] {
-  const keyed = projects.map((project, index) => ({ project, index, first: sort === 'updated' && needsYou(project) ? 0 : 1 }));
+export function orderMyComics<T extends Project>(
+  projects: readonly T[],
+  sort: MyComicsSort,
+  needsYou: (project: T) => boolean,
+  /** When a card was last edited (default its own updatedAt; a series card: its newest issue's, PUB-2). */
+  updatedAtOf: (project: T) => number = (project) => project.updatedAt
+): T[] {
+  const keyed = projects.map((project, index) => ({ project, index, first: sort === 'updated' && needsYou(project) ? 0 : 1, at: sort === 'updated' ? updatedAtOf(project) : 0 }));
   keyed.sort((a, b) => {
     if (a.first !== b.first) return a.first - b.first;
     let by = 0;
-    if (sort === 'updated') by = b.project.updatedAt - a.project.updatedAt;
+    if (sort === 'updated') by = b.at - a.at;
     else if (sort === 'created') by = b.project.createdAt - a.project.createdAt;
     else if (sort === 'az') by = a.project.name.localeCompare(b.project.name);
     else by = b.project.name.localeCompare(a.project.name);

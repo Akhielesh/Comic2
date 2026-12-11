@@ -18,15 +18,24 @@ export interface IssueFace {
   url?: string;
 }
 
-type Phase = { kind: 'idle' } | { kind: 'copying' } | { kind: 'opening'; started: StartedIssue } | { kind: 'error'; message: string };
+type Phase =
+  | { kind: 'idle' }
+  | { kind: 'copying' }
+  | { kind: 'opening'; started: StartedIssue }
+  /** Made, but nothing here opens it (no studio shell mounted): where to find it. */
+  | { kind: 'ready'; message: string }
+  | { kind: 'error'; message: string };
 
+// The server makes the new issue before it writes a new series, so a failure leaves the comic as it was; the one case
+// where the issue exists but its series could not be saved comes back in the server's own words.
 const errorWords = (err: unknown): string => seriesErrorWords(err, 'The next issue couldn’t be set up just now. Your comic is unchanged — try again.');
 
 /** The start itself, for any button: the request, the two honest steps, and the open. */
-export function useStartNextIssue(opts: { onOpened?: (started: StartedIssue) => void; api?: typeof startNextIssueApi } = {}) {
+export function useStartNextIssue(opts: { onOpened?: (started: StartedIssue) => void; api?: typeof startNextIssueApi; open?: (id: string) => boolean } = {}) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const running = useRef(false);
   const api = opts.api ?? startNextIssueApi;
+  const open = opts.open ?? requestOpenComic;
   const onOpened = opts.onOpened;
   const start = useCallback(
     async (projectId: string) => {
@@ -38,14 +47,14 @@ export function useStartNextIssue(opts: { onOpened?: (started: StartedIssue) => 
         setPhase({ kind: 'opening', started });
         onOpened?.(started);
         // The studio opens the new issue (the shell answers; without one, My comics lists it already).
-        if (!requestOpenComic(started.projectId)) setPhase({ kind: 'error', message: `Issue ${started.n} is ready in My comics.` });
+        if (!open(started.projectId)) setPhase({ kind: 'ready', message: `Issue ${started.n} is ready in My comics.` });
       } catch (err) {
         setPhase({ kind: 'error', message: errorWords(err) });
       } finally {
         running.current = false;
       }
     },
-    [api, onOpened]
+    [api, onOpened, open]
   );
   const reset = useCallback(() => setPhase({ kind: 'idle' }), []);
   return { phase, start, reset, busy: phase.kind === 'copying' || phase.kind === 'opening' };
@@ -97,13 +106,14 @@ export interface StartIssueButtonProps {
   label?: string;
   disabled?: boolean;
   onOpened?: (started: StartedIssue) => void;
-  /** Tests and the Gallery: the start request. */
+  /** Tests and the Gallery: the start request, and what opens the new issue (true when something did). */
   api?: typeof startNextIssueApi;
+  open?: (id: string) => boolean;
 }
 
 /** The button every entry point uses: one free tap, then "Setting up Issue N", then the new issue opens. */
-export const StartIssueButton: React.FC<StartIssueButtonProps> = ({ projectId, n, seriesTitle, kids, faces = [], variant = 'outline', size = 'default', className, label, disabled, onOpened, api }) => {
-  const { phase, start, busy } = useStartNextIssue({ onOpened, api });
+export const StartIssueButton: React.FC<StartIssueButtonProps> = ({ projectId, n, seriesTitle, kids, faces = [], variant = 'outline', size = 'default', className, label, disabled, onOpened, api, open }) => {
+  const { phase, start, busy } = useStartNextIssue({ onOpened, api, open });
   const words = label ?? (n ? startIssueLabel(n, kids) : kids ? 'Make the next book' : 'Start the next issue');
   const errorRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -120,6 +130,11 @@ export const StartIssueButton: React.FC<StartIssueButtonProps> = ({ projectId, n
       )}
       {phase.kind === 'error' && (
         <p ref={errorRef} tabIndex={-1} role="alert" className={cn('mt-2 text-[13px]', TONE_TEXT.danger)}>
+          {phase.message}
+        </p>
+      )}
+      {phase.kind === 'ready' && (
+        <p role="status" className="mt-2 text-[13px] text-[var(--ds-muted)]">
           {phase.message}
         </p>
       )}

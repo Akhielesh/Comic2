@@ -16,6 +16,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, BookPlus, Copy, Info, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
 import type { Project } from '../../../types';
+import { startIssueLabel } from '../../../shared/comic/release/set';
 import { cn } from '../../../lib/utils';
 import { Button, buttonClasses } from '../../ds/Button';
 import { COMIC_CARD, COMIC_CARD_FOCUS, COMIC_CARD_PRIMARY, COMIC_CARD_STACK, handCardClickToPrimary } from '../../ds/ComicCard';
@@ -325,7 +326,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
               {studio && model.nextIssue && actions.startIssue && (
                 <MenuItem onSelect={() => actions.startIssue?.(model.nextIssue!.from, model.nextIssue!.n)}>
                   <BookPlus aria-hidden="true" />
-                  {`Start issue ${model.nextIssue.n}`}
+                  {startIssueLabel(model.nextIssue.n, model.nextIssue.kids === true)}
                 </MenuItem>
               )}
               <MenuItem onSelect={() => actions.toggleFeatured(id)}>

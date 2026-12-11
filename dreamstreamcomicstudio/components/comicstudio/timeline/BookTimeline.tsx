@@ -414,6 +414,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
   const activateItem = (item: Item) => {
     if (item.kind === 'clip') return openClip(item.clip);
     if (item.kind === 'add') return insertAfter(pages.length);
+    // A page that needs words first (an issue's Previously… with no recap yet) opens its editor; saving switches it on.
+    if (item.ghost.write) return setDialog({ kind: 'plate', plate: item.ghost.kind });
     edit.commit([{ op: 'book', patch: item.ghost.patch }], `${item.ghost.label} added — made by software`, { label: 'Change book pages' });
     focusItem(item.ghost.kind);
   };
@@ -649,7 +651,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
                 key={item.key}
                 ghost
                 label={item.ghost.label}
-                hint="made by software"
+                hint={item.ghost.write ? 'write a recap' : 'made by software'}
                 compact={compact}
                 thumbHeight={compact ? undefined : panelSize.height}
                 tabIndex={tabIndex}

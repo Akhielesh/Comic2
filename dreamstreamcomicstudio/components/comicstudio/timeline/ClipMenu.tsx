@@ -90,7 +90,16 @@ export function clipMenuItems(
     return [
       {
         action: 'plate_edit',
-        label: clip.kind === 'title' ? 'Edit title text' : clip.kind === 'cast' ? 'Preview' : clip.kind === 'end' ? 'Edit credits' : 'Edit blurb',
+        label:
+          clip.kind === 'title'
+            ? 'Edit title text'
+            : clip.kind === 'previously'
+              ? 'Edit Previously…'
+              : clip.kind === 'cast'
+                ? 'Preview'
+                : clip.kind === 'end'
+                  ? 'Edit credits'
+                  : 'Edit blurb',
         meta: 'Free',
         icon: icon(Type)
       },

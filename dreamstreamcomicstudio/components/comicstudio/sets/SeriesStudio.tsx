@@ -14,8 +14,10 @@ import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import { issuesWord } from '../../../shared/comic/release/set';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { cn } from '../../../lib/utils';
-import { FIELD, HEADING, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, SEGMENTED_ACTIVE, TONE_TEXT } from '../../chat/studioDesign';
+import { FIELD, HEADING, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, TONE_TEXT } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
+import { Segmented } from '../../ds/Segmented';
+import { GrownUpConfirm, publishDefaultsFor } from '../share/ShareSheet';
 import { coverCandidates } from '../home/homeModel';
 import { isStudioV4Project } from '../../../services/studioDeepLink';
 import { getPublication, publishComic } from '../studioApi';
@@ -49,7 +51,10 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
   const [title, setTitle] = useState(doc.brief.title);
   const [logline, setLogline] = useState(doc.brief.logline ?? '');
   const [view, setView] = useState<PublicationOwnerView | null>(null);
+  // Link only by default; a young creator's Library choice waits for a grown-up (owner decision 4), as in the Share sheet.
   const [visibility, setVisibility] = useState<'unlisted' | 'public'>('unlisted');
+  const grownUpFirst = publishDefaultsFor(doc, studio.caps).grownUpFirst;
+  const [askGrownUp, setAskGrownUp] = useState(false);
   const [adding, setAdding] = useState(false);
   const focusAfter = useRef<string | null>(null);
   const change = api?.change ?? changeSeriesMembers;
@@ -100,6 +105,11 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
     const fromN = order.indexOf(id) + 1;
     void run(() => change(doc.id, { order: next }), movedWords(fromN, next.indexOf(id) + 1));
   };
+
+  const publishPage = (to: 'unlisted' | 'public') =>
+    run(async () => {
+      setView(await publish(doc.id, { visibility: to }));
+    }, live ? 'The series page is updated.' : 'The series page is live.');
 
   const saveWords = () => {
     const patch: { title?: string; logline?: string } = {};
@@ -254,43 +264,67 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
           <label className="mt-3 block text-[13px] font-medium" htmlFor="series-name">
             Title
           </label>
-          <input id="series-name" className={cn(FIELD, 'mt-1 h-11 w-full px-3 text-[14px]')} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onBlur={saveWords} />
+          {/* 16 px text on a phone, so focusing a field never zooms the page (iOS); the studio's 13 px from sm up. */}
+          <input id="series-name" className={cn(FIELD, 'mt-1 h-11 w-full px-3 text-[16px] sm:text-[13px]')} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onBlur={saveWords} />
           <label className="mt-3 block text-[13px] font-medium" htmlFor="series-line">
             One line about it
           </label>
-          <textarea id="series-line" className={cn(FIELD, 'mt-1 min-h-[72px] w-full px-3 py-2 text-[14px]')} value={logline} maxLength={200} onChange={(e) => setLogline(e.target.value)} onBlur={saveWords} />
-          <div role="radiogroup" aria-label="Who can read the series page" className={cn('mt-3 grid grid-cols-2 gap-1 bg-[var(--ds-segment-track)] p-1', RADIUS_CONTROL)}>
-            {(['unlisted', 'public'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={visibility === v}
-                onClick={() => setVisibility(v)}
-                className={cn('inline-flex min-h-10 items-center justify-center gap-1.5 text-[13px] font-medium', RADIUS_CONTROL, visibility === v && SEGMENTED_ACTIVE)}
-              >
-                {v === 'public' ? <Globe2 className="h-4 w-4" aria-hidden /> : <Link2 className="h-4 w-4" aria-hidden />}
-                {v === 'public' ? 'Library + link' : 'Link only'}
-              </button>
-            ))}
-          </div>
+          <textarea
+            id="series-line"
+            className={cn(FIELD, 'mt-1 min-h-[72px] w-full px-3 py-2 text-[16px] sm:text-[13px]')}
+            value={logline}
+            maxLength={200}
+            onChange={(e) => setLogline(e.target.value)}
+            onBlur={saveWords}
+          />
+          <Segmented
+            className="mt-3"
+            label="Who can read the series page"
+            fullWidth
+            value={visibility}
+            disabled={busy}
+            onChange={(v) => {
+              setVisibility(v);
+              setAskGrownUp(false);
+            }}
+            options={[
+              { value: 'unlisted', label: 'Link only', icon: <Link2 className="h-4 w-4" aria-hidden /> },
+              { value: 'public', label: 'Library + link', icon: <Globe2 className="h-4 w-4" aria-hidden /> }
+            ]}
+          />
           <p className="mt-2 text-[12px] text-[var(--ds-muted)]">
             {visibility === 'public' ? 'Lists only issues that are in the Library.' : 'Lists issues shared with a link or in the Library.'}
             {typeof listed === 'number' && ` ${listed} of ${members.length} can be listed now.`}
           </p>
-          <Button
-            type="button"
-            className="mt-3 w-full"
-            disabled={busy || !members.length}
-            loading={busy}
-            onClick={() =>
-              void run(async () => {
-                setView(await publish(doc.id, { visibility }));
-              }, live ? 'The series page is updated.' : 'The series page is live.')
-            }
-          >
-            {live ? 'Update the series page' : 'Publish the series page'}
-          </Button>
+          {askGrownUp ? (
+            <div className="mt-3">
+              <GrownUpConfirm
+                busy={busy}
+                onKeep={() => {
+                  setAskGrownUp(false);
+                  setVisibility('unlisted');
+                }}
+                onYes={() => {
+                  setAskGrownUp(false);
+                  void publishPage('public');
+                }}
+              />
+            </div>
+          ) : (
+            <Button
+              type="button"
+              className="mt-3 w-full"
+              disabled={busy || !members.length}
+              loading={busy}
+              onClick={() => {
+                // A young creator's first step to the Library is a grown-up's yes (the page is already public: no ask).
+                if (visibility === 'public' && grownUpFirst && !(live && view?.visibility === 'public')) setAskGrownUp(true);
+                else void publishPage(visibility);
+              }}
+            >
+              {live ? 'Update the series page' : 'Publish the series page'}
+            </Button>
+          )}
           {live && view?.url && (
             <p className="mt-2 break-all text-[12px] text-[var(--ds-muted)]">
               <a className="underline" href={view.url} target="_blank" rel="noreferrer">
