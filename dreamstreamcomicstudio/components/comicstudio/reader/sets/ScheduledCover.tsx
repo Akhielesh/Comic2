@@ -3,8 +3,11 @@
 // the reader's own zone ("Out Friday 18 December, 6:00 pm"), with Add to calendar (an .ics file made on this device),
 // Follow the series (an issue of one), and Share. No pages were sent: the edge answered a teaser.
 //
-// One timer, never a request: it waits for the release (capped at the longest delay a browser keeps, then set again)
-// and only changes the words to "It's out · Read now". Reading is the person's tap, which asks for the comic once.
+// One timer, never a request: it waits for the release in steps (a minute while it is under a day and a half away, an
+// hour before that, capped at the longest delay a browser keeps), refreshing the "in 5 hours" words at each step, and at
+// the time only changes the words to "It's out · Read now". The timer stops while the page is hidden (a sleeping phone
+// fires timers late) and the clock is read again on return (visibilitychange, pageshow), so coming back after the time
+// shows "Read now" at once. Reading is the person's tap, which asks for the comic once.
 // Chrome is English (owner decision 24); the title and blurb keep their own language (dir="auto").
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -41,29 +44,55 @@ export interface ScheduledCoverProps {
   tz?: string;
 }
 
-/** True once `releaseAt` has passed; one timer at a time, re-armed past the browser's limit, never a request. */
-export function useReleased(releaseAt: number, now: () => number = Date.now): boolean {
-  const [out, setOut] = useState(() => now() >= releaseAt);
+/** How long the timer waits before it looks again: a minute in the last day and a half (the words count hours, then minutes), else an hour. */
+const stepFor = (left: number): number => Math.min(left, left < 36 * 3_600_000 ? 60_000 : 3_600_000, MAX_TIMER_MS);
+
+/**
+ * The clock the Coming soon page reads: `at` (the last time it looked) and `out` (the release has passed). One local timer
+ * at a time, stopped while the page is hidden and set again (with a fresh look at the clock) when it is shown; never a
+ * request.
+ */
+export function useReleaseClock(releaseAt: number, now: () => number = Date.now): { out: boolean; at: number } {
+  const [at, setAt] = useState(now);
+  const out = at >= releaseAt;
   useEffect(() => {
     if (out) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const arm = () => {
-      const left = releaseAt - now();
-      if (left <= 0) return setOut(true);
-      timer = setTimeout(arm, Math.min(left, MAX_TIMER_MS));
+    const stop = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
     };
-    arm();
-    return () => clearTimeout(timer);
+    const arm = () => {
+      stop();
+      const t = now();
+      setAt(t);
+      const left = releaseAt - t;
+      if (left <= 0) return;
+      timer = setTimeout(arm, stepFor(left));
+    };
+    const onVisibility = () => (typeof document !== 'undefined' && document.visibilityState === 'hidden' ? stop() : arm());
+    timer = setTimeout(arm, stepFor(releaseAt - now()));
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', arm);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', arm);
+    };
   }, [releaseAt, out, now]);
-  return out;
+  return { out, at };
+}
+
+/** True once `releaseAt` has passed (useReleaseClock's `out`). */
+export function useReleased(releaseAt: number, now: () => number = Date.now): boolean {
+  return useReleaseClock(releaseAt, now).out;
 }
 
 const BTN = 'inline-flex min-h-11 items-center gap-2 border border-[var(--ds-hairline)] px-4 text-[14px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] touch-manipulation';
 
 export const ScheduledCover: React.FC<ScheduledCoverProps> = ({ slug, title, description, coverUrl, kindLabel, rating, releaseAt, issueOf, embed = false, onReadNow, onClose, now = Date.now, tz }) => {
   const zone = useMemo(() => tz ?? deviceZone(), [tz]);
-  const out = useReleased(releaseAt, now);
-  const [openedAt] = useState(now);
+  const { out, at: clock } = useReleaseClock(releaseAt, now);
   const [followed, setFollowedState] = useState(() => (issueOf ? followedSeries().includes(issueOf.slug) : false));
   const [shareNote, setShareNote] = useState<string | null>(null);
   const url = comicShareUrl(slug);
@@ -141,7 +170,7 @@ export const ScheduledCover: React.FC<ScheduledCoverProps> = ({ slug, title, des
                 {out ? 'It’s out.' : outLine(releaseAt, zone)}
                 <span className="sr-only">{out ? '' : ` (${spokenWhen(releaseAt, zone)})`}</span>
               </p>
-              {!out && <p className="m-0 text-[13px] text-[var(--ds-muted)]">{untilWords(releaseAt, openedAt)} · your time</p>}
+              {!out && <p className="m-0 text-[13px] text-[var(--ds-muted)]">{untilWords(releaseAt, clock)} · your time</p>}
               <div className="mt-5 flex flex-wrap justify-center gap-2 sm:justify-start">
                 {out ? (
                   <button type="button" onClick={onReadNow} data-primary="" className={cn('inline-flex min-h-11 items-center gap-2 bg-[var(--ds-ink)] px-5 text-[15px] font-semibold text-[var(--ds-canvas)]', RADIUS_CONTROL, FOCUS_RING)}>

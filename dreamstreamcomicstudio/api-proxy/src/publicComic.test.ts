@@ -449,6 +449,10 @@ describe('PUB-5: a scheduled link is a teaser until it comes out', () => {
     expect(body.issueOf).not.toHaveProperty('extra');
     expect(body.publication.assetKey).toBeUndefined();
     expect(body.publication.card.ogTeaser.en.path).toBe(TEASER);
+    // The designed link card can crop inside pages ("Peek inside"): a teaser never names it, only the words and cover.
+    expect(body.publication.card.og).toEqual({});
+    expect(JSON.stringify(body)).not.toContain('og-en-0123456789ab');
+    expect(body.publication.card).toMatchObject({ title: publication().card.title, releaseAt: at });
   });
 
   it('an RPC from before the release SQL still hands back the pages: the card’s own time keeps them back', async () => {

@@ -601,11 +601,30 @@ describe('publish_comic release_at (PUB-5: "send it to grandma Sunday morning")'
     expect(off.turn.cards).toEqual([]);
   });
 
-  it('the summary tells the Director a link is scheduled, and when', () => {
+  it('the summary tells the Director a link is scheduled, and when, in the zone it was set in', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
     const doc = drawn();
-    doc.publication = { status: 'live', visibility: 'unlisted', slug: 'AbCdEfGhIjKlMnOpQ', languages: ['en'], publishedRev: 1, publishedAt: 1, releaseAt: Date.now() + 86_400_000 } as never;
-    expect(publicationSummary(doc).join('\n')).toMatch(/Scheduled: comes out \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
-    doc.publication = { ...doc.publication!, releaseAt: Date.now() - 1000 } as never;
+    const friday6 = Date.UTC(2026, 11, 18, 18, 0);
+    doc.publication = { status: 'live', visibility: 'unlisted', slug: 'AbCdEfGhIjKlMnOpQ', languages: ['en'], publishedRev: 1, publishedAt: 1, releaseAt: friday6, releaseTz: 'America/Los_Angeles' };
+    expect(publicationSummary(doc).join('\n')).toContain('Scheduled: comes out Friday 18 December at 10:00 am, Los Angeles time');
+    // A mirror from before the zone was kept: UTC, said as UTC.
+    doc.publication = { ...doc.publication!, releaseTz: undefined };
+    expect(publicationSummary(doc).join('\n')).toContain('Scheduled: comes out Friday 18 December at 6:00 pm, UTC time');
+    doc.publication = { ...doc.publication!, releaseAt: NOW - 1000 };
     expect(publicationSummary(doc).join('\n')).not.toContain('Scheduled');
+  });
+
+  it('a comic readers already have is never scheduled again: no card, and the way forward said', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const { tools, turn, ctx } = scheduled(true, 'Europe/London');
+    ctx.session.doc.publication = { status: 'live', visibility: 'unlisted', slug: 'AbCdEfGhIjKlMnOpQ', languages: ['en'], publishedRev: 1, publishedAt: 1 };
+    expect(await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'friday 18:00' })).toMatch(/already out.*No card was shown/);
+    expect(turn.cards).toEqual([]);
+    // Still scheduled: a new time is a new card.
+    ctx.session.doc.publication = { ...ctx.session.doc.publication!, releaseAt: Date.UTC(2026, 11, 13, 9, 0) };
+    await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'friday 18:00' });
+    expect(turn.cards[0]).toMatchObject({ request: { releaseAt: Date.UTC(2026, 11, 11, 18, 0) } });
   });
 });

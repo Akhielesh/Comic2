@@ -179,29 +179,44 @@ Schedules are never hidden: the teaser is public on purpose.
 
 **What the person sees.**
 - The Publish sheet's **When** step (`share/WhenPicker.tsx`, folded to "When · Now" on a phone, open from 768 px): chips
-  Now, the series' usual day (with a rhythm), Tonight 7 pm, Tomorrow 9 am, then the next days by name; "Pick a day and
-  time" opens the device's own date and time pickers; "Your time · Europe/London" under them. A kid gets Now and the
-  days only (no times, no pickers). The button says when: **Schedule · Fri 18 Dec, 6:00 pm**. Five minutes to 60 days
-  ahead (`RELEASE_LIMITS`); a time across a clock change resolves forward (a skipped hour) or to the first of two.
+  Now, the series' usual day (an issue of a series with a rhythm: the owner view's `seriesRhythm`, read from the series
+  doc by `getPublicationView` while scheduling is on), Tonight 7 pm, Tomorrow 9 am, then the next days by name; "Pick a
+  day and time" opens the device's own date and time pickers; "Your time · Europe/London" under them. A kid gets Now and
+  the days only (no times, no pickers). The chips are worked out each time the sheet opens. From 768 px wide (and 480 px
+  tall) a small month preview sits beside them (`MonthPreview`: today ringed, the chosen day filled, the usual day
+  underlined, days outside the window faded; decorative, hidden from screen readers). The button says when: **Schedule ·
+  Fri 18 Dec, 6:00 pm**. Five minutes to 60 days ahead (`RELEASE_LIMITS`); a time across a clock change resolves forward
+  (a skipped hour) or to the first of two.
+- After a scheduled first publish the published moment says **Scheduled · Fri 18 Dec, 6:00 pm** and that until then the
+  link shows a Coming soon page (and joins the Library at its time, for a Library comic): never "It's in the Library".
 - A live scheduled link (`share/ReleaseRow.tsx`): "Release · Scheduled Fri 5:00 pm" with **Release now** (a publish with
-  `releaseAt: null`: checked again, out now), **Change** (the same chips without Now; a PATCH of `releaseAt`, refused
+  `releaseAt: null`, built like Update so the pages the owner chose to leave out stay out: checked again, out now),
+  **Change** (the same chips without Now; a PATCH of `releaseAt`, refused
   with "It’s already out" once released) and **Cancel** (the sheet's unpublish confirm). The status line reads
   "Scheduled · Fri 5:00 pm · Link only" until then.
-- The chat publish card (`share/PublishCard.tsx`) shows "Schedule “…”?", the day in words and the Schedule button; a
-  time that passed while the card waited goes out now and the card says so.
+- The chat publish card (`share/PublishCard.tsx`) shows "Schedule “…”?", the day in words and the Schedule button. The
+  time is kept only while it is at least five minutes ahead, decided again at the tap: a card tapped late first says the
+  time has passed (nothing is sent), and the next tap publishes now. A "release it now" card (`releaseAt: null`) reads
+  "Release “…” now?" and sends `releaseAt: null`, so a scheduled link really comes out.
 - The Director: `publish_comic` gains `release_at` ("sunday morning", "friday 18:00", "tomorrow 6pm", "2026-12-14
   09:00", "now") once scheduling is on, read in the turn's zone (`resolveReleaseAsk`); its rules say to answer with one
-  card and say the day back in one line. The summary line says "Scheduled: comes out … UTC".
+  card and say the day back in one line. A comic already out is never scheduled again: the tool shows no card and says
+  so, and the server refuses a time on an Update of a released comic or magazine with 409 "It’s already out" (only a
+  first publish, or a link still scheduled, takes a time). The summary line says "Scheduled: comes out Friday 18
+  December at 6:00 pm, London time", in the zone the schedule was set in (the mirror's `releaseTz`).
 
 **Readers.**
 - `/c/<slug>` before the time is the **Coming soon page** (`reader/sets/ScheduledCover.tsx`): the cover, "Coming soon",
   the title and blurb, "Out Friday 18 December, 6:00 pm" in the reader's own zone, **Add to calendar** (an RFC 5545
   `.ics` made on the device by `icsFor`, with a 30-minute reminder), **Follow the series** for an issue, and **Share**.
-  One timer waits for the time (capped at the browser's longest delay and set again) and only changes the words to
-  "It’s out · Read now"; reading is the person's tap, which asks for the comic once. The boot card carries the time, so
-  the page paints before the API answers.
-- The edge (`api-proxy/src/publicComic.ts`) answers a teaser — the card, the rating, the time and the series pointer,
-  `allowDownload: false`, no pages — when the RPC says `teaser: true` **or** the card's own time is still ahead (an RPC
+  One local timer waits for the time in steps (a minute in the last day and a half, an hour before; capped at the
+  browser's longest delay), keeping "in 5 hours · your time" current, and at the time only changes the words to "It’s
+  out · Read now". It stops while the page is hidden and reads the clock again on return (visibilitychange, pageshow), so
+  a phone woken after the time shows Read now at once. Reading is the person's tap, which asks for the comic once. The
+  boot card carries the time, so the page paints before the API answers.
+- The edge (`api-proxy/src/publicComic.ts`) answers a teaser — the card from an allow-list (`teaserCardOf`: words,
+  cover, the teaser image; never the designed link card, which can crop inside pages), the rating, the time and the
+  series pointer, `allowDownload: false`, no pages — when the RPC says `teaser: true` **or** the card's own time is still ahead (an RPC
   from before the SQL never hands pages out early). The link preview and oEmbed use the teaser card until then
   (`functions/_shared/shareHead.ts`).
 - The **teaser link card** ("COMING SOON", the title in the cover's own face, "Out Fri 18 Dec · 6:00 pm GMT", the rating)
@@ -224,14 +239,14 @@ decision 20: after fx-public and fx-library), and again after any of those is re
 back a body without the release clause). It is additive and idempotent: the `release_at` column with a check (at most 61 days
 after the row's last change, so a release moved later is still allowed) and an index; a private helper `comic_release_private.teaser` (no client grants); and anchored edits of
 `comic_public_payload` (the teaser shape before the time), `comic_publication_track` (counts nothing before it),
-`comic_discover_list` (lists nothing before it) and the account Library view `comic_reader_private.listed`. Each edit
+`comic_discover_list` (lists nothing before it, and dates a released comic by its release in the 'new' sort, New this
+week and its card) and the account Library view `comic_reader_private.listed`. Each edit
 checks the body it expects and stops the whole file (one transaction) on anything else, so a diverged database is never
 half-changed. Until it is applied the server's probe keeps scheduling off and every surface hides it.
 
 ## Tests
 
-`shared/comic/release/release.test.ts`
- (data, ops and Undo, copy rules, quotes, crops, design checks, every layout
+`shared/comic/release/release.test.ts` (data, ops and Undo, copy rules, quotes, crops, design checks, every layout
 square-safe with no overlapping words in Latin, Devanagari and Arabic), `server/src/comic/sanitize/release.test.ts`,
 `server/src/comic/actions/release.test.ts`, `server/src/comic/publication/ogTemplates.test.ts` (each design 1200×630
 ≤ 300 KB, pairwise dHash ≥ 12 bits, escaping, file names), the PUB-1 block in `publication.test.ts` (snapshot keys,
@@ -253,9 +268,10 @@ Gallery: the "Out on Friday" demos in `publish/PublishGallery.tsx`.
 ## Left out on purpose
 
 - **PUB-5:** notifications at release (email, push) and a hidden schedule: the Coming soon page is public on purpose.
-  A series page is never scheduled itself (it comes out with its issues). The issue's own Share sheet does not show the
-  series' usual-day chip (the rhythm lives on the series doc). A client that strips `state.releaseAt` from its own row
-  only lists its own card early; the RPCs still answer a teaser.
+  A series page is never scheduled itself (it comes out with its issues). A comic already out is never scheduled again
+  (unpublish and publish again for a new link). A client that strips `state.releaseAt` from its own row only lists its
+  own card early; the RPCs still answer a teaser. The share-card RPC still names the designed card's file before the
+  time (link previews show the teaser instead); gating the `/og/` route on release is left for later.
 
 - **The cover face** (a flattened cover with its software title for the Library listing and `snapshot.cover.face`):
   needs a server text measure matching the browser within 1% and a listing change; sets (PUB-3) need it first. Readers

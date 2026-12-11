@@ -13,7 +13,8 @@
 --   * comic_public_payload: before release_at (the database's own clock), the TEASER only: `teaser: true`, the publication
 --     (its card: cover, title, logline; the rating; the release time) and the issue's series pointer. Never the snapshot.
 --   * comic_publication_track: nothing is counted before release_at.
---   * comic_discover_list: unreleased rows are in no sort, search or shelf (comic_discover_shelves calls it).
+--   * comic_discover_list: unreleased rows are in no sort, search or shelf (comic_discover_shelves calls it); a released
+--     one is new from its release time (the 'new' sort, New this week, and its card's dates), not from the scheduling.
 --   * comic_reader_private.listed: unreleased rows can't be resumed in the account Library.
 -- The Library's own listing (projects rows, services/publicListing.ts) leaves them out through the server-mirrored
 -- state.releaseAt instead; Coming soon is that rule's inverse. The share card RPC is unchanged: before release the card
@@ -105,7 +106,10 @@ begin
   execute replace(def, prev_where, next_where);
 end $$;
 
--- ── comic_discover_list: unreleased rows are listed nowhere (in the ranking and where the rows are built) ──────────
+-- ── comic_discover_list: unreleased rows are listed nowhere (in the ranking and where the rows are built), and a
+-- released one is "new" from its release, not from the day it was scheduled: the 'new' sort, the New this week shelf
+-- (p_week) and the card's publishedAt / firstPublishedAt read greatest(<first published>, release_at). A comic
+-- scheduled on the 1st for the 12th is new on the 12th (greatest() ignores a null release_at: nothing else moves). ──
 do $$
 declare
   f regprocedure := 'public.comic_discover_list(text,text,text,text,text,text,boolean,integer,text,text[])'::regprocedure;
@@ -116,13 +120,27 @@ declare
   prev_rows text := $o$     and c.safety ->> 'rating' in ('G', 'PG', 'PG-13'));$o$;
   next_rows text := $n$     and c.safety ->> 'rating' in ('G', 'PG', 'PG-13')
      and (c.release_at is null or c.release_at <= now()));$n$;
+  prev_new text := $o$when 'new' then (extract(epoch from coalesce(c.first_published_at, c.published_at, c.updated_at)) * 1000000)::bigint$o$;
+  next_new text := $n$when 'new' then (extract(epoch from greatest(coalesce(c.first_published_at, c.published_at, c.updated_at), c.release_at)) * 1000000)::bigint$n$;
+  prev_week text := $o$(p_sort = 'new' and coalesce(c.first_published_at, c.published_at, c.updated_at) >= now() - interval '7 days')$o$;
+  next_week text := $n$(p_sort = 'new' and greatest(coalesce(c.first_published_at, c.published_at, c.updated_at), c.release_at) >= now() - interval '7 days')$n$;
+  prev_pub text := $o$'publishedAt', (extract(epoch from coalesce(c.published_at, c.updated_at)) * 1000)::bigint,$o$;
+  next_pub text := $n$'publishedAt', (extract(epoch from greatest(coalesce(c.published_at, c.updated_at), c.release_at)) * 1000)::bigint,$n$;
+  prev_first text := $o$'firstPublishedAt', (extract(epoch from coalesce(c.first_published_at, c.published_at, c.updated_at)) * 1000)::bigint,$o$;
+  next_first text := $n$'firstPublishedAt', (extract(epoch from greatest(coalesce(c.first_published_at, c.published_at, c.updated_at), c.release_at)) * 1000)::bigint,$n$;
 begin
-  if strpos(def, next_rank) > 0 and strpos(def, next_rows) > 0 then return; end if;
+  if strpos(def, next_rank) > 0 and strpos(def, next_rows) > 0 and strpos(def, next_new) > 0 and strpos(def, next_week) > 0
+     and strpos(def, next_pub) > 0 and strpos(def, next_first) > 0 then
+    return;
+  end if;
   if cardinality(string_to_array(def, prev_rank)) <> 2 or cardinality(string_to_array(def, prev_rows)) <> 2
+     or cardinality(string_to_array(def, prev_new)) <> 2 or cardinality(string_to_array(def, prev_week)) <> 2
+     or cardinality(string_to_array(def, prev_pub)) <> 2 or cardinality(string_to_array(def, prev_first)) <> 2
      or strpos(def, 'release_at') > 0 then
     raise exception 'Unexpected comic_discover_list definition: review it before scheduling releases';
   end if;
-  execute replace(replace(def, prev_rank, next_rank), prev_rows, next_rows);
+  execute replace(replace(replace(replace(replace(replace(def,
+    prev_rank, next_rank), prev_rows, next_rows), prev_new, next_new), prev_week, next_week), prev_pub, next_pub), prev_first, next_first);
 end $$;
 
 -- ── comic_reader_private.listed: no account Library place before release ─────────────────────────────────────────

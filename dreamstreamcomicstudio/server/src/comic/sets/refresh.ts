@@ -45,6 +45,7 @@ import { composeSetCover, isSetCoverPath } from './cover.js';
 import { logger } from '../../lib/logger.js';
 import type { PublicationRow } from '../publication/index.js';
 import {
+  ALREADY_OUT,
   buildView,
   futureReleaseOf,
   HELD_MESSAGE,
@@ -63,7 +64,7 @@ import {
   withLock,
   type PublishOutcome
 } from '../publication/publication.js';
-import { readReleaseAt } from '../../../../shared/comic/release/schedule.js';
+import { normalizeRhythm, readReleaseAt, type SetRhythm } from '../../../../shared/comic/release/schedule.js';
 import { teaserPathsOf } from '../publication/teaser.js';
 import { buildShareCard, cleanText, contentFingerprint } from '../publication/snapshot.js';
 import { SlugTakenError } from '../publication/store.js';
@@ -554,12 +555,27 @@ export async function seriesReadiness(ctx: StudioContext, doc: ComicDoc, req?: P
 }
 
 /**
- * Publish or update a set page: a series (the Share sheet's publish and "Also update the series page") or a collection
- * (its studio's Publish). A family shelf is published by link only, whatever is asked (never the Library).
+ * PUB-5: an issue's series rhythm (its Share sheet's "your usual day" chip), read from the series' saved doc, owner-scoped.
+ * Null when the comic is in no series, the series has no rhythm, or the series can't be read (the chip simply isn't offered).
  */
+export async function seriesRhythmOf(doc: ComicDoc, userId: string): Promise<SetRhythm | null> {
+  const pointer = isSetDoc(doc) ? null : seriesOf(doc);
+  if (!pointer) return null;
+  try {
+    const series = await docs().load(pointer.setId, userId);
+    return series?.set?.kind === 'series' ? normalizeRhythm(series.set.rhythm) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** PUB-5: a series page comes out with its issues; its own page is never scheduled. */
 export const SERIES_NOT_SCHEDULED = 'A series page comes out with its issues: schedule an issue instead.';
 
+/**
+ * Publish or update a set page: a series (the Share sheet's publish and "Also update the series page") or a collection
+ * (its studio's Publish). A family shelf is published by link only, whatever is asked (never the Library).
+ */
 export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
   const d = publicationDeps();
   const parsed = parsePublishRequest(rawReq, d.now());
@@ -612,7 +628,12 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
     const assetKey = fresh ? d.newAssetKey() : live!.assetKey;
     const publicationId = existing?.id || crypto.randomUUID();
     // PUB-5: a magazine can come out on a day too (a series page never is: it follows its issues).
-    const releaseAt = !collection ? undefined : typeof req.releaseAt === 'number' ? req.releaseAt : req.releaseAt === null ? undefined : futureReleaseOf(live?.card, now);
+    const keptRelease = futureReleaseOf(live?.card, now);
+    // A magazine readers already have never turns back into a Coming soon page (as for a comic).
+    if (collection && typeof req.releaseAt === 'number' && live && live.status !== 'suspended' && keptRelease === undefined) {
+      throw new PublishError('CONFLICT', ALREADY_OUT, { status: 409, code: 'CONFLICT' });
+    }
+    const releaseAt = !collection ? undefined : typeof req.releaseAt === 'number' ? req.releaseAt : req.releaseAt === null ? undefined : keptRelease;
     const releaseTz = releaseZoneOf(existing?.safety, req.releaseTz);
     const hadRelease = readReleaseAt((existing?.card as ShareCard | undefined)?.releaseAt) !== undefined;
     const assets: CopyAssets = {

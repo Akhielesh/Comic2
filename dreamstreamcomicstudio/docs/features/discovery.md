@@ -144,7 +144,11 @@ again (`decodeDiscoverPage`, `decodeDiscoverShelves`), so a field the RPC adds b
 
 `server/sql/comic_release_schedule.sql` (ask-first, after `comic_discovery.sql` and `comic_reader_library.sql`) adds
 `release_at` and makes `comic_discover_list` (and so the shelves and search) leave out a publication whose time is still
-ahead, as the client listing rule does. See `publishing-releases.md` § Out on Friday.
+ahead, as the client listing rule does. Once out, a scheduled comic is new **from its release**: the 'new' sort key, the
+New this week shelf (`p_week`) and the card's `publishedAt` / `firstPublishedAt` read
+`greatest(coalesce(first_published_at, published_at, updated_at), release_at)`, so a comic scheduled on the 1st for the
+12th is in New this week from the 12th (an unscheduled comic is dated as before). See `publishing-releases.md` § Out on
+Friday.
 
 ## 4. Seeding featured picks (service role / SQL editor)
 

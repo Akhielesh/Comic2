@@ -5,6 +5,7 @@
 
 import type { AspectRatio, ComicDoc } from './doc.js';
 import type { ContentRating } from './safety.js';
+import type { SetRhythm } from './release/schedule.js';
 
 export type Visibility = 'private' | 'unlisted' | 'public'; // 'private' = no live publication
 export type PublicationStatus = 'live' | 'unpublished' | 'suspended';
@@ -194,6 +195,11 @@ export interface PublicationOwnerView {
   releaseAt?: number;
   /** PUB-5: a scheduled link whose time has passed (readers get the comic). */
   released?: boolean;
+  /**
+   * PUB-5: an issue's series rhythm, so its When step offers "your usual day" first. Owner view only (GET), and only
+   * while scheduling is on and the issue's series has a rhythm.
+   */
+  seriesRhythm?: SetRhythm;
 }
 
 /** The preview text with the rating appended ("… · Rated PG-13"): what every link preview carries. */
@@ -209,7 +215,11 @@ export interface PublicationMirror {
   languages: string[];
   /** PUB-5: the link's release time (epoch ms) when it was scheduled; past it, readers get the comic. */
   releaseAt?: number;
+  /** PUB-5: the owner's IANA zone the schedule was set in ("Europe/London"), so the Director says the time their way. */
+  releaseTz?: string;
 }
+/** An IANA zone name as the mirror keeps it ("Europe/London", "America/Argentina/Buenos_Aires", "UTC"). */
+const MIRROR_ZONE_RE = /^[A-Za-z][A-Za-z0-9_+-]{0,30}(?:\/[A-Za-z0-9_+-]{1,30}){0,2}$/;
 export const isPublicationMirror = (v: unknown): v is PublicationMirror => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const m = v as Record<string, unknown>;
@@ -220,7 +230,8 @@ export const isPublicationMirror = (v: unknown): v is PublicationMirror => {
     typeof m.publishedRev === 'number' && Number.isFinite(m.publishedRev) &&
     typeof m.publishedAt === 'number' && Number.isFinite(m.publishedAt) &&
     Array.isArray(m.languages) && m.languages.every((l) => typeof l === 'string') &&
-    (m.releaseAt === undefined || (typeof m.releaseAt === 'number' && Number.isFinite(m.releaseAt)))
+    (m.releaseAt === undefined || (typeof m.releaseAt === 'number' && Number.isFinite(m.releaseAt))) &&
+    (m.releaseTz === undefined || (typeof m.releaseTz === 'string' && MIRROR_ZONE_RE.test(m.releaseTz)))
   );
 };
 

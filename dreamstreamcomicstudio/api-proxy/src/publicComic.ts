@@ -160,6 +160,27 @@ const teaserPointer = (raw: unknown): { slug: string; title: string; n: number; 
   return { slug: raw.slug, title: clampText(raw.title, 120) || 'Series', n, count };
 };
 
+/**
+ * PUB-5: the card a teaser carries, from an allow-list: the words, the cover and the "Out Fri" teaser image. Never `og`:
+ * the designed link card can show crops of inside pages ("Peek inside", a page as the card), and nothing from inside the
+ * comic goes out before its time.
+ */
+export const teaserCardOf = (card: ShareCardRpc['card']): ShareCardRpc['card'] => ({
+  v: 1,
+  title: card.title,
+  description: card.description,
+  kindLabel: card.kindLabel,
+  pageCount: card.pageCount,
+  aspect: card.aspect,
+  ...(card.coverUrl ? { coverUrl: card.coverUrl } : {}),
+  ...(card.creator ? { creator: card.creator } : {}),
+  ...(card.themeColor ? { themeColor: card.themeColor } : {}),
+  og: {},
+  i18n: Object.fromEntries(Object.entries(card.i18n || {}).map(([lang, t]) => [lang, { title: t.title, description: t.description }])),
+  ...(card.releaseAt !== undefined ? { releaseAt: card.releaseAt } : {}),
+  ...(card.ogTeaser ? { ogTeaser: card.ogTeaser } : {})
+});
+
 async function handlePayload(req: Request, env: PublicComicEnv, slug: string, now: number = Date.now()): Promise<Response> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(req, env, '{"error":{"message":"Method not allowed.","code":"METHOD"}}', 405, { allow: 'GET, HEAD' });
   if (!(await allow(env.PUBLIC_COMIC_RL, `payload:${clientIp(req)}`))) return tooMany(req, env);
@@ -190,7 +211,7 @@ async function handlePayload(req: Request, env: PublicComicEnv, slug: string, no
         allowEmbed: card.allowEmbed,
         publishedAt: typeof pub.publishedAt === 'number' ? pub.publishedAt : 0,
         updatedAt: typeof pub.updatedAt === 'number' ? pub.updatedAt : 0,
-        card: card.card,
+        card: teaserCardOf(card.card),
         releaseAt,
         ...(rating ? { rating } : {})
       },

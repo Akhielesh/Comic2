@@ -66,6 +66,32 @@ describe('the Coming soon page', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('keeps its "in N hours" words current, stops while hidden, and catches up at once on return (never a request)', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const at = NOW + 5 * 3_600_000;
+    const setVisibility = (state: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    try {
+      render(<ScheduledCover slug="AbCdEfGhIjKlMnOpQ" title="Moon Pirates #3" releaseAt={at} onReadNow={() => undefined} tz="Europe/London" />);
+      expect(screen.getByText('in 5 hours · your time')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(3 * 3_600_000));
+      expect(screen.getByText('in 2 hours · your time')).toBeInTheDocument();
+      // The phone sleeps: no timer runs while hidden, and the clock passes the time meanwhile.
+      setVisibility('hidden');
+      expect(vi.getTimerCount()).toBe(0);
+      vi.setSystemTime(at + 3_600_000);
+      setVisibility('visible');
+      expect(screen.getByRole('button', { name: /Read now/ })).toBeInTheDocument();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      delete (document as unknown as { visibilityState?: string }).visibilityState;
+    }
+  });
+
   it('the calendar file is made on the device (a Blob download), never fetched', () => {
     const created: Blob[] = [];
     const createObjectURL = vi.fn((b: Blob) => (created.push(b), 'blob:ics'));

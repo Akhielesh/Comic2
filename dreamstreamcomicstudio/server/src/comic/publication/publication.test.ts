@@ -2022,6 +2022,14 @@ describe('PUB-5: Out on Friday (a scheduled release)', () => {
     expect(row().releaseAt).toBeNull();
     expect(card()).not.toHaveProperty('releaseAt');
 
+    // A comic readers already have never turns back into a Coming soon page: a time on an Update is refused, unchanged.
+    const before = { ...row() };
+    await expect(publish(ctx, { visibility: 'unlisted', releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: ALREADY_OUT });
+    expect(row()).toEqual(before);
+    expect(store.rpcPayload(row().slug!, clock)?.doc).toBeTruthy();
+
+    // Taken down and published again it is a new link, which may be scheduled; unpublishing takes the schedule with it.
+    await unpublish(ctx);
     await publish(ctx, { visibility: 'unlisted', releaseAt: clock + DAY });
     expect(row().releaseAt).toBe(clock + DAY);
     await unpublish(ctx);

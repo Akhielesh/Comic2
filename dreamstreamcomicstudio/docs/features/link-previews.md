@@ -140,3 +140,6 @@ Before its release time a link previews with its **teaser card** (`card.ogTeaser
 shape, so `/og/*` serves it unchanged). `ogImageUrl(rpc, lang, origin, now)` and `oembedFor(…, now)` prefer it while
 `card.releaseAt` is ahead of the request time, then fall back to the comic's own card; the boot card carries the time so
 the reader paints the Coming soon page at once. A teaser card under another key is dropped (`validateShareCardRpc`).
+The teaser payload the reader gets (`/api/comic/public/s/<slug>` before the time) carries its card from an allow-list
+(`teaserCardOf`: title, blurb, cover, kind, aspect, titles per language, the teaser card) and never the designed link
+card, which can crop inside pages ("Peek inside", a page as the card).

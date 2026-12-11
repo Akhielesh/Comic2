@@ -79,7 +79,8 @@ export function publicationSummary(doc: ComicDoc): string[] {
   const lines = [`Published: ${m.visibility} · /c/${(m.slug || '').slice(0, 3)}… · ${langs}. Later edits stay private until the user taps "Update" (publish_comic offers it).`];
   // PUB-5: a scheduled release (until then the link shows a Coming soon page).
   if (isUnreleased(m.releaseAt, Date.now())) {
-    lines.push(`Scheduled: comes out ${new Date(m.releaseAt!).toISOString().slice(0, 16).replace('T', ' ')} UTC; until then the link shows a Coming soon page. A new time: publish_comic with release_at; release now: publish_comic with release_at "now".`);
+    // In the zone the schedule was set in (the person's own); a mirror from before the zone was kept says UTC.
+    lines.push(`Scheduled: comes out ${spokenWhen(m.releaseAt!, safeZone(m.releaseTz ?? 'UTC'))}; until then the link shows a Coming soon page. A new time: publish_comic with release_at; release now: publish_comic with release_at "now".`);
   }
   return lines;
 }
@@ -290,7 +291,10 @@ function tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[] {
       if (ask) {
         if (!scheduling) return 'Scheduling isn’t switched on yet, so no card was shown. Offer to publish it now instead.';
         if (/^now$/i.test(ask)) request.releaseAt = null;
-        else {
+        else if (d.publication?.status === 'live' && !isUnreleased(d.publication.releaseAt, Date.now())) {
+          // A comic readers already have never goes back to a Coming soon page (the server refuses it too).
+          return 'It’s already out, so it can’t be scheduled: readers already have it. No card was shown. Offer to update it now instead (publish_comic without release_at).';
+        } else {
           const zone = safeZone(turnTimeZone(ctx) ?? 'UTC');
           const r = resolveReleaseAsk(ask, Date.now(), zone);
           if ('error' in r) throw toolArgError(r.error);

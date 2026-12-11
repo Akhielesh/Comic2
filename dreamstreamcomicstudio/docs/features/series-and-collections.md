@@ -151,10 +151,17 @@ A series can keep a **release rhythm** (`set.rhythm`: every week, two weeks or m
 zone) and say whether its page shows **issues still to come** (`set.showUpcoming: false` hides them; absent shows them).
 Both travel by the existing `collection` op, which on a series takes only these two keys (`SERIES_PATCH_KEYS`; Undo puts
 them back), and the series sanitizer cleans them (`sanitizeSeriesPatch`). Nothing runs on the rhythm: it suggests the
-usual-day chip and drives **Release one a week** in the series studio (`sets/SeriesRhythm.tsx`), which schedules the
-drawn, unpublished issues one per slot (`rhythmSlots`; "a month" is the first such weekday of each month), each checked
-and published now with its own day, one at a time, with a row per issue saying how it went. Shown only while scheduling
-is on (`caps.releaseScheduling`).
+usual-day chip in each issue's Share sheet ("Fri · your usual day", first after Now: the owner view of an issue carries
+`seriesRhythm`, one owner-scoped read of the series doc in `getPublicationView` while scheduling is on) and drives
+**Release one a week** in the series studio (`sets/SeriesRhythm.tsx`), which schedules the drawn, unpublished issues one
+per slot (`rhythmSlots`; "a month" is the first such weekday of each month), each checked and published now with its own
+day, one at a time, with a row per issue saying how it went. Each is a batch publish (`fromCollection`, as for a
+collection's "Publish N stories first"): a handmade book is refused by the server before anything counts, its row says
+it goes out from its own Share sheet (which asks about the artist's name), and the issues after it move up a slot.
+Shown only while scheduling is on (`caps.releaseScheduling`).
+
+Turning **Show issues still to come** on or off saves the choice and, when the series page is live, publishes the page
+again at the visibility it has, so readers see the change at once (an unpublished page takes it on its first publish).
 
 The series page lists an issue still to come with its time (`PublicSetMember.releaseAt`, written by the refresh while
 it is ahead); readers decide at read time (`visibleMembers`, `nextVisibleAfter`): "Arrives Fri 18 Dec" on its tile,

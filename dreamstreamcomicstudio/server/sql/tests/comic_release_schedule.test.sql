@@ -4,7 +4,8 @@
 --   * the column and its 61-day check;
 --   * on both sides of release_at (the database clock): the payload is a teaser (card, rating, time, series pointer, no
 --     snapshot) before and the full payload after; tracking counts nothing before and counts after; Discover and the
---     account Library list a comic only once it is out; an unscheduled comic is untouched;
+--     account Library list a comic only once it is out, and Discover's New dates it by its release; an unscheduled comic
+--     is untouched;
 --   * the helper is out of the clients' reach, and the RPCs keep their grants and SECURITY DEFINER.
 \set ON_ERROR_STOP 1
 set client_min_messages = warning;
@@ -62,7 +63,7 @@ do $$ begin
   assert exists (select 1 from pg_constraint where conname = 'comic_publications_release_window');
   assert (select count(*) from regexp_matches(pg_get_functiondef('public.comic_public_payload(text)'::regprocedure), 'comic_release_private\.teaser', 'g')) = 1;
   assert (select count(*) from regexp_matches(pg_get_functiondef('public.comic_publication_track(text,text,text,text,text,text)'::regprocedure), 'release_at', 'g')) = 2;
-  assert (select count(*) from regexp_matches(pg_get_functiondef('public.comic_discover_list(text,text,text,text,text,text,boolean,integer,text,text[])'::regprocedure), 'release_at', 'g')) = 4;
+  assert (select count(*) from regexp_matches(pg_get_functiondef('public.comic_discover_list(text,text,text,text,text,text,boolean,integer,text,text[])'::regprocedure), 'release_at', 'g')) = 8;
   assert (select prosecdef from pg_proc where oid = 'public.comic_public_payload(text)'::regprocedure);
   assert (select prosecdef from pg_proc where oid = 'public.comic_publication_track(text,text,text,text,text,text)'::regprocedure);
   assert has_function_privilege('anon', 'public.comic_public_payload(text)', 'execute');
@@ -101,6 +102,8 @@ end $$;
 select pg_temp.mk('OutYesterday00001', 'Out Yesterday', now() - interval '3 days', now() - interval '1 day');
 select pg_temp.mk('OutOnFriday000001', 'Out On Friday', now() - interval '1 hour', now() + interval '2 days');
 select pg_temp.mk('NeverScheduled001', 'Never Scheduled', now() - interval '1 day', null);
+-- Scheduled ten days ago, out an hour ago: new from its release, not from the day it was scheduled.
+select pg_temp.mk('LateRelease000001', 'Late Release', now() - interval '10 days', now() - interval '1 hour');
 
 -- The 61-day window is enforced by the database too, from the write that sets it (a release moved long after the first
 -- publish is measured from the move, as the server measures it).
@@ -174,6 +177,23 @@ do $$ begin
   assert exists (select 1 from comic_reader_private.listed where slug = 'NeverScheduled001');
   assert not exists (select 1 from comic_reader_private.listed where slug = 'OutOnFriday000001'), 'no Library place before release';
 end $$;
+
+-- ── New from its release: the 'new' sort, the New this week shelf and the card's dates read the release time ──────
+set role anon;
+do $$
+declare week jsonb := public.comic_discover_list(p_sort => 'new', p_week => true, p_limit => 24);
+        item jsonb;
+begin
+  select x into item from jsonb_array_elements(week -> 'items') x where x ->> 'slug' = 'LateRelease000001';
+  assert item is not null, 'a comic scheduled long before it came out is in New this week';
+  assert week #>> '{items,0,slug}' = 'LateRelease000001', 'and it sorts by its release, newest first';
+  assert (item ->> 'firstPublishedAt')::bigint >= (extract(epoch from now() - interval '2 hours') * 1000)::bigint, 'its card is dated by its release';
+  assert (item ->> 'publishedAt')::bigint >= (extract(epoch from now() - interval '2 hours') * 1000)::bigint;
+  -- Never scheduled: dated as before.
+  select x into item from jsonb_array_elements(week -> 'items') x where x ->> 'slug' = 'NeverScheduled001';
+  assert (item ->> 'firstPublishedAt')::bigint <= (extract(epoch from now() - interval '23 hours') * 1000)::bigint, 'an unscheduled comic keeps its own date';
+end $$;
+reset role;
 
 -- ── The other side of the same release: once its time has passed, everything is full ─────────────────────────────
 update public.comic_publications set published_at = now() - interval '2 days', release_at = now() - interval '1 minute' where slug = 'OutOnFriday000001';

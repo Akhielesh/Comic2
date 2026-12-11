@@ -169,6 +169,12 @@ export const scheduledLine = (at: number, tz: string, now: number): string => {
   return `Scheduled · ${soon ? WEEKDAYS_SHORT[weekdayOf(w)] : `${dayShort(w)},`} ${timeWords(w)}`;
 };
 
+/** "Scheduled · Fri 5 Dec, 6:00 pm", always with the date (the published moment's heading). */
+export const scheduledFull = (at: number, tz: string): string => {
+  const w = wallOf(at, tz);
+  return `Scheduled · ${dayShort(w)}, ${timeWords(w)}`;
+};
+
 /** The teaser page's line, in the reader's own zone: "Out Friday 5 December, 6:00 pm". */
 export const outLine = (at: number, tz: string): string => {
   const w = wallOf(at, tz);
@@ -330,6 +336,31 @@ export function releaseChips(now: number, tz: string, opts: { kids?: boolean; rh
   }
   return chips;
 }
+
+/** One day of the When step's small month preview; null cells pad the first and last week. */
+export interface MonthCell {
+  y: number;
+  m: number;
+  d: number;
+}
+
+/**
+ * The month an instant falls in (in `tz`), as weeks of seven days starting on Sunday, with its title ("December 2026"):
+ * the small calendar the When step shows from 768 px, marking today, the chosen day and the series' usual day.
+ */
+export function monthGrid(at: number, tz: string): { title: string; weeks: (MonthCell | null)[][] } {
+  const w = wallOf(at, tz);
+  const lead = weekdayOf({ y: w.y, m: w.m, d: 1 });
+  const days = new Date(Date.UTC(w.y, w.m, 0)).getUTCDate();
+  const cells: (MonthCell | null)[] = [...Array<null>(lead).fill(null), ...Array.from({ length: days }, (_, i) => ({ y: w.y, m: w.m, d: i + 1 }))];
+  while (cells.length % 7) cells.push(null);
+  const weeks: (MonthCell | null)[][] = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return { title: `${MONTHS[w.m - 1]} ${w.y}`, weeks };
+}
+
+/** True when two wall dates are the same day. */
+export const sameDay = (a: Pick<Wall, 'y' | 'm' | 'd'>, b: Pick<Wall, 'y' | 'm' | 'd'>): boolean => a.y === b.y && a.m === b.m && a.d === b.d;
 
 /** The wall date and time of an instant as the native pickers want them ("2026-12-05", "18:00"). */
 export const pickerValues = (at: number, tz: string): { date: string; time: string } => {

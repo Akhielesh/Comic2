@@ -5,6 +5,7 @@ import {
   fromPickers,
   icsFor,
   isUnreleased,
+  monthGrid,
   nextRhythmSlot,
   normalizeRhythm,
   outLine,
@@ -17,6 +18,7 @@ import {
   rhythmSlots,
   rhythmWords,
   scheduleButton,
+  scheduledFull,
   scheduledLine,
   spokenWhen,
   teaserLine,
@@ -210,5 +212,22 @@ describe('the calendar file (RFC 5545)', () => {
     const folded = foldIcsLine(`SUMMARY:${'é'.repeat(80)}`);
     for (const part of folded.split('\r\n')) expect(new TextEncoder().encode(part).length).toBeLessThanOrEqual(75);
     expect(folded.split('\r\n ').join('')).toBe(`SUMMARY:${'é'.repeat(80)}`);
+  });
+});
+
+describe('the published moment and the month preview', () => {
+  it('"Scheduled · Fri 18 Dec, 6:00 pm" always names the date', () => {
+    expect(scheduledFull(Date.UTC(2026, 11, 11, 17, 0), 'Europe/London')).toBe('Scheduled · Fri 11 Dec, 5:00 pm');
+    expect(scheduledFull(Date.UTC(2026, 11, 18, 18, 0), 'America/New_York')).toBe('Scheduled · Fri 18 Dec, 1:00 pm');
+  });
+  it('lays a month out in Sunday-first weeks, in the zone asked', () => {
+    const dec = monthGrid(Date.UTC(2026, 11, 18, 18, 0), 'Europe/London');
+    expect(dec.title).toBe('December 2026');
+    // 1 December 2026 is a Tuesday: two blank cells first; 31 days in five weeks.
+    expect(dec.weeks[0].slice(0, 3)).toEqual([null, null, { y: 2026, m: 12, d: 1 }]);
+    expect(dec.weeks.flat().filter(Boolean)).toHaveLength(31);
+    expect(dec.weeks.every((w) => w.length === 7)).toBe(true);
+    // The last instant of November in New York is already December in London.
+    expect(monthGrid(Date.UTC(2026, 11, 1, 2, 0), 'America/New_York').title).toBe('November 2026');
   });
 });

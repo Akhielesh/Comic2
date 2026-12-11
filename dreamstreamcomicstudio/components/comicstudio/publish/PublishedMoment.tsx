@@ -1,6 +1,10 @@
 // The published moment (PUB-1): the first publish ends on the book itself. The cover settles onto a simple drawn shelf in
 // its art's own colour (the style palette's first colour; a fade under reduced motion), then the ways to send it: Copy link (the
 // one filled button), Share…, the QR code, WhatsApp and Email. Done returns to the live sheet. Nothing here spends.
+//
+// A scheduled first publish (PUB-5) says so instead: "Scheduled · Fri 18 Dec, 6:00 pm" in this device's zone, and that
+// until then the link shows a Coming soon page (it is not in the Library, nor readable, before its time). The link can be
+// shared now all the same.
 
 import React, { useMemo, useState } from 'react';
 import { Check, Copy, Mail, MessageCircle, QrCode as QrIcon, Share2 } from 'lucide-react';
@@ -12,6 +16,7 @@ import { QrCode } from '../share/QrCode';
 import { useShareCapabilities } from '../share/useShareCapabilities';
 import { intentUrl, shareLinkFor } from '../share/shareModel';
 import { withVia } from '../share/shareTargets';
+import { deviceZone, isUnreleased, scheduledFull, spokenWhen } from '../../../shared/comic/release/schedule';
 
 export interface PublishedMomentProps {
   view: PublicationOwnerView;
@@ -33,9 +38,20 @@ export const PublishedMoment: React.FC<PublishedMomentProps> = ({ view, title, c
   const caps = useShareCapabilities();
   const [copied, setCopied] = useState(false);
   const [qr, setQr] = useState(false);
+  // When the moment opened, in this device's zone: a link still to come says when, never that it is readable now.
+  const [shownAt] = useState(Date.now);
+  const zone = useMemo(deviceZone, []);
+  const scheduled = view.released !== true && isUnreleased(view.releaseAt, shownAt) ? (view.releaseAt as number) : null;
   const url = shareLinkFor(view) || '';
   const shelf = HEX.test(shelfColour || '') ? (shelfColour as string) : '#6b6b6b';
-  const heading = family ? 'Sent to your family' : view.visibility === 'public' ? 'It’s in the Library' : 'It’s live';
+  const heading =
+    scheduled !== null
+      ? scheduledFull(scheduled, zone)
+      : family
+        ? 'Sent to your family'
+        : view.visibility === 'public'
+          ? 'It’s in the Library'
+          : 'It’s live';
   const links = useMemo(
     () => ({ whatsapp: intentUrl('whatsapp', withVia(url, 'whatsapp'), title), email: intentUrl('email', withVia(url, 'email'), title) }),
     [url, title]
@@ -69,8 +85,15 @@ export const PublishedMoment: React.FC<PublishedMomentProps> = ({ view, title, c
         )}
       </div>
       <div className="text-center">
-        <h3 className="m-0 text-[18px] font-semibold text-[var(--ds-ink)]">{heading}</h3>
-        <p className="m-0 mt-1 text-[13px] text-[var(--ds-muted)]">Anyone you send the link to can read it. They can’t change it.</p>
+        <h3 className="m-0 text-[18px] font-semibold text-[var(--ds-ink)] tabular-nums">
+          {heading}
+          {scheduled !== null && <span className="sr-only">: it comes out {spokenWhen(scheduled, zone)}</span>}
+        </h3>
+        <p className="m-0 mt-1 text-[13px] text-[var(--ds-muted)]">
+          {scheduled !== null
+            ? `Until then the link shows a Coming soon page with the cover and the date${view.visibility === 'public' ? ', and it joins the Library when it comes out' : ''}. Share it now.`
+            : 'Anyone you send the link to can read it. They can’t change it.'}
+        </p>
       </div>
       <div className="flex min-w-0 flex-wrap justify-center gap-2">
         {linkButtons && (

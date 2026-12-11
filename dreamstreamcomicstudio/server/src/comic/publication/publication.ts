@@ -397,8 +397,14 @@ const mirrorOf = (row: PublicationRow): PublicationMirror | null =>
         publishedRev: row.publishedRev,
         publishedAt: row.publishedAt ?? row.updatedAt ?? 0,
         languages: [...row.languages],
-        // PUB-5: the release time, while the card carries one (the Director's summary and My comics read it).
-        ...(readReleaseAt((row.card as ShareCard | undefined)?.releaseAt) !== undefined ? { releaseAt: readReleaseAt((row.card as ShareCard).releaseAt) } : {})
+        // PUB-5: the release time, while the card carries one (the Director's summary and My comics read it), and the
+        // owner's zone it was set in (the Director says the time back their way).
+        ...(readReleaseAt((row.card as ShareCard | undefined)?.releaseAt) !== undefined
+          ? {
+              releaseAt: readReleaseAt((row.card as ShareCard).releaseAt),
+              ...(typeof row.safety?.releaseTz === 'string' && safeZone(row.safety.releaseTz) === row.safety.releaseTz ? { releaseTz: row.safety.releaseTz } : {})
+            }
+          : {})
       }
     : null;
 
@@ -633,7 +639,14 @@ async function buildView(ctx: StudioContext, doc: ComicDoc, row: PublicationRow 
 /** GET /publication: the owner's view (readiness computed live; stats for the last 14 days). */
 export async function getPublicationView(ctx: StudioContext): Promise<PublicationOwnerView> {
   const row = await deps().store.get(ctx.projectId, ctx.userId);
-  return buildView(ctx, ctx.session.doc, row, { stats: true });
+  const view = await buildView(ctx, ctx.session.doc, row, { stats: true });
+  // PUB-5: an issue's When step offers its series' usual day first (one owner-scoped read of the series, only while
+  // scheduling is on and the comic is an issue).
+  if (ctx.caps?.releaseScheduling && !isSetDoc(ctx.session.doc) && ctx.session.doc.memberOf?.some((p) => p.kind === 'series')) {
+    const rhythm = await (await import('../sets/refresh.js')).seriesRhythmOf(ctx.session.doc, ctx.userId);
+    if (rhythm) view.seriesRhythm = rhythm;
+  }
+  return view;
 }
 
 // ── Gate interpretation ──────────────────────────────────────────────────────
@@ -1056,6 +1069,11 @@ async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise
     // PUB-5: when readers get it. A time asked for schedules it; null releases it now; none keeps a schedule that is still
     // ahead (an Update after scheduling stays scheduled). The gate below runs now, at schedule time: nothing runs at release.
     const keptRelease = futureReleaseOf(live?.card, d.now());
+    // A time is for a link that is not out yet (a first publish, or one still scheduled): a comic readers already have
+    // never turns back into a Coming soon page (the settings patch refuses the same move).
+    if (typeof req.releaseAt === 'number' && live && live.status !== 'suspended' && keptRelease === undefined) {
+      throw new PublishError('CONFLICT', ALREADY_OUT, { status: 409, code: 'CONFLICT' });
+    }
     const releaseAt = typeof req.releaseAt === 'number' ? req.releaseAt : req.releaseAt === null ? undefined : keptRelease;
     const releaseTz = releaseZoneOf(existing?.safety, req.releaseTz);
     // The release column is written whenever a schedule is set or may need clearing (never named otherwise).

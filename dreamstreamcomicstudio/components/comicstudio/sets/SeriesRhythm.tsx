@@ -3,6 +3,10 @@
 // yet, scheduled one per slot of the rhythm, each checked and published now with its own day (one publish at a time,
 // a row per issue saying how it went). Nothing runs later: each issue's link turns from Coming soon into the comic at
 // its time by itself. Shown only once scheduling is on. Free: publishing never spends.
+//
+// Like a collection's "Publish N stories first" (PUB-3), every publish here is a batch one (`fromCollection`): the server
+// refuses a handmade book before anything counts, because its own Share sheet asks about the artist's name first. That
+// issue's row says so, and the issues after it move up a slot (no empty week).
 
 import React, { useMemo, useState } from 'react';
 import { CalendarClock, CheckCircle2, CircleAlert } from 'lucide-react';
@@ -37,6 +41,9 @@ export interface SeriesRhythmProps {
   onDone?(): void;
 }
 
+/** A handmade issue's row: it goes out from its own Share sheet, which asks about the artist's name first. */
+export const HANDMADE_WORDS = 'A handmade book: publish it from its own Share sheet, which asks about the artist’s name first.';
+
 const EVERY_WORD: Record<RhythmEvery, string> = { week: 'Every week', fortnight: 'Every two weeks', month: 'Every month' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
@@ -54,15 +61,24 @@ export const SeriesRhythm: React.FC<SeriesRhythmProps> = ({ rhythm, showUpcoming
     setRunning(true);
     const plan: RowState[] = ready.slice(0, slots.length).map((issue, i) => ({ n: issue.n, name: issue.name, at: slots[i], state: 'waiting' }));
     setRows(plan);
-    // One at a time: each is its own check and publish; one that fails leaves the rest to go on.
+    // One at a time: each is its own check and publish; one that fails leaves the rest to go on. A handmade book goes out
+    // from its own Share sheet instead, and gives its slot to the next issue.
+    let slot = 0;
     for (let i = 0; i < plan.length; i += 1) {
       const issue = ready[i];
+      const at = slots[slot];
+      plan[i] = { ...plan[i], at };
       try {
-        await publish(issue.projectId, { visibility, releaseAt: plan[i].at, releaseTz: zone });
+        await publish(issue.projectId, { visibility, releaseAt: at, releaseTz: zone, fromCollection: true });
         plan[i] = { ...plan[i], state: 'done' };
+        slot += 1;
       } catch (err) {
-        plan[i] = { ...plan[i], state: 'failed', why: (err as Error)?.message || 'It didn’t publish. Try it from its own Share sheet.' };
+        const handmade = (err as { code?: unknown })?.code === 'HANDMADE';
+        plan[i] = { ...plan[i], state: 'failed', why: handmade ? HANDMADE_WORDS : (err as Error)?.message || 'It didn’t publish. Try it from its own Share sheet.' };
+        if (!handmade) slot += 1;
       }
+      // The issues still waiting move up to the slots left.
+      for (let j = i + 1; j < plan.length; j += 1) if (plan[j].state === 'waiting' && slots[slot + j - i - 1] !== undefined) plan[j] = { ...plan[j], at: slots[slot + j - i - 1] };
       setRows([...plan]);
     }
     setRunning(false);

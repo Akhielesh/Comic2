@@ -4,8 +4,8 @@
 // guide, the cover and card designers) on the allowance (prices as a share of the usage) and on an own key (dollars);
 // "Who can read it?" as an adult, a family link and a kid see it; the kids' "Pick your favourite picture"; the published
 // moment; and the Director's release look card with its Undo. PUB-5 "Out on Friday": the When step (an adult, and a
-// kid's day chips), a scheduled link's Release row, a series' rhythm, the Coming soon page and the Library's Coming
-// soon card, on a fixed Friday morning in London.
+// kid's day chips), the published moment after a scheduled publish, a scheduled link's Release row, a series' rhythm,
+// the Coming soon page and the Library's Coming soon card, on a fixed Friday morning in London.
 // Taps change the demo's own copy; nothing is sent and nothing spends.
 
 import React from 'react';
@@ -151,6 +151,9 @@ export const PublishGallery: React.FC = () => (
     </Demo>
     <Demo title="Out on Friday: When (a kid: Now and the days, no times)">
       <WhenDemo kids />
+    </Demo>
+    <Demo title="Out on Friday: the published moment after a scheduled publish">
+      <PublishedMoment view={{ ...VIEW, releaseAt: Date.now() + 7 * 86_400_000, released: false }} title="The Lantern Thief" coverUrl={art(6)} shelfColour="#c0392b" onDone={() => undefined} />
     </Demo>
     <Demo title="Out on Friday: a scheduled link’s Release row">
       <ReleaseRow view={{ releaseAt: Date.UTC(2026, 11, 11, 17), released: false }} tz={LONDON} now={FRIDAY} onReleaseNow={() => undefined} onChange={() => undefined} onCancel={() => undefined} />

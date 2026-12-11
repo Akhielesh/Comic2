@@ -11,6 +11,7 @@ import { ReleaseRow } from './ReleaseRow';
 import { WhenPicker } from './WhenPicker';
 import { statusLine } from './shareModel';
 import { ComingSoonShelf, comingSoonCardOf, type ComingSoonCard } from '../library/ComingSoonShelf';
+import { PublishedMoment } from '../publish/PublishedMoment';
 
 afterEach(cleanup);
 
@@ -58,6 +59,20 @@ describe('the When step', () => {
     const button = screen.getByRole('button', { name: 'Schedule · Sun 13 Dec, 9:00 am' });
     fireEvent.click(button);
     expect(onPublish.mock.calls[0][0]).toMatchObject({ visibility: 'unlisted', releaseAt: Date.UTC(2026, 11, 13, 9, 0), releaseTz: LONDON });
+  });
+
+  it('from 768 px a small month preview marks the chosen day and the series’ usual day (decorative: the chips say it all)', () => {
+    const sunday = Date.UTC(2026, 11, 13, 9, 0);
+    render(<WhenPicker value={sunday} onChange={() => undefined} now={NOW} tz={LONDON} rhythm={{ every: 'week', weekday: 5, hour: 17, tz: LONDON }} />);
+    const preview = document.querySelector('[data-month-preview]')!;
+    expect(preview).toHaveAttribute('aria-hidden', 'true');
+    expect(preview.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(preview.className).toMatch(/(^|\s)md:block(\s|$)/);
+    expect(preview.className).toMatch(/(^|\s)compact-h:hidden(\s|$)/);
+    expect(preview).toHaveTextContent('December 2026');
+    expect(preview.querySelector('[data-chosen]')).toHaveTextContent('13');
+    // Friday the 11th is today, before 5 pm: the usual day is today's 5 pm slot.
+    expect(preview.querySelector('[data-day="11"]')!.className).toMatch(/decoration-dotted/);
   });
 
   it('a kid gets Now and the days: no Tonight, no times, no pickers', () => {
@@ -108,6 +123,24 @@ describe('a scheduled link in the Share sheet', () => {
     const view = { slug: 'AbCdEfGhIjKlMnOpQ', status: 'live', visibility: 'unlisted', releaseAt: at } as unknown as PublicationOwnerView;
     expect(statusLine(view, null, NOW, LONDON).label).toBe('Scheduled · Fri 5:00 pm · Link only');
     expect(statusLine(view, null, at + 1, LONDON).label).toBe('Published · Link only');
+  });
+});
+
+describe('the published moment after a scheduled publish', () => {
+  const live = (over: Partial<PublicationOwnerView>): PublicationOwnerView =>
+    readyView({ status: 'live', visibility: 'public', slug: 'AbCdEfGhIjKlMnOpQ', url: 'https://comics.dreamstreamstudio.ai/c/AbCdEfGhIjKlMnOpQ', ...over });
+
+  it('says when it comes out and that the link shows Coming soon until then, never that it is in the Library', () => {
+    const at = Date.now() + 7 * 86_400_000;
+    const { unmount } = render(<PublishedMoment view={live({ releaseAt: at, released: false })} title="Moon Pirates" onDone={() => undefined} />);
+    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent(/^Scheduled · \w{3} \d{1,2} \w{3}, \d{1,2}:\d{2} (am|pm)/);
+    expect(screen.getByText(/Until then the link shows a Coming soon page.*joins the Library when it comes out\. Share it now\./)).toBeInTheDocument();
+    expect(screen.queryByText('It’s in the Library')).toBeNull();
+    expect(screen.queryByText(/Anyone you send the link to can read it/)).toBeNull();
+    unmount();
+    // Out already (or never scheduled): the usual moment.
+    render(<PublishedMoment view={live({ releaseAt: Date.now() - 1000, released: true })} title="Moon Pirates" onDone={() => undefined} />);
+    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('It’s in the Library');
   });
 });
 
@@ -172,6 +205,41 @@ describe('a series’ rhythm (Release one a week)', () => {
     expect(screen.getByText(/Issue 2 · Scheduled · Fri 5:00 pm/)).toBeInTheDocument();
     expect(screen.getByText(/Issue 3 · Page 2 didn’t pass the check\./)).toBeInTheDocument();
     expect(screen.getByText(/Issue 4 · Scheduled · Fri 25 Dec, 5:00 pm/)).toBeInTheDocument();
+  });
+
+  it('a handmade issue is never published from here (the batch flag lets the server refuse it); the next issue takes its slot', async () => {
+    const { SeriesRhythm, HANDMADE_WORDS } = await import('../sets/SeriesRhythm');
+    const publish = vi.fn(async (id: string, _request: { releaseAt?: number | null; fromCollection?: true }) => {
+      if (id === 'hm') throw Object.assign(new Error('A handmade book is published from its own Share sheet.'), { code: 'HANDMADE', status: 409 });
+      return null;
+    });
+    const onDone = vi.fn();
+    render(
+      <SeriesRhythm
+        rhythm={{ every: 'week', weekday: 5, hour: 17, tz: LONDON }}
+        showUpcoming
+        ready={[
+          { projectId: 'hm', n: 2, name: 'Our book' },
+          { projectId: 'c', n: 3, name: 'Three' }
+        ]}
+        visibility="public"
+        tz={LONDON}
+        now={NOW}
+        onRhythm={() => undefined}
+        onShowUpcoming={() => undefined}
+        publish={publish}
+        onDone={onDone}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Release one a week' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(publish.mock.calls.every((c) => c[1].fromCollection === true)).toBe(true);
+    expect(publish.mock.calls.map((c) => [c[0], c[1].releaseAt])).toEqual([
+      ['hm', Date.UTC(2026, 11, 11, 17)],
+      ['c', Date.UTC(2026, 11, 11, 17)]
+    ]);
+    expect(screen.getByText(`Issue 2 · ${HANDMADE_WORDS}`)).toBeInTheDocument();
+    expect(screen.getByText(/Issue 3 · Scheduled · Fri 5:00 pm/)).toBeInTheDocument();
   });
 
   it('turning the rhythm off and hiding issues still to come go through the callbacks', async () => {

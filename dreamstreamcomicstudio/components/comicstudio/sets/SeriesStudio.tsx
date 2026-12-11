@@ -120,6 +120,15 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
       setView(await publish(doc.id, { visibility: to }));
     }, live ? 'The series page is updated.' : 'The series page is live.');
 
+  // PUB-5: "Show issues still to come" is part of the live series page: once the choice is saved, a live page is
+  // published again at the visibility it has (its readers see the change); an unpublished one takes it on its first publish.
+  const showUpcoming = async (on: boolean) => {
+    await studio.patch([{ op: 'collection', patch: { showUpcoming: on } }]);
+    if (!live || !view) return;
+    await studio.whenSaved?.();
+    await publishPage(view.visibility === 'public' ? 'public' : 'unlisted');
+  };
+
   const saveWords = () => {
     const patch: { title?: string; logline?: string } = {};
     if (title.trim() && title.trim() !== doc.brief.title) patch.title = title.trim().slice(0, 120);
@@ -361,7 +370,7 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
               now={openedAt}
               disabled={busy}
               onRhythm={(rhythm) => void studio.patch([{ op: 'collection', patch: { rhythm } }])}
-              onShowUpcoming={(on) => void studio.patch([{ op: 'collection', patch: { showUpcoming: on } }])}
+              onShowUpcoming={(on) => void showUpcoming(on)}
               publish={publish}
               onDone={() => void studio.refresh()}
             />
