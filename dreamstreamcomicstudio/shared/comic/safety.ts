@@ -4,7 +4,8 @@
 // Kids → PG, little kids → G. Everything here is pure and $0; the classifiers live server-side.
 
 import type { ComicDoc } from './doc.js';
-import { i18nOf } from './i18n.js';
+// The translation state only, never the helpers: this module rides in every page's first load (i18nState.ts).
+import { i18nOf } from './i18nState.js';
 
 export type ContentRating = 'G' | 'PG' | 'PG-13';
 export type AssessedRating = ContentRating | 'X';

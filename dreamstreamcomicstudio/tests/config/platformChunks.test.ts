@@ -69,6 +69,18 @@ const PRO_ONLY: ProOnly[] = [
 ];
 
 /**
+ * Code every page's first load does without, though the readers and the studio load it (so only the eager chunks are
+ * scanned, not the reader's). The translation helpers and the language registry (shared/comic/i18n.ts, languages.ts):
+ * the publish text check in shared/comic/safety.ts, which every page loads through services/db.ts, reads a comic's
+ * editions through shared/comic/i18nState.ts instead. The fast-lane release (the resume coordinator joining the entry)
+ * found the registry riding in through safety.ts. Markers: a translation-check sentence from i18n.ts and the Arabic
+ * typography hint from languages.ts, each in no other client module.
+ */
+const LAZY_ONLY: ProOnly[] = [
+  { name: 'translation helpers and the language registry', markers: ['This language has not been added yet.', 'Use the Arabic comma'] },
+];
+
+/**
  * The first-load ceiling per HTML entry: the gzip -9 bytes of its module scripts, modulepreloads and their static imports
  * (what every visitor pays before first paint, the public share reader and the comics landing included). S2b grew the
  * site entry from 279,251 B (99b870c4) to 303,837 B (the S2b integration): tailwind-merge and 17 components/ds modules
@@ -227,6 +239,15 @@ describe('platform renderers stay out of the entry chunk (real build)', () => {
         const scanned = [...new Set([...eager, ...reader])];
         for (const marker of pro.markers) {
           expect(scanned.filter((c) => read(c).includes(marker)), `"${marker}" (${pro.name}) is in the reader or an eagerly loaded chunk`).toEqual([]);
+        }
+      });
+    }
+
+    for (const l of LAZY_ONLY) {
+      it(`${l.name}: never in an eagerly loaded chunk, and in a lazy one`, () => {
+        for (const marker of l.markers) {
+          expect([...eager].filter((c) => read(c).includes(marker)), `"${marker}" (${l.name}) is in an eagerly loaded chunk`).toEqual([]);
+          expect(lazy.filter((c) => read(c).includes(marker)).length, `"${marker}" (${l.name}) is in no lazy chunk: the marker vanished or moved`).toBeGreaterThan(0);
         }
       });
     }

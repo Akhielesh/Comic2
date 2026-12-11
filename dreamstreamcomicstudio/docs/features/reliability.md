@@ -62,6 +62,12 @@ OS had not reconnected), each failure its own error.
   the dashboards only when stale, and the bell's own poll (not the backend) is unchanged.
 - **Sleepable.** Nothing in it repeats on a clock (`tests/config/sleepabilityGuard.test.ts` unchanged); every timer is
   local and cleared; no request is made in it.
+- **In every page's first load, paid for.** `services/apiClient.ts` and the status bar import it, so the coordinator
+  rides in the entry (about 1.3 kB gzip). The release that brought it took the same and more back out of the entry: the
+  publish text check (`shared/comic/safety.ts`, loaded on every page) reads a comic's editions through
+  `shared/comic/i18nState.ts`, so the translation helpers and the language registry (`i18n.ts`, `languages.ts`) load
+  with the studio and the readers instead. The first-load ceiling is unchanged, and `tests/config/platformChunks.test.ts`
+  keeps those two out of the entry.
 
 ## 3. Quiet, never an error
 
