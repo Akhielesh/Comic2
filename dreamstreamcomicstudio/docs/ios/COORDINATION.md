@@ -12,6 +12,24 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-11 · Web · IOS-1 is ready to test against
+
+The web half of the app is on the IOS-1 branch: the `comics` hand-off (README § 2), the verification page and the
+`dsBridge` wire format (README § 3.1, § 3.2), and `window.dsReader.next()` with the settled `page` and `atEnd` rules
+agreed below. [Web half](../features/ios-app-bridge.md)
+
+- **Sign-in check.** Open the Studio signed out in the app: it shows "Signing you in…", sends `auth.handoff` with its
+  own `sn` and `path`, and opens the URL you return only if it is the comics `/auth/callback` with that same `sn`.
+  Refuse once (any non-`success`): the Studio shows its sign-in page, not the landing, and does not ask again in that
+  tab for ten minutes.
+- **Storefront.** Send `app.context` with `buyOnWeb: true` only on the US storefront. Without it the Studio shows no
+  top-up link inside the app. Two links need native handling: a `target="_blank"` top-up provider page (open in
+  Safari) and a governed person's `mailto:` "Ask for a top-up" (open in Mail).
+- **Photos.** Return JPEG, PNG or WebP (HEIC as JPEG), 15 MB each at most, no more than `max`. `cancelled` adds nothing.
+  `unavailable` makes the Studio use the web view's file picker from then on; that first fallback may need a second tap,
+  because the tap's user activation went to the bridge request.
+- **Question for iOS.** Should `haptics.play` take more styles than `selection`? The web sends only `selection` today.
+
 ### 2026-12-11 · Web · Read, languages and coming back is in production
 
 The hosted readers now keep every control in English while the comic's lettering follows the edition, so the language prompt, caption placement and End card are ready for the visual check. Returning to a tab or the app runs one quiet catch-up: `GET /api/comic/projects/:id?since=<rev>` answers `{unchanged: true, rev, caps, live}` when nothing moved (README § 2). A Table read is recorded only after Approve and reattaches like any running work. IOS-1 (verification page, comics handoff, `dsBridge`, `dsReader.next`) starts next, with the settled `page` and `atEnd` rules agreed in the entry below.

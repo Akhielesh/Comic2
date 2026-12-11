@@ -47,6 +47,16 @@ These are product rules, not web details. An iOS build that breaks one does not 
   other answer is the full project, as before. Read it once on return, never on a timer.
 - **Comic documents:** the shapes are in `shared/comic/doc.ts` and its neighbours. Treat unknown fields as opaque and
   send back what you received: the web app adds fields often, and older comics lack newer ones.
+- **Signing the web Studio in (`comics` hand-off):** `POST /api/auth/handoff` with the native bearer token, no `Origin`
+  header, and `{"to":"comics","path":"<Studio path>","sn":"<the Studio's nonce>"}` answers `{ok:true,url}` with
+  `https://comics.dreamstreamstudio.ai/auth/callback?token_hash=…&type=magiclink&next=<path>&sn=<nonce>`. The origin is a
+  constant and the destination works whatever the Stream host switch says. `path` is one of `/`,
+  `/?view=dashboard`, `/?view=gallery`, `/?view=settings` or `/?view=studio&id=<uuid>` (empty means `/`); anything else
+  answers 400 `invalid_path`. It is the caller's own account only, 10 a minute per account, `no-store`, and the token
+  and URL are never logged. Errors: 401 `not_signed_in`, 400 `no_email` / `invalid_input` / `invalid_path`, 403
+  `forbidden_origin` (a browser Origin that is not ours), 409 `account_mismatch`, 429 (rate limit), 502
+  `handoff_failed` and 503 `unavailable` when the link cannot be made. Treat every error as "show the Studio's own
+  sign-in". The route is `server/src/routes/authHandoff.ts`; the path allowlist is `shared/comicsHandoff.ts`.
 
 ## 3. The app's shape (decided by the owner on 2026-12-10)
 
@@ -75,6 +85,28 @@ On the first-party Studio main frame, each request carries an ID and completes o
 | `share.open` | Present the system share sheet. |
 | `app.context` | Identify the embedded Studio so web can adapt its controls and open eligible US purchases in Safari. |
 
+**Wire format (shipped in IOS-1).** The handler is `dsBridge`, registered as a `WKScriptMessageHandlerWithReply`. The
+page posts `{v:1, id, type, ...payload}`; the reply is `{v:1, id, status, ...data}` with the request's `id`. A reply
+that is not a Promise, a rejection, another shape or another `id` counts as `unavailable`, as does no reply before the
+page's own deadline (3 s for `bridge.hello` and `app.context`, 2 s for `haptics.play`, 30 s for `auth.handoff`, 2 min
+for `mic.request`, 10 min for `media.pick` and `share.open`). The page says `bridge.hello` once per load and reads
+`app.context` once if offered; an action that answers `unavailable` is not asked again on that page. Pages under `/c/`
+and `/share/` never post to `dsBridge`.
+
+| Message | Page sends | App replies with `success` |
+| --- | --- | --- |
+| `bridge.hello` | `version: 1`, `actions` (the seven it knows) | `version: 1`, `actions` (those this build serves) |
+| `app.context` | nothing | `surface` (`studio` or `reader`), `buyOnWeb` (true only where the storefront allows buying on the web) |
+| `auth.handoff` | `sn`, `path` | `url` (the `comics` hand-off URL, § 2) |
+| `media.pick` | `source` (`library` or `camera`), `max` (1 to 20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` in base64; HEIC sent as JPEG; 15 MB each at most |
+| `mic.request` | nothing | nothing (`denied` when the person said no) |
+| `haptics.play` | `style: "selection"` | nothing |
+| `share.open` | `title`, `url`, optional `text` | nothing (`cancelled` when dismissed) |
+
+Links the Studio opens with `target="_blank"` (a top-up provider page) and `mailto:` links (a governed person's "Ask
+for a top-up") need the app to hand them to Safari and Mail. With `buyOnWeb` false or no `app.context`, the Studio shows
+no top-up link at all. The web half is described in [features/ios-app-bridge.md](../features/ios-app-bridge.md).
+
 **Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff.
 
 **Foreground recovery.** The embedded Studio owns its stream while visible. For a native progress screen, restore the last state and read the project once on foreground. If work is live, use `URLSession.bytes(for:)` to consume server-sent events from `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Treat background cancellation as normal and leave the original action running. Acceptance check: background during an approved draw, return, and see the same draw finish with one charge.
@@ -94,9 +126,20 @@ Web plans to ship the verification page, comics session handoff, Studio bridge c
 | Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
 | User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
 
-Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+The page is served as-is (with or without `.html`, never redirected or rebranded) under its own enforced CSP: scripts
+from itself and `https://challenges.cloudflare.com`, frames and connections to that host only, no framing. Any other
+`action` shows a plain line and posts nothing. A page without its site key posts `error:"failed"` once. The page keeps
+no storage, no analytics and no globals of its own, and never logs the token.
 
-**Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
+Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 hides Google sign-in inside
+the app from the presence of the `dsBridge` handler alone (known at once, so the button never flashes), not from
+`app.context`. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+
+**Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. IOS-1 defines
+`window.dsReader` only on `/c/<slug>` (never `/c/<slug>/embed`) when `dsBridge` is present. On the cover card, `next()`
+opens the reader on the page itself on its cover and answers `page: 0`; while the language question is up it answers
+`busy`; before the comic has loaded it answers `loading`. A turn that does not land within 5 s answers `busy`; a
+scrolling reader (Scroll, webtoon) answers from where the scroll comes to rest. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
