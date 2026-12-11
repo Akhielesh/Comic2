@@ -94,7 +94,8 @@ import {
 import type { DockTabId, ProDrawerId } from '../editor/ProWorkspace';
 import { TOOL_LINE_KIND, isEditableTarget, isLetteringTool, selectionHoldsArrows, shellShortcut, type ProTool } from '../editor/keys';
 import type { StudioSelection } from '../types';
-import { dirOf, languageSpec } from '../../../shared/comic/languages';
+import { dirOf } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import type { StudioController } from '../types';
 import { ModalPortal } from '../../modals/ModalPortal';
 import { useDialogA11y } from '../../studio/kit/useDialogA11y';
@@ -361,7 +362,7 @@ const resetAllLetteringOps = (doc: ComicDoc): DocOp[] => {
   return ops;
 };
 
-const languageLabel = (code: string): string => languageSpec(code)?.english || code;
+const languageLabel = (code: string): string => languageName(code);
 const devicePixelRatioNow = (): number => (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio || 1 : 1);
 
 // ── Mark-up layer ────────────────────────────────────────────────────────────

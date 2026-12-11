@@ -64,6 +64,12 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   directorDraft: 'excluded',
   // A plan of work is a forward-only record of approved spending: a restore never rewinds it.
   workPlan: 'excluded',
+  // The Director turn under way or the last that stopped part-way (RES-1): bookkeeping, never rewound.
+  lastTurn: 'excluded',
+  // The Table read is the owner's recordings and cast (TR-1): forward-only, a restore never rewinds it.
+  tableRead: 'excluded',
+  // A publication snapshot's copies of the cast's recordings (TR-1): never in a live doc, never rewound.
+  castAudio: 'excluded',
   id: 'excluded',
   createdAt: 'excluded',
   updatedAt: 'excluded',

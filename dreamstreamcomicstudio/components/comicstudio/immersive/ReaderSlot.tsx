@@ -184,6 +184,8 @@ export interface SlotContentProps {
   onImageError?: () => void;
   onExpired?: () => void;
   dedication?: string;
+  /** The language the dedication is written in (the comic's own words, never translated: its source language). */
+  dedicationLang?: string;
   endCard?: React.ReactNode;
   /** Reduced motion: the stand-in → page swap is instant. */
   reduced?: boolean;
@@ -342,7 +344,7 @@ const PlateContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, 
 
 /** What a slot shows (memoized: it only re-renders when its own inputs change). */
 export const SlotContentView = memo<SlotContentProps>((props) => {
-  const { content, items, dedication, endCard } = props;
+  const { content, items, dedication, dedicationLang, endCard } = props;
   if (content.kind === 'item') {
     const item = items[content.index];
     if (!item) return null;
@@ -354,7 +356,7 @@ export const SlotContentView = memo<SlotContentProps>((props) => {
       <div className="absolute inset-0" style={{ background: ENDPAPER_BG }} data-testid={`endpaper-${content.side}`}>
         {content.side === 'front' && dedication && (
           <div className="absolute inset-x-[12%] top-[38%] text-center">
-            <p className="font-serif text-[clamp(12px,2.2vmin,20px)] italic leading-relaxed text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{dedication}</p>
+            <p lang={dedicationLang} dir="auto" className="font-serif text-[clamp(12px,2.2vmin,20px)] italic leading-relaxed text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{dedication}</p>
           </div>
         )}
       </div>

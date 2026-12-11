@@ -683,7 +683,7 @@ describe('PageEditor — editing a translated edition (i18n.md §10.2)', () => {
   it('the language switch edits Telugu: banner, edition_balloon drags, translation typing; the original is never touched', () => {
     const { studio } = openAt(null, withTelugu());
     const sw = screen.getByRole('radiogroup', { name: 'Edit which language' });
-    fireEvent.click(within(sw).getByRole('radio', { name: /తెలుగు/ }));
+    fireEvent.click(within(sw).getByRole('radio', { name: /Telugu/ }));
     expect(screen.getByTestId('edition-banner')).toHaveTextContent('Editing the Telugu edition. The art is shared by every language.');
     // The stage letters the translation.
     expect(hitOf('pg_1_l2').getAttribute('aria-label')).toContain('పదండి!');
@@ -705,7 +705,7 @@ describe('PageEditor — editing a translated edition (i18n.md §10.2)', () => {
 
   it('adding a line in an edition explains that new lines start in the original; Duplicate/Delete are off there', () => {
     const { studio } = openAt(null, withTelugu());
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /తెలుగు/ }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /Telugu/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Add speech balloon' }));
     expect(screen.getByText(/New lines start in the original \(English\)/)).toBeInTheDocument();
     fireEvent.contextMenu(hitOf('pg_1_l2'), { clientX: 5, clientY: 5 });
@@ -721,7 +721,7 @@ describe('PageEditor — editing a translated edition (i18n.md §10.2)', () => {
     const doc = withTelugu();
     doc.pages[0].panels.flatMap((p) => p.lines).find((l) => l.id === 'pg_1_l1')!.noTranslate = true;
     const { studio } = openAt(null, doc);
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /తెలుగు/ }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /Telugu/ }));
     fireEvent.contextMenu(hitOf('pg_1_l1'), { clientX: 5, clientY: 5 });
     const item = within(screen.getByRole('menu')).getByRole('menuitem', { name: /Edit translation/ });
     expect(item).toBeDisabled();

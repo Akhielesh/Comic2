@@ -128,6 +128,22 @@ describe('GET /api/comic/public/s/:slug (edge, never the container)', () => {
     warn.mockRestore();
   });
 
+  it('Readers hear the cast: a snapshot’s published recordings get public URLs too; a recording outside the prefix fails closed', async () => {
+    const clip = `pub/${KEY}/audio-0123456789ab.wav`;
+    stubFetch((name) => (name === 'comic_public_payload' ? { publication: publication(), doc: { ...snapshot(), castAudio: { editions: { en: { pg_1_l1: { path: clip, ms: 900 } } } } } } : null));
+    const body = await (await call(`/api/comic/public/s/${SLUG}`)).json();
+    expect(body.urls[clip]).toBe(`${SUPA}/storage/v1/object/public/comic-assets/${clip}`);
+    expect(body.doc.castAudio.editions.en.pg_1_l1.path).toBe(clip);
+    vi.unstubAllGlobals();
+    // A snapshot without recordings (the author never turned it on): no audio URL at all.
+    stubFetch(() => ({ publication: publication(), doc: snapshot() }));
+    expect(Object.keys((await (await call(`/api/comic/public/s/${SLUG}`)).json()).urls).some((p) => p.endsWith('.wav'))).toBe(false);
+    vi.unstubAllGlobals();
+    // A recording path that leaves the publication's own lane (the owner's private audio): the whole payload is refused.
+    stubFetch(() => ({ publication: publication(), doc: { ...snapshot(), castAudio: { editions: { en: { pg_1_l1: { path: 'u/user-1/p/proj/audio/x.wav', ms: 900 } } } } } }));
+    expect((await call(`/api/comic/public/s/${SLUG}`)).status).toBe(404);
+  });
+
   it('fails closed when a snapshot path leaves the publication prefix (a u/ path, another key, traversal)', async () => {
     for (const bad of [`u/user-1/p/proj/img/x.webp`, `pub/${'Z'.repeat(22)}/page-0123456789ab.webp`, `pub/${KEY}/../x.webp`]) {
       stubFetch(() => ({ publication: publication(), doc: snapshot(bad) }));

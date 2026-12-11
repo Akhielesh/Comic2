@@ -2,14 +2,14 @@
 // colour, the title, logline, "by …", page count and reading direction, then **Read** (the immersive
 // reader with its cover intro). It paints instantly from the server-injected boot card, before the comic itself arrives.
 // The room is the same in both themes (like the immersive reader), so its ink is fixed white.
-// Its words come in the reader's language (`labels`, from readerStrings; English when absent) and the card declares that
-// language and its direction (`chromeLang`: an Arabic or Urdu card reads right to left, so "صُنعت باستخدام Comic Studio"
-// keeps its order); the title and logline declare the language they are written in (`lang`), so a screen reader reads
-// each in the right voice.
+// Its words are the app's (readerStrings `appT`: English, owner decision 24), whatever edition the reader chose; the
+// title and logline are the comic's own and declare the language they are written in (`lang`), so a screen reader reads
+// each in the right voice. The language choice names each edition in English first, its own name beside it.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Rows3, Sparkles } from 'lucide-react';
 import { dirOf } from '../../../shared/comic/languages';
+import { appT } from '../i18n/readerStrings';
 import type { ContentRating } from '../../../shared/comic/safety';
 import { FONT_DISPLAY, ON_ACCENT_TEXT } from '../../chat/studioDesign';
 import { RatingBadge } from '../safety/RatingBadge';
@@ -22,9 +22,9 @@ export interface ReaderCoverCardProps {
   /** Public creator name (only when the author chose to show it). */
   creator?: string;
   coverUrl?: string;
-  /** The cover's own description; without it the image is named by `labels.coverOf` in the chrome's language. */
+  /** The cover's own description; without it the image is named "Cover of {title}". */
   coverAlt?: string;
-  /** The language `coverAlt` is written in (a BCP 47 tag) when it is not the chrome's: the image says so. */
+  /** The language `coverAlt` is written in (a BCP 47 tag) when it is not the app's: the image says so. */
   coverAltLang?: string;
   fallbackCoverUrl?: string;
   /** Cover width / height. */
@@ -43,20 +43,6 @@ export interface ReaderCoverCardProps {
   onReadHere?(): void;
   /** Footer call to action (hidden in embeds). */
   cta?: { label: string; href: string };
-  labels?: {
-    read?: string;
-    readHere?: string;
-    opening?: string;
-    readsRightToLeft?: string;
-    chooseLanguage?: string;
-    byCreator?: (name: string) => string;
-    pageCount?: (n: number) => string;
-    coverOf?: (title: string) => string;
-    loadingCover?: string;
-    coverUnavailable?: string;
-  };
-  /** The reading language the card's own words are in (its lang and direction). */
-  chromeLang?: string;
   /** The language the title is written in (the edition's, or the source's when the edition kept it). */
   lang?: string;
   /** The logline's language, when it differs from the title's. */
@@ -100,11 +86,9 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
   onRead,
   onReadHere,
   cta,
-  labels,
   onCoverReady,
   onReadingIntent,
   onCoverError,
-  chromeLang,
   lang,
   loglineLang
 }) => {
@@ -118,16 +102,15 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
     if (!loading && (!visibleCover || (img?.complete && img.naturalWidth > 0))) onCoverReady?.();
   }, [loading, onCoverReady, visibleCover]);
   const meta = [
-    creator ? labels?.byCreator?.(creator) || `by ${creator}` : null,
+    creator ? appT('byCreator', { name: creator }) : null,
     kindLabel || null,
-    typeof pageCount === 'number' && pageCount > 0 ? labels?.pageCount?.(pageCount) || `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}` : null,
-    rtl ? labels?.readsRightToLeft || 'Reads right to left' : null
+    typeof pageCount === 'number' && pageCount > 0 ? (pageCount === 1 ? appT('onePage') : appT('pageCount', { n: pageCount })) : null,
+    rtl ? appT('readsRightToLeft') : null
   ].filter(Boolean) as string[];
   return (
     <section
       data-testid="reader-cover-card"
       aria-label={title}
-      {...langOf(chromeLang)}
       className="reader-cover-card relative flex min-h-full w-full flex-col items-center justify-center overflow-hidden px-4 py-6 text-white"
       style={{ background: roomBackground(themeColor) }}
     >
@@ -141,7 +124,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
             <img
               ref={coverImage}
               src={visibleCover}
-              alt={coverAlt || labels?.coverOf?.(title) || `Cover of ${title}`}
+              alt={coverAlt || appT('coverOf', { title })}
               {...(coverAlt ? langOf(coverAltLang) : {})}
               className="absolute inset-0 h-full w-full object-cover"
               decoding="async"
@@ -153,7 +136,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
               }}
             />
           ) : (
-            <div className="absolute inset-0 grid place-items-center text-white/50" role="img" aria-label={loading ? labels?.loadingCover || 'Loading cover' : labels?.coverUnavailable || 'Cover unavailable'}>
+            <div className="absolute inset-0 grid place-items-center text-white/50" role="img" aria-label={loading ? appT('loadingCover') : appT('coverUnavailable')}>
               <BookOpen className="size-7" aria-hidden />
             </div>
           )}
@@ -182,14 +165,17 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
           </div>
           {languageChoice && (
             <label className="flex w-full max-w-64 flex-col gap-1.5 text-start text-[13px] font-medium text-white/90">
-              {labels?.chooseLanguage || 'Choose a language'}
+              {appT('chooseLanguage')}
               <select
                 value={languageChoice.current}
                 onChange={(event) => languageChoice.onChange(event.currentTarget.value)}
                 className="min-h-11 w-full rounded-xl border border-white/30 bg-[var(--ds-reader-room)] px-3 text-[16px] text-white outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-accent)]"
               >
+                {/* English first, the language's own name beside it (an <option> holds text only, so it is not tagged). */}
                 {languageChoice.options.map(({ code, label, native }) => (
-                  <option key={code} value={code} lang={code} dir={dirOf(code)}>{native && native !== label ? `${native} (${label})` : label}</option>
+                  <option key={code} value={code}>
+                    {native ? `${label} (${native})` : label}
+                  </option>
                 ))}
               </select>
             </label>
@@ -204,7 +190,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
               aria-busy={loading || undefined}
               className={`${BTN} bg-[var(--ds-accent)] ${ON_ACCENT_TEXT} hover:bg-[var(--ds-accent-hover)]`}
             >
-              <BookOpen className="h-4 w-4" aria-hidden /> {loading ? labels?.opening || 'Opening…' : labels?.read || 'Read'}
+              <BookOpen className="h-4 w-4" aria-hidden /> {loading ? appT('opening') : appT('startReading')}
             </button>
           </div>
           {onReadHere && (
@@ -216,7 +202,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
               disabled={loading}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-[13px] text-white/75 underline-offset-4 outline-none hover:text-white hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ds-accent)] disabled:opacity-50"
             >
-              <Rows3 className="h-3.5 w-3.5" aria-hidden /> {labels?.readHere || 'Read on this page'}
+              <Rows3 className="h-3.5 w-3.5" aria-hidden /> {appT('readHere')}
             </button>
           )}
         </div>

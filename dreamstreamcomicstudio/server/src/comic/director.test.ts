@@ -741,7 +741,9 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     const reply = session.doc.conversation[session.doc.conversation.length - 1];
     expect(reply.role).toBe('assistant');
     expect(reply.text).toBe("Sorry — I couldn't finish that just now. Try again in a moment.");
-    expect(reply.nextSteps).toEqual([{ label: 'Try again', say: 'hello there' }]);
+    // RES-1: the chip continues the turn that broke (resume: true), and the comic records it as failed.
+    expect(reply.nextSteps).toEqual([{ label: 'Try again', say: 'hello there', resume: true }]);
+    expect(session.doc.lastTurn).toMatchObject({ status: 'failed', text: 'hello there' });
     const s2 = newSession(doc);
     await runDirectorTurn(testContext(s2, { llm: scriptedLlm({ director: [{ text: 'Hi!' }] }) }), { text: 'hello', attachments: [] });
     expect(s2.doc.conversation[s2.doc.conversation.length - 1].text).toBe('Hi!');
@@ -826,7 +828,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await runDirectorTurn(testContext(session, { llm: scriptedLlm({ director: [new StudioError('TIMEOUT', 'The director took too long to answer.')] }) }), { text: 'hello', attachments: [] });
     const reply = session.doc.conversation[1];
     expect(reply.text).toMatch(/^Sorry — I couldn't finish that just now\./);
-    expect(reply.nextSteps).toEqual([{ label: 'Try again', say: 'hello' }]);
+    expect(reply.nextSteps).toEqual([{ label: 'Try again', say: 'hello', resume: true }]);
   });
 
   it('a used-up allowance is said in the reply itself, with no "try again in a moment" and no Try-again chip', async () => {

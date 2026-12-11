@@ -9,7 +9,7 @@ import type { ComicDoc, Page } from '../../../../shared/comic/doc';
 import type { LetterPlan } from '../../../../shared/comic/lettering/layout';
 import { aspectRatioOf } from '../../../../shared/comic/models';
 import { IN_ART_LETTERING_NOTE } from '../../../../shared/comic/pro/types';
-import { languageSpec } from '../../../../shared/comic/languages';
+import { languageName } from '../../../../shared/appLanguage';
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../../shared/comic/lettering/style';
 import { cn } from '../../../../lib/utils';
 import { INK, MUTED, OVERLINE, RADIUS_CONTROL } from '../../../chat/studioDesign';
@@ -38,7 +38,7 @@ export function pageFacts(doc: ComicDoc, page: Page): { label: string; value: st
     { label: 'Page', value: `${page.n} of ${doc.pages.length}` },
     { label: 'Panels', value: String(page.panels.length) },
     { label: 'Lines', value: `${spoken.length}${placed ? ` · ${placed} with a set position` : ''}` },
-    { label: 'Language', value: languageSpec(doc.format?.language || 'en')?.english ?? (doc.format?.language || 'en') },
+    { label: 'Language', value: languageName(doc.format?.language || 'en') },
     { label: 'Lettering', value: doc.format?.lettering === 'overlay' ? preset : 'Drawn into the art' }
   ];
   if (ratio && aspectRatioOf(ratio) > 0) facts.push({ label: 'Shape', value: ratio });

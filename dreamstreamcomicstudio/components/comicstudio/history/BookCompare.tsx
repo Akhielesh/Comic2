@@ -18,7 +18,7 @@ import type { CompareRef, PageDiff, RestoreScope } from '../../../shared/comic/h
 import { FOCUS_RING, RADIUS_CONTROL } from '../../chat/studioDesign';
 import { useCostFormat } from '../conversation/cost';
 import { modelName } from '../timeline/bookModel';
-import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { languageChips, languageScope, restorableId, scopeThing, sideLabel, STALE_CHECK_SCOPES, staleConfirmText, staleImpact, whenText, type RestoreFollowUp } from './historyModel';
 import { LanguageChips } from './LanguageChips';
 import { PageCompare } from './PageCompare';
@@ -150,7 +150,7 @@ export const BookCompare: React.FC<BookCompareProps> = ({ studio, a, b = 'now', 
     const n = e.lineIds.length;
     others.push({
       key: `ed:${e.lang}`,
-      title: languageSpec(e.lang)?.english || e.lang,
+      title: languageName(e.lang),
       detail: e.status === 'removed' ? 'Removed since then' : n ? `${n} translated ${n === 1 ? 'line differs' : 'lines differ'}` : 'Changed',
       scope: languageScope(e.lang)
     });

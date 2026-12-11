@@ -56,7 +56,10 @@ describe('swap_source_language', () => {
     expect(editionReadiness(d, 'en').publishable).toBe(true);
     expect(editionProgress(d, 'hi')).toMatchObject({ missing: 0, stale: 0 });
     expect(d.spend.totalUsd).toBe(0);
-    expect(d.conversation[d.conversation.length - 1].text).toContain("is now the comic's language");
+    // The message names both languages in English (owner decision 24), never in their own scripts.
+    const said = d.conversation[d.conversation.length - 1].text;
+    expect(said).toContain("Telugu is now the comic's language; English became a reviewed translation.");
+    expect(said).not.toMatch(/[\u0C00-\u0C7F]/);
   });
 
   it('an incomplete edition is refused with a quoted "translate missing" chip', async () => {

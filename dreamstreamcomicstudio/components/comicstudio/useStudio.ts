@@ -13,8 +13,14 @@
 //   - When the client may have missed changes (rev gap, broken stream) it refetches, bounded and only
 //     while needed. Nothing reads the comic on a timer: work running on the server while this tab has no
 //     stream of its own (a reload mid-render, another tab, a dropped connection) arrives through one
-//     attach stream, opened when a load says `live` work runs (fx-sleep, live-agent.md §11), and the
-//     focus / visibility / online resume reads the comic once when the person comes back.
+//     attach stream, opened when a load says `live` work runs (fx-sleep, live-agent.md §11).
+//   - Coming back (RES-1, reliability.md): the one resume coordinator (services/resume.ts) calls the studio's
+//     catch-up once per return, in its urgent lane: a conditional read (`since` the revision on screen: nothing
+//     new costs one small request and signs nothing), never while hidden or offline, retried quietly while the
+//     backend wakes (bounded), with "Reconnecting…" only after a 2 s grace and one calm message only if it truly
+//     fails. A dropped stream is never an error: it ends `lost` and the catch-up reattaches. What changed while away
+//     says so in one quiet line. The comic shows at once from what this tab last saw (live/studioSnapshot.ts), and
+//     two tabs of it stay in step with no network (live/tabSync.ts).
 //
 // v5 (contract §13.1, P1-CLIENTSTATE):
 //   - caps come from the project load (`byok` from caps; the spend-entry heuristic is only the
@@ -107,6 +113,7 @@ import type {
   StudioActOutcome,
   StudioController,
   StudioNotice,
+  StudioResumeLine,
   StudioSelection
 } from './types';
 import {
@@ -171,6 +178,11 @@ import {
 } from './messageQueue';
 import { composeInStudio } from './conversation/composerBus';
 import { unlockSpeech } from '../../services/speech';
+// --- coming back (RES-1) ---
+import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, quietRetry } from '../../services/resume';
+import { awayLine } from './live/awayLine';
+import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
+import { openTabSync, type TabSync } from './live/tabSync';
 // --- live turns: the module-scope stream registry (liveturn LT-2) ---
 import {
   begin as liveBegin,
@@ -242,6 +254,8 @@ interface OutgoingMessage {
   start?: 'simple';
   /** Words typing help fixed in it (SendOptions.fixed). */
   fixed?: number;
+  /** Try again on a reply that stopped part-way: the turn continues (SendOptions.resume, RES-1). */
+  resume?: true;
 }
 
 /** Extra state the conversation pane uses on top of the shared StudioController contract. */
@@ -363,6 +377,34 @@ const GAP_GRACE_MS = 1500;
 export const ATTACH_MAX_BREAKS = 3;
 /** Safety: clear "Stopping…" if the server never closes the streams. */
 const CANCEL_SAFETY_MS = 20_000;
+/** A catch-up still running after this long says "Reconnecting…" (quietly); a quick one says nothing (RES-1). */
+export const RECONNECT_GRACE_MS = 2000;
+/** The one calm message when the catch-up truly could not reach the studio (its quiet retries are used up). */
+export const SYNC_UNREACHABLE_COPY = "Couldn't reach the studio just now. Your comic is as you left it.";
+/**
+ * What an action whose connection dropped after the server took it hands its card (RES-1): neither done nor failed. A
+ * card that shows `error` (or falls back to its own "didn't go through" words) says this instead, and the catch-up read
+ * shows what became of it. Never a claim that nothing changed.
+ */
+export const LOST_ACTION_COPY = 'The connection dropped before the studio answered, so this may have gone through. Your comic will show it in a moment.';
+
+/** What the catch-up says when its read truly failed: one calm line, the banner offers Try again. */
+const syncFailureCopy = (e: { message: string; kind?: string; status?: number }): string =>
+  isWakeError(e) ? SYNC_UNREACHABLE_COPY : `Couldn't resync the comic. ${e.message}`;
+
+/**
+ * Which failures of a stream's request are worth another quiet try while the backend wakes (RES-1): a gateway that
+ * answered 502/503/504 never handed the request to the studio, so any stream may go again. A request that got no answer
+ * at all may have arrived, so only what is safe to send twice goes again (a patch, an attach). A stream the server had
+ * already taken (`connection_lost`) is never resent: the catch-up reads what became of it.
+ */
+const streamRetryable = (kind: StreamKind, attach: boolean) => (err: unknown): boolean => {
+  if (!isWakeError(err)) return false;
+  const e = err as { kind?: unknown; status?: unknown };
+  if (e.kind === 'connection_lost') return false;
+  if (e.status === 502 || e.status === 503 || e.status === 504) return true;
+  return kind === 'patch' || attach;
+};
 
 const IMAGE_SPEND_KINDS = new Set(['style', 'sheet', 'page', 'edit', 'cover']);
 
@@ -581,6 +623,19 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const attachingRef = useRef<string | null>(null);
   /** Attach streams that broke in a row (reset by a clean end, a new load and the person coming back). */
   const attachBreaksRef = useRef(0);
+  // --- coming back (RES-1) ---
+  /** The first read of this load has not answered yet (a recalled snapshot may be on screen meanwhile). */
+  const loadPendingRef = useRef(true);
+  /** The quiet line: reconnecting (a catch-up past its grace) or offline (showing what this tab had). */
+  const [resumeState, setResumeState] = useState<StudioResumeLine['state']>(null);
+  /** "While you were away: …" / "Updated on another device: …", once per catch-up that found something. */
+  const [away, setAway] = useState<StudioResumeLine['away']>(null);
+  /** This comic's channel to its other tabs (live/tabSync.ts). */
+  const tabSyncRef = useRef<TabSync | null>(null);
+  /** Aborted when this comic's load effect ends (unmount, another comic): ends every catch-up of it, waits included. */
+  const catchUpEndRef = useRef<AbortController | null>(null);
+  /** The first read of this comic, when the page hid before it answered: the person's return runs it again. */
+  const firstReadAgainRef = useRef<(() => Promise<void>) | null>(null);
 
   const [tab, setTabState] = useState<BoardTab>('story');
   const [focusedPageId, setFocusedPageId] = useState<string | null>(null);
@@ -710,34 +765,94 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     setPublicationLoading(false);
     setNotice(null);
     setReaderRequest(null);
+    setResumeState(null);
+    setAway(null);
+    loadPendingRef.current = true;
+    const catchUpEnd = new AbortController();
+    catchUpEndRef.current = catchUpEnd;
     dispatch({ type: 'load_start' });
+    // Coming back (RES-1): the comic as this tab last saw it shows at once, no skeleton, while the read revalidates it
+    // (the read always wins). Only for a signed-in account, and only this account's copy of this comic.
+    const recalled = accountId ? recallStudio(accountId, projectId) : null;
+    if (recalled) {
+      dispatch({ type: 'load_snapshot', doc: recalled.doc });
+      if (recalled.tab) {
+        setTabState(recalled.tab);
+        // Counts as chosen (the first-doc tab pick keeps it), but long ago (the work may still move the board).
+        manualTabAtRef.current = 1;
+      }
+    }
+    const stillHere = () => mountedRef.current && generation === generationRef.current;
+    let grace: ReturnType<typeof setTimeout> | null = null;
 
-    transportOf(depsRef.current)
-      .loadStudioProject(projectId, { signal: ctrl.signal })
-      .then(({ doc, urls, caps: loadedCaps, live }) => {
-        if (loadedCaps && mountedRef.current && generation === generationRef.current) {
-          setCaps(loadedCaps);
-          setCapsFromServer(true);
-        }
-        d({ type: 'load_success', doc, urls, now: Date.now() });
-        adoptLive(generation, loadedCaps, doc);
-        if (mountedRef.current && generation === generationRef.current) setServerLive({ generation, live });
-        // Live queue: notes this tab saved before a reload come back held ("2 notes were waiting"), never auto-sent.
-        if (mountedRef.current && generation === generationRef.current) {
-          if (liveQueueOn(loadedCaps ?? null)) {
-            const stored = readStoredQueue(projectId);
-            if (stored.length) d({ type: 'queue_restore', notes: stored });
+    // A backend waking up (a 502/503/504, or no answer yet) is tried again quietly, bounded; then a real error. Hiding
+    // ends the read and its waits (nothing reads for a page nobody sees): the person's return starts this read again.
+    const read = (): Promise<void> => {
+      // With the comic on screen, a first read that keeps waiting on a waking backend says so, quietly.
+      if (grace) clearTimeout(grace);
+      grace = recalled ? setTimeout(() => stillHere() && loadPendingRef.current && setResumeState('reconnecting'), RECONNECT_GRACE_MS) : null;
+      const firstRead = hideSignal(ctrl.signal);
+      return quietRetry(() => transportOf(depsRef.current).loadStudioProject(projectId, { signal: firstRead.signal }), { signal: firstRead.signal })
+        .then(({ doc, urls, caps: loadedCaps, live }) => {
+          if (loadedCaps && mountedRef.current && generation === generationRef.current) {
+            setCaps(loadedCaps);
+            setCapsFromServer(true);
           }
-          queueReadyRef.current = projectId;
-        }
-      })
-      .catch((err) => {
-        if (isAbortError(err)) return;
-        d({ type: 'load_error', message: toStudioApiError(err, 'project').message });
-      });
+          d({ type: 'load_success', doc, urls, now: Date.now() });
+          adoptLive(generation, loadedCaps, doc);
+          if (mountedRef.current && generation === generationRef.current) setServerLive({ generation, live });
+          // Live queue: notes this tab saved before a reload come back held ("2 notes were waiting"), never auto-sent.
+          if (mountedRef.current && generation === generationRef.current) {
+            if (liveQueueOn(loadedCaps ?? null)) {
+              const stored = readStoredQueue(projectId);
+              if (stored.length) d({ type: 'queue_restore', notes: stored });
+            }
+            queueReadyRef.current = projectId;
+          }
+        })
+        .catch((err) => {
+          if (isAbortError(err)) {
+            // The page hid before the comic came: this read waits for the person's return (the coming-back handler).
+            if (!ctrl.signal.aborted && stillHere()) firstReadAgainRef.current = read;
+            return;
+          }
+          // The calm words studioApi maps every failure to (never raw error text).
+          const mapped = toStudioApiError(err, 'project');
+          const { kind, message } = mapped;
+          // The comic is gone or no longer this person's (deleted on another device, signed out there, shared away): no
+          // copy of it stays on screen or in this tab, and the fatal screen says so.
+          const gone = kind === 'not_found' || kind === 'forbidden' || kind === 'auth';
+          if (!recalled || gone) {
+            if (recalled && accountId) forgetStudio(accountId, projectId);
+            d({ type: 'load_error', message });
+            return;
+          }
+          // The recalled comic is on screen: offline it stays, quietly; otherwise one calm line with Try again.
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            if (stillHere()) setResumeState('offline');
+            d({ type: 'refresh_error' });
+            return;
+          }
+          d({ type: 'refresh_error', message: syncFailureCopy(mapped) });
+        })
+        .finally(() => {
+          if (grace) clearTimeout(grace);
+          grace = null;
+          firstRead.dispose();
+          // Still to come (the page hid before it answered): the return reads it.
+          if (!stillHere() || firstReadAgainRef.current === read) return;
+          loadPendingRef.current = false;
+          setResumeState((cur) => (cur === 'reconnecting' ? null : cur));
+        });
+    };
+    void read();
 
     return () => {
+      if (grace) clearTimeout(grace);
+      firstReadAgainRef.current = null;
       ctrl.abort();
+      catchUpEnd.abort();
+      if (catchUpEndRef.current === catchUpEnd) catchUpEndRef.current = null;
       // Leaving this comic (unmount, or another comic in this studio): its message and action streams keep running,
       // held by the registry for the studio that shows it next; only their controllers leave this one. Patch streams
       // stay here (the unmount effect flushes them).
@@ -764,38 +879,90 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
   // ── Refresh ────────────────────────────────────────────────────────────────
 
-  const refresh = useCallback((): Promise<void> => {
+  /**
+   * The one catch-up read (RES-1, reliability.md): the person came back, a stream dropped, a revision gap. One at a time
+   * (a second caller shares it). Automatic ones never run while the page is hidden (the return reads) or offline (the
+   * line says "Offline — showing what you had", and the network coming back is a return), and ask only `since` the
+   * revision on screen. A backend waking up is tried again quietly (bounded; hiding ends it); a catch-up still running
+   * after RECONNECT_GRACE_MS says "Reconnecting…"; only a read that truly fails shows one calm message (Try again).
+   * `full` (Resync, Try again, the fatal screen, a save that may have changed what the server holds) reads the whole
+   * comic, as does any read while the mirror may differ at its own revision (StudioState.fullRead, hardRefresh). Hiding
+   * or leaving the comic ends any catch-up. `away` (a return) says what changed while the person was away.
+   */
+  const catchUp = useCallback((opts: { full?: boolean; away?: boolean } = {}): Promise<void> => {
     if (refreshPromiseRef.current) return refreshPromiseRef.current;
+    if (!opts.full) {
+      if (pageAway()) return Promise.resolve();
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (stateRef.current.base && mountedRef.current) setResumeState('offline');
+        return Promise.resolve();
+      }
+    }
     const id = projectRef.current;
-    const d = guarded(generationRef.current);
-    d({ type: 'refresh_start' });
     const generation = generationRef.current;
-    const work = transportOf(depsRef.current)
-      .loadStudioProject(id)
-      .then(({ doc, urls, caps: loadedCaps, live }) => {
-        if (loadedCaps && mountedRef.current && generation === generationRef.current) {
+    const d = guarded(generation);
+    const live = () => mountedRef.current && generation === generationRef.current;
+    const start = stateRef.current;
+    const before = start.base;
+    // `since` only when the mirror is whole at its revision: a dropped clear, an unknown op or a history rewrite leave it
+    // at the server's revision but not the server's doc, and only the whole comic mends that (StudioState.fullRead).
+    const whole = !!opts.full || start.hardRefresh || !!start.fullRead;
+    const since = !whole && before && before.id === id ? { rev: before.rev, doc: before } : undefined;
+    const ownText = start.pendingMessage?.text;
+    d({ type: 'refresh_start' });
+    // Hiding ends a catch-up (its read and its waits): nothing reads for a page nobody sees, and the next return reads
+    // again. Leaving the comic ends it too (catchUpEndRef, aborted by the load effect's cleanup).
+    const hide = hideSignal(catchUpEndRef.current?.signal);
+    let work: Promise<void> | null = null;
+    const grace = setTimeout(() => {
+      if (live() && refreshPromiseRef.current === work) setResumeState('reconnecting');
+    }, RECONNECT_GRACE_MS);
+    work = quietRetry(
+      () => transportOf(depsRef.current).loadStudioProject(id, { signal: hide.signal, ...(since ? { since } : {}) }),
+      { signal: hide.signal }
+    )
+      .then(({ doc, urls, caps: loadedCaps, live: serverLive, unchanged }) => {
+        if (loadedCaps && live()) {
           setCaps(loadedCaps);
           setCapsFromServer(true);
         }
-        d({ type: 'refresh_success', doc, urls, now: Date.now() });
+        d({ type: 'refresh_success', doc, urls, now: Date.now(), ...(serverLive ? { live: serverLive } : {}), ...(unchanged ? { unchanged } : {}) });
         // The first load failed and this is the doc arriving: take over the comic's running streams now.
         adoptLive(generation, loadedCaps, doc);
-        if (mountedRef.current && generation === generationRef.current) setServerLive({ generation, live });
+        if (!live()) return;
+        setServerLive({ generation, live: serverLive });
+        setResumeState(null);
+        if (opts.away && !unchanged) {
+          const text = awayLine(before, doc, { ownText });
+          if (text) setAway({ id: localId('away'), text });
+        }
       })
       .catch((err) => {
+        // The page hid mid-catch-up (or the view went): no error; the next return reads again, whole if this read was.
+        if (isAbortError(err)) {
+          d({ type: 'refresh_error', ...(whole ? { fullRead: true as const } : {}) });
+          return;
+        }
         const e = toStudioApiError(err, 'project');
-        const s = stateRef.current;
-        // A resync only the watched live work asked for (an attach that dropped) fails quietly: the person did nothing,
-        // and the next return (focus, visibility, online) reads the comic again.
-        const message = !s.base ? e.message : s.quietSync ? undefined : `Couldn't resync the comic. ${e.message}`;
-        d({ type: 'refresh_error', ...(message ? { message } : {}) });
+        if (typeof navigator !== 'undefined' && navigator.onLine === false && stateRef.current.base) {
+          if (live()) setResumeState('offline');
+          d({ type: 'refresh_error' });
+          return;
+        }
+        d({ type: 'refresh_error', message: stateRef.current.base ? syncFailureCopy(e) : e.message });
       })
       .finally(() => {
+        clearTimeout(grace);
+        hide.dispose();
+        if (live()) setResumeState((cur) => (cur === 'reconnecting' ? null : cur));
         if (refreshPromiseRef.current === work) refreshPromiseRef.current = null;
       });
     refreshPromiseRef.current = work;
     return work;
   }, [guarded, adoptLive]);
+
+  /** Read the whole comic again (Resync, Try again, the fatal screen), through the same quiet catch-up. */
+  const refresh = useCallback((): Promise<void> => catchUp({ full: true }), [catchUp]);
 
   // ── Streams ────────────────────────────────────────────────────────────────
 
@@ -839,10 +1006,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       let refused = false;
       let aborted = false;
       let lost = false;
+      /** It dropped without being anyone's failure (RES-1): no error line, the catch-up reads what became of it. */
+      let quietLost = false;
+      const sent = request.kind === 'attach' ? request : withTimeZone(withActionHint(request, depsRef.current), capsRef.current);
       try {
-        await transportOf(depsRef.current).streamStudio(
+        // A backend waking up is tried again quietly, bounded, and only where resending is safe (streamRetryable).
+        await quietRetry(() => transportOf(depsRef.current).streamStudio(
           projectRef.current,
-          request.kind === 'attach' ? request : withTimeZone(withActionHint(request, depsRef.current), capsRef.current),
+          sent,
           (raw) => {
             let event = raw;
             // The server can refuse inside the stream (an `error` event, then close). Its text is
@@ -860,12 +1031,15 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
               refused = true;
             }
             opts.onEvent?.(event);
+            // Other tabs of this comic hear what this tab's streams bring (live/tabSync.ts; never what they sent us).
+            if (event.type === 'ops' && typeof event.rev === 'number') tabSyncRef.current?.postBatch(event);
+            else if (event.type === 'urls') tabSyncRef.current?.postUrls(event.urls);
             // A live stream's events reach whichever studio shows the comic now (this one, a later one, or none).
             if (liveKind) liveEvent(liveKey, streamId, event);
             else d({ type: 'stream_event', streamId, event, now: Date.now() });
           },
           ctrl.signal
-        );
+        ), { signal: ctrl.signal, retryable: streamRetryable(kind, request.kind === 'attach') });
       } catch (err) {
         if (isAbortError(err)) aborted = true;
         else {
@@ -874,15 +1048,22 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           code = e.code;
           retryable = e.retryable;
           lost = e.kind === 'connection_lost';
+          // A dropped connection is normal, never an error to the person (owner decision 25): the server took the
+          // request and carries on (a Stop is the only thing that stops a turn), and the catch-up reattaches. A message
+          // whose request failed while the browser was waking up waits for that read too ("sending" until it says).
+          quietLost = lost || (kind === 'message' && isWakeError(e) && isQuiet());
         }
       } finally {
         controllersRef.current.delete(streamId);
         // An attach that broke is no failure of the person's: no error line, only `lost`, so whichever studio holds it
-        // then (this one, or one that adopted it) reads the comic once it is idle and may attach again.
-        const shown = request.kind === 'attach' ? (error ? { lost: true } : {}) : { ...(error ? { error } : {}), ...(code ? { code } : {}), ...(lost ? { lost } : {}) };
+        // then (this one, or one that adopted it) reads the comic once it is idle and may attach again. A message or
+        // action stream that dropped is the same (RES-1).
+        const quiet = request.kind === 'attach' || quietLost;
+        const shown = quiet ? (error ? { lost: true } : {}) : { ...(error ? { error } : {}), ...(code ? { code } : {}), ...(lost ? { lost } : {}) };
         if (liveKind) liveEnd(liveKey, streamId, { ...shown, aborted });
-        else d({ type: 'stream_end', streamId, ...(error ? { error } : {}), ...(code ? { code } : {}), aborted, now: Date.now() });
+        else d({ type: 'stream_end', streamId, ...(quiet ? (error ? { lost: true } : {}) : { ...(error ? { error } : {}), ...(code ? { code } : {}) }), aborted, now: Date.now() });
       }
+      if (quietLost && !aborted) return { ok: false, aborted: false, retryable: true, lost: true };
       const finalCode = error ? code : reportedCode;
       return {
         ok: !error && !aborted && !reported,
@@ -959,15 +1140,17 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(result.error ? { error: `Couldn't save your change. ${result.error}`, ...(result.code ? { code: result.code } : {}) } : {}),
       now: Date.now()
     });
+    // An aborted save, or one whose connection dropped after the server took it (RES-1), is unknown: the resync tells.
+    const unknown = result.aborted || !!result.lost;
     if (!result.ok && mountedRef.current) {
-      // A rejected edit never happened: drop its undo entry. (An aborted save is unknown — the
-      // resync below tells, and a stale entry is skipped when undone.)
-      if (!result.aborted) undoRef.current.forget(batch.filter((b) => b.recorded).map((b) => b.id));
+      // A rejected edit never happened: drop its undo entry. (An unknown save keeps it — a stale entry is skipped when
+      // undone.)
+      if (!unknown) undoRef.current.forget(batch.filter((b) => b.recorded).map((b) => b.id));
       batch.forEach((b) => b.onFailed?.(result.retryable));
     }
     batch.forEach((b) => b.resolve());
     // Don't fire a resync GET after the component is gone (unmount flushes a final batch).
-    if (mountedRef.current && (result.ok ? hasClearIntent(ops) : result.aborted)) void refresh();
+    if (mountedRef.current && (result.ok ? hasClearIntent(ops) : unknown)) void refresh();
     if (patchQueueRef.current.length) void flushPatches();
   }, [guarded, refresh, runStream]);
 
@@ -1194,6 +1377,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(m.input ? { input: m.input } : {}),
         ...(m.start ? { start: m.start } : {}),
         ...(m.fixed ? { fixed: m.fixed } : {}),
+        ...(m.resume ? { resume: true as const } : {}),
         at: Date.now(),
         status: 'sending',
         streamId
@@ -1209,7 +1393,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(targets ? { attachmentTargets: targets } : {}),
         ...(m.focus ? { focus: m.focus } : {}),
         ...(m.card ? { card: m.card } : {}),
-        ...(hint ? { hint } : {})
+        ...(hint ? { hint } : {}),
+        ...(m.resume ? { resume: true as const } : {})
       };
       // The bubble travels with the stream: a studio that opens this comic before the server records the message
       // still shows it (or its failure).
@@ -1298,7 +1483,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(card ? { card } : {}),
         ...(input ? { input } : {}),
         ...(start ? { start } : {}),
-        ...(fixed ? { fixed } : {})
+        ...(fixed ? { fixed } : {}),
+        ...(o.resume === true ? { resume: true as const } : {})
       };
 
       if (!liveQueueOn(capsRef.current)) {
@@ -1358,7 +1544,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(pending.card ? { card: pending.card } : {}),
       ...(pending.input ? { input: pending.input } : {}),
       ...(pending.start ? { start: pending.start } : {}),
-      ...(pending.fixed ? { fixed: pending.fixed } : {})
+      ...(pending.fixed ? { fixed: pending.fixed } : {}),
+      // Try again on a message that was itself continuing a turn still continues it (RES-1).
+      ...(pending.resume ? { resume: true as const } : {})
     });
   }, [send]);
 
@@ -1441,7 +1629,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             }
           }
         );
-        return { ...outcome, gated, ...(beforeVersionId ? { beforeVersionId } : {}) };
+        // A dropped connection is not a failure (the server may have done it): the card says so in calm words.
+        return { ...outcome, ...(outcome.lost && !outcome.error ? { error: LOST_ACTION_COPY } : {}), gated, ...(beforeVersionId ? { beforeVersionId } : {}) };
       } finally {
         if (generation === generationRef.current) actionsInFlightRef.current.delete(key);
       }
@@ -1460,35 +1649,71 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     const delay = state.hardRefresh || streamCount === 0 ? 0 : GAP_GRACE_MS;
     const timer = setTimeout(() => {
       const s = stateRef.current;
-      if (needsRefresh(s) && !s.refreshing) void refresh();
+      // The one catch-up (RES-1): never while hidden (the return reads), quiet while the backend wakes.
+      if (needsRefresh(s) && !s.refreshing) void catchUp();
     }, delay);
     return () => clearTimeout(timer);
-  }, [stale, state.refreshing, state.loading, state.hardRefresh, streamCount, refresh]);
+  }, [stale, state.refreshing, state.loading, state.hardRefresh, streamCount, catchUp]);
 
   const rendering = renderingCount(state.doc);
-  // An idle editor has no event stream from another tab or device. Re-read its document when the creator returns (the
-  // read also says whether work runs, and an attach follows). Browsers often emit all three events together after
-  // sleep, so share one read and never replay a paid action. Nothing reads the comic on a timer (fx-sleep): the
-  // container sleeps 15 minutes after the last request, and a visible tab must not keep it awake.
+  // Coming back (RES-1): the resume coordinator (services/resume.ts) hears the page wake once, however many events the
+  // browser sends (resume, pageshow, visible, focus, online), and runs this first, in its urgent lane: one catch-up read
+  // (the read also says whether work runs, and an attach follows). Offline, the studio shows what it had and says so;
+  // the network coming back is a return. Art renewal and the side views wait for this read (their lanes). Nothing reads
+  // the comic on a timer (fx-sleep): the container sleeps 15 minutes after the last request.
+  useEffect(
+    () =>
+      onReturn(
+        (info) => {
+          if (!mountedRef.current) return;
+          attachBreaksRef.current = 0;
+          if (!info.online) {
+            if (stateRef.current.base) setResumeState('offline');
+            return;
+          }
+          setResumeState((cur) => (cur === 'offline' ? null : cur));
+          // The first read, which the page hid before it answered, goes again now (queue restore and all).
+          const again = firstReadAgainRef.current;
+          if (again) {
+            firstReadAgainRef.current = null;
+            return again();
+          }
+          // The first read is on its way (and waits out a waking backend by itself).
+          if (loadPendingRef.current) return;
+          return catchUp({ away: true });
+        },
+        { lane: 'urgent' }
+      ),
+    [projectId, accountId, catchUp]
+  );
+
+  // Two tabs of this comic stay in step with no network (live/tabSync.ts): what another tab's streams bring applies
+  // here with the same revision guard (a gap reads the comic once).
   useEffect(() => {
-    let lastCheck = -Infinity;
-    const resume = () => {
-      if (document.visibilityState === 'hidden' || !navigator.onLine || stateRef.current.loading) return;
-      const now = Date.now();
-      if (now - lastCheck < 1500) return;
-      lastCheck = now;
-      attachBreaksRef.current = 0;
-      void refresh();
-    };
-    window.addEventListener('online', resume);
-    window.addEventListener('focus', resume);
-    document.addEventListener('visibilitychange', resume);
+    const generation = generationRef.current;
+    const sync = openTabSync(studioStreamKey(accountId, projectId), {
+      onBatch: (batch) => {
+        if (!mountedRef.current || generation !== generationRef.current || !stateRef.current.base) return;
+        dispatch({ type: 'server_ops', rev: batch.rev, ops: batch.ops, ...(batch.origin ? { origin: batch.origin } : {}), ...(batch.label ? { label: batch.label } : {}), now: Date.now() });
+      },
+      onUrls: (urls) => {
+        if (mountedRef.current && generation === generationRef.current) dispatch({ type: 'urls_merge', urls, now: Date.now() });
+      }
+    });
+    tabSyncRef.current = sync;
     return () => {
-      window.removeEventListener('online', resume);
-      window.removeEventListener('focus', resume);
-      document.removeEventListener('visibilitychange', resume);
+      if (tabSyncRef.current === sync) tabSyncRef.current = null;
+      sync.close();
     };
-  }, [projectId, accountId, refresh]);
+  }, [projectId, accountId]);
+
+  // What this tab last saw of the comic (live/studioSnapshot.ts): kept in memory as it changes (a reference), written to
+  // this tab's storage only when the page hides, so coming back (even to a page the phone discarded) starts from it.
+  const snapshotBase = state.base;
+  useEffect(() => {
+    if (accountId && snapshotBase && snapshotBase.id === projectId) rememberStudio(accountId, projectId, snapshotBase, tabRef.current);
+  }, [accountId, snapshotBase, projectId, shownTab]);
+  useEffect(() => (accountId ? onPageHidden(persistStudio) : undefined), [accountId]);
 
   // ── Signed URLs ────────────────────────────────────────────────────────────
 
@@ -1768,7 +1993,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             // "Read the plan" (dr-storyboard): the Read tab opens the owner's Storyboard reader.
             ...(action.storyboard ? { storyboard: true } : {}),
             // The premiere's Read it (fn-premiere): the cover intro, then the owner's next steps at The End.
-            ...(action.premiere ? { premiere: true } : {})
+            ...(action.premiere ? { premiere: true } : {}),
+            // The cast Table read (TR-1): the Read tab opens its sheet (cost and Approve live there).
+            ...(action.tableRead ? { tableRead: true } : {})
           }));
           return;
         case 'open_page':
@@ -1838,7 +2065,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       }
       if (step.client) return runClientAction(step.client);
       const text = (typeof step.say === 'string' && step.say.trim() ? step.say : step.label || '').trim();
-      if (text) await send(text);
+      // Try again on a reply that stopped part-way continues that turn (RES-1, the server's RESUME line).
+      if (text) await send(text, step.resume === true ? { resume: true } : undefined);
     },
     [act, runClientAction, send]
   );
@@ -2106,6 +2334,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   /** Where the director is working (activity.where), or null: the same object while it lasts. */
   const presence = presenceOf(state);
 
+  const dismissAway = useCallback(() => setAway(null), []);
+  const resumeLine = useMemo<StudioResumeLine>(() => ({ state: resumeState, away, dismissAway }), [resumeState, away, dismissAway]);
+
   return useMemo(
     () => ({
       doc,
@@ -2163,6 +2394,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(state.lastHistoryVersion ? { lastHistoryVersion: state.lastHistoryVersion } : {}),
       // Live agent, presence (A4): where the director is editing right now, or null.
       presence,
+      // Coming back (RES-1): the quiet line (reconnecting, offline, what changed while away).
+      resumeLine,
       // Live queue (plan §3 A1): present only while caps.liveAgent.queue is on (absent = today's behaviour).
       ...(queueOn
         ? {
@@ -2237,6 +2470,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       readerRequest,
       state.lastHistoryVersion,
       presence,
+      resumeLine,
       queueOn,
       queueNotes,
       queueHold,

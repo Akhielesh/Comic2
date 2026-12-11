@@ -8,7 +8,8 @@
 
 import { bookSequence, type BookSlotKind } from '../../../shared/comic/book';
 import { i18nOf, localizeDoc } from '../../../shared/comic/i18n';
-import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
+import { sameLanguage } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { castPlateMembers } from '../../../shared/comic/finish';
 import { aspectRatioOf } from '../../../shared/comic/models';
@@ -163,7 +164,7 @@ export function localizedFor(doc: ComicDoc, lang?: string): ComicDoc {
   if (!lang || sameLanguage(lang, doc.format?.language || 'en')) return doc;
   const hit = Object.keys(i18nOf(doc).editions || {}).find((l) => sameLanguage(l, lang));
   if (!hit) {
-    const name = languageSpec(lang)?.english ?? lang;
+    const name = languageName(lang);
     throw new ExportError(`There is no ${name} edition of this comic yet.`);
   }
   return localizeDoc(doc, hit);

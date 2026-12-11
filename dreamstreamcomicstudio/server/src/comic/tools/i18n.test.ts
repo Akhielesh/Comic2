@@ -407,7 +407,7 @@ describe('set_comic_language', () => {
     const native = sixPageKidsDoc();
     for (const p of native.pages) for (const pn of p.panels) for (const l of pn.lines) l.text = 'మనం ఆలస్యం అయ్యాం!';
     const { tools, session } = setup(native, 'make it a Telugu comic');
-    expect(await tools.set_comic_language.execute({ language: 'Telugu', mode: 'relabel' })).toContain('The comic is now written in తెలుగు (Telugu) (free).');
+    expect(await tools.set_comic_language.execute({ language: 'Telugu', mode: 'relabel' })).toContain('The comic is now written in Telugu (free).');
     expect(session.doc.format.language).toBe('te');
     // English lines: relabelling to Telugu would only mislabel them — the tool says to translate instead.
     const en = setup(sixPageKidsDoc(), 'make it a Telugu comic');
@@ -426,7 +426,7 @@ describe('set_comic_language', () => {
     const doc = translated(translated(), 'hi');
     const { tools, session } = setup(doc, 'make the comic itself Telugu');
     const out = await tools.set_comic_language.execute({ language: 'te', mode: 'rewrite' });
-    expect(out).toContain("తెలుగు (Telugu) is now the comic's language; English became a reviewed translation (free).");
+    expect(out).toContain("Telugu is now the comic's language; English became a reviewed translation (free).");
     const d = session.doc;
     expect(d.format.language).toBe('te');
     expect(lineOf(d, 'l1').text).toBe('తెలుగు l1');
@@ -461,7 +461,7 @@ describe('edit_translation / read_translation / set_glossary', () => {
   it('read_translation lists source → translation with status and gloss (≤ 6 KB)', async () => {
     const { tools } = setup(translated(), 'how does it read in Telugu?');
     const out = await tools.read_translation.execute({ language: 'Telugu', pages: [1] });
-    expect(out.split('\n')[0]).toBe('తెలుగు (Telugu) — ready to publish');
+    expect(out.split('\n')[0]).toBe('Telugu — ready to publish');
     expect(out).toContain('P1·Panel 1 · MILO (speech): "Where did the moon go?" → "తెలుగు l1" [reviewed] gloss: "Means: Where did the moon go?"');
     expect(out.length).toBeLessThan(6500);
     const none = setup().tools;

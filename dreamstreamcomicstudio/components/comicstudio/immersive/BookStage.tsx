@@ -48,6 +48,8 @@ export interface BookStageProps {
   paper: boolean;
   img: Omit<SlotImage, 'original'>;
   dedication?: string;
+  /** The language the dedication is written in (the comic's own words, never translated: its source language). */
+  dedicationLang?: string;
   endCard: React.ReactNode;
   hinge?: { start: number; end: number };
   sound: boolean;
@@ -124,7 +126,7 @@ interface DragInfo {
 }
 
 export const BookStage: React.FC<BookStageProps> = (props) => {
-  const { doc, items, views, state, dispatch, size, decision, widthClass, trim, aspectOf, rtl, turnStyle, lowPower, paper, img, dedication, endCard, hinge, sound } = props;
+  const { doc, items, views, state, dispatch, size, decision, widthClass, trim, aspectOf, rtl, turnStyle, lowPower, paper, img, dedication, dedicationLang, endCard, hinge, sound } = props;
   const stageRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef<HTMLDivElement>(null);
@@ -1026,6 +1028,7 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
                 onImageError={props.onImageError}
                 onExpired={props.onExpired}
                 dedication={dedication}
+                dedicationLang={dedicationLang}
                 endCard={s.content.kind === 'end' ? endCard : undefined}
                 coverAlt={props.coverAlt}
                 loadingCoverLabel={props.loadingCoverLabel}
@@ -1045,6 +1048,7 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
               showThroughBox={showThrough.box}
               paperTexture={paper}
               dedication={dedication}
+              dedicationLang={dedicationLang}
               riffle={plan.kind === 'riffle' ? plan.riffle : undefined}
               mode={plan.mode}
               board={plan.kind === 'board'}

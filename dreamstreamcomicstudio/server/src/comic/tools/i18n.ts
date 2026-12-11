@@ -25,7 +25,7 @@ import { graphemes } from '../../../../shared/comic/textLayout.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
 import { glossaryRenameOps, linesInOrder, planIsFree, translationBudget } from '../../../../shared/comic/translationPlan.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
-import { languageLabel, overlayFix, quoteTranslation, resolveLanguage, resolveLanguages, runTranslation, supportedLanguagesText, textlessCoverQuote, translateRatesFor } from '../i18n/index.js';
+import { overlayFix, quoteTranslation, resolveLanguage, resolveLanguages, runTranslation, supportedLanguagesText, textlessCoverQuote, translateRatesFor } from '../i18n/index.js';
 import { scriptShare } from '../i18n/translate.js';
 import { swapSourceOps } from '../actions/i18n.js';
 import { prefilterText } from '../safety/index.js';
@@ -33,6 +33,7 @@ import { neverAskOffFor, priceBookWithin, startAction, type RunActionOptions } f
 import { costFormatterFor, governDollars } from '../costText.js';
 import { pushNextSteps, type DirectorTurn } from '../tools.js';
 import { LANG_WORDS } from './languageAsk.js';
+import { languageName } from '../../../../shared/appLanguage.js';
 import type { StudioContext } from '../types.js';
 
 // The language-ask detector lives in ./languageAsk.ts, a module with no studio imports, so tools.ts GROUP_HINTS.i18n
@@ -40,7 +41,6 @@ import type { StudioContext } from '../types.js';
 export { isLanguageAsk } from './languageAsk.js';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const englishName = (code: string) => languageSpec(code)?.english || code;
 /** "Hindi", "Hindi and Tamil", "Hindi, Tamil and Telugu". */
 const listOf = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -126,7 +126,7 @@ async function startTranslate(ctx: StudioContext, turn: DirectorTurn, asked: Tra
   if (turn.outcome === 'gated') return message;
   // The merged call opened no gate of its own: the first card stays, so the language that was already priced can still be approved.
   merged.restore();
-  return `${message} The earlier Approve card for ${listOf(merged.first.map(englishName))} is still open.`;
+  return `${message} The earlier Approve card for ${listOf(merged.first.map(languageName))} is still open.`;
 }
 
 async function quoteAndStartTranslate(ctx: StudioContext, turn: DirectorTurn, action: TranslateAction): Promise<string> {
@@ -173,7 +173,7 @@ async function quoteAndStartTranslate(ctx: StudioContext, turn: DirectorTurn, ac
     // The Approve card names the languages in words; the director gets the same names, and what the wait means.
     message =
       outcome.status === 'gated'
-        ? `${outcome.message} That is ${listOf(action.languages.map(englishName))}: say the languages and the price in one line and stop; nothing is spent until they tap Approve.`
+        ? `${outcome.message} That is ${listOf(action.languages.map(languageName))}: say the languages and the price in one line and stop; nothing is spent until they tap Approve.`
         : outcome.message;
   }
   const notes: string[] = [];
@@ -214,7 +214,7 @@ function translateComicTool(ctx: StudioContext, turn: DirectorTurn): DirectorToo
       const doc = ctx.session.doc;
       const { codes, unknown, includedSource } = resolveLanguages(doc, args.languages);
       if (!codes.length) {
-        if (includedSource) return `${englishName(doc.format.language)} is already the comic's language — nothing to translate. ${supportedLanguagesText(doc)}`;
+        if (includedSource) return `${languageName(doc.format.language)} is already the comic's language — nothing to translate. ${supportedLanguagesText(doc)}`;
         throw toolArgError(`${unknown.length ? `I don't know ${unknown.join(', ')} as a language. ` : ''}${supportedLanguagesText(doc)}`);
       }
       if (!doc.pages.some((p) => p.panels.some((panel) => panel.lines.some((l) => normalizeSource(l.text))))) {
@@ -252,30 +252,30 @@ function setComicLanguageTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
       const doc = ctx.session.doc;
       const lang = langArg(doc, args.language);
       const mode = args.mode === 'rewrite' ? 'rewrite' : 'relabel';
-      if (sameLanguage(lang, doc.format.language)) return `${languageLabel(lang)} is already the comic's language.`;
+      if (sameLanguage(lang, doc.format.language)) return `${languageName(lang)} is already the comic's language.`;
       const edition = i18nOf(doc).editions[lang];
       const drawnInArt = doc.format.lettering === 'in_art' && doc.pages.some((p) => p.render.asset);
       if (mode === 'relabel') {
-        if (edition) return `There is a ${englishName(lang)} translation already — call set_comic_language with mode rewrite to make it the source (free when it is complete).`;
+        if (edition) return `There is a ${languageName(lang)} translation already — call set_comic_language with mode rewrite to make it the source (free when it is complete).`;
         // Relabel only says what the lines ARE. Lines plainly written in another script would be
         // mislabelled (and never translated): that is a rewrite (quoted), not a relabel.
         const written = linesInOrder(doc).map(({ line }) => normalizeSource(line.text)).filter(Boolean).join(' ');
         if ((written.match(/\p{L}/gu) || []).length >= 12 && scriptShare(written, lang) < 0.5) {
-          return `The lines are written in ${languageLabel(doc.format.language)}, not ${englishName(lang)}, so relabelling would mislabel them. Call set_comic_language with mode rewrite to translate them into ${englishName(lang)} (quoted first), or translate_comic to add ${englishName(lang)} for readers.`;
+          return `The lines are written in ${languageName(doc.format.language)}, not ${languageName(lang)}, so relabelling would mislabel them. Call set_comic_language with mode rewrite to translate them into ${languageName(lang)} (quoted first), or translate_comic to add ${languageName(lang)} for readers.`;
         }
         ctx.session.commit([{ op: 'format', patch: { language: lang } }], { origin: 'director' });
         const spec = languageSpec(lang)!;
         const warn = spec.script !== 'Latn' && doc.format.lettering === 'in_art' ? ' Image models often misspell non-Latin lettering painted into the art; overlay lettering keeps every word exact (set_format lettering overlay).' : '';
-        return `The comic is now written in ${languageLabel(lang)} (free). New lines are written natively in ${spec.english}.${drawnInArt ? ' Drawn pages keep their painted lettering.' : ''}${warn}`;
+        return `The comic is now written in ${languageName(lang)} (free). New lines are written natively in ${languageName(lang)}.${drawnInArt ? ' Drawn pages keep their painted lettering.' : ''}${warn}`;
       }
       const p = edition ? editionProgress(doc, lang) : undefined;
       if (edition && p && !p.missing && !p.stale && !p.staleEdited) {
         const ops: DocOp[] = swapSourceOps(doc, lang);
-        ctx.session.commit(ops, { origin: 'director', label: `Make ${englishName(lang)} the source` });
-        return `${languageLabel(lang)} is now the comic's language; ${languageLabel(doc.format.language)} became a reviewed translation (free). Other translations stay current.`;
+        ctx.session.commit(ops, { origin: 'director', label: `Make ${languageName(lang)} the source` });
+        return `${languageName(lang)} is now the comic's language; ${languageName(doc.format.language)} became a reviewed translation (free). Other translations stay current.`;
       }
       const translated = await startTranslate(ctx, turn, { type: 'translate', languages: [lang] });
-      return `${translated} Once the ${englishName(lang)} translation is complete, call set_comic_language rewrite again to make it the source (free).`;
+      return `${translated} Once the ${languageName(lang)} translation is complete, call set_comic_language rewrite again to make it the source (free).`;
     }
   );
 }
@@ -360,7 +360,7 @@ function readTranslationTool(ctx: StudioContext): DirectorTool {
       const edition = i18nOf(doc).editions[lang];
       if (!edition) {
         const usd = quoteTranslation(doc, ctx.keys, { languages: [lang] }, await translateRatesFor(ctx)).estimate.usd;
-        return `There is no ${englishName(lang)} translation yet. translate_comic would cost ${costFormatterFor(ctx).approx(usd)}.`;
+        return `There is no ${languageName(lang)} translation yet. translate_comic would cost ${costFormatterFor(ctx).approx(usd)}.`;
       }
       const pages = pagesArg(doc, args.pages);
       const want = pages ? new Set(pages.map((p) => p.id)) : null;
@@ -386,7 +386,7 @@ function readTranslationTool(ctx: StudioContext): DirectorTool {
         rows.push(row);
       }
       const r = editionReadiness(doc, lang);
-      const head = `${languageLabel(lang)} — ${r.publishable ? 'ready to publish' : `not ready: ${r.issues.filter((i) => i.blocking).map((i) => i.text).join(' ')}`}`;
+      const head = `${languageName(lang)} — ${r.publishable ? 'ready to publish' : `not ready: ${r.issues.filter((i) => i.blocking).map((i) => i.text).join(' ')}`}`;
       return [head, ...rows, cut ? `(${plural(cut, 'more line')} not shown — ask for specific pages.)` : ''].filter(Boolean).join('\n');
     }
   );
@@ -455,14 +455,14 @@ function setGlossaryTool(ctx: StudioContext): DirectorTool {
             const old = i18nOf(cur).glossary.find((g) => g.id === id)?.forms[lang];
             const form = normalizeSource(v).slice(0, 80);
             if (prefilterText(form, rating).decision === 'block') {
-              renamed.push(`${englishName(lang)}: skipped — that wording doesn't fit the content rules`);
+              renamed.push(`${languageName(lang)}: skipped — that wording doesn't fit the content rules`);
               continue;
             }
             const rename = glossaryRenameOps(cur, lang, id, old || '', form);
             if (!rename.length) continue;
             ctx.session.commit(rename, { origin: 'director', label: 'Rename in translations' });
             const lines = rename.filter((o) => o.op === 'translation' || o.op === 'edition_text').length;
-            renamed.push(old && lines ? `${old} → ${form} in ${plural(lines, `${englishName(lang)} line`)}` : `${englishName(lang)}: ${form}`);
+            renamed.push(old && lines ? `${old} → ${form} in ${plural(lines, `${languageName(lang)} line`)}` : `${languageName(lang)}: ${form}`);
           }
         }
         results.push(`${term}${renamed.length ? ` (${renamed.join('; ')})` : existing ? ' (updated)' : ' (added)'}`);
@@ -500,7 +500,7 @@ export function languagesSummary(doc: ComicDoc): string | undefined {
  */
 export function i18nPromptRules(doc?: ComicDoc, governed = false): string {
   const source = doc?.format.language || 'en';
-  const offered = LANGUAGES.filter((l) => !sameLanguage(l.code, source)).map((l) => l.english).join(', ');
+  const offered = LANGUAGES.filter((l) => !sameLanguage(l.code, source)).map((l) => languageName(l.code)).join(', ');
   const money =
     doc && confirmPolicyFor(doc.settings, governed) === 'never'
       ? "This comic is set to never ask before a spend, so translate_comic starts at once unless it would go over the comic's budget, when the studio asks first: call it only when the user asked for those languages, and say what the tool reports."

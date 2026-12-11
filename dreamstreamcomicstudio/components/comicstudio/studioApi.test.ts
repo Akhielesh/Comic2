@@ -21,6 +21,7 @@ import {
   streamStudio,
   toStudioApiError
 } from './studioApi';
+import { __resetResumeForTests } from '../../services/resume';
 
 const enc = new TextEncoder();
 
@@ -197,6 +198,36 @@ describe('streamStudio', () => {
     expect(await outcome).toBe('connection_lost');
   });
 
+  it('rests while the page is hidden (a frozen tab is not silence) and counts a fresh 45 s once it shows (RES-1)', async () => {
+    vi.useFakeTimers();
+    __resetResumeForTests();
+    let visibility: DocumentVisibilityState = 'visible';
+    const spy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    const b = controllableBody();
+    api.postStream.mockResolvedValue({ body: b.body });
+    const outcome = streamStudio('p', { kind: 'message', text: 'x' }, () => undefined).then(
+      () => 'resolved',
+      (e: StudioApiError) => e.kind
+    );
+    let settled = false;
+    void outcome.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(10_000);
+    visibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    await flush();
+    expect(settled).toBe(false);
+    visibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(STREAM_IDLE_TIMEOUT_MS - 1000);
+    await flush();
+    expect(settled).toBe(false);
+    b.push(sse({ type: 'done', rev: 1, spentUsd: 0 }));
+    expect(await outcome).toBe('resolved');
+    spy.mockRestore();
+    __resetResumeForTests();
+  });
+
   it('times out while waiting for the response headers too', async () => {
     vi.useFakeTimers();
     api.postStream.mockImplementation(
@@ -284,6 +315,27 @@ describe('project endpoints', () => {
   it('rejects an unreadable doc', async () => {
     api.get.mockResolvedValue({ doc: null });
     await expect(loadStudioProject('x')).rejects.toBeInstanceOf(StudioApiError);
+  });
+
+  it('a conditional read (RES-1): nothing new hands the studio its own doc back, unsigned; something new is the comic', async () => {
+    api.get.mockResolvedValueOnce({ doc: { ...rawDoc, rev: 7 }, urls: {} });
+    const held = (await loadStudioProject('proj_1')).doc;
+    api.get.mockResolvedValueOnce({ unchanged: true, rev: 7, live: { turn: false, jobs: 2 } });
+    const same = await loadStudioProject('proj_1', { since: { rev: 7, doc: held } });
+    expect(api.get).toHaveBeenLastCalledWith('/api/comic/projects/proj_1?since=7', expect.anything());
+    expect(same).toEqual({ doc: held, urls: {}, unchanged: true, live: { turn: false, jobs: 2 } });
+    // The server moved on (or is an older one that ignores `since`): the full comic, read as always.
+    api.get.mockResolvedValueOnce({ doc: { ...rawDoc, rev: 9 }, urls: { a: 'https://x/a' } });
+    const moved = await loadStudioProject('proj_1', { since: { rev: 7, doc: held } });
+    expect(moved.unchanged).toBeUndefined();
+    expect(moved.doc.rev).toBe(9);
+    // An `unchanged` for another revision is not trusted: the doc must come back.
+    api.get.mockResolvedValueOnce({ unchanged: true, rev: 8 });
+    await expect(loadStudioProject('proj_1', { since: { rev: 7, doc: held } })).rejects.toBeInstanceOf(StudioApiError);
+    // Another comic's doc is never sent as `since`.
+    api.get.mockResolvedValueOnce({ doc: rawDoc, urls: {} });
+    await loadStudioProject('proj_2', { since: { rev: 7, doc: held } });
+    expect(api.get).toHaveBeenLastCalledWith('/api/comic/projects/proj_2', expect.anything());
   });
 
   it('loads a public comic without requiring auth and explains a private one', async () => {

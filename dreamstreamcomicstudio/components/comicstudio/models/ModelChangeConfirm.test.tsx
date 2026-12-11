@@ -159,6 +159,29 @@ describe('C — after the lock', () => {
     expect(primary()).not.toBeDisabled();
   });
 
+  it('a switch whose connection dropped after the studio took it is unknown, never "Nothing was changed" (RES-1)', async () => {
+    // What useStudio's act hands back for a dropped connection: lost, with its calm words (never a failure).
+    const lost: StudioActOutcome = {
+      ok: false,
+      aborted: false,
+      retryable: true,
+      lost: true,
+      error: 'The connection dropped before the studio answered, so this may have gone through. Your comic will show it in a moment.',
+      gated: false
+    };
+    const { act: send, onDone, dialog } = open();
+    send.mockResolvedValueOnce(lost);
+    await act(async () => fireEvent.click(primary()));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(dialog).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(
+      'The connection dropped before the studio answered, so the switch may have gone through. Check which model this comic shows before trying again.'
+    );
+    expect(alert).not.toHaveTextContent("didn't go through");
+    expect(alert).not.toHaveTextContent('Nothing was changed');
+  });
+
   it('Keep and Esc cancel without sending anything', () => {
     const { act: send, onCancel } = open();
     fireEvent.click(screen.getByRole('button', { name: 'Keep Nano Banana 2.1' }));

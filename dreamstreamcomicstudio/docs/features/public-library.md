@@ -189,8 +189,8 @@ stays read-only and never reads the reader's comics): Start a comic like this op
 (`/?view=gallery&uselook=<slug>`). Where composed pages are on for the reader, a third outlined link, **Use this page
 design**, opens New comic with the book's page design (`/?view=dashboard&design=<slug>`); the reader asks for the caps
 once, when the reader first reaches the last page, never before. Their words and names ("Start a comic like <title>",
-"Use the look of <title>", "Use <title>'s page design") are in English and the reader's 19 other languages
-(`i18n/readerStrings.ts`; those 19 wait for a native speaker's review).
+"Use the look of <title>", "Use <title>'s page design") are in English in every edition, like every reader's words
+(`i18n/readerStrings.ts`; owner decision 24).
 An embed, the owner, a signed-out reader, a held book and a member's comic keep the End card as before.
 
 ### Downloads on the Studio Originals

@@ -6,7 +6,9 @@ import React from 'react';
 import { CheckCircle2, Globe, LoaderCircle } from 'lucide-react';
 import type { Card } from '../../../shared/comic/doc';
 import { editionProgress, editionReadiness, i18nOf } from '../../../shared/comic/i18n';
-import { dirOf, languageSpec } from '../../../shared/comic/languages';
+import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
+import { LanguageName } from './LanguageName';
 import type { CardProps } from '../extensions';
 import { TONE_TEXT } from '../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../conversation/ui';
@@ -32,7 +34,7 @@ export const TranslationCard: React.FC<CardProps<TranslationCardData>> = ({ card
   const allReady = rows.every((r) => r.r.publishable);
   return (
     <CardShell
-      title={rows.length === 1 ? `${rows[0].spec.english} translation` : 'Translations'}
+      title={rows.length === 1 ? `${languageName(rows[0].lang)} translation` : 'Translations'}
       icon={<Globe className="h-4 w-4" aria-hidden />}
       right={working ? <span className="inline-flex items-center gap-1"><LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />Translating…</span> : undefined}
       aria-label="Translation progress"
@@ -42,12 +44,11 @@ export const TranslationCard: React.FC<CardProps<TranslationCardData>> = ({ card
           <li key={lang} className="min-w-0">
             <div className="flex min-w-0 items-baseline justify-between gap-3">
               <span className="min-w-0 truncate text-[13.5px] font-semibold text-[var(--ds-ink)]">
-                <span lang={lang} dir={dirOf(lang)}>{spec.endonym}</span>
-                {spec.endonym !== spec.english && <span className="ml-1.5 text-[12px] font-normal text-[var(--ds-muted)]">{spec.english}</span>}
+                <LanguageName code={lang} ownClassName="ml-1.5 text-[12px] font-normal text-[var(--ds-muted)]" />
               </span>
               <span className="shrink-0 text-[12px] tabular-nums text-[var(--ds-muted)]">{exists ? `${p.done}/${p.total}` : 'not started'}</span>
             </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--ds-well-strong)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${spec.english}: ${pct}% translated`}>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--ds-well-strong)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${languageName(lang)}: ${pct}% translated`}>
               <div className="h-full rounded-full bg-[var(--ds-accent)] transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${pct}%` }} />
             </div>
             <p className="mt-1 text-[12px] leading-snug text-[var(--ds-muted)]">

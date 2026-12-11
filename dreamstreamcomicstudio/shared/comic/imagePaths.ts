@@ -22,8 +22,11 @@ const draftRaster = new RegExp(
 );
 export const isPrivateDraftPath = (path: string): boolean => typeof path === 'string' && draftRaster.test(path);
 
+/** A recorded Table read line (TR-1): u/<user>/p/<project>/audio/<id>.wav, private like the owner's art. */
+export const isAudioPath = (path: string): boolean => typeof path === 'string' && /^u\/[^/]+\/p\/[^/]+\/audio\/[A-Za-z0-9_-]+\.wav$/.test(path);
+
 export const isPrivatePath = (path: string): boolean =>
-  isReferencePath(path) || isPrivateDraftPath(path) || isQuarantinePath(path);
+  isReferencePath(path) || isPrivateDraftPath(path) || isQuarantinePath(path) || isAudioPath(path);
 
 const uuidPart = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const LEGACY_PROJECT_IMAGE = new RegExp('^u/(' + uuidPart + ')/p/(' + uuidPart + ')/img/[A-Za-z0-9_@.-]+$');

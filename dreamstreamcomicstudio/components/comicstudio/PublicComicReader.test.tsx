@@ -235,7 +235,7 @@ describe('PublicComicReader — share link (/c/<slug>)', () => {
     expect(window.localStorage.getItem('comicstudio.reader.lang')).toBeNull();
     await waitFor(() => expect(api.trackPublicEvent).toHaveBeenCalledWith(SLUG, expect.objectContaining({ type: 'view', lang: 'en' })));
     const header = within(screen.getByTestId('public-reader-header'));
-    expect(header.getByRole('button', { name: 'Language: English' })).toBeInTheDocument();
+    expect(header.getByRole('button', { name: 'Read in: English' })).toBeInTheDocument();
     fireEvent.click(header.getByRole('button', { name: 'Share' }));
     const whatsapp = await screen.findByRole('menuitem', { name: 'WhatsApp' });
     expect(decodeURIComponent(whatsapp.getAttribute('href')!)).toContain(`/c/${SLUG}`);
@@ -1043,24 +1043,24 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
     }
   });
 
-  it('declares the reading language on the page while it is open, and gives the old one back', async () => {
+  it('never rewrites the page\'s own language: <html lang> stays English whatever edition is read (owner decision 24)', async () => {
     document.documentElement.setAttribute('lang', 'en');
     const doc = snapshotDoc((d) => {
       d.i18n = { editions: { te: { lang: 'te', lines: {}, balloons: {}, register: 'neutral' } as never }, glossary: [] };
     });
     api.loadPublicComicBySlug.mockResolvedValue(payload({ languages: ['en', 'te'], defaultLang: 'te' }, doc));
     const { unmount } = render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
-    await screen.findByRole('combobox');
-    await waitFor(() => expect(document.documentElement.getAttribute('lang')).toBe('te'));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'en' } });
-    await waitFor(() => expect(document.documentElement.getAttribute('lang')).toBe('en'));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'te' } });
-    await waitFor(() => expect(document.documentElement.getAttribute('lang')).toBe('te'));
+    const choice = await screen.findByRole('combobox');
+    expect(choice).toHaveValue('te');
+    expect(document.documentElement.getAttribute('lang')).toBe('en');
+    fireEvent.change(choice, { target: { value: 'en' } });
+    fireEvent.change(choice, { target: { value: 'te' } });
+    expect(document.documentElement.getAttribute('lang')).toBe('en');
     unmount();
     expect(document.documentElement.getAttribute('lang')).toBe('en');
   });
 
-  it('Hindi: the cover card and the header speak Hindi; the title says the language it is written in', async () => {
+  it('Hindi: the cover card and the header stay English; the title says the language it is written in', async () => {
     const text = (t: string) => ({ text: t, status: 'reviewed', sourceHash: 'h', at: 1 });
     const doc = snapshotDoc((d) => {
       d.i18n = { editions: { hi: { lang: 'hi', lines: {}, balloons: {}, brief: { title: text('केसर चोर') }, register: 'neutral' } as never }, glossary: [] };
@@ -1071,20 +1071,21 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
     expect(heading).toHaveAttribute('lang', 'hi');
     // The logline was not translated: it says so.
     expect(screen.getByText('A pickpocket steals saffron to pay for her brother’s surgery.', { selector: '[data-testid="reader-cover-card"] p' })).toHaveAttribute('lang', 'en');
-    expect(screen.getByRole('button', { name: /पढ़ना शुरू करें/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /इसी पेज पर पढ़ें/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Comic Studio से बनाया गया' })).toHaveAttribute('href', '/');
-    expect(screen.getByText('6 पेज')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'केसर चोर का कवर' })).toBeInTheDocument();
-    fireEvent.click(within(screen.getByTestId('public-reader-header')).getByRole('button', { name: 'और' }));
-    expect(screen.getByRole('menuitem', { name: 'इस कॉमिक की शिकायत करें' })).toBeInTheDocument();
-    // The report sheet is titled in Hindi (the item's own words); its form is English and says so.
-    fireEvent.click(screen.getByRole('menuitem', { name: 'इस कॉमिक की शिकायत करें' }));
-    const sheet = await screen.findByRole('dialog', { name: 'इस कॉमिक की शिकायत करें' });
+    expect(screen.getByRole('button', { name: /Start reading/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Read on this page/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Made with Comic Studio' })).toHaveAttribute('href', '/');
+    expect(screen.getByText('6 pages')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Cover of केसर चोर' })).toBeInTheDocument();
+    // The language choice is English first, the edition's own name beside it.
+    expect(Array.from((screen.getByRole('combobox', { name: 'Choose a language' }) as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(['English', 'Hindi (हिन्दी)']);
+    expect(screen.getByTestId('reader-cover-card')).not.toHaveAttribute('lang');
+    fireEvent.click(within(screen.getByTestId('public-reader-header')).getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Report this comic' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Report this comic' });
     expect(within(sheet).getByText('Something else').closest('[lang]')).toHaveAttribute('lang', 'en');
   });
 
-  it('Hindi: the Download menu and its notices speak Hindi; the export’s own result line says it is English', async () => {
+  it('Hindi: the Download menu and its notices stay English, naming the edition in English', async () => {
     const text = (t: string) => ({ text: t, status: 'reviewed', sourceHash: 'h', at: 1 });
     const doc = snapshotDoc((d) => {
       d.i18n = { editions: { hi: { lang: 'hi', lines: {}, balloons: {}, brief: { title: text('केसर चोर') }, register: 'neutral' } as never }, glossary: [] };
@@ -1093,40 +1094,37 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
     pdfMock.exportComicPdf.mockReturnValue(pdf.promise);
     api.loadPublicComicBySlug.mockResolvedValue(payload({ languages: ['en', 'hi'], defaultLang: 'hi', allowDownload: true }, doc));
     render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'डाउनलोड' }));
-    // Two published languages: each single-language item names the edition it makes, in its own name.
-    expect(screen.getByRole('menuitem', { name: 'PDF डाउनलोड करें (हिन्दी)' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'पेज की तस्वीरें डाउनलोड करें (.zip) (हिन्दी)' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'सभी 2 भाषाएँ डाउनलोड करें (.zip)' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: /^Download/ })).toBeNull();
-    // A label in another script orders itself (an Arabic one reads right to left beside its icon).
-    expect(screen.getByRole('menuitem', { name: 'PDF डाउनलोड करें (हिन्दी)' }).querySelector('[data-menu-label]')).toHaveAttribute('dir', 'auto');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'PDF डाउनलोड करें (हिन्दी)' }));
-    const preparing = await screen.findByText('PDF तैयार हो रही है…');
-    expect(preparing.closest('[lang]')).toHaveAttribute('lang', 'hi');
-    expect(preparing).toHaveAttribute('dir', 'ltr');
-    expect(within(preparing.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'हटाएँ' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+    // Two published languages: each single-language item names the edition it makes, by its English name.
+    expect(screen.getByRole('menuitem', { name: 'Download PDF (Hindi)' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Download page images (.zip) (Hindi)' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Download all 2 languages (.zip)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download PDF (Hindi)' }));
+    const preparing = await screen.findByText('Preparing the PDF…');
+    // The notice is the app's words: no edition lang or direction on its way up to the page's own lang="en".
+    const langOwner = preparing.closest('[lang]');
+    expect(langOwner === null || langOwner === document.documentElement).toBe(true);
+    expect(preparing.closest('[dir="rtl"]')).toBeNull();
+    expect(within(preparing.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     await act(async () => {
       pdf.resolve({ fileName: 'x-hi.pdf', pages: 6, failed: [], skipped: [] });
     });
-    const done = await screen.findByText('Downloaded the PDF (Hindi).');
-    expect(done).toHaveAttribute('lang', 'en');
-    expect(done).toHaveAttribute('dir', 'ltr');
+    expect(await screen.findByText('Downloaded the PDF (Hindi).')).toBeInTheDocument();
   });
 
-  it('Arabic: the cover card reads right to left, so a line that mixes scripts keeps its order', async () => {
+  it('Arabic edition: the cover card stays English and left to right; the title keeps its own language', async () => {
     const doc = snapshotDoc((d) => {
       d.i18n = { editions: { ar: { lang: 'ar', lines: {}, balloons: {}, register: 'neutral' } as never }, glossary: [] };
     });
     api.loadPublicComicBySlug.mockResolvedValue(payload({ languages: ['en', 'ar'], defaultLang: 'ar' }, doc));
     render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
-    const cta = await screen.findByRole('link', { name: 'صُنعت باستخدام Comic Studio' });
+    const cta = await screen.findByRole('link', { name: 'Made with Comic Studio' });
     const card = screen.getByTestId('reader-cover-card');
-    expect(card).toHaveAttribute('lang', 'ar');
-    expect(card).toHaveAttribute('dir', 'rtl');
+    expect(card).not.toHaveAttribute('lang');
+    expect(card).not.toHaveAttribute('dir');
     expect(card.contains(cta)).toBe(true);
-    expect(cta.closest('[dir]')).toHaveAttribute('dir', 'rtl');
-    expect(within(card).getByText('عدد الصفحات: 6').closest('[dir]')).toHaveAttribute('dir', 'rtl');
+    expect(cta.closest('[dir="rtl"]')).toBeNull();
+    expect(within(card).getByText('6 pages')).toBeInTheDocument();
     // The untranslated title keeps its own language and direction.
     expect(within(card).getByRole('heading', { level: 1, name: 'The Saffron Thief' })).toHaveAttribute('dir', 'ltr');
   });

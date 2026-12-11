@@ -109,7 +109,7 @@ describe('PublishPanel language chips', () => {
       { lang: 'hi', publishable: true, blocking: [], requested: false }
     ]);
     render(<PublishPanel doc={doc} view={view} visibility="unlisted" onPublish={onPublish} />);
-    const hindi = screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi).not.toBeDisabled();
     expect(hindi.closest('label')?.textContent).not.toMatch(/not ready/);
     fireEvent.click(hindi);
@@ -130,7 +130,7 @@ describe('PublishPanel language chips', () => {
     fireEvent.click(english);
     expect(english).toBeChecked();
     // Editions can still be unticked (the original keeps the publication valid on its own).
-    const hindi = screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi).toBeChecked();
     expect(hindi).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
@@ -144,7 +144,7 @@ describe('PublishPanel language chips', () => {
       { lang: 'hi', publishable: false, blocking: ['2 lines waiting for review.'], requested: false }
     ]);
     render(<PublishPanel doc={doc} view={view} visibility="unlisted" onPublish={vi.fn()} />);
-    const hindi = screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi).toBeDisabled();
     expect(hindi.closest('label')?.textContent).toMatch(/not ready/);
   });
@@ -170,7 +170,7 @@ describe('PublishPanel — a published edition that went stale, and the readers\
     const doc = withHindi(makeSampleDoc());
     const onPublish = vi.fn();
     render(<PublishPanel doc={doc} view={liveView()} visibility="unlisted" onPublish={onPublish} />);
-    const hindi = screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi).toBeChecked();
     expect(hindi).not.toBeDisabled();
     expect(hindi.closest('label')?.textContent).toMatch(/not ready/);
@@ -192,7 +192,7 @@ describe('PublishPanel — a published edition that went stale, and the readers\
     render(<PublishPanel doc={doc} view={ready} visibility="unlisted" onPublish={onPublish} />);
     const startIn = screen.getByRole('combobox', { name: 'Suggested language' }) as HTMLSelectElement;
     expect(startIn.value).toBe('hi');
-    expect([...startIn.options].map((o) => o.textContent)).toEqual(['English (original)', 'हिन्दी']);
+    expect([...startIn.options].map((o) => o.textContent)).toEqual(['English (original)', 'Hindi']);
     fireEvent.click(screen.getByRole('button', { name: 'Update published version' }));
     expect(onPublish).toHaveBeenLastCalledWith(expect.objectContaining({ languages: ['en', 'hi'], defaultLang: 'hi' }));
     fireEvent.change(startIn, { target: { value: 'en' } });
@@ -200,7 +200,7 @@ describe('PublishPanel — a published edition that went stale, and the readers\
     expect(onPublish).toHaveBeenLastCalledWith(expect.objectContaining({ languages: ['en', 'hi'], defaultLang: 'en' }));
     // Only the original left: nothing to choose, and no default is sent.
     fireEvent.change(startIn, { target: { value: 'hi' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /हिन्दी/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Hindi/ }));
     expect(screen.queryByRole('combobox', { name: 'Suggested language' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Update published version' }));
     expect(onPublish.mock.calls.at(-1)![0].languages).toEqual(['en']);
@@ -212,7 +212,7 @@ describe('PublishPanel — a published edition that went stale, and the readers\
     const onPublish = vi.fn();
     render(<PublishPanel doc={doc} view={unpublishedView([{ lang: 'en', publishable: true, blocking: [], requested: true }, { lang: 'hi', publishable: true, blocking: [], requested: false }])} visibility="unlisted" onPublish={onPublish} />);
     expect(screen.queryByRole('combobox', { name: 'Suggested language' })).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: /हिन्दी/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Hindi/ }));
     const startIn = screen.getByRole('combobox', { name: 'Suggested language' }) as HTMLSelectElement;
     expect(startIn.value).toBe('en');
     fireEvent.change(startIn, { target: { value: 'hi' } });
@@ -289,7 +289,7 @@ describe('PublishPanel — a first publish starts with every finished language t
   it('a finished Hindi edition opens ticked, and Publish sends both languages', () => {
     const onPublish = vi.fn();
     render(<PublishPanel doc={withHindi(makeSampleDoc())} view={unpublishedView([EN, HI])} visibility="unlisted" tickReady onPublish={onPublish} />);
-    const hindi = screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi).toBeChecked();
     expect(hindi).not.toBeDisabled();
     // More than one language: the owner can pick where readers start (the original, unless they choose).
@@ -302,7 +302,7 @@ describe('PublishPanel — a first publish starts with every finished language t
     const doc = withHindi(makeSampleDoc());
     const onPublish = vi.fn();
     const { rerender } = render(<PublishPanel doc={doc} view={null} visibility="unlisted" check="loading" tickReady onPublish={onPublish} />);
-    const hindi = () => screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = () => screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi()).not.toBeChecked();
     expect(hindi().closest('label')?.textContent).not.toMatch(/not ready/);
     rerender(<PublishPanel doc={doc} view={unpublishedView([EN, HI])} visibility="unlisted" tickReady onPublish={onPublish} />);
@@ -315,10 +315,10 @@ describe('PublishPanel — a first publish starts with every finished language t
     const doc = withHindi(makeSampleDoc());
     const onPublish = vi.fn();
     const { rerender } = render(<PublishPanel doc={doc} view={unpublishedView([EN, HI])} visibility="unlisted" tickReady onPublish={onPublish} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: /हिन्दी/ }));
-    expect(screen.getByRole('checkbox', { name: /हिन्दी/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Hindi/ }));
+    expect(screen.getByRole('checkbox', { name: /Hindi/ })).not.toBeChecked();
     rerender(<PublishPanel doc={doc} view={unpublishedView([{ ...EN }, { ...HI }])} visibility="unlisted" tickReady onPublish={onPublish} />);
-    expect(screen.getByRole('checkbox', { name: /हिन्दी/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Hindi/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     expect(onPublish.mock.calls[0][0].languages).toEqual(['en']);
   });
@@ -327,7 +327,7 @@ describe('PublishPanel — a first publish starts with every finished language t
     const doc = withHindi(makeSampleDoc());
     const waiting = { ...HI, publishable: false, blocking: ['2 lines waiting for review.'] };
     const { rerender } = render(<PublishPanel doc={doc} view={unpublishedView([EN, waiting])} visibility="unlisted" tickReady onPublish={vi.fn()} />);
-    const hindi = () => screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = () => screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi()).not.toBeChecked();
     expect(hindi()).toBeDisabled();
     expect(hindi().closest('label')?.textContent).toMatch(/not ready/);
@@ -342,7 +342,7 @@ describe('PublishPanel — a first publish starts with every finished language t
     const doc = withHindi(makeSampleDoc());
     const live: PublicationOwnerView = { ...unpublishedView([EN, HI]), visibility: 'unlisted', status: 'live', slug: 'Ab3dEf6hIj9kLm2nP', languages: ['en'], defaultLang: 'en', publishedRev: 3 };
     render(<PublishPanel doc={doc} view={live} visibility="unlisted" tickReady onPublish={vi.fn()} />);
-    expect(screen.getByRole('checkbox', { name: /हिन्दी/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Hindi/ })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Update published version' })).toBeInTheDocument();
   });
 
@@ -350,7 +350,7 @@ describe('PublishPanel — a first publish starts with every finished language t
     const doc = withHindi(makeSampleDoc());
     const paused: PublicationOwnerView = { ...unpublishedView([EN, HI]), visibility: 'unlisted', status: 'suspended', slug: 'Ab3dEf6hIj9kLm2nP', languages: ['en'], defaultLang: 'en', publishedRev: 3 };
     render(<PublishPanel doc={doc} view={paused} visibility="unlisted" tickReady onPublish={vi.fn()} />);
-    expect(screen.getByRole('checkbox', { name: /हिन्दी/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Hindi/ })).not.toBeChecked();
   });
 
   it('ticks no more languages than one publication carries (12 with the original)', () => {
@@ -362,14 +362,14 @@ describe('PublishPanel — a first publish starts with every finished language t
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     expect(onPublish.mock.calls[0][0].languages).toEqual(['en', ...langs.slice(0, 11)]);
     // The ones left out stay on offer, unticked.
-    expect(screen.getByRole('checkbox', { name: /Português/ })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /Português/ })).not.toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /Portuguese/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Portuguese/ })).not.toBeDisabled();
   });
 
   it('without the stage the panel is as it was: the finished edition is offered, unticked', () => {
     const onPublish = vi.fn();
     render(<PublishPanel doc={withHindi(makeSampleDoc())} view={unpublishedView([EN, HI])} visibility="unlisted" onPublish={onPublish} />);
-    expect(screen.getByRole('checkbox', { name: /हिन्दी/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Hindi/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     expect(onPublish.mock.calls[0][0].languages).toEqual(['en']);
   });

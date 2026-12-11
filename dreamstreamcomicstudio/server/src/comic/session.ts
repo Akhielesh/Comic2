@@ -46,6 +46,7 @@ import { canServeToOwner } from '../../../shared/comic/safety.js';
 import { gateClosedFor, gateStampOps } from '../../../shared/comic/settle.js';
 import { logger } from '../lib/logger.js';
 import { isLibraryPath, isPublicationPath, isQuarantinePath } from './storagePaths.js';
+import { interruptedTurnOps } from './resumeTurn.js';
 import { StudioError, type AssetStore, type DocStore, type ProjectRowSummary, type StudioErrorCode, type StudioEventListener, type StudioSessionApi } from './types.js';
 // --- history (versions plan §4.1; H0 seam: no-op hooks until H2) ---
 import { createHistoryHooks, type HistoryHooks } from './history/hooks.js';
@@ -372,6 +373,11 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     const { leaseUntil: _lease, ...rest } = profile;
     ops.push({ op: 'style_profile', fps: [], profile: { ...rest, status: 'failed' } });
   }
+  // Table read: a recording whose lease ran out ended (its recorded lines stay; the sheet offers the rest again, priced).
+  // Never re-run here: an unfinished line settled nothing.
+  for (const [lang, edition] of Object.entries(doc.tableRead?.editions ?? {})) {
+    if (edition.run && edition.run.leaseUntil <= opts.now) ops.push({ op: 'table_read', patch: { lang, run: null } });
+  }
   for (const { target, render } of listRenderTargets(doc)) {
     if (render.status !== 'queued' && render.status !== 'rendering') continue;
     const age = opts.now - (render.updatedAt || 0);
@@ -387,6 +393,9 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     ops.push({ op: 'work_plan', plan: { ...plan, status: 'paused', steps, stop: { reason: 'stopped', at: opts.now } } });
     ops.push({ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: WORK_PLAN_RESTART_TEXT, at: opts.now, ...(typeof plan.approvedAt === 'number' ? { runAt: plan.approvedAt } : {}) } });
   }
+  // A Director turn still 'running' died with the process (RES-1): it becomes 'failed' with one line and a Try again that
+  // continues it (resumeTurn.ts). What it did is in the comic already; nothing restarts by itself.
+  if (opts.allInFlight) ops.push(...interruptedTurnOps(doc, opts.now));
   if (doc.gate && doc.gate.status === 'open' && opts.now - (doc.gate.createdAt || 0) > GATE_EXPIRY_MS) {
     ops.push({ op: 'gate', gate: { ...doc.gate, status: 'declined' } });
     // Settled cards: the card says the approval lapsed ("Closed after a day"), never the creator's "Not now".

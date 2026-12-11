@@ -18,6 +18,9 @@
 // Read to me (fn-readaloud): `readAloud` true/false is the creator's choice whether the reader opens with Read to me
 // ready; null clears it (storybooks on, others off). Reading aloud happens on the reader's device; nothing here speaks.
 //
+// Readers hear the cast (TR-1): `castAudio` true lets shared and public readers hear the cast's Table read recording
+// (copied into the publication at its next publish); false or null turns it off.
+//
 // Pro Edit (master plan §2.3, §2.5; PE-SERVER; PROGRAM3 bug B19): `motion` is the creator's choice whether readers play
 // the comic's animation, 'on' | 'off' (null clears it: the reader's default). A client may set it only while
 // PRO_EDIT_OPS_PATCHABLE (shared/comic/ops.ts) is on; off, it is "an unknown reader setting" as before, except that a
@@ -38,7 +41,7 @@ type ReaderOp = Extract<DocOp, { op: 'reader' }>;
 export const READER_TURN_STYLES = PAGE_TURN_STYLES;
 const BOOLEAN_KEYS = ['guidedOverview', 'paperTexture', 'ambient'] as const;
 const TEXT_KEYS = ['credits', 'dedication'] as const;
-const KNOWN_KEYS: ReadonlySet<string> = new Set<string>(['turn', 'turnChosen', 'readAloud', ...BOOLEAN_KEYS, ...TEXT_KEYS]);
+const KNOWN_KEYS: ReadonlySet<string> = new Set<string>(['turn', 'turnChosen', 'readAloud', 'castAudio', ...BOOLEAN_KEYS, ...TEXT_KEYS]);
 /** Reader motion values (Pro Edit): null clears the creator's choice. */
 export const READER_MOTION_VALUES = ['on', 'off'] as const;
 /** Wire value that clears a deep-merge key (contract R4). */
@@ -114,6 +117,12 @@ export function sanitizeReaderPatch(raw: unknown, opts?: ReaderPatchOptions): Pa
   if (raw.readAloud !== undefined) {
     if (raw.readAloud !== true && raw.readAloud !== false && raw.readAloud !== null) throw bad('readAloud must be true or false (or null to clear it).');
     patch.readAloud = raw.readAloud === null ? CLEAR : (raw.readAloud as boolean);
+  }
+  // Readers hear the cast (TR-1): true turns it on; false or null turns it off (absent: shared and public readers keep
+  // the device's voice). Only the owner edits the doc; it reaches readers only through a publish.
+  if (raw.castAudio !== undefined) {
+    if (raw.castAudio !== true && raw.castAudio !== false && raw.castAudio !== null) throw bad('castAudio must be true or false (or null to clear it).');
+    patch.castAudio = raw.castAudio === true ? true : CLEAR;
   }
   if (withMotion && raw.motion !== undefined) {
     if (raw.motion !== null && !(READER_MOTION_VALUES as readonly unknown[]).includes(raw.motion)) throw bad('Reader motion must be on or off.');

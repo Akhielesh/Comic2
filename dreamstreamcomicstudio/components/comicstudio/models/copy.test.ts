@@ -122,6 +122,9 @@ describe('C. confirm after the lock', () => {
       'The switch was stopped before it finished, so it may not have gone through. Check which model this comic shows before trying again.'
     );
     expect(copy.SWITCH_FAILED).toBe("The switch didn't go through. Nothing was changed.");
+    expect(copy.SWITCH_LOST).toBe(
+      'The connection dropped before the studio answered, so the switch may have gone through. Check which model this comic shows before trying again.'
+    );
     expect(copy.SWITCH_IN_FLIGHT).toBe('That is already being sent — give it a moment.');
   });
 });

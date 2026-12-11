@@ -9,6 +9,7 @@ import { withRetry, type RetryOptions } from './retry';
 import { isRetryableError } from './apiErrors';
 import { appStatus } from './appStatus';
 import { markReachable } from '../components/ds/useOnline';
+import { isQuiet } from './resume';
 import { routeUsesProviderKeys } from './providerKeyRoutes';
 
 let cachedAccessToken: string | undefined;
@@ -115,11 +116,17 @@ const safeFetch = async (url: string, init: RequestInit): Promise<Response> => {
     if ((err as Error)?.name === 'AbortError') throw err;
     const target = url || 'the API server';
     // Surface "backend unreachable" in the in-app status bar — this is the failure users
-    // hit most and can't otherwise see without the DevTools console/network tab.
-    appStatus.report('error', "Couldn't reach the server", {
-      detail: `${(err as Error)?.message || 'network error'} · ${url}`,
-      source: 'network'
-    });
+    // hit most and can't otherwise see without the DevTools console/network tab. Not while the
+    // browser is waking up (hidden, or settling after a return: services/resume.ts), nor while the
+    // device says it is offline: a phone's first requests after it wakes often fail before the network
+    // is back, and that is no error to show (RES-1). The caller still gets the failure (its own
+    // bounded retry or calm message decides what the person sees).
+    if (!isQuiet() && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      appStatus.report('error', "Couldn't reach the server", {
+        detail: `${(err as Error)?.message || 'network error'} · ${url}`,
+        source: 'network'
+      });
+    }
     throw new ApiError(
       `Couldn't reach the AI server (${target}). This is usually a connectivity or CORS issue, or the API URL isn't configured. ` +
         `Check your internet connection and try again — if it persists, the server may be misconfigured.`,
