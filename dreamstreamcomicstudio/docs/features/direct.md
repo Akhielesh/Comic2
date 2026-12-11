@@ -173,6 +173,16 @@ does not have yet). Zero questions and no age words.
   colour, the big pictures, the gallery); `layout/direct/directOwnerOnly.test.ts`; `layout/PanelFixes.test.tsx` (the
   board's Change a panel); `board/PageEditor.test.tsx`; `confidence/StoryboardReader.test.tsx`;
   `qa/app/scenes/direct.test.tsx`.
+- First load (release 5, "Direct it with pictures"): the Panel sheet, the Redraw tray, the Effects drawer and the Review
+  screen are all lazy, so they add no code to the entry. Their shared helpers (the undo stack, panel edits, effects,
+  the tray's gate) now load from more than one lazy place, so the build splits them into small chunks of their own,
+  and every such chunk's file name joins the entry's preload map (about 440 B gzip for this release). The release took
+  more than that back out of the entry: the publish text check (`shared/comic/safety.ts`, on every page) reads a
+  comic's editions through `shared/comic/i18nState.ts`, so the translation helpers and the language registry load with
+  the studio and the readers instead. This is the same change, line for line, the fast-lane release makes, so the two
+  merge cleanly; `tests/config/platformChunks.test.ts` keeps both out of the entry, under the unchanged ceiling.
+- The QA harness checks every discovered scene's landmarks one test per scene (`qa/ComicQaApp.test.tsx`), so each
+  scene mounts on its own time budget and a failure names its scene.
 
 ## 9. Left out on purpose
 
