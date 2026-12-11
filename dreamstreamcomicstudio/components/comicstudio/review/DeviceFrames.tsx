@@ -148,7 +148,11 @@ export const DeviceFrames: React.FC<DeviceFramesProps> = ({ doc, urlFor, page, m
       <div
         ref={rowRef}
         onScroll={onScroll}
-        className="flex min-w-0 snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+        // The row itself takes focus (arrow keys scroll it): on a touch screen its frames are still pictures, so nothing
+        // inside it is focusable (WAI-ARIA carousel: a labelled region).
+        role="region"
+        tabIndex={0}
+        className={cn('flex min-w-0 snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-[var(--ds-radius-sm)] [scrollbar-width:none]', FOCUS_RING)}
         aria-roledescription="carousel"
         aria-label="The comic on three screens"
       >

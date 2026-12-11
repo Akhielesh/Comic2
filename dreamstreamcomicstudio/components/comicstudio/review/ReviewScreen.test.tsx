@@ -156,6 +156,8 @@ describe('ReviewScreen', () => {
       expect(frame, device).not.toBeNull();
       expect(frame!.hasAttribute('inert'), device).toBe(true);
     }
+    // With nothing focusable inside, the phone's swipeable row takes focus itself, so a keyboard can still scroll it.
+    expect(within(dialog).getByRole('region', { name: 'The comic on three screens' }).tabIndex).toBe(0);
     const stepper = within(dialog).getByRole('group', { name: 'Page on all three screens' });
     fireEvent.click(within(stepper).getByRole('button', { name: 'Next page on all three screens' }));
     await waitFor(() => expect(stepper).toHaveTextContent(`Page 1 of ${doc.pages.length}`));
