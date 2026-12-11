@@ -72,6 +72,17 @@ export interface StudioCaps {
   // --- Your drawings lead (style-from-drawings.md; STY-1). Optional: absent = off (an older server) ---
   /** A comic's own drawings can lead its look (COMIC_STYLE_SAMPLES, off | admins | all). */
   styleSamples?: boolean;
+  /** Table read (TR-1): the cast records the script after Approve (COMIC_TABLE_READ, off | admins | all). Absent = off. */
+  tableRead?: boolean;
+  /**
+   * Table read: whether a voice key can record for this person (server/src/comic/tableRead/run.ts tableReadKeyOf: the
+   * platform's Gemini key for DreamStream's allowance, an own-key person's own Gemini key). false: the sheet says why in
+   * one line and offers nothing paid. Absent: unknown (an older server); the server still refuses without a key.
+   */
+  tableReadKey?: boolean;
+  /** Table read: the voice model the server records with when it is not the price book's default (COMIC_TTS_MODEL), so
+   *  the sheet quotes the same rates the server charges. */
+  tableReadModel?: string;
   /**
    * A preset look's preview joins the comic as an inspiration sample ("Use this look" in Style; STY-5,
    * COMIC_LIBRARY_PRESET_BOARD, off | admins | all). Absent = off: presets apply their words only, as before.
@@ -331,6 +342,36 @@ export const stylePauseCapsFromEnv = (env: Readonly<Record<string, string | unde
 
 /** A page-1 miss pauses the run for these caps (absent = off: a note only). */
 export const stylePauseOn = (caps: Pick<StudioCaps, 'stylePause'> | null | undefined): boolean => caps?.stylePause === true;
+
+// --- Table read (docs/features/table-read.md; TR-1) ---
+
+/** The kill switch of the cast Table read (owner decision 23). Nothing ever spends without Approve either way. */
+export const TABLE_READ_ENV = 'COMIC_TABLE_READ';
+/** Unset = everyone. */
+export const TABLE_READ_FLAG_DEFAULT: FlagStage = 'all';
+
+/** The voice model a table read records with (unset or malformed: the price book's default, TTS_MODEL_DEFAULT). */
+export const TTS_MODEL_ENV = 'COMIC_TTS_MODEL';
+const TTS_MODEL_RE = /^[a-z0-9][a-z0-9.-]{2,80}$/i;
+
+/** The voice model the server env names, when it names a well-formed one ("google/" is dropped); else undefined. */
+export const ttsModelFromEnv = (env: Readonly<Record<string, string | undefined>>): string | undefined => {
+  const m = (env[TTS_MODEL_ENV] || '').trim().replace(/^google\//, '');
+  return TTS_MODEL_RE.test(m) ? m : undefined;
+};
+
+/** A voice model id the client may quote with (caps.tableReadModel as it arrives over the wire). */
+export const isTtsModelId = (v: unknown): v is string => typeof v === 'string' && TTS_MODEL_RE.test(v);
+
+/** caps.tableRead (and the voice model when the env names one) for one user, from the server env (access.ts studioCapsFor). */
+export const tableReadCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Pick<StudioCaps, 'tableRead' | 'tableReadModel'> => {
+  const tableRead = stageAllows(parseFlagStage(env[TABLE_READ_ENV], TABLE_READ_FLAG_DEFAULT), isAdmin);
+  const model = tableRead ? ttsModelFromEnv(env) : undefined;
+  return { tableRead, ...(model ? { tableReadModel: model } : {}) };
+};
+
+/** The cast Table read is offered for these caps (absent = off: an older server; the device's Read to me stays). */
+export const tableReadOn = (caps: Pick<StudioCaps, 'tableRead'> | null | undefined): boolean => caps?.tableRead === true;
 
 // --- Composed pages (page-compositions.md § Drawn to the layout; LAY-2) ---
 

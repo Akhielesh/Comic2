@@ -16,7 +16,7 @@ import { BookOpen, TriangleAlert } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { designable, designEntry, designOf } from '../../../shared/comic/composition/designs';
 import { composedPagesOn } from '../../../shared/comic/composition/family';
-import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { cn } from '../../../lib/utils';
 import { MUTED, TONE_TEXT } from '../../chat/studioDesign';
 import type { StudioController } from '../types';
@@ -48,7 +48,7 @@ export const crowdedNote = (doc: ComicDoc, list: readonly CrowdedBand[], opts: {
     ns.push(c.n);
     byLang.set(c.lang, ns);
   }
-  const name = (lang: string) => languageSpec(lang)?.english ?? lang;
+  const name = (lang: string) => languageName(lang);
   const tail = ', so they are set smaller to fit. Shorten them, or pick a design with more room (free).';
   if (opts.thisPage) {
     const langs = [...byLang.keys()];

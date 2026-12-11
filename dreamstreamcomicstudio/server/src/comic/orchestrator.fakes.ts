@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // In-memory fakes for the Comic Studio orchestration tests (session, jobs, tools,
 // director, routes). They implement the interfaces in types.ts only, so the tests never
 // depend on the real transports, storage or billing.
@@ -272,6 +273,12 @@ export function fakeAssetStore(opts: { restoreQuarantined?: boolean } = {}): Fak
       if (store.missing.has(src)) throw new StudioError('NOT_FOUND', 'missing', { status: 404 });
       store.files.set(dst, store.files.get(src) || TINY_PNG);
       store.copies.push({ src, dst });
+    },
+    async saveAudio({ userId, projectId, wav }) {
+      const path = `u/${userId}/p/${projectId}/audio/${randomUUID()}.wav`;
+      store.files.set(path, dataUrlOf('audio/wav', wav));
+      store.puts.push({ path, contentType: 'audio/wav', bytes: wav.byteLength });
+      return { path };
     },
     async putObject(path, buffer, contentType, cacheControl) {
       store.files.set(path, dataUrlOf(contentType, buffer));

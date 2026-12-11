@@ -15,6 +15,7 @@ import { ChevronDown, ChevronUp, Coins, FileText, Languages, NotebookPen, Plus, 
 import type { Brief, ComicDoc } from '../../../shared/comic/doc';
 import { TIER_PRESETS } from '../../../shared/comic/models';
 import { i18nOf } from '../../../shared/comic/i18n';
+import { languageName } from '../../../shared/appLanguage';
 import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
 import type { StudioController } from '../types';
 import { languagesTabVisible } from '../i18n/index';
@@ -130,20 +131,15 @@ const NotesList: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ stud
   );
 };
 
-/** "English · +2 editions (తెలుగు, हिन्दी)": the comic's language by its own name, then its editions. */
+/** "English · Telugu, Hindi": the comic's language, then its editions, each named in the app's language. */
 export const languageChipText = (doc: ComicDoc): { label: string; title: string } => {
   const source = doc.format.language || 'en';
-  const spec = languageSpec(source);
-  const name = spec?.endonym || source.toUpperCase();
+  const name = languageName(source);
   const editions = Object.keys(i18nOf(doc).editions)
-    .filter((code) => !sameLanguage(code, source))
-    .map((code) => languageSpec(code))
-    .filter((x): x is NonNullable<typeof x> => !!x);
-  if (!editions.length) return { label: name, title: `Written in ${spec?.english || source}` };
-  return {
-    label: `${name} · ${editions.map((e) => e.endonym).join(', ')}`,
-    title: `Written in ${spec?.english || source}; editions: ${editions.map((e) => e.english).join(', ')}`
-  };
+    .filter((code) => !sameLanguage(code, source) && !!languageSpec(code))
+    .map((code) => languageName(code));
+  if (!editions.length) return { label: name, title: `Written in ${name}` };
+  return { label: `${name} · ${editions.join(', ')}`, title: `Written in ${name}; editions: ${editions.join(', ')}` };
 };
 
 const FormatChips: React.FC<{ doc: ComicDoc; onLanguages?: () => void }> = ({ doc, onLanguages }) => {

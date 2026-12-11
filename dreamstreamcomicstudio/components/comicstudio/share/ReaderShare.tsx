@@ -28,7 +28,7 @@ import { useShareCapabilities } from './useShareCapabilities';
 /** How a reader shared: the system share sheet, a copied link, a channel intent or LinkedIn. */
 export type ReaderShareChannel = 'native' | 'copy' | IntentChannel | 'linkedin';
 
-/** The words around the menu. The page passes the edition's own (the reader strings); channel names stay as they are. */
+/** The words around the menu: the app's (English, owner decision 24), whatever edition is on screen. */
 export interface ReaderShareLabels {
   share: string;
   shareNative: string;
@@ -56,7 +56,6 @@ export interface ReaderShareProps {
   /** Icon only (a 44 × 44 slot); the label is then the button's name. */
   compact?: boolean;
   onShared?: (channel: ReaderShareChannel) => void;
-  labels?: Partial<ReaderShareLabels>;
   /** Open the menu at mount: a Share tap the page recorded before the app was ready. */
   defaultOpen?: boolean;
   className?: string;
@@ -69,9 +68,9 @@ const MENU_WIDTH = 'w-[min(260px,calc(100vw-24px))]';
 
 type CopyTarget = 'link' | 'edition';
 
-export const ReaderShare: React.FC<ReaderShareProps> = ({ url, title, text, editionLink, compact, onShared, labels, defaultOpen = false, className }) => {
+export const ReaderShare: React.FC<ReaderShareProps> = ({ url, title, text, editionLink, compact, onShared, defaultOpen = false, className }) => {
   const caps = useShareCapabilities();
-  const words: ReaderShareLabels = { ...READER_SHARE_LABELS, ...labels };
+  const words = READER_SHARE_LABELS;
   const [open, setOpenState] = useState(defaultOpen);
   const [copied, setCopied] = useState<CopyTarget | null>(null);
   const [failed, setFailed] = useState<CopyTarget | null>(null);

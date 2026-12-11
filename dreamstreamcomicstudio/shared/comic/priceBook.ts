@@ -189,6 +189,56 @@ export const estimateStyleRead = (samples: readonly { w?: number; h?: number }[]
   return { usd, imageCount: 0, model: 'the reading model', lines: [{ label, count: 1, usd }] };
 };
 
+// ── The table read (docs/features/table-read.md) ──
+
+/** The voice model a table read records with unless the server names another (COMIC_TTS_MODEL). */
+export const TTS_MODEL_DEFAULT = 'gemini-3.8-flash-tts';
+/** The provider bills audio at 25 tokens a second (its price list, 2026-12). */
+export const TTS_AUDIO_TOKENS_PER_SECOND = 25;
+/** The words around each line (its direction and framing), in tokens. */
+export const TTS_PROMPT_TOKENS = 24;
+/** Acted lines run longer than plain reading (pauses, whispers drawn out): the quote allows this much more audio. */
+export const TTS_SECONDS_MARGIN = 1.25;
+/** 2027-01-01 UTC: the 3.8 voice models' launch prices end and the list price applies. */
+export const TTS_LIST_PRICE_FROM = Date.UTC(2027, 0, 1);
+
+/**
+ * Provider prices of a voice model (USD per 1M tokens: text in, audio out), from the provider's price list (2026-12).
+ * The 3.8 models are at half price until TTS_LIST_PRICE_FROM; an unknown model is priced as the dearest.
+ */
+export const ttsRatesPerM = (model: string = TTS_MODEL_DEFAULT, at: number = Date.now()): { input: number; output: number } => {
+  const id = String(model || '').replace(/^google\//, '');
+  const launch = at < TTS_LIST_PRICE_FROM;
+  if (id === 'gemini-3.8-flash-tts') return launch ? { input: 0.5, output: 9 } : { input: 1, output: 18 };
+  if (id === 'gemini-3.8-flash-lite-tts') return launch ? { input: 0.5, output: 6 } : { input: 1, output: 12 };
+  if (id === 'gemini-2.5-flash-preview-tts') return { input: 0.5, output: 10 };
+  return { input: 1, output: 20 };
+};
+
+/** One recorded line's provider cost from what it used (the run settles each line with this). */
+export const ttsCallUsd = (model: string, promptTokens: number, audioTokens: number, at: number = Date.now()): number => {
+  const r = ttsRatesPerM(model, at);
+  return (Math.max(0, promptTokens) * r.input + Math.max(0, audioTokens) * r.output) / 1_000_000;
+};
+
+/**
+ * The one quote of a table read (the sheet's Approve, Update N lines, Do these lines again, the server's gate and its
+ * re-check): each line's words in, its expected audio out (TTS_SECONDS_MARGIN over the reading time), at the voice
+ * model's rates, × PLATFORM_MARKUP unless BYOK. imageCount is 0. No lines: $0 and no line.
+ */
+export const estimateTableRead = (work: readonly { chars: number; seconds: number }[], opts: { byok?: boolean; model?: string; at?: number; redo?: boolean } = {}): SpendEstimate => {
+  if (!work.length) return { usd: 0, imageCount: 0, model: 'the voice cast', lines: [] };
+  const model = opts.model || TTS_MODEL_DEFAULT;
+  const provider = work.reduce(
+    (sum, w) => sum + ttsCallUsd(model, Math.ceil(Math.max(0, w.chars) / 4) + TTS_PROMPT_TOKENS, Math.ceil(Math.max(0, w.seconds) * TTS_SECONDS_MARGIN * TTS_AUDIO_TOKENS_PER_SECOND), opts.at),
+    0
+  );
+  const usd = charged(provider, !!opts.byok);
+  const n = work.length;
+  const label = opts.redo ? (n === 1 ? 'Record 1 line again' : `Record ${n} lines again`) : n === 1 ? 'Record 1 line' : `Record ${n} lines`;
+  return { usd, imageCount: 0, model: 'the voice cast', lines: [{ label, count: n, usd }] };
+};
+
 // ── PriceBook ────────────────────────────────────────────────────────────────
 
 export const OBSERVED_MIN_N = 3;

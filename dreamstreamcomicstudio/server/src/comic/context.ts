@@ -97,7 +97,7 @@ export async function signAssetPaths(assets: AssetStore, paths: string[], scope:
 }
 
 /** Image units / translation are paid work; chat, planning and QC text stay available. */
-const isPaidReserve = (args: Parameters<BillingHooks['reserve']>[0]): boolean => (args.imageUnits ?? 0) > 0 || args.stage === 'translate';
+const isPaidReserve = (args: Parameters<BillingHooks['reserve']>[0]): boolean => (args.imageUnits ?? 0) > 0 || args.stage === 'translate' || args.stage === 'table_read';
 
 /** Billing hooks that refuse paid work up front (restricted accounts) and pass text through. */
 export const spendLockedBilling = (inner: BillingHooks, message: string): BillingHooks => ({

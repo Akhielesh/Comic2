@@ -9,10 +9,10 @@
 import React, { useMemo } from 'react';
 import { Eye } from 'lucide-react';
 import { i18nOf } from '../../../shared/comic/i18n';
-import { languageSpec } from '../../../shared/comic/languages';
 import { STATUS_SURFACE } from '../../chat/studioDesign';
 import { ComicReaderView } from '../reader/ComicReaderView';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
+import { languageOption } from '../i18n/readerLanguage';
 import { whenText } from './historyModel';
 import { useVersionBook, type HistoryStudio } from './useHistory';
 import { cx, Note, PrimaryBtn, QuietBtn } from './ui';
@@ -38,7 +38,7 @@ export const VersionReader: React.FC<VersionReaderProps> = ({ studio, versionId,
   const source = book.doc.format.language;
   const languages = [source, ...editions.filter((l) => l !== source)];
   const slot: ReaderLanguageSlot | null =
-    languages.length > 1 ? { current: lang ?? source, options: languages.map((code) => ({ code, label: languageSpec(code)?.english || code })), onChange: (code) => setLang(code) } : null;
+    languages.length > 1 ? { current: lang ?? source, options: languages.map(languageOption), onChange: (code) => setLang(code) } : null;
   return (
     <section aria-label={`Viewing ${at}, read-only`} className="flex min-h-0 min-w-0 flex-col" data-version-reader data-readonly="true">
       <div role="status" className={cx('mx-4 mt-2 flex min-w-0 flex-wrap items-center gap-2 border px-3 py-2', 'rounded-[var(--ds-radius-control)]', STATUS_SURFACE.active)}>

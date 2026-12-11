@@ -293,7 +293,7 @@ describe('ShareSheet', () => {
     expect(api.publishComic).not.toHaveBeenCalled();
     // Languages need a republish (the snapshot must carry the edition): the panel, in update mode.
     fireEvent.click(screen.getByRole('button', { name: /Edit languages/ }));
-    expect(screen.getByRole('checkbox', { name: /हिन्दी/ })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Hindi/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update published version' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(screen.queryByRole('button', { name: 'Update published version' })).toBeNull();
@@ -311,7 +311,7 @@ describe('ShareSheet', () => {
     vi.mocked(api.publishComic).mockResolvedValue(view());
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Edit languages/ }));
-    const hindi = screen.getByRole('checkbox', { name: /हिन्दी/ });
+    const hindi = screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi).toBeChecked();
     expect(hindi).not.toBeDisabled();
     fireEvent.click(hindi);

@@ -116,7 +116,7 @@ describe('ReaderTab: Table read', () => {
     });
     renderTab(doc);
     // A draft edition (the studio offers those too).
-    fireEvent.click(screen.getByRole('radio', { name: /^Español/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Spanish/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Table read' }));
     expect(spoken.filter((u) => u.text.trim()).map((u) => u.text)).toEqual(['Delhi antigua. Antes del calor.']);
     fireEvent.click(screen.getByTestId('narration-flag'));
@@ -159,7 +159,7 @@ describe('ReaderTab: Read to me on an edition this device cannot voice', () => {
       <ReaderTab studio={studio} doc={doc} />
     </FormFactorProvider>
   );
-  const pickTelugu = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /తెలుగు/ }));
+  const pickTelugu = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /Telugu/ }));
 
   it('opens the book in its own language and reads it aloud, as the chip promised', () => {
     // English voices only: the done chip checked the comic's own language (English) and offered Read to me.
@@ -167,7 +167,7 @@ describe('ReaderTab: Read to me on an edition this device cannot voice', () => {
     const studio = makeStudio(doc);
     const { rerender } = render(tab(studio, doc));
     pickTelugu();
-    expect(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /తెలుగు/ })).toHaveAttribute('aria-checked', 'true');
+    expect(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /Telugu/ })).toHaveAttribute('aria-checked', 'true');
     // The chip's tap (useStudio's open_reader readAloud) unlocks speech, then asks the Read tab.
     unlockSpeech();
     rerender(tab({ ...studio, readerRequest: { seq: 1, immersive: true, guided: false, readAloud: true } }, doc));

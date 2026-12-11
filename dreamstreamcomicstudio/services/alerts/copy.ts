@@ -2,7 +2,7 @@
 // model-written text ever reaches an alert, so no price, no "$" and no usage share can either, for any user (a governed
 // person never meets money here; copy.test.ts runs every kind through the price patterns). The action is always Open.
 
-import { languageSpec } from '../../shared/comic/languages';
+import { languageName } from '../../shared/appLanguage';
 import { isFailureKind, isNeedsKind, type AlertApp, type AlertDraft } from './types';
 
 /** Titles are clipped to this many characters (an ellipsis included). */
@@ -21,7 +21,6 @@ export function clipTitle(title: string | null | undefined, app: AlertApp): stri
 
 const count = (n: number | undefined): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
 const pictures = (n: number): string => `${n} picture${n === 1 ? '' : 's'}`;
-const languageName = (tag: string): string => languageSpec(tag)?.english ?? tag;
 /** Up to three names, then "+N". */
 const languageList = (tags: readonly string[] | undefined): string => {
   const names = (tags ?? []).filter((t) => typeof t === 'string' && t).map(languageName);

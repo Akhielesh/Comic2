@@ -279,9 +279,10 @@ const publicI18n = (i18n: unknown): unknown => {
 /**
  * Doc keys that never reach a public payload: director memory, the version archive, page
  * trash, unsorted ref uploads, the server-only safety record (moderation categories, notes,
- * source screening), the server-only publication mirror and the planner fingerprint.
+ * source screening), the server-only publication mirror, the planner fingerprint and the Director's turn record
+ * (lastTurn: the person's own words, RES-1).
  */
-const PRIVATE_DOC_KEYS = ['workspaceActivity', 'directorDraft', 'memory', 'archive', 'trash', 'refInbox', 'safety', 'publication', 'planInputHash'] as const;
+const PRIVATE_DOC_KEYS = ['workspaceActivity', 'directorDraft', 'lastTurn', 'memory', 'archive', 'trash', 'refInbox', 'safety', 'publication', 'planInputHash'] as const;
 
 /**
  * Strip everything private from a published doc (idempotent; the input is not mutated).

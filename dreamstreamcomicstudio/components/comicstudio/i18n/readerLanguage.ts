@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { editionProgress, editionReadiness, fallbackLineIds, i18nOf, localizeDoc } from '../../../shared/comic/i18n';
 import { languageSpec, matchLanguage, sameLanguage } from '../../../shared/comic/languages';
+import { languageName, ownLanguageName } from '../../../shared/appLanguage';
 import type { ReaderLanguageSlot } from './ReaderLanguagePicker';
 
 export const READER_LANG_KEY = 'comicstudio.reader.lang';
@@ -82,19 +83,26 @@ export const syncLangToUrl = (lang: string, source: string): void => {
   }
 };
 
+/**
+ * A language as a reader's choice, named through the app-language seam: `label` in the app's language ("Telugu"),
+ * `native` its own name (తెలుగు) only when that differs.
+ */
+export const languageOption = (code: string): { code: string; label: string; native?: string } => {
+  const native = ownLanguageName(code);
+  return { code, label: languageName(code), ...(native ? { native } : {}) };
+};
+
 /** Languages a reader can choose for this doc: the source first, then editions (publishable only unless drafts). */
 export function readerLanguageOptions(doc: ComicDoc, opts: { published?: readonly string[]; includeDrafts?: boolean } = {}): ReaderLanguageSlot['options'] {
   const source = doc.format.language;
-  const sourceSpec = languageSpec(source);
-  const out: ReaderLanguageSlot['options'] = [{ code: source, label: sourceSpec?.english || source, native: sourceSpec?.endonym, status: 'ready' }];
+  const out: ReaderLanguageSlot['options'] = [{ ...languageOption(source), status: 'ready' }];
   const editions = opts.published ?? Object.keys(i18nOf(doc).editions);
   for (const code of editions) {
     if (sameLanguage(code, source) || out.some((o) => o.code === code)) continue;
-    const spec = languageSpec(code);
-    if (!spec) continue;
+    if (!languageSpec(code)) continue;
     const ready = opts.published ? true : editionReadiness(doc, code).publishable;
     if (!ready && !opts.includeDrafts) continue;
-    out.push({ code, label: spec.english, native: spec.endonym, ...(ready ? { status: 'ready' as const } : { percent: translatedPercent(doc, code) }) });
+    out.push({ ...languageOption(code), ...(ready ? { status: 'ready' as const } : { percent: translatedPercent(doc, code) }) });
   }
   return out;
 }

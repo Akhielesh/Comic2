@@ -103,6 +103,8 @@ const mount = async (projectId = 'proj_1', caps: StudioCaps | null = null) => {
   api.loadStudioProject.mockImplementation(async (id: string) => ({ doc: docFor(id), urls: {}, ...(caps ? { caps } : {}) }));
   const hook = renderHook(({ id }) => useStudio(id), { initialProps: { id: projectId } });
   await waitFor(() => expect(hook.result.current.doc?.id).toBe(projectId));
+  // Coming back to a comic shows what this tab last saw at once (RES-1, live/studioSnapshot.ts); the read revalidates it.
+  await waitFor(() => expect(hook.result.current.refreshing).toBe(false));
   return hook;
 };
 

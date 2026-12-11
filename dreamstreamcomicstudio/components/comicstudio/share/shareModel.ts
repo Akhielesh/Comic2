@@ -3,7 +3,8 @@
 
 import { stageAllows, type FlagStage } from '../../../shared/comic/capabilities';
 import type { AspectRatio, ComicDoc } from '../../../shared/comic/doc';
-import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
+import { sameLanguage } from '../../../shared/comic/languages';
 import { buildShareUrl, SLUG_RE, type PublicationMirror, type PublicationOwnerView, type ShareChannel, type ShareLinkOptions } from '../../../shared/comic/publication';
 import { COMICS_ORIGIN } from '../../../services/productHost';
 
@@ -115,12 +116,12 @@ export function readyOffLink(view: PublicationOwnerView | null | undefined, doc:
     .slice(0, Math.max(0, MAX_LINK_LANGUAGES - onLink.length));
 }
 
-/** Each language's own name, as its chip names it ("हिन्दी"); a code the app does not know stays as it is. */
-export const languageEndonyms = (langs: readonly string[]): string[] => langs.map((l) => languageSpec(l)?.endonym || l);
+/** Each language named in the app's language ("Hindi"); a code the app does not know stays as it is. */
+export const languageNameList = (langs: readonly string[]): string[] => langs.map((l) => languageName(l));
 
-/** Languages in words, short enough for a button: "हिन्दी", "हिन्दी and తెలుగు", then a count ("3 languages"). */
+/** Languages in words, short enough for a button: "Hindi", "Hindi and Telugu", then a count ("3 languages"). */
 export function languageNames(langs: readonly string[]): string {
-  const names = languageEndonyms(langs);
+  const names = languageNameList(langs);
   return names.length <= 2 ? names.join(' and ') : `${names.length} languages`;
 }
 

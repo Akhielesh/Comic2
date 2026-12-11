@@ -16,7 +16,7 @@ import { castPlateMembers } from '../../../shared/comic/finish';
 import { findCharacter, type ComicDoc, type Line, type Page } from '../../../shared/comic/doc';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { COVER_ALT_LANG, fieldLanguage, type ReaderItem } from '../reader/readerModel';
-import { readingOrder } from './guidedModel';
+import { panelReadingOrder } from '../../../shared/comic/readingOrder';
 
 /** One stretch of transcript text and its language (none: the reading language, the transcript's own). */
 export interface TranscriptRun {
@@ -63,14 +63,10 @@ export const lineTranscript = (doc: ComicDoc, line: Line): string | null => {
   return runs ? runsText(runs) : null;
 };
 
-/** Panel indexes of a page in visual reading order. */
-export const panelOrder = (doc: ComicDoc, page: Page): number[] => {
-  const boxes = panelBoxesFor(doc, page).slice(0, page.panels.length);
-  const order = readingOrder(boxes, doc.format.readingDirection === 'rtl');
-  // Panels without a box (malformed geometry) keep their written order at the end.
-  const missing = page.panels.map((_, i) => i).filter((i) => !order.includes(i));
-  return [...order, ...missing];
-};
+/** Panel indexes of a page in visual reading order; panels without a box (malformed geometry) keep their written order
+ *  at the end (shared/comic/readingOrder.ts panelReadingOrder, the order Read to me and the Table read walk too). */
+export const panelOrder = (doc: ComicDoc, page: Page): number[] =>
+  panelReadingOrder(panelBoxesFor(doc, page), page.panels.length, doc.format.readingDirection === 'rtl');
 
 /** The languages of a localized doc's untranslated fields (the source doc it came from, when there is one). */
 interface FieldLangs {

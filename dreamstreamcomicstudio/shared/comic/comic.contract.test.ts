@@ -1123,6 +1123,7 @@ describe('v5 §16.5 sets', () => {
       update_publication: true, unpublish: true, regenerate_link: true, decline_publish: true, safety_recheck: true,
       swap_source_language: true, accept_translation_issue: true, library_save: true, library_use: true, import_classic_cast: true,
       change_image_model: true, // W-M M0-CONTRACT (models.md §3.3)
+      table_read: true, table_read_redo: true, table_read_voice: true, table_read_stop: true, // TR-1: the cast Table read
       // Ship 2 (pro plan §5.3; K2b): a one-panel fix and a detail pass spend; the editor actions are free
       fix_panel: true, enrich_pages: true, panelize_page: true, rebind_panels: true, apply_finding: true, flatten_page: true,
       // Comic History H0 (versions plan §3.3): every history path is free
@@ -2025,8 +2026,13 @@ describe('Ship 2 contract (K2a)', () => {
       // A page design (LAY-4): book metadata, like the lettering style.
       pageDesign: { id: 'story_under' },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
+      tableRead: { cast: { narrator: 'Sulafat' }, editions: {} },
+      // A publication snapshot's copies of the cast's recordings (TR-1; excluded: never in a live doc).
+      castAudio: { editions: { en: { pg_1_l1: { path: 'pub/AbCdEfGhIjKlMnOpQrStUv/audio-0123456789ab.wav', ms: 900 } } } },
       // A plan of work (excluded: a forward-only record of approved spending).
-      workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 }
+      workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 },
+      // The Director's turn record (RES-1; excluded: private, forward-only, never restored).
+      lastTurn: { status: 'failed', text: 'Draw pages 2 and 3', msgId: 'm_1', at: 1, done: ['page 2 drawn'] }
     });
     expect(unassignedKeys(doc)).toEqual([]);
     expect(Object.keys(doc).sort()).toEqual(Object.keys(TOP_LEVEL_SECTIONS).sort());

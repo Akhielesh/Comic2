@@ -4,9 +4,8 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-07, with release 3 of the customization programme: your own drawings lead the look of your
-comic, the studio learns your style once and shows what it learned, every page is checked for the same hand, pictures
-you already have become looks for free, and the Studio Originals' looks can start or mix into a comic.
+Last updated: 2026-12-11, with "Read, languages and coming back": a real Table read made only after Approve, the app
+staying in English while a comic's lettering changes language, and a seamless return to a tab or the phone app.
 
 ## How work ships
 
@@ -48,33 +47,38 @@ you already have become looks for free, and the Studio Originals' looks can star
 | #332 | Customization release 1, a Director that talks your way and asks less: one "Plan of work" card with one Approve that then runs every step without polling; the true price on every button that spends; four Director voices (young, simple, balanced, detailed); "Picked for you" cards that change a choice free, with Undo; a receipt with Undo under every reply that changed the comic; a studio and My comics that keep their room on narrow screens. No SQL. |
 | #333, #334 | Customization release 2, make my comic in two taps: Read to me in every reader, on the device and free; the right book for its reader (a bedtime story becomes a 4-page picture book on its own); a Simple start that ends on one Book card and one "Make it!"; typing help on the device that never touches names; the whole plan readable in the real reader before anything is drawn; a premiere when the book is finished, with Meet the cast. #334 gave one slow word-list test its own time limit. No SQL. |
 | #335 | Customization release 3, your drawings lead: a person's own drawings can set the look of their comic and go with every page; one small paid read turns them into words on a Look card corrected with taps; every page is measured for the same hand, page 1 first; any picture from your own comics can become the look, a character or a place; the nine Studio Originals offer "Use this look" and "Start a comic like this". No SQL. |
+| #338 | Customization release 4, Originals-grade layouts: tap a drawn panel to fix only that panel; every page laid out for its moment from a catalog modelled on the Studio Originals, free to change with Undo; pages drawn into their planned frames and checked honestly; Layout mode to shape gutters, slants, edges and shadows by hand; page designs (paper, margins, running heads, page numbers); the Originals' page designs one tap away. No SQL. |
 
-## In this release (customization release 4: Originals-grade layouts)
+## In this release (Read, languages and coming back)
 
 | Package | What the person sees |
 | --- | --- |
-| Fix one panel | Tap a drawn panel for quick fixes (hands, match the character sheet, closer, brighter, expression, or say what is wrong); only that panel is redrawn, in the same hand, with its cost stated, Undo and History. |
-| Every page laid out for its moment | The Director picks each page's layout from a catalog modelled on the Studio Originals and says why; the Layout sheet and the page family are free to change, with Undo, and no two pages in a row look the same. |
-| Drawn to the layout | Pages are drawn into their planned frames and checked honestly (fits, loose or off); "Make panels editable" is free. Starts with admins and widens once its paid check has run. |
-| Shape it by hand | Layout mode in the page editor: gutters, corners, slants, edges and shadows by hand, an honest word on whether the art still fits, and "Redraw page 3 to fit" when it does not. |
-| Page designs | Paper, margins, words outside the art, book type, speaker tags, running heads and page numbers, chosen from real mini-pages of your own page. |
-| The Originals' page designs | "Use this page design" on the Library card and at the end of the reader, a From the Library row in the Page design sheet, and the Director can set one when asked. |
+| A real Table read | When the story is finished, "Hear a table read" shows its cost first and records nothing until Approve: a cast of AI voices performs the script, played in the reader. Flag a line to redo it, with its cost stated; a line already recorded again costs nothing. The author can turn on "Readers hear the cast" so shared and public links play the recordings; otherwise readers keep the free Read to me on their device. |
+| The app stays in English | Translation changes only the comic's lettering. Every reader's controls, the studio and shared copies stay in English, readers still choose the edition they read, and one app-language seam is kept for the languages the app will gain later. |
+| Coming back is seamless | Switching tabs or closing the phone app and coming back runs one quiet catch-up instead of a resync storm, shows no false errors, reattaches to work still running (a Table read included), keeps open tabs in step, and a turn that was cut off can continue. |
 
-No SQL.
+SQL waiting to be applied, in order: `server/sql/comic_private_audio.sql` (until it is applied, a Table read says after
+Approve that it can't save its recordings yet, and nothing is recorded or spent), then `server/sql/comic_public_audio.sql`
+(needed only for "Readers hear the cast").
 
 ## Building now
 
-Three lanes build at the same time (the owner asked for speed; each package now gets one combined review instead of two, and every release still passes the full checks before it ships):
+Three lanes build at the same time (the owner asked for speed; each package gets one combined review, and every
+release still passes the full checks before it ships):
 
-- **Read, languages and coming back** (ships next): a real Table read, where a cast of AI voices performs the finished script, made only after the person sees its cost and taps Approve; the app stays in English while a comic's lettering changes language, and readers still choose the language they read in; coming back to a tab or the phone app is seamless, with no resync storm and no false errors, and running work picks up where it was.
+- **Accounts for the App Store** (ships next): Delete my account, with typed confirmation, immediate sign-out, a
+  30-day grace period that signing in cancels, and removal after it ends; Sign in with Apple, hidden until its keys
+  are configured.
 - **Customization release 5: Direct it with pictures.**
 - **Customization release 7: Publishing and editions** (it needs only releases 1 to 4).
 
-An iOS app is being built alongside; its contract with this codebase is in `docs/ios/`.
+Next to start: the web side of the iPhone app (the Studio bridge, the comics sign-in handoff, a sign-in verification
+page for the app's own email sign-in, and fold-to-turn in the embedded reader). An iOS app is being built alongside;
+its contract with this codebase is in `docs/ios/`.
 
 ## Next
 
-Releases 1 to 3 have shipped, release 4 is in this release, and 5 and 7 are building. The earlier Wave 2 items (the
+Releases 1 to 4 have shipped, and 5 and 7 are building. The earlier Wave 2 items (the
 agent and Approve; the Director sees and finishes; finish and feel) are placed inside these releases.
 
 5. **Direct it with pictures.** A Panel sheet to change a panel by pointing at it, sound words and effects by tap or by
@@ -85,7 +89,7 @@ agent and Approve; the Director sees and finishes; finish and feel) are placed i
    editions, a keepsake print edition (handmade books included), and scheduled releases.
 8. **Studio reach.** Talking to the Director while it works, a Director dock in the thumb zone on phones, a first-comic
    coach, waiting out a model outage without polling, and Chat and Comic Studio as one. (Picking a running turn back up
-   after a reload moved into "Read, languages and coming back".)
+   after a reload shipped in "Read, languages and coming back".)
 
 **After the customization releases**
 
@@ -114,6 +118,9 @@ agent and Approve; the Director sees and finishes; finish and feel) are placed i
   page 13, Night Atlas page 8), and the reader's End card strings in 19 languages want a native speaker's review.
 - Release 3: the same-hand style test (`server/scripts/styleEval.ts`) is written and has never been run; running it is
   the owner's paid step.
+- Read, languages and coming back: the Table read's voice model has been tested only against a stand-in provider (no
+  paid calls were made), so the first real run is the owner's; recordings are stored as WAV for now, which is larger
+  than a compressed format would be.
 
 ## Rules every release keeps
 

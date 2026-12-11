@@ -13,6 +13,7 @@
 import { buildApiUrl } from './clientConfig';
 import { post } from './apiClient';
 import type { TelemetryEventInput, TelemetrySource } from '../apiTypes';
+import { isAbort } from './resume';
 
 const SESSION_KEY = 'ds_telemetry_session_id';
 const MAX_QUEUE = 100;
@@ -169,6 +170,8 @@ export const initTelemetry = (): void => {
 
   window.addEventListener('unhandledrejection', (event) => {
     const reason = event.reason as { message?: string; stack?: string } | undefined;
+    // A cancelled request (the person left, the page hid, a newer read replaced it) is not a failure to count (RES-1).
+    if (isAbort(reason)) return;
     captureEvent({
       eventType: 'unhandled_rejection',
       severity: 'error',

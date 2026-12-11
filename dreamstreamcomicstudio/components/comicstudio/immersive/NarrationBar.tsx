@@ -4,9 +4,9 @@
 // Play (a storybook opens with Read to me ready) and after the last line, it is one small "Read to me" pill beside the
 // page scrubber instead (NarrationReady), and fades with the HUD.
 //
-// The row runs the way the book reads (a right-to-left manga has its previous line on the right), whatever the reading
-// language's direction, and every name speaks the reading language (readerStrings); the speed's visible "1.25×" is part
-// of its name. Every control is a fixed 44 px circle (the Play 56 px) with no text that can grow, so the whole Table read
+// The row runs the way the book reads (a right-to-left manga has its previous line on the right), whatever the edition's
+// direction, and every name is in the app's language (readerStrings `appT`: English, owner decision 24) while the voice
+// reads the edition; the speed's visible "1.25×" is part of its name. Every control is a fixed 44 px circle (the Play 56 px) with no text that can grow, so the whole Table read
 // row is 4 + 5 × 44 + 56 + 5 × 2 = 290 px and fits a 320 px phone inside its 12 px gutters. Ink on the reader's glass:
 // no colour.
 
@@ -14,12 +14,14 @@ import React from 'react';
 import { Flag, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { Z } from '../../chat/studioDesign';
-import type { ReaderT } from '../i18n/readerStrings';
+import { appT } from '../i18n/readerStrings';
 import { glass, HudButton } from './ReaderHud';
 import type { NarrationStatus } from './useNarration';
 
+/** The bar's words: the app's, never the edition's. */
+const t = appT;
+
 export interface NarrationBarProps {
-  t: ReaderT;
   status: NarrationStatus;
   /** The book reads right to left: the row runs that way, previous line on the right. */
   rtl: boolean;
@@ -46,7 +48,7 @@ const speedText = (s: number) => `${s}×`;
 /** A bar control: a 44 px circle whatever it holds (HudButton grows with text; nothing here may). */
 const ROUND = 'w-11 px-0';
 
-export const NarrationBar: React.FC<NarrationBarProps> = ({ t, status, rtl, speed, onToggle, onPrev, onNext, onSpeed, onClose, flag, announce }) => {
+export const NarrationBar: React.FC<NarrationBarProps> = ({ status, rtl, speed, onToggle, onPrev, onNext, onSpeed, onClose, flag, announce }) => {
   const playing = status === 'playing';
   // The row is laid out in the book's direction (dir below), so "previous" sits where the book came from; the icons
   // point that way too (an SVG does not mirror with dir).
@@ -106,7 +108,7 @@ export const NarrationBar: React.FC<NarrationBarProps> = ({ t, status, rtl, spee
  * Read to me, ready (a storybook opens with it; the book has been read to the end): one Play pill that sits beside the
  * page scrubber in the HUD's bottom row and fades with it. The first Play opens the full bar.
  */
-export const NarrationReady: React.FC<{ t: ReaderT; compact: boolean; onPlay(): void }> = ({ t, compact, onPlay }) => (
+export const NarrationReady: React.FC<{ compact: boolean; onPlay(): void }> = ({ compact, onPlay }) => (
   <div className={cn(glass, 'pointer-events-auto shrink-0 rounded-full p-1 shadow-[0_8px_30px_rgba(0,0,0,0.35)]')} data-no-turn>
     <HudButton label={t('readToMe')} onClick={onPlay} data-testid="narration-ready" className={compact ? ROUND : 'pe-3.5'}>
       <Play className="h-5 w-5 shrink-0 translate-x-[1px]" aria-hidden />

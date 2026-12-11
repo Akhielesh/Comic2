@@ -124,6 +124,23 @@ describe('through sanitizePatchOps (the UI path)', () => {
     expect(pickReader({ readAloud: 'on' }).readAloud).toBeUndefined();
   });
 
+  it('Readers hear the cast: off unless turned on; on is stored, off clears it, undo restores; old comics keep their hash (TR-1)', () => {
+    rejects(() => sanitizeReaderPatch({ castAudio: 'yes' }), /castAudio must be true or false/);
+    expect(sanitizeReaderPatch({ castAudio: true })).toEqual({ castAudio: true });
+    expect(sanitizeReaderPatch({ castAudio: false })).toEqual({ castAudio: null });
+    const doc = plannedDoc();
+    expect(readerOf(doc).castAudio).toBeUndefined();
+    const on = applyOps(doc, sanitizePatchOps(doc, [{ op: 'reader', patch: { castAudio: true } }], sctx));
+    expect(readerOf(on).castAudio).toBe(true);
+    const off = applyOps(on, sanitizePatchOps(on, [{ op: 'reader', patch: { castAudio: false } }], sctx));
+    expect(readerOf(off).castAudio).toBeUndefined();
+    expect(readerOf(applyOps(on, inverseOps(doc, [{ op: 'reader', patch: { castAudio: true } }]))).castAudio).toBeUndefined();
+    // Only `true` is ever stored (absent stays absent, so a comic that never used it hashes as before).
+    expect(pickReader({ castAudio: 'on' }).castAudio).toBeUndefined();
+    expect(pickReader({ castAudio: false }).castAudio).toBeUndefined();
+    expect(pickReader({}).castAudio).toBeUndefined();
+  });
+
   it('one bad reader op rejects the whole batch', () => {
     const doc = plannedDoc();
     rejects(

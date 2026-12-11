@@ -73,7 +73,14 @@ describe('acceptance — a Telugu run on a 6-page comic is publishable after the
     const last = doc.conversation[doc.conversation.length - 1];
     expect(last.role).toBe('assistant');
     expect(last.text).toContain('Telugu is translated and reviewed.');
-    expect(last.text).toContain('Ready to publish in తెలుగు');
+    // Every studio message names the language in the app's language (owner decision 24): the live line, the per-language
+    // summary and the publish line say "Telugu", never తెలుగు (plain text cannot tag an own name with its lang).
+    expect(last.text).toContain('Telugu: 12 of 12 lines done');
+    expect(last.text).toContain('Ready to publish in Telugu — readers pick their language in the reader.');
+    expect(last.text).not.toMatch(/[\u0C00-\u0C7F]/);
+    const live = ctx.events.flatMap((e) => (e.type === 'activity' && e.phase === 'start' ? [e.label] : []));
+    expect(live).toEqual(expect.arrayContaining(['Translating page 1 into Telugu…', 'Reviewing the Telugu translation…']));
+    expect(live.join(' ')).not.toMatch(/[\u0C00-\u0C7F]/);
     expect(last.nextSteps?.map((s) => s.label)).toEqual(expect.arrayContaining(['Review translations', 'Publish']));
 
     // rerun: cache hit by sourceHash → no LLM call, done, "$0"

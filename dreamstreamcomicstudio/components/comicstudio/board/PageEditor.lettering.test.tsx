@@ -82,7 +82,7 @@ describe('LE-8: undo entries are named for the gesture', () => {
 describe('LE-9: a multi-selection move in a translated edition', () => {
   it('is one patch of edition_balloon ops (one undo entry), like in the original language', () => {
     const studio = open(withTelugu());
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /తెలుగు/ }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit which language' })).getByRole('radio', { name: /Telugu/ }));
     click(hitOf('pg_1_l2'));
     fireEvent.pointerDown(hitOf('pg_1_l3'), { clientX: 5, clientY: 5, button: 0, pointerType: 'mouse', shiftKey: true });
     (studio.patch as ReturnType<typeof vi.fn>).mockClear();

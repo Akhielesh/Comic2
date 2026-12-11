@@ -766,9 +766,8 @@ and its change), `draftLines.ts` (the Design line); `server/src/comic/tools/layo
   every row, gone after the first sighting; at once where the browser has none), so a page of members' comics never
   asks; the End card asks only once the reader reaches the last page.
 - **Its name says the book**: "Use Harbor That Listened's page design" (a leading "The" is dropped: `shortTitle` in
-  `shared/comic/originals.ts`, the same on the Library card and the End card), in English and the
-  reader's 19 other languages (`useThisDesign`, `useDesignOf` in `i18n/readerStrings.ts`; those wait for a native
-  speaker's review).
+  `shared/comic/originals.ts`, the same on the Library card and the End card), in English in every edition, like every
+  reader's words (`useThisDesign`, `useDesignOf` in `i18n/readerStrings.ts`; owner decision 24).
 - **What it does.** New comic opens with the book's brief: its format line, then `Design: <key>`, `Layout: <family>` and
   `Page shape: <w:h>` (`originalDesign` in `originalLooks.ts`, the lines from `designBriefLines` in
   `originalDesigns.ts`; ids and a ratio only). No new questions and no stop. The End card links to

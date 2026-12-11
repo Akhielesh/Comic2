@@ -25,7 +25,9 @@ import type { ComicDoc, Page } from '../../../shared/comic/doc';
 import { estimateMeasure, planLettering, type LetterPlan, type Measure } from '../../../shared/comic/lettering/layout';
 import { FONT_REGISTRY, fontsForDoc } from '../../../shared/comic/lettering/fonts';
 import type { FontId } from '../../../shared/comic/lettering/style';
+import { appDir, appLanguage } from '../../../shared/appLanguage';
 import { dirOf } from '../../../shared/comic/languages';
+import { fieldLanguage } from '../reader/readerModel';
 import { libAssetUrl } from '../../../shared/comic/assets/index';
 import { pageComposes } from '../../../shared/comic/panelize/compose';
 import { platePage, plateLayerMarkup, withoutBandLines, type Plate } from '../../../shared/comic/composition/plate';
@@ -116,6 +118,8 @@ export interface PrintHtmlOptions {
   origin?: string;
   /** Signed URL for a storage path (the back cover's art vignette). */
   urlFor?: UrlFor;
+  /** The language the title is written in (the edition's when it translated it, else the source's): the bar says so. */
+  titleLang?: string;
 }
 
 /**
@@ -212,8 +216,10 @@ const pagePlans = (doc: ComicDoc, page: Page, aspect: number, measure: Measure):
 export const buildPrintHtml = (doc: ComicDoc, sheets: PrintSheet[], opts: PrintHtmlOptions = {}): string => {
   const measure = opts.measure ?? estimateMeasure;
   const { widthIn, heightIn } = printPageSize(trimAspectOf(doc));
+  // The document is the app's (English: the bar, "N pages", Print, the status and each sheet's name); the comic's own
+  // words say their language: the lettering per balloon, the cover title per block, and the title in the bar.
   const lang = doc.format.language || 'en';
-  const dir = dirOf(lang);
+  const titleLang = opts.titleLang || lang;
   const titleText = doc.cover.title || doc.brief.title || 'Comic';
   const title = escapeHtml(titleText);
   const origin = opts.origin ?? (typeof location !== 'undefined' ? location.origin : '');
@@ -283,7 +289,7 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
     .join('\n');
   const skipped = leftOut.length ? `<span class="muted">Not included: ${escapeHtml(leftOut.join(', '))}</span>` : '';
   return `<!doctype html>
-<html lang="${escapeHtml(lang)}" dir="${dir}">
+<html lang="${appLanguage()}" dir="${appDir()}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -292,7 +298,7 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
 ${css}${plated ? PLATE_CSS : ''}</style>
 </head>
 <body>
-<div class="bar" dir="ltr"><strong>${title}</strong><span class="muted">${sheets.length} ${sheets.length === 1 ? 'page' : 'pages'}</span><button type="button" id="cs-print">Print / Save as PDF</button><span id="cs-status" class="muted" role="status">Preparing pages…</span>${skipped}</div>
+<div class="bar"><strong lang="${escapeHtml(titleLang)}" dir="${dirOf(titleLang)}">${title}</strong><span class="muted">${sheets.length} ${sheets.length === 1 ? 'page' : 'pages'}</span><button type="button" id="cs-print">Print / Save as PDF</button><span id="cs-status" class="muted" role="status">Preparing pages…</span>${skipped}</div>
 ${body}
 </body>
 </html>`;
@@ -526,7 +532,7 @@ export async function openPrintView(doc: ComicDoc, urlFor: UrlFor, opts: OpenPri
   };
   try {
     win.document.open();
-    win.document.write(buildPrintHtml(book, sheets, { skipped, measure, urlFor }));
+    win.document.write(buildPrintHtml(book, sheets, { skipped, measure, urlFor, titleLang: fieldLanguage(doc, book, (d) => d.cover.title || d.brief.title) }));
     win.document.close();
   } catch {
     throw new PrintError('Couldn’t prepare the print window. Try again, or allow pop-ups for this site.');

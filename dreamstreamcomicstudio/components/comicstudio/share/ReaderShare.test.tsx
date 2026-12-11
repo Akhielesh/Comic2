@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMICS_ORIGIN } from '../../../services/productHost';
 import { DENSITY } from '../../chat/studioDesign';
-import { ReaderShare } from './ReaderShare';
+import { READER_SHARE_LABELS, ReaderShare } from './ReaderShare';
 import { readerShareTriggerClass } from './readerShareTrigger';
 import { ShareButton } from './ShareButton';
 import { editionLinkFor, linkedinShareUrl, shareLinkFor } from './shareTargets';
@@ -302,14 +302,14 @@ describe('ReaderShare: the fallback menu', () => {
     expect(shareSpy).not.toHaveBeenCalled();
   });
 
-  it('takes its words from the edition on screen', async () => {
+  it('speaks English whatever edition is on screen (owner decision 24)', async () => {
     stubNavigator();
-    render(<ReaderShare url={BARE} title={TITLE} compact labels={{ share: 'शेयर करें', copyLink: 'लिंक कॉपी करें', copied: 'लिंक कॉपी हो गया' }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'शेयर करें' }));
+    render(<ReaderShare url={BARE} title="झील के किनारे" compact />);
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await screen.findByRole('menu');
-    expect(rows()[0]).toBe('लिंक कॉपी करें');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'लिंक कॉपी करें' }));
-    expect(await screen.findByRole('menuitem', { name: 'लिंक कॉपी हो गया' })).toBeInTheDocument();
+    expect(rows()[0]).toBe(READER_SHARE_LABELS.copyLink);
+    fireEvent.click(screen.getByRole('menuitem', { name: READER_SHARE_LABELS.copyLink }));
+    expect(await screen.findByRole('menuitem', { name: 'Link copied' })).toBeInTheDocument();
   });
 });
 

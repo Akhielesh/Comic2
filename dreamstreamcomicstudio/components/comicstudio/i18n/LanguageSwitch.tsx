@@ -1,17 +1,19 @@
-// Edition switch for the page editor and the Reader tab (i18n.md §10.2): `EN · తెలుగు · हिन्दी`.
-// Owner: P1-I18N. A radiogroup (arrow keys move and select), scrolls horizontally inside itself
-// when there are many languages (never the page), 44 px touch targets on coarse pointers.
+// Edition switch for the page editor and the Reader tab (i18n.md §10.2): `English · Telugu · Hindi`, each edition named
+// in the app's language like every other control (owner decision 24). Owner: P1-I18N. A radiogroup (arrow keys move
+// and select), scrolls horizontally inside itself when there are many languages (never the page), 44 px touch targets
+// on coarse pointers.
 
 import React, { useRef } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { editionReadiness, i18nOf } from '../../../shared/comic/i18n';
-import { dirOf, languageSpec, sameLanguage } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
+import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
 
 import { FOCUS_RING_FLUSH } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 export interface LanguageSwitchOption {
   code: string;
-  /** Short visible label (the endonym; the source shows its code in capitals when Latin). */
+  /** Short visible label: the language's name in the app's language ("Telugu"). */
   label: string;
   /** Accessible / tooltip name ("Telugu — draft"). */
   title: string;
@@ -21,14 +23,13 @@ export interface LanguageSwitchOption {
 /** The source first, then every edition (drafts included, marked). */
 export function languageSwitchOptions(doc: ComicDoc): LanguageSwitchOption[] {
   const source = doc.format.language;
-  const s = languageSpec(source);
-  const out: LanguageSwitchOption[] = [{ code: source, label: s && s.script === 'Latn' ? source.toUpperCase() : s?.endonym || source, title: `${s?.english || source} (original)` }];
+  const out: LanguageSwitchOption[] = [{ code: source, label: languageName(source), title: `${languageName(source)} (original)` }];
   for (const code of Object.keys(i18nOf(doc).editions)) {
     if (sameLanguage(code, source)) continue;
     const spec = languageSpec(code);
     if (!spec) continue;
     const draft = !editionReadiness(doc, code).publishable;
-    out.push({ code, label: spec.endonym, title: `${spec.english}${draft ? ' — draft' : ''}`, draft });
+    out.push({ code, label: languageName(code), title: `${languageName(code)}${draft ? ' — draft' : ''}`, draft });
   }
   return out;
 }
@@ -90,9 +91,7 @@ export const LanguageSwitch: React.FC<LanguageSwitchProps> = ({ options, value, 
               on ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-sm' : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'
             )}
           >
-            <span lang={o.code} dir={dirOf(o.code)}>
-              {o.label}
-            </span>
+            <span>{o.label}</span>
             {o.draft && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-ds-accent/70" />}
             <span className="sr-only">{o.draft ? ' (draft)' : ''}</span>
           </button>

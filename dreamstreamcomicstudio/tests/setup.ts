@@ -34,6 +34,16 @@ const resetComposerDrafts = (): void => {
 beforeEach(resetComposerDrafts);
 afterEach(resetComposerDrafts);
 
+// Coming back (RES-1) is page-scope too: the resume coordinator's listeners and lanes (services/resume.ts) and the comic
+// a studio last showed (components/comicstudio/live/studioSnapshot.ts, which a studio mounting for the same comic shows
+// at once). Every test starts with neither.
+const resetComingBack = (): void => {
+  (globalThis as { __resetResumeForTests?: () => void }).__resetResumeForTests?.();
+  (globalThis as { __resetStudioSnapshotsForTests?: () => void }).__resetStudioSnapshotsForTests?.();
+};
+beforeEach(resetComingBack);
+afterEach(resetComingBack);
+
 // No test reaches the network. A spend, quote or verdict that depends on a live provider breaks the day the
 // provider's prices or status change (stage B: the Model Lab route test read OpenRouter's live endpoint list).
 // Any fetch to a real http(s) host is refused before it leaves, and the test that was running fails and names the

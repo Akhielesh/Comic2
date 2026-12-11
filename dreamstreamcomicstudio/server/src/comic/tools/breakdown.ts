@@ -11,6 +11,7 @@
 import { newId, type Card, type ComicDoc, type Page } from '../../../../shared/comic/doc.js';
 import { formatUsd } from '../../../../shared/comic/models.js';
 import { LANGUAGES, languageSpec } from '../../../../shared/comic/languages.js';
+import { languageName } from '../../../../shared/appLanguage.js';
 import { coverStatus } from '../../../../shared/comic/book.js';
 import { coverNeedsDraw, pageTargets, quoteRenderPages, sheetTargets, summarizeBook, unitPrice, type BookSummary } from '../../../../shared/comic/plan.js';
 import { withPlanCounts } from '../../../../shared/comic/settle.js';
@@ -222,7 +223,6 @@ const languageList = (raw: unknown): { codes: string[]; unknown: string[] } => {
   return { codes, unknown };
 };
 
-const languageName = (code: string) => languageSpec(code)?.english ?? code;
 
 async function quoteText(ctx: StudioContext, args: Record<string, unknown>): Promise<string> {
   const doc = ctx.session.doc;
@@ -298,7 +298,7 @@ async function quoteText(ctx: StudioContext, args: Record<string, unknown>): Pro
       const { codes, unknown } = languageList(args.languages);
       if (!codes.length) {
         return unknown.length
-          ? `I don't know ${unknown.join(', ')} as a language. Supported: ${LANGUAGES.slice(0, 24).map((l) => l.english).join(', ')}…${tail}`
+          ? `I don't know ${unknown.join(', ')} as a language. Supported: ${LANGUAGES.slice(0, 24).map((l) => languageName(l.code)).join(', ')}…${tail}`
           : `Say which languages to price (languages: ["te", "hi"]).${tail}`;
       }
       const { pages } = resolvePageNumbers(doc, args.pages);

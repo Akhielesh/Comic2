@@ -2,6 +2,7 @@ import React, { useState, useEffect, useId, useLayoutEffect, useRef } from 'reac
 import { Bell, Heart, MessageSquare, UserPlus, Sparkles, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from '../services/db';
+import { onReturn } from '../services/resume';
 import { AppNotification } from '../types';
 import { cn } from '../lib/utils';
 import { FOCUS_ITEM, OVERLAY, SCALE_IN, STATUS_INK, Z } from './chat/studioDesign';
@@ -86,13 +87,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate }
         const interval = setInterval(() => {
             if (!hidden()) void loadNotifications();
         }, NOTIFICATION_POLL_MS);
-        const onVisible = () => {
+        // Coming back catches up once, in the resume coordinator's `later` lane (services/resume.ts, RES-1): after the
+        // studio's own catch-up, never in the same instant.
+        const offReturn = onReturn(() => {
             if (!hidden()) void loadNotifications();
-        };
-        document.addEventListener('visibilitychange', onVisible);
+        }, { lane: 'later' });
         return () => {
             clearInterval(interval);
-            document.removeEventListener('visibilitychange', onVisible);
+            offReturn();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [user]);

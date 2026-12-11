@@ -43,6 +43,12 @@ export interface PlateText {
   tone: 'ink' | 'muted' | 'faint' | 'accent';
   /** Shrunk to the minimum and still cut ("…"). */
   truncated: boolean;
+  /**
+   * The language the words are in, which every renderer declares (lang / xml:lang): the comic's own words say the comic's
+   * language, the plate's fixed words ("Meet the cast", "The End", "Made with…") the app's. A plate sits in English
+   * chrome (owner decision 24), so a Japanese title would otherwise take another script's glyph forms.
+   */
+  lang: string;
   dir: 'ltr' | 'rtl';
 }
 
@@ -153,6 +159,7 @@ export function fitPlateText(spec: FitSpec): PlateText | null {
     ...(spec.italic ? { italic: true } : {}),
     tone: spec.tone,
     truncated,
+    lang,
     dir: dirOf(lang)
   };
 }

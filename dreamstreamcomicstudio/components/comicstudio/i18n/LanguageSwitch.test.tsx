@@ -18,13 +18,13 @@ function docWith(langs: Record<string, 'reviewed' | 'machine'>) {
 
 describe('languageSwitchOptions', () => {
   // The component itself is covered in ReaderLanguagePicker.test.tsx.
-  it('lists the source first (Latin code in capitals), then editions by endonym, drafts marked', () => {
+  it('lists the source first, then editions, each named in English (the app stays English), drafts marked', () => {
     const opts = languageSwitchOptions(docWith({ te: 'reviewed', hi: 'machine' }));
     expect(opts.map((o) => o.code)).toEqual(['en', 'te', 'hi']);
-    expect(opts[0]).toMatchObject({ label: 'EN', title: 'English (original)' });
-    expect(opts[1]).toMatchObject({ label: 'తెలుగు', title: 'Telugu' });
+    expect(opts[0]).toMatchObject({ label: 'English', title: 'English (original)' });
+    expect(opts[1]).toMatchObject({ label: 'Telugu', title: 'Telugu' });
     expect(opts[1].draft).toBeFalsy();
-    expect(opts[2]).toMatchObject({ label: 'हिन्दी', title: 'Hindi — draft', draft: true });
+    expect(opts[2]).toMatchObject({ label: 'Hindi', title: 'Hindi — draft', draft: true });
     expect(languageSwitchOptions(makeSampleDoc())).toHaveLength(1);
   });
 });
