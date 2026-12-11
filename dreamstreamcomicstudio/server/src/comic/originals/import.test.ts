@@ -96,6 +96,7 @@ function localBackend() {
   const revision: Record<string, unknown> = {};
   let failUploadAt = 0;
   let attempts = 0;
+  const fail = { exists: false, read: false };
   const rpc = vi.fn(async (name: string, params: Record<string, string>) => {
     if (name === 'comic_originals_public_payload') {
       return {
@@ -140,7 +141,8 @@ function localBackend() {
     if (dbRow.source_digest !== params.p_digest)
       return { data: null, error: { code: 'P0001', message: 'This source differs from the registered edition' } };
     if (dbRow.status === 'blocked') return { data: null, error: { message: 'unavailable' } };
-    Object.assign(dbRow, { lease_token: params.p_token, lease_until: new Date(Date.now() + 3600000).toISOString() });
+    // As the SQL: a live edition is never leased.
+    if (dbRow.status !== 'live') Object.assign(dbRow, { lease_token: params.p_token, lease_until: new Date(Date.now() + 3600000).toISOString() });
     return {
       data: { status: dbRow.status, assetKey: dbRow.asset_key, publishedAt: dbRow.published_at, moderationUsd: dbRow.moderation_usd ?? 0 },
       error: null
@@ -149,6 +151,21 @@ function localBackend() {
   const from = (name: string) => {
     expect(name).toBe('studio_original_editions');
     return {
+      select: (columns: string) => {
+        const predicates: Array<() => boolean> = [];
+        const builder = {
+          eq(field: string, value: unknown) {
+            predicates.push(() => dbRow[field] === value);
+            return builder;
+          },
+          maybeSingle: async () => {
+            if (fail.read) return { data: null, error: { code: '57014', message: 'Statement timeout' } };
+            if (!dbRow.book_key || !predicates.every((test) => test())) return { data: null, error: null };
+            return { data: JSON.parse(JSON.stringify(Object.fromEntries(columns.split(',').map((c) => [c, dbRow[c] ?? null])))), error: null };
+          }
+        };
+        return builder;
+      },
       update: (values: Record<string, unknown>) => {
         const predicates: Array<() => boolean> = [];
         const apply = () => {
@@ -182,7 +199,8 @@ function localBackend() {
     };
   };
   const upload = vi.fn(async (path: string, bytes: Buffer, options: { upsert: boolean }) => {
-    expect(dbRow.status).toBe('checked');
+    // Public bytes only for a reviewed edition: while it is checked, or to put back a live edition's missing file.
+    expect(['checked', 'live']).toContain(dbRow.status);
     expect(options.upsert).toBe(false);
     if (++attempts === failUploadAt) return { error: { message: 'Temporary storage error', statusCode: 503 } };
     if (objects.has(path)) return { error: { message: 'Already exists', statusCode: 409 } };
@@ -193,7 +211,11 @@ function localBackend() {
     getBucket: async () => ({ data: { public: true }, error: null }),
     from: () => ({
       upload,
-      download: async (path: string) => ({ error: null, data: { arrayBuffer: async () => new Uint8Array(objects.get(path)!).buffer } })
+      download: async (path: string) => ({ error: null, data: { arrayBuffer: async () => new Uint8Array(objects.get(path)!).buffer } }),
+      exists: async (path: string) => {
+        if (fail.exists) throw new Error('Storage unavailable');
+        return objects.has(path) ? { data: true, error: null } : { data: false, error: { message: 'Object not found', status: 400 } };
+      }
     })
   };
   vi.mocked(getSupabaseAdmin).mockReturnValue({ from, rpc, storage } as unknown as ReturnType<typeof getSupabaseAdmin>);
@@ -203,6 +225,7 @@ function localBackend() {
     rpc,
     objects,
     upload,
+    fail,
     failOnUpload: (at: number) => {
       failUploadAt = at;
     }
@@ -280,7 +303,7 @@ describe('Studio Originals publication', () => {
     }
     expect(readText).toContain(source.coverAlt);
     const checks = fakes.llm.calls.length;
-    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001' });
+    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: 0 });
     expect(fakes.llm.calls).toHaveLength(checks);
     const doc = db.dbRow.snapshot as ComicDoc;
     expect(doc.id).toBe('DSOriginalPort001');
@@ -304,7 +327,7 @@ describe('Studio Originals publication', () => {
     expect(db.dbRow.card).toMatchObject({ pageCount: 15, creator: 'DreamStream Studio Originals' });
     expect(JSON.stringify(doc)).not.toContain('library/studio-originals');
     const uploads = db.upload.mock.calls.length;
-    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001' });
+    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: 0 });
     expect(db.upload).toHaveBeenCalledTimes(uploads);
     expect(fakes.llm.calls).toHaveLength(checks);
   }, 30000);
@@ -322,6 +345,75 @@ describe('Studio Originals publication', () => {
   }, 20000);
 });
 
+describe('a live edition whose public files went missing', () => {
+  const live = async () => {
+    const fakes = installSafetyFakes();
+    const db = localBackend();
+    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: 0 });
+    expect(db.dbRow.status).toBe('live');
+    return { fakes, db, doc: db.dbRow.snapshot as ComicDoc, card: db.dbRow.card as { og: Record<string, { path: string }> } };
+  };
+
+  it('puts back exactly the missing cover downscale, page and link-preview card, with no review and no change to the edition', async () => {
+    const { fakes, db, doc, card } = await live();
+    const coverVariant = doc.cover.render.asset!.variants![0].path;
+    const page = doc.pages[2].render.asset!.path;
+    const og = card.og.en.path;
+    const before = { variant: db.objects.get(coverVariant)!, page: db.objects.get(page)!, og: db.objects.get(og)! };
+    for (const path of [coverVariant, page, og]) db.objects.delete(path);
+    const row = JSON.parse(JSON.stringify(db.dbRow));
+    const reviews = fakes.llm.calls.length;
+    const uploads = db.upload.mock.calls.length;
+    const files = db.objects.size;
+
+    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: 3 });
+
+    const restored = db.upload.mock.calls.slice(uploads);
+    expect(restored.map(([path]) => path).sort()).toEqual([coverVariant, og, page].sort());
+    expect(restored.every(([, , options]) => options.upsert === false)).toBe(true);
+    expect(db.objects.size).toBe(files + 3);
+    // The verified bundle bytes, the downscale made exactly as the publisher makes it, and a fresh card at the card's path.
+    expect(sha256(db.objects.get(page)!)).toBe(sha256(before.page));
+    expect(sha256(db.objects.get(page)!)).toBe(sha256(await readFile(join(root, 'harbor', 'p03.webp'))));
+    expect(sha256(db.objects.get(coverVariant)!)).toBe(sha256(before.variant));
+    expect((await sharp(db.objects.get(og)!).metadata()).format).toBe('jpeg');
+    expect(fakes.llm.calls).toHaveLength(reviews);
+    expect(db.dbRow).toEqual(row);
+
+    // Nothing missing: nothing uploaded, nothing reviewed.
+    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: 0 });
+    expect(db.upload).toHaveBeenCalledTimes(uploads + 3);
+    expect(fakes.llm.calls).toHaveLength(reviews);
+  }, 40000);
+
+  it('writes nothing when the edition names a file the bundle cannot make, or storage cannot be checked', async () => {
+    const { db, card } = await live();
+    const uploads = db.upload.mock.calls.length;
+    const foreign = card.og.en.path.replace('og-en-', 'og-fr-');
+    db.dbRow.card = { ...card, og: { ...card.og, fr: { ...card.og.en, path: foreign } } };
+    db.objects.delete(card.og.en.path);
+    await expect(publishBundledOriginal('harbor', root)).rejects.toThrow('cannot be restored');
+    db.dbRow.card = card;
+    db.fail.exists = true;
+    await expect(publishBundledOriginal('harbor', root)).rejects.toThrow('could not be checked');
+    db.fail.exists = false;
+    db.fail.read = true;
+    await expect(publishBundledOriginal('harbor', root)).rejects.toThrow('could not be verified');
+    expect(db.upload).toHaveBeenCalledTimes(uploads);
+    expect(db.objects.has(card.og.en.path)).toBe(false);
+    db.fail.read = false;
+    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: 1 });
+  }, 40000);
+
+  it('restores a whole lost folder of a bundled book, downscales included', async () => {
+    const { db } = await live();
+    const all = [...db.objects.keys()];
+    db.objects.clear();
+    await expect(publishBundledOriginal('harbor', root)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: all.length });
+    expect([...db.objects.keys()].sort()).toEqual(all.sort());
+  }, 40000);
+});
+
 const bundledRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../assets/originals');
 it('publishes Harbor from its separate manuscript and sixteen original plates through a first-time gate', async () => {
   const fake = installSafetyFakes();
@@ -334,7 +426,7 @@ it('publishes Harbor from its separate manuscript and sixteen original plates th
   const manuscript = JSON.parse(await readFile(join(bundledRoot, 'harbor', 'book.json'), 'utf8')) as typeof source;
   expect(manuscript.title).toBe('The Harbor That Listened');
   expect(manuscript.rating).toBe('PG');
-  await expect(publishBundledOriginal('harbor', bundledRoot)).resolves.toEqual({ slug: 'DSOriginalPort001' });
+  await expect(publishBundledOriginal('harbor', bundledRoot)).resolves.toEqual({ slug: 'DSOriginalPort001', restored: 0 });
   const doc = db.dbRow.snapshot as ComicDoc;
   const locators = [doc.cover.render.asset!, ...doc.pages.map((p) => p.render.asset!)];
   expect(locators).toHaveLength(files.length);
@@ -396,7 +488,7 @@ describe('registered collection reading formats', () => {
       const db = localBackend();
       const edition = collectionEdition(key)!;
       const count = edition.pages;
-      await expect(publishBundledOriginal(key, root)).resolves.toEqual({ slug: ORIGINAL_SLUGS[key] });
+      await expect(publishBundledOriginal(key, root)).resolves.toEqual({ slug: ORIGINAL_SLUGS[key], restored: 0 });
       const report = db.dbRow.review_report as EditorialReview['report'];
       expect(report.pages).toHaveLength(count);
       expect([report.text, report.cover, ...report.pages].every((t) => t.status === 'pass')).toBe(true);
@@ -423,7 +515,7 @@ describe('registered collection reading formats', () => {
       const db = localBackend();
       const edition = collectionEdition(key)!;
       const manuscript = JSON.parse(await readFile(join(bundledRoot, key, 'book.json'), 'utf8')) as typeof source;
-      await expect(publishBundledOriginal(key, bundledRoot)).resolves.toEqual({ slug: ORIGINAL_SLUGS[key] });
+      await expect(publishBundledOriginal(key, bundledRoot)).resolves.toEqual({ slug: ORIGINAL_SLUGS[key], restored: 0 });
       expect(db.dbRow.status).toBe('live');
       const doc = db.dbRow.snapshot as ComicDoc;
       expect(doc.format).toMatchObject({ kind: edition.kind, readingDirection: edition.readingDirection, pageCount: edition.pages });
@@ -517,7 +609,7 @@ describe('review of the PG metadata revision', () => {
       Object.assign(db.dbRow, historicalOrchard);
       const result = publishBundledOriginal('orchard', bundledRoot);
       if (status === 'cleared') {
-        await expect(result).resolves.toEqual({ slug: historicalOrchard.slug });
+        await expect(result).resolves.toEqual({ slug: historicalOrchard.slug, restored: 0 });
         expect(db.dbRow.status).toBe('live');
         expect(db.dbRow.rating).toBe('PG');
         expect(db.objects.size).toBeGreaterThan(16);
@@ -547,7 +639,7 @@ describe('review of the PG metadata revision', () => {
         req.jsonSchema?.name === 'comic_safety_image' ? { ...cleanAnswer(req), rating: 'PG' } : cleanAnswer(req);
       const db = localBackend();
       Object.assign(db.dbRow, { ...historicalOrchard, book_key: key, slug: ORIGINAL_SLUGS[key], source_digest: digest, gate_hash: gate });
-      await expect(publishBundledOriginal(key, bundledRoot)).resolves.toEqual({ slug: ORIGINAL_SLUGS[key] });
+      await expect(publishBundledOriginal(key, bundledRoot)).resolves.toEqual({ slug: ORIGINAL_SLUGS[key], restored: 0 });
       expect(db.revision.priorDigest).toBe(digest);
       expect(db.dbRow.rating).toBe('PG');
       const reports = db.revision.report as EditorialReview['report'];

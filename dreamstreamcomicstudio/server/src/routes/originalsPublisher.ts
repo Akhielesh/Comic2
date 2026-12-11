@@ -14,9 +14,12 @@ const failureCodes = new Map([
   ['Editorial rating revision could not be recorded.', 'RATING_REVISION_NOT_RECORDED'],
   ['Editorial artwork upload failed.', 'STORAGE_WRITE_FAILED'],
   ['Editorial artwork checksum mismatch.', 'STORAGE_VERIFY_FAILED'],
+  ['Editorial artwork could not be checked.', 'STORAGE_CHECK_FAILED'],
+  ['Editorial artwork cannot be restored from the bundle.', 'RESTORE_UNSUPPORTED'],
   ['The full live Studio Original could not be verified.', 'READER_VERIFY_FAILED']
 ]);
-type Result = { state: 'running' } | { state: 'published'; slug: string } | { state: 'failed'; code: string };
+/** `restored`: public files of a live edition that were missing and were put back (0 for a first publish). */
+type Result = { state: 'running' } | { state: 'published'; slug: string; restored: number } | { state: 'failed'; code: string };
 type Job = { attempt: string; result: Result };
 
 export function createOriginalsPublisher(
@@ -54,9 +57,10 @@ export function createOriginalsPublisher(
         job = started;
         // The client polls while the regular publication and safety gates complete.
         // A restarted container resumes the persisted edition through the same importer.
-        void publish(key, originalsRoot()).then(({slug}) => {
+        void publish(key, originalsRoot()).then(({slug, restored}) => {
           if (slug !== ORIGINAL_SLUGS[key]) throw new Error('Invalid published slug');
-          started.result = {state: 'published', slug};
+          if (!Number.isInteger(restored) || restored < 0) throw new Error('Invalid restored count');
+          started.result = {state: 'published', slug, restored};
         }).catch((error: unknown) => {
           const code = error instanceof Error ? failureCodes.get(error.message) : undefined;
           started.result = {state: 'failed', code: code ?? 'PUBLICATION_FAILED'};
