@@ -111,6 +111,8 @@ describe('ReviewScreen', () => {
   });
 
   it('the device frames are previews: no Full screen, and paging one never moves the owner\'s place', async () => {
+    // A frame shown at its device's own size is live (a wide screen): every element measures 2000 px wide here.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, top: 0, left: 0, right: 2000, bottom: 1200, width: 2000, height: 1200, toJSON: () => ({}) } as DOMRect);
     render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
     expect(within(dialog).queryByRole('button', { name: /full screen/i })).toBeNull();
@@ -123,6 +125,8 @@ describe('ReviewScreen', () => {
     await waitFor(() => expect(phone.textContent).not.toBe(before));
     // … and the owner's own place ("Continue from page N") stayed where it was.
     expect(readPosition(doc.id)).toBeNull();
+    expect(phone.querySelector('[data-frame-still]')).toBeNull();
+    rect.mockRestore();
   });
 
   it('one stepper turns all three screens together, from the cover to the last page', async () => {
@@ -138,17 +142,7 @@ describe('ReviewScreen', () => {
     expect(readPosition(doc.id)).toBeNull();
   });
 
-  it('on a touch screen a frame drawn smaller than its device is a still picture; the stepper still pages it', async () => {
-    window.matchMedia = ((query: string) => ({
-      matches: query.includes('prefers-reduced-motion') || query.includes('pointer: coarse'),
-      media: query,
-      onchange: null,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      dispatchEvent: () => false
-    })) as unknown as typeof window.matchMedia;
+  it('a frame drawn smaller than its device is a still picture; the stepper still pages it', async () => {
     render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} initialPage={0} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
     for (const device of ['phone', 'tablet', 'desktop']) {
@@ -163,10 +157,10 @@ describe('ReviewScreen', () => {
     await waitFor(() => expect(stepper).toHaveTextContent(`Page 1 of ${doc.pages.length}`));
   });
 
-  it('a frame is still only on a touch screen and only when drawn smaller than its device; the stepper names the cover', () => {
-    expect(frameIsStill(true, 0.86)).toBe(true);
-    expect(frameIsStill(true, 1)).toBe(false);
-    expect(frameIsStill(false, 0.4)).toBe(false);
+  it('a frame is still only when drawn smaller than its device; the stepper names the cover', () => {
+    expect(frameIsStill(0.86)).toBe(true);
+    expect(frameIsStill(0.4)).toBe(true);
+    expect(frameIsStill(1)).toBe(false);
     expect(framePageLabel(0, 12)).toBe('Cover');
     expect(framePageLabel(3, 12)).toBe('Page 3 of 12');
     expect(framePageLabel(40, 12)).toBe('Page 12 of 12');

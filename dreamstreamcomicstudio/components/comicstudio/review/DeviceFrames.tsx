@@ -4,9 +4,9 @@
 // full screen, and paging or a layout pick in a frame is never remembered (the owner's own place and layout stay).
 // Side by side on wide screens; on a phone the frames sit in one swipeable row with a dot per frame.
 //
-// On a touch screen a frame drawn smaller than its device (every frame on a phone or a tablet) is a still picture
-// (inert): its reader's own buttons would be smaller than a finger there. The page stepper under the frames turns
-// all three screens together, with 44 px targets, on every screen.
+// A frame drawn smaller than its device (all of them, but on a very wide screen) is a still picture (inert): its
+// reader's own buttons shrink with it, below a finger's size on a touch screen and below 24 px beside the notes on a
+// desktop. The page stepper under the frames turns all three screens together, with full-size targets.
 
 import React, { useCallback, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -15,7 +15,6 @@ import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { DEVICE_FRAMES, type DeviceId } from '../../../shared/comic/deviceProof';
 import { FOCUS_RING, MUTED, RADIUS_PANEL, SHADOW_SOFT } from '../../chat/studioDesign';
 import { IconButton, useElementSize } from '../board/ui';
-import { useFormFactor } from '../mobile/useFormFactor';
 import { ComicReaderView } from '../reader/ComicReaderView';
 
 export const DEVICE_ORDER: readonly DeviceId[] = ['phone', 'tablet', 'desktop'];
@@ -35,18 +34,16 @@ interface FrameProps {
   page: number;
   /** Devices a note marks (the frame says so in its caption). */
   marked?: boolean;
-  /** A touch screen: a frame drawn smaller than its device is a still picture (its reader's buttons would be too small). */
-  coarse: boolean;
 }
 
-/** A frame is a still picture on a touch screen when it is drawn smaller than its device. */
-export const frameIsStill = (coarse: boolean, scale: number): boolean => coarse && scale < 1;
+/** A frame drawn smaller than its device is a still picture: its reader's own buttons would be smaller than a target. */
+export const frameIsStill = (scale: number): boolean => scale < 1;
 
-const DeviceFrame: React.FC<FrameProps> = ({ device, doc, urlFor, page, marked, coarse }) => {
+const DeviceFrame: React.FC<FrameProps> = ({ device, doc, urlFor, page, marked }) => {
   const spec = DEVICE_FRAMES[device];
   const [measure, size] = useElementSize<HTMLDivElement>();
   const scale = frameScale(device, size.width);
-  const still = frameIsStill(coarse, scale);
+  const still = frameIsStill(scale);
   return (
     <figure className="m-0 grid min-w-0 content-start gap-1.5" data-device={device} aria-label={`${spec.label}, ${spec.w} by ${spec.h}`}>
       <div ref={measure} className="min-w-0">
@@ -118,7 +115,6 @@ const PageStepper: React.FC<{ page: number; pages: number; onPage: (page: number
 );
 
 export const DeviceFrames: React.FC<DeviceFramesProps> = ({ doc, urlFor, page, marked = [], swipe, onPage }) => {
-  const coarse = useFormFactor().coarse;
   const pages = doc.pages.length;
   const stepper = onPage && pages > 0 ? <PageStepper page={page} pages={pages} onPage={onPage} /> : null;
   const rowRef = useRef<HTMLDivElement>(null);
@@ -134,7 +130,7 @@ export const DeviceFrames: React.FC<DeviceFramesProps> = ({ doc, urlFor, page, m
     row?.scrollTo({ left: i * row.clientWidth, behavior: reduce ? 'auto' : 'smooth' });
     setCurrent(i);
   };
-  const frames = DEVICE_ORDER.map((d) => <DeviceFrame key={d} device={d} doc={doc} urlFor={urlFor} page={page} marked={marked.includes(d)} coarse={coarse} />);
+  const frames = DEVICE_ORDER.map((d) => <DeviceFrame key={d} device={d} doc={doc} urlFor={urlFor} page={page} marked={marked.includes(d)} />);
   if (!swipe) {
     return (
       <div className="grid min-w-0 gap-2" data-testid="device-frames">
@@ -148,8 +144,8 @@ export const DeviceFrames: React.FC<DeviceFramesProps> = ({ doc, urlFor, page, m
       <div
         ref={rowRef}
         onScroll={onScroll}
-        // The row itself takes focus (arrow keys scroll it): on a touch screen its frames are still pictures, so nothing
-        // inside it is focusable (WAI-ARIA carousel: a labelled region).
+        // The row itself takes focus (arrow keys scroll it): its frames are still pictures, so nothing inside it is
+        // focusable (WAI-ARIA carousel: a labelled region).
         role="region"
         tabIndex={0}
         className={cn('flex min-w-0 snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-[var(--ds-radius-sm)] [scrollbar-width:none]', FOCUS_RING)}
