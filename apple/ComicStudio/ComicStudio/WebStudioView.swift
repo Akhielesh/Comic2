@@ -240,6 +240,14 @@ private final class StudioBrowser: NSObject, ObservableObject, WKNavigationDeleg
         loadError = "\(destination.title) was interrupted. Reload to resume."
     }
 
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        if case .publication = destination { return .deny }
+        guard frame.isMainFrame, origin.protocol == "https", origin.host.lowercased() == Self.host,
+              origin.port == 0 || origin.port == 443 else { return .deny }
+        return .prompt
+    }
+
     // The shipped web editor uses window.confirm for destructive choices.
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
