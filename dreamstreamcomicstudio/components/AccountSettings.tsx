@@ -65,6 +65,7 @@ import { RedeemInvite } from './RedeemInvite';
 import { StudiosAccess } from './account/StudiosAccess';
 import { AppearanceSegmented } from './account/AppearanceControl';
 import { DirectorVoiceCard } from './account/DirectorVoiceCard';
+import { TouchGesturesCard } from './account/TouchGesturesCard';
 import { rememberProfileRow } from './account/AccountContext';
 import { isComicsHost } from '../services/productHost';
 import { NAME_MAX, cleanName, updateAccountName } from '../services/accountName';
@@ -800,6 +801,8 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             </div>
             {/* How Comic Studio's Director talks (simple-creation.md): applies at once and follows the account, like Appearance. */}
             <DirectorVoiceCard userId={user?.id} className={CARD} />
+            {/* Touch gestures on Comic Studio's page canvas (VIS-2): its own row; applies at once and follows the account. */}
+            <TouchGesturesCard userId={user?.id} className={CARD} />
             {privateProfileWarning && (
                 <div className={cn(NOTE, 'font-medium', STATUS_SURFACE.attention, TONE_TEXT.warning)}>
                     <AlertTriangle size={16} className="mt-0.5 shrink-0" /> {privateProfileWarning}

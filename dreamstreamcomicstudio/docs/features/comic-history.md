@@ -418,9 +418,12 @@ the `withHistoryAction` wrap in `jobs.ts` and the store's request timeout.
 
 ## Before/After and Back to the earlier take (VIS-2)
 
-A directed take (a panel redraw that drew the person's Panel sheet picks, `VersionMeta.change`) shows the Change card
-(docs/features/direct.md § 10): the panel before and after (side by side, a slider on phones, Blink, hold for before or
+A directed take (a panel redraw that drew the person's Panel sheet picks, `VersionMeta.change`) that lands while the
+studio is open shows the Change card (docs/features/direct.md § 10; a take from an earlier visit stays in Versions
+without one): the panel before and after (side by side, a slider on phones, Blink, hold for before or
 hold `\`), Keep, **Back to the earlier take · Free** and Try another. Going back is the take's own Undo while it is the
 newest edit (it also puts back the light filter the take replaced), else a free version switch (`render_use`); the new
-take stays in Versions either way, and what was spent stays spent. `VersionMeta.change` is one of `VERSION_META_KEYS`, so
+take stays in Versions either way, and what was spent stays spent (the notice says so however it was undone). The
+take's Undo switches drawings only while the take is on screen: after a later drawing landed it is dropped with "The
+drawing changed since then", and every take is still in Versions. `VersionMeta.change` is one of `VERSION_META_KEYS`, so
 it travels with its version through History and is cleared when a new drawing replaces it.

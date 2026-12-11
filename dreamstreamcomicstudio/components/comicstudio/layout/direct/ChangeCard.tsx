@@ -9,15 +9,19 @@
 //                                 else a free switch of versions (restore_render). The new take stays in Versions.
 //   [Try another · price]         the same panel drawn again from its plan, a direct ask at its price (fix_panel)
 //
+// Only for a take that landed while the studio was open (StudioController.takeLanded; an earlier visit's take is
+// finished work) and that may show at the comic's rating; both pictures sit in the studio's SafetyVeil.
+//
 // Ink only: no colour on or beside a price or a control that spends. No timers, no requests of its own.
 
 import React, { useMemo, useState } from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import type { ComicDoc, Page } from '../../../../shared/comic/doc';
+import type { AssetRef, ComicDoc, Page } from '../../../../shared/comic/doc';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { panelEditBounds } from '../../../../shared/comic/panelEdit';
-import { canServeToOwner } from '../../../../shared/comic/safety';
+import { canServeToOwner, safetyStatusOf, type ContentRating } from '../../../../shared/comic/safety';
+import { showableTake, type TakeLanded } from '../../../../shared/comic/direct/trayGate';
 import { panelBoxOf } from '../../../../shared/comic/assets/effects';
 import { compileChangeInstruction } from '../../../../shared/comic/direct/instruction';
 import { panelJobUsd } from '../../../../shared/comic/direct/tray';
@@ -29,6 +33,7 @@ import { normalizeUndoLabel } from '../../useUndo';
 import { useCostFormat } from '../../board/costFormat';
 import { GhostButton, useClickGuard } from '../../board/ui';
 import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
+import { SafetyVeil } from '../../safety/SafetyVeil';
 import { BeforeAfter } from './BeforeAfter';
 
 // ── Which take the card speaks for ───────────────────────────────────────────
@@ -46,18 +51,30 @@ export const __resetKeptTakes = (): void => kept.clear();
 /** The undo label a directed take lands under (jobs.ts panelFix takeUndo). */
 export const takeUndoLabel = (panelN: number, pageN: number): string => `redraw of panel ${panelN} on page ${pageN}`;
 
-/** The newest page (of `pageIds`, else every page) whose current drawing is a directed take not yet kept. */
-export function changedTakeOf(doc: ComicDoc, pageIds?: readonly string[]): Page | null {
+/**
+ * The newest page (of `pageIds`, else every page) whose current drawing is a directed take that landed while this
+ * studio was open, fit to show at the comic's rating (trayGate showableTake), and not yet kept.
+ */
+export function changedTakeOf(doc: ComicDoc, opts: { pageIds?: readonly string[]; landed?: TakeLanded; rating: ContentRating }): Page | null {
   let best: Page | null = null;
   for (const page of doc.pages) {
-    if (pageIds && !pageIds.includes(page.id)) continue;
+    if (opts.pageIds && !opts.pageIds.includes(page.id)) continue;
+    if (!showableTake(page, opts.landed, opts.rating)) continue;
     const r = page.render;
-    if (r.status !== 'ready' || !r.asset?.path || !r.change?.panelIds?.length || !r.parentPath) continue;
-    if (kept.has(keyOf(doc.id, r.asset.path))) continue;
+    if (kept.has(keyOf(doc.id, r.asset!.path))) continue;
     if (!best || (r.updatedAt ?? 0) > (best.render.updatedAt ?? 0)) best = page;
   }
   return best;
 }
+
+/** How much a take needs the veil at this rating (the comparison is veiled by the take that needs it most). */
+const veilRank = (asset: AssetRef, rating: ContentRating): number => {
+  const status = safetyStatusOf(asset.safety, rating);
+  return status === 'blocked' ? 3 : status === 'over_rating' ? 2 : status === 'pending' ? 1 : 0;
+};
+
+/** The earlier take's own record (its safety verdict), from the page's versions. */
+const versionAt = (page: Page, path: string): AssetRef | undefined => page.render.history.find((v) => v.path === path);
 
 export interface ChangeCardProps {
   studio: StudioController;
@@ -67,11 +84,13 @@ export interface ChangeCardProps {
   prices?: PriceBook;
   phone: boolean;
   kid?: boolean;
+  /** The comic's effective rating (the pictures sit in the studio's SafetyVeil at it, like the board's). */
+  rating: ContentRating;
   /** The card was kept (the host stops showing it). */
   onKeep?: () => void;
 }
 
-export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok, prices, phone, kid, onKeep }) => {
+export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok, prices, phone, kid, rating, onKeep }) => {
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
   const [note, setNote] = useState<string | null>(null);
@@ -87,6 +106,10 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const label = `Panel ${panel.n}`;
   const spent = typeof r.costUsd === 'number' && r.costUsd > 0 ? cost.quote(r.costUsd) : null;
   const canTry = canServeToOwner(r.asset) && panelEditBounds(page, panel.n).ok === true;
+  // Both takes sit in one SafetyVeil, judged by the one that needs it most: an earlier take over the comic's rating
+  // blurs the comparison with the veil's own words (Show), a take still being checked says "Checking…".
+  const beforeAsset = versionAt(page, before) ?? { path: before, source: 'generated' as const, at: 0 };
+  const veilAsset = veilRank(beforeAsset, rating) > veilRank(r.asset, rating) ? beforeAsset : r.asset;
 
   const keep = () => {
     keepTake(doc.id, after);
@@ -136,7 +159,9 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
         {kid ? `Panel ${panel.n} is drawn again!` : `${label} on page ${page.n} redrawn`}
         {spent && <span className={cn('font-normal tabular-nums', MUTED)}> · {spent}</span>}
       </p>
-      <BeforeAfter beforeUrl={studio.urlFor(before, { width: 640 })} afterUrl={studio.urlFor(after, { width: 640 })} box={box} imgAspect={imgAspect} label={label} phone={phone} kid={kid} />
+      <SafetyVeil asset={veilAsset} rating={rating}>
+        <BeforeAfter beforeUrl={studio.urlFor(before, { width: 640 })} afterUrl={studio.urlFor(after, { width: 640 })} box={box} imgAspect={imgAspect} label={label} phone={phone} kid={kid} />
+      </SafetyVeil>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <GhostButton size="sm" className="coarse:min-h-11" onClick={keep} data-testid="change-keep">
           <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> Keep

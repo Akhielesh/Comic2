@@ -7,6 +7,7 @@ import type { ComicDoc } from '../../../../shared/comic/doc';
 import { applyOps } from '../../../../shared/comic/ops';
 import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops';
 import { redrawTray, type RevertEntry } from '../../../../shared/comic/direct/tray';
+import { trayMayShow } from '../../../../shared/comic/direct/trayGate';
 import { resetUsageStatus, showUsagePrices } from '../../conversation/testing/fixtures';
 import { makeStudio } from '../../board/__fixtures__/sampleDoc';
 import type { StudioActOutcome, StudioController } from '../../types';
@@ -96,6 +97,47 @@ describe('RedrawTray', () => {
     await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toBe('All redrawn.'));
   });
 
+  it('focus moves to Approve when it appears and back to Redraw all when it goes', async () => {
+    mount(redrawDemoDoc('many'), { act: vi.fn(async () => OK) });
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('tray-approve-go')));
+    fireEvent.click(screen.getByText('Not now'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('tray-redraw-all')));
+  });
+
+  it('over the comic’s budget the tray asks nothing: the server’s budget gate is the one Approve, in the chat', async () => {
+    const doc = redrawDemoDoc('many');
+    const budgeted = { ...doc, settings: { ...doc.settings, budgetUsd: 1 }, spend: { ...doc.spend, totalUsd: 0.999 } };
+    const act = vi.fn(async (): Promise<StudioActOutcome> => ({ ...OK, gated: true }));
+    mount(budgeted, { act });
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    expect(screen.queryByTestId('tray-approve')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toContain('It goes over the budget set for this comic, so it waits for your Approve in the chat.'));
+    // One job reached the server (its gate asks once); the other waits for its own turn.
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('tray-status').textContent).toContain('One more goes over the budget');
+  });
+
+  it('a run whose stream ends without an answer stops there and never starts the next beside it', async () => {
+    const act = vi.fn(async (): Promise<StudioActOutcome> => ({ ...OK, ok: false, aborted: true }));
+    mount(redrawDemoDoc('many'), { act });
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    fireEvent.click(screen.getByTestId('tray-approve-go'));
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toBe('The run stopped here. A redraw that was still drawing lands on its own.'));
+    expect(act).toHaveBeenCalledTimes(1);
+  });
+
+  it('a drawing over the comic’s rating shows the veil’s words, never the art, in its thumbnail', () => {
+    const doc = directDemoDoc('changed');
+    const page = doc.pages[0];
+    const over = { ...doc, settings: { ...doc.settings, rating: 'PG' as const }, pages: [{ ...page, render: { ...page.render, asset: { ...page.render.asset!, safety: { assessed: 'PG-13' as const, at: 1 } } } }] };
+    const urlFor = vi.fn(() => 'blob:art');
+    mount(over, { urlFor });
+    const item = screen.getByTestId('tray-item');
+    expect(within(item).queryByRole('img', { name: /as drawn/ })).toBeNull();
+    expect(within(item).getByRole('img', { name: /: Rated PG-13$/ })).toBeTruthy();
+  });
+
   it('a refusal stops the run and says so; not enough credit points at the chat', async () => {
     const doc = redrawDemoDoc('many');
     const act = vi.fn(async (): Promise<StudioActOutcome> => ({ ok: false, aborted: false, retryable: false, gated: false, code: 'BILLING_DENIED', error: 'Not enough credit.' }));
@@ -147,10 +189,35 @@ describe('RedrawTray', () => {
 });
 
 describe('ChangeCard', () => {
+  const landed = { takeLanded: () => true };
+
+  it('a take from an earlier visit is finished work: no card, and no tray for it', () => {
+    const doc = redrawDemoDoc('take');
+    const { container } = render(<RedrawTray studio={makeStudio(doc)} doc={doc} byok defaultOpen />);
+    expect(container.innerHTML).toBe('');
+    expect(trayMayShow(doc, doc.pages[0])).toBe(false);
+    expect(trayMayShow(doc, doc.pages[0], () => true)).toBe(true);
+  });
+
+  it('a take over the comic’s rating is the board’s veil’s to speak for; an earlier take over it is veiled in the card', () => {
+    const doc = redrawDemoDoc('take');
+    const page = doc.pages[0];
+    const pg = { ...doc, settings: { ...doc.settings, rating: 'PG' as const } };
+    const overAfter = { ...pg, pages: [{ ...page, render: { ...page.render, asset: { ...page.render.asset!, safety: { assessed: 'PG-13' as const, at: 2 } } } }] };
+    const { container } = render(<RedrawTray studio={makeStudio(overAfter, landed)} doc={overAfter} byok defaultOpen />);
+    expect(container.innerHTML).toBe('');
+    cleanup();
+    const overBefore = { ...pg, pages: [{ ...page, render: { ...page.render, history: page.render.history.map((v) => ({ ...v, safety: { assessed: 'PG-13' as const, at: 1 } })) } }] };
+    mount(overBefore, landed);
+    const card = screen.getByTestId('change-card');
+    expect(card.querySelector('[data-safety="over_rating"]')).toBeTruthy();
+    expect(card.textContent).toContain('Rated PG-13 — your comic is PG');
+  });
+
   it('a landed directed take: Back to the earlier take is free (restore_render), Try another is a priced redraw', async () => {
     const doc = redrawDemoDoc('take');
     const act = vi.fn(async () => OK);
-    mount(doc, { act });
+    mount(doc, { act, ...landed });
     const card = screen.getByTestId('change-card');
     expect(card.textContent).toContain('Panel 2 on page 1 redrawn');
     fireEvent.click(within(card).getByTestId('change-back'));
@@ -163,7 +230,7 @@ describe('ChangeCard', () => {
     const doc = redrawDemoDoc('take');
     const undo = vi.fn();
     const act = vi.fn(async () => OK);
-    mount(doc, { act, undo, canUndo: true, undoLabel: 'redraw of panel 2 on page 1' });
+    mount(doc, { act, undo, canUndo: true, undoLabel: 'redraw of panel 2 on page 1', ...landed });
     fireEvent.click(screen.getByTestId('change-back'));
     expect(undo).toHaveBeenCalledTimes(1);
     expect(act).not.toHaveBeenCalled();
@@ -220,6 +287,24 @@ describe('server-named undo (reducer and entry)', () => {
     const entry = explicitUndoEntry(forward, inverse, { origin: 'user', label: 'redraw of panel 2 on page 1', at: T, note: 'What was spent stays spent.' });
     expect(entry).toMatchObject({ forward, inverse, note: 'What was spent stays spent.', label: 'redraw of panel 2 on page 1' });
     expect(explicitUndoEntry([], inverse, { origin: 'user', at: T })).toBeNull();
+  });
+
+  it('a directed take landing now is remembered for the Change card; a refetch keeps it, a new comic starts clean', () => {
+    const loaded = run(initialStudioState(), { type: 'load_success', doc: makeSampleDoc({ rev: 5 }), urls: {}, now: T });
+    const started = run(loaded, { type: 'stream_start', streamId: 's1', kind: 'action', now: T });
+    const target = { kind: 'page' as const, id: 'p1' };
+    const take = run(started, {
+      type: 'stream_event',
+      streamId: 's1',
+      now: T,
+      event: { type: 'ops', rev: 6, origin: 'job', ops: [{ op: 'render', target, patch: { status: 'ready', asset: { path: 'take.png', source: 'generated', at: 2 }, change: { kind: 'direct', panelIds: ['pn_2'] } } }] }
+    });
+    expect(take.takesLanded).toEqual(['take.png']);
+    // A plain page drawing is not a directed take.
+    const plain = run(take, { type: 'stream_event', streamId: 's1', now: T, event: { type: 'ops', rev: 7, origin: 'job', ops: [{ op: 'render', target, patch: { status: 'ready', asset: { path: 'page.png', source: 'generated', at: 3 } } }] } });
+    expect(plain.takesLanded).toEqual(['take.png']);
+    expect(run(plain, { type: 'load_success', doc: makeSampleDoc({ rev: 9 }), urls: {}, now: T }).takesLanded).toEqual(['take.png']);
+    expect(run(plain, { type: 'load_start' }).takesLanded).toBeUndefined();
   });
 });
 

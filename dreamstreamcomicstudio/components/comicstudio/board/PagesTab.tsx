@@ -17,7 +17,7 @@
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { trayMayShow } from '../../../shared/comic/direct/light';
+import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
@@ -1017,8 +1017,9 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const pages = useMemo(() => sortedPages(doc), [doc]);
   // The open page-render approval's own targets, worked out once for every card.
   const gateTargets = useMemo(() => pageGateTargets(doc), [doc]);
-  // VIS-2: the Redraw tray's chunk loads only once a drawing is out of date or a directed take landed.
-  const trayWork = useMemo(() => doc.pages.some((p) => trayMayShow(doc, p)), [doc]);
+  // VIS-2: the Redraw tray's chunk loads only once a drawing is out of date or a directed take landed while it was open.
+  const takeLanded = studio.takeLanded;
+  const trayWork = useMemo(() => doc.pages.some((p) => trayMayShow(doc, p, takeLanded)), [doc, takeLanded]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [density, setDensityState] = useState<PagesDensity>(() => readDensity(ff.widthClass === 'compact' ? '2' : '1'));
   const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null } | null>(null);

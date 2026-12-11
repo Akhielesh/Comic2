@@ -24,7 +24,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ComicDoc } from '../../shared/comic/doc';
 import { applyOp, CLIENT_PATCHABLE_OPS, type DocOp } from '../../shared/comic/ops';
-import { compactOps, describeOps, inverseOps, isNoopOn, isUndoable, sameWire, sendableOps, waitsOnDrawing } from '../../shared/comic/undo';
+import { compactOps, describeOps, inverseOps, isNoopOn, isUndoable, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing } from '../../shared/comic/undo';
 
 export const UNDO_LIMIT = 100;
 export const COALESCE_WINDOW_MS = 600;
@@ -51,6 +51,8 @@ export interface UndoEntry {
   rev?: number;
   /** VIS-2: the notice's second sentence after "Undid: …" (a paid take: "what was spent stays spent"). */
   note?: string;
+  /** VIS-2: a pair the server named (explicitUndoEntry): it replays only while its drawing is current (renderPairCurrent). */
+  pair?: true;
 }
 
 export interface UndoStacks {
@@ -63,7 +65,7 @@ export const EMPTY_UNDO: UndoStacks = { undo: [], redo: [] };
 // ── Op helpers ───────────────────────────────────────────────────────────────
 // sendableOps, compactOps, sameWire, isNoopOn and waitsOnDrawing live in shared/comic/undo.ts (the receipts under each
 // Director reply read them too); they are re-exported here for the studio's callers.
-export { compactOps, isNoopOn, sameWire, sendableOps, waitsOnDrawing };
+export { compactOps, isNoopOn, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing };
 
 /** "Undo Move balloon" / "Move balloon" → "move balloon" (the UI prefixes "Undo"). */
 export const normalizeUndoLabel = (label: string | undefined): string | undefined => {
@@ -136,6 +138,7 @@ export function explicitUndoEntry(forward: readonly DocOp[], inverse: readonly D
     inverse: i,
     at: opts.at,
     patchIds: [],
+    pair: true,
     ...(typeof opts.rev === 'number' ? { rev: opts.rev } : {}),
     ...(opts.note ? { note: opts.note } : {})
   };

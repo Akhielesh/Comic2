@@ -808,3 +808,11 @@ export function undoOfCommit(
   if (!inverse.length || inverse.some((op) => !CLIENT_PATCHABLE_OPS.has(op.op))) return null;
   return { label: name };
 }
+
+/**
+ * A server-named render_use pair (a paid take, a fit) still applies only while the drawing it switches FROM is on
+ * screen: an undo needs the forward's drawing current, a redo the inverse's. After a later drawing landed (a page
+ * redraw with no undo of its own), replaying the pair would silently throw that drawing off the page.
+ */
+export const renderPairCurrent = (doc: ComicDoc, entry: { forward: readonly DocOp[]; inverse: readonly DocOp[] }, dir: 'undo' | 'redo'): boolean =>
+  (dir === 'undo' ? entry.forward : entry.inverse).every((op) => op?.op !== 'render_use' || getRender(doc, op.target)?.asset?.path === op.path);

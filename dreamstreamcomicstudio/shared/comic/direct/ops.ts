@@ -157,16 +157,19 @@ export function directEdit(doc: ComicDoc, target: DirectTarget, change: DirectCh
       // A whole page back to Auto lets go of the panels the person lit; the writer's own moods stay as written.
       const panels = change.scope === 'page' ? (entry ? page.panels : page.panels.filter((p) => p.userSet?.mood)) : [panel];
       const ops: DocOp[] = [];
+      const changed: string[] = [];
       for (const p of panels) {
         const userSet = userSetWith(p.userSet, 'mood', !!entry);
         const mood = entry ? entry.mood : null;
         if ((p.mood ?? null) === mood && sameUserSet(p.userSet, userSet)) continue;
         ops.push({ op: 'panel', pageId: page.id, id: p.id, patch: { mood, userSet } as unknown as Partial<Panel> });
+        changed.push(p.id);
       }
       if (!ops.length) return refuse(entry ? 'It’s already that light.' : 'There is no light to clear.');
-      // VIS-2: on a drawn page the light shows at once as a free filter over those panels (one Undo with the pick);
-      // Auto takes it away. A page not drawn yet takes none (lightFilterOps).
-      ops.push(...lightFilterOps(doc, page, panels.map((p) => p.id), entry ? entry.id : null));
+      // VIS-2: on a drawn page the light shows at once as a free filter over the panels this pick changed (one Undo with
+      // the pick); Auto takes it away. A panel already in that light keeps its drawing as it is (its art may already be
+      // that light: a second filter would darken it twice). A page not drawn yet takes none (lightFilterOps).
+      ops.push(...lightFilterOps(doc, page, changed, entry ? entry.id : null));
       const what = entry ? entry.label : 'Light on auto';
       return finish(ops, change.scope === 'page' ? `${what} on page ${page.n}` : label(what, n, entry ? 'in' : 'for'), entry ? `mood:${entry.id}` : null);
     }

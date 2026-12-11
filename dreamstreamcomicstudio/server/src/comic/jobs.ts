@@ -5777,9 +5777,15 @@ export async function letterPage(
   const ops: DocOp[] = opts.panel ? [] : [{ op: 'balloons', pageId, balloons: mergeBalloons(current, balloons, overlay) }];
   if (qc) ops.unshift({ op: 'render', target: { kind: 'page', id: pageId }, patch: { qc } });
   if (ops.length) {
-    // VIS-2: a free relayout the person started is theirs to undo (the balloons back where they were).
-    if (opts.undoLabel) ctx.session.commit(ops, { origin: 'user', label: opts.undoLabel, undo: true });
-    else commitAs(ctx, ops, 'job');
+    if (opts.undoLabel) {
+      // VIS-2: a free relayout the person started is theirs to undo (the balloons back where they were). A check that
+      // ran with it is the server's own report (never client-patchable), so it lands on its own and the balloons keep
+      // their exact Undo.
+      const report = ops.filter((op) => op.op === 'render');
+      const letters = ops.filter((op) => op.op !== 'render');
+      if (report.length) commitAs(ctx, report, 'job');
+      if (letters.length) ctx.session.commit(letters, { origin: 'user', label: opts.undoLabel, undo: true });
+    } else commitAs(ctx, ops, 'job');
   }
   // Ship 2 (B2): a fresh drawing is panelized for free (shadow mode stamps cuts; COMIC_AUTO_PANELIZE may show frames).
   // Never awaited: the page job (and the next page of its chain) never waits on it; tracked so the stream stays open

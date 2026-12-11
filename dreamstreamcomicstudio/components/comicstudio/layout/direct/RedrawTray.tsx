@@ -6,24 +6,30 @@
 //
 //   one item tapped   the person's direct ask: it starts at once and states its cost (the server's balance check, the
 //                     budget and a fresher price still stop it)
-//   Redraw all        two or more jobs, past the big-spend line, under confirm 'always' or over the comic's budget:
-//                     ONE Approve here first; then the jobs run one after another (each waits for the one before to
-//                     finish: no timers), and the run stops at the first refusal, gate or failure and says so
+//   Redraw all        two or more jobs, past the big-spend line or under confirm 'always': ONE Approve here first;
+//                     then the jobs run one after another (each waits for the one before to finish: no timers), and
+//                     the run stops at the first refusal, gate, failure or dropped connection and says so. The comic's
+//                     budget is the server's gate, never the tray's: the run takes only the jobs that fit under it, and
+//                     a job past it is sent alone so its one Approve is the chat's (trayRunPlan)
 //
 // Above the list, the Change card for the newest directed take (ChangeCard). Phones: a 44 px bar that opens a bottom
 // sheet; tablets and desktops expand inline. Prices in muted ink beside ink buttons (no colour on or beside a price);
-// governed people read a share of their usage, never dollars. Progress is said in one polite live region.
+// governed people read a share of their usage, never dollars. Progress is said in one polite live region, and focus
+// moves to the Approve when it appears and back to Redraw all (or the status line) when it goes. Thumbnails follow the
+// studio's safety rule: a drawing over the comic's rating, or still being checked, shows the veil's words, not the art.
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import type { ComicDoc } from '../../../../shared/comic/doc';
+import type { AssetRef, ComicDoc } from '../../../../shared/comic/doc';
+import type { DocOp } from '../../../../shared/comic/ops';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { panelBoxOf } from '../../../../shared/comic/assets/effects';
 import { priceMoved } from '../../../../shared/comic/workPlan';
-import { itemAction, itemWhy, keepOldDrawingOps, redrawTray, trayApproveReason, trayLine, type TrayApproveReason, type TrayItem } from '../../../../shared/comic/direct/tray';
+import { itemAction, itemWhy, keepOldDrawingOps, redrawTray, trayLine, trayRunPlan, type TrayApproveReason, type TrayItem } from '../../../../shared/comic/direct/tray';
+import { effectiveRating, safetyStatusOf, type ContentRating } from '../../../../shared/comic/safety';
 import { kidsControlsOf } from '../../../../shared/comic/direct/profile';
-import { MUTED, OVERLINE, RADIUS_PANEL } from '../../../chat/studioDesign';
+import { MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL } from '../../../chat/studioDesign';
 import type { StudioActOutcome, StudioController } from '../../types';
 import { actOutcomeOf } from '../../actOutcome';
 import { useCostFormat } from '../../board/costFormat';
@@ -31,7 +37,7 @@ import { GhostButton, useClickGuard } from '../../board/ui';
 import { useFormFactor } from '../../mobile/useFormFactor';
 import { BottomSheet } from '../../mobile/sheets/BottomSheet';
 import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
-import { PanelCrop } from './BeforeAfter';
+import { cropAspect, PanelCrop } from './BeforeAfter';
 import { ChangeCard, changedTakeOf } from './ChangeCard';
 
 export interface RedrawTrayProps {
@@ -65,12 +71,32 @@ export const stopWords = (outcome: StudioActOutcome | null, kid = false): string
   return `${outcome.error?.trim() || 'That redraw didn’t start.'}${outcome.retryable ? ' Try again when you’re ready.' : ''}`;
 };
 
-const approveWords = (reason: TrayApproveReason, count: number, where: string, kid: boolean): string => {
+/** The run's closing words for the jobs the comic's budget left out (each is redrawn on its own, approved in the chat). */
+const budgetRest = (n: number): string =>
+  n ? ` ${n === 1 ? 'One more goes' : `${n} more go`} over the budget set for this comic: redraw ${n === 1 ? 'it' : 'each'} on its own and approve it in the chat.` : '';
+
+/**
+ * A run's stream ended without an answer (the phone locked, the connection went, or it was stopped): a job may still be
+ * drawing at the server, so the run stops here rather than start the next beside it, and claims nothing it can't see.
+ */
+export const STILL_DRAWING = 'The run stopped here. A redraw that was still drawing lands on its own.';
+
+const approveWords = (reason: TrayApproveReason, count: number, where: string, kid: boolean, overBudget: number): string => {
   const what = kid ? `Draw ${count === 1 ? 'this' : `these ${count}`} again on ${where}?` : `Redraw ${count === 1 ? 'this change' : `${count} changes`} on ${where}?`;
-  if (reason === 'budget') return `${what} It goes over the budget set for this comic.`;
-  if (reason === 'big') return `${what} It’s past the amount you asked to approve first.`;
-  if (reason === 'always') return `${what} You asked to approve every spend first.`;
-  return what;
+  const rest = overBudget ? ` ${overBudget === 1 ? 'One more waits' : `${overBudget} more wait`}: ${overBudget === 1 ? 'it goes' : 'they go'} over the budget set for this comic.` : '';
+  if (reason === 'big') return `${what} It’s past the amount you asked to approve first.${rest}`;
+  if (reason === 'always') return `${what} You asked to approve every spend first.${rest}`;
+  return `${what}${rest}`;
+};
+
+/** A thumbnail's own words when the drawing can't show unveiled at the comic's rating (the board's SafetyVeil rule). */
+const veiledWords = (asset: AssetRef | undefined, rating: ContentRating): string | null => {
+  if (!asset) return null;
+  const status = safetyStatusOf(asset.safety, rating);
+  if (status === 'over_rating') return `Rated ${asset.safety?.assessed ?? 'higher'}`;
+  if (status === 'pending') return 'Checking…';
+  if (status === 'blocked') return 'Withheld';
+  return null;
 };
 
 export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, prices, pageIds, defaultOpen, className }) => {
@@ -83,15 +109,20 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const barRef = useRef<HTMLButtonElement>(null);
   const { busyKey, fire } = useClickGuard(2500);
   const [open, setOpen] = useState(!!defaultOpen);
-  const [approving, setApproving] = useState<{ reason: TrayApproveReason; ids: string[]; usd: Record<string, number>; total: number } | null>(null);
+  const [approving, setApproving] = useState<{ reason: TrayApproveReason; ids: string[]; usd: Record<string, number>; total: number; overBudget: number } | null>(null);
   const [run, setRun] = useState<RunState | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  // Bumped by Keep (the kept takes live outside React) and Keep the old drawing.
   const [, bump] = useState(0);
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
   const docRef = useRef(doc);
   docRef.current = doc;
   const studioRef = useRef(studio);
   studioRef.current = studio;
+  const approveRef = useRef<HTMLButtonElement>(null);
+  const allRef = useRef<HTMLButtonElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const wasApproving = useRef(false);
 
   useEffect(() => {
     const on = () => setOnline(true);
@@ -104,11 +135,34 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
     };
   }, []);
 
+  // Focus follows the question: onto Approve when it appears (the Redraw all button it replaced is gone), and back to
+  // Redraw all, or the status line that says what happened, when it goes. No timers: after the commit that changed it.
+  useEffect(() => {
+    if (approving) {
+      wasApproving.current = true;
+      approveRef.current?.focus();
+      return;
+    }
+    if (!wasApproving.current) return;
+    wasApproving.current = false;
+    const all = allRef.current;
+    if (all && !all.disabled) all.focus();
+    else statusRef.current?.focus();
+  }, [approving]);
+
   const opts = useMemo(() => ({ byok, ...(prices ? { prices } : {}), ...(pageIds ? { pageIds } : {}) }), [byok, prices, pageIds]);
   const tray = useMemo(() => redrawTray(doc, opts), [doc, opts]);
-  const take = changedTakeOf(doc, pageIds);
+  const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
+  // Cheap (one pass over the pages), and read every render: Keep changes what it returns without changing the doc.
+  const take = changedTakeOf(doc, { ...(pageIds ? { pageIds } : {}), ...(studio.takeLanded ? { landed: studio.takeLanded } : {}), rating });
   const running = !!run && run.ended === undefined;
   const entries = studio.undoEntries ? studio.undoEntries() : null;
+  // Keep the old drawing per item: worked out once per doc and undo stack (it replays inverses and reads staleReasons).
+  const reverts = useMemo(() => {
+    const out = new Map<string, DocOp[] | null>();
+    for (const item of tray.items) out.set(item.id, entries ? keepOldDrawingOps(doc, item, entries) : null);
+    return out;
+  }, [doc, tray.items, entries]);
   const neverOff = cost.governed || studio.caps?.youngCreator === true;
 
   if (!tray.items.length && !tray.busy.length && !take && !run?.ended) return null;
@@ -146,8 +200,13 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
     });
   };
 
-  /** The approved jobs, one after another: each is read fresh (the doc moved), and a price past the approved one stops it. */
-  const runAll = async (ids: string[], approved: Record<string, number>) => {
+  /**
+   * The approved jobs, one after another: each is read fresh (the doc moved), and a price past the approved one stops
+   * it. A job whose stream ended without an answer (aborted: the phone locked, the connection went, or it was stopped)
+   * may still be drawing at the server, so the run stops there rather than start the next beside it. `overBudget`: the
+   * jobs the budget left out, said at the end; `budgetGate`: the one job sent meets the server's budget gate.
+   */
+  const runAll = async (ids: string[], approved: Record<string, number>, overBudget: number, budgetGate: boolean) => {
     setRun({ total: ids.length, done: 0 });
     let done = 0;
     for (const id of ids) {
@@ -157,35 +216,41 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
         setRun({ total: ids.length, done, ended: `The price moved since you approved, so ${plural(ids.length - done, 'redraw')} didn’t start. Nothing more was used.` });
         return;
       }
-      const words = stopWords(await send(fresh), kid);
+      const outcome = await send(fresh);
+      if (outcome?.aborted) {
+        setRun({ total: ids.length, done, ended: `${done ? `${done} of ${ids.length} redrawn. ` : ''}${STILL_DRAWING}` });
+        return;
+      }
+      const words = outcome?.gated && budgetGate ? 'It goes over the budget set for this comic, so it waits for your Approve in the chat.' : stopWords(outcome, kid);
       if (words) {
-        setRun({ total: ids.length, done, ended: `${done ? `${done} of ${ids.length} redrawn. ` : ''}${words}` });
+        setRun({ total: ids.length, done, ended: `${done ? `${done} of ${ids.length} redrawn. ` : ''}${words}${budgetGate ? budgetRest(overBudget) : ''}` });
         return;
       }
       done += 1;
       setRun({ total: ids.length, done });
     }
-    setRun({ total: ids.length, done, ended: kid ? 'All drawn again!' : `${done === ids.length ? 'All' : `${done} of ${ids.length}`} redrawn.` });
+    const all = kid ? 'All drawn again!' : `${done === ids.length ? 'All' : `${done} of ${ids.length}`} redrawn.`;
+    setRun({ total: ids.length, done, ended: `${overBudget && done === ids.length ? `${done === 1 ? 'Redrawn.' : `${done} redrawn.`}` : all}${budgetRest(overBudget)}` });
   };
 
   const redrawAll = () => {
     if (!online || running || !tray.items.length) return;
-    const reason = trayApproveReason(doc, tray.items, neverOff);
+    const plan = trayRunPlan(doc, tray.items, neverOff);
     const usd = Object.fromEntries(tray.items.map((i) => [i.id, i.usd]));
-    if (reason) {
-      setApproving({ reason, ids: tray.items.map((i) => i.id), usd, total: tray.usd });
+    if (plan.reason) {
+      setApproving({ reason: plan.reason, ids: plan.ids, usd, total: plan.usd, overBudget: plan.overBudget });
       return;
     }
-    void runAll(tray.items.map((i) => i.id), usd);
+    void runAll(plan.ids, usd, plan.overBudget, plan.budgetGate);
   };
 
   const approve = () => {
     const a = approving;
     setApproving(null);
-    if (a) void runAll(a.ids, a.usd);
+    if (a) void runAll(a.ids, a.usd, a.overBudget, false);
   };
 
-  const keepOld = (item: TrayItem, ops: NonNullable<ReturnType<typeof keepOldDrawingOps>>) => {
+  const keepOld = (item: TrayItem, ops: DocOp[]) => {
     const which = item.kind === 'panel' ? `panel ${item.panelNs[0]}` : `page ${item.pageN}`;
     void studio.patch(ops, { undo: true, label: `Keep the old drawing of ${which}` });
     bump((n) => n + 1);
@@ -210,13 +275,26 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
     const r = page?.render;
     const imgAspect = r?.asset?.w && r.asset.h ? r.asset.w / r.asset.h : 2 / 3;
     const box = page && item.kind === 'panel' ? panelBoxOf(doc, page, item.panelIds[0]) : null;
-    const revert = entries ? keepOldDrawingOps(doc, item, entries) : null;
+    const revert = reverts.get(item.id) ?? null;
+    const veiled = veiledWords(r?.asset, rating);
     const why = itemWhy(item);
     const name = item.kind === 'panel' ? `Panel ${item.panelNs[0]} · page ${item.pageN}` : `Page ${item.pageN}`;
     return (
       <li key={item.id} className="flex min-w-0 gap-2.5 py-2" data-testid="tray-item" data-kind={item.kind}>
         <div className="w-14 shrink-0">
-          <PanelCrop url={r?.asset ? studio.urlFor(r.asset, { width: 160 }) : undefined} box={box} imgAspect={imgAspect} alt={`${name} as drawn`} />
+          {veiled ? (
+            <div
+              role="img"
+              aria-label={`${name}: ${veiled}`}
+              data-safety-veiled
+              className={cn('grid w-full place-items-center bg-[var(--ds-well)] px-1 text-center text-[10px] leading-tight', RADIUS_CONTROL, MUTED)}
+              style={{ aspectRatio: String(cropAspect(box, imgAspect)) }}
+            >
+              {veiled}
+            </div>
+          ) : (
+            <PanelCrop url={r?.asset ? studio.urlFor(r.asset, { width: 160 }) : undefined} box={box} imgAspect={imgAspect} alt={`${name} as drawn`} />
+          )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="m-0 text-[13px] font-medium text-[var(--ds-ink)]">{name}</p>
@@ -258,7 +336,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
 
   const list = (
     <div id={listId} className="flex min-w-0 flex-col gap-2" data-testid="tray-list">
-      {take && <ChangeCard studio={studio} doc={doc} page={take} byok={byok} {...(prices ? { prices } : {})} phone={phone} kid={kid} onKeep={() => bump((n) => n + 1)} />}
+      {take && <ChangeCard studio={studio} doc={doc} page={take} byok={byok} {...(prices ? { prices } : {})} phone={phone} kid={kid} rating={rating} onKeep={() => bump((n) => n + 1)} />}
       {tray.busy.length > 0 && (
         <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>
           {tray.busy.map((b) => `Page ${b.n} is being drawn`).join(' · ')}. Its changes wait until it finishes.
@@ -267,9 +345,9 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       {tray.items.length > 0 && <ul className="m-0 flex min-w-0 list-none flex-col divide-y divide-[var(--ds-hairline)] p-0">{tray.items.map(itemRow)}</ul>}
       {approving ? (
         <div className={cn('flex min-w-0 flex-col gap-2 border border-[var(--ds-hairline)] p-2.5', RADIUS_PANEL)} data-testid="tray-approve" role="group" aria-label="Approve the redraws">
-          <p className="m-0 text-[13px] leading-snug text-[var(--ds-ink)]">{approveWords(approving.reason, approving.ids.length, where, kid)}</p>
+          <p className="m-0 text-[13px] leading-snug text-[var(--ds-ink)]">{approveWords(approving.reason, approving.ids.length, where, kid, approving.overBudget)}</p>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <GhostButton size="sm" className="coarse:min-h-11" onClick={approve} data-testid="tray-approve-go">
+            <GhostButton ref={approveRef} size="sm" className="coarse:min-h-11" onClick={approve} data-testid="tray-approve-go">
               Approve <span className={cn('font-normal tabular-nums', MUTED)}>· {cost.quote(approving.total)}</span>
             </GhostButton>
             <GhostButton size="sm" className="coarse:min-h-11" onClick={() => setApproving(null)}>
@@ -280,7 +358,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       ) : (
         tray.items.length > 1 && (
           <div className="flex min-w-0 justify-end">
-            <GhostButton size="sm" className="min-w-0 coarse:min-h-11" disabled={!online || running} onClick={redrawAll} data-testid="tray-redraw-all">
+            <GhostButton ref={allRef} size="sm" className="min-w-0 coarse:min-h-11" disabled={!online || running} onClick={redrawAll} data-testid="tray-redraw-all">
               <span className="shrink-0">{kid ? 'Draw them all again' : 'Redraw all'}</span>{' '}
               <span className={cn('min-w-0 truncate font-normal tabular-nums', MUTED)}>· {cost.quote(tray.usd)}</span>
             </GhostButton>
@@ -316,7 +394,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
           </GhostButton>
         )}
       </div>
-      <p role="status" aria-live="polite" className={cn('m-0 mt-1 text-[12px] leading-snug empty:hidden', running || run?.ended ? 'text-[var(--ds-ink)]' : MUTED)} data-testid="tray-status">
+      <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className={cn('m-0 mt-1 text-[12px] leading-snug outline-none empty:hidden', running || run?.ended ? 'text-[var(--ds-ink)]' : MUTED)} data-testid="tray-status">
         {status}
       </p>
       {phone ? (

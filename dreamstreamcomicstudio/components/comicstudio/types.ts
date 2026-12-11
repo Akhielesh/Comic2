@@ -271,6 +271,8 @@ export interface StudioController {
   undoLabel?: string;
   /** VIS-2: this visit's undo entries, oldest first (optional: test fakes and older controllers have none). */
   undoEntries?(): readonly { forward: readonly DocOp[]; inverse: readonly DocOp[]; label: string }[];
+  /** VIS-2: a directed take with this drawing landed while this studio was open (the Change card shows only those). */
+  takeLanded?(path: string): boolean;
   selection: StudioSelection | null;
   setSelection(sel: StudioSelection | null): void;
   /** action → act(); client → runClientAction(); say/label → send(). */

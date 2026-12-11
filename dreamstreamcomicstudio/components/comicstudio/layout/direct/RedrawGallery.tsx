@@ -70,7 +70,8 @@ export const redrawDemoDoc = (state: RedrawDemoState, opts: { kids?: boolean } =
 /** The demo studio with synthetic pictures for the page's takes. */
 const useRedrawDemoStudio = (doc: ComicDoc): StudioController => {
   const studio = useDirectDemoStudio(doc);
-  return useMemo(() => ({ ...studio, urlFor: (asset?: AssetRef | string | null) => demoArt(asset) }) as StudioController, [studio]);
+  // The demo's take "landed while you were here" (the real studio records it from the landing's ops event).
+  return useMemo(() => ({ ...studio, urlFor: (asset?: AssetRef | string | null) => demoArt(asset), takeLanded: () => true }) as StudioController, [studio]);
 };
 
 const Demo: React.FC<{ title: string; note: string; state: RedrawDemoState; kids?: boolean; testId: string }> = ({ title, note, state, kids, testId }) => {

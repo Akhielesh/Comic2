@@ -29,7 +29,7 @@
 // overwritten from another language. Safety: the art sits in a SafetyVeil at the comic's rating.
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { trayMayShow } from '../../../shared/comic/direct/light';
+import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { loadProExtras } from '../lettering/pro/proExtras';
 import { useViewHidden } from '../editor/layers/viewHidden';
 import {
@@ -139,6 +139,7 @@ import { duplicateCopyOptions } from '../editor/inspector/proSwitch';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { TouchCanvas, useZoom } from '../mobile/touch/TouchCanvas';
 import { useGestureArbiter } from '../mobile/touch/GestureArbiter';
+import { useFingerUndoOn } from '../mobile/touch/useFingerUndoOn';
 import { ContextMenuSheet, type ContextMenuItem } from '../mobile/touch/ContextMenuSheet';
 import { LanguageSwitch, languageSwitchOptions } from '../i18n/LanguageSwitch';
 import { cssFontFamily } from '../i18n/scriptFonts';
@@ -887,8 +888,20 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const byok = studio.caps ? !!studio.caps.byok : byokFromDoc(doc);
   const cost = useEditorCost(byok);
   const prices = useStudioPrices(studio);
-  // VIS-2: the Redraw tray's chunk loads only once this page's drawing is out of date or a directed take landed.
-  const trayWork = useMemo(() => trayMayShow(doc, sourcePage), [doc, sourcePage]);
+  // VIS-2: the Redraw tray's chunk loads only once this page's drawing is out of date or a directed take landed this visit.
+  const takeLanded = studio.takeLanded;
+  const trayWork = useMemo(() => trayMayShow(doc, sourcePage, takeLanded), [doc, sourcePage, takeLanded]);
+  const trayPageIds = useMemo(() => [sourcePage.id], [sourcePage.id]);
+  // VIS-2: a two-finger tap on the page undoes, three redo (Preferences › Touch, on by default).
+  const fingerUndo = useFingerUndoOn();
+  const studioUndoRef = useRef(studio);
+  studioUndoRef.current = studio;
+  const onFingerTap = useCallback((fingers: 2 | 3) => {
+    const s = studioUndoRef.current;
+    if (fingers === 2) {
+      if (s.canUndo) s.undo?.();
+    } else if (s.canRedo) s.redo?.();
+  }, []);
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
@@ -2134,6 +2147,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           oneFingerPan={pro.pro && tool === 'hand' ? 'always' : undefined}
           wheel={pro.pro && tool === 'zoom' ? 'always' : undefined}
           label={`Page ${sourcePage.n} — pinch or use + and − to zoom`}
+          {...(fingerUndo ? { onFingerTap } : {})}
         >
           <div className="absolute inset-3 flex min-w-0 items-center justify-center coarse:inset-6 sm:inset-6">
             <div
@@ -2289,7 +2303,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     <>
       {trayWork && (
         <Suspense fallback={null}>
-          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} pageIds={[sourcePage.id]} className="mb-3" />
+          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} pageIds={trayPageIds} className="mb-3" />
         </Suspense>
       )}
       {/* Edit with AI (peek) */}

@@ -57,6 +57,8 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: 'xs' | 'sm' | 'md';
   /** While busy, stay focusable instead of disabled — see board/busyButton. */
   keepFocusWhileBusy?: boolean;
+  /** The button itself (React 19 passes a function component's ref as a prop; it reaches the <button> with the rest). */
+  ref?: React.Ref<HTMLButtonElement>;
 };
 
 // Coarse pointers (mobile.md §2.4): sm/md grow to a real 44 px — tall AND wide, so an icon-only

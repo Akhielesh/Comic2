@@ -995,6 +995,9 @@ An ops event may carry `undo: {label, forward?, inverse?, note?}` (`shared/comic
 only when the change undoes exactly (`shared/comic/undo.ts undoOfCommit`: every client-patchable op inverts and the rest
 is bookkeeping, or an explicit pair of client-patchable ops). The reducer queues such a batch in `undoInbox` whatever its
 origin, and the studio records it on its one undo stack under that label (an explicit pair as is,
-`useUndo.ts explicitUndoEntry`). Wired today: `use_preset`, `relayout_balloons` and `fit_render` the person started, and a
-directed paid take landing (its Undo goes back to the earlier take for free; its notice says what was spent stays
-spent).
+`useUndo.ts explicitUndoEntry`, replayed only while its drawing is current: `renderPairCurrent`). Wired today:
+`use_preset`, `relayout_balloons` (a page check that ran with it is committed on its own) and `fit_render` the person
+started, and a directed paid take landing (its Undo goes back to the earlier take for free; its notice says what was
+spent stays spent, from the pill and Ctrl/Cmd+Z too). The reducer also remembers the directed takes that land while the
+studio is open (`takesLanded`, `StudioController.takeLanded`): only those get the Change card. Tests:
+`server/src/comic/direct/vis2.undo.server.test.ts`.

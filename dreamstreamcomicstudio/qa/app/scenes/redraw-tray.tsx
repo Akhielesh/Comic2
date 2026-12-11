@@ -44,7 +44,9 @@ function RedrawTrayScene() {
     __resetKeptTakes();
     return { doc: redrawDemoDoc(state, { kids: who === 'kids' }), tab: 'pages', caps: who === 'key' ? { byok: true } : {} };
   });
-  const studio = useQaController(init);
+  const qa = useQaController(init);
+  // The scene's take "landed while you were here" (the real studio records it from the landing's ops event).
+  const studio = useMemo(() => ({ ...qa, takeLanded: () => true }), [qa]);
   const doc = studio.doc;
   return (
     <main aria-labelledby="redraw-tray-title" className={cn('flex min-h-[100dvh] min-w-0 flex-col', CANVAS_BG, INK)}>

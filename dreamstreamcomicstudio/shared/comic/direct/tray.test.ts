@@ -11,7 +11,7 @@ import { inverseOps, undoOfCommit, PAID_TAKE_UNDO_NOTE } from '../undo';
 import { directEdit, type DirectChange } from './ops';
 import { LIGHT_FILTERS, isLightLayer, lightFilterOps, lightLandedOps, lightLayersOn } from './light';
 import { MOODS } from './vocab';
-import { itemAction, keepOldDrawingOps, redrawTray, trayApproveReason, trayLine, type RevertEntry } from './tray';
+import { itemAction, keepOldDrawingOps, redrawTray, trayApproveReason, trayLine, trayRunPlan, type RevertEntry } from './tray';
 
 const person = (id: string, name: string): Character => ({ id, name, tier: 'lead', look: { summary: `${name}, a test person.` }, refs: [], sheet: emptyRender() });
 const BOX = (i: number) => ({ x: (i % 2) * 0.5 + 0.01, y: Math.floor(i / 2) * 0.5 + 0.01, w: 0.48, h: 0.48 });
@@ -143,15 +143,29 @@ describe('redrawTray (VIS-2)', () => {
 
 describe('Redraw all approval (VIS-2)', () => {
   const doc = drawnDoc();
-  it('two or more jobs, the big-spend line, confirm always and a crossed budget each ask once', () => {
+  it('two or more jobs, the big-spend line and confirm always each ask once', () => {
     expect(trayApproveReason(doc, [{ usd: 0.05 }], false)).toBeNull();
     expect(trayApproveReason(doc, [{ usd: 0.05 }, { usd: 0.05 }], false)).toBe('several');
     expect(trayApproveReason({ ...doc, settings: { ...doc.settings, confirm: 'always' } }, [{ usd: 0.05 }], false)).toBe('always');
     expect(trayApproveReason({ ...doc, settings: { ...doc.settings, bigSpendUsd: 0.04 } }, [{ usd: 0.05 }], false)).toBe('big');
-    expect(trayApproveReason({ ...doc, settings: { ...doc.settings, budgetUsd: 1 }, spend: { ...doc.spend, totalUsd: 0.98 } }, [{ usd: 0.05 }], false)).toBe('budget');
     // A governed person's stored "never ask" reads as 'big' (never no approval at all).
     expect(trayApproveReason({ ...doc, settings: { ...doc.settings, confirm: 'never', bigSpendUsd: 0.04 } }, [{ usd: 0.05 }], true)).toBe('big');
     expect(trayApproveReason({ ...doc, settings: { ...doc.settings, confirm: 'never', bigSpendUsd: 0.04 } }, [{ usd: 0.05 }], false)).toBeNull();
+  });
+
+  it('the budget is the server’s gate: the tray approves only what fits, so no job is asked about twice', () => {
+    const items = [{ id: 'a', usd: 0.05 }, { id: 'b', usd: 0.05 }, { id: 'c', usd: 0.05 }];
+    const budgeted = (spent: number) => ({ ...doc, settings: { ...doc.settings, budgetUsd: 1 }, spend: { ...doc.spend, totalUsd: spent } });
+    // Everything fits: one Approve for the run.
+    expect(trayRunPlan(budgeted(0.5), items, false)).toEqual({ ids: ['a', 'b', 'c'], usd: 0.15, reason: 'several', overBudget: 0, budgetGate: false });
+    // Two fit: the tray approves those two; the third waits (it would cross the budget).
+    expect(trayRunPlan(budgeted(0.9), items, false)).toEqual({ ids: ['a', 'b'], usd: 0.1, reason: 'several', overBudget: 1, budgetGate: false });
+    // One fits: it starts at once (a one-job run asks nothing more than a single tap).
+    expect(trayRunPlan(budgeted(0.93), items, false)).toEqual({ ids: ['a'], usd: 0.05, reason: null, overBudget: 2, budgetGate: false });
+    // None fits: the first goes alone, with no Approve in the tray; the server's budget gate asks once, in the chat.
+    expect(trayRunPlan(budgeted(0.98), items, false)).toEqual({ ids: ['a'], usd: 0.05, reason: null, overBudget: 2, budgetGate: true });
+    // No budget set: the whole run.
+    expect(trayRunPlan(doc, items, false).ids).toEqual(['a', 'b', 'c']);
   });
 });
 
@@ -206,6 +220,20 @@ describe('light filters (VIS-2)', () => {
     const auto = directEdit(fogged, { pageId: 'pg_1', panelId: 'pn_1_2' }, { kind: 'mood', mood: 'auto' });
     if (auto.ok === false) throw new Error(auto.reason);
     expect(lightLayersOn(applyOps(fogged, auto.ops).pages[0])).toEqual([]);
+  });
+
+  it('a page-wide light lays no filter on a panel the pick did not change (its drawing may already be in that light)', () => {
+    // Panel 2 was set to Night and redrawn in it: its filter went on landing, its plan says night.
+    const lit = pick(drawnDoc(), 'pg_1', 'pn_1_2', [{ kind: 'mood', mood: 'night' }]);
+    const redrawn = applyOps(lit, lightLandedOps(lit.pages[0], ['pn_1_2']));
+    expect(lightLayersOn(redrawn.pages[0])).toEqual([]);
+    const edit = directEdit(redrawn, { pageId: 'pg_1', panelId: 'pn_1_1' }, { kind: 'mood', mood: 'night', scope: 'page' });
+    if (edit.ok === false) throw new Error(edit.reason);
+    const changed = edit.ops.filter((op) => op.op === 'panel').map((op) => (op as { id: string }).id);
+    expect(changed).not.toContain('pn_1_2');
+    const after = applyOps(redrawn, edit.ops);
+    expect(lightLayersOn(after.pages[0], 'pn_1_2')).toEqual([]);
+    expect(lightLayersOn(after.pages[0]).map((l) => l.clip).sort()).toEqual(['pn_1_1', 'pn_1_3', 'pn_1_4']);
   });
 
   it('a page not drawn yet takes no filter', () => {

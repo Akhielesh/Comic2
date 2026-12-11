@@ -10,11 +10,10 @@
 // The fills are a comic's own colour (content inside the page, never chrome), one recipe per vocabulary mood.
 
 import { EDITOR_LIMITS } from '../limits.js';
-import { isPageStale, newId, type ComicDoc, type LayerBlend, type Page, type PageLayer } from '../doc.js';
+import { newId, type ComicDoc, type LayerBlend, type Page, type PageLayer } from '../doc.js';
 import type { DocOp } from '../ops.js';
 import { effectsCanGoOn, panelBoxOf } from '../assets/effects.js';
 import { moodOf, type MoodId } from './vocab.js';
-import { partsStale } from '../anchors.js';
 
 export interface LightRecipe {
   /** The light's colour (content colour on the art). */
@@ -104,10 +103,3 @@ export function lightLandedOps(page: Pick<Page, 'id' | 'layers'>, panelIds?: rea
     .filter((l) => !panelIds || (l.clip !== undefined && panelIds.includes(l.clip)))
     .map((l): DocOp => ({ op: 'layer', pageId: page.id, id: l.id, patch: null }));
 }
-
-/**
- * The Redraw tray has something to say about this page (cheap, so the board and the editor load the tray's chunk only
- * then): its drawing is out of date (parts or spec hash), or its newest take is a directed one (the Change card).
- */
-export const trayMayShow = (doc: ComicDoc, page: Page): boolean =>
-  !!page.render.asset?.path && (partsStale(doc, page) || isPageStale(doc, page) || (!!page.render.change?.panelIds?.length && !!page.render.parentPath));

@@ -13,7 +13,9 @@
 //
 // Spending: one item tapped is the person's direct ask (it starts at once and states its cost; the server's balance
 // check, budget and a fresher price still stop it). "Redraw all" asks for ONE Approve in the tray when it is two or more
-// jobs, past the big-spend line, under confirm 'always' or crossing the comic's budget (trayApproveReason).
+// jobs, past the big-spend line or under confirm 'always' (trayApproveReason). The comic's budget is the server's to
+// pass: the run takes only the jobs that fit under it, and a job past it meets the server's budget gate, its one Approve
+// in the chat (trayRunPlan).
 //
 // Keep the old drawing (keepOldDrawingOps) is free: the exact inverses of this visit's picks on that item's panels, from
 // the studio's undo stack. Changes made before this visit can't be reverted exactly (parts are fingerprints), so it is
@@ -245,19 +247,69 @@ export const itemWhy = (item: TrayItem): string | null => {
   }
 };
 
-/** Why "Redraw all" waits for one Approve in the tray, or null (it may start at once). */
-export type TrayApproveReason = 'several' | 'big' | 'always' | 'budget';
+/**
+ * Why "Redraw all" waits for one Approve in the tray, or null (it may start at once). A comic's budget is never one of
+ * them: only the server's budget gate (gateDecision) can let a spend past it, and it asks in the chat (trayRunPlan keeps
+ * the tray's Approve to the jobs that fit under the budget, so no job is ever asked about twice).
+ */
+export type TrayApproveReason = 'several' | 'big' | 'always';
 
-export function trayApproveReason(doc: Pick<ComicDoc, 'settings' | 'spend'>, items: readonly Pick<TrayItem, 'usd'>[], governed: boolean): TrayApproveReason | null {
+export function trayApproveReason(doc: Pick<ComicDoc, 'settings'>, items: readonly Pick<TrayItem, 'usd'>[], governed: boolean): TrayApproveReason | null {
   const usd = round4(items.reduce((sum, i) => sum + i.usd, 0));
-  const budget = typeof doc.settings.budgetUsd === 'number' && Number.isFinite(doc.settings.budgetUsd) && doc.settings.budgetUsd > 0 ? doc.settings.budgetUsd : undefined;
-  if (budget !== undefined && round4(doc.spend.totalUsd + usd) > budget + 1e-9) return 'budget';
   if (items.length >= 2) return 'several';
   const policy = confirmPolicyFor(doc.settings, governed);
   if (policy === 'always') return 'always';
   const line = Number.isFinite(doc.settings.bigSpendUsd) ? doc.settings.bigSpendUsd : 0.5;
   if (policy !== 'never' && usd > line) return 'big';
   return null;
+}
+
+/** What "Redraw all" sends, and what it asks first. */
+export interface TrayRunPlan {
+  /** The jobs it sends, in order (each waits for the one before). */
+  ids: string[];
+  /** Their summed quote. */
+  usd: number;
+  /** The one Approve in the tray first (null: it starts at once). */
+  reason: TrayApproveReason | null;
+  /** Jobs left out because they would take the comic past its budget (each is redrawn on its own later). */
+  overBudget: number;
+  /** Even the first job goes past the budget: it is sent alone, and the server's budget gate is its one Approve. */
+  budgetGate: boolean;
+}
+
+const budgetOfDoc = (doc: Pick<ComicDoc, 'settings'>): number | undefined =>
+  typeof doc.settings.budgetUsd === 'number' && Number.isFinite(doc.settings.budgetUsd) && doc.settings.budgetUsd > 0 ? doc.settings.budgetUsd : undefined;
+
+/**
+ * "Redraw all" as one honest run. Under the comic's budget: every job, with the tray's one Approve when it is two or
+ * more jobs, big or under confirm 'always'. Past the budget: only the jobs that still fit run (their own Approve as
+ * above), and the rest wait; when not even the first fits, that one is sent alone and the server's budget gate asks for
+ * it in the chat (the tray asks nothing, so it is asked once).
+ */
+export function trayRunPlan(doc: Pick<ComicDoc, 'settings' | 'spend'>, items: readonly Pick<TrayItem, 'id' | 'usd'>[], governed: boolean): TrayRunPlan {
+  const budget = budgetOfDoc(doc);
+  let fit = items;
+  if (budget !== undefined) {
+    let total = doc.spend.totalUsd;
+    const under: Pick<TrayItem, 'id' | 'usd'>[] = [];
+    for (const item of items) {
+      if (round4(total + item.usd) > budget + 1e-9) break;
+      total += item.usd;
+      under.push(item);
+    }
+    fit = under;
+  }
+  if (!fit.length && items.length) {
+    return { ids: [items[0].id], usd: items[0].usd, reason: null, overBudget: items.length - 1, budgetGate: true };
+  }
+  return {
+    ids: fit.map((i) => i.id),
+    usd: round4(fit.reduce((sum, i) => sum + i.usd, 0)),
+    reason: trayApproveReason(doc, fit, governed),
+    overBudget: items.length - fit.length,
+    budgetGate: false
+  };
 }
 
 /** One undo-stack entry as the tray reads it (useUndo's UndoEntry has these). */

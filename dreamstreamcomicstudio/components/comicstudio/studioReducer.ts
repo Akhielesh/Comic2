@@ -208,6 +208,9 @@ export interface DirectorBatch {
   note?: string;
 }
 
+/** VIS-2: how many landed takes a visit remembers for the Change card (the newest are the ones it shows). */
+const MAX_TAKES_LANDED = 24;
+
 /** Keep at most this many director batches queued (the hook drains them every render). */
 export const MAX_UNDO_INBOX = 50;
 
@@ -257,6 +260,11 @@ export interface StudioState {
   aiChangeAt?: number;
   /** The latest moment the server saved (the `history` event): an open History panel updates live. */
   lastHistoryVersion?: VersionRow;
+  /**
+   * VIS-2: the drawings of the directed takes that landed while this studio was open (VersionMeta.change), oldest first.
+   * The Change card speaks only for these: a take from an earlier visit is finished work. Optional; absent = none.
+   */
+  takesLanded?: string[];
   // --- live agent (plan §3 A1; optional so an older state shape stays valid; absent = empty) ---
   queue?: QueueState;
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
@@ -711,6 +719,14 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
         ? { rev: event.rev, before: base, ops: event.ops, ...(label ? { label } : {}), at: now, ...(streamId ? { streamId } : {}) }
         : null;
   const undoInbox = restored ? [] : queued ? [...state.undoInbox, queued].slice(-MAX_UNDO_INBOX) : state.undoInbox;
+  // VIS-2: a directed take landing now (its render patch carries VersionMeta.change) is this visit's to show.
+  const landedNow = event.ops.flatMap((op) => {
+    if (op?.op !== 'render' || op.target?.kind !== 'page') return [];
+    const patch = op.patch as { asset?: { path?: unknown }; change?: { panelIds?: unknown } } | undefined;
+    const path = patch?.asset?.path;
+    return typeof path === 'string' && path && Array.isArray(patch?.change?.panelIds) && patch.change.panelIds.length ? [path] : [];
+  });
+  const takesLanded = landedNow.length ? [...(state.takesLanded ?? []).filter((p) => !landedNow.includes(p)), ...landedNow].slice(-MAX_TAKES_LANDED) : state.takesLanded;
 
   return withView({
     ...state,
@@ -724,6 +740,7 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
     ...(unknownOp ? { hardRefresh: true } : {}),
     ...(restored ? { historyRestoreRev: event.rev } : {}),
     ...(aiChange ? { aiChangeAt: now } : {}),
+    ...(takesLanded !== state.takesLanded ? { takesLanded } : {}),
     lastOps: {
       rev: event.rev,
       ops: event.ops,
