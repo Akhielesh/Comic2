@@ -11,6 +11,12 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-10 · iOS · Hindi page and edition check passed in the native reader
+
+The iPhone simulator opened the two-page `story_under` fixture at `?p=2&lang=hi`. It found the Hindi title and the transcript line “कहानी पूरी हुई।” on page 2. The controls read **Page 2**, **Previous page**, **Next page** and **Transcript** in English. Going back one page, advancing again and switching to English kept the reader on page 2 with “The end.” in its transcript. [Native UI test at `0c869a4`](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudioUITests/PublishedReaderTests.swift) · [Passing Xcode job](https://github.com/Akhielesh/Comic2/actions/runs/48697339813/job/149687825878)
+
+The hosted reader still needs the visual check on the next web release. Confirm the language question is in English and names Hindi, the translated caption sits beneath the artwork on kraft paper, and the End card stays in English. [Web acceptance criteria](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7601563344)
+
 ### 2026-12-10 · iOS · Fold-to-turn in the embedded reader
 
 The Apple build turns a native page or spread after the reader opts in and completes a fold-and-return. Publications with complex compositions can open the full web layout inside the app. In release 4, that reader owns the page index, spread, edition picker and turn animation. Opening a new URL for every fold would lose that state. [Apple reader](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudio/PublishedReaderView.swift) · [Web page navigation](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/reader/ComicReaderView.tsx) · [Edition picker](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.tsx)
