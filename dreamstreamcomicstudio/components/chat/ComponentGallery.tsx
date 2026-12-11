@@ -1740,6 +1740,8 @@ const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandG
 const LayoutShowcase = React.lazy(() => import('../comicstudio/layout/LayoutGallery'));
 /** Publishing a release: the six link-card designs, Make it look great, the kids' picture pick, the published moment and the release look card (synthetic comic only). */
 const PublishShowcase = React.lazy(() => import('../comicstudio/publish/PublishGallery'));
+/** Series: the next-issue card, a series' stacked card in My comics, and issue 2's title and Previously… pages (synthetic comic only). */
+const SeriesShowcase = React.lazy(() => import('../comicstudio/sets/SeriesGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1929,6 +1931,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the publishing demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the publishing showcase" />}>
           <PublishShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Series: Start issue 2 in one free tap (the Director’s card, or Make this a series), a series as one stacked card in My comics (“3 issues · Issue 3 drawing”) with Start issue in a comic’s menu, and issue 2’s first pages — the title page with its series line and the editable Previously… page, in the plates’ own colours and on a page design’s paper. Nothing spends.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the series demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the series showcase" />}>
+          <SeriesShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

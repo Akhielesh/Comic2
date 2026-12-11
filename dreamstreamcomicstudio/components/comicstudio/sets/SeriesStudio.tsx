@@ -1,6 +1,6 @@
 // The series studio (PUB-2; docs/features/series-and-collections.md): what opens for a series project. A masthead over
-// issue 1's cover, the issues in reading order (cover, "No. N", a status word with its icon), "+ Issue N" (this view's one
-// create spark), reordering by the handles or Alt+arrows (announced), "Add a comic I made", Remove ("It stays in My
+// issue 1's cover, the issues in reading order (cover, "No. N", a status word with its icon), "+ Issue N" (this view's
+// main button, in ink: the app pins no spark fill outside its definitions), reordering by the handles or Alt+arrows (announced), "Add a comic I made", Remove ("It stays in My
 // comics"), and the series page card (its title and line, who can read it, Publish or Update). Everything here is free.
 //
 // It reads only what App already holds (the project list and the one stage read) and the series doc; every change goes
@@ -21,7 +21,7 @@ import { isStudioV4Project } from '../../../services/studioDeepLink';
 import { getPublication, publishComic } from '../studioApi';
 import type { StudioController } from '../types';
 import { requestOpenComic } from './openComic';
-import { changeSeriesMembers } from './seriesApi';
+import { changeSeriesMembers, seriesErrorWords } from './seriesApi';
 import { issueStatus, ISSUE_STATUS_WORD, moveId, movedWords, type IssueStatus } from './setsModel';
 import { StartIssueButton } from './StartIssue';
 
@@ -86,7 +86,7 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
       await studio.refresh();
       if (words) setSaid(words);
     } catch (err) {
-      setError((err as Error)?.message || 'That didn’t work. Try again.');
+      setError(seriesErrorWords(err, 'That didn’t work. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -148,7 +148,7 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
                 n={last.n + 1}
                 seriesTitle={doc.brief.title}
                 label={`+ Issue ${last.n + 1}`}
-                variant="create"
+                variant="default"
                 size="sm"
                 disabled={busy}
                 onOpened={() => setSaid(`Issue ${last.n + 1} is ready.`)}

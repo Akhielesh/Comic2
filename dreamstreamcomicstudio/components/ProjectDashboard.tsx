@@ -17,6 +17,7 @@ import {
   STATUS_SURFACE,
   TEXT_3XL,
   OVERLAY,
+  TONE_TEXT,
   Z
 } from './chat/studioDesign';
 import { cn } from '../lib/utils';
@@ -56,6 +57,10 @@ import {
 } from './comicstudio/home/homeModel';
 import { STAGE_LABEL } from '../shared/comic/stage';
 import { withLookBrief } from './comicstudio/library/originalLooks';
+import { groupSeries, nextIssueEntry, seriesCardModel } from './comicstudio/sets/setsModel';
+import { NextIssueTransition, useStartNextIssue } from './comicstudio/sets/StartIssue';
+import { leaveSeries } from './comicstudio/sets/seriesApi';
+import { useOpenComicRequests } from './comicstudio/sets/openComic';
 
 /** How a new comic starts: the conversational Comic Studio (default) or a classic pipeline. */
 export type NewComicMode = 'studio' | 'classic' | 'pagestudio';
@@ -395,8 +400,26 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     setVisibleCount(PAGE_SIZE);
   }, [searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter]);
 
-  const displayedProjects = filteredProjects.slice(0, visibleCount);
-  const hasMore = visibleCount < filteredProjects.length;
+  // PUB-2: one stacked card per series; its issues fold under it (an issue whose series is not listed stays on its own).
+  const series = useMemo(() => groupSeries(filteredProjects, stages.rows), [filteredProjects, stages.rows]);
+  const listedProjects = series.top;
+  const cardModels = useMemo(() => {
+    const byId = new Map(projects.map((p) => [p.id, p] as const));
+    const out = new Map(models);
+    for (const [id, model] of models) {
+      if (model.kind !== 'studio') continue;
+      const group = series.groups.get(id);
+      if (group) out.set(id, seriesCardModel(model, group, byId, stages.rows));
+      // A comic with a drawn page to continue from (a lone comic, or an issue whose series is not listed).
+      else if (model.canRead && !stages.rows.get(id)?.set) {
+        const entry = nextIssueEntry(id, stages.rows.get(id));
+        if (entry) out.set(id, { ...model, nextIssue: entry });
+      }
+    }
+    return out;
+  }, [models, series, projects, stages.rows]);
+  const displayedProjects = listedProjects.slice(0, visibleCount);
+  const hasMore = visibleCount < listedProjects.length;
   const resetFilters = () => {
     setSearchTerm('');
     setSortOption('updated');
@@ -512,8 +535,16 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   };
 
   // One stable set of card handlers (every card is memoised): each reads the latest props and state through a ref.
-  const latest = useRef({ projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename });
-  latest.current = { projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename };
+  // PUB-2: the new issue opens in the studio (App's opener answers the open request); the steps show above the list.
+  useOpenComicRequests(onOpenStudioWork);
+  const nextIssue = useStartNextIssue();
+  const [issueN, setIssueN] = useState(2);
+  const startIssue = (from: string, n: number) => {
+    setIssueN(n);
+    return nextIssue.start(from);
+  };
+  const latest = useRef({ projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename, startIssue });
+  latest.current = { projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename, startIssue };
   const cardActions = useMemo<MyComicCardActions>(() => ({
     // The next step deep-links: the studio opens at that place (task target), and never starts anything on arrival.
     open: (id: string, destination: TaskDestination | null) => {
@@ -531,7 +562,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     toggleFeatured: (id: string) => latest.current.onUpdateProject(id, (prev) => ({ state: { ...prev.state, isFeatured: !prev.state.isFeatured } })),
     details: (id: string) => setInfoProjectId(id),
     duplicate: (id: string) => latest.current.onDuplicateProject(id),
-    askDelete: (id: string) => setDeleteId(id)
+    askDelete: (id: string) => setDeleteId(id),
+    // PUB-2: Start issue N (free) makes the next issue and opens it in the studio.
+    startIssue: (from: string, n: number) => void latest.current.startIssue(from, n)
   }), []);
   const openContinue = (id: string, destination?: TaskDestination | null) => cardActions.open(id, destination ?? null);
 
@@ -754,7 +787,18 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
             )}
           </div>
 
-          {filteredProjects.length === 0 ? (
+          {(nextIssue.phase.kind === 'copying' || nextIssue.phase.kind === 'opening') && (
+            <NextIssueTransition n={nextIssue.phase.kind === 'opening' ? nextIssue.phase.started.n : issueN} faces={[]} step={nextIssue.phase.kind} />
+          )}
+          {nextIssue.phase.kind === 'error' && (
+            <p role="alert" data-part="next-issue-error" className={cn('mb-4 flex flex-wrap items-center gap-2 text-[length:var(--ds-text-sm)]', TONE_TEXT.danger)}>
+              {nextIssue.phase.message}
+              <Button type="button" variant="ghost" size="sm" onClick={nextIssue.reset}>
+                OK
+              </Button>
+            </p>
+          )}
+          {listedProjects.length === 0 ? (
             <EmptyState
               variant="inline"
               title="No comics match"
@@ -774,7 +818,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
           ) : (
             <ul role="list" aria-label="Your comics" className={MY_COMICS_GRID}>
               {displayedProjects.map((project, index) => {
-                const model = models.get(project.id);
+                const model = cardModels.get(project.id);
                 if (!model) return null;
                 return (
                   <li key={project.id} className="min-w-0">
@@ -789,7 +833,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
               <Button
                 variant="outline"
                 data-show-more=""
-                aria-label={`Show more comics, ${filteredProjects.length - visibleCount} more`}
+                aria-label={`Show more comics, ${listedProjects.length - visibleCount} more`}
                 onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
                 className="w-full max-w-xs"
               >
@@ -812,7 +856,12 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 variant="destructive"
                 onClick={() => {
                   const name = deleteTarget.name.trim() || 'Untitled comic';
-                  onDeleteProject(deleteTarget.id);
+                  const id = deleteTarget.id;
+                  const row = stages.rows.get(id);
+                  // PUB-2: a series lets its issues go (they stay in My comics) and an issue leaves its series first, so
+                  // no series page keeps a comic that is gone. Best effort: the comic is deleted either way.
+                  if (row?.set || row?.series) void leaveSeries(id).catch(() => undefined).finally(() => onDeleteProject(id));
+                  else onDeleteProject(id);
                   announce(`Deleted ${name}`);
                 }}
               >

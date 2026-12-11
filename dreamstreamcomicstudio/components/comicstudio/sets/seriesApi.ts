@@ -5,7 +5,11 @@ import { post, put } from '../../../services/apiClient';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { visibilityAtLeast } from '../../../shared/comic/release/set';
+import { userFacingErrorMessage } from '../../../services/apiErrors';
 import { getPublication, publishComic } from '../studioApi';
+
+/** A series step's failure in calm words: the server's own sentence when it is one meant for people, else `fallback`. */
+export const seriesErrorWords = (err: unknown, fallback: string): string => userFacingErrorMessage(err, fallback);
 
 const projectPath = (id: string) => `/api/comic/projects/${encodeURIComponent(id)}`;
 

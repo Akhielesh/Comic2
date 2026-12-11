@@ -11,14 +11,14 @@ import { RADIUS_PANEL, TONE_TEXT } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import type { StudioController } from '../types';
 import { requestOpenComic } from './openComic';
-import { makeSeries } from './seriesApi';
+import { makeSeries, seriesErrorWords } from './seriesApi';
 import { StartIssueButton } from './StartIssue';
 
 type NextIssueData = Extract<Card, { type: 'next_issue' }>;
 
 export const NextIssueCard: React.FC<{ card: NextIssueData; message?: Msg; studio: StudioController; api?: { makeSeries?: typeof makeSeries } }> = ({ card, studio, api }) => {
   const doc = studio.doc;
-  const [state, setState] = useState<{ kind: 'idle' } | { kind: 'busy' } | { kind: 'error'; message: string }>({ kind: 'idle' });
+  const [state, setState] = useState<{ kind: 'idle' } | { kind: 'busy' } | { kind: 'error'; words: string }>({ kind: 'idle' });
   if (!doc) return null;
   const pointer = seriesOf(doc);
   const faces = doc.cast.filter((c) => c.tier !== 'extra').slice(0, 4).map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
@@ -29,7 +29,7 @@ export const NextIssueCard: React.FC<{ card: NextIssueData; message?: Msg; studi
       setState({ kind: 'idle' });
       requestOpenComic(setId);
     } catch (err) {
-      setState({ kind: 'error', message: (err as Error)?.message || 'The series couldn’t be made. Try again.' });
+      setState({ kind: 'error', words: seriesErrorWords(err, 'The series couldn’t be made. Try again.') });
     }
   };
   return (
@@ -54,7 +54,7 @@ export const NextIssueCard: React.FC<{ card: NextIssueData; message?: Msg; studi
       </div>
       {state.kind === 'error' && (
         <p role="alert" className={cn('m-0 mt-2 text-[13px]', TONE_TEXT.danger)}>
-          {state.message}
+          {state.words}
         </p>
       )}
     </div>

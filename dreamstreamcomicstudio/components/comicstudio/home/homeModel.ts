@@ -187,6 +187,10 @@ export interface MyComicCardModel {
   /** A classic comic drawing now (its own progress and time left). */
   building: { progress: number; remaining: string } | null;
   featured: boolean;
+  /** PUB-2: a series' own card, drawn as a stack of its issues (sets/setsModel.ts seriesCardModel). */
+  series?: { count: number };
+  /** PUB-2: the card menu's "Start issue N", started from comic `from` (the comic itself, or a series' latest issue). */
+  nextIssue?: { from: string; n: number };
 }
 
 /** Where each stage place opens from a list (StageStrip opens the same places inside the studio). */

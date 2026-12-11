@@ -14,11 +14,11 @@
 // moves. 44 px targets on a coarse pointer.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, Copy, Info, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
+import { ArrowRight, BookOpen, BookPlus, Copy, Info, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
 import type { Project } from '../../../types';
 import { cn } from '../../../lib/utils';
 import { Button, buttonClasses } from '../../ds/Button';
-import { COMIC_CARD, COMIC_CARD_FOCUS, COMIC_CARD_PRIMARY, handCardClickToPrimary } from '../../ds/ComicCard';
+import { COMIC_CARD, COMIC_CARD_FOCUS, COMIC_CARD_PRIMARY, COMIC_CARD_STACK, handCardClickToPrimary } from '../../ds/ComicCard';
 import { revealKeyOf, RevealImage } from '../../ds/CoverImage';
 import { IconButton } from '../../ds/IconButton';
 import { INPUT_CLASSES } from '../../ds/Input';
@@ -44,6 +44,8 @@ export interface MyComicCardActions {
   details(id: string): void;
   duplicate(id: string): void;
   askDelete(id: string): void;
+  /** PUB-2: "Start issue N" (free): the next issue of comic `from`, opened in the studio. */
+  startIssue?(from: string, n: number): void;
 }
 
 /** The studio URL a next step deep-links to (a new tab opens it there too): `/?view=studio&id=…&task=…`. */
@@ -267,8 +269,9 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
       data-slot="my-comic-card"
       data-kind={model.kind}
       data-needs-you={model.needsYou || undefined}
+      data-series={model.series ? model.series.count : undefined}
       onClick={onCardClick}
-      className={cn(COMIC_CARD, LIFT, COMIC_CARD_FOCUS, 'h-full cursor-pointer', MY_COMIC_CARD)}
+      className={cn(COMIC_CARD, LIFT, COMIC_CARD_FOCUS, 'h-full cursor-pointer', MY_COMIC_CARD, model.series && COMIC_CARD_STACK)}
     >
       <CardCover project={project} priority={priority} needsYou={model.needsYou} studio={studio} />
       <div className="flex min-w-0 flex-col gap-1 sm:px-3 sm:pt-3">
@@ -319,6 +322,12 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
                 <Pencil aria-hidden="true" />
                 Rename
               </MenuItem>
+              {studio && model.nextIssue && actions.startIssue && (
+                <MenuItem onSelect={() => actions.startIssue?.(model.nextIssue!.from, model.nextIssue!.n)}>
+                  <BookPlus aria-hidden="true" />
+                  {`Start issue ${model.nextIssue.n}`}
+                </MenuItem>
+              )}
               <MenuItem onSelect={() => actions.toggleFeatured(id)}>
                 <Star aria-hidden="true" />
                 {model.featured ? 'Unmark as featured' : 'Mark as featured'}

@@ -66,3 +66,44 @@ export function moveId(order: readonly string[], id: string, delta: number): str
 
 /** "Issue 3 moved to 2" (announced after a move). */
 export const movedWords = (fromN: number, toN: number): string => `Issue ${fromN} moved to ${toN}`;
+
+/** The parts of a My comics card the series facts change (homeModel's MyComicCardModel). */
+interface CardWords {
+  stage: unknown;
+  pending: boolean;
+  stageWord: string;
+  status: string;
+  next: { label: string; destination: null | string; hint: string } | null;
+  canRead: boolean;
+  series?: { count: number };
+  nextIssue?: { from: string; n: number };
+}
+
+/**
+ * A series' own My comics card: a stack ("3 issues · Issue 3 drawing"), opened into the series studio, with "Start issue
+ * N" from its latest issue in the menu. The issues' status words come from the same stage read as every other card.
+ */
+export function seriesCardModel<M extends CardWords>(
+  model: M,
+  group: SeriesGroup,
+  projects: ReadonlyMap<string, { isPublic?: boolean; state?: object }>,
+  rows: ReadonlyMap<string, Pick<ComicStageRow, 'working' | 'stage'>>
+): M & Pick<CardWords, 'series' | 'nextIssue'> {
+  const latest = group.issues[group.issues.length - 1];
+  const status = latest ? issueStatus(projects.get(latest.id), rows.get(latest.id)) : undefined;
+  return {
+    ...model,
+    stage: null,
+    pending: false,
+    stageWord: 'Series',
+    status: stackLine(group.issues.length, latest && status ? { n: latest.n, status } : undefined),
+    next: { label: 'Open series', destination: null, hint: 'Opens the series: its issues, their order and its page' },
+    canRead: false,
+    series: { count: group.issues.length },
+    ...(latest ? { nextIssue: { from: latest.id, n: latest.n + 1 } } : {})
+  };
+}
+
+/** "Start issue N" for a comic's own card: issue 2 for a comic on its own, the next number for an unfolded issue. */
+export const nextIssueEntry = (projectId: string, row: Pick<ComicStageRow, 'set' | 'series'> | undefined): { from: string; n: number } | undefined =>
+  row?.set ? undefined : { from: projectId, n: row?.series ? row.series.n + 1 : 2 };

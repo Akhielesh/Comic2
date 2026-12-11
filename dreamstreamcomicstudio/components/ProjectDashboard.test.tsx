@@ -523,7 +523,8 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
     const { props } = renderDashboard([studioProject(), classicProject()]);
 
     const studioMenu = await openCardMenu('Spice Market');
-    expect(within(studioMenu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Rename', 'Mark as featured', 'Details', 'Delete…']);
+    // PUB-2: a studio comic with a drawn page also offers Start issue 2 (free).
+    expect(within(studioMenu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Rename', 'Start issue 2', 'Mark as featured', 'Details', 'Delete…']);
     expect(studioMenu).not.toHaveTextContent(/Duplicate/);
     expect(props.onDuplicateProject).not.toHaveBeenCalled();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });

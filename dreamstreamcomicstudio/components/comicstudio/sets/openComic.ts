@@ -21,7 +21,8 @@ export const useOpenComicRequests = (open: ((id: string) => void) | undefined): 
     const onRequest = (e: Event) => {
       const run = openRef.current;
       const id = (e as CustomEvent<{ id?: unknown }>).detail?.id;
-      if (!run || typeof id !== 'string' || !id) return;
+      // One opener answers: another mounted shell may have taken this request already.
+      if (e.defaultPrevented || !run || typeof id !== 'string' || !id) return;
       e.preventDefault();
       run(id);
     };
