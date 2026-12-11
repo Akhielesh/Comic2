@@ -310,3 +310,11 @@ or a listing row. The counters carry enums only.
 ## Catalog queries
 
 The Library reads eligible member publications from `projects` and editorial publications from `comic_originals_catalog()`. The production Discover list and shelf RPCs also include published Studio Originals and enforce their rating and visibility filters. Member reading progress uses its own authenticated RPC. See [Discover](discovery.md).
+
+## Series and collection shelves (PUB-3)
+After the first page of comics arrives, the Library asks once more (the same listing rule, `services/publicListing.ts`)
+for public set rows (`state->>setKind` not null) and shows them as two ds Shelf rows, **Series** and **Collections &
+magazines** (`components/comicstudio/library/SetShelves.tsx`, model in `setShelves.ts`), plus **New from series you
+follow** from this device's Follow list (`services/seriesFollow.ts`, one `.in('state->>shareSlug', …)` query). Set rows
+never take a grid card; an issue's card reads "Issue 2 · Moon Pirates" from its series row's `setMembers`. Kids-friendly
+applies to the shelves. Family shelves are link-only, so never listed. See series-and-collections.md.

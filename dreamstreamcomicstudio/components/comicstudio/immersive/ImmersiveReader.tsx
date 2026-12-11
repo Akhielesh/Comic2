@@ -84,6 +84,8 @@ export interface ImmersiveReaderProps {
   initialPage?: number | 'cover';
   language?: ReaderLanguageSlot;
   endCard?: ImmersiveReaderEndCard;
+  /** PUB-3: the collection this story is read in: "Story 2 of 4 · Contents" and a segmented strip in the HUD. */
+  storyPlace?: { n: number; count: number; title: string; contentsHref: string };
   /** Play the cover intro (immersive surfaces only, once per session per comic). */
   intro: boolean;
   onExit(): void;
@@ -1202,6 +1204,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           titleLang={titleLang}
           counter={counter}
           chapter={chapter?.title ?? seriesLine}
+          story={props.storyPlace}
           note={storyboard ? storyboardViewNote(items, current?.items ?? []) : undefined}
           compact={ff.widthClass === 'compact'}
           language={language}

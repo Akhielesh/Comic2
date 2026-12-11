@@ -112,9 +112,10 @@ import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shel
 import { useOpenSettingsRequests } from './openSettings';
 import { useNewComicRequests } from './newComic';
 import { useOpenComicRequests } from './sets/openComic';
-import { isSetDoc } from '../../shared/comic/release/set';
+import { isCollectionDoc, isSetDoc } from '../../shared/comic/release/set';
 
 const SeriesStudio = React.lazy(() => import('./sets/SeriesStudio'));
+const CollectionStudio = React.lazy(() => import('./sets/CollectionStudio'));
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
 import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/openBench';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
@@ -1325,11 +1326,16 @@ export const ComicStudioShell: React.FC<
     return <StudioSkeleton onBack={onBack} wide={!phone} chrome={phoneChromeVars(ff.layout)} />;
   }
 
-  // PUB-2: a series is its own page (its issues, + Issue, the series page card), never a comic to plan or draw.
+  // PUB-2/PUB-3: a series or a collection is its own page (its issues or stories, its look and its page), never a comic
+  // to plan or draw.
   if (isSetDoc(doc)) {
     return (
       <React.Suspense fallback={<StudioSkeleton onBack={onBack} wide={!phone} chrome={phoneChromeVars(ff.layout)} />}>
-        <SeriesStudio studio={studio} onBack={onBack} projects={panel?.projects} stageRows={panel?.stageRows} onOpen={panel?.onOpenStudioWork ?? panel?.onOpenProject} />
+        {isCollectionDoc(doc) ? (
+          <CollectionStudio studio={studio} onBack={onBack} projects={panel?.projects} stageRows={panel?.stageRows} onOpen={panel?.onOpenStudioWork ?? panel?.onOpenProject} />
+        ) : (
+          <SeriesStudio studio={studio} onBack={onBack} projects={panel?.projects} stageRows={panel?.stageRows} onOpen={panel?.onOpenStudioWork ?? panel?.onOpenProject} />
+        )}
       </React.Suspense>
     );
   }

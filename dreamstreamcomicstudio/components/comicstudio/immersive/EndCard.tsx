@@ -34,6 +34,8 @@ export interface EndCardActions {
   authorName?: string;
   /** The link Share passes on (the reader's own share: Web Share, else the clipboard). */
   shareUrl?: string;
+  /** PUB-3: the next story of the collection this story is read in: the filled "Next story: {title}". */
+  nextStory?: { href: string; title: string; coverUrl?: string };
   /** The next issue of a series (the studio program's series): the filled "Next: {label}". */
   nextIssue?: { href: string; label: string; title: string; coverUrl?: string };
   /** A comic to read next on this device (the w480 cover): the filled "Read next". */
@@ -119,12 +121,16 @@ const safeHref = (href: string | undefined): string | undefined => {
 
 type Primary =
   | { kind: 'nextIssue'; href: string; label: string; title: string; coverUrl?: string }
+  | { kind: 'nextStory'; href: string; label: string; title: string; coverUrl?: string }
   | { kind: 'upNext'; href: string; label: string; title: string; logline?: string; coverUrl?: string }
   | { kind: 'library'; href: string; label: string }
   | { kind: 'readAgain' };
 
-/** The one filled action (SPEC §5.0.5): next issue > Up next > Browse the Library > Read again. */
+/** The one filled action (SPEC §5.0.5): next story > next issue > Up next > Browse the Library > Read again. */
 const primaryOf = (a: EndCardActions | undefined, copy: Copy): Primary => {
+  const story = a?.nextStory && safeHref(a.nextStory.href);
+  // English chrome (owner decision 24); the title is the story's own.
+  if (story && a?.nextStory) return { kind: 'nextStory', href: story, label: `Next story: ${a.nextStory.title}`, title: a.nextStory.title, coverUrl: safeHref(a.nextStory.coverUrl) };
   const next = a?.nextIssue && safeHref(a.nextIssue.href);
   if (next && a?.nextIssue) return { kind: 'nextIssue', href: next, label: copy.nextIssue(a.nextIssue.label), title: a.nextIssue.title, coverUrl: safeHref(a.nextIssue.coverUrl) };
   const up = a?.upNext && safeHref(a.upNext.href);
@@ -177,7 +183,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
   const lookTitle = endCard?.lookActions?.title || title;
   // A signed-in reader of a Studio Original gets its look actions; register interest is for everyone else.
   const makeHref = startLookHref || useLookHref ? undefined : safeHref(endCard?.makeLikeThisHref);
-  const next = primary.kind === 'nextIssue' || primary.kind === 'upNext' ? primary : null;
+  const next = primary.kind === 'nextIssue' || primary.kind === 'nextStory' || primary.kind === 'upNext' ? primary : null;
   const nextLogline = next?.kind === 'upNext' ? next.logline : undefined;
   const readAgain = (
     <button type="button" onClick={onReadAgain} className={primary.kind === 'readAgain' ? FILLED : GHOST} data-primary={primary.kind === 'readAgain' ? '' : undefined}>

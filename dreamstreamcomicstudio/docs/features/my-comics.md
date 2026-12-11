@@ -207,3 +207,8 @@ page keeps a deleted comic. The comic is deleted either way. The side panel nest
 same group, indented, in issue order. A series row reads "Series · N issues".
 
 See [`series-and-collections.md`](series-and-collections.md).
+
+## Collections (PUB-3)
+**New collection** (Collection · Magazine · Family shelf; kids: "Make a book") makes an empty collection for free and opens
+its studio. A collection is a stacked card ("Collection · 4 stories", "Family shelf · 2 stories"); its stories keep their
+own cards (a comic can be in several collections). Deleting a comic first leaves every set it is in (`leave-sets`).

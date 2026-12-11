@@ -77,6 +77,12 @@ export const WRAPPERS: Readonly<Record<SetWrapper, WrapperTheme>> = Object.freez
   }
 });
 
+/**
+ * The cover's own lettering colours over the stories' art (content colours, both themes): cover lines in white with a
+ * dark halo, a soft dark band behind a masthead that asks for one, and the tilted cards' drop shadow.
+ */
+export const COVER_INKS = Object.freeze({ line: '#ffffff', halo: 'rgb(0 0 0 / 0.85)', band: 'rgb(0 0 0 / 0.55)', cardShadow: 'rgb(0 0 0 / 0.3)' });
+
 /** The wrapper a collection wears: its own, else the treasury for kids and the magazine for everyone else. */
 export const wrapperOf = (set: Pick<ComicSet, 'wrapper'> | null | undefined, kids = false): SetWrapper => set?.wrapper ?? (kids ? 'treasury' : 'magazine');
 

@@ -633,3 +633,10 @@ The whole feature: [`page-compositions.md` § 16](page-compositions.md#16-page-d
   reader turned back while it loaded, a failed request) is not counted: the next approach to the end reads it again.
 
 See [`series-and-collections.md`](series-and-collections.md).
+
+## Reading a collection (PUB-3)
+`/c/<collection>` opens the collection page (cover, contents, editor's note, Start reading). A story opened from it
+(`/c/<story>?in=<collection>`) drops `in` from the address bar, reads the collection once on opening, and — only when the
+collection lists the story — shows "Story 2 of 4 · Contents" with a segmented strip in the HUD (`StoryStrip`,
+ReaderHud.tsx) and "Next story: <title>" as the End card's one filled button (`EndCardActions.nextStory`, ahead of a
+next issue). English chrome. See series-and-collections.md.

@@ -1742,6 +1742,8 @@ const LayoutShowcase = React.lazy(() => import('../comicstudio/layout/LayoutGall
 const PublishShowcase = React.lazy(() => import('../comicstudio/publish/PublishGallery'));
 /** Series: the next-issue card, a series' stacked card in My comics, and issue 2's title and Previously… pages (synthetic comic only). */
 const SeriesShowcase = React.lazy(() => import('../comicstudio/sets/SeriesGallery'));
+/** Collections (PUB-3): the Director's card, the four wrappers and layouts, the story strip, the shelves and the collection page (synthetic). */
+const CollectionShowcase = React.lazy(() => import('../comicstudio/sets/CollectionGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1941,6 +1943,7 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the series demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the series showcase" />}>
           <SeriesShowcase />
+          <CollectionShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

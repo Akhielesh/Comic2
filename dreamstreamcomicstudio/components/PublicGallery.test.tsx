@@ -331,7 +331,8 @@ describe('Library discovery and recovery', { timeout: 15000 }, () => {
     await waitFor(() => expect(next).toHaveFocus());
     expect(screen.getAllByTestId('gallery-card')).toHaveLength(65);
     expect(screen.queryByRole('button', { name: 'Load more comics' })).toBeNull();
-    const later = fakeSupabase.queriesOn('projects').at(-1)!;
+    // The Library's set shelves (PUB-3) ask once after the first page: the next page is the last ranged query.
+    const later = fakeSupabase.queriesOn('projects').filter((q) => q.filters.some((f) => f.startsWith('range='))).at(-1)!;
     expect(later.filters).toEqual(expect.arrayContaining([...LISTING_FILTERS, 'order=likes_count.desc', 'order=id.asc', 'range=48-95']));
     expect(later.count).toBeUndefined();
   });

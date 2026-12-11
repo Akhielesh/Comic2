@@ -42,7 +42,22 @@ export async function changeSeriesMembers(setId: string, change: MembersChange):
   return Array.isArray(res?.members) ? (res.members as { projectId: string; n: number }[]) : [];
 }
 
-/** Before a delete (My comics): an issue leaves its series, a series lets its issues go. */
+/** What a new collection starts as (PUB-3): the person's own comics, its wrapper, a family shelf, a masthead. */
+export interface NewCollection {
+  projectIds: string[];
+  wrapper?: 'magazine' | 'anthology' | 'treasury' | 'zine';
+  family?: boolean;
+  masthead?: string;
+}
+
+/** Make a collection of the person's own comics (My comics' New collection, the Director's card). Free. */
+export async function createCollection(input: NewCollection): Promise<{ setId: string }> {
+  const res = await post<NewCollection & { kind: 'collection' }, { setId?: unknown }>('/api/comic/sets', { kind: 'collection', ...input });
+  if (typeof res?.setId !== 'string') throw new Error('The collection could not be made. Try again.');
+  return { setId: res.setId };
+}
+
+/** Before a delete (My comics): a comic leaves every set it is in, a set lets its members go. */
 export async function leaveSeries(projectId: string): Promise<void> {
   await post<Record<string, never>, unknown>(`${projectPath(projectId)}/leave-sets`, {});
 }

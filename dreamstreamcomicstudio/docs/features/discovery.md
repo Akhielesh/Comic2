@@ -167,3 +167,7 @@ A held, unpublished or unlisted comic never shows, even when featured. Featured 
   lists current Comic Studio publications only; classic comics are hidden from every public list (`public-library.md`).
 - **A trigram index for search**: the public set is small; the edge cache and the limiter bound the cost.
 - **An admin "Feature" UI**: SQL seeding first (§4).
+
+Note (PUB-3): public series and collection pages are listing rows too (`state.setKind`, `setCount`, `setMembers`). The
+Library shows them on their own shelves; Discover v2 should fold set rows through the card's set facts rather than list
+them as comics.

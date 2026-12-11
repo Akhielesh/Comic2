@@ -8,31 +8,10 @@ import { nextMemberAfter, readPublicPointer, readPublicSeries, type PublicSeries
 import { libraryReads } from '../../../../services/libraryDiscovery';
 import { loadPublicComicBySlug } from '../../studioApi';
 
-const FOLLOW_KEY = 'ds.series.follow.v1';
-const FOLLOW_MAX = 24;
 const SLUG = /^[A-Za-z0-9]{17}$/;
 
-/** The series this device follows (no account; this browser only). */
-export function followedSeries(): string[] {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(FOLLOW_KEY) ?? '[]');
-    return Array.isArray(raw) ? raw.filter((s): s is string => typeof s === 'string' && SLUG.test(s)).slice(0, FOLLOW_MAX) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Follow or stop following a series on this device. Returns whether it is followed now. */
-export function setFollowed(slug: string, on: boolean): boolean {
-  if (!SLUG.test(slug)) return false;
-  const next = [slug, ...followedSeries().filter((s) => s !== slug)].slice(0, FOLLOW_MAX);
-  try {
-    window.localStorage.setItem(FOLLOW_KEY, JSON.stringify(on ? next : next.filter((s) => s !== slug)));
-  } catch {
-    return false;
-  }
-  return on;
-}
+// Follow lives in services/seriesFollow.ts (the Library's shelf reads the same list).
+export { followedSeries, setFollowed } from '../../../../services/seriesFollow';
 
 /**
  * Where this device left off in each series' issues: the issue's slug, the page and how many pages it has, and when.
@@ -143,7 +122,8 @@ export function useNextIssue(doc: ComicDoc | null, nearEnd: boolean, load: typeo
       .then((payload) => {
         if (controller.signal.aborted) return;
         done.current = slug;
-        const series = readPublicSeries((payload?.doc as ComicDoc | undefined)?.series);
+        const read = readPublicSeries((payload?.doc as ComicDoc | undefined)?.series);
+        const series = read?.kind === 'series' ? read : null;
         const member = nextMemberAfter(series, pointer.n);
         if (!member) return;
         const cover = member.cover?.path ? (payload.urls as Record<string, string> | undefined)?.[member.cover.path] : undefined;
@@ -153,4 +133,63 @@ export function useNextIssue(doc: ComicDoc | null, nearEnd: boolean, load: typeo
     return () => controller.abort();
   }, [pointer?.slug, pointer?.n, nearEnd, load]);
   return next;
+}
+
+/** The collection a story is being read in (PUB-3): its place there, the next story and the way back to the contents. */
+export interface StoryPlace {
+  slug: string;
+  title: string;
+  n: number;
+  count: number;
+  contentsHref: string;
+  next?: { href: string; title: string; coverUrl?: string };
+}
+
+/** Read `?in=<collection>` once and take it out of the address bar, so a copied story link never carries a shelf. */
+export function takeInParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const url = new URL(window.location.href);
+    const inSlug = url.searchParams.get('in');
+    if (inSlug === null) return null;
+    url.searchParams.delete('in');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    return SLUG.test(inSlug) ? inSlug : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A story opened from a collection page: the collection is read once (an event: the reader opening with `?in=`), and only
+ * when it lists this story does the reader show "Story 2 of 4 · Contents" and the End card's "Next story". Never a timer.
+ */
+export function useStoryPlace(slug: string | undefined, inSlug: string | null, load: typeof loadPublicComicBySlug = loadPublicComicBySlug): StoryPlace | undefined {
+  const [place, setPlace] = useState<StoryPlace | undefined>();
+  useEffect(() => {
+    if (!slug || !inSlug || inSlug === slug) return;
+    const controller = new AbortController();
+    void load(inSlug, { signal: controller.signal })
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        const doc = payload?.doc as ComicDoc | undefined;
+        const set = readPublicSeries(doc?.series);
+        if (!set || set.kind !== 'collection') return;
+        const at = set.members.findIndex((m) => m.slug === slug);
+        if (at < 0) return;
+        const next = set.members[at + 1];
+        const urls = (payload?.urls as Record<string, string> | undefined) ?? {};
+        setPlace({
+          slug: inSlug,
+          title: doc?.brief?.title || 'Collection',
+          n: at + 1,
+          count: set.members.length,
+          contentsHref: `/c/${inSlug}#contents`,
+          ...(next ? { next: { href: `/c/${next.slug}?in=${inSlug}`, title: next.title, ...(next.cover?.path && urls[next.cover.path] ? { coverUrl: urls[next.cover.path] } : {}) } } : {})
+        });
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [slug, inSlug, load]);
+  return place;
 }

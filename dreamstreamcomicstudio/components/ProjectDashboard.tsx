@@ -58,7 +58,8 @@ import {
 } from './comicstudio/home/homeModel';
 import { STAGE_LABEL } from '../shared/comic/stage';
 import { withLookBrief } from './comicstudio/library/originalLooks';
-import { groupSeries, nextIssueEntry, seriesActivity, seriesCardModel } from './comicstudio/sets/setsModel';
+import { collectionCardModel, groupSeries, nextIssueEntry, seriesActivity, seriesCardModel } from './comicstudio/sets/setsModel';
+import { NewCollectionMenu } from './comicstudio/sets/NewCollectionMenu';
 import { NextIssueTransition, useStartNextIssue } from './comicstudio/sets/StartIssue';
 import { leaveSeries } from './comicstudio/sets/seriesApi';
 import { useOpenComicRequests } from './comicstudio/sets/openComic';
@@ -426,10 +427,14 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       if (model.kind !== 'studio') continue;
       const group = series.groups.get(id);
       let next: MyComicCardModel | null = null;
+      const setFacts = stages.rows.get(id)?.set;
       if (group) {
         const stacked = seriesCardModel(model, group, byId, stages.rows);
         // An issue that waits on the person marks its series' card, which stands for it in the list.
         next = group.issues.some((issue) => models.get(issue.id)?.needsYou) ? { ...stacked, needsYou: true } : stacked;
+      } else if (setFacts?.kind === 'collection') {
+        // PUB-3: a collection is a stack of its stories, opened into its studio (its stories keep their own cards).
+        next = collectionCardModel(model, setFacts);
       } else if (model.canRead && !stages.rows.get(id)?.set) {
         // A comic with a drawn page to continue from (a lone comic, or an issue whose series is not listed).
         const entry = nextIssueEntry(id, stages.rows.get(id));
@@ -618,6 +623,10 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 {comicWorkspace && onNavigate && <Button variant="outline" onClick={() => onNavigate('images')}>Create an image</Button>}
                 <Button variant={comicWorkspace ? 'outline' : 'default'} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
               </div>
+            )}
+            {/* PUB-3: a collection of the person's own comics (Collection, Magazine, Family shelf). Free; it opens its studio. */}
+            {!isCreating && comicWorkspace && projects.length > 0 && (
+              <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />
             )}
           </div>
 

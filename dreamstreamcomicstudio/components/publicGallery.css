@@ -223,3 +223,8 @@
    every action keeps its 44 px target. */
 .library-look-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; max-width: 100%; }
 .library-look-actions .library-look-action { text-align: start; }
+
+/* PUB-3: an issue's series line under its title, and the set shelves above the grid. */
+.library-issue-line { display: block; margin-top: 0.125rem; font-size: 0.75rem; line-height: 1rem; color: var(--ds-muted); overflow-wrap: anywhere; }
+.library-set-shelves { margin-bottom: 2rem; }
+.library-set-shelves:empty { display: none; }

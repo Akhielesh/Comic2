@@ -46,7 +46,7 @@ describe('feature registries (real wave-1 modules)', () => {
     // card, tab (510, after Media) and header slot (240) — listed last, lowest precedence. finishing: the timeline
     // module's "While it draws" card (fn-premiere), after its versions card. layout_change: the page layouts card (LAY-1).
     // next_issue: the series card (PUB-2), after page layouts.
-    expect(registeredCardTypes()).toEqual(['breakdown', 'versions', 'finishing', 'refs', 'publish', 'share', 'release_look', 'translation', 'style_presets', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'next_issue', 'history']);
+    expect(registeredCardTypes()).toEqual(['breakdown', 'versions', 'finishing', 'refs', 'publish', 'share', 'release_look', 'translation', 'style_presets', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'next_issue', 'collection', 'history']);
     expect(registeredTabs().map((t) => [t.id, t.order])).toEqual([['media', 500], ['history', 510], ['languages', 800]]);
     // share 10 → mode 60 → savings 210 → usage 220 (P1-LIMITS' meter, registered by P2-AMEND) → key-balance 221 (the
     // own OpenRouter key's balance, credit-safety.md) → history 240 (after the usage meter, before Read) → model-status

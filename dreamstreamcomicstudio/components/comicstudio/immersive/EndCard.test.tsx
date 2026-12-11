@@ -58,6 +58,18 @@ const FILLED = 'bg-[var(--ds-reader-ink)]';
 const filled = () => controls().filter((el) => el.className.split(/\s+/).includes(FILLED));
 
 describe('EndCard: one filled button, in order of preference', () => {
+  it('PUB-3: the next story of a collection wins over a next issue: "Next story: {title}", a same-origin link only', () => {
+    renderCard({ nextStory: { href: '/c/BBBBBBBBBBBBBBBBB?in=CCCCCCCCCCCCCCCCC', title: 'Night Bus' }, nextIssue: NEXT_ISSUE, browseLibraryHref: LIBRARY });
+    expect(primaries()).toHaveLength(1);
+    const primary = screen.getByRole('link', { name: 'Next story: Night Bus' });
+    expect(primary).toHaveAttribute('href', '/c/BBBBBBBBBBBBBBBBB?in=CCCCCCCCCCCCCCCCC');
+    expect(screen.queryByRole('link', { name: 'Next: Issue 2' })).toBeNull();
+  });
+  it('PUB-3: an unsafe next-story address is dropped (the next issue leads instead)', () => {
+    renderCard({ nextStory: { href: 'javascript:alert(1)', title: 'Bad' }, nextIssue: NEXT_ISSUE });
+    expect(screen.getByRole('link', { name: 'Next: Issue 2' })).toBeInTheDocument();
+  });
+
   it('a next issue wins over Up next and the Library: "Next: {label}" is the one filled link', () => {
     renderCard({ nextIssue: NEXT_ISSUE, upNext: UP_NEXT, browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER });
     expect(primaries()).toHaveLength(1);

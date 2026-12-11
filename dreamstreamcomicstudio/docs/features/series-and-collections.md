@@ -144,3 +144,54 @@ own colours and on a page design's paper.
   copied when the issue is made.
 - A ⋯ entry in the side panel. Start issue lives on the My comics card menu, the Share sheet, the End card, the series
   studio and the Director's card.
+
+## Collections, magazines and family shelves (PUB-3)
+
+A collection is a set project like a series (`ComicDoc.set.kind = 'collection'`, pages `[]`): a magazine, an anthology,
+a treasury (the kids' default), a zine, or a family shelf. It holds up to 12 of the person's own comics, in order; a
+comic can be in one series and up to eight collections at once (`memberOf`), and a series can hold a collection as one
+of its issues (one level: "Room 4 Monthly, No. 3"). A family shelf can't be an issue of a series.
+
+**Ways in.** My comics → **New collection** (Collection · Magazine · Family shelf; kids see "Make a book"), and the
+Director's free `make_collection` card ("make a magazine of my three dragon comics"): the stories it found (the person's
+own drawn comics matching the words, oldest first) and three masthead ideas that each name a story
+(`release/collection.ts mastheadIdeas`, through copyCheck). One tap makes it (`POST /api/comic/sets { kind: 'collection'
+}`) and opens it. The Director never makes or publishes one itself.
+
+**The collection studio** (`components/comicstudio/sets/CollectionStudio.tsx`): Stories (add, Move up/down or
+Alt+arrows, announced; Remove keeps the comic in My comics; each story's rating and "Publish it first"; "Publish N
+stories first" runs each story's own publish, one after another, each with its own check), Style (four wrappers drawn
+live on the person's covers), Cover (grid, fan, hero and strip, mosaic, or one story's own cover; cover lines from the
+stories' titles, each one toggleable), Words (title, line, masthead, issue line, editor's note ≤ 600, free masthead
+ideas) and Publish (Link only or Library + link; a family shelf is link only; the rating line explains itself: "Rated PG
+because of “Night Bus”"). A phone shows one step with a sticky Next; from 768 px a live preview flips between the cover
+and the contents. The design is the person's through one client op, `collection` (sanitize/collection.ts; Undo works);
+membership stays server-only.
+
+**Publishing.** `publishSet` (sets/refresh.ts) lists only stories that are live, not held, rated, and at least as public
+as the collection; a family shelf is published unlisted whatever is asked, so it is never in the Library. The set's own
+words (masthead, issue line, note) pass the publish text check (`publishableText`). The cover is drawn by software
+(sets/cover.ts, sharp in the sharp gate, free) from the stories' covers copied into the collection's own `pub/<key>/m/`
+folder — their PUBLISHED covers, so a handmade book's masked cover is what shows — in the same boxes the studio draws
+(`mosaicRects`). The rating is the most grown-up story's. Every refresh (a story published, updated, unpublished, taken
+down, a membership change) rebuilds the page; a dropped story's cover and the drawn cover that showed it are removed
+first. The listing row carries `state.setKind`, `setCount` and `setMembers` (slugs and numbers), written or removed on
+every mirror, so a forged value never survives a publish.
+
+**Readers.** `/c/<collection>` is the collection page (`reader/sets/CollectionPage.tsx`): the cover with its masthead,
+issue line and cover lines in the wrapper's face, then the contents (number, title, page it starts on, rating), the
+editor's note ("From the editor" in a magazine), and Start reading; a treasury adds "This book belongs to". Each story
+opens in its own reader at `/c/<story>?in=<collection>`: `in` is taken out of the address bar at once (a copied story
+link never carries a family shelf), the collection is read once on opening, and only when it lists the story does the
+HUD show "Story 2 of 4 · Contents" with a segmented strip and the End card's filled button read "Next story: <title>".
+Each story keeps its own pages, reading direction, lettering, languages and downloads under its author's switch.
+
+**Library.** One extra listing query (after the first page of comics) for public set rows, shown as the **Series** and
+**Collections & magazines** shelves (ds Shelf: swipe on touch, arrows on fine pointers), plus **New from series you
+follow** (this device's Follow list, `services/seriesFollow.ts`; one `.in` query). A series card is a stack with "+3
+issues"; an issue's grid card reads "Issue 2 · Moon Pirates". Set rows never take a grid card of their own. Kids-friendly
+applies to sets (a set is rated as its most grown-up member).
+
+**Left for later.** Plates for print, PDF and ZIP (masthead, contents, note, openers, next issue, colophon) and a
+whole-magazine PDF belong to Print & keep (PUB-4); a picture cut from a story as the set cover; long-press selection in
+My comics; the contents as a drawer inside the reader (Contents is a link back to the collection page).

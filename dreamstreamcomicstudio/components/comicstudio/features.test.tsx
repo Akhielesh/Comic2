@@ -126,7 +126,7 @@ describe('features registry', () => {
     // handmade_plan is Handmade Books' storyboard card; look is the Look card, source_note the "Can't use that one" note
     // and style_check the Style check (Your drawings lead); layout_change the layout card (page layouts, LAY-1); next_issue
     // the series card (PUB-2); history is Comic History's (registered last, lowest precedence).
-    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'next_issue', 'history']);
+    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'next_issue', 'collection', 'history']);
     expect(registeredCard('notice')).toBeUndefined();
     expect(BUILTIN_CARD_TYPES.has('recap')).toBe(true);
     // history (real, 510) sits right after the mocked media tab (500).
@@ -160,7 +160,7 @@ describe('features registry', () => {
     expect(mods[mods.length - 2]).toBe(setsFeature);
     expect(mods[mods.length - 1]).toBe(historyFeature);
     expect(layoutFeature.cards?.map((c) => c.type)).toEqual(['layout_change']);
-    expect(setsFeature.cards?.map((c) => c.type)).toEqual(['next_issue']);
+    expect(setsFeature.cards?.map((c) => c.type)).toEqual(['next_issue', 'collection']);
     // M1-PICKER-UI: the picker host under the header; M1-MODEL-LAB: the admin Model Lab. Insights lives inside the
     // Cost card and the Spending sheet, so it registers nothing.
     expect(modelsFeature.headerSlots?.map((h) => h.id)).toEqual(['model-picker']);

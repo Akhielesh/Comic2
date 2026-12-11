@@ -4,6 +4,7 @@
 
 import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import { issuesWord } from '../../../shared/comic/release/set';
+import { storiesWord } from '../../../shared/comic/release/collection';
 
 export interface SeriesGroup {
   /** The series project. */
@@ -21,7 +22,8 @@ export function groupSeries<T extends { id: string }>(projects: readonly T[], ro
   const groups = new Map<string, SeriesGroup>();
   for (const p of projects) {
     const row = rows.get(p.id);
-    if (row?.set) groups.set(p.id, groups.get(p.id) ?? { setId: p.id, issues: [] });
+    // Only a series folds its issues: a story can be in several collections, so it always keeps its own card.
+    if (row?.set?.kind === 'series') groups.set(p.id, groups.get(p.id) ?? { setId: p.id, issues: [] });
   }
   const folded = new Set<string>();
   for (const p of projects) {
@@ -128,6 +130,28 @@ export function seriesCardModel<M extends CardWords>(
     ...(latest ? { nextIssue: { from: latest.id, n: latest.n + 1 } } : {})
   };
 }
+
+/**
+ * A collection's own My comics card (PUB-3): a stack ("Collection · 4 stories", "Family shelf · 2 stories"), opened into
+ * its studio. Nothing to read or continue on it: its stories have their own cards.
+ */
+export function collectionCardModel<M extends CardWords>(model: M, set: { count: number; family?: true }): M & Pick<CardWords, 'series'> {
+  const word = set.family ? 'Family shelf' : 'Collection';
+  return {
+    ...model,
+    stage: null,
+    pending: false,
+    stageWord: word,
+    status: storiesWord(set.count),
+    next: { label: set.family ? 'Open shelf' : 'Open collection', destination: null, hint: 'Opens the collection: its stories, its look and its page' },
+    canRead: false,
+    series: { count: set.count }
+  };
+}
+
+/** The person's family shelves (PUB-3), from the one stage read: "Add to <shelf>?" after a family publish. */
+export const familyShelves = <T extends { id: string; name?: string }>(projects: readonly T[], rows: ReadonlyMap<string, Pick<ComicStageRow, 'set'>> | undefined): T[] =>
+  projects.filter((p) => rows?.get(p.id)?.set?.kind === 'collection' && rows.get(p.id)?.set?.family);
 
 /** "Start issue N" for a comic's own card: issue 2 for a comic on its own, the next number for an unfolded issue. */
 export const nextIssueEntry = (projectId: string, row: Pick<ComicStageRow, 'set' | 'series'> | undefined): { from: string; n: number } | undefined =>

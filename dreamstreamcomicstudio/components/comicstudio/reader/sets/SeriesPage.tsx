@@ -33,7 +33,7 @@ const HEADER_LINK = 'inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] 
 
 /** The public pages' chrome around a series page: the way home (or close), the Library, and Report. English. At 320 px the
  * two links keep their words and the series title between them truncates. */
-const SeriesHeader: React.FC<{ title: string; canReport: boolean; onReport(): void; onClose?: () => void }> = ({ title, canReport, onReport, onClose }) => (
+export const SeriesHeader: React.FC<{ title: string; canReport: boolean; onReport(): void; onClose?: () => void }> = ({ title, canReport, onReport, onClose }) => (
   <header
     className="flex items-center gap-1 border-b border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] py-1.5"
     style={{ paddingTop: 'max(6px, var(--sa-top))', paddingLeft: 'max(10px, var(--sa-left))', paddingRight: 'max(10px, var(--sa-right))' }}
