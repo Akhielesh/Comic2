@@ -1,10 +1,12 @@
 import { Router, type Request, type Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { STREAM_HOST_ON, STREAM_ORIGIN } from '../../../shared/streamHost.js';
+import { COMICS_AUTH_CALLBACK_URL } from '../../../services/productHost.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
 import {
   LINK_ORIGIN_ALLOWLIST,
   buildHandoffLink,
+  parseComicsHandoffPath,
   parseMainHandoffPath,
   parseSignInNonce,
   parseStreamHandoffPath,
@@ -12,7 +14,8 @@ import {
 } from '../services/authEmailLinks.js';
 import { getSupabaseAdmin } from '../services/supabase.js';
 
-// POST /api/auth/handoff — carry a signed-in person between DreamStream and Stream Studio.
+// POST /api/auth/handoff — carry a signed-in person between DreamStream and Stream Studio, and from the iOS app into
+// the web Studio it runs on Comic Studio's host.
 //
 // Since Stream Studio has its own host (stream.dreamstreamstudio.ai, shared/streamHost.ts), the two
 // apps keep separate sessions (Supabase stores them in localStorage, per origin). Refresh tokens
@@ -20,15 +23,20 @@ import { getSupabaseAdmin } from '../services/supabase.js';
 // app you're leaving asks for a fresh one-time sign-in link for YOUR account and opens it on the
 // other side, which verifies it (verifyOtp) into a session of its own:
 //
-//   body {to:'live'|'main', path?, sn?}  →  {ok:true, url}   (sn: the receiving app's sign-in nonce, echoed)
-//     to 'live':  https://stream.dreamstreamstudio.ai/?token_hash=…&type=magiclink[&after=<screen>]
-//     to 'main':  https://dreamstreamstudio.ai/auth/callback?token_hash=…&type=magiclink&next=</ or /?view=…>
+//   body {to:'live'|'main'|'comics', path?, sn?}  →  {ok:true, url}   (sn: the receiving app's sign-in nonce, echoed)
+//     to 'live':    https://stream.dreamstreamstudio.ai/?token_hash=…&type=magiclink[&after=<screen>]
+//     to 'main':    https://dreamstreamstudio.ai/auth/callback?token_hash=…&type=magiclink&next=</ or /?view=…>
+//     to 'comics':  https://comics.dreamstreamstudio.ai/auth/callback?token_hash=…&type=magiclink&next=<Studio path>&sn=…
+//
+// `comics` is the iOS app's handoff into the web Studio it runs in a web view (docs/ios/README.md § 3.1): the app,
+// signed in natively, calls this with its bearer token and no Origin header, passing the Studio's own nonce and its
+// allowlisted path (shared/comicsHandoff.ts), and hands only the URL back to the Studio.
 //
 // Guardrails: requireAuth (mounted after the global one) — the link is only ever for the caller's
-// own account; both destination origins are constants and the path is a strict allowlist (no open
-// redirect); browsers may only ask from our own apps; 10 a minute per account; no-store; the token
-// and the URL are never logged. It answers 404 while STREAM_HOST_ON is off: the apps share one
-// origin then and there is nothing to hand off.
+// own account; every destination origin is a constant or from the strict allowlist and the path is a strict
+// allowlist (no open redirect); browsers may only ask from our own apps; 10 a minute per account; no-store; the
+// token and the URL are never logged. 'live' and 'main' answer 404 while STREAM_HOST_ON is off: the apps share one
+// origin then and there is nothing to hand off. 'comics' never depends on that switch: the Studio always has its host.
 
 export interface AuthHandoffOptions {
   /** STREAM_HOST_ON — a parameter so tests can run both sides of the switch. */
@@ -62,17 +70,18 @@ export function createAuthHandoffRouter(opts: AuthHandoffOptions = {}): Router {
   router.post('/', limit, async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      if (!streamHostOn) return fail(res, 404, 'handoff_unavailable', 'Both apps share one address — nothing to hand off.');
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      // Comic Studio's host is always its own: only the Stream Studio crossings wait for the switch.
+      if (!streamHostOn && body.to !== 'comics') return fail(res, 404, 'handoff_unavailable', 'Both apps share one address — nothing to hand off.');
       const user = req.user;
       if (!user?.id) return fail(res, 401, 'not_signed_in', 'Sign in first.');
       if (!user.email) return fail(res, 400, 'no_email', 'This account has no email address to sign in with.');
       if (!trustedCaller(req)) return fail(res, 403, 'forbidden_origin', 'Not allowed from this site.');
 
-      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-      const to = body.to === 'live' || body.to === 'main' ? body.to : null;
-      if (!to) return fail(res, 400, 'invalid_input', 'Say where to go: "live" or "main".');
+      const to = body.to === 'live' || body.to === 'main' || body.to === 'comics' ? body.to : null;
+      if (!to) return fail(res, 400, 'invalid_input', 'Say where to go: "live", "main" or "comics".');
       const screen = to === 'live' ? parseStreamHandoffPath(body.path) : '';
-      const nextPath = to === 'main' ? parseMainHandoffPath(body.path) : '/';
+      const nextPath = to === 'main' ? parseMainHandoffPath(body.path) : to === 'comics' ? parseComicsHandoffPath(body.path) : '/';
       if (screen === null || nextPath === null) return fail(res, 400, 'invalid_path', 'That page can’t be opened this way.');
 
       let admin: SupabaseClient;
@@ -85,7 +94,7 @@ export function createAuthHandoffRouter(opts: AuthHandoffOptions = {}): Router {
       const { data, error } = await admin.auth.admin.generateLink({
         type: 'magiclink',
         email: user.email,
-        options: { redirectTo: to === 'live' ? `${STREAM_ORIGIN}/` : `${mainOrigin}/auth/callback` }
+        options: { redirectTo: to === 'live' ? `${STREAM_ORIGIN}/` : to === 'comics' ? COMICS_AUTH_CALLBACK_URL : `${mainOrigin}/auth/callback` }
       });
       const props = (data?.properties ?? undefined) as LinkProps | undefined;
       if (error || !props?.hashed_token) {

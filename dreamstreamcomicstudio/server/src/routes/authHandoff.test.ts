@@ -183,3 +183,96 @@ describe('POST /api/auth/handoff', () => {
     spies.forEach((s) => s.mockRestore());
   });
 });
+
+describe('POST /api/auth/handoff — into Comic Studio (the iOS app’s web Studio)', () => {
+  const COMICS = 'https://comics.dreamstreamstudio.ai';
+  const PROJECT = '0f8e1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
+  const SN = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+
+  it('answers the app (no Origin header) with a one-time link on the comics host’s own callback, nonce last', async () => {
+    const r = await post({ to: 'comics', path: `/?view=studio&id=${PROJECT}`, sn: SN });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual({
+      ok: true,
+      url: `${COMICS}/auth/callback?token_hash=secret-hash&type=magiclink&next=${encodeURIComponent(`/?view=studio&id=${PROJECT}`)}&sn=${SN}`
+    });
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(h.generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'ada@example.com', options: { redirectTo: `${COMICS}/auth/callback` } });
+    expect(JSON.stringify(r.json)).not.toContain('123456');
+    expect(JSON.stringify(r.json)).not.toContain('supabase.co');
+    // No path is the Studio's home.
+    expect((await post({ to: 'comics' })).json.url).toBe(`${COMICS}/auth/callback?token_hash=secret-hash&type=magiclink&next=%2F`);
+  });
+
+  it('keeps the comics origin whatever origin asks (a constant, never the request’s)', async () => {
+    for (const origin of [APP, 'http://localhost:3000', COMICS]) {
+      const r = await post({ to: 'comics', path: '/?view=dashboard' }, { origin });
+      expect(r.status, origin).toBe(200);
+      expect(String(r.json.url).startsWith(`${COMICS}/auth/callback?`), origin).toBe(true);
+    }
+  });
+
+  it('does not depend on the Stream Studio host switch', async () => {
+    signedIn = { id: 'comics-switch-off', email: 'cs@example.com' };
+    h.state.linkUserId = 'comics-switch-off';
+    const r = await post({ to: 'comics', path: '/?view=gallery' }, { app: 'off' });
+    expect(r.status).toBe(200);
+    expect(r.json.url).toBe(`${COMICS}/auth/callback?token_hash=secret-hash&type=magiclink&next=%2F%3Fview%3Dgallery`);
+    // The Stream Studio crossings still wait for it.
+    for (const to of ['live', 'main', 'elsewhere']) expect((await post({ to }, { app: 'off' })).status).toBe(404);
+  });
+
+  it('accepts every Studio page on the list and refuses everything else (no open redirect)', async () => {
+    for (const path of ['/', '/?view=dashboard', '/?view=gallery', '/?view=settings', `/?view=studio&id=${PROJECT}`]) {
+      const r = await post({ to: 'comics', path });
+      expect(r.status, path).toBe(200);
+      expect(r.json.url).toBe(`${COMICS}/auth/callback?token_hash=secret-hash&type=magiclink&next=${encodeURIComponent(path)}`);
+    }
+    h.generateLink.mockClear();
+    for (const path of ['//evil.example', 'https://evil.example', `${COMICS}/`, '/?view=chat', '/?view=dashboard&next=//evil', '/?view=studio&id=x', '/c/Ab3dEf6hIj9kLm2nP', '/auth/callback', '/share/abc', 42]) {
+      const r = await post({ to: 'comics', path });
+      expect(r.status, String(path)).toBe(400);
+      expect(r.json.code).toBe('invalid_path');
+      expect(r.json.url).toBeUndefined();
+    }
+    expect(h.generateLink).not.toHaveBeenCalled();
+  });
+
+  it('echoes only a well-formed Studio nonce', async () => {
+    expect((await post({ to: 'comics', sn: 'x&next=//evil.example' })).json.url).toBe(`${COMICS}/auth/callback?token_hash=secret-hash&type=magiclink&next=%2F`);
+  });
+
+  it('keeps the same guardrails: own account only, trusted pages only, signed in, plain failures', async () => {
+    h.state.linkUserId = 'someone-else';
+    expect((await post({ to: 'comics' })).status).toBe(409);
+    h.state.linkUserId = null;
+    for (const origin of ['https://evil.example', 'https://3000-abc-token.dreamstreamstudio.ai']) expect((await post({ to: 'comics' }, { origin })).status).toBe(403);
+    h.state.linkError = { status: 500 };
+    expect((await post({ to: 'comics' })).status).toBe(502);
+    h.state.linkError = null;
+    signedIn = null;
+    expect((await post({ to: 'comics' })).status).toBe(401);
+  });
+
+  it('shares the 10-a-minute limit per account', async () => {
+    signedIn = { id: 'comics-rate-limited', email: 'crl@example.com' };
+    h.state.linkUserId = 'comics-rate-limited';
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await post({ to: 'comics' }, { app: 'limited' })).status);
+    expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it('never logs the token, the link or the address', async () => {
+    const spies = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')];
+    await post({ to: 'comics', path: '/?view=dashboard', sn: SN });
+    h.state.linkUserId = 'someone-else';
+    await post({ to: 'comics' });
+    const logged = spies.flatMap((s) => s.mock.calls.flat().map(String)).join('\n');
+    expect(logged).not.toContain('secret-hash');
+    expect(logged).not.toContain('ada@example.com');
+    expect(logged).not.toContain(SN);
+    expect(logged).not.toContain('auth/callback');
+    spies.forEach((s) => s.mockRestore());
+  });
+});
