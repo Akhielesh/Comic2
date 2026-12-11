@@ -34,3 +34,19 @@ describe('fixPanelMeta change stamp (VIS-2)', () => {
     expect(repair.change).toBeUndefined();
   });
 });
+
+describe('the light filter passes the client patch sanitizer (VIS-2)', () => {
+  it('a Mood pick on a drawn panel, its Undo and Keep the old drawing are all accepted as sent', async () => {
+    const { sanitizePatchOps } = await import('../jobs.js');
+    const doc = drawn();
+    const edit = directEdit(doc, { pageId: 'pg_1', panelId: 'pn_2' }, { kind: 'mood', mood: 'night' });
+    if (edit.ok === false) throw new Error(edit.reason);
+    expect(edit.ops.some((op) => op.op === 'layer')).toBe(true);
+    const sent = sanitizePatchOps(doc, edit.ops);
+    expect(sent).toHaveLength(edit.ops.length);
+    const lit = applyOps(doc, sent);
+    expect(lit.pages[0].layers?.[0]).toMatchObject({ kind: 'shape', name: 'Light: Night', clip: 'pn_2', blend: 'multiply' });
+    const back = sanitizePatchOps(lit, edit.undo);
+    expect(applyOps(lit, back).pages[0].layers ?? []).toEqual([]);
+  });
+});

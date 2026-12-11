@@ -988,3 +988,13 @@ Full contract: `docs/features/direct.md` §6.
   page unless the Director's turn targeted that panel (`userSetTargets`).
 - **Tests:** `server/src/comic/direct/direct.server.test.ts` (targeting, the guard on a real StudioSession commit, the
   writer carry, the summary line).
+
+## Undo of server actions the person started (VIS-2)
+
+An ops event may carry `undo: {label, forward?, inverse?, note?}` (`shared/comic/events.ts OpsUndo`). The server sends it
+only when the change undoes exactly (`shared/comic/undo.ts undoOfCommit`: every client-patchable op inverts and the rest
+is bookkeeping, or an explicit pair of client-patchable ops). The reducer queues such a batch in `undoInbox` whatever its
+origin, and the studio records it on its one undo stack under that label (an explicit pair as is,
+`useUndo.ts explicitUndoEntry`). Wired today: `use_preset`, `relayout_balloons` and `fit_render` the person started, and a
+directed paid take landing (its Undo goes back to the earlier take for free; its notice says what was spent stays
+spent).

@@ -1,4 +1,4 @@
-# Direct any panel with pictures (VIS-1)
+# Direct any panel with pictures (VIS-1, VIS-2)
 
 **What the person gets.** Any panel can be directed by tapping pictures instead of writing prompts: how close the
 camera is, where it looks from, the light, and each person's face, pose, gaze, spot and what they hold. Every pick is
@@ -188,3 +188,59 @@ does not have yet). Zero questions and no age words.
 - The editor's page-wide "Edit with AI" box stays where it is (it edits regions and whole pages); a panel's "Say what's
   wrong" is in the Fix tab.
 - Stage left and right are as drawn (not mirrored for right-to-left books).
+
+## 10. One Redraw for all your changes (VIS-2)
+
+**The Redraw tray** (`layout/direct/RedrawTray.tsx`, lazy; `shared/comic/direct/tray.ts`, pure). A slim ink bar above the
+Pages board's page list, and at the top of the page editor's tools for that page, whenever a drawing is out of date:
+"3 changes waiting · pages 3 and 5". It loads only when some page is out of date or a directed take landed
+(`light.ts trayMayShow`). A tap opens it inline on tablets and desktops, and as a bottom sheet from a 44 px bar on phones.
+
+| What | How |
+|---|---|
+| Items | `redrawTray(doc, {byok, prices})`: from `staleReasons`, every change to one panel is ONE job (`fix_panel` mode 'redraw', VIS-1's instruction and picks). A page is one page job (`render_pages`, that page, force) when 3+ panels changed and that is cheaper ("One page redraw is cheaper than 3 panel redraws"), when it is out of date beyond its panels, when a changed panel has no checked edges, or when it was drawn before per-panel records. |
+| Each item | the panel's picture (the page cropped to its box), its reasons in words ("Panel 2: the shot, the mood"), **Redraw panel 2 · price** (or Redraw page 3, or **Redraw in this light for real** when a light filter stands in), and **Keep the old drawing · free** where possible. |
+| Prices | only the shared price book (`estimateDocJobs(panelFixJobs)`, `quoteRenderPages`), the lists the server re-quotes; muted ink beside ink buttons; a share of usage for people on DreamStream's allowance. |
+| One tap | the person's direct ask: it starts at once with its quote; the server's balance check, budget and a fresher price still stop it ("Waiting for your Approve in the chat.", "Not enough left for this redraw. The chat says how to go on."). |
+| Redraw all | asks for ONE Approve in the tray (`trayApproveReason`: two or more jobs, past the big-spend line, confirm 'always', or over the comic's budget), then runs the jobs one after another, each re-read fresh and sent when the one before finished (no timers). A price that moved past the approved one by more than the plan's tolerance, a refusal, a gate or a failure stops the run and says how many ran. |
+| Keep the old drawing | `keepOldDrawingOps`: the exact inverses of this visit's edits that touch only that item's panels (from the studio's undo stack, `StudioController.undoEntries`), taken until those panels match the drawing again; one free, undoable patch. Changes made before this visit can't be reverted exactly (parts are fingerprints), so it isn't offered and the item says to change it back in the Panel sheet. |
+| States | hidden, one, many, approve, running ("Redrawing 1 of 2…" in a polite live region), a page drawing ("Page 3 is being drawn · its changes wait"), failed, not enough, waiting for Approve, offline (disabled, "You're offline"). Kid words follow the Panel sheet's rule (`kidsControlsOf`). |
+
+**Free light filters** (`shared/comic/direct/light.ts`). On a drawn page a Mood tap (`directEdit` 'mood') also lays a
+shape overlay clipped to the panel, named "Light: Night", with the mood's fill, blend and opacity (`LIGHT_FILTERS`, one
+recipe per vocabulary light), in the same edit: one Undo. Auto removes it; another light re-tints it. It prints like
+any overlay. When a drawing that drew the light lands, the server removes the filter in the same commit
+(`lightLandedOps`): a panel redraw that carried the mood pick, or any fresh drawing of the page.
+
+**The Change card** (`layout/direct/ChangeCard.tsx`, at the top of the tray) for the newest directed take: a panel redraw
+that drew the person's picks, stamped `VersionMeta.change = {kind: 'direct', panelIds, picks}` by the server
+(`actions/panelFix.ts fixPanelMeta`, never hashed). "Panel 2 on page 3 redrawn · what it cost", **Before/After**
+(`BeforeAfter.tsx`: side by side on tablets and desktops, a reveal slider with spoken values on phones, a manual Blink,
+and hold "Hold for before" or `\` to see the earlier take), **Keep** (the card goes for this visit), **Back to the
+earlier take · Free** (the take's own Undo while it is the newest edit, else `restore_render`) and **Try another · price**
+(the panel again from its whole plan, a direct ask).
+
+**Undo of what the server does for you.** The ops event can carry `undo: {label, forward?, inverse?, note?}`
+(`events.ts OpsUndo`), sent by `session.commit(ops, {undo})` only when exact (`shared/comic/undo.ts undoOfCommit`); the
+reducer queues it like a Director batch and the studio's one undo stack records it:
+- a directed take: forward `render_use(new)` plus the light filters it replaced, inverse those filters back plus
+  `render_use(previous)`; the notice reads "Undid: redraw of panel 2 on page 3. The new take stays in Versions; what was
+  spent stays spent." `spend.totalUsd` never changes;
+- `use_preset` the person picked ("Style: Noir"), `relayout_balloons` ("place page 3's balloons") and `fit_render` (an
+  exact `render_use` pair) undo from the toast and Ctrl/Cmd+Z.
+
+**Gallery and QA:** "Redraw your changes" (`layout/direct/RedrawGallery.tsx`: one, many, drawing, a landed take, big
+pictures); QA scene `redraw-tray` (`&state=one|many|drawing|take`, `&who=key|allowance|kids`). Tests:
+`shared/comic/direct/tray.test.ts`, `server/src/comic/direct/vis2.server.test.ts`, `layout/direct/RedrawTray.test.tsx`,
+`qa/app/scenes/redraw-tray.test.tsx`.
+
+**Left out on purpose (VIS-2):**
+- "Followed: close-up ✓ · …" on the Change card, the page check's per-panel framing item, the v2 check forced on
+  directed redraws and its +$0.0013 quote part (owner decision 15): a vision-schema and price-book change in the money
+  path that needs its own review. The card shows Before/After without the Followed line until then.
+- The 'change' card in the chat: VIS-5 owns Change cards in chat; this card is the board's and the editor's.
+- Two- and three-finger taps for Undo/Redo and their Preferences switch: one gesture table on the pointer arbiter,
+  with fn-feel (release 6). The editor's labelled Undo/Redo pill and Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z already exist.
+- Hold to compare on the page canvas itself: the Change card's hold and `\` cover the take.
+- Undo entries for whole-page redraws, and "N changes waiting" on the stage strip, the parts tree and publish
+  readiness: the tray is the one place that says it.

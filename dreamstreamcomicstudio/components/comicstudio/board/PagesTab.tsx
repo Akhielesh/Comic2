@@ -1017,6 +1017,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const pages = useMemo(() => sortedPages(doc), [doc]);
   // The open page-render approval's own targets, worked out once for every card.
   const gateTargets = useMemo(() => pageGateTargets(doc), [doc]);
+  // VIS-2: the Redraw tray's chunk loads only once a drawing is out of date or a directed take landed.
+  const trayWork = useMemo(() => doc.pages.some((p) => trayMayShow(doc, p)), [doc]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [density, setDensityState] = useState<PagesDensity>(() => readDensity(ff.widthClass === 'compact' ? '2' : '1'));
   const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null } | null>(null);
@@ -1193,7 +1195,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       />
       <BookLayoutRow studio={studio} doc={doc} />
       <PageDesignRow studio={studio} doc={doc} />
-      {doc.pages.some((p) => trayMayShow(doc, p)) && (
+      {trayWork && (
         <React.Suspense fallback={null}>
           <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} />
         </React.Suspense>

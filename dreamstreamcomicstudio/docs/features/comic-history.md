@@ -415,3 +415,12 @@ exported for H3.
 
 **Before `COMIC_HISTORY=1`:** H1's SQL is applied, the client has shipped, and both of these are in (they are):
 the `withHistoryAction` wrap in `jobs.ts` and the store's request timeout.
+
+## Before/After and Back to the earlier take (VIS-2)
+
+A directed take (a panel redraw that drew the person's Panel sheet picks, `VersionMeta.change`) shows the Change card
+(docs/features/direct.md § 10): the panel before and after (side by side, a slider on phones, Blink, hold for before or
+hold `\`), Keep, **Back to the earlier take · Free** and Try another. Going back is the take's own Undo while it is the
+newest edit (it also puts back the light filter the take replaced), else a free version switch (`render_use`); the new
+take stays in Versions either way, and what was spent stays spent. `VersionMeta.change` is one of `VERSION_META_KEYS`, so
+it travels with its version through History and is cleared when a new drawing replaces it.

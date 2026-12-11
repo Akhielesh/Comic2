@@ -199,8 +199,10 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       : take
         ? kid
           ? 'A new drawing is ready'
-          : 'A redraw just landed'
-        : run?.ended ?? '';
+          : `Page ${take.n} redrawn · before and after`
+        : kid
+          ? 'All drawn'
+          : 'Everything is up to date';
   const status = running ? `Redrawing ${run!.done + 1} of ${run!.total}…` : run?.ended ?? (online ? '' : 'You’re offline. Redraw when you’re back online.');
 
   const itemRow = (item: TrayItem) => {
@@ -242,7 +244,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
             )}
           </div>
           {!revert && entries && item.kind === 'panel' && !kid && (
-            <p className={cn('m-0 text-[11px] leading-snug', MUTED)}>To keep the old drawing, change it back in the Panel sheet (these changes weren’t made in this visit).</p>
+            <p className={cn('m-0 text-[11px] leading-snug', MUTED)}>Keep the old drawing isn’t offered here: change it back in the Panel sheet, or redraw it.</p>
           )}
           {notes[item.id] && (
             <p role="status" className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">

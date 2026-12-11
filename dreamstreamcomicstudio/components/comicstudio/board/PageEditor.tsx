@@ -887,6 +887,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const byok = studio.caps ? !!studio.caps.byok : byokFromDoc(doc);
   const cost = useEditorCost(byok);
   const prices = useStudioPrices(studio);
+  // VIS-2: the Redraw tray's chunk loads only once this page's drawing is out of date or a directed take landed.
+  const trayWork = useMemo(() => trayMayShow(doc, sourcePage), [doc, sourcePage]);
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
@@ -2285,7 +2287,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // ── Tools ── (one section each, so the Pro dock can place them; today's tools sheet and aside keep this order)
   const aiSection = (
     <>
-      {trayMayShow(doc, sourcePage) && (
+      {trayWork && (
         <Suspense fallback={null}>
           <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} pageIds={[sourcePage.id]} className="mb-3" />
         </Suspense>
