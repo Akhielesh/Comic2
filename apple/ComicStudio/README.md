@@ -1,6 +1,6 @@
 # DreamStream Comic Studio for Apple devices
 
-The native prototype combines a personal comic library, an editor and an iPhone Duo reader. For the hardware research, interaction decisions, web parity work and release milestones, see [the device and build plan](DEVICE-AND-BUILD-PLAN.md).
+Browse published DreamStream comics, read shared editions, and open the account dashboard and Studio from one Apple app. For the hardware research, interaction decisions, web parity work and release milestones, see [the device and build plan](DEVICE-AND-BUILD-PLAN.md).
 
 ## Run on a Mac
 
@@ -8,16 +8,15 @@ The native prototype combines a personal comic library, an editor and an iPhone 
 2. In Xcode choose **ComicStudio**, select **iPhone Duo**, an ordinary **iPhone**, or **iPad**, then press **⌘R**. To check the desktop build, select **My Mac (Mac Catalyst)**.
 3. To install on your device, select your signing team in **Signing & Capabilities**, choose your connected device and run. The starter uses the provisional identifier `ai.dreamstreamstudio.comicstudio`. If you previously installed an earlier prototype and need its local books, keep that installation’s bundle identifier and signing team when rebuilding.
 
-## Try it
+## Read and create
 
-- Open **After the Last Light**. Advance a page and return to the Library. Reopen the comic to resume. In a wide window the reader shows facing pages when the lettering has room. Select the page number above either leaf to keep that page when returning to a narrow screen.
-- On a Duo, open the book fully and enable **Page-turn options → Fold to turn pages**. Pause near flat, gently fold partway, then reopen. Full closure keeps the bookmark. Xcode Device Hub can reproduce the open, closed and intermediate poses. Verify the feel on hardware before release. [Device Hub](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub)
-- On iPhone, iPad or Mac, use the page controls or arrow keys. Original comics also respond to horizontal swipes. Imported PDFs use PDFKit paging and zoom.
-- In **Studio**, create or edit a comic. Change a caption, add a panel, choose built-in artwork or your own photo, then save. Open the result from Library and export a PDF. A wide iPad editor shows a live page preview beside the controls.
-- In **Library**, use the link button to paste a published DreamStream comic link. Preview its title, language-specific synopsis, page count and rating. **Read in browser** opens the web reader. The native fold gesture applies to comics and imported PDFs in the local reader.
+- **Library** shows Studio Originals and community comics published for public reading. Choose a cover or open the shared-link button to paste a DreamStream publication URL. Pull to refresh.
+- **Reading.** Shared links carry the requested page and edition. The native reader supports flat artwork and supported story pages with captions below the illustration. Use the edition menu, transcript, page chooser, arrow keys, or Previous and Next buttons. Wide windows can show facing pages. Books with more complex pages use the complete web layout inside the app. Reader options include a shareable link to the selected page.
+- **iPhone Duo.** In the native reader, open the device fully, enable **Page-turn options → Fold to turn pages**, fold partway, then reopen. Reduce Motion suppresses the decorative tilt. Keep the buttons available for testing with VoiceOver and Switch Control. [Device Hub](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub)
+- **My comics** opens the protected DreamStream dashboard. **Studio** opens the production web Studio. These views share WebKit's persistent website data store. Use the website’s email sign-in for in-app access. Google sign-in is available in a separate browser session. Pricing and approvals use the existing Studio flow.
+
+Public-book bookmarks stay on the device. The app offers Apple Handoff for a public page and edition on devices using the same Apple Account. Verify Handoff on signed devices. Native account sign-in, offline downloads, notifications, and Table read playback are pending. Universal links also need the signed app’s associated-domain entitlement and the deployed Apple association file. The public URL paste flow works independently of this setup.
 
 ## Verification
 
-Run `swift test` for the web publication contract and fold-gesture tests. On a Mac, `./scripts/check-apple.sh all` runs the package tests, builds and launches on ordinary iPhone, iPhone Duo and iPad simulators, and compiles for Mac Catalyst. A simulator smoke test checks installation and launch. The device plan lists the separate interaction checks.
-
-Local drafts, imported PDFs and reading positions stay on the current device. Signed-in library sync, native rendering of published editions, Director generation, and TestFlight distribution are later milestones.
+Run `swift test` for catalog, publication, caption, and fold recognizer tests. On a compatible Mac, `./scripts/check-apple.sh all` also runs the iPhone UI tests, launches the app on iPhone Duo and iPad simulators, and compiles the Mac Catalyst target. The iPhone tests cover shared-link validation and a bilingual page-two reader fixture. Physical fold calibration and authenticated account flows need a device or account test. The Apple CI workflow saves the simulator app after the iPhone checks pass.

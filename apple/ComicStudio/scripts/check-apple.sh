@@ -38,18 +38,32 @@ trap cleanup EXIT
 build=(xcodebuild -project ComicStudio.xcodeproj -scheme ComicStudio -configuration Debug -derivedDataPath "$work")
 
 check_simulator() {
-  local family="$1" selection device state app bundle
+  local family="$1" selection device state app bundle result
   selection=$(python3 scripts/select-simulator.py "$family")
   read -r device state <<< "$selection"
-  "${build[@]}" -destination "platform=iOS Simulator,id=$device" build
   if [[ "$state" != Booted ]]; then
     booted_by_script="$device"
   fi
   xcrun simctl bootstatus "$device" -b
-  app="$work/Build/Products/Debug-iphonesimulator/ComicStudio.app"
-  bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
-  xcrun simctl install "$device" "$app"
-  xcrun simctl launch --terminate-running-process "$device" "$bundle"
+  if [[ "$family" == iphone ]]; then
+    result="$work/ComicStudioUITests.xcresult"
+    "${build[@]}" -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+      -resultBundlePath "$result" -only-testing:ComicStudioUITests test
+    xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
+import json, sys
+if json.load(sys.stdin)["passedTests"] < 2:
+    sys.exit("The iPhone UI suite must pass both the shared-link and bilingual reader tests.")
+'
+    if [[ -n "${COMIC_SIMULATOR_ARCHIVE:-}" ]]; then
+      ditto -c -k --keepParent "$work/Build/Products/Debug-iphonesimulator/ComicStudio.app" "$COMIC_SIMULATOR_ARCHIVE"
+    fi
+  else
+    "${build[@]}" -destination "platform=iOS Simulator,id=$device" build
+    app="$work/Build/Products/Debug-iphonesimulator/ComicStudio.app"
+    bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+    xcrun simctl install "$device" "$app"
+    xcrun simctl launch --terminate-running-process "$device" "$bundle"
+  fi
   if [[ -n "$booted_by_script" ]]; then
     xcrun simctl shutdown "$device"
     booted_by_script=""

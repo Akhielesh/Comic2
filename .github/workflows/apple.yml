@@ -38,4 +38,13 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
       - name: Run Apple check
+        env:
+          COMIC_SIMULATOR_ARCHIVE: ${{ runner.temp }}/ComicStudio-Simulator.zip
         run: ./scripts/check-apple.sh "${{ matrix.check }}"
+      - name: Save tested simulator app
+        if: matrix.check == 'iphone'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ComicStudio-Simulator
+          path: ${{ runner.temp }}/ComicStudio-Simulator.zip
+          if-no-files-found: error

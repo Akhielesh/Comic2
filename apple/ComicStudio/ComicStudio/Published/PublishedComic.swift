@@ -9,6 +9,8 @@ struct PublishedComicLink: Equatable, Sendable {
     let endpoint: URL
     let slug: String
     let language: String?
+    let page: Int?
+    let isEmbed: Bool
 
     init?(_ input: String) {
         let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,6 +27,7 @@ struct PublishedComicLink: Equatable, Sendable {
               ) != nil else { return nil }
 
         slug = String(parts.percentEncodedPath.dropFirst(3).prefix(17))
+        isEmbed = parts.percentEncodedPath.split(separator: "/").last == "embed"
         let parameters = parts.queryItems ?? []
         let requestedLanguage = parameters.first { $0.name == "lang" }?.value
         language = requestedLanguage.flatMap {
@@ -33,8 +36,11 @@ struct PublishedComicLink: Equatable, Sendable {
         var readerParameters: [URLQueryItem] = []
         if let rawPage = parameters.first(where: { $0.name == "p" })?.value?.trimmingCharacters(in: .whitespaces),
            rawPage.range(of: #"^[0-9]{1,4}$"#, options: .regularExpression) != nil,
-           let page = Int(rawPage) {
-            readerParameters.append(URLQueryItem(name: "p", value: String(min(page, 500))))
+           let value = Int(rawPage) {
+            page = min(value, 500)
+            readerParameters.append(URLQueryItem(name: "p", value: String(min(value, 500))))
+        } else {
+            page = nil
         }
         if let language {
             readerParameters.append(URLQueryItem(name: "lang", value: language))
@@ -60,36 +66,17 @@ struct PublishedComicPreview: Equatable, Sendable {
     let pageCount: Int
     let rating: String?
 
-    private struct Envelope: Decodable {
-        struct Publication: Decodable {
-            struct Card: Decodable {
-                struct Edition: Decodable {
-                    let title: String
-                    let description: String
-                }
-                let v: Int
-                let title: String
-                let description: String
-                let pageCount: Int
-                let i18n: [String: Edition]?
-            }
-            let slug: String
-            let visibility: String
-            let languages: [String]
-            let defaultLang: String?
-            let rating: String?
-            let card: Card
-        }
-        let publication: Publication
+    init(data: Data, for link: PublishedComicLink) throws {
+        guard let envelope = try? JSONDecoder().decode(CardEnvelope.self, from: data) else { throw PublishedComicError.unavailable }
+        try self.init(publication: envelope.publication, for: link)
     }
 
-    init(data: Data, for link: PublishedComicLink) throws {
-        guard let publication = try? JSONDecoder().decode(Envelope.self, from: data).publication,
-              publication.slug == link.slug, ["public", "unlisted"].contains(publication.visibility),
+    fileprivate init(publication: Publication, for link: PublishedComicLink) throws {
+        guard publication.slug == link.slug, ["public", "unlisted"].contains(publication.visibility),
               publication.card.v == 1, (0...500).contains(publication.card.pageCount) else {
             throw PublishedComicError.unavailable
         }
-        let language = link.language.flatMap { publication.languages.contains($0) ? $0 : nil } ?? publication.defaultLang
+        let language = matchEdition(link.language, in: publication.languages) ?? publication.defaultLang
         let edition = language.flatMap { publication.card.i18n?[$0] }
         title = edition.flatMap { $0.title.isEmpty ? nil : $0.title } ?? publication.card.title
         synopsis = edition.flatMap { $0.description.isEmpty ? nil : $0.description } ?? publication.card.description
@@ -98,13 +85,52 @@ struct PublishedComicPreview: Equatable, Sendable {
     }
 }
 
+private struct CardEnvelope: Decodable {
+    let publication: Publication
+}
+
+private struct Publication: Decodable {
+    struct Card: Decodable {
+        struct Edition: Decodable {
+            let title, description: String
+        }
+        let v: Int
+        let title, description: String
+        let pageCount: Int
+        let i18n: [String: Edition]?
+    }
+    let slug, visibility: String
+    let languages: [String]
+    let defaultLang, rating: String?
+    let startPage: Int?
+    let allowEmbed: Bool?
+    let card: Card
+}
+
+/// Region variants share an edition. Keep distinct writing systems separate as languages.ts does.
+private func matchEdition(_ requested: String?, in available: [String]) -> String? {
+    guard let requested else { return nil }
+    func key(_ value: String) -> String {
+        let parts = value.lowercased().split(separator: "-")
+        let base = parts.first ?? ""
+        if base == "zh" || base == "cmn" {
+            return parts.contains(where: { ["hant", "tw", "hk", "mo"].contains($0) }) ? "zh-hant" : "zh-hans"
+        }
+        if base == "pa", parts.contains("arab") { return "pa-arab" }
+        return String(base)
+    }
+    return available.first { key($0) == key(requested) }
+}
+
 enum PublishedComicError: LocalizedError, Equatable {
-    case inactive, rateLimited, unavailable
+    case inactive, denied, rateLimited, temporarilyUnavailable, unavailable
 
     var errorDescription: String? {
         switch self {
         case .inactive: return "This comic link is no longer active."
+        case .denied: return "The studio couldn’t open this comic. You can check access in the web reader."
         case .rateLimited: return "The studio is receiving a lot of requests. Try again in a minute."
+        case .temporarilyUnavailable: return "The studio is taking a moment. Try again shortly."
         case .unavailable: return "The preview couldn’t load. You can still try the web reader."
         }
     }
@@ -119,25 +145,370 @@ struct PublishedComicClient {
     }
 
     static func load(_ link: PublishedComicLink) async throws -> PublishedComicPreview {
+        try PublishedComicPreview(data: await fetch(link), for: link)
+    }
+
+    static func loadBook(_ link: PublishedComicLink) async throws -> PublishedBook {
+        try PublishedBook(data: await fetch(link), for: link)
+    }
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    private static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
-        let session = URLSession(configuration: configuration)
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request(for: link))
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw PublishedComicError.unavailable }
-        return try decode(data, response: http, for: link)
+        return (data, http)
+    }
+
+    private static func fetch(_ link: PublishedComicLink) async throws -> Data {
+        let (data, http) = try await send(request(for: link))
+        try validate(http, for: link)
+        return data
+    }
+
+    static func artworkData(at url: URL) async throws -> Data {
+        guard PublicArtwork.accepts(url) else { throw PublishedComicError.unavailable }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpShouldHandleCookies = false
+        let (data, response) = try await send(request)
+        guard response.url == url, response.statusCode == 200,
+              ["image/webp", "image/png", "image/jpeg", "application/octet-stream"].contains(response.mimeType) else {
+            throw PublishedComicError.unavailable
+        }
+        return data
     }
 
     static func decode(_ data: Data, response: HTTPURLResponse, for link: PublishedComicLink) throws -> PublishedComicPreview {
+        try validate(response, for: link)
+        return try PublishedComicPreview(data: data, for: link)
+    }
+
+    private static func validate(_ response: HTTPURLResponse, for link: PublishedComicLink) throws {
         switch response.statusCode {
-        case 404: throw PublishedComicError.inactive
+        case 401, 403: throw PublishedComicError.denied
+        case 404, 410: throw PublishedComicError.inactive
+        case 408, 500...599: throw PublishedComicError.temporarilyUnavailable
         case 429: throw PublishedComicError.rateLimited
         case 200:
             guard response.url == link.endpoint, response.mimeType == "application/json" else {
                 throw PublishedComicError.unavailable
             }
-            return try PublishedComicPreview(data: data, for: link)
+            return
         default: throw PublishedComicError.unavailable
         }
     }
+}
+
+private enum PublicArtwork {
+    static let storage = ComicCatalogAPI.origin.absoluteString + "/storage/v1/object/public/comic-assets/"
+    static func accepts(_ url: URL) -> Bool {
+        let raw = url.absoluteString
+        guard raw.hasPrefix(storage) else { return false }
+        let key = String(raw.dropFirst(storage.count))
+        return key.range(of: #"^pub/[A-Za-z0-9]{22}/[A-Za-z0-9_-]+\.(?:webp|png|jpg|jpeg)\z"#, options: .regularExpression) != nil
+    }
+}
+
+struct PublishedTranscriptRun: Equatable, Sendable {
+    let text: String
+    let language: String
+
+    fileprivate init(_ text: String, _ language: String) {
+        self.text = text
+        self.language = language
+    }
+
+    fileprivate static func join(_ groups: [[Self]], separator: String) -> [Self] {
+        var result: [Self] = []
+        for group in groups where !group.isEmpty {
+            if !result.isEmpty { result.append(Self(separator, "en")) }
+            result.append(contentsOf: group)
+        }
+        return result
+    }
+}
+
+struct PublishedBookPage: Identifiable, Equatable, Sendable {
+    let id: String
+    let number: Int
+    let imageURL: URL?
+    let transcriptRuns: [PublishedTranscriptRun]
+    var transcript: String { transcriptRuns.map(\.text).joined() }
+    let isWithheld: Bool
+    let needsWebRenderer: Bool
+    let storyPlate: PublishedStoryPlate?
+}
+
+/// The public reader consumes only the frozen response, without any account credentials or project ID.
+struct PublishedBook: Sendable {
+    private let link: PublishedComicLink
+    private let publication: Publication
+    private let doc: Snapshot
+    private let artwork: [String: URL]
+    let preview: PublishedComicPreview
+    let languages: [String]
+    let defaultLanguage: String
+    let selectedLanguage: String
+    var isUnlisted: Bool { publication.visibility == "unlisted" }
+    var isRightToLeft: Bool { doc.format?.readingDirection == "rtl" }
+
+    var needsWebRenderer: Bool { pages(in: selectedLanguage).contains(where: \.needsWebRenderer) }
+
+    private var hasCastPlate: Bool {
+        doc.book?.castPage == true && doc.cast?.contains(where: { $0.sheet?.asset != nil }) == true
+    }
+
+    init(data: Data, for link: PublishedComicLink) throws {
+        struct Envelope: Decodable {
+            let publication: Publication
+            let doc: Snapshot
+            let urls: [String: String]
+        }
+        guard let payload = try? JSONDecoder().decode(Envelope.self, from: data) else { throw PublishedComicError.unavailable }
+        self.link = link
+        publication = payload.publication
+        preview = try PublishedComicPreview(publication: payload.publication, for: link)
+        guard !(link.isEmbed && payload.publication.allowEmbed == false) else { throw PublishedComicError.inactive }
+        // Older share cards omitted their rating; an explicit unsupported rating must never be shown.
+        if payload.publication.rating != nil && preview.rating == nil { throw PublishedComicError.inactive }
+        doc = payload.doc
+        guard doc.pages.count <= 500,
+              doc.pages.allSatisfy({ (1...500).contains($0.n) && !$0.id.isEmpty && $0.id != "cover" }),
+              Set(doc.pages.map(\.id)).count == doc.pages.count, Set(doc.pages.map(\.n)).count == doc.pages.count else {
+            throw PublishedComicError.unavailable
+        }
+
+        let source = doc.format?.language ?? payload.publication.defaultLang ?? "en"
+        var available = [source]
+        for code in payload.publication.languages where matchEdition(code, in: available) == nil {
+            available.append(code)
+        }
+        languages = available
+        defaultLanguage = matchEdition(payload.publication.defaultLang, in: available) ?? source
+        selectedLanguage = matchEdition(link.language, in: available) ?? defaultLanguage
+
+        // publicComic.ts emits exact anonymous object URLs for the opaque copy of THIS publication.
+        // Never accept a direct URL in a document, foreign object origin, or arbitrary path from the map.
+        let renders = [doc.cover?.render].compactMap { $0 } + doc.pages.compactMap(\.render)
+        var key: Substring?
+        var resolved: [String: URL] = [:]
+        for render in renders where render.withheld != "safety" {
+            guard let path = render.asset?.path, !path.isEmpty else { continue }
+            guard let value = payload.urls[path], value == PublicArtwork.storage + path,
+                  let url = URL(string: value), PublicArtwork.accepts(url) else { throw PublishedComicError.unavailable }
+            let candidate = path.split(separator: "/")[1]
+            guard key == nil || key == candidate else { throw PublishedComicError.unavailable }
+            key = candidate
+            resolved[path] = url
+        }
+        artwork = resolved
+    }
+
+    func title(in language: String) -> String {
+        let edition = edition(in: language)
+        return [edition?.cover?.title?.text, doc.cover?.title, edition?.brief?.title?.text, doc.brief?.title,
+                publication.card.i18n?[language]?.title, publication.card.title].compactMap { $0 }.first { !$0.isEmpty } ?? preview.title
+    }
+
+    private func edition(in language: String) -> Snapshot.Edition? {
+        guard let code = matchEdition(language, in: languages), let editions = doc.i18n?.editions else { return nil }
+        return editions[code]
+    }
+
+    func pages(in language: String) -> [PublishedBookPage] {
+        let edition = edition(in: language)
+        var output: [PublishedBookPage] = []
+        let sourceLanguage = doc.format?.language ?? defaultLanguage
+        if let cover = doc.cover, let render = cover.render, render.isReadable {
+            let title = title(in: language)
+            let titleLanguage = title == self.title(in: sourceLanguage) ? sourceLanguage : language
+            let tagline = edition?.cover?.tagline?.text ?? cover.tagline ?? ""
+            let coverLines = [PublishedTranscriptRun(title, titleLanguage),
+                              PublishedTranscriptRun(tagline, tagline == cover.tagline ? sourceLanguage : language),
+                              PublishedTranscriptRun(cover.readerAlt ?? "", "en")]
+            let runs = PublishedTranscriptRun.join(coverLines.filter { !$0.text.isEmpty }.map { [$0] }, separator: "\n")
+            output.append(PublishedBookPage(id: "cover", number: 0,
+                                            imageURL: image(for: render), transcriptRuns: runs, isWithheld: render.withheld == "safety",
+                                            needsWebRenderer: cover.lettering == "overlay" || hasCastPlate, storyPlate: nil))
+        }
+        let names = (doc.cast ?? []).reduce(into: [String: String]()) { $0[$1.id] = $1.name }
+        var chapter = ""
+        let firstPageAlone = doc.cover?.render?.isReadable == true && doc.book?.firstPageRight != false
+        let letteringInArt = doc.format?.lettering == "in_art"
+        let hasDesign = doc.pageDesign.map { $0.id != "classic" } ?? false
+        for (index, page) in doc.pages.sorted(by: { $0.n < $1.n }).enumerated() {
+            if let heading = page.chapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !heading.isEmpty { chapter = heading }
+            guard page.render?.isReadable == true || page.artMode == "panels" else { continue }
+            let lines = (page.panels ?? []).flatMap { $0.lines ?? [] }.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let needsComposition = page.artMode == "panels" || !(page.layers ?? []).isEmpty || page.motion != nil || hasCastPlate
+            var plate: PublishedStoryPlate?
+            if !needsComposition, doc.handmade == nil, doc.format?.kind != "webtoon", let design = doc.pageDesign,
+               design.supportsNativeStoryPlate, letteringInArt || lines.allSatisfy({ $0.kind == "caption" }) {
+                let captions = lines.filter { $0.kind == "caption" }.compactMap {
+                    PublishedStoryCaption(source: $0.text, translation: edition?.lines?[$0.id]?.text,
+                                          noTranslate: $0.noTranslate == true, sourceLanguage: sourceLanguage,
+                                          editionLanguage: language, lineLanguage: $0.lang)
+                }
+                let position = index + (hasCastPlate ? 1 : 0)
+                let ltrRight = position.isMultiple(of: 2) == firstPageAlone
+                plate = design.plate(title: title(in: language), chapter: chapter, page: page.n,
+                                     outerRight: ltrRight != isRightToLeft, language: language,
+                                     letteringInArt: letteringInArt, captions: captions)
+            }
+            let needsWeb = needsComposition || (plate == nil && (hasDesign || (!letteringInArt && !lines.isEmpty)))
+            output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: image(for: page.render),
+                                            transcriptRuns: page.transcript(edition: edition, names: names, rtl: isRightToLeft,
+                                                                            source: sourceLanguage, language: language),
+                                            isWithheld: page.render?.withheld == "safety", needsWebRenderer: needsWeb, storyPlate: plate))
+        }
+        return output
+    }
+
+    private func image(for render: Snapshot.Render?) -> URL? {
+        guard render?.withheld != "safety", let path = render?.asset?.path else { return nil }
+        return artwork[path]
+    }
+
+    func initialPage(in pages: [PublishedBookPage]) -> Int {
+        index(for: link.page ?? publication.startPage ?? 0, in: pages)
+    }
+
+    /// The web reader resolves undrawn page numbers to the nearest numbered page, earlier first on a tie.
+    func index(for pageNumber: Int, in pages: [PublishedBookPage]) -> Int {
+        guard pageNumber > 0 else { return 0 }
+        let page = min(pageNumber, 500)
+        return pages.indices.filter { pages[$0].number > 0 }.min {
+            abs(pages[$0].number - page) < abs(pages[$1].number - page)
+        } ?? 0
+    }
+
+    func webURL(page: Int, language: String) -> URL {
+        guard var parts = URLComponents(url: link.url, resolvingAgainstBaseURL: false) else { return link.url }
+        parts.queryItems = [URLQueryItem(name: "p", value: String(min(500, max(0, page)))),
+                            URLQueryItem(name: "lang", value: matchEdition(language, in: languages) ?? defaultLanguage)]
+        return parts.url ?? link.url
+    }
+}
+
+private struct Snapshot: Decodable, Sendable {
+    struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
+    struct Book: Decodable { let castPage, firstPageRight: Bool? }
+    struct Brief: Decodable { let title: String? }
+    struct Character: Decodable { let id, name: String; let sheet: Render? }
+    struct Asset: Decodable { let path: String }
+    struct Box: Decodable { let x, y, w, h: Double }
+    struct QC: Decodable { let panelBoxes: [Box]? }
+    struct Render: Decodable {
+        let asset: Asset?
+        let withheld: String?
+        let qc: QC?
+        var isReadable: Bool { withheld == "safety" || asset?.path.isEmpty == false }
+    }
+    struct Cover: Decodable { let render: Render?; let title, tagline, readerAlt, lettering: String? }
+    struct Translation: Decodable { let text: String }
+    struct EditionTitles: Decodable { let title, tagline, logline: Translation? }
+    struct Edition: Decodable { let cover, brief: EditionTitles?; let lines: [String: Translation]? }
+    struct Translations: Decodable { let editions: [String: Edition] }
+    struct Line: Decodable {
+        let id, kind, text: String
+        let speakerId, lang: String?
+        let noTranslate: Bool?
+
+        func spoken(edition: Edition?, names: [String: String], source: String, language: String) -> [PublishedTranscriptRun] {
+            let translation = noTranslate == true ? nil : edition?.lines?[id]?.text
+            let value = (translation ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { return [] }
+            let content = PublishedTranscriptRun(value, translation == nil ? lang ?? source : language)
+            switch kind {
+            case "caption": return [PublishedTranscriptRun("Caption: ", "en"), content]
+            case "sfx": return [PublishedTranscriptRun("Sound effect: ", "en"), content]
+            default:
+                let speaker = speakerId.flatMap { names[$0] }
+                let verb = ["thought": "thinks", "whisper": "whispers", "shout": "shouts"][kind] ?? "says"
+                return [PublishedTranscriptRun(speaker ?? "Someone", speaker == nil ? "en" : source),
+                        PublishedTranscriptRun(" \(verb): “", "en"), content, PublishedTranscriptRun("”", "en")]
+            }
+        }
+    }
+    struct Panel: Decodable {
+        struct Frame: Decodable { let box: Box? }
+        let frame: Frame?
+        let action: String?
+        let lines: [Line]?
+    }
+    // Only the presence of these composed elements matters to the native flat-art renderer.
+    struct ComposedElement: Decodable {}
+    struct Page: Decodable {
+        let id: String
+        let n: Int
+        let readerAlt, chapterTitle, summary, artMode: String?
+        let render: Render?
+        let panels: [Panel]?
+        let layers: [ComposedElement]?
+        let motion: ComposedElement?
+
+        func transcript(edition: Edition?, names: [String: String], rtl: Bool,
+                        source: String, language: String) -> [PublishedTranscriptRun] {
+            let descriptions = [chapterTitle, readerAlt?.isEmpty == false ? readerAlt : summary].compactMap { $0 }.filter { !$0.isEmpty }
+            var paragraphs = descriptions.map { [PublishedTranscriptRun($0, source)] }
+            for (i, panel) in orderedPanels(rtl: rtl).enumerated() {
+                var words = [[PublishedTranscriptRun("Panel \(i + 1).", "en")]]
+                if let action = panel.action, !action.isEmpty { words.append([PublishedTranscriptRun(action, source)]) }
+                words.append(contentsOf: (panel.lines ?? []).map {
+                    $0.spoken(edition: edition, names: names, source: source, language: language)
+                })
+                paragraphs.append(PublishedTranscriptRun.join(words, separator: " "))
+            }
+            return PublishedTranscriptRun.join(paragraphs, separator: "\n\n")
+        }
+
+        /// Row bands and direction follow shared/comic/readingOrder.ts when measured geometry is available.
+        private func orderedPanels(rtl: Bool) -> [Panel] {
+            let panels = panels ?? []
+            let boxes: [Box]
+            if artMode == "panels", panels.allSatisfy({ $0.frame?.box != nil }) {
+                boxes = panels.compactMap { $0.frame?.box }
+            } else if let measured = render?.qc?.panelBoxes, measured.count == panels.count {
+                boxes = measured
+            } else {
+                return panels
+            }
+            let ordered = boxes.indices.filter { boxes[$0].w > 0 && boxes[$0].h > 0 }.sorted {
+                (boxes[$0].y, boxes[$0].x) < (boxes[$1].y, boxes[$1].x)
+            }
+            var rows: [[Int]] = []
+            for index in ordered {
+                if let anchor = rows.last?.first, boxes[index].y - boxes[anchor].y <= 0.08 {
+                    rows[rows.count - 1].append(index)
+                } else {
+                    rows.append([index])
+                }
+            }
+            let visualOrder = rows.flatMap { row in
+                row.sorted { rtl ? boxes[$0].x + boxes[$0].w > boxes[$1].x + boxes[$1].w : boxes[$0].x < boxes[$1].x }
+            }
+            let placed = Set(visualOrder)
+            return (visualOrder + panels.indices.filter { !placed.contains($0) }).map { panels[$0] }
+        }
+    }
+    let format: Format?
+    let book: Book?
+    let cover: Cover?
+    let brief: Brief?
+    let cast: [Character]?
+    let pageDesign: PublishedStoryDesign?
+    let handmade: ComposedElement?
+    let i18n: Translations?
+    let pages: [Page]
 }

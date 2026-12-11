@@ -91,19 +91,19 @@ struct AdaptiveComicPage: View {
             }
         }
     }
-
-    private func activeDivision(in geometry: GeometryProxy) -> CGRect? {
-        if #available(iOS 27.1, macCatalyst 27.1, macOS 27.1, *) {
-            // The default mirroring matches the leading-edge coordinates used for placement.
-            return geometry.reservedRegions(kind: .division).map(\.frame).first {
-                !$0.intersection(CGRect(origin: .zero, size: geometry.size)).isEmpty
-            }
-        }
-        return nil
-    }
 }
 
-private struct ComicReadingArea {
+func activeDivision(in geometry: GeometryProxy) -> CGRect? {
+    if #available(iOS 27.1, macCatalyst 27.1, macOS 27.1, *) {
+        // The default mirroring matches the leading-edge coordinates used for placement.
+        return geometry.reservedRegions(kind: .division).map(\.frame).first {
+            !$0.intersection(CGRect(origin: .zero, size: geometry.size)).isEmpty
+        }
+    }
+    return nil
+}
+
+struct ComicReadingArea {
     let leading: CGRect
     let trailing: CGRect
     let single: CGRect

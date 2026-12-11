@@ -1,63 +1,88 @@
 import SwiftUI
 
 @main
-@MainActor
 struct ComicStudioApp: App {
-    @StateObject private var store = ComicStore()
-
     var body: some Scene {
         WindowGroup {
             WorkspaceView()
-                .environmentObject(store)
-                .tint(StudioTheme.accent)
-                .preferredColorScheme(.light)
-                .alert("Comic Studio", isPresented: Binding(
-                    get: { store.errorMessage != nil },
-                    set: { if !$0 { store.errorMessage = nil } }
-                )) {
-                    Button("OK") { store.errorMessage = nil }
-                } message: {
-                    Text(store.errorMessage ?? "")
-                }
         }
     }
 }
 
-@MainActor
 private struct WorkspaceView: View {
-    private enum Section: Hashable {
-        case library, studio
+    private enum Section: String { case library, myComics, studio }
+
+    private struct ReaderDestination: Identifiable {
+        let id = UUID()
+        var url: URL?
     }
 
-    @SceneStorage("comicStudio.workspace") private var workspace = "library"
-
-    private var selection: Binding<Section> {
-        Binding(
-            get: { workspace == "studio" ? .studio : .library },
-            set: { workspace = $0 == .studio ? "studio" : "library" }
-        )
-    }
+    @SceneStorage("comicStudio.workspace") private var selection = Section.library
+    @State private var reader: ReaderDestination?
 
     var body: some View {
+        tabs
+            .fullScreenCover(item: $reader) { destination in
+                PublishedReaderView(initialURL: destination.url)
+                    #if DEBUG && targetEnvironment(simulator)
+                    .environment(\.publicationContent, .simulatorSource)
+                    #endif
+                    .id(destination.id)
+            }
+            .onOpenURL(perform: openComic)
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                if let url = activity.webpageURL { openComic(url) }
+            }
+            .onContinueUserActivity(comicReadingActivity) { activity in
+                if let url = activity.webpageURL { openComic(url) }
+            }
+    }
+
+    @ViewBuilder private var tabs: some View {
         if #available(iOS 18.0, macCatalyst 18.0, *) {
-            TabView(selection: selection) {
-                Tab("Library", systemImage: "books.vertical", value: Section.library) {
-                    LibraryView()
-                }
-                Tab("Studio", systemImage: "pencil.and.outline", value: Section.studio) {
-                    StudioView()
-                }
+            TabView(selection: $selection) {
+                Tab("Library", systemImage: "books.vertical", value: Section.library) { library }
+                Tab("My comics", systemImage: "person.crop.square", value: Section.myComics) { MyComicsView() }
+                Tab("Studio", systemImage: "pencil.and.outline", value: Section.studio) { WebStudioView() }
             }
             .tabViewStyle(.sidebarAdaptable)
         } else {
-            TabView(selection: selection) {
-                LibraryView()
+            TabView(selection: $selection) {
+                library
                     .tabItem { Label("Library", systemImage: "books.vertical") }
                     .tag(Section.library)
-                StudioView()
+                MyComicsView()
+                    .tabItem { Label("My comics", systemImage: "person.crop.square") }
+                    .tag(Section.myComics)
+                WebStudioView()
                     .tabItem { Label("Studio", systemImage: "pencil.and.outline") }
                     .tag(Section.studio)
             }
+        }
+    }
+
+    private var library: some View {
+        DreamStreamLibrary(onOpen: openComic, onPaste: { reader = ReaderDestination(url: nil) })
+    }
+
+    private func openComic(_ url: URL) {
+        guard let link = PublishedComicLink(url.absoluteString) else { return }
+        selection = .library
+        reader = ReaderDestination(url: link.url)
+    }
+}
+
+private let comicReadingActivity = "ai.dreamstreamstudio.comicstudio.read-publication"
+
+extension View {
+    /// The URL identifies the public edition and page without sending account or session data.
+    func publishedComicActivity(_ url: URL?) -> some View {
+        userActivity(comicReadingActivity, element: url) { currentURL, activity in
+            activity.title = "Read a DreamStream comic"
+            activity.webpageURL = currentURL
+            activity.isEligibleForHandoff = true
+            activity.isEligibleForSearch = false
+            activity.isEligibleForPublicIndexing = false
         }
     }
 }
