@@ -271,3 +271,62 @@ session.commit), `layout/direct/RedrawTray.test.tsx`, `useStudio.undo.test.tsx` 
   name every out-of-date page ("· 1 out of date", "Page 3, Out of date"), and the tray is the one place that counts
   changes. A link from publish readiness's out-of-date row to the tray waits for the Publish sheet release 7 is
   rebuilding (PUB-1).
+
+## 11. The Director in pictures; bubbles try themselves on (VIS-5)
+
+**Saying it does what a tile does.** A Director tool group `direct` (`server/src/comic/tools/direct.ts`, one line in
+`tools/index.ts`, priority 43) is offered on a turn about a panel's camera, light, pose or face, or "redraw what I
+changed" (`shared/comic/direct/hint.ts DIRECT_HINT_RE`), or with a panel in focus. Every other turn's toolset, rules and
+summary are byte for byte what they were (a test pins it). Its one rule is a short tool hint, not a VOICE rule.
+
+| Tool | What it does |
+|---|---|
+| `direct_panel {page, panel, shot?, angle?, lens?, mood?, scope?, people?, redraw?}` | The Panel sheet's own `directEdit` changes (vocabulary ids only; an unknown id is refused with the list), committed as one Director edit through the conflict guard (the receipt row has its Undo). A page not drawn yet: free and done. A drawn page: staged for the Redraw tray ("Staged, free: it waits in the Redraw tray (Redraw panel 2 · price)") unless `redraw: 'now'` **and** the person's own words asked for it now (`asksRedrawNow`: a change verb and no "try / what if / later / don't redraw") on a panel their turn names (`targetedPanelIds`, or "panel N … page M"). Then ONE panel redraw starts at once as their direct ask: the Redraw tray's own job for that panel (`redrawTray`: instruction, picks, quote), through tools.ts `spend` with `asked`, so the reply's cost clause is the run's "Started drawing … (≈ $0.05 …)" (a share of usage for governed people). Past the big-spend line, under "always ask" or for a governed person's stored "never" it waits for one Approve (`directAskWaits` → gate 'policy'); the balance check, the budget gate, a fresher price and the plan of work still stop it. A page that needs a whole-page redraw is saved and says so with its price. USER-SET: a part the person set in the Panel sheet on a panel the turn does not name is refused in words and not sent (the session's own guard stays as the second line). |
+| `redraw_changes {pages?}` | The Redraw tray's quote. Nothing waiting says so. One job: started at once when the words asked for it, else its one Approve. Two or more: nothing starts; the reply lists them with prices and a next step **Open the Redraw tray** (its Redraw all asks for one Approve and runs them one after another). |
+
+**Picture questions.** `OptionVisual` gains `{kind:'shot', shot, angle?}`, `{kind:'mood', mood}`, `{kind:'pose', pose}`
+and `{kind:'face', face}`, vocabulary ids only (`shared/comic/direct/pictures.ts pictureVisualOf`, used by
+`optionVisualOf`; an invalid one is dropped and its option still works). ask_user's picture schema names the four kinds
+(`{id}`; a shot may add `angle`), with no new property and no description so the core prompt stays inside its cap
+(`golden/scenarios.test.ts`). OptionsCard draws them with the Panel sheet's glyphs (`library/procedural/DirectPictureArt.tsx`,
+lazy, ink only); KID-2's option caps and consequence line ("Recommended · …") are unchanged.
+
+**The Change card in the chat** (card `change`: `{pageId, panelIds, path, parentPath}`, `doc.ts normalizeChangeCard`,
+settle rule "moved past", its line "Panel 2 on page 3 redrawn"). When a panel redraw the Director started lands as a
+directed take (`VersionMeta.change`), the run's message leads with it (`jobs.ts directedTakeCard`, `changeCardOf`). The
+client (`layout/direct/ChatChangeCard.tsx`, lazy through the layout feature module) shows VIS-2's ChangeCard
+(Before/After, Keep, Back to the earlier take · Free, Try another · price) while the page still shows that take; once
+the page moved on, the take was kept, or it is over the comic's rating, it is one quiet line.
+
+**Words** (`layout/direct/WordsTab.tsx`; the Panel sheet's fifth tab, and the big-picture variant's fourth):
+
+| Part | What it does |
+|---|---|
+| This page | The page as it is, lettered in the style being tried, over its art (`PresetGallery SampleArt`; art only where the owner may see it unveiled). |
+| Lettering style | `PresetGallery` with `sample` (this page's own lines and balloons, the style applied exactly as a tap applies it; a tile plans only once it has been in view) and `onPreview`: hold 350 ms on touch, rest 300 ms with a mouse, or hold Space to try a style; letting go reverts; nothing is sent. A tap is one undoable `letter_style` (Enter and the arrow keys still choose). |
+| How ‹Name› talks | For each speaker on the page (up to three): Style's own, Round, Soft, Boxy, Wobbly bubbles through `letter_style speakers` (base fields, so everyone has it); one Undo each. |
+| Text size | S · M · L (the comic's base size). |
+| Move bubbles off faces · Free | `relayout_balloons` on this page (its Undo is VIS-2's). |
+| Painted-in lettering | One line, nothing to tap. |
+
+The big-picture variant shows the page and four big style cards (Classic, Storybook, Manga, Handwritten). The page
+editor's Lettering gallery letters the page being edited too (`pageSampleOf`). QA: `?scene=direct&tab=words`. Gallery:
+"Redraw your changes" adds "The Director asks in pictures" and the chat's Change card.
+
+Tests: `server/src/comic/direct/vis5.server.test.ts` (offered or not, byte-identical when inactive, a direct ask draws
+one panel with its cost and lands with the chat card, governed words, "try" stages, Approve past the line, USER-SET,
+`redraw_changes` with two jobs, picture visuals and their load), `layout/direct/vis5.test.tsx` (pictures at 320 and 768
+px, the chat card's states, a hold previews with no op, a tap is one Undo, this page's own lines, in-art, kids),
+`settle.turns.test.ts`, `tools.schema.test.ts`.
+
+**Left out on purpose (VIS-5):**
+- A plan-of-work step for two or more redraws: the plan's step kinds are fixed (plan, sheets, pages, cover); the tray's
+  one Approve already runs them one at a time.
+- Previewing on the canvas behind the sheet: the try-on shows on the Words tab's own copy of the page (on phones the
+  canvas is under the sheet), so no preview state crosses components.
+- Per-speaker colour chips: colour on chrome is guarded; the Pro inspector keeps the full colour fields. NamedStyles
+  stays Pro-only, so the per-speaker shapes live in Words.
+- A separate `direct-chat` QA scene: the Gallery shows both chat pieces with the real components, and the `direct` scene
+  opens on Words.
+- `composeTurnReply`'s "Done —" clause: a Director take always lands after the reply, on its run's own message (which
+  carries the card); a started redraw's reply already says "Redrawing … · cost", never "Done —".

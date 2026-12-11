@@ -1001,3 +1001,12 @@ started, and a directed paid take landing (its Undo goes back to the earlier tak
 spent stays spent, from the pill and Ctrl/Cmd+Z too). The reducer also remembers the directed takes that land while the
 studio is open (`takesLanded`, `StudioController.takeLanded`): only those get the Change card. Tests:
 `server/src/comic/direct/vis2.undo.server.test.ts`.
+
+## 19. Directing in words and asking in pictures (VIS-5)
+
+The `direct` group (docs/features/direct.md § 11): `direct_panel` makes the Panel sheet's own free edits from the
+person's words, and starts one panel redraw at once only when their words asked for it now on a panel they named
+(read by the server, never the model's say-so), with its cost in the reply; "try" stages it for the Redraw tray.
+`redraw_changes` quotes the tray: one job asked for starts, two or more point to the tray's one Approve. ask_user can
+show shot, mood, pose and face pictures (`{kind, id}`, vocabulary ids only; an unknown one is dropped and its option
+stays). A redraw the Director started lands with the chat's Change card on its run's message.

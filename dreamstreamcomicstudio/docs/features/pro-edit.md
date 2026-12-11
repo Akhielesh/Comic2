@@ -731,3 +731,11 @@ sound words), `server/src/comic/tools/effects.test.ts` (the group golden: free, 
 **Left out on purpose**: stickers (no catalogue yet; licence gate); per-effect sliders and rotation in the easy path (the
 Pro inspector owns parameters); a page tap target for unselected effects (above); animated previews (effects are still
 pictures in print).
+
+## 14. Bubbles try themselves on (VIS-5, release 5)
+
+The lettering style gallery can letter a real page (`PresetGallery sample`): each style drawn by the engine on that
+page's own lines and balloons over a small copy of its art, planned only once a tile has been in view. With
+`onPreview`, holding a tile (touch), resting on it (mouse) or holding Space tries the style with no op; a tap is one
+undoable `letter_style`. The page editor's Lettering gallery and the Panel sheet's Words tab both use it; Words adds
+per-speaker bubble shapes, text size and Move bubbles off faces (docs/features/direct.md § 11).
