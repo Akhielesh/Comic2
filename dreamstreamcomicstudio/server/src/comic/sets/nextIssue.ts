@@ -10,17 +10,25 @@
 // of work, a draft, the release card or a handmade book.
 //
 // copyIssueAssets then copies every image the seed points at into the new comic's own lanes (AssetStore.copyIntoComic:
-// same lane, same bytes, every field kept, so an upload stays an upload), at most ISSUE_COPY_LIMIT objects, and rewrites
-// every path in the seed. On any failure the copies made so far are removed and the error is thrown.
+// same lane, same bytes, every field kept, so an upload stays an upload), at most ISSUE_COPY_LIMIT images (each with its
+// size copies), and rewrites every path in the seed; a sheet that was current with issue N's look is stamped current for
+// issue N+1's. On any failure the copies made so far are removed and the error is thrown.
+//
+// A young age said in issue N (owner decision 2) carries over as a PG clamp and the simple voice (seedNextIssue).
 
-import { emptyRender, mapAssetRefs, newId, type AssetRef, type Character, type ComicDoc, type Msg, type Place, type RefAsset, type RenderState } from '../../../../shared/comic/doc.js';
+import { emptyRender, mapAssetRefs, newId, placeSpecHash, sheetSpecHash, type AssetRef, type Character, type ComicDoc, type Msg, type Place, type RefAsset, type RenderState } from '../../../../shared/comic/doc.js';
 import { createEmptyDoc } from '../../../../shared/comic/doc.js';
 import { issueBadgeText, issueTitleFor, SET_LIMITS } from '../../../../shared/comic/release/set.js';
+import { minRating } from '../../../../shared/comic/safety.js';
+import { statedYoungIn } from '../../../../shared/comic/voiceDoc.js';
 import { isLibraryPath } from '../storagePaths.js';
 import { copyIntoComicPath } from '../assets.js';
 import { StudioError, type AssetStore } from '../types.js';
 
-/** Most objects one Start issue copies (sheets first, then the look, then photos). */
+/**
+ * Most images one Start issue copies (sheets first, then the look, then photos). Each copy brings its size copies along
+ * (up to two: 480 and 1080 wide), every one registered for the comic like any stored image, so at most 180 objects.
+ */
 export const ISSUE_COPY_LIMIT = 60;
 
 /** The three send-on-tap chips under the greeting (KID's chip policy caps how many a screen shows). */
@@ -29,13 +37,17 @@ export const NEXT_ISSUE_CHIPS = ['Pick up where it ended', 'A brand-new adventur
 const sheetOnly = (r: RenderState | undefined): RenderState =>
   r?.status === 'ready' && r.asset?.path ? { status: 'ready', asset: r.asset, history: [], ...(r.specHash ? { specHash: r.specHash } : {}) } : emptyRender();
 
-/** "Tilly, Max and Grandpa" (the leads first, at most three names). */
-export const castNames = (cast: readonly Pick<Character, 'name' | 'tier'>[]): string => {
-  const names = [...cast]
+/** The names the greeting shows: the leads first, at most three, named members only. */
+const shownNames = (cast: readonly Pick<Character, 'name' | 'tier'>[]): string[] =>
+  [...cast]
     .sort((a, b) => (a.tier === 'lead' ? 0 : a.tier === 'support' ? 1 : 2) - (b.tier === 'lead' ? 0 : b.tier === 'support' ? 1 : 2))
     .map((c) => (c.name || '').trim())
-    .filter(Boolean);
-  const shown = names.slice(0, 3);
+    .filter(Boolean)
+    .slice(0, 3);
+
+/** "Tilly, Max and Grandpa" (the leads first, at most three names). */
+export const castNames = (cast: readonly Pick<Character, 'name' | 'tier'>[]): string => {
+  const shown = shownNames(cast);
   if (!shown.length) return '';
   return shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 };
@@ -44,7 +56,8 @@ export const castNames = (cast: readonly Pick<Character, 'name' | 'tier'>[]): st
 export const nextIssueGreeting = (seriesTitle: string, n: number, cast: readonly Pick<Character, 'name' | 'tier'>[], now: number, kids = false): Msg => {
   const who = castNames(cast);
   const book = kids ? 'Book' : 'Issue';
-  const back = who ? ` ${who} ${cast.length === 1 ? 'is' : 'are'} here, drawn exactly the same.` : ' The look and lettering are the same as before.';
+  // The verb follows the names shown ("Tilly is here", "Tilly and Max are here"), not the whole cast.
+  const back = who ? ` ${who} ${shownNames(cast).length === 1 ? 'is' : 'are'} here, drawn exactly the same.` : ' The look and lettering are the same as before.';
   return {
     id: newId('msg'),
     role: 'assistant',
@@ -66,10 +79,20 @@ export interface SeedOptions {
   kids?: boolean;
 }
 
-/** Issue N+1's doc from issue N's (pure; image paths still point at issue N until copyIssueAssets runs). */
+/**
+ * Issue N+1's doc from issue N's (pure; image paths still point at issue N until copyIssueAssets runs).
+ *
+ * A young age said in issue N's conversation (owner decision 2: "I'm 8", on any account) is recomputed from each
+ * comic's own messages, so it would not reach issue N+1's fresh conversation. The protection carries over instead,
+ * without storing an age: the rating is clamped to PG at most (never raised), the Director talks the simple way (a
+ * young creator's simple is the young voice) unless the person chose another, and the greeting says "Book".
+ */
 export function seedNextIssue(prev: ComicDoc, opts: SeedOptions): ComicDoc {
   const base = createEmptyDoc(opts.id, issueTitleFor(opts.seriesTitle, opts.n), opts.now);
   const b = prev.brief;
+  const young = statedYoungIn(prev);
+  const rating = young ? minRating(prev.settings.rating, 'PG') : prev.settings.rating;
+  const voice = prev.settings.voice ?? (young ? 'simple' : undefined);
   const doc: ComicDoc = {
     ...base,
     brief: {
@@ -105,12 +128,12 @@ export function seedNextIssue(prev: ComicDoc, opts: SeedOptions): ComicDoc {
       quality: prev.settings.quality,
       confirm: prev.settings.confirm,
       bigSpendUsd: prev.settings.bigSpendUsd,
-      ...(prev.settings.rating ? { rating: prev.settings.rating } : {}),
+      ...(rating ? { rating } : {}),
       ...(prev.settings.reviewFirstRender !== undefined ? { reviewFirstRender: prev.settings.reviewFirstRender } : {}),
-      ...(prev.settings.voice ? { voice: prev.settings.voice } : {})
+      ...(voice ? { voice } : {})
     },
     letterStyle: prev.letterStyle ? JSON.parse(JSON.stringify(prev.letterStyle)) : base.letterStyle,
-    conversation: [nextIssueGreeting(opts.seriesTitle, opts.n, prev.cast, opts.now, opts.kids)]
+    conversation: [nextIssueGreeting(opts.seriesTitle, opts.n, prev.cast, opts.now, opts.kids || young)]
   };
   delete (doc.style as { pilot?: unknown }).pilot;
   if (prev.pageDesign) doc.pageDesign = JSON.parse(JSON.stringify(prev.pageDesign));
@@ -168,6 +191,11 @@ export async function copyIssueAssets(
     keep.add(a.path);
     count += 1;
   }
+  // Which sheets were current with issue N's look (the seed keeps everything their spec hash reads but the board's path,
+  // which the copy rewrites): those are stamped again afterwards, so a sheet drawn exactly the same never reads as out of
+  // date. A sheet that was already out of date stays so.
+  const currentCast = new Set(seed.cast.filter((c) => c.sheet.status === 'ready' && c.sheet.specHash === sheetSpecHash(seed, c)).map((c) => c.id));
+  const currentPlaces = new Set(seed.places.filter((p) => p.sheet.status === 'ready' && p.sheet.specHash === placeSpecHash(seed, p)).map((p) => p.id));
   // Prune what is not carried over before copying anything.
   const kept = (r: RefAsset) => keep.has(r.path);
   let doc: ComicDoc = {
@@ -209,5 +237,11 @@ export async function copyIssueAssets(
   const paths = new Map<string, string>();
   for (const [from, to] of replaced) paths.set(from, to.path);
   if (paths.size && doc.style.profile) doc = { ...doc, style: { ...doc.style, profile: deepReplace(doc.style.profile, paths) } };
+  const restamped = doc;
+  doc = {
+    ...doc,
+    cast: doc.cast.map((c) => (currentCast.has(c.id) && c.sheet.status === 'ready' ? { ...c, sheet: { ...c.sheet, specHash: sheetSpecHash(restamped, c) } } : c)),
+    places: doc.places.map((p) => (currentPlaces.has(p.id) && p.sheet.status === 'ready' ? { ...p, sheet: { ...p.sheet, specHash: placeSpecHash(restamped, p) } } : p))
+  };
   return { doc, copied };
 }

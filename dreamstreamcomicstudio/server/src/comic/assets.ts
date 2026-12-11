@@ -1387,7 +1387,8 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     if (!dst) throw new StudioError('BAD_REQUEST', 'That image can’t be copied into another comic.', { status: 400 });
     await copy(asset.path, dst);
     await register({ userId, projectId: to, path: dst, bytes: 0, width: asset.w, height: asset.h, source: asset.source || 'upload' });
-    // The size variants sit at their deterministic sibling paths: copied there too (a missing one is made again later).
+    // The size variants sit at their deterministic sibling paths: copied there too (a missing one is made again later),
+    // each registered for the new comic like every variant ensureVariants writes, so retention tracks it.
     const variants: AssetVariant[] = [];
     for (const v of asset.variants || []) {
       if (!v?.path || v.path !== variantPathFor(asset.path, v.w)) continue;
@@ -1397,7 +1398,9 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
         variants.push({ path: vDst, w: v.w, h: v.h });
       } catch {
         /* a variant is a speed-up: the original size is shown instead */
+        continue;
       }
+      await register({ userId, projectId: to, path: vDst, bytes: 0, width: v.w, height: v.h, source: 'variant' });
     }
     const out = { ...asset, path: dst } as typeof asset;
     if (variants.length) out.variants = variants;

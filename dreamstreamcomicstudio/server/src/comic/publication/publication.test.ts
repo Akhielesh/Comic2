@@ -32,6 +32,12 @@ import {
 import { contentFingerprint, fingerprintMatches, legacyContentFingerprint, planSnapshot, snapshotPaths } from './snapshot.js';
 import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 import { createMemoryPublicationStore, type MemoryPublicationStore } from './store.js';
+import { createEmptyDoc } from '../../../../shared/comic/doc.js';
+import { readPublicPointer, readPublicSeries } from '../../../../shared/comic/release/set.js';
+import { __resetSessionsForTests } from '../session.js';
+import { createMemoryDocStore } from '../store.js';
+import { configureSeriesRefresh } from '../sets/refresh.js';
+import type { PublicationRow } from './index.js';
 
 const USER = 'user-1';
 const PRIVATE = {
@@ -1822,5 +1828,84 @@ describe('Meet the cast at publish (fn-premiere): crops of drawn sheets, public 
     expect((await getPublicationView(ctx)).behind).toBe(false);
     ctx.session.commit([{ op: 'character', id: lead.id, patch: { sheet: ready(`sheet-${lead.id}-v2`, { w: 1536, h: 1024 }) } }], { origin: 'user' });
     expect((await getPublicationView(ctx)).behind).toBe(true);
+  });
+});
+
+describe('PUB-2: every change to an issue’s publication rebuilds its series page (the real publish functions)', () => {
+  const SET = 'set-1';
+  const SET_SLUG = 'Ser1esPage0000001';
+  const SET_KEY = 'Ser1esKey00000000000001';
+  let undoSeries: () => void = () => undefined;
+
+  const seriesRow = (): PublicationRow => ({
+    id: 'pub-set',
+    projectId: SET,
+    userId: USER,
+    status: 'live',
+    visibility: 'public',
+    slug: SET_SLUG,
+    assetKey: SET_KEY.slice(0, 22),
+    languages: ['en'],
+    allowDownload: true,
+    allowEmbed: true,
+    showCreator: false,
+    snapshot: normalizeDoc({ ...createEmptyDoc('pub-set', 'Spice Run Saga', 1) }),
+    card: { v: 1, title: 'Spice Run Saga', kindLabel: 'Series', pageCount: 0, og: {}, i18n: {} } as never,
+    publishedRev: 1,
+    safety: {},
+    publishedAt: 1,
+    updatedAt: 1
+  });
+
+  beforeEach(async () => {
+    __resetSessionsForTests();
+    const docs = createMemoryDocStore();
+    const doc = { ...richDoc(), memberOf: [{ setId: SET, kind: 'series' as const, n: 1, title: 'Spice Run' }] };
+    await docs.create({ projectId: SET, userId: USER, doc: normalizeDoc({ ...createEmptyDoc(SET, 'Spice Run', 1), set: { v: 1, kind: 'series', members: [{ projectId: 'proj-1', n: 1 }] } }) });
+    await docs.create({ projectId: 'proj-1', userId: USER, doc });
+    setup(doc);
+    store.seedProject(SET, USER);
+    store.rows.set(SET, seriesRow());
+    restore();
+    restore = configurePublication({ store, gate: gateFor() as never, now: () => clock, renderOg: fakeOg, publicUrl: (p) => `https://cdn.test/${p}`, assets: async () => assets });
+    undoSeries = configureSeriesRefresh({ docs, assets });
+  });
+  afterEach(() => undoSeries());
+
+  const listed = () => readPublicSeries(store.rows.get(SET)!.snapshot!.series)?.members ?? [];
+  const covers = () => [...assets.files.keys()].filter((p) => p.startsWith(`pub/${SET_KEY.slice(0, 22)}/m/`));
+  const issueLink = () => readPublicPointer(store.rows.get('proj-1')?.snapshot?.issueOf);
+
+  it('publish, Update, a new link, unpublish and a takedown each change the list, its covers and the issue’s link', async () => {
+    await publishWithOutcome(ctx, { visibility: 'public' });
+    const first = store.rows.get('proj-1')!.slug;
+    expect(listed().map((m) => m.slug)).toEqual([first]);
+    expect(covers()).toHaveLength(1);
+    expect(store.rows.get(SET)!.safety.rating).toBe('PG');
+    expect(issueLink()).toMatchObject({ slug: SET_SLUG, title: 'Spice Run Saga', n: 1, count: 1 });
+
+    // Update to a link only: a public series page lists public issues only, so the issue and its cover copy leave it.
+    await updatePublication(ctx, { visibility: 'unlisted' });
+    expect(listed()).toEqual([]);
+    expect(covers()).toEqual([]);
+    await updatePublication(ctx, { visibility: 'public' });
+    expect(listed()).toHaveLength(1);
+
+    await regenerateLink(ctx);
+    const second = store.rows.get('proj-1')!.slug;
+    expect(second).not.toBe(first);
+    expect(listed().map((m) => m.slug)).toEqual([second]);
+
+    await unpublish(ctx);
+    expect(listed()).toEqual([]);
+    expect(covers()).toEqual([]);
+
+    await publishWithOutcome(ctx, { visibility: 'public' });
+    expect(listed()).toHaveLength(1);
+    expect(covers()).toHaveLength(1);
+    store.forcePrivate('proj-1');
+    await removePublicationObjects('proj-1');
+    expect(listed()).toEqual([]);
+    expect(covers()).toEqual([]);
   });
 });

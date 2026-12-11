@@ -4,8 +4,10 @@
 // edit sanitizer (jobs.ts sanitizePatchOps), which lets a series change only its title and line, its cover words, and its
 // reader and book settings. Its stage is never computed (workspaceActivity.ts: a series has no stages).
 
+import type { DocOp } from '../../../../shared/comic/ops.js';
 import { isSetDoc } from '../../../../shared/comic/release/set.js';
-import { StudioError } from '../types.js';
+import { logger } from '../../lib/logger.js';
+import { StudioError, type StudioContext } from '../types.js';
 
 /** The edits a series accepts (its title and logline, cover words, reader and book settings, link card). */
 export const SET_DOC_PATCH_OPS: ReadonlySet<string> = new Set(['brief', 'cover', 'reader', 'book', 'release']);
@@ -17,4 +19,19 @@ export function refuseSetDoc(doc: { set?: unknown } | null | undefined, op?: str
   if (!isSetDoc(doc)) return;
   if (op && SET_DOC_PATCH_OPS.has(op)) return;
   throw new StudioError('BAD_REQUEST', SET_DOC_REFUSAL, { status: 400 });
+}
+
+/**
+ * After an edit to a series' own words: a new series title reaches every issue's private pointer (sets/service.ts
+ * retitleMembers), in the background of this request (each issue under its own lock, after the series' commit), so the
+ * Share sheet, title pages and the Director all say the new name. Readers keep the published title until the series page
+ * is published again. Nothing to do for any other edit.
+ */
+export function retitleAfterPatch(ctx: Pick<StudioContext, 'session' | 'userId' | 'projectId' | 'track'>, ops: readonly DocOp[]): void {
+  if (!isSetDoc(ctx.session.doc)) return;
+  if (!ops.some((op) => op.op === 'brief' && typeof (op.patch as { title?: unknown } | undefined)?.title === 'string')) return;
+  const work = import('./service.js')
+    .then((m) => m.retitleMembers({ store: m.seriesDocs() }, { userId: ctx.userId, setId: ctx.projectId }))
+    .catch((err) => logger.warn('comic_series_retitle_failed', { message: (err as Error)?.message }));
+  void ctx.track(work);
 }

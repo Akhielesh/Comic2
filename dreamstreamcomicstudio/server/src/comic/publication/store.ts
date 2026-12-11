@@ -55,18 +55,26 @@ export interface PublicationBackend extends PublicationStore {
    */
   suspendedKeys?(limit: number, olderThanMs: number): Promise<string[]>;
   /**
-   * PUB-2: change a live row's snapshot (and card and safety, when given) only if it is still the publication that was
-   * read — same slug, asset key and published revision — so a series refresh never overwrites a newer publish. False when
-   * the row moved on (the caller reads it again). Optional for test doubles (none: series pages are not refreshed).
+   * PUB-2: change a live row's snapshot (and card and safety, when given) only if it is still the very row that was read
+   * — same slug and asset key, and not written since (its updated_at, to the millisecond) — so a series refresh never
+   * overwrites a newer publish, a settings Update or another refresh. Every write moves updated_at on. False when the row
+   * moved on (the caller reads it again). Optional for test doubles (none: series pages are not refreshed).
    */
   patchIf?(projectId: string, userId: string, expect: PatchExpect, patch: { snapshot: ComicDoc; card?: PublicationRow['card']; safety?: Record<string, unknown> }): Promise<boolean>;
+  /**
+   * PUB-2: one owner's publication rows for several projects in one read (a series page's issues), leaving out projects
+   * that are gone, not theirs, or held by moderation (as get() and projectFlags() would). Optional for test doubles
+   * (none: the refresh reads each issue on its own).
+   */
+  getMany?(projectIds: readonly string[], userId: string): Promise<PublicationRow[]>;
 }
 
 /** What a conditional patch expects the row to still be (patchIf). */
 export interface PatchExpect {
   slug: string;
   assetKey: string;
-  publishedRev: number;
+  /** The row's updated_at as read (ms). */
+  updatedAt: number;
 }
 
 /**
@@ -336,7 +344,10 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
     },
 
     async patchIf(projectId, userId, expect, patch) {
-      const payload: Record<string, unknown> = { snapshot: jsonbSafe(patch.snapshot), updated_at: iso(now()) };
+      // The row is still the one read when its updated_at falls in the same millisecond (a row written by the database's
+      // own now() carries microseconds the read dropped). This write moves it past that millisecond, so a second refresh
+      // that read the same row loses the race and reads again.
+      const payload: Record<string, unknown> = { snapshot: jsonbSafe(patch.snapshot), updated_at: iso(Math.max(now(), expect.updatedAt + 1)) };
       if (patch.card) payload.card = jsonbSafe(patch.card);
       if (patch.safety) payload.safety = jsonbSafe(patch.safety);
       const { data, error } = await admin()
@@ -347,10 +358,31 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
         .eq('status', 'live')
         .eq('slug', expect.slug)
         .eq('asset_key', expect.assetKey)
-        .eq('published_rev', expect.publishedRev)
+        .gte('updated_at', iso(expect.updatedAt))
+        .lt('updated_at', iso(expect.updatedAt + 1))
         .select('id');
       if (error) throw unavailable(error, 'save');
       return Array.isArray(data) && data.length > 0;
+    },
+
+    async getMany(projectIds, userId) {
+      const ids = [...new Set(projectIds)].filter((id) => typeof id === 'string' && id.length > 0);
+      if (!ids.length || !userId) return [];
+      const db = admin();
+      const [pubs, flags] = await Promise.all([
+        db.from('comic_publications').select(COLUMNS).in('project_id', ids).eq('user_id', userId),
+        db.from('projects').select('id, is_forced_private').in('id', ids).eq('user_id', userId)
+      ]);
+      if (pubs.error) {
+        if (isInvalidId(pubs.error) || isMissingTable(pubs.error)) return [];
+        throw unavailable(pubs.error, 'load');
+      }
+      // Fail closed: without the moderation flags nothing is listed.
+      if (flags.error) throw unavailable(flags.error, 'load');
+      const open = new Set(
+        (Array.isArray(flags.data) ? (flags.data as { id: unknown; is_forced_private?: boolean }[]) : []).filter((p) => p.is_forced_private !== true).map((p) => String(p.id))
+      );
+      return (Array.isArray(pubs.data) ? pubs.data : []).map((r) => rowFromDb(r as Record<string, unknown>)).filter((row) => open.has(row.projectId));
     },
 
     async publicUsername(userId) {
@@ -490,6 +522,9 @@ export interface MemoryPublicationStore extends PublicationBackend {
   forcePrivate(projectId: string): void;
   seedProject(projectId: string, userId: string): void;
   upserts: number;
+  /** PUB-2: conditional patches that landed (patchIf), and row reads (get and getMany calls). */
+  patches: number;
+  reads: number;
 }
 
 const cloneJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -504,6 +539,8 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
     projects,
     statsRows,
     upserts: 0,
+    patches: 0,
+    reads: 0,
     seedProject(projectId, userId) {
       if (!projects.has(projectId)) projects.set(projectId, { userId, isPublic: false, forcedPrivate: false, state: {} });
     },
@@ -517,6 +554,7 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
       if (row && row.status === 'live') rows.set(projectId, { ...row, status: 'suspended', updatedAt: Date.now() });
     },
     async get(projectId, userId) {
+      store.reads += 1;
       const row = rows.get(projectId);
       return row && row.userId === userId ? cloneJson(row) : null;
     },
@@ -561,10 +599,21 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
     },
     async patchIf(projectId, userId, expect, patch) {
       const row = rows.get(projectId);
-      if (!row || row.userId !== userId || row.status !== 'live' || row.slug !== expect.slug || row.assetKey !== expect.assetKey || row.publishedRev !== expect.publishedRev) return false;
-      rows.set(projectId, cloneJson(jsonbSafe({ ...row, snapshot: patch.snapshot, ...(patch.card ? { card: patch.card } : {}), ...(patch.safety ? { safety: patch.safety } : {}), updatedAt: Date.now() })));
-      store.upserts += 1;
+      if (!row || row.userId !== userId || row.status !== 'live' || row.slug !== expect.slug || row.assetKey !== expect.assetKey || row.updatedAt !== expect.updatedAt) return false;
+      rows.set(
+        projectId,
+        cloneJson(jsonbSafe({ ...row, snapshot: patch.snapshot, ...(patch.card ? { card: patch.card } : {}), ...(patch.safety ? { safety: patch.safety } : {}), updatedAt: Math.max(Date.now(), (row.updatedAt ?? 0) + 1) }))
+      );
+      store.patches += 1;
       return true;
+    },
+    async getMany(projectIds, userId) {
+      store.reads += 1;
+      return [...new Set(projectIds)].flatMap((id) => {
+        const row = rows.get(id);
+        const p = projects.get(id);
+        return row && row.userId === userId && p && p.userId === userId && !p.forcedPrivate ? [cloneJson(row)] : [];
+      });
     },
     async orphanKeys() {
       return [];

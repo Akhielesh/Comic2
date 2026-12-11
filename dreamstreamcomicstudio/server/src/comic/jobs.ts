@@ -24,7 +24,7 @@
 
 import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
 import { normalizeCoverBadge, normalizeKicker, RELEASE_LIMITS } from '../../../shared/comic/release/card.js';
-import { refuseSetDoc } from './sets/guard.js';
+import { refuseSetDoc, retitleAfterPatch } from './sets/guard.js';
 import { isMastheadPreset } from '../../../shared/comic/lettering/masthead.js';
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
@@ -7093,6 +7093,8 @@ function applyPatch(ctx: StudioContext, ops: unknown, opts: RunActionOptions): A
   commitAs(ctx, withLeadDrafted(ctx.session.doc, sanitized), originOf(opts));
   // Drawings adopted, added, starred or hidden are measured for free (style/measure.ts), never on a timer.
   measureAfter(ctx, sanitized);
+  // PUB-2: a renamed series re-points its issues' private series title (sets/guard.ts).
+  retitleAfterPatch(ctx, sanitized);
   return { status: 'done', message: `Saved ${plural(sanitized.length, 'change')}.` };
 }
 

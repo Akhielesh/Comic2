@@ -9,10 +9,16 @@
 //   - an issue's snapshot links to its series (`issueOf`) only when the series is at least as public as the issue.
 //
 // refreshSetsOf runs inside every server path that changes an issue's public state (publish, update, new link,
-// unpublish, the moderation takedown) and after every membership change — events, never a timer. It removes a dropped
-// issue's copied cover FIRST (so a held cover is gone even if the rest fails), rebuilds the cards from the live rows,
-// sets the series rating to the most grown-up issue's, and writes the series row and each issue's pointer only if that
-// row is still the publication it read (patchIf), so it never overwrites a newer publish. It takes no session lock.
+// unpublish, the moderation takedown) and after every membership change — events, never a timer. It reads every issue's
+// row in one batch (getMany), removes a dropped issue's copied cover FIRST (so a held cover is gone even if the rest
+// fails), rebuilds the cards from the live rows, copies only covers the page does not hold yet (a few at a time), sets
+// the series rating to the most grown-up issue's, and writes the series row and each issue's pointer only if that row
+// was not written since it was read (patchIf on updated_at), so it never overwrites a newer publish, a settings Update or
+// another refresh. It takes no session lock.
+//
+// What a pointer says is the series' PUBLISHED title (the words that passed the publish text gate when the series page
+// went out), never the series' live private title: renaming a series changes what readers see only when its page is
+// published again. An issue that leaves its series (removed, the series deleted) loses its pointer (dropSeriesLinks).
 
 import crypto from 'node:crypto';
 import { DEFAULT_FORMAT, DEFAULT_SETTINGS, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc.js';
@@ -35,6 +41,7 @@ import {
   buildView,
   HELD_MESSAGE,
   isLiveish,
+  mapLimit,
   mirrorOps,
   parsePublishRequest,
   publicationDeps,
@@ -66,6 +73,8 @@ const copyAssets = async (): Promise<CopyAssets> => {
   }
   return defaultAssets;
 };
+/** The doc store the series flows use outside a route (the refresh, the rename hook). */
+export const seriesDocStore = (): DocStore => docs();
 /** Tests: swap the doc store and the asset store the refresh uses; returns a restore function. */
 export function configureSeriesRefresh(next: { docs?: DocStore; assets?: CopyAssets }): () => void {
   const prev = overrides;
@@ -97,23 +106,54 @@ interface Listed {
   card: PublicSetMember;
 }
 
-/** The issues a series at `visibility` lists, in series order (the rule above), with their public cards. */
-async function listedMembers(userId: string, members: { projectId: string; n: number }[], visibility: 'unlisted' | 'public'): Promise<Listed[]> {
+/** How many covers (or pointers) one refresh copies (or writes) at once. */
+const PARALLEL = 4;
+
+/**
+ * The issues' publication rows, keyed by project: one batched read (getMany) where the store has it, else one read per
+ * issue (test doubles). Projects that are gone, another person's or held by moderation are left out. null when the read
+ * failed: a series page is never rebuilt from a read that did not happen (it keeps its last good list).
+ */
+async function memberRows(userId: string, ids: readonly string[]): Promise<Map<string, PublicationRow> | null> {
   const d = publicationDeps();
+  const out = new Map<string, PublicationRow>();
+  if (!ids.length) return out;
+  try {
+    if (d.store.getMany) {
+      for (const row of await d.store.getMany(ids, userId)) out.set(row.projectId, row);
+      return out;
+    }
+    for (const id of ids) {
+      const row = await d.store.get(id, userId);
+      if (!row) continue;
+      const flags = await d.store.projectFlags(id, userId);
+      if (flags.exists && !flags.forcedPrivate) out.set(id, row);
+    }
+    return out;
+  } catch (err) {
+    logger.warn('comic_series_member_read_failed', { message: (err as Error)?.message });
+    return null;
+  }
+}
+
+const issuesUnreadable = () =>
+  new PublishError('NOT_AVAILABLE', 'The issues couldn’t be read just now, so nothing changed. Try again in a moment.', { status: 503, code: 'NOT_AVAILABLE' });
+
+/** The issues a series at `visibility` lists, in series order (the rule above), with their public cards. */
+async function listedMembers(
+  userId: string,
+  members: { projectId: string; n: number }[],
+  visibility: 'unlisted' | 'public',
+  known?: Map<string, PublicationRow>
+): Promise<Listed[]> {
+  const rows = known ?? (await memberRows(userId, members.map((m) => m.projectId)));
+  if (!rows) throw issuesUnreadable();
   const out: Listed[] = [];
   for (const m of [...members].sort((a, b) => a.n - b.n)) {
-    let row: PublicationRow | null = null;
-    try {
-      row = await d.store.get(m.projectId, userId);
-    } catch (err) {
-      logger.warn('comic_series_member_read_failed', { message: (err as Error)?.message });
-      continue;
-    }
+    const row = rows.get(m.projectId);
     if (!row || !isLiveish(row) || row.status !== 'live' || !row.snapshot) continue;
     const rating = publicationRatingOf(row);
     if (!rating || !visibilityAtLeast(row.visibility, visibility)) continue;
-    const flags = await d.store.projectFlags(m.projectId, userId).catch(() => ({ exists: false, forcedPrivate: true }));
-    if (!flags.exists || flags.forcedPrivate) continue;
     const card = (row.card && (row.card as ShareCard).v === 1 ? row.card : null) as ShareCard | null;
     out.push({
       memberId: m.projectId,
@@ -132,24 +172,32 @@ async function listedMembers(userId: string, members: { projectId: string; n: nu
   return out;
 }
 
-/** Copy each listed issue's cover into the series' folder (an existing copy is reused). Returns the paths written. */
-async function copyCovers(assets: CopyAssets, assetKey: string, listed: Listed[]): Promise<string[]> {
-  const written: string[] = [];
-  for (const l of listed) {
+/**
+ * Copy each listed issue's cover into the series' folder, a few at a time. A copy the series page already holds (`have`:
+ * its name is fixed by the issue and the source, so the same name is the same picture) is not copied again. Returns
+ * every path the cards now name.
+ */
+async function copyCovers(assets: CopyAssets, assetKey: string, listed: Listed[], have: ReadonlySet<string> = new Set()): Promise<string[]> {
+  const named = await mapLimit(listed, PARALLEL, async (l): Promise<string | null> => {
     const src = coverSourceOf(l.row.snapshot);
-    if (!src || !src.path.startsWith(`pub/${l.row.assetKey}/`)) continue;
+    if (!src || !src.path.startsWith(`pub/${l.row.assetKey}/`)) return null;
     const dst = memberCoverPath(assetKey, l.memberId, src.path);
     try {
-      await assets.copyObject(src.path, dst);
-      written.push(dst);
+      if (!have.has(dst)) await assets.copyObject(src.path, dst);
       l.card.cover = { path: dst, ...(src.w ? { w: src.w } : {}), ...(src.h ? { h: src.h } : {}) };
+      return dst;
     } catch (err) {
       // A missing cover leaves the card without a picture; it is never left out of the series for that.
       logger.warn('comic_series_cover_copy_failed', { message: (err as Error)?.message });
+      return null;
     }
-  }
-  return written;
+  });
+  return named.filter((p): p is string => !!p);
 }
+
+/** The covers a live series page already holds under `assetKey`. */
+const coversHeld = (row: PublicationRow | null | undefined, assetKey: string): Set<string> =>
+  new Set((row?.snapshot?.series?.members || []).map((m) => m.cover?.path).filter((p): p is string => !!p && p.startsWith(`pub/${assetKey}/m/`)));
 
 /** The series' public list (snapshot.series). */
 const publicSeries = (listed: Listed[]): PublicSeries => ({ kind: 'series', count: listed.length, members: listed.map((l) => l.card) });
@@ -185,32 +233,61 @@ export function seriesSnapshot(doc: ComicDoc, listed: Listed[], meta: { publicat
   };
 }
 
+/** The series title a pointer prints: the title the live series page was published with (it passed the text gate). */
+const publishedSeriesTitle = (seriesRow: PublicationRow | null): string => cleanText(seriesRow?.snapshot?.brief?.title || '', 120) || 'Series';
+
 /** The pointer an issue's snapshot carries: only when the series is live and at least as public as the issue. */
-const pointerFor = (seriesRow: PublicationRow | null, seriesTitle: string, n: number, count: number, memberVisibility: string): PublicSeriesPointer | null =>
-  seriesRow && isLiveish(seriesRow) && seriesRow.status === 'live' && visibilityAtLeast(seriesRow.visibility, memberVisibility)
-    ? { slug: seriesRow.slug!, title: cleanText(seriesTitle, 120) || 'Series', n, count }
+const pointerFor = (seriesRow: PublicationRow | null, n: number, count: number, memberVisibility: string): PublicSeriesPointer | null =>
+  seriesRow && isLiveish(seriesRow) && seriesRow.status === 'live' && seriesRow.snapshot && visibilityAtLeast(seriesRow.visibility, memberVisibility)
+    ? { slug: seriesRow.slug!, title: publishedSeriesTitle(seriesRow), n, count }
     : null;
 
-/** Write each issue's `issueOf` pointer (or remove it), conditionally on the issue's own row. */
-async function writePointers(userId: string, members: { projectId: string; n: number }[], seriesRow: PublicationRow | null, seriesTitle: string, count: number): Promise<void> {
+/**
+ * Write each issue's `issueOf` pointer (or remove it), conditionally on the issue's own row, a few at a time. `known`
+ * holds rows already read in this refresh; a row that moved on since is read again once.
+ */
+async function writePointers(
+  userId: string,
+  members: { projectId: string; n: number }[],
+  seriesRow: PublicationRow | null,
+  count: number,
+  known?: Map<string, PublicationRow>
+): Promise<void> {
   const d = publicationDeps();
-  if (!d.store.patchIf) return;
-  for (const m of members) {
+  if (!d.store.patchIf || !members.length) return;
+  const rows = known ?? (await memberRows(userId, members.map((m) => m.projectId)));
+  if (!rows) return; // unreadable: the next change writes them
+  await mapLimit(members, PARALLEL, async (m) => {
+    let row: PublicationRow | null = rows.get(m.projectId) ?? null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const row = await d.store.get(m.projectId, userId).catch(() => null);
-      if (!row || !isLiveish(row) || row.status !== 'live' || !row.snapshot) break;
-      const want = pointerFor(seriesRow, seriesTitle, m.n, count, row.visibility);
+      if (!row || !isLiveish(row) || row.status !== 'live' || !row.snapshot) return;
+      const want = pointerFor(seriesRow, m.n, count, row.visibility);
       const have = readPublicPointer(row.snapshot.issueOf);
-      if (JSON.stringify(have) === JSON.stringify(want)) break;
+      if (JSON.stringify(have) === JSON.stringify(want)) return;
       const snapshot: ComicDoc = { ...row.snapshot };
       if (want) snapshot.issueOf = want;
       else delete snapshot.issueOf;
-      const ok = await d.store.patchIf(m.projectId, userId, { slug: row.slug, assetKey: row.assetKey, publishedRev: row.publishedRev }, { snapshot }).catch((err) => {
+      const ok = await d.store.patchIf!(m.projectId, userId, { slug: row.slug!, assetKey: row.assetKey!, updatedAt: row.updatedAt }, { snapshot }).catch((err) => {
         logger.warn('comic_series_pointer_failed', { message: (err as Error)?.message });
         return true; // give up quietly: the issue's next publish writes it
       });
-      if (ok) break;
+      if (ok) return;
+      row = await d.store.get(m.projectId, userId).catch(() => null);
     }
+  });
+}
+
+/** Issues that left their series (removed, or the series deleted): their public snapshots stop linking to it. */
+export async function dropSeriesLinks(projectIds: readonly string[], userId: string): Promise<void> {
+  try {
+    await writePointers(
+      userId,
+      projectIds.map((projectId) => ({ projectId, n: 1 })),
+      null,
+      0
+    );
+  } catch (err) {
+    logger.warn('comic_series_unlink_failed', { message: (err as Error)?.message });
   }
 }
 
@@ -228,23 +305,27 @@ export async function refreshSet(setId: string, userId: string): Promise<void> {
     }
     if (!isSetDoc(setDoc)) return;
     const members = setDoc.set!.members;
-    const title = setDoc.brief.title || 'Untitled series';
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const row = await d.store.get(setId, userId);
+      const rows = await memberRows(userId, members.map((m) => m.projectId));
+      // The issues could not be read: the page keeps its last good list until the next change.
+      if (!rows) return;
       if (!row || !isLiveish(row) || row.status !== 'live' || !row.snapshot || !d.store.patchIf) {
         // No live series page: no issue may point at it.
-        await writePointers(userId, members, null, title, 0);
+        await writePointers(userId, members, null, 0, rows);
         return;
       }
       const assets = await copyAssets();
-      const listed = await listedMembers(userId, members, row.visibility);
+      const listed = await listedMembers(userId, members, row.visibility, rows);
       // A dropped issue's cover (held, unpublished, removed, less public) goes FIRST: a held cover never stays up
       // because a later step failed.
       const goneFirst = (row.snapshot.series?.members || [])
         .map((m) => m.cover?.path)
-        .filter((p): p is string => !!p && !listed.some((l) => p.startsWith(memberCoverPrefix(row.assetKey, l.memberId))));
+        .filter((p): p is string => !!p && !listed.some((l) => p.startsWith(memberCoverPrefix(row.assetKey!, l.memberId))));
       if (goneFirst.length) await assets.remove(goneFirst).catch((err) => logger.warn('comic_series_cover_remove_failed', { message: (err as Error)?.message }));
-      const written = await copyCovers(assets, row.assetKey, listed);
+      const held = coversHeld(row, row.assetKey!);
+      for (const p of goneFirst) held.delete(p);
+      const written = await copyCovers(assets, row.assetKey!, listed, held);
       const snapshot = seriesSnapshot(setDoc, listed, { publicationId: String(row.snapshot.id || row.id || 'publication'), publishedAt: row.publishedAt ?? d.now(), rev: row.publishedRev });
       // The series keeps the text it was published with (it passed the gate then): only the list and cover change.
       snapshot.brief = row.snapshot.brief;
@@ -256,9 +337,9 @@ export async function refreshSet(setId: string, userId: string): Promise<void> {
       else delete card.coverUrl;
       const safety = { ...row.safety, ...(rating ? { rating } : {}) };
       if (!rating) delete safety.rating;
-      const ok = await d.store.patchIf(setId, userId, { slug: row.slug, assetKey: row.assetKey, publishedRev: row.publishedRev }, { snapshot, card, safety });
+      const ok = await d.store.patchIf(setId, userId, { slug: row.slug!, assetKey: row.assetKey!, updatedAt: row.updatedAt }, { snapshot, card, safety });
       if (!ok) {
-        if (written.length) logger.info('comic_series_refresh_raced', { setId });
+        logger.info('comic_series_refresh_raced', { setId });
         continue;
       }
       // Copies the new list no longer names (an issue's cover that changed) go now.
@@ -280,7 +361,7 @@ export async function refreshSet(setId: string, userId: string): Promise<void> {
       } catch (err) {
         logger.warn('comic_publication_mirror_failed', { projectId: setId, message: (err as Error)?.message });
       }
-      await writePointers(userId, members, row, title, listed.length);
+      await writePointers(userId, members, row, listed.length, rows);
       return;
     }
   } catch (err) {
@@ -305,7 +386,7 @@ export async function refreshSetsOf(projectId: string, userId: string, doc?: Com
   const pointer = seriesOf(current);
   if (pointer) return refreshSet(pointer.setId, userId);
   // Not in a series (any more): its own snapshot never keeps a link to one.
-  await writePointers(userId, [{ projectId, n: 1 }], null, '', 0);
+  await dropSeriesLinks([projectId], userId);
 }
 
 // ── Readiness and publish ───────────────────────────────────────────────────
@@ -372,7 +453,8 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
     const assetKey = fresh ? d.newAssetKey() : live!.assetKey;
     const publicationId = existing?.id || crypto.randomUUID();
     const assets = { copyObject: ctx.assets.copyObject.bind(ctx.assets), remove: ctx.assets.remove.bind(ctx.assets) };
-    const written = await copyCovers(assets, assetKey, listed);
+    // An Update under the same key reuses the covers the page already holds (their names are fixed by issue and source).
+    const written = await copyCovers(assets, assetKey, listed, fresh ? undefined : coversHeld(live, assetKey));
     const snapshot = seriesSnapshot(doc, listed, { publicationId, publishedAt: now, rev: doc.rev });
     const rating = maxRating(listed.map((l) => l.card.rating));
     const showCreator = youngCreatorOf(ctx.caps) ? false : req.showCreator ?? existing?.showCreator ?? PUBLISH_DEFAULTS.showCreator;
@@ -446,7 +528,7 @@ export async function publishSeries(ctx: StudioContext, rawReq: PublishRequest):
     }
     const ops = mirrorOps(ctx.session.doc, row);
     if (ops.length) ctx.session.commit(ops, { origin: 'job', label: 'Publish' });
-    await writePointers(ctx.userId, doc.set!.members, row, doc.brief.title || 'Untitled series', listed.length);
+    await writePointers(ctx.userId, doc.set!.members, row, listed.length);
     logger.info('comic_series_published', { projectId: ctx.projectId, visibility: row.visibility, issues: listed.length, update: !!live });
     return { view: await buildView(ctx, ctx.session.doc, row, { stats: false }), blockers: [], firstTime: !live };
   });

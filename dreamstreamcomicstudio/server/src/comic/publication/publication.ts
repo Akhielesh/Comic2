@@ -1533,7 +1533,7 @@ export const assistantNotice = (text: string, tone: 'success' | 'info' | 'warn' 
 export { ogUrlOf, isLiveish };
 
 // ── PUB-2: what the series module (sets/refresh.ts) shares with the publish flow ──
-export { deps as publicationDeps, buildView, mirrorOps, pubPathsOfCard, withLock, listingOf, coverUrlPath, HELD_MESSAGE, refuseIfHeldMeanwhile };
+export { deps as publicationDeps, buildView, mirrorOps, pubPathsOfCard, withLock, listingOf, coverUrlPath, HELD_MESSAGE, refuseIfHeldMeanwhile, mapLimit };
 
 /**
  * After a comic's public state changed (publish, update, new link, unpublish, a takedown): its series page and its own
