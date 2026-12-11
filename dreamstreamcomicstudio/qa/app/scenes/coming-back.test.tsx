@@ -18,17 +18,19 @@ afterEach(() => {
 });
 
 describe('coming-back scene', () => {
-  it('is one <main>, still until a press', () => {
+  it('is one <main>, still until a press', async () => {
     const { container } = render(<scene.Scene />);
     expect(scene.id).toBe('coming-back');
     expect(container.querySelectorAll('main')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Put the phone down' })).toBeDisabled();
+    // The controls appear with the comic, already in their state (nothing turns on after the page loaded).
+    expect(await screen.findByRole('button', { name: 'Put the phone down' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Pick it up again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send the sample message' })).toBeEnabled();
   });
 
   it('put down mid-reply, picked up: one quiet catch-up, no error, the reply and the page, one away line', async () => {
     render(<scene.Scene />);
-    const send = screen.getByRole('button', { name: 'Send the sample message' });
+    const send = await screen.findByRole('button', { name: 'Send the sample message' });
     await waitFor(() => expect(send).toBeEnabled());
     fireEvent.click(send);
     await waitFor(() => expect(screen.getByText(/On it —/)).toBeTruthy(), { timeout: 3000 });

@@ -305,17 +305,21 @@ function ComingBackScene() {
             Send the message, put the phone down while the reply streams, then pick it up: one quiet catch-up, no error, and a line that says what changed.
           </p>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" disabled={sent || !loaded} onClick={send}>
-            Send the sample message
-          </Button>
-          <Button variant="outline" size="sm" disabled={!sent || phase !== 'here'} onClick={away}>
-            Put the phone down
-          </Button>
-          <Button variant="outline" size="sm" disabled={phase !== 'away'} onClick={back}>
-            Pick it up again
-          </Button>
-        </div>
+        {/* The controls appear with the comic, already in their state: a button that only turned on once the comic
+            opened would fade in after the page loaded, which reduced motion forbids (the layout smoke checks it). */}
+        {loaded ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={sent} onClick={send}>
+              Send the sample message
+            </Button>
+            <Button variant="outline" size="sm" disabled={!sent || phase !== 'here'} onClick={away}>
+              Put the phone down
+            </Button>
+            <Button variant="outline" size="sm" disabled={phase !== 'away'} onClick={back}>
+              Pick it up again
+            </Button>
+          </div>
+        ) : null}
         <p aria-live="polite" data-qa-coming-back="" className={cn('m-0 min-w-0 text-[length:var(--ds-text-xs)] [overflow-wrap:anywhere]', MUTED)}>
           {`What the studio asked for: ${summary}`}
         </p>
