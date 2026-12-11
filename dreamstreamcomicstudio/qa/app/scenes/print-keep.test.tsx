@@ -1,5 +1,6 @@
-// The `print-keep` QA scene (PUB-4): each view is one page with exactly one <main>, opens what it names and reaches no
-// network.
+// The `print-keep` QA scene (PUB-4): each view is one page with exactly one <main> that stays in the accessibility tree
+// (the panel is laid out in the page, so the layout smoke measures it), `&sheet=1` opens the real sheet, and nothing
+// reaches the network.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
@@ -25,9 +26,21 @@ describe('print-keep QA scene', () => {
       at(view);
       render(<scene.Scene />);
       await flush();
-      // The open sheet is modal (the page behind it is hidden from assistive tech), so count the landmark in the DOM.
+      // The panel sits in the page, so the page keeps its one landmark for assistive tech (and for the layout smoke).
+      expect(screen.getAllByRole('main')).toHaveLength(1);
+      expect(document.querySelector('[data-part="print-keep-panel"] [data-part="print-footer"]')).toBeTruthy();
+      expect(document.querySelector('[data-part="print-keep"]')).toBeNull();
+      cleanup();
+    }
+    // &sheet=1: the real sheet, open (modal), and the only panel on the page.
+    for (const view of ['&sheet=1', '&sheet=1&view=reader']) {
+      at(view);
+      render(<scene.Scene />);
+      await flush();
       expect(document.querySelectorAll('main')).toHaveLength(1);
       expect(document.querySelector('[data-part="print-keep"]')).toBeTruthy();
+      expect(document.querySelector('[data-part="print-keep-panel"]')).toBeNull();
+      expect(document.querySelectorAll('[data-part="print-footer"]')).toHaveLength(1);
       cleanup();
     }
     at('&view=extras');

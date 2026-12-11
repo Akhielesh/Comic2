@@ -313,7 +313,8 @@ export const PrintKeepPanel: React.FC<PrintKeepProps & { onClose?: () => void; w
             </button>
           )}
           <Collapse open={checks || !!p.wide} id="print-preflight">
-            <ul className="m-0 max-h-64 list-none space-y-1 overflow-y-auto p-0" aria-label="Each page as it will print">
+            {/* A long book scrolls inside this list: it takes a Tab stop of its own so the arrow keys can scroll it. */}
+            <ul tabIndex={0} className={cn('m-0 max-h-64 list-none space-y-1 overflow-y-auto p-0', FOCUS_RING, RADIUS_CONTROL)} aria-label="Each page as it will print">
               {summary.rows.map((r) => (
                 <li key={r.n} className={cn('border border-[var(--ds-hairline-soft)] px-3 py-2', RADIUS_CONTROL)}>
                   <h4 className="m-0 text-[13px] font-semibold text-[var(--ds-ink)]">Page {r.n}</h4>

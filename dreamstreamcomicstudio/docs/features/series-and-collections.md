@@ -226,7 +226,9 @@ first. The listing row carries `state.setKind`, `setCount` and `setMembers` (slu
 every mirror, so a forged value never survives a publish.
 
 **Readers.** `/c/<collection>` is the collection page (`reader/sets/CollectionPage.tsx`): the cover with its masthead,
-issue line and cover lines in the wrapper's face, then the contents (number, title, page it starts on, rating), the
+issue line and cover lines in the wrapper's face (`sets/CollectionCover.tsx`; the light masthead sits on the soft dark
+band whenever its lettering has no outline of its own, so a magazine nameplate still reads over a pale cover or the
+paper gutter between covers), then the contents (number, title, page it starts on, rating), the
 editor's note ("From the editor" in a magazine), and Start reading; a treasury adds "This book belongs to". Each story
 opens in its own reader at `/c/<story>?in=<collection>`: `in` is taken out of the address bar at once (a copied story
 link never carries a family shelf) and kept in that history entry's state, so a reload, a tab the browser discarded and

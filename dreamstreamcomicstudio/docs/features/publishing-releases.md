@@ -467,7 +467,9 @@ draws its own part; "Change the Extras"), the PUB-4 block in `components/comicst
 page's "Note for readers" saves up to 280 letters and clears when emptied), the storyboard order test, the undo property
 test and the history table.
 QA scene `print-keep` (`qa/app/scenes/print-keep.tsx`: the owner's sheet on each tile, kids, a reader, the Extras row),
-measured by the layout smoke at every width. Gallery: "Print & keep" (`share/PrintGallery.tsx`: the sheet for the owner
+measured by the layout smoke at every width: the default view lays the sheet's panel out in the page, as the sheet does at
+that width, and `&sheet=1` opens the real modal sheet. The per-page list in the preflight is a focusable scroll region
+("Each page as it will print"), so a keyboard can scroll it. Gallery: "Print & keep" (`share/PrintGallery.tsx`: the sheet for the owner
 and a reader, the Extras row and the Extras plates).
 
 ## Left out on purpose

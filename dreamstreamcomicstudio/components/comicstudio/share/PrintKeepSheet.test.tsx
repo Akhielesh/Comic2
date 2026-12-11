@@ -71,6 +71,8 @@ describe('the preflight', () => {
     expect(screen.getByRole('heading', { name: /Check each page/ })).toBeTruthy();
     expect(screen.getAllByText(EDGE_WORD)).toHaveLength(1);
     expect(screen.getByText('1 page needs a look')).toBeTruthy();
+    // The list scrolls inside a long book, so the keyboard can reach it to scroll it (a Tab stop of its own).
+    expect(screen.getByRole('list', { name: 'Each page as it will print' })).toHaveAttribute('tabindex', '0');
   });
 
   it('a reader hears lettering near the edge as a fact (they can’t move it), never the owner’s instruction', () => {

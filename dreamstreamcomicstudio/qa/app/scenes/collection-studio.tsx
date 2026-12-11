@@ -11,7 +11,8 @@
 // the covers are the app's own sample art. Synthetic comics only.
 
 import React from 'react';
-import { CANVAS_BG } from '../../../components/chat/studioDesign';
+import { CANVAS_BG, INK } from '../../../components/chat/studioDesign';
+import { cn } from '../../../lib/utils';
 import { createEmptyDoc, type ComicDoc } from '../../../shared/comic/doc';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { SAMPLE_COVER_URL } from '../../../components/comicstudio/library/sampleArt';
@@ -100,7 +101,7 @@ const Scene: React.FC = () => {
   if (view === 'page') return <CollectionPage doc={pageDoc()} urls={{}} slug={SLUG('C')} rating="PG" kindLabel="Magazine" />;
   if (view === 'shelves') {
     return (
-      <main className="min-h-screen px-4 py-6 sm:px-6" style={{ background: CANVAS_BG }} data-qa-scene="collection-shelves">
+      <main className={cn('min-h-screen px-4 py-6 sm:px-6', CANVAS_BG, INK)} data-qa-scene="collection-shelves">
         <h1 className="m-0 mb-4 text-[20px] font-semibold text-[var(--ds-ink)]">Library</h1>
         <SetShelves load={loadShelves} />
       </main>

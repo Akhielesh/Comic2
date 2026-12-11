@@ -41,6 +41,9 @@ export const CollectionCover: React.FC<CollectionCoverProps> = ({ wrapper, cover
   const shown = covers.filter((c): c is string => !!c);
   const rects = image ? [] : mosaicRects(layout, shown.length);
   const stroke = title.textStroke ? `${Math.max(0.5, title.textStroke.width * 6)}px ${title.textStroke.color}` : undefined;
+  // The masthead's light letters sit over the stories' covers and the paper gutters between them: a title with no outline
+  // of its own (the magazine's serif nameplate) gets the soft dark band too, so it reads on any cover and any gutter.
+  const band = !!preset.band || !title.textStroke;
   const lettering: React.CSSProperties = {
     fontFamily: `"${family}", ${title.font === 'kalam' ? 'cursive' : 'sans-serif'}`,
     fontWeight: title.weight,
@@ -72,7 +75,7 @@ export const CollectionCover: React.FC<CollectionCoverProps> = ({ wrapper, cover
           />
         ))
       )}
-      {preset.band && <div aria-hidden className="absolute inset-x-0 top-0 h-[24%]" style={{ background: `linear-gradient(${COVER_INKS.band}, transparent)` }} />}
+      {band && <div aria-hidden className="absolute inset-x-0 top-0 h-[24%]" style={{ background: `linear-gradient(${COVER_INKS.band}, transparent)` }} />}
       <div className="absolute inset-x-[5%] top-[3%] text-center" aria-hidden={!!alt}>
         {issueLine && (
           <p className="m-0 truncate" style={{ fontFamily: `"${kicker}", sans-serif`, fontWeight: 700, color: preset.kicker.textColor, fontSize: '4.2cqw', WebkitTextStroke: preset.kicker.textStroke ? `1px ${preset.kicker.textStroke.color}` : undefined, paintOrder: 'stroke fill' }}>
