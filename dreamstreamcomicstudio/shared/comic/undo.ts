@@ -14,6 +14,7 @@
 // Pro Edit (PE-0): `motion` and `page_motion` (ops.ts PRO_EDIT_OPS) are inverted exactly from day one; their inverses
 // are the same two ops. While PRO_EDIT_OPS_PATCHABLE is off, isUndoable says false for a batch holding one.
 
+import { invertCollectionPatch } from './release/collection.js';
 import { legacyIssueDismissed } from './reviewNotes.js';
 import {
   bookOf,
@@ -248,6 +249,8 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       return [{ op: 'cover', patch: prevValues(doc.cover, op.patch, ['render']) }];
     case 'release':
       return [{ op: 'release', card: doc.release?.card ?? null }];
+    case 'collection':
+      return [{ op: 'collection', patch: invertCollectionPatch(doc.set, op.patch) }];
     case 'note_add':
       return [{ op: 'brief', patch: { notes: doc.brief.notes } }];
     case 'plan_status':
@@ -578,6 +581,7 @@ const LABELS: Partial<Record<DocOp['op'], [string, string?]>> = {
   balloon: ['move a balloon', 'move {n} balloons'],
   cover: ['edit the cover'],
   release: ['change the link card'],
+  collection: ['change the collection'],
   plan_status: ['change the plan status'],
   letter_style: ['change the lettering style'],
   pages_reorder: ['reorder pages'],

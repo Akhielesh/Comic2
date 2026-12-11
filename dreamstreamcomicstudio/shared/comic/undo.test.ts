@@ -129,7 +129,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Page designs (LAY-4): the book's paper, margins, words outside the art, type and furniture ---
     'page_design',
     // --- Releases (PUB-1): the link card's design ---
-    'release'
+    'release',
+    // --- Collections (PUB-3): a collection's design (a no-op on these comics: none is a collection) ---
+    'collection'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -176,6 +178,8 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
       return chance(0.25)
         ? { op: 'release', card: null }
         : { op: 'release', card: { template: pick(['poster', 'panel', 'quote', 'peek'] as const), line: `L${step}`, tone: pick(['paper', 'ink'] as const) } };
+    case 'collection':
+      return { op: 'collection', patch: chance(0.5) ? { masthead: `M${step}`, wrapper: pick(['zine', 'treasury'] as const) } : { masthead: null, family: chance(0.5) } };
     case 'plan_status':
       return { op: 'plan_status', status: pick(['none', 'draft', 'approved'] as const) };
     case 'character':
@@ -527,7 +531,9 @@ describe('inverseOps (contract §6)', () => {
         }
       }], 1);
     // The third is a printed book (no handmade photos), so the ops a handmade book refuses (a page design, LAY-4) run too.
-    const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4())), withLookSeed(sampleV5())];
+    // The third also carries a collection's set (PUB-3), so a `collection` op changes it (and only it) and undoes exactly.
+    const asCollection = (d: ComicDoc): ComicDoc => ({ ...d, set: { v: 1, kind: 'collection', members: [{ projectId: 'story-1', n: 1 }], masthead: 'Seed' } });
+    const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4())), asCollection(withLookSeed(sampleV5()))];
     let checked = 0;
     let effective = 0;
     const kinds = new Set<string>();

@@ -15,8 +15,11 @@ export interface ComicWorkSummary {
   finished: FinishedWork[];
   /** Where the comic stands (stage.ts): counts and keys only. Absent in summaries written before stages. */
   stage?: StageFacts;
-  /** PUB-2: this comic is a series (how many issues it holds). Absent on every comic. */
-  set?: { kind: 'series'; count: number };
+  /**
+   * PUB-2/PUB-3: this comic is a series or a collection (how many issues or stories it holds; a family shelf says so).
+   * Absent on every comic.
+   */
+  set?: { kind: 'series' | 'collection'; count: number; family?: true };
   /** PUB-2: this comic is issue `n` of the series `setId`. Absent on every comic not in one. */
   series?: { setId: string; n: number };
 }
@@ -30,7 +33,9 @@ const SAFE_SET_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export function readSetFacts(summary: { set?: unknown; series?: unknown } | null | undefined): Pick<ComicWorkSummary, 'set' | 'series'> {
   const out: Pick<ComicWorkSummary, 'set' | 'series'> = {};
   const set = summary?.set as { kind?: unknown; count?: unknown } | undefined;
-  if (set && set.kind === 'series' && Number.isInteger(set.count) && (set.count as number) >= 0 && (set.count as number) <= 100) out.set = { kind: 'series', count: set.count as number };
+  if (set && (set.kind === 'series' || set.kind === 'collection') && Number.isInteger(set.count) && (set.count as number) >= 0 && (set.count as number) <= 100) {
+    out.set = { kind: set.kind, count: set.count as number, ...(set.kind === 'collection' && (set as { family?: unknown }).family === true ? { family: true as const } : {}) };
+  }
   const series = summary?.series as { setId?: unknown; n?: unknown } | undefined;
   if (series && typeof series.setId === 'string' && SAFE_SET_ID.test(series.setId) && Number.isInteger(series.n) && (series.n as number) >= 1 && (series.n as number) <= 100) {
     out.series = { setId: series.setId, n: series.n as number };
@@ -80,13 +85,13 @@ export function summarizeComicWork(doc: ComicDoc): ComicWorkSummary {
   if (planAt && doc.pages.length) finished.push({ kind: 'plan', at: planAt });
 
   const need = needsYouOf(doc)?.why ?? (doc.directorDraft?.status === 'interrupted' ? 'interrupted' : doc.directorDraft?.status === 'review' && doc.planStatus === 'draft' ? 'plan' : null);
-  const pointer = doc.memberOf?.[0];
+  const pointer = doc.memberOf?.find((p) => p.kind === 'series');
   return {
     v: 1, attention: need ?? (renderFailed ? 'render_failed' : null),
     working: anyRenderBusy(doc) || doc.directorDraft?.status === 'planning',
     finished: finished.sort((a, b) => b.at - a.at),
     // A series has no stages of its own (nothing is drawn in it): its card reads its issues instead.
-    ...(doc.set ? { set: { kind: 'series' as const, count: doc.set.members.length } } : { stage: stageFacts(doc) }),
+    ...(doc.set ? { set: { kind: doc.set.kind, count: doc.set.members.length, ...(doc.set.family ? { family: true as const } : {}) } } : { stage: stageFacts(doc) }),
     ...(pointer ? { series: { setId: pointer.setId, n: pointer.n } } : {})
   };
 }

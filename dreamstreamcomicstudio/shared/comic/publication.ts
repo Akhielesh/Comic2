@@ -115,7 +115,17 @@ export interface PublishReadiness {
    * PUB-2: a series page's issues: how many would be listed at the asked visibility (live, at least as public as the
    * series), and how many the series holds. Present only for a series.
    */
-  series?: { listed: number; total: number };
+  series?: {
+    listed: number;
+    total: number;
+    /**
+     * PUB-3: a collection's stories (owner-only view): whether each is listed at the asked visibility, and why not
+     * ('unpublished', 'less_public' than the collection, 'held' by moderation, 'unrated' not checked yet), with its rating.
+     */
+    stories?: Array<{ projectId: string; state: 'listed' | 'unpublished' | 'less_public' | 'held' | 'unrated'; rating?: 'G' | 'PG' | 'PG-13'; title?: string }>;
+    /** PUB-3: a family shelf is published by link only, whatever is asked. */
+    family?: true;
+  };
 }
 export interface PublicationOwnerView {
   visibility: Visibility;

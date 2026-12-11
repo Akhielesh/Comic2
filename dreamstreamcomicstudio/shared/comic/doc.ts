@@ -55,6 +55,7 @@ import {
   type SeriesPointer
 } from './release/set.js';
 import type { ReleaseLookCard } from './release/look.js';
+import type { CollectionCard } from './release/collection.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -1922,7 +1923,9 @@ export type Card =
   // Releases (PUB-1): the Director's design_release change to the cover look and the link card, with Undo.
   | ReleaseLookCard
   // Series (PUB-2): the Director's start_next_issue / add_to_series card, one free tap.
-  | NextIssueCard;
+  | NextIssueCard
+  // Collections (PUB-3): the Director's make_collection card (stories, wrapper, masthead ideas), one free tap.
+  | CollectionCard;
 
 /** One page's layout as a layout change left it (numbers, catalog ids and the page's own row sentence). */
 export interface LayoutSnapshot {
@@ -2136,9 +2139,15 @@ export interface ComicDoc {
   handmade?: HandmadeBook;
   /** PUB-1: how the comic is released (the link card's design). Owner-only; the server draws the card from it. */
   release?: ReleaseState;
-  /** PUB-2: a series project's membership (server-written; its pages stay []). Absent on every comic. */
+  /**
+   * PUB-2/PUB-3: a series' or a collection's membership (server-written; its pages stay []) and a collection's design (the
+   * `collection` op). Absent on every comic.
+   */
   set?: ComicSet;
-  /** PUB-2: the series this issue belongs to (server-written; at most one). Private: the snapshot gets a public pointer. */
+  /**
+   * PUB-2/PUB-3: the sets this comic belongs to (server-written; at most one series and eight collections). Private: an
+   * issue's snapshot gets a public pointer to its series; a collection's stories carry none.
+   */
   memberOf?: SeriesPointer[];
   /** PUB-2, PUBLIC SNAPSHOTS ONLY: a series page's issue cards (sets/publish.ts). Never on a live doc. */
   series?: PublicSeries;

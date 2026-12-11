@@ -176,6 +176,13 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // A collection card (PUB-3): one free tap makes the collection; the next turn settles it.
+  {
+    type: 'collection',
+    card: { type: 'collection', id: 'k_coll', stories: [{ projectId: 'p1', title: 'Dragon Days' }], wrapper: 'magazine', mastheads: ['Dragon Days & More'] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
   // Same hand: page 1 missed the drawings in Exactly; Keep going (the server stamps style.pilot 'kept') settles it.
   {
     type: 'style_check',

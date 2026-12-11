@@ -203,6 +203,8 @@ export const publishableText = (doc: ComicDoc, langs?: string[]): string => {
   parts.push(str(doc.cover.kicker), doc.cover.badge?.kind === 'text' ? str(doc.cover.badge.text) : '', str(doc.release?.card?.line));
   // PUB-2: a series issue's "Previously…" plate. Pushed only when there is one, so every other doc keeps its exact text.
   if (doc.book?.previously?.on && doc.book.previously.text) parts.push(str(doc.book.previously.text));
+  // PUB-3: a collection's own words (its masthead, issue line and editor's note), only when it has them.
+  if (doc.set?.kind === 'collection') for (const w of [doc.set.masthead, doc.set.issueLine, doc.set.note]) if (w) parts.push(str(w));
   const editions = i18nOf(doc).editions;
   for (const lang of [...(langs || [])].sort()) {
     const e = editions[lang];

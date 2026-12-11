@@ -153,6 +153,7 @@ import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from '
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
 import { normalizeReleaseCard, type ReleaseCard } from './release/card.js';
 import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, type SeriesPointer } from './release/set.js';
+import { applyCollectionPatch, type CollectionPatch } from './release/collection.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
@@ -209,6 +210,11 @@ export type DocOp =
   | { op: 'cover'; patch: Partial<Omit<Cover, 'render'>> }
   /** PUB-1: the link card's design (release/card.ts); null clears it (back to today's Cover card). Free. */
   | { op: 'release'; card: ReleaseCard | null }
+  /**
+   * PUB-3: a collection's own design (release/collection.ts): wrapper, family shelf, masthead, issue line, editor's note,
+   * cover and hidden cover lines. Never its stories (server-only `set`). A no-op on anything but a collection. Free.
+   */
+  | { op: 'collection'; patch: CollectionPatch }
   | { op: 'plan_status'; status: ComicDoc['planStatus'] }
   /** Append a message (or replace it when the id already exists). */
   | { op: 'message'; msg: Msg }
@@ -618,6 +624,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   'place_remove', 'page', 'panel', 'line', 'balloons', 'balloon', 'cover', 'plan_status',
   // --- PUB-1: the link card's design (server/src/comic/sanitize/release.ts) ---
   'release',
+  // --- PUB-3: a collection's design (server/src/comic/sanitize/collection.ts) ---
+  'collection',
   // v5
   'letter_style', 'line_style', 'line_move',
   'pages_reorder', 'page_insert', 'page_duplicate', 'page_delete', 'page_restore', 'book', 'reader',
@@ -2373,6 +2381,10 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       // null), never to a stored null.
       for (const k of ['kicker', 'badge', 'source', 'titleStyle'] as const) if (cover[k] === null || (k in cover && cover[k] === undefined)) delete cover[k];
       return { ...doc, cover };
+    }
+    case 'collection': {
+      const set = applyCollectionPatch(doc.set, op.patch);
+      return set === doc.set || !set ? doc : { ...doc, set };
     }
     case 'release': {
       if (op.card === null) {

@@ -494,7 +494,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
       return publishComic(doc.id, request);
     });
   // A first publish (never live before) ends on the published moment.
-  const seriesPointer = doc?.memberOf?.[0];
+  const seriesPointer = doc?.memberOf?.find((p) => p.kind === 'series');
   const publish = (request: PublishRequest) => {
     const first = !published && !view?.slug;
     void publishSaved(request).then((ok) => {

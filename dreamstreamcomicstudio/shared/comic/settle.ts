@@ -328,6 +328,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
   release_look: { kind: 'status', settles: 'moved past (its Undo stays while the comic still has the look it made; its line names the look)' },
   next_issue: { kind: 'status', settles: 'moved past (its one free tap starts the next issue or makes the series; its line says which)' },
+  collection: { kind: 'status', settles: 'moved past (its one free tap makes the collection and opens it; its line names the stories)' },
   style_check: {
     kind: 'question',
     settles: 'Keep going (page 1 kept), page 1 drawn again and passing with nothing left waiting, End plan, a newer Style check, or moved past once decided',
@@ -609,6 +610,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'layout_change':
     case 'release_look':
     case 'next_issue':
+    case 'collection':
       return passed ? settled('passed') : LIVE;
     default: {
       // Every card type the doc can store has a rule above: a new one does not compile until it gets one here (and in
@@ -1236,6 +1238,9 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'next_issue':
       // PUB-2: the series card's one tap, in its own words.
       return { text: card.mode === 'series' ? 'Series · make it a series' : `Series · ${nextIssueCardLabel(card).toLowerCase()}`, tone: 'plain' };
+    case 'collection':
+      // PUB-3: the collection card: how many stories it offered (titles stay on the card).
+      return { text: `Collection · ${card.stories.length} ${card.stories.length === 1 ? 'story' : 'stories'}`, tone: 'plain' };
     case 'release_look': {
       // The look it made, in catalog words (template, preset) and the person's own short lines.
       const words = releaseLookWords(normalizeReleaseLook(card.after));
