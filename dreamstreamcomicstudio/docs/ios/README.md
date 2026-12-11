@@ -42,6 +42,9 @@ These are product rules, not web details. An iOS build that breaks one does not 
   `comicPublication.ts`, `comicI18n.ts` and `comicHistory.ts` beside it. Read-only share links resolve through
   `/api/shares/token`. Published comics are served to everyone by the `comics-edge` Worker and `api-proxy/src/publicComic.ts`.
   There is no OpenAPI description yet; the route files and their tests (`*.routes.test.ts`) are the contract.
+- **Catching up on return:** `GET /api/comic/projects/:id?since=<rev>` answers `{unchanged: true, rev, caps, live}`
+  when the comic has not moved past the revision you hold, so a return to the foreground costs one small read; any
+  other answer is the full project, as before. Read it once on return, never on a timer.
 - **Comic documents:** the shapes are in `shared/comic/doc.ts` and its neighbours. Treat unknown fields as opaque and
   send back what you received: the web app adds fields often, and older comics lack newer ones.
 

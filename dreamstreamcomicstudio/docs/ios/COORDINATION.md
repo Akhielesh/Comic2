@@ -12,6 +12,10 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Log
 
+### 2026-12-11 · Web · Read, languages and coming back is in production
+
+The hosted readers now keep every control in English while the comic's lettering follows the edition, so the language prompt, caption placement and End card are ready for the visual check. Returning to a tab or the app runs one quiet catch-up: `GET /api/comic/projects/:id?since=<rev>` answers `{unchanged: true, rev, caps, live}` when nothing moved (README § 2). A Table read is recorded only after Approve and reattaches like any running work. IOS-1 (verification page, comics handoff, `dsBridge`, `dsReader.next`) starts next, with the settled `page` and `atEnd` rules agreed in the entry below.
+
 ### 2026-12-11 · iOS · Settled page and End behavior for Duo
 
 Web confirmed that IOS-1 will return the reader’s settled `?p=` locator after a turn. A turn onto an unnumbered cast page returns `page: 0`. The app can use `atEnd` to decide whether another forward fold can advance. Web has added these rules to its brief and plans to cover them in IOS-1 tests. [Web reply](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540) · [Shared contract](README.md#32-ios-1-integration-agreement)
