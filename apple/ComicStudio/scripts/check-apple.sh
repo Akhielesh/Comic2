@@ -62,7 +62,7 @@ from pathlib import Path
 exported, destination = map(Path, sys.argv[1:])
 destination.mkdir(parents=True, exist_ok=True)
 manifest = json.loads((exported / "manifest.json").read_text())
-expected = {"local-editor", "local-reader", "published-reader"}
+expected = {"public-library", "local-editor", "local-reader", "published-reader", "focused-page"}
 saved = set()
 for test in manifest:
     for attachment in test.get("attachments", []):
@@ -84,8 +84,8 @@ test_iphone() {
     -resultBundlePath "$result" -only-testing:ComicStudioUITests test
   xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
 import json, sys
-if json.load(sys.stdin)["passedTests"] < 5:
-    sys.exit("The iPhone UI suite must pass all five reader and local creation tests.")
+if json.load(sys.stdin)["passedTests"] < 6:
+    sys.exit("The iPhone UI suite must pass all six library, reader and local creation tests.")
 '
   if [[ -n "${COMIC_SCREENSHOTS_DIR:-}" ]]; then
     export_screenshots "$result" "$COMIC_SCREENSHOTS_DIR"

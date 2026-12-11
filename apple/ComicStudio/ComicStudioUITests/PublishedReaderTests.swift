@@ -3,6 +3,21 @@ import XCTest
 
 final class PublishedReaderTests: XCTestCase {
     @MainActor
+    func testPublicLibraryFeaturedCover() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        library.tap()
+        let feature = app.buttons["library.featured"]
+        XCTAssertTrue(feature.waitForExistence(timeout: 30), "The public catalog must load a featured Studio Original.")
+        XCTAssertTrue(feature.isHittable)
+        attachDesignScreenshot(app, named: "public-library")
+    }
+
+    @MainActor
     func testHindiDeepLinkPageNavigationAndEditionSwitch() throws {
         continueAfterFailure = false
         let app = openReader(publication: try bilingualStoryFixture())
@@ -72,6 +87,15 @@ final class PublishedReaderTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["The Weaver and the Seventh Parrot"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.images["Page 2 artwork"].waitForExistence(timeout: 5))
         attachDesignScreenshot(app, named: "published-reader")
+        let focus = app.buttons["reader.focus"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 5))
+        focus.tap()
+        let exitFocus = app.buttons.matching(identifier: "reader.focus")
+            .matching(NSPredicate(format: "label == %@", "Exit reading focus")).firstMatch
+        XCTAssertTrue(exitFocus.waitForExistence(timeout: 5))
+        attachDesignScreenshot(app, named: "focused-page")
+        exitFocus.tap()
+        XCTAssertTrue(app.buttons["sharedLink.close"].waitForExistence(timeout: 5))
     }
 
     @MainActor
