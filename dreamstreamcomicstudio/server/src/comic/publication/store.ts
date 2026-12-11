@@ -12,6 +12,7 @@ import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import { SLUG_RE } from '../../../../shared/comic/publication.js';
 import { isContentRating, type ContentRating } from '../../../../shared/comic/safety.js';
 import { logger } from '../../lib/logger.js';
+import { protectedEditionKeys } from '../originals/protectedKeys.js';
 import { getSupabaseAdmin } from '../../services/supabase.js';
 import { jsonbSafe, jsonbSafeText, LISTING_FACT_KEYS, type ListingFacts } from '../store.js';
 import { StudioError } from '../types.js';
@@ -38,10 +39,11 @@ export interface PublicationBackend extends PublicationStore {
   /** pub/<key>/ prefixes older than a day with no live/suspended row (weekly sweep). */
   orphanKeys(limit: number): Promise<string[]>;
   /**
-   * Asset keys of every Studio Original edition (studio_original_editions, any status). Editorial
-   * editions keep their artwork under pub/<asset_key>/ too, with no comic_publications row, so the
-   * sweep must never treat their folders as orphans. null when the lookup failed: the sweep then
-   * deletes nothing rather than guess. Optional for test doubles (none means no editions).
+   * Asset keys of every Studio Original edition that is not withdrawn (originals/protectedKeys.ts, the one guard
+   * every pub/ deletion asks). Editorial editions keep their artwork under pub/<asset_key>/ too, with no
+   * comic_publications row, so the sweep must never treat their folders as orphans. null when the lookup failed,
+   * a missing table included: the sweep then deletes nothing rather than guess. Optional for test doubles (none
+   * means no editions).
    */
   editorialKeys?(): Promise<string[] | null>;
   /**
@@ -328,16 +330,9 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
     },
 
     async editorialKeys() {
-      const { data, error } = await admin().from('studio_original_editions').select('asset_key');
-      if (error) {
-        // No editions table on this server: nothing editorial to protect. Anything else: refuse to guess.
-        if (isMissingTable(error)) return [];
-        logger.warn('comic_publication_editorial_scan_failed', { code: pgCode(error) });
-        return null;
-      }
-      return (Array.isArray(data) ? data : [])
-        .map((r) => String((r as Record<string, unknown>)?.asset_key ?? ''))
-        .filter((k) => /^[A-Za-z0-9]{22}$/.test(k));
+      // The one guard every pub/ deletion asks (originals/protectedKeys.ts): unreadable, a missing table included, is null.
+      const keys = await protectedEditionKeys(admin);
+      return keys ? [...keys] : null;
     },
 
     async getByProject(projectId) {

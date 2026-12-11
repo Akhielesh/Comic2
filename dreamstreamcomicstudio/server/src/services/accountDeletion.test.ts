@@ -150,6 +150,7 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
         return 'revoked' as const;
       })
     },
+    editionKeys: vi.fn(async (): Promise<ReadonlySet<string> | null> => new Set<string>()),
     now: () => Date.parse('2026-12-10T12:00:00.000Z'),
     ...over
   };
@@ -319,6 +320,31 @@ describe('purge', () => {
     // The avatar photo and the browser's uploads go too; nothing of Ada's is left at any public URL.
     expect([...buckets.get('comic-assets')!].sort()).toEqual([`${OTHER}/avatar-y.png`, 'pub/OtherKeyOtherKeyOther1/a.webp', `u/${OTHER}/p/x/img/a.webp`]);
     expect([...buckets.get('comic-private')!]).toEqual([`q/${OTHER}/proj/held.webp`]);
+  });
+
+  it('never drains a Studio Original’s folder, even if the account’s publication keys name it', async () => {
+    const EDITION = 'StudioOriginalKey00001';
+    const { deps, buckets } = makeDeps({}, { ...seed(), 'comic-assets': [...seed()['comic-assets'], `pub/${EDITION}/cover.webp`, `pub/${EDITION}/p01_w480.webp`] });
+    vi.mocked(deps.store.publicationKeys).mockResolvedValue([KEY, EDITION]);
+    vi.mocked(deps.editionKeys).mockResolvedValue(new Set([EDITION]));
+    expect(await purgeAccount(row(), deps)).toBe('purged');
+    const left = [...buckets.get('comic-assets')!];
+    expect(left).toContain(`pub/${EDITION}/cover.webp`);
+    expect(left).toContain(`pub/${EDITION}/p01_w480.webp`);
+    expect(left.some((p) => p.startsWith(`pub/${KEY}/`))).toBe(false);
+  });
+
+  it('leaves every pub/ folder for a later pass while the Studio Originals can’t be read, and finishes once they can', async () => {
+    const { deps, log, buckets } = makeDeps({}, seed());
+    vi.mocked(deps.editionKeys).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('database down'));
+    expect(await purgeAccount(row(), deps)).toBe('paused');
+    expect(await purgeAccount(row({ purge_step: 'billing' }), deps)).toBe('paused');
+    // Ada's own lanes went; her publication folder waits; nothing moved past storage.
+    expect([...buckets.get('comic-assets')!].sort()).toEqual([`${OTHER}/avatar-y.png`, `pub/${KEY}/og.png`, `pub/${KEY}/p1.webp`, 'pub/OtherKeyOtherKeyOther1/a.webp', `u/${OTHER}/p/x/img/a.webp`]);
+    expect(log.some((l) => l.includes('"purge_step":"storage"'))).toBe(false);
+    expect(deps.auth.deleteUser).not.toHaveBeenCalled();
+    expect(await purgeAccount(row({ purge_step: 'billing' }), deps)).toBe('purged');
+    expect([...buckets.get('comic-assets')!].some((p) => p.startsWith(`pub/${KEY}/`))).toBe(false);
   });
 
   it('ends a subscription the request could not stop, before the rows that link it go; a failure is retried, never skipped', async () => {

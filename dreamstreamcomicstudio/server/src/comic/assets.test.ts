@@ -24,6 +24,8 @@ import { resolveCase, runAppeal } from './safety/cases.js';
 import { quarantineAsset, restoreFromQuarantine } from './safety/deps.js';
 import { cleanAnswer } from './safety/fakes.js';
 import { installSafetyFakes, resetSafety } from './safety/testkit.js';
+import { configurePublication, createMemoryPublicationStore, removePublicationObjects, sweepOrphanPublications } from './publication/index.js';
+import type { PublicationRow } from './publication/index.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const PROJECT = '22222222-2222-4222-8222-222222222222';
@@ -361,8 +363,13 @@ const makeBuckets = () => {
     crossBucketCopy: false,
     remove: null as null | ((bucket: string, paths: string[]) => boolean),
     /** Storage can't answer an existence check (network / 5xx: storage-js throws). */
-    exists: false
+    exists: false,
+    /** studio_original_editions can't be read: an error code, or the client throws. */
+    editions: null as null | { code: string } | 'throw'
   };
+  /** studio_original_editions: the Studio Originals whose pub/<asset_key>/ folders are never deleted. */
+  const editions: { asset_key: string; status: string }[] = [];
+  const editionReads: string[] = [];
   const err = (message: string, statusCode: string) => Object.assign(new Error(message), { statusCode });
   const api = (name: string) => ({
     upload: async (path: string, data: Buffer, opts: Record<string, unknown>) => {
@@ -432,7 +439,14 @@ const makeBuckets = () => {
       return { data: args.p_project_ids.filter(id => active.has(id)).map(id => ({ project_id: id, owner_id: active.get(id) })), error: null };
     } }),
     storage: { from: (name: string) => api(name) },
-    from: () => ({
+    from: (table: string) => ({
+      select: async (columns: string) => {
+        if (table !== 'studio_original_editions') throw new Error(`unexpected select from ${table}`);
+        editionReads.push(columns);
+        if (fail.editions === 'throw') throw new Error('database down');
+        if (fail.editions) return { data: null, error: fail.editions };
+        return { data: editions.map((e) => ({ ...e })), error: null };
+      },
       insert: async (row: Record<string, unknown>) => {
         if (rows.some((r) => r.path === row.path)) return { error: { code: '23505' } };
         rows.push({ ...row });
@@ -441,7 +455,7 @@ const makeBuckets = () => {
       update: (patch: Record<string, unknown>) => updateIn(patch)
     })
   };
-  return { client: client as unknown as SupabaseClient, bucket, calls, rows, fail, active, queries };
+  return { client: client as unknown as SupabaseClient, bucket, calls, rows, fail, active, queries, editions, editionReads };
 };
 
 const PUB = 'comic-assets';
@@ -1079,6 +1093,136 @@ describe('v5: quarantine, remove and the publication primitives', () => {
     expect(fake.bucket(PUB).has('pub/Zb3dEf6hIj9kLm2nOp5qRs/keep.webp')).toBe(true);
     await expect(store.removePrefix(`u/${USER}/`)).rejects.toMatchObject({ status: 400 });
     await expect(store.removePrefix('pub/')).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+// HOT-ART: a Studio Original keeps its public artwork under pub/<asset_key>/ with no comic_publications row. Every
+// deletion under pub/ asks originals/protectedKeys.ts first, and nothing under pub/ goes while the editions can't be read.
+describe('Studio Originals: no deletion removes an edition folder', () => {
+  const EDITION = 'StudioOriginalKey00001';
+  const WITHDRAWN = 'StudioOriginalKey00002';
+  const filesOf = (key: string) => [`pub/${key}/cover-0123456789ab.webp`, `pub/${key}/cover-0123456789ab-w480.webp`, `pub/${key}/og-en-0123456789ab.jpg`];
+  const seeded = (status = 'live') => {
+    const { fake, store } = v5Store();
+    fake.editions.push({ asset_key: EDITION, status }, { asset_key: WITHDRAWN, status: 'withdrawn' });
+    for (const key of [EDITION, WITHDRAWN, KEY22]) for (const p of filesOf(key)) fake.bucket(PUB).set(p, { data: Buffer.from('art') });
+    return { fake, store };
+  };
+  const left = (fake: ReturnType<typeof makeBuckets>, key: string) => filesOf(key).filter((p) => fake.bucket(PUB).has(p));
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('removePrefix keeps an edition folder in every status but withdrawn, and still sweeps the rest', async () => {
+    for (const status of ['live', 'staging', 'checked', 'blocked', 'some-new-status']) {
+      const { fake, store } = seeded(status);
+      expect(await store.removePrefix(`pub/${EDITION}/`)).toBe(0);
+      expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
+      expect(await store.removePrefix(`pub/${KEY22}/`)).toBe(3);
+      expect(await store.removePrefix(`pub/${WITHDRAWN}/`)).toBe(3);
+      expect(fake.calls.remove.flatMap((c) => c.paths).some((p) => p.startsWith(`pub/${EDITION}/`))).toBe(false);
+      // One read of the editions serves the calls that follow it.
+      expect(fake.editionReads).toEqual(['asset_key,status']);
+    }
+  });
+
+  it('removePrefix deletes nothing when the editions cannot be read: an error, a missing table, a throw', async () => {
+    for (const failure of [{ code: '57014' }, { code: '42P01' }, { code: 'PGRST205' }, 'throw' as const]) {
+      const { fake, store } = seeded();
+      fake.fail.editions = failure;
+      for (const key of [EDITION, KEY22]) {
+        await expect(store.removePrefix(`pub/${key}/`)).rejects.toMatchObject({ status: 503, retryable: true });
+      }
+      expect(fake.calls.remove).toEqual([]);
+      expect(left(fake, KEY22)).toEqual(filesOf(KEY22));
+      // A failed read is never reused: once the editions answer, a member folder goes again.
+      fake.fail.editions = null;
+      expect(await store.removePrefix(`pub/${KEY22}/`)).toBe(3);
+      expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
+    }
+  });
+
+  it('remove keeps an edition’s files and deletes the rest; with the editions unreadable it keeps every pub/ file and says so', async () => {
+    const { fake, store } = seeded();
+    const art = `u/${USER}/p/${PROJECT}/img/a.webp`;
+    fake.bucket(PUB).set(art, { data: Buffer.from('a') });
+    await store.remove([...filesOf(EDITION), filesOf(KEY22)[0], art]);
+    expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
+    expect(fake.bucket(PUB).has(filesOf(KEY22)[0])).toBe(false);
+    expect(fake.bucket(PUB).has(art)).toBe(false);
+
+    const down = seeded();
+    down.fake.fail.editions = { code: '08006' };
+    const other = `u/${USER}/p/${PROJECT}/img/b.webp`;
+    down.fake.bucket(PUB).set(other, { data: Buffer.from('b') });
+    await expect(down.store.remove([...filesOf(EDITION), ...filesOf(KEY22), other])).rejects.toMatchObject({ status: 503, retryable: true });
+    expect(down.fake.bucket(PUB).has(other)).toBe(false);
+    expect(left(down.fake, EDITION)).toEqual(filesOf(EDITION));
+    expect(left(down.fake, KEY22)).toEqual(filesOf(KEY22));
+    // A deletion with no pub/ path never reads the editions.
+    const quiet = seeded();
+    quiet.fake.fail.editions = 'throw';
+    quiet.fake.bucket(PUB).set(other, { data: Buffer.from('b') });
+    await quiet.store.remove([other]);
+    expect(quiet.fake.editionReads).toEqual([]);
+  });
+
+  const row = (assetKey: string, status: PublicationRow['status']): PublicationRow => ({
+    projectId: PROJECT,
+    userId: USER,
+    status,
+    visibility: 'public',
+    slug: 'AbCdEfGhIjKlMnOpQ',
+    assetKey,
+    languages: ['en'],
+    allowDownload: true,
+    allowEmbed: true,
+    showCreator: false,
+    snapshot: null,
+    card: {},
+    publishedRev: 1,
+    safety: {},
+    updatedAt: 1
+  });
+
+  it('the orphan sweep and a moderation takedown, through the real store, never reach an edition folder', async () => {
+    const { fake, store } = seeded();
+    const publications = createMemoryPublicationStore();
+    // A sweep list that names the edition (the SQL guard re-applied away) and a sweep that does not know the editions.
+    publications.orphanKeys = async () => [EDITION, KEY22];
+    publications.editorialKeys = async () => [];
+    const restore = configurePublication({ store: publications, assets: async () => store, now: () => 10 * 86_400_000 });
+    try {
+      await sweepOrphanPublications(store);
+      expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
+      expect(left(fake, KEY22)).toEqual([]);
+      // A takedown of a row that names the edition's key (a collision the claim refuses) keeps the files too.
+      publications.rows.set(PROJECT, row(EDITION, 'suspended'));
+      await removePublicationObjects(PROJECT);
+      expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
+    } finally {
+      restore();
+    }
+  });
+
+  it('a moderator withhold removes a published copy, never an edition file its snapshot might name', async () => {
+    const { fake, store } = seeded();
+    const fakes = installSafetyFakes({ assets: store });
+    try {
+      const snapshot = plannedDoc(PROJECT);
+      const [page, variant] = filesOf(EDITION);
+      snapshot.pages[0].render = { ...emptyRender(), status: 'ready', asset: { path: page, source: 'generated', at: 1, variants: [{ path: variant, w: 480, h: 600 }] } };
+      fakes.store.publications.push({ slug: 'AbCdEfGhIjKlMnOpQ', publicationId: 'pub-1', projectId: PROJECT, ownerUserId: USER, status: 'live', snapshot });
+      fakes.store.projects.set(PROJECT, { ownerUserId: USER, name: 'Spice Run', isForcedPrivate: false });
+      fakes.sessions.set(PROJECT, newSession(plannedDoc(PROJECT), undefined, USER));
+      const opened = await fakes.store.openCase({ kind: 'report', projectId: PROJECT, ownerUserId: USER, target: { page: 1, pageId: 'pg_1', path: page }, reason: 'violent' });
+      await resolveCase('mod-1', opened.id!, { action: 'withhold', reason: 'synthetic check' });
+      expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
+    } finally {
+      resetSafety();
+    }
   });
 });
 
