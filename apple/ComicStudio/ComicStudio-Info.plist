@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSCameraUsageDescription</key>
+    <string>Use the camera to add a photo of a drawing or a reference to your comic.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Use the microphone to dictate text into your comic in Studio.</string>
+    <key>NSUserActivityTypes</key>
+    <array>
+        <string>ai.dreamstreamstudio.comicstudio.read-publication</string>
+    </array>
+</dict>
+</plist>
