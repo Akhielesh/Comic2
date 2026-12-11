@@ -133,5 +133,5 @@ export async function collectionPrintSource(set: PublicComicPayload, stories: re
     pages.push({ key: slot.key, label: layout.alt.split('.')[0] || 'Plate', kind: 'plate', aspect, render: async ({ longEdge, signal }) => ({ art: await renderPlateLayoutToBlob(set.doc, layout, { signal, mime: 'image/png', plateWidth: plateWidthFor(aspect, longEdge) }) }) });
   }
   const title = set.doc.brief?.title?.trim() || set.doc.cover?.title?.trim() || 'Collection';
-  return { title, fileStem: exportFileStem(set.doc), lang: set.doc.format?.language || 'en', pages, skipped: parts.flatMap((p) => p.skipped) };
+  return { title, fileStem: exportFileStem(set.doc), lang: set.doc.format?.language || 'en', pages, skipped: parts.flatMap((p) => p.skipped), collection: true };
 }

@@ -8,6 +8,7 @@
 // No /api call is made by any of them: a collection's stories are read through the public payload readers already use.
 
 import type { ComicDoc } from '../../../shared/comic/doc';
+import { TARGET_PRINT_DPI } from '../../../shared/comic/release/print';
 import type { PublicComicPayload } from '../../../shared/comic/publication';
 import type { UrlFor } from '../export/sequence';
 import type { PublicDownloadSource } from '../export/publicLanguages';
@@ -16,10 +17,15 @@ import type { ExportProgress } from '../export/batch';
 
 type Ctl = { signal: AbortSignal; onProgress(p: ExportProgress): void };
 
-const doneShop = (r: { fileName: string; pages: number; padded: number; failed: unknown[] }) =>
-  `Saved ${r.fileName}: ${r.pages} pages${r.padded ? `, ${r.padded} of them “My notes”` : ''}.${r.failed.length ? ` ${r.failed.length} couldn’t be drawn and ${r.failed.length === 1 ? 'was' : 'were'} left out.` : ''}`;
-const doneBooklet = (r: { fileName: string; sheets: number; failed: unknown[] }) =>
-  `Saved ${r.fileName}: ${r.sheets} ${r.sheets === 1 ? 'sheet' : 'sheets'} to print on both sides.${r.failed.length ? ` ${r.failed.length} ${r.failed.length === 1 ? 'page' : 'pages'} couldn’t be drawn.` : ''}`;
+/** The booklet's usual resolution (export/booklet.ts HOME_DPI; repeated here so the exporters stay out of the first load). */
+const HOME_PRINT_DPI = 200;
+
+// A print drawn under its usual resolution to fit this device's memory says so (the whole file is planned before drawing).
+const lowerDpi = (dpi: number | undefined, target: number) => (typeof dpi === 'number' && dpi < target ? ` Drawn at ${dpi} dpi to fit this device’s memory.` : '');
+export const doneShop = (r: { fileName: string; pages: number; padded: number; failed: unknown[]; dpi?: number }) =>
+  `Saved ${r.fileName}: ${r.pages} pages${r.padded ? `, ${r.padded} of them “My notes”` : ''}.${r.failed.length ? ` ${r.failed.length} couldn’t be drawn and ${r.failed.length === 1 ? 'was' : 'were'} left out.` : ''}${lowerDpi(r.dpi, TARGET_PRINT_DPI)}`;
+export const doneBooklet = (r: { fileName: string; sheets: number; failed: unknown[]; dpi?: number }) =>
+  `Saved ${r.fileName}: ${r.sheets} ${r.sheets === 1 ? 'sheet' : 'sheets'} to print on both sides.${r.failed.length ? ` ${r.failed.length} ${r.failed.length === 1 ? 'page' : 'pages'} couldn’t be drawn.` : ''}${lowerDpi(r.dpi, HOME_PRINT_DPI)}`;
 
 /** The owner's book (and their keepsake cards, which need the Family link). */
 export function ownerPrintRun(doc: ComicDoc, urlFor: UrlFor, keepsake?: { link?: string; coverUrl?: string }) {

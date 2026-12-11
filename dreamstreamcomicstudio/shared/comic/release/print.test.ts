@@ -1,7 +1,7 @@
 // PUB-4: the print profiles, the preflight, the imposition and the Extras data (synthetic pages only).
 import { describe, expect, it } from 'vitest';
 import { bookletSides, saddleStitch } from './impose.js';
-import { artDpi, BLEED_IN, defaultPaperFor, fitArt, padCount, printBoxes, printDpiFor, PT_PER_IN, TRIM_SPECS } from './print.js';
+import { artDpi, BLEED_IN, defaultPaperFor, fitArt, padCount, planPrintMemory, planShopMemory, printBoxes, PT_PER_IN, smallerTrimThatFits, TRIM_SPECS } from './print.js';
 import { edgeCount, preflightBook, preflightPage, qualityOf, RGB_NOTE } from './preflight.js';
 import { coverCandidates, extrasOf, extrasSummary, normalizeExtras, normalizePrint, normalizeReaderNote, prunedExtras, readerNotesOf, sketchCandidates } from './extras.js';
 import { extrasDoc, coverAsset, sheetPath } from './__fixtures__/extrasDoc.js';
@@ -63,10 +63,30 @@ describe('print profiles', () => {
     expect(qualityOf(199)).toBe('soft');
     expect(artDpi(1600, { w: 1 }, 'digest')).toBe(Math.round(1600 / 5.5));
   });
-  it('steps the print dpi down under a small memory budget, never below 200', () => {
-    expect(printDpiFor('comic', 1024 * 1024 * 1024)).toBe(300);
-    expect(printDpiFor('comic', 60 * 1024 * 1024)).toBeLessThan(300);
-    expect(printDpiFor('comic', 1)).toBe(200);
+  it('plans the dpi against the WHOLE file: a short book at 300, a long one stepped down, never below 200, else refused', () => {
+    const MB = 1024 * 1024;
+    const book = (n: number, plates = 0) => [...Array.from({ length: n }, () => ({ kind: 'page' as const })), ...Array.from({ length: plates }, () => ({ kind: 'plate' as const })), { kind: 'notes' as const }];
+    // A 24-page comic with its plates on a phone's budget: full size.
+    const phone = planShopMemory('comic', book(24, 6), 256 * MB);
+    expect(phone).toMatchObject({ dpi: 300, fits: true });
+    expect(phone.bytes).toBeLessThanOrEqual(256 * MB);
+    // The same pages ten times over: stepped down, still within the budget.
+    const long = planShopMemory('comic', book(240), 768 * MB);
+    expect(long.fits).toBe(true);
+    expect(long.dpi).toBeLessThan(300);
+    expect(long.dpi).toBeGreaterThanOrEqual(200);
+    expect(long.bytes).toBeLessThanOrEqual(768 * MB);
+    // More bytes than even 200 dpi allows: refused (the export says so before drawing anything).
+    const refused = planShopMemory('comic', book(240), 256 * MB);
+    expect(refused).toMatchObject({ dpi: 200, fits: false });
+    expect(refused.bytes).toBeGreaterThan(256 * MB);
+    // "My notes" pages cost nothing; a smaller trim needs fewer bytes and is offered when it fits.
+    expect(planShopMemory('digest', book(24), 256 * MB).bytes).toBeLessThan(planShopMemory('comic', book(24), 256 * MB).bytes);
+    expect(smallerTrimThatFits('comic', book(120), 320 * MB)).toBeDefined();
+    expect(smallerTrimThatFits('comic', book(2000), 256 * MB)).toBeUndefined();
+    // The booklet's own range (a home printer): 200 down to 150, plates kept as PNG.
+    const home = planPrintMemory({ pages: book(16, 4), areaIn2: 42, budget: 256 * MB, target: 200, min: 150, plateAs: 'png' });
+    expect(home).toMatchObject({ dpi: 200, fits: true });
   });
   it('starts home printing on the paper the region uses: Letter in the US and Canada, A4 elsewhere and when unknown', () => {
     expect(defaultPaperFor('en-US')).toBe('letter');

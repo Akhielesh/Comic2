@@ -7,12 +7,14 @@
 //   - the words come as a PNG layer over the JPEG art (rasterize.ts `layer`), so lettering stays sharp;
 //   - optional crop marks; the page count is padded to the printer's multiple (4) with "My notes" pages, before a back
 //     cover so it stays last;
-//   - pixels: 300 dpi, stepped down (never below 200) when this device's memory budget can't hold one page's canvases.
+//   - pixels: 300 dpi, stepped down (never below 200) until the WHOLE file fits this device's memory budget (the PDF holds
+//     every page until it is saved: print.ts planShopMemory); a file too big even at 200 dpi is refused in words before
+//     anything is drawn ('too_big': a smaller size that fits, each story on its own for a magazine, or a computer).
 // @cantoo/pdf-lib is loaded only on the click (as pdfExport.ts does). Progress is honest per page ("Page 7 of 24") and
 // Cancel stops at once. Nothing calls /api.
 
 import { downloadBlob } from '../../../services/download';
-import { BLEED_IN, fitArt, MARK_ROOM_IN, padCount, printBoxes, printDpiFor, PT_PER_IN, SAFE_IN, SHOP_MULTIPLE, TRIM_SPECS, type ArtFit, type PrintTrim } from '../../../shared/comic/release/print';
+import { BLEED_IN, fitArt, MARK_ROOM_IN, padCount, planShopMemory, printBoxes, PT_PER_IN, SAFE_IN, SHOP_MULTIPLE, smallerTrimThatFits, TRIM_SPECS, type ArtFit, type PrintMemoryPlan, type PrintTrim } from '../../../shared/comic/release/print';
 import { checkCancelled, forEachReported, type ExportProgress, type FailedSlot } from './batch';
 import { CANCELLED, ExportError } from './errors';
 import { blobBytes } from './zipExport';
@@ -47,6 +49,8 @@ export interface PrintSource {
   skipped: string[];
   /** The last page is a back cover: padding goes before it, so it stays the last page. */
   lastIsBack?: boolean;
+  /** A whole collection printed as one magazine (its refusal advises printing each story on its own). */
+  collection?: boolean;
 }
 
 export const NOTES_LABEL = 'My notes';
@@ -174,7 +178,7 @@ export interface PrintPdfOptions {
   signal?: AbortSignal;
   onProgress?: (p: ExportProgress) => void;
   download?: (blob: Blob, fileName: string) => void;
-  /** Bytes one page's canvases may take (default: this device's export budget, zipMemory.ts). */
+  /** Bytes the whole file may hold (default: this device's export budget, zipMemory.ts). */
   budget?: number;
   /** Tests: the bleed canvas. */
   composeBleed?: ComposeBleed;
@@ -186,6 +190,7 @@ export interface PrintPdfResult {
   pages: number;
   /** "My notes" pages added to reach the printer's multiple. */
   padded: number;
+  /** The dpi every page was drawn at (under 300 when the whole file had to fit this device). */
   dpi: number;
   failed: FailedSlot[];
   skipped: string[];
@@ -227,13 +232,34 @@ export function drawNotes(page: PdfPage, lib: PdfLib, font: PdfFont, box: { x: n
   for (let ly = top - size - step; ly > box.y + inset; ly -= step) page.drawLine({ start: { x: box.x + inset, y: ly }, end: { x: box.x + box.width - inset, y: ly }, thickness: 0.6, color: rule });
 }
 
+const MB = 1024 * 1024;
+
+/**
+ * The refusal for a print too big for this device even at its lowest dpi, said before any work: a magazine can be printed
+ * a story at a time (each story's own page offers its print), a print-shop file may fit at a smaller size, and a
+ * computer has the memory.
+ */
+export function printTooBigMessage(plan: PrintMemoryPlan, opts: { pages: number; collection?: boolean; smaller?: PrintTrim }): string {
+  const need = `${opts.pages} ${opts.pages === 1 ? 'page' : 'pages'} would need about ${Math.max(1, Math.round(plan.bytes / MB)).toLocaleString('en-US')} MB of memory`;
+  const what = opts.collection ? 'This magazine is' : 'This book is';
+  const ways = [opts.smaller ? `print it at ${TRIM_SPECS[opts.smaller].label} size` : '', opts.collection ? 'print each story from its own page' : '', 'use a computer'].filter(Boolean);
+  const advice = ways.length > 1 ? `${ways.slice(0, -1).join(', ')} or ${ways[ways.length - 1]}` : ways[0];
+  return `${what} too big to print on this device (${need}). ${advice.charAt(0).toUpperCase()}${advice.slice(1)}.`;
+}
+
 /** The print-shop PDF of a source at a trim. Pages that fail are reported; the rest still print. */
 export async function exportPrintPdf(source: PrintSource, opts: PrintPdfOptions): Promise<PrintPdfResult> {
   const drawable = source.pages.filter((p) => p.kind !== 'notes');
   if (!drawable.length) throw new ExportError('Nothing to print yet — draw at least one page first.');
   checkCancelled(opts.signal);
   const trim = opts.trim;
-  const dpi = printDpiFor(trim, opts.budget ?? zipMemoryBudget());
+  // The whole file against this device's memory, before anything is drawn (the PDF holds every page until it is saved).
+  const budget = opts.budget ?? zipMemoryBudget();
+  const plan = planShopMemory(trim, source.pages, budget);
+  if (!plan.fits) {
+    throw new ExportError(printTooBigMessage(plan, { pages: drawable.length, collection: source.collection, smaller: smallerTrimThatFits(trim, source.pages, budget) }), 'too_big');
+  }
+  const dpi = plan.dpi;
   const compose = opts.composeBleed ?? composeBleedCanvas;
   const lib = await import('@cantoo/pdf-lib');
   const pdf = await lib.PDFDocument.create();

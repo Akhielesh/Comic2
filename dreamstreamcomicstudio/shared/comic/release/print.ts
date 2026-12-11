@@ -135,16 +135,73 @@ export const printPagePx = (trim: PrintTrim, dpi: number): { width: number; heig
 export const TARGET_PRINT_DPI = 300;
 export const MIN_PRINT_DPI = 200;
 
+// ── The whole file's memory ──────────────────────────────────────────────────
+//
+// A PDF is built in the browser and held whole until it is saved: every page's pictures stay in it, and saving writes a
+// second copy. So the budget is checked for the WHOLE file before anything is drawn (as the ZIP export does,
+// components/comicstudio/export/zipMemory.ts): the bytes every page leaves in the file, plus the one page being drawn.
+// The budget is the ZIP's (bytes the file holds once; the save's copy is the "about twice" it already allows for).
+
 /**
- * The dpi a print export renders at: 300 unless the device's budget (bytes) cannot hold one page's canvases (art + words
- * layer + the bleed canvas, ~4 bytes a pixel each) at that size; then the largest dpi that fits, never below 200. One page
- * is drawn at a time, so the budget is per page, whatever the book's length.
+ * Bytes a pixel each picture leaves in the file (pessimistic): the art as a q0.92 JPEG (painted art runs ~0.25–0.45),
+ * a software plate as a PNG (flat colour; the booklet keeps plates as PNG), and a lettered page's words as a PNG over the
+ * art (mostly transparent).
  */
-export function printDpiFor(trim: PrintTrim, budgetBytes: number): number {
-  const perPixel = 4 * 3;
-  for (let dpi = TARGET_PRINT_DPI; dpi > MIN_PRINT_DPI; dpi -= 25) {
-    const { width, height } = printPagePx(trim, dpi);
-    if (width * height * perPixel <= budgetBytes) return dpi;
-  }
-  return MIN_PRINT_DPI;
+export const PRINT_FILE_BYTES = Object.freeze({ jpeg: 0.45, png: 0.6, words: 0.1 });
+/** The one page being drawn: its art, its words layer and the bleed canvas, RGBA. */
+export const PRINT_CANVAS_BYTES_PER_PIXEL = 12;
+
+export interface PrintMemoryPlan {
+  /** The dpi every page is drawn at. */
+  dpi: number;
+  /** Estimated bytes held at that dpi (the file's pictures plus one page's canvases). */
+  bytes: number;
+  budget: number;
+  /** false: too big even at the lowest dpi; the export refuses in words before any work. */
+  fits: boolean;
 }
+
+export interface PrintMemoryInput {
+  /** The print's pages: 'page' (art, maybe words), 'plate' (software), 'notes' (drawn by the PDF: no pixels). */
+  pages: readonly { kind: 'page' | 'plate' | 'notes' }[];
+  /** Square inches one printed picture covers (the shop's trim + bleed; the booklet's half sheet). */
+  areaIn2: number;
+  budget: number;
+  /** The dpi to start at and the lowest one allowed (steps of 25). */
+  target: number;
+  min: number;
+  /** How a plate is kept in this file: 'jpeg' (the shop PDF composes every page into a JPEG) or 'png' (the booklet). */
+  plateAs: 'jpeg' | 'png';
+}
+
+/** The highest dpi (target, stepping down by 25, never below min) whose whole file fits the budget. */
+export function planPrintMemory(input: PrintMemoryInput): PrintMemoryPlan {
+  const pages = input.pages.filter((p) => p.kind === 'page').length;
+  const plates = input.pages.filter((p) => p.kind === 'plate').length;
+  const perPicture = pages * (PRINT_FILE_BYTES.jpeg + PRINT_FILE_BYTES.words) + plates * PRINT_FILE_BYTES[input.plateAs];
+  const area = Math.max(0, input.areaIn2);
+  const at = (dpi: number) => Math.round(area * dpi * dpi * (perPicture + PRINT_CANVAS_BYTES_PER_PIXEL));
+  const min = Math.max(1, Math.min(input.min, input.target));
+  for (let dpi = input.target; ; dpi = Math.max(min, dpi - 25)) {
+    const bytes = at(dpi);
+    if (bytes <= input.budget) return { dpi, bytes, budget: input.budget, fits: true };
+    if (dpi === min) return { dpi, bytes, budget: input.budget, fits: false };
+  }
+}
+
+/** Square inches of one print-shop page (trim + bleed). */
+export const shopAreaIn2 = (trim: PrintTrim): number => {
+  const t = TRIM_SPECS[trim];
+  return (t.w + 2 * BLEED_IN) * (t.h + 2 * BLEED_IN);
+};
+
+/** The print-shop PDF's plan: 300 dpi, stepped down (never below 200) until the whole file fits this device. */
+export const planShopMemory = (trim: PrintTrim, pages: PrintMemoryInput['pages'], budget: number): PrintMemoryPlan =>
+  planPrintMemory({ pages, areaIn2: shopAreaIn2(trim), budget, target: TARGET_PRINT_DPI, min: MIN_PRINT_DPI, plateAs: 'jpeg' });
+
+/** The largest trim smaller than `trim` whose whole file fits, for the refusal's advice (none: nothing smaller fits). */
+export const smallerTrimThatFits = (trim: PrintTrim, pages: PrintMemoryInput['pages'], budget: number): PrintTrim | undefined =>
+  [...PRINT_TRIMS]
+    .filter((t) => shopAreaIn2(t) < shopAreaIn2(trim))
+    .sort((a, b) => shopAreaIn2(b) - shopAreaIn2(a))
+    .find((t) => planShopMemory(t, pages, budget).fits);
