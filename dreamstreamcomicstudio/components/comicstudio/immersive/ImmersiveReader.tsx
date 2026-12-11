@@ -35,6 +35,7 @@ import { cx, useElementSize } from '../board/ui';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
 import { bookPageTotal, chapterOf, chapterStarts, fieldLanguage, readerItems, resolvePageN, type ReaderItem } from '../reader/readerModel';
+import { useReaderSurface } from '../reader/readerCommand';
 import { averagePalette, roomBackground, themeColorFor, type Palette } from './ambient';
 import { BookStage } from './BookStage';
 import { CoverIntro } from './CoverIntro';
@@ -831,6 +832,29 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, state.motion.kind, state.phase, language?.current]);
+
+  // The app's fold-to-turn (`window.dsReader.next()`, reader/readerCommand.ts): this reader's own step, answered once the
+  // turn has landed, from the same locator the settled page reports. The cover intro, a turn in motion and this reader's
+  // own sheets hold it.
+  const commandKey = `${state.layout}:${views[view]?.key ?? ''}`;
+  useReaderSurface(
+    {
+      spot: () =>
+        items.length
+          ? {
+              key: commandKey,
+              page: pageNOfView(views, items, view),
+              pages: totalPages,
+              lang: language?.current || localized.format.language || 'en',
+              atEnd: view >= views.length - 1
+            }
+          : null,
+      busy: () => state.phase === 'intro' || state.motion.kind !== 'idle' || settingsOpen || shortcutsOpen || theirOpen,
+      next: () => onCommand({ type: 'step', delta: 1 }),
+      continuous: state.layout === 'scroll'
+    },
+    `${commandKey}|${state.motion.kind}|${state.phase}`
+  );
 
   // Resume chip: offered, never automatic.
   const [resume, setResume] = useState<{ view: number; n: number } | null>(() => {

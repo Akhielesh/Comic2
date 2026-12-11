@@ -25,6 +25,8 @@ export interface PaperTurnHandle {
    */
   jump(direction: PaperTurnDirection, commit: () => void, preview?: React.ReactNode): void;
   cancel(): void;
+  /** A turn is under way: a page in motion, a flip waiting for its page to decode, or a flip still swinging in. */
+  busy(): boolean;
 }
 export interface PaperTurnProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onTurn'> {
   pageKey: string | number;
@@ -274,7 +276,12 @@ export const PaperTurnSurface = forwardRef<PaperTurnHandle, PaperTurnProps>(func
     if (turnStyle === 'flip' && enabled && !prefersStill() && !zoomed() && laidOut()) flipTo(dir, commit, preview ?? null);
     else commit();
   }
-  useImperativeHandle(ref, () => ({ turn: (dir) => begin(dir), jump, cancel }));
+  useImperativeHandle(ref, () => ({
+    turn: (dir) => begin(dir),
+    jump,
+    cancel,
+    busy: () => !!active.current || !!waiting.current || !!pendingFlip.current || !!stopFlip.current
+  }));
   useLayoutEffect(() => {
     cancel();
     pointers.current.clear();
