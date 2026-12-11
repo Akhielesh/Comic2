@@ -25,6 +25,10 @@
 // LAY-2 (deliberate, flag-independent, refreshed): a drawn page shown as one picture offers "Make panels editable" (free,
 // for everyone) in the page card's footer and in the editor's Page actions. Pinned by board/cellsModel.test.ts and
 // timeline/BookTimeline.test.tsx.
+//
+// PUB-4 (deliberate, flag-independent, refreshed): the editor's page fields gain "Note for readers" under Layout (the
+// creator's note published with the Extras); its extra React id shifts the later generated ids. Nothing else changed.
+// Pinned by board/PageEditor.test.tsx ("the note for readers under a page").
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
