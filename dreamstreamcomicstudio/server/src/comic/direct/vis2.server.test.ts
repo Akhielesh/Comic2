@@ -7,6 +7,8 @@ import { applyOps } from '../../../../shared/comic/ops.js';
 import { partsOf } from '../../../../shared/comic/parts.js';
 import { directEdit } from '../../../../shared/comic/direct/ops.js';
 import { fixPanelMeta } from '../actions/panelFix.js';
+// Loaded with the file (a cold import inside the test could eat its timeout on a busy machine).
+import { sanitizePatchOps } from '../jobs.js';
 
 const drawn = (): ComicDoc => {
   const doc = createEmptyDoc('proj_vis2', 'VIS-2', 1_700_000_000_000);
@@ -36,8 +38,7 @@ describe('fixPanelMeta change stamp (VIS-2)', () => {
 });
 
 describe('the light filter passes the client patch sanitizer (VIS-2)', () => {
-  it('a Mood pick on a drawn panel, its Undo and Keep the old drawing are all accepted as sent', async () => {
-    const { sanitizePatchOps } = await import('../jobs.js');
+  it('a Mood pick on a drawn panel, its Undo and Keep the old drawing are all accepted as sent', () => {
     const doc = drawn();
     const edit = directEdit(doc, { pageId: 'pg_1', panelId: 'pn_2' }, { kind: 'mood', mood: 'night' });
     if (edit.ok === false) throw new Error(edit.reason);
