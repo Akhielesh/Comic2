@@ -313,7 +313,8 @@ The Library reads eligible member publications from `projects` and editorial pub
 
 ## Series and collection shelves (PUB-3)
 After the first page of comics arrives, the Library asks once more (the same listing rule, `services/publicListing.ts`)
-for public set rows (`state->>setKind` not null) and shows them as two ds Shelf rows, **Series** and **Collections &
+for public set rows (`state->>setKind` not null; only columns every Library list already reads, the publish time from
+the mirrored `state.publishedAt`, newest rows first by `created_at` as in the grid) and shows them as two ds Shelf rows, **Series** and **Collections &
 magazines** (`components/comicstudio/library/SetShelves.tsx`, model in `setShelves.ts`), plus **New from series you
 follow** from this device's Follow list (`services/seriesFollow.ts`, one `.in('state->>shareSlug', …)` query). Set rows
 never take a grid card; an issue's card reads "Issue 2 · Moon Pirates" from its series row's `setMembers`. Kids-friendly

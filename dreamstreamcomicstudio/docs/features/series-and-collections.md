@@ -156,17 +156,39 @@ of its issues (one level: "Room 4 Monthly, No. 3"). A family shelf can't be an i
 Director's free `make_collection` card ("make a magazine of my three dragon comics"): the stories it found (the person's
 own drawn comics matching the words, oldest first) and three masthead ideas that each name a story
 (`release/collection.ts mastheadIdeas`, through copyCheck). One tap makes it (`POST /api/comic/sets { kind: 'collection'
-}`) and opens it. The Director never makes or publishes one itself.
+}`) and opens it. The Director never makes or publishes one itself. The card is stamped with what it made
+(`message_patch`, `fromCard`), so after a reload or on another device it offers "Open it", never a second Make. The tool
+reads the person's most recently edited comics four at a time and keeps only their title, cast, places and age, stopping
+once twelve match. A series takes a collection as an issue from its own studio's **Add a comic I made** (comics and
+collections are listed; a series, a family shelf or a comic already in a series is not).
 
 **The collection studio** (`components/comicstudio/sets/CollectionStudio.tsx`): Stories (add, Move up/down or
-Alt+arrows, announced; Remove keeps the comic in My comics; each story's rating and "Publish it first"; "Publish N
-stories first" runs each story's own publish, one after another, each with its own check), Style (four wrappers drawn
+Alt+arrows, announced: a move shows at once, keeps focus on a handle that can still move, and the order goes to the server
+behind it, one save at a time with the newest order winning; Remove keeps the comic in My comics; each story's rating and
+state read at the visibility picked in Publish, from each live story's own visibility in the owner view; "Publish it
+first"; "Publish N stories first" runs each story's own publish, one after another, each with its own check), Style (four wrappers drawn
 live on the person's covers), Cover (grid, fan, hero and strip, mosaic, or one story's own cover; cover lines from the
 stories' titles, each one toggleable), Words (title, line, masthead, issue line, editor's note ≤ 600, free masthead
 ideas) and Publish (Link only or Library + link; a family shelf is link only; the rating line explains itself: "Rated PG
-because of “Night Bus”"). A phone shows one step with a sticky Next; from 768 px a live preview flips between the cover
-and the contents. The design is the person's through one client op, `collection` (sanitize/collection.ts; Undo works);
-membership stays server-only.
+because of “Night Bus”"). A phone shows one step with a sticky Next; from 768 px a live preview pages through the
+collection as it prints (below). The design is the person's through one client op, `collection` (sanitize/collection.ts):
+the header's Undo and Ctrl/Cmd+Z outside a field undo it, and the word fields follow the doc (an Undo, another tab) while
+none is being typed in. Membership stays server-only.
+
+**Publish N stories first.** One normal publish per story at the visibility picked (`fromCollection: true`). A handmade
+book is refused by the server before anything is spent or counted (409, `HANDMADE`): its own Share sheet asks about the
+artist's name first (the by-line box and the names check), so the row says "A handmade book: publish it from its own
+Share sheet" with Open it. A young creator's stories go out by link; for a Library collection there is no batch at all
+(a grown-up puts each story in the Library from its own Share sheet, and each row says so). The publishing limit stops
+the run with "tap again in a minute for the rest"; a story that does not go out says why. Membership edits and making a
+set count on their own rate budget (`comic_set_edit`, 40 a minute), never the publishing one.
+
+**The collection as a book.** `shared/comic/book.ts setSequence(setDoc, memberCards)` is the print order: cover → "This
+book belongs to" (a treasury) → contents → the editor's note (when there is one) → each story [its opener, its own pages]
+→ "Next issue" (a magazine) → colophon, each slot with the page it starts on, so the contents print true page numbers.
+`timeline/plates.ts setPlateLayout` lays out the collection plates (`SetPlateKind`: masthead, contents, note, opener,
+next_issue, colophon) on the wrapper's paper and ink, through the same PlateView, canvas and print renderers as a comic's
+plates; chrome words are English. The studio's preview pages through it today; Print & keep (PUB-4) prints it.
 
 **Publishing.** `publishSet` (sets/refresh.ts) lists only stories that are live, not held, rated, and at least as public
 as the collection; a family shelf is published unlisted whatever is asked, so it is never in the Library. The set's own
@@ -182,9 +204,14 @@ every mirror, so a forged value never survives a publish.
 issue line and cover lines in the wrapper's face, then the contents (number, title, page it starts on, rating), the
 editor's note ("From the editor" in a magazine), and Start reading; a treasury adds "This book belongs to". Each story
 opens in its own reader at `/c/<story>?in=<collection>`: `in` is taken out of the address bar at once (a copied story
-link never carries a family shelf), the collection is read once on opening, and only when it lists the story does the
+link never carries a family shelf) and kept in that history entry's state, so a reload, a tab the browser discarded and
+Back keep the place; the collection is read once on opening, and only when it lists the story does the
 HUD show "Story 2 of 4 · Contents" with a segmented strip and the End card's filled button read "Next story: <title>".
 Each story keeps its own pages, reading direction, lettering, languages and downloads under its author's switch.
+
+**Add to a family shelf.** After a comic goes out by link, the Share sheet's published moment offers "Add to <shelf>"
+(at most two of the person's family shelves it is not on; one read of the private listing when the moment shows). One
+tap adds it; nothing is published by the tap.
 
 **Library.** One extra listing query (after the first page of comics) for public set rows, shown as the **Series** and
 **Collections & magazines** shelves (ds Shelf: swipe on touch, arrows on fine pointers), plus **New from series you
@@ -192,6 +219,9 @@ follow** (this device's Follow list, `services/seriesFollow.ts`; one `.in` query
 issues"; an issue's grid card reads "Issue 2 · Moon Pirates". Set rows never take a grid card of their own. Kids-friendly
 applies to sets (a set is rated as its most grown-up member).
 
-**Left for later.** Plates for print, PDF and ZIP (masthead, contents, note, openers, next issue, colophon) and a
-whole-magazine PDF belong to Print & keep (PUB-4); a picture cut from a story as the set cover; long-press selection in
-My comics; the contents as a drawer inside the reader (Contents is a link back to the collection page).
+**Left for later.** Printing the collection (the PDF, the booklet and the whole-magazine download over setSequence and
+the collection plates) belongs to Print & keep (PUB-4); a picture cut from a story as the set cover; long-press selection
+in My comics; the contents as a drawer inside the reader (Contents is a link back to the collection page); the NB-5
+names check over a collection's own words (it matches a handmade book's artist's name by salted hashes kept on that
+book, which a collection does not hold; the words pass the publish text check, and a handmade book itself never goes
+out from a collection).

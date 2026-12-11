@@ -11,7 +11,7 @@ import { summarizeComicWork } from '../../../../shared/comic/workspaceActivity.j
 import { createMemoryAssetStore } from '../assets.js';
 import { sanitizePatchOps } from '../jobs.js';
 import type { PublicationRow } from '../publication/index.js';
-import { configurePublication } from '../publication/publication.js';
+import { configurePublication, getReadiness, parsePublishRequest, publishWithOutcome } from '../publication/publication.js';
 import { createMemoryPublicationStore, mirrorState, type MemoryPublicationStore } from '../publication/store.js';
 import { __resetSessionsForTests, getStudioSession } from '../session.js';
 import { createMemoryDocStore, type MemoryDocStore } from '../store.js';
@@ -20,7 +20,7 @@ import { testContext } from '../orchestrator.fakes.js';
 import { composeSetCover, setCoverPath } from './cover.js';
 import { findStories } from './collectionTool.js';
 import { configureSeriesRefresh, publishSet, refreshSet } from './refresh.js';
-import { changeMembers, createCollection, leaveSets, type SetsDeps } from './service.js';
+import { changeMembers, createCollection, leaveSets, stampCollectionCard, type SetsDeps } from './service.js';
 
 const OWNER = 'owner-a';
 const INTRUDER = 'owner-b';
@@ -51,7 +51,22 @@ describe('making a collection and its membership', () => {
     expect(set.set).toMatchObject({ kind: 'collection', wrapper: 'zine', masthead: 'Dragon Days & More', members: [{ projectId: 'dragons', n: 1 }, { projectId: 'bus', n: 2 }] });
     expect(set.brief.title).toBe('Dragon Days & More');
     expect(collectionsOf((await getStudioSession('bus', OWNER, docs)).doc)).toEqual([{ setId, kind: 'collection', n: 2, title: 'Dragon Days & More' }]);
-    expect(summarizeComicWork(set).set).toEqual({ kind: 'collection', count: 2 });
+    // My comics says what it is ("Zine · 2 stories"), not just "Collection".
+    expect(summarizeComicWork(set).set).toEqual({ kind: 'collection', count: 2, wrapper: 'zine' });
+  });
+
+  it('the Director’s card that made it is stamped with the collection, once, in its own comic', async () => {
+    const card = { type: 'collection', id: 'card_1', stories: [{ projectId: 'dragons', title: 'Dragon Days' }], wrapper: 'magazine', mastheads: [] };
+    const session = await getStudioSession('bus', OWNER, docs);
+    session.commit([{ op: 'message', msg: { id: 'm1', role: 'assistant', text: 'Here it is.', at: 1, cards: [card as never] } }], { origin: 'job' });
+    const { setId } = await createCollection(deps, { userId: OWNER, projectIds: ['dragons'] });
+    await stampCollectionCard(deps, { userId: OWNER, projectId: 'bus', cardId: 'card_1', setId });
+    const msg = (await getStudioSession('bus', OWNER, docs)).doc.conversation.find((m) => m.id === 'm1')!;
+    expect(msg.cards![0]).toMatchObject({ type: 'collection', id: 'card_1', made: setId });
+    // A second stamp never moves it; another person's comic is never touched (owner-scoped, nothing thrown).
+    await stampCollectionCard(deps, { userId: OWNER, projectId: 'bus', cardId: 'card_1', setId: 'other' });
+    expect((await getStudioSession('bus', OWNER, docs)).doc.conversation.find((m) => m.id === 'm1')!.cards![0]).toMatchObject({ made: setId });
+    await expect(stampCollectionCard(deps, { userId: INTRUDER, projectId: 'bus', cardId: 'card_1', setId })).resolves.toBeUndefined();
   });
 
   it('another person’s comic is a 404; a set is refused; a family shelf says so', async () => {
@@ -178,6 +193,30 @@ describe('a collection page: publish, family shelves, rating, refresh and the dr
     expect(assets.files.has(cover.path)).toBe(true);
   });
 
+  it('the owner’s readiness carries each live story’s own visibility, so the studio reads it at the visibility picked', async () => {
+    pubs.rows.set('story-1', live('story-1', 'a', 'unlisted', 'G'));
+    pubs.rows.set('story-2', live('story-2', 'b', 'public', 'PG'));
+    const session = await getStudioSession(SET, OWNER, docs);
+    const ready = await getReadiness(testContext(session, { assets: assets as never }), session.doc);
+    expect(ready.series!.stories).toEqual([
+      { projectId: 'story-1', state: 'listed', rating: 'G', visibility: 'unlisted', title: 'Story a' },
+      { projectId: 'story-2', state: 'listed', rating: 'PG', visibility: 'public', title: 'Story b' },
+      { projectId: 'story-3', state: 'unpublished' }
+    ]);
+  });
+
+  it('“Publish N stories first” never publishes a handmade book: refused before anything counts, with its own code', async () => {
+    const book = comic('book-1', 'Our Cat', { handmade: { v: 1, status: 'review', photos: [], order: [], share: { hideByline: true } } as never });
+    await docs.create({ projectId: 'book-1', userId: OWNER, doc: book });
+    pubs.seedProject('book-1', OWNER);
+    const session = await getStudioSession('book-1', OWNER, docs);
+    await expect(publishWithOutcome(testContext(session, { assets: assets as never }), { visibility: 'unlisted', fromCollection: true })).rejects.toMatchObject({ reason: 'HANDMADE', status: 409 });
+    expect(pubs.rows.has('book-1')).toBe(false);
+    expect(parsePublishRequest({ visibility: 'unlisted', fromCollection: true })).toEqual({ visibility: 'unlisted', fromCollection: true });
+    expect(parsePublishRequest({ visibility: 'unlisted', fromCollection: false })).toEqual({ visibility: 'unlisted' });
+    expect(() => parsePublishRequest({ visibility: 'unlisted', fromCollection: 'yes' })).toThrow(/true or false/);
+  });
+
   it('a family shelf is published by link only, whatever is asked, and is never listed', async () => {
     const session = await getStudioSession(SET, OWNER, docs);
     session.commit([{ op: 'collection', patch: { family: true } }]);
@@ -253,6 +292,41 @@ describe('the Director’s collection card', () => {
       const ctx = { userId: OWNER, projectId: 'bus', session: { doc: docsById.bus } } as never;
       expect((await findStories(ctx, 'my dragon comics')).map((s) => s.projectId)).toEqual(['d1', 'd2']);
       expect((await findStories(ctx, '')).map((s) => s.projectId)).toEqual(['bus', 'd1', 'd2']);
+    } finally {
+      __setSourcePort(prev);
+    }
+  });
+
+  it('reads the comics a few at a time, keeps only what the card needs, and stops once twelve match', async () => {
+    const many: Record<string, ComicDoc> = {};
+    for (let i = 0; i < 30; i += 1) {
+      const id = `c${i}`;
+      many[id] = normalizeDoc({ ...comic(id, `Comic ${i}`), createdAt: 100 - i, cover: { render: { status: 'ready', asset: { path: `u/${OWNER}/p/${id}/img/c.webp`, source: 'generated', at: 1 }, history: [] } } });
+    }
+    let inFlight = 0;
+    let most = 0;
+    const loaded: string[] = [];
+    const prev = __setSourcePort({
+      loadOwn: async (id) => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        loaded.push(id);
+        await new Promise((r) => setTimeout(r, 1));
+        inFlight -= 1;
+        return many[id] ?? null;
+      },
+      loadPublic: async () => null,
+      listOwn: async (_userId, limit) => Object.keys(many).slice(0, limit).map((projectId) => ({ projectId })),
+      listImages: async () => [],
+      readImage: async () => null
+    });
+    try {
+      const found = await findStories({ userId: OWNER, projectId: 'elsewhere', session: { doc: comic('elsewhere', 'X') } } as never, '');
+      expect(most).toBeLessThanOrEqual(4);
+      expect(found).toHaveLength(12);
+      expect(loaded.length).toBeLessThanOrEqual(12);
+      expect(found[0]).toEqual({ projectId: 'c11', title: 'Comic 11', leads: [], places: [], createdAt: 89 }); // oldest first
+      expect(found[0]).not.toHaveProperty('doc');
     } finally {
       __setSourcePort(prev);
     }

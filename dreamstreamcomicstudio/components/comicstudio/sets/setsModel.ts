@@ -4,7 +4,8 @@
 
 import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import { issuesWord } from '../../../shared/comic/release/set';
-import { storiesWord } from '../../../shared/comic/release/collection';
+import { collectionLabel, storiesWord } from '../../../shared/comic/release/collection';
+import type { SetWrapper } from '../../../shared/comic/release/set';
 
 export interface SeriesGroup {
   /** The series project. */
@@ -135,8 +136,9 @@ export function seriesCardModel<M extends CardWords>(
  * A collection's own My comics card (PUB-3): a stack ("Collection · 4 stories", "Family shelf · 2 stories"), opened into
  * its studio. Nothing to read or continue on it: its stories have their own cards.
  */
-export function collectionCardModel<M extends CardWords>(model: M, set: { count: number; family?: true }): M & Pick<CardWords, 'series'> {
-  const word = set.family ? 'Family shelf' : 'Collection';
+export function collectionCardModel<M extends CardWords>(model: M, set: { count: number; family?: true; wrapper?: SetWrapper }): M & Pick<CardWords, 'series'> {
+  // "Magazine · 4 stories", "Zine · 2 stories", "Family shelf · 3 stories" (a summary written before the wrapper: "Collection").
+  const word = set.family ? 'Family shelf' : set.wrapper ? collectionLabel({ wrapper: set.wrapper }) : 'Collection';
   return {
     ...model,
     stage: null,

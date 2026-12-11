@@ -13,8 +13,21 @@ import { sourcesOf } from '../style/adopt.js';
 import type { DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
 
-/** How many of the person's newest comics are read to find the stories (each one an owner-scoped doc load). */
-const READ_MAX = 24;
+/**
+ * How many of the person's most recently edited comics are looked at (each an owner-scoped doc load), a few at a time and
+ * no more once twelve stories match: only each one's title, cast, places and age are kept, never the doc.
+ */
+const READ_MAX = 36;
+const PARALLEL = 4;
+
+/** What the card needs of a story (the doc itself is dropped as soon as these are read). */
+export interface StoryFacts {
+  projectId: string;
+  title: string;
+  leads: string[];
+  places: string[];
+  createdAt: number;
+}
 
 const words = (s: string): string[] => s.toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}']+/gu) ?? [];
 const STOP = new Set(['my', 'the', 'a', 'an', 'of', 'and', 'all', 'comics', 'comic', 'stories', 'story', 'books', 'book', 'ones', 'make', 'magazine', 'collection']);
@@ -26,8 +39,9 @@ const hasArt = (doc: ComicDoc): boolean => doc.pages.some((p) => p.render?.statu
 const haystack = (doc: ComicDoc): string => [doc.brief.title, doc.brief.logline, doc.cover?.title, ...doc.cast.map((c) => c.name), ...doc.places.map((p) => p.name)].filter(Boolean).join(' ');
 
 /** The stories a request names: the person's own drawn comics matching every query word, oldest first, at most 12. */
-export async function findStories(ctx: Pick<StudioContext, 'userId' | 'projectId' | 'session'>, query: string): Promise<{ projectId: string; doc: ComicDoc }[]> {
+export async function findStories(ctx: Pick<StudioContext, 'userId' | 'projectId' | 'session'>, query: string): Promise<StoryFacts[]> {
   const want = words(query).filter((w) => !STOP.has(w) && w.length >= 3);
+  const matches = (doc: ComicDoc) => !want.length || want.every((w) => words(haystack(doc)).some((h) => h === w || h.startsWith(w) || (w.endsWith('s') && h === w.slice(0, -1))));
   const port = sourcesOf();
   let rows: { projectId: string }[] = [];
   try {
@@ -35,14 +49,24 @@ export async function findStories(ctx: Pick<StudioContext, 'userId' | 'projectId
   } catch (err) {
     logger.warn('comic_collection_list_failed', { message: (err as Error)?.message });
   }
-  const docs = await Promise.all(
-    rows.map(async (r) => ({ projectId: r.projectId, doc: r.projectId === ctx.projectId ? ctx.session.doc : await port.loadOwn(r.projectId, ctx.userId).catch(() => null) }))
-  );
-  const found = docs
-    .filter((d): d is { projectId: string; doc: ComicDoc } => !!d.doc && !isSetDoc(d.doc) && hasArt(d.doc))
-    .filter((d) => !want.length || want.every((w) => words(haystack(d.doc)).some((h) => h === w || h.startsWith(w) || (w.endsWith('s') && h === w.slice(0, -1)))))
-    .sort((a, b) => (a.doc.createdAt || 0) - (b.doc.createdAt || 0));
-  return found.slice(0, SET_LIMITS.stories);
+  const found: StoryFacts[] = [];
+  for (let i = 0; i < rows.length && found.length < SET_LIMITS.stories; i += PARALLEL) {
+    const batch = await Promise.all(
+      rows.slice(i, i + PARALLEL).map(async (r): Promise<StoryFacts | null> => {
+        const doc = r.projectId === ctx.projectId ? ctx.session.doc : await port.loadOwn(r.projectId, ctx.userId).catch(() => null);
+        if (!doc || isSetDoc(doc) || !hasArt(doc) || !matches(doc)) return null;
+        return {
+          projectId: r.projectId,
+          title: doc.brief.title || doc.cover?.title || 'Untitled comic',
+          leads: doc.cast.filter((c) => c.tier === 'lead').map((c) => c.name),
+          places: doc.places.map((p) => p.name),
+          createdAt: doc.createdAt || 0
+        };
+      })
+    );
+    for (const f of batch) if (f && found.length < SET_LIMITS.stories) found.push(f);
+  }
+  return found.sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export function makeCollectionTool(ctx: StudioContext, turn: DirectorTurn, kids: () => boolean): DirectorTool {
@@ -65,11 +89,7 @@ export function makeCollectionTool(ctx: StudioContext, turn: DirectorTurn, kids:
       const wrapper: SetWrapper = (SET_WRAPPERS as readonly unknown[]).includes(args.kind) ? (args.kind as SetWrapper) : young || family ? 'treasury' : 'magazine';
       const stories = await findStories(ctx, query);
       if (!stories.length) return query ? `None of their comics with pictures matched “${query}”. Say so in one line and ask which comics they mean.` : 'They have no comics with pictures yet. Say a collection needs a few finished comics.';
-      const facts = stories.map((s) => ({
-        title: s.doc.brief.title || s.doc.cover?.title || 'Untitled comic',
-        leads: s.doc.cast.filter((c) => c.tier === 'lead').map((c) => c.name),
-        places: s.doc.places.map((p) => p.name)
-      }));
+      const facts = stories.map((s) => ({ title: s.title, leads: s.leads, places: s.places }));
       const card: CollectionCard = {
         type: 'collection',
         id: newId('card'),

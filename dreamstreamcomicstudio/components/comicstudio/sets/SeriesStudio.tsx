@@ -78,10 +78,14 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
 
   useEffect(() => {
     const id = focusAfter.current;
-    if (!id) return;
+    // After the move has landed (while it is on its way every handle is off).
+    if (!id || busy) return;
     focusAfter.current = null;
-    document.querySelector<HTMLElement>(`[data-issue="${CSS.escape(id)}"] [data-move-handle]`)?.focus();
-  }, [members]);
+    // The first handle that can still move it (at the top, "earlier" is off), so focus never falls to the page.
+    const row = document.querySelector<HTMLElement>(`[data-issue="${CSS.escape(id)}"]`);
+    const handles = [...(row?.querySelectorAll<HTMLButtonElement>('[data-move-handle]') ?? [])];
+    (handles.find((b) => !b.disabled) ?? row?.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
+  }, [members, busy]);
 
   const run = async (work: () => Promise<unknown>, words?: string) => {
     setBusy(true);
@@ -119,7 +123,13 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
   };
 
   const inSeries = new Set(members.map((m) => m.projectId));
-  const candidates = projects.filter((p) => p.id !== doc.id && !inSeries.has(p.id) && !stageRows?.get(p.id)?.set && !stageRows?.get(p.id)?.series && isStudioV4Project(p));
+  // A comic or a collection (one level: "Room 4 Monthly, No. 3"), never a series, a family shelf or one in a series.
+  const addable = (id: string): boolean => {
+    const row = stageRows?.get(id);
+    if (row?.series) return false;
+    return !row?.set || (row.set.kind === 'collection' && !row.set.family);
+  };
+  const candidates = projects.filter((p) => p.id !== doc.id && !inSeries.has(p.id) && addable(p.id) && isStudioV4Project(p));
   const first = members[0] ? byId.get(members[0].projectId) : undefined;
   const banner = first ? coverCandidates(first)[0] : undefined;
   const last = members[members.length - 1];
@@ -199,7 +209,7 @@ export const SeriesStudio: React.FC<SeriesStudioProps> = ({ studio, onBack, proj
                     <button type="button" data-move-handle aria-label={`Move issue ${m.n} earlier`} disabled={busy || i === 0} onClick={() => move(m.projectId, -1)} className={cn('grid h-11 w-11 place-items-center hover:bg-[var(--ds-hover)] disabled:opacity-40', RADIUS_CONTROL)}>
                       <ArrowUp className="h-4 w-4 md:-rotate-90" aria-hidden />
                     </button>
-                    <button type="button" aria-label={`Move issue ${m.n} later`} disabled={busy || i === members.length - 1} onClick={() => move(m.projectId, 1)} className={cn('grid h-11 w-11 place-items-center hover:bg-[var(--ds-hover)] disabled:opacity-40', RADIUS_CONTROL)}>
+                    <button type="button" data-move-handle aria-label={`Move issue ${m.n} later`} disabled={busy || i === members.length - 1} onClick={() => move(m.projectId, 1)} className={cn('grid h-11 w-11 place-items-center hover:bg-[var(--ds-hover)] disabled:opacity-40', RADIUS_CONTROL)}>
                       <ArrowDown className="h-4 w-4 md:-rotate-90" aria-hidden />
                     </button>
                     <button

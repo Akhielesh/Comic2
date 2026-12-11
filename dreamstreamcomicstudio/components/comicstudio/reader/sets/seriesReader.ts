@@ -145,23 +145,45 @@ export interface StoryPlace {
   next?: { href: string; title: string; coverUrl?: string };
 }
 
-/** Read `?in=<collection>` once and take it out of the address bar, so a copied story link never carries a shelf. */
+/** Where the collection a story was opened from is kept once it leaves the address bar: this history entry's state. */
+export const IN_COLLECTION_STATE = 'inCollection';
+
+/**
+ * Read `?in=<collection>` once and take it out of the address bar, so a copied story link never carries a shelf. The slug
+ * moves into this history entry's state, which a reload, a tab the browser discarded and reopened, and Back to this entry
+ * all keep (owner decision 25: coming back is seamless), and which never travels with a copied link.
+ */
 let taken: { path: string; slug: string | null } | null = null;
 export function takeInParam(): string | null {
   if (typeof window === 'undefined') return null;
   try {
     const url = new URL(window.location.href);
     const inSlug = url.searchParams.get('in');
-    // Asked again for the same page (React may run an initializer twice): the value already taken.
-    if (inSlug === null) return taken && taken.path === url.pathname ? taken.slug : null;
-    taken = { path: url.pathname, slug: SLUG.test(inSlug) ? inSlug : null };
+    if (inSlug === null) {
+      // Asked again for the same page (React may run an initializer twice): the value already taken.
+      if (taken && taken.path === url.pathname) return taken.slug;
+      // Back on this entry after a reload or a discarded tab: the slug this entry kept.
+      const kept = (window.history.state as Record<string, unknown> | null)?.[IN_COLLECTION_STATE];
+      return typeof kept === 'string' && SLUG.test(kept) ? kept : null;
+    }
+    const slug = SLUG.test(inSlug) ? inSlug : null;
+    taken = { path: url.pathname, slug };
     url.searchParams.delete('in');
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-    return SLUG.test(inSlug) ? inSlug : null;
+    const state = window.history.state && typeof window.history.state === 'object' ? (window.history.state as Record<string, unknown>) : {};
+    const next: Record<string, unknown> = { ...state };
+    if (slug) next[IN_COLLECTION_STATE] = slug;
+    else delete next[IN_COLLECTION_STATE];
+    window.history.replaceState(next, '', `${url.pathname}${url.search}${url.hash}`);
+    return slug;
   } catch {
     return null;
   }
 }
+
+/** Tests: forget the slug taken on this page (a fresh page load). */
+export const __forgetTakenInParam = (): void => {
+  taken = null;
+};
 
 /**
  * A story opened from a collection page: the collection is read once (an event: the reader opening with `?in=`), and only

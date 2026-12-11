@@ -210,5 +210,6 @@ See [`series-and-collections.md`](series-and-collections.md).
 
 ## Collections (PUB-3)
 **New collection** (Collection · Magazine · Family shelf; kids: "Make a book") makes an empty collection for free and opens
-its studio. A collection is a stacked card ("Collection · 4 stories", "Family shelf · 2 stories"); its stories keep their
+its studio. A collection is a stacked card in its wrapper's word ("Magazine · 4 stories", "Zine · 2 stories", "Family
+shelf · 2 stories"; a summary saved before the wrapper was kept reads "Collection"); its stories keep their
 own cards (a comic can be in several collections). Deleting a comic first leaves every set it is in (`leave-sets`).

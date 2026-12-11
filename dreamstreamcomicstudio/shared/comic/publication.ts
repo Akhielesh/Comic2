@@ -84,6 +84,12 @@ export interface PublishRequest {
   showCreator?: boolean; // default false (privacy; kids content)
   /** Owner-confirmed exclusion of safety-blocked pages. */
   excludePageIds?: string[];
+  /**
+   * PUB-3: sent by a collection studio's "Publish N stories first" (one normal publish per story). A handmade book is
+   * refused (409, code HANDMADE) before anything is spent or counted: its own Share sheet asks about the artist's name
+   * first (the by-line box and the names check), and a batch never answers that for the family.
+   */
+  fromCollection?: true;
 }
 export type PublicationSettingsPatch = Partial<Pick<PublishRequest,
   'visibility' | 'defaultLang' | 'startPage' | 'allowDownload' | 'allowEmbed' | 'showCreator'>>;
@@ -122,7 +128,18 @@ export interface PublishReadiness {
      * PUB-3: a collection's stories (owner-only view): whether each is listed at the asked visibility, and why not
      * ('unpublished', 'less_public' than the collection, 'held' by moderation, 'unrated' not checked yet), with its rating.
      */
-    stories?: Array<{ projectId: string; state: 'listed' | 'unpublished' | 'less_public' | 'held' | 'unrated'; rating?: 'G' | 'PG' | 'PG-13'; title?: string }>;
+    stories?: Array<{
+      projectId: string;
+      state: 'listed' | 'unpublished' | 'less_public' | 'held' | 'unrated';
+      rating?: 'G' | 'PG' | 'PG-13';
+      title?: string;
+      /**
+       * A live, rated story's own published visibility, so the studio works out listed / less public at the visibility
+       * the person PICKS (release/collection.ts storyStateAt), not only the one the view was read at. Absent otherwise
+       * (and on views from before it: `state` stands).
+       */
+      visibility?: 'unlisted' | 'public';
+    }>;
     /** PUB-3: a family shelf is published by link only, whatever is asked. */
     family?: true;
   };

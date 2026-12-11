@@ -49,6 +49,11 @@ export interface ComicRateLimits {
   publish: RequestHandler[];
   report: RequestHandler[];
   translateQuote: RequestHandler[];
+  /**
+   * PUB-3: set membership and collection making (add, remove, reorder, leave, a new collection): free edits counted on
+   * their own, looser budget, so arranging a magazine never uses up the person's publishing. Absent: the publish limits.
+   */
+  setEdit?: RequestHandler[];
 }
 
 export interface ComicPublicMountDeps {
@@ -205,9 +210,12 @@ export function mountComicOwnerRoutes(app: Express, deps: ComicOwnerMountDeps): 
   // Per-route limits for the feature owner routes (exact paths only).
   app.use('/api/comic/projects/:id/refs', requireActive, ...deps.limits.upload);
   app.use('/api/comic/projects/:id/publication', requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
-  // PUB-2: series (Start issue N, membership, leave before a delete): free, owner-only, counted like publishing.
-  for (const path of ['/api/comic/projects/:id/next-issue', '/api/comic/projects/:id/set/members', '/api/comic/projects/:id/leave-sets', '/api/comic/sets']) {
-    app.use(path, requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
+  // PUB-2: Start issue N copies a comic's pictures: free, owner-only, counted like publishing.
+  app.use('/api/comic/projects/:id/next-issue', requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
+  // PUB-3: membership (add, remove, reorder, leave before a delete) and making a set: free edits on their own budget, so
+  // arranging a magazine never spends the publishing allowance its stories' publishes need.
+  for (const path of ['/api/comic/projects/:id/set/members', '/api/comic/projects/:id/leave-sets', '/api/comic/sets']) {
+    app.use(path, requireActive, deps.textRateLimit, onlyWrites(deps.limits.setEdit ?? deps.limits.publish));
   }
   app.use('/api/comic/projects/:id/translation-quote', deps.textRateLimit, ...deps.limits.translateQuote);
   app.use('/api/comic/projects/:id/safety-review', deps.textRateLimit);

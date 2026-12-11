@@ -12,7 +12,9 @@ import { passingCopy, type CopyFacts } from './copyCheck.js';
 import {
   normalizeSet,
   SET_LIMITS,
+  SET_WRAPPERS,
   setWords,
+  visibilityAtLeast,
   type ComicSet,
   type MosaicLayout,
   type PublicSetMember,
@@ -311,6 +313,8 @@ export interface CollectionCard {
   mastheads: string[];
   family?: true;
   kids?: true;
+  /** The collection the card's tap made (server-stamped with message_patch), so a reload shows "Open it", never Make again. */
+  made?: string;
 }
 
 /** A stored collection card, cleaned (bad stories dropped; null when no story is left). */
@@ -327,5 +331,31 @@ export function normalizeCollectionCard(raw: unknown): CollectionCard | null {
   if (!stories.length) return null;
   const wrapper = (['magazine', 'anthology', 'treasury', 'zine'] as const).find((w) => w === r.wrapper) ?? 'magazine';
   const mastheads = Array.isArray(r.mastheads) ? r.mastheads.map((m) => setWords(m, SET_LIMITS.mastheadChars)).filter(Boolean).slice(0, 3) : [];
-  return { type: 'collection', id: r.id, stories, wrapper, mastheads, ...(r.family === true ? { family: true as const } : {}), ...(r.kids === true ? { kids: true as const } : {}) };
+  const made = typeof r.made === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(r.made) ? r.made : undefined;
+  return {
+    type: 'collection',
+    id: r.id,
+    stories,
+    wrapper,
+    mastheads,
+    ...(r.family === true ? { family: true as const } : {}),
+    ...(r.kids === true ? { kids: true as const } : {}),
+    ...(made ? { made } : {})
+  };
 }
+
+/** A story's state in the owner's readiness view (PublishReadiness.series.stories). */
+export type CollectionStoryState = 'listed' | 'unpublished' | 'less_public' | 'held' | 'unrated';
+
+/**
+ * A story's state for a collection published at `target` (the visibility the person picked in the studio, not the one
+ * the view was read at): a live, rated story is listed when it is at least as public as the collection. A view without
+ * the story's own visibility (older servers) keeps the state it was read with.
+ */
+export function storyStateAt(story: { state: CollectionStoryState; visibility?: 'unlisted' | 'public' }, target: 'unlisted' | 'public'): CollectionStoryState {
+  if ((story.state !== 'listed' && story.state !== 'less_public') || (story.visibility !== 'unlisted' && story.visibility !== 'public')) return story.state;
+  return visibilityAtLeast(story.visibility, target) ? 'listed' : 'less_public';
+}
+
+/** A stored wrapper word, or undefined (the work summary's `set.wrapper`; anything else is dropped). */
+export const readWrapper = (v: unknown): SetWrapper | undefined => ((SET_WRAPPERS as readonly unknown[]).includes(v) ? (v as SetWrapper) : undefined);

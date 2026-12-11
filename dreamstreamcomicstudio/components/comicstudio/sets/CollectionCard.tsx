@@ -1,6 +1,8 @@
 // The Director's collection card (card 'collection'; PUB-3): what make_collection offered — the stories in reading
 // order, the wrapper, and up to three masthead ideas that each name a story. One free tap ("Make the magazine"; kids:
-// "Make the book") makes it and opens its studio. The Director never makes it itself. Ink only.
+// "Make the book") makes it and opens its studio. The Director never makes it itself. Ink only. The server stamps the card
+// with what it made (`made`), so after a reload, on another device or back in this comic later it offers "Open it", never
+// a second Make (which would make the same collection twice).
 
 import React, { useState } from 'react';
 import { BookCopy } from 'lucide-react';
@@ -19,19 +21,28 @@ export const CollectionCard: React.FC<{
   studio?: StudioController;
   /** Tests and the Gallery: nothing is sent when given. */
   api?: { create?: typeof createCollection; open?: (id: string) => boolean };
-}> = ({ card: raw, api }) => {
+}> = ({ card: raw, studio, api }) => {
   const card = normalizeCollectionCard(raw);
   const [pick, setPick] = useState(0);
-  const [state, setState] = useState<{ kind: 'idle' | 'busy' | 'done' } | { kind: 'error'; words: string }>({ kind: 'idle' });
+  const [state, setState] = useState<{ kind: 'idle' | 'busy' } | { kind: 'done'; setId: string } | { kind: 'error'; words: string }>({ kind: 'idle' });
   if (!card) return null;
   const label = collectionLabel({ wrapper: card.wrapper, family: card.family });
+  const open = (id: string) => (api?.open ?? requestOpenComic)(id);
+  const made = state.kind === 'done' ? state.setId : card.made;
   const make = async () => {
     setState({ kind: 'busy' });
     try {
       const masthead = card.mastheads[pick];
-      const { setId } = await (api?.create ?? createCollection)({ projectIds: card.stories.map((s) => s.projectId), wrapper: card.wrapper, family: !!card.family, ...(masthead ? { masthead } : {}) });
-      setState({ kind: 'done' });
-      (api?.open ?? requestOpenComic)(setId);
+      const projectId = studio?.doc?.id;
+      const { setId } = await (api?.create ?? createCollection)({
+        projectIds: card.stories.map((s) => s.projectId),
+        wrapper: card.wrapper,
+        family: !!card.family,
+        ...(masthead ? { masthead } : {}),
+        ...(projectId ? { fromCard: { projectId, cardId: card.id } } : {})
+      });
+      setState({ kind: 'done', setId });
+      open(setId);
     } catch (err) {
       setState({ kind: 'error', words: seriesErrorWords(err, 'The collection couldn’t be made. Try again.') });
     }
@@ -48,7 +59,7 @@ export const CollectionCard: React.FC<{
           </li>
         ))}
       </ol>
-      {card.mastheads.length > 0 && (
+      {card.mastheads.length > 0 && !made && (
         <fieldset className="mt-3">
           <legend className="text-[13px] font-medium">Masthead</legend>
           <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label="Masthead">
@@ -61,8 +72,13 @@ export const CollectionCard: React.FC<{
         </fieldset>
       )}
       <div className="mt-3">
-        {state.kind === 'done' ? (
-          <p className="m-0 text-[13px] text-[var(--ds-muted)]">Made. It’s in My comics.</p>
+        {made ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Made. It’s in My comics.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => open(made)}>
+              Open it
+            </Button>
+          </div>
         ) : (
           <Button type="button" variant="outline" size="sm" loading={state.kind === 'busy'} disabled={state.kind === 'busy'} onClick={() => void make()}>
             <BookCopy className="h-4 w-4" aria-hidden /> {card.kids ? 'Make the book' : `Make the ${label.toLowerCase()}`}

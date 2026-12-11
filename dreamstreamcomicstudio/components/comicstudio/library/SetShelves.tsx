@@ -15,7 +15,11 @@ import { COMIC_CARD_STACK } from '../../ds/ComicCard';
 import { RatingBadge } from '../safety/RatingBadge';
 import { foldLine, issueLabels, latestN, setCardLine, setCardOf, setShelves, type SetShelfCard } from './setShelves';
 
-const SET_SELECT = 'id,name,published_at,content_rating,is_public,is_forced_private,shareSlug:state->shareSlug,publicCover:state->publicCover,studioVersion:state->studioVersion,setKind:state->setKind,setCount:state->setCount,setMembers:state->setMembers';
+/**
+ * Only columns every Library list already reads (services/db.ts GALLERY_CARD_SELECT); the publish time is the mirrored
+ * state's `publishedAt` (projects has no published_at column), and the order is the row's created_at, as in the grid.
+ */
+export const SET_SELECT = 'id,name,created_at,content_rating,is_public,is_forced_private,shareSlug:state->shareSlug,publicCover:state->publicCover,publishedAt:state->publishedAt,studioVersion:state->studioVersion,setKind:state->setKind,setCount:state->setCount,setMembers:state->setMembers';
 const SHELF_MAX = 24;
 const CARD_PX = 160;
 const PUBLIC_BUCKET = 'comic-assets';
@@ -47,8 +51,24 @@ export const SetShelfTile: React.FC<{ card: SetShelfCard; note?: string }> = ({ 
   );
 };
 
+/** The set rows and the followed ones (one listing query each); a failure of the first throws. */
+export async function loadSetRows(): Promise<{ rows: SetShelfCard[]; followed: SetShelfCard[] }> {
+  const { data, error } = await filterPublicListing(supabase.from('projects').select(SET_SELECT))
+    .not('state->>setKind', 'is', null)
+    .order('created_at', { ascending: false, nullsFirst: false })
+    .limit(SHELF_MAX);
+  if (error) throw error;
+  const slugs = followedSeries();
+  let followed: SetShelfCard[] = [];
+  if (slugs.length) {
+    const res = await filterPublicListing(supabase.from('projects').select(SET_SELECT)).in('state->>shareSlug', slugs).limit(slugs.length);
+    if (!res.error) followed = cardsOf(res.data);
+  }
+  return { rows: cardsOf(data), followed };
+}
+
 /** Loads the set rows once (and the followed ones), renders the shelves, and hands the grid its issue labels. */
-export const SetShelves: React.FC<{ kidsOnly?: boolean; onIssueLabels?: (labels: Map<string, string>) => void }> = ({ kidsOnly = false, onIssueLabels }) => {
+export const SetShelves: React.FC<{ kidsOnly?: boolean; onIssueLabels?: (labels: Map<string, string>) => void; load?: typeof loadSetRows }> = ({ kidsOnly = false, onIssueLabels, load = loadSetRows }) => {
   const [rows, setRows] = useState<SetShelfCard[]>([]);
   const [followed, setFollowedRows] = useState<SetShelfCard[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -58,19 +78,9 @@ export const SetShelves: React.FC<{ kidsOnly?: boolean; onIssueLabels?: (labels:
     setState('loading');
     void (async () => {
       try {
-        const { data, error } = await filterPublicListing(supabase.from('projects').select(SET_SELECT))
-          .not('state->>setKind', 'is', null)
-          .order('published_at', { ascending: false, nullsFirst: false })
-          .limit(SHELF_MAX);
-        if (error) throw error;
-        const slugs = followedSeries();
-        let follows: SetShelfCard[] = [];
-        if (slugs.length) {
-          const res = await filterPublicListing(supabase.from('projects').select(SET_SELECT)).in('state->>shareSlug', slugs).limit(slugs.length);
-          if (!res.error) follows = cardsOf(res.data);
-        }
+        const { rows: found, followed: follows } = await load();
         if (!alive) return;
-        setRows(cardsOf(data));
+        setRows(found);
         setFollowedRows(follows);
         setState('ready');
       } catch {
@@ -80,7 +90,7 @@ export const SetShelves: React.FC<{ kidsOnly?: boolean; onIssueLabels?: (labels:
     return () => {
       alive = false;
     };
-  }, [attempt]);
+  }, [attempt, load]);
   const shelves = useMemo(() => setShelves(rows, followed, kidsOnly), [rows, followed, kidsOnly]);
   useEffect(() => onIssueLabels?.(issueLabels([...rows, ...followed])), [rows, followed, onIssueLabels]);
   const loading = state === 'loading';

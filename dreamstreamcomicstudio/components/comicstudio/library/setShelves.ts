@@ -33,7 +33,8 @@ export function setCardOf(row: Record<string, unknown>): SetShelfCard | null {
   const count = Number.isInteger(state.setCount) ? (state.setCount as number) : members.length;
   if (count < 1) return null;
   const cover = typeof state.publicCover === 'string' && PATH.test(state.publicCover) && !state.publicCover.includes('..') ? state.publicCover : undefined;
-  const at = typeof row.published_at === 'string' ? Date.parse(row.published_at) : typeof state.publishedAt === 'number' ? state.publishedAt : undefined;
+  // The mirrored publish time (state.publishedAt); a row without it falls back to when the row was made.
+  const at = typeof state.publishedAt === 'number' ? state.publishedAt : typeof row.created_at === 'string' ? Date.parse(row.created_at) : undefined;
   return {
     id: row.id,
     slug,

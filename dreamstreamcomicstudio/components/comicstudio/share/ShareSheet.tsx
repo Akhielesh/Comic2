@@ -65,6 +65,7 @@ const LookDesigner = React.lazy(() => import('../publish/LookDesigner'));
 const KidsPicturePick = React.lazy(() => import('../publish/KidsPicturePick'));
 const PublishedMoment = React.lazy(() => import('../publish/PublishedMoment'));
 const SeriesShareRow = React.lazy(() => import('../sets/SeriesShareRow'));
+const FamilyShelfRow = React.lazy(() => import('../sets/FamilyShelfRow'));
 
 export interface ShareSheetProps {
   studio: StudioController;
@@ -742,6 +743,12 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
       {moment && live && view && !publishAs && (
         <React.Suspense fallback={null}>
           <PublishedMoment view={view} title={publishedTitle} coverUrl={view.card?.coverUrl} shelfColour={doc.style?.palette?.[0]} family={defaults.familyLink && current !== 'public'} linkButtons={false} onDone={() => setMoment(false)} />
+        </React.Suspense>
+      )}
+      {/* PUB-3: shared by link and the person keeps a family shelf: one tap puts it there ("Add to Maya's shelf"). */}
+      {moment && live && view && !publishAs && current !== 'public' && !doc.set && (
+        <React.Suspense fallback={null}>
+          <FamilyShelfRow studio={studio} />
         </React.Suspense>
       )}
       {linkFirst}

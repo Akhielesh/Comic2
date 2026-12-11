@@ -19,7 +19,7 @@ export interface ComicWorkSummary {
    * PUB-2/PUB-3: this comic is a series or a collection (how many issues or stories it holds; a family shelf says so).
    * Absent on every comic.
    */
-  set?: { kind: 'series' | 'collection'; count: number; family?: true };
+  set?: { kind: 'series' | 'collection'; count: number; family?: true; wrapper?: 'magazine' | 'anthology' | 'treasury' | 'zine' };
   /** PUB-2: this comic is issue `n` of the series `setId`. Absent on every comic not in one. */
   series?: { setId: string; n: number };
 }
@@ -34,7 +34,14 @@ export function readSetFacts(summary: { set?: unknown; series?: unknown } | null
   const out: Pick<ComicWorkSummary, 'set' | 'series'> = {};
   const set = summary?.set as { kind?: unknown; count?: unknown } | undefined;
   if (set && (set.kind === 'series' || set.kind === 'collection') && Number.isInteger(set.count) && (set.count as number) >= 0 && (set.count as number) <= 100) {
-    out.set = { kind: set.kind, count: set.count as number, ...(set.kind === 'collection' && (set as { family?: unknown }).family === true ? { family: true as const } : {}) };
+    const wrapper = (set as { wrapper?: unknown }).wrapper;
+    out.set = {
+      kind: set.kind,
+      count: set.count as number,
+      ...(set.kind === 'collection' && (set as { family?: unknown }).family === true ? { family: true as const } : {}),
+      // A collection's wrapper, so My comics says "Magazine · 4 stories" (a zine and a magazine read differently).
+      ...(set.kind === 'collection' && (wrapper === 'magazine' || wrapper === 'anthology' || wrapper === 'treasury' || wrapper === 'zine') ? { wrapper } : {})
+    };
   }
   const series = summary?.series as { setId?: unknown; n?: unknown } | undefined;
   if (series && typeof series.setId === 'string' && SAFE_SET_ID.test(series.setId) && Number.isInteger(series.n) && (series.n as number) >= 1 && (series.n as number) <= 100) {
@@ -91,7 +98,16 @@ export function summarizeComicWork(doc: ComicDoc): ComicWorkSummary {
     working: anyRenderBusy(doc) || doc.directorDraft?.status === 'planning',
     finished: finished.sort((a, b) => b.at - a.at),
     // A series has no stages of its own (nothing is drawn in it): its card reads its issues instead.
-    ...(doc.set ? { set: { kind: doc.set.kind, count: doc.set.members.length, ...(doc.set.family ? { family: true as const } : {}) } } : { stage: stageFacts(doc) }),
+    ...(doc.set
+      ? {
+          set: {
+            kind: doc.set.kind,
+            count: doc.set.members.length,
+            ...(doc.set.family ? { family: true as const } : {}),
+            ...(doc.set.kind === 'collection' && doc.set.wrapper ? { wrapper: doc.set.wrapper } : {})
+          }
+        }
+      : { stage: stageFacts(doc) }),
     ...(pointer ? { series: { setId: pointer.setId, n: pointer.n } } : {})
   };
 }

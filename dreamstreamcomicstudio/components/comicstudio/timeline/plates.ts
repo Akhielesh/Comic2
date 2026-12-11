@@ -16,9 +16,16 @@ import { canServeToOwner } from '../../../shared/comic/safety';
 import { aspectRatioOf } from '../../../shared/comic/models';
 import { CAST_FIGURE_ASPECT, castPlateMembers } from '../../../shared/comic/finish';
 import { plateThemeOf, type PlateColors } from '../../../shared/comic/release/plateTheme';
-import { previouslyText, titlePlateSeriesLine } from '../../../shared/comic/release/set';
+import { previouslyText, readPublicSeries, titlePlateSeriesLine } from '../../../shared/comic/release/set';
+import { setFrontOf, type SetSlot } from '../../../shared/comic/book';
+import { storiesWord, WRAPPERS } from '../../../shared/comic/release/collection';
 
 export type PlateKind = 'title' | 'previously' | 'cast' | 'end' | 'back_cover';
+/**
+ * A collection's own plates (PUB-3; shared/comic/book.ts setSequence): a treasury's "This book belongs to" page, the
+ * contents with true page numbers, the editor's note, each story's opener, a magazine's "Next issue" and the colophon.
+ */
+export type SetPlateKind = 'masthead' | 'contents' | 'note' | 'opener' | 'next_issue' | 'colophon';
 
 export const PLATE_WIDTH = 1000;
 /**
@@ -76,7 +83,7 @@ export interface PlateFigure {
 }
 
 export interface PlateLayout {
-  kind: PlateKind;
+  kind: PlateKind | SetPlateKind;
   width: number;
   height: number;
   aspect: number;
@@ -317,3 +324,98 @@ function castLayout(doc: ComicDoc, W: number, H: number, aspect: number, lang: s
 }
 
 export const PLATE_LABEL: Record<PlateKind, string> = { title: 'Title page', previously: 'Previously…', cast: 'Meet the cast', end: 'The End', back_cover: 'Back cover' };
+
+export const SET_PLATE_LABEL: Record<SetPlateKind, string> = {
+  masthead: 'This book belongs to',
+  contents: 'Contents',
+  note: 'Editor’s note',
+  opener: 'Story opener',
+  next_issue: 'Next issue',
+  colophon: 'Colophon'
+};
+
+const isSetPlate = (kind: string): kind is SetPlateKind => kind in SET_PLATE_LABEL;
+
+/**
+ * A collection's plate for one slot of setSequence (`slots` is the whole sequence: the contents read the openers' pages).
+ * Printed on the wrapper's paper and ink; chrome words are English (owner decision 24), the set's own words in its
+ * language. Pure: the same set and slots give the same layout, in the studio and in every export.
+ */
+export function setPlateLayout(setDoc: ComicDoc, slot: SetSlot, slots: readonly SetSlot[]): PlateLayout {
+  if (!isSetPlate(slot.kind)) throw new Error(`Not a collection plate: ${slot.kind}`);
+  const kind = slot.kind;
+  const aspect = aspectRatioOf(setDoc.format?.pageAspect) || 2 / 3;
+  const W = PLATE_WIDTH;
+  const H = Math.round(W / aspect);
+  const lang = setDoc.format?.language || 'en';
+  const box = (x: number, y: number, w: number, h: number): Box => ({ x: x * W, y: y * H, w: w * W, h: h * H });
+  const { wrapper, note } = setFrontOf(setDoc);
+  const theme = WRAPPERS[wrapper];
+  const colors: PlateColors = { paper: theme.paper, ink: theme.ink, muted: theme.muted, faint: PLATE_COLORS.faint, accent: PLATE_COLORS.accent };
+  const own = setDoc.set?.kind === 'collection' ? setDoc.set : undefined;
+  const front = own ? undefined : readPublicSeries(setDoc.series)?.front;
+  const title = clean(setDoc.brief?.title) || clean(setDoc.cover?.title) || 'Collection';
+  const masthead = clean(own?.masthead ?? front?.masthead) || title;
+  const issueLine = clean(own?.issueLine ?? front?.issueLine);
+  const texts: (PlateText | null)[] = [];
+  const rules: PlateRule[] = [];
+  const done = (alt: string): PlateLayout => ({ kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt });
+  const rule = (y: number, half = 0.06) => rules.push({ x1: W * (0.5 - half), y1: H * y, x2: W * (0.5 + half), y2: H * y });
+
+  if (kind === 'masthead') {
+    texts.push(fitPlateText({ id: 'masthead', text: masthead, box: box(0.1, 0.2, 0.8, 0.22), maxSize: 88, minSize: 40, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang }));
+    texts.push(fitPlateText({ id: 'issue', text: issueLine, box: box(0.12, 0.44, 0.76, 0.06), maxSize: 28, minSize: 16, lineHeight: 1.2, font: 'body', weight: 600, tone: 'muted', lang }));
+    rule(0.53);
+    texts.push(fitPlateText({ id: 'belongs', text: 'This book belongs to', box: box(0.14, 0.6, 0.72, 0.07), maxSize: 36, minSize: 22, lineHeight: 1.2, font: 'display', weight: 400, italic: true, tone: 'muted', lang: 'en' }));
+    rules.push({ x1: W * 0.22, y1: H * 0.76, x2: W * 0.78, y2: H * 0.76 });
+    return done(`${masthead}. This book belongs to`);
+  }
+
+  if (kind === 'contents') {
+    texts.push(fitPlateText({ id: 'heading', text: 'Contents', box: box(0.1, 0.07, 0.8, 0.1), maxSize: 72, minSize: 36, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
+    rule(0.19);
+    const openers = slots.filter((s) => s.kind === 'opener' && s.story);
+    const per = openers.length ? Math.min(0.075, 0.66 / openers.length) : 0;
+    openers.forEach((s, i) =>
+      texts.push(fitPlateText({ id: `row-${s.story!.n}`, text: `${s.story!.n}. ${clean(s.story!.title) || `Story ${s.story!.n}`} · ${s.page}`, box: box(0.1, 0.24 + i * per, 0.8, per), maxSize: 34, minSize: 15, lineHeight: 1.25, font: 'body', weight: 400, tone: 'ink', lang }))
+    );
+    return done(`Contents${openers.length ? `: ${openers.map((s) => `${s.story!.n}. ${clean(s.story!.title)}, page ${s.page}`).join('; ')}` : ''}`);
+  }
+
+  if (kind === 'note') {
+    const heading = wrapper === 'magazine' ? 'From the editor' : 'A note';
+    texts.push(fitPlateText({ id: 'heading', text: heading, box: box(0.1, 0.1, 0.8, 0.1), maxSize: 64, minSize: 32, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
+    rule(0.23);
+    texts.push(fitPlateText({ id: 'note', text: note ?? '', box: box(0.14, 0.28, 0.72, 0.58), maxSize: 34, minSize: 17, lineHeight: 1.45, font: 'display', weight: 400, italic: true, tone: 'muted', lang, valign: 'top' }));
+    return done(`${heading}${note ? `: ${note}` : ''}`);
+  }
+
+  if (kind === 'opener') {
+    const story = slot.story;
+    const place = story ? `Story ${story.n} of ${story.count}` : 'Story';
+    const name = clean(story?.title) || place;
+    texts.push(fitPlateText({ id: 'place', text: place, box: box(0.12, 0.3, 0.76, 0.06), maxSize: 28, minSize: 16, lineHeight: 1.2, font: 'body', weight: 600, tone: 'muted', lang: 'en' }));
+    texts.push(fitPlateText({ id: 'title', text: name, box: box(0.1, 0.38, 0.8, 0.22), maxSize: 96, minSize: 40, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang }));
+    rule(0.63);
+    if (story) texts.push(fitPlateText({ id: 'pages', text: `${story.pageCount} ${story.pageCount === 1 ? 'page' : 'pages'}`, box: box(0.2, 0.66, 0.6, 0.05), maxSize: 24, minSize: 14, lineHeight: 1.2, font: 'body', weight: 400, tone: 'faint', lang: 'en' }));
+    return done(`${place}: ${name}`);
+  }
+
+  if (kind === 'next_issue') {
+    texts.push(fitPlateText({ id: 'heading', text: 'Next issue', box: box(0.1, 0.3, 0.8, 0.14), maxSize: 88, minSize: 40, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
+    rule(0.47);
+    texts.push(fitPlateText({ id: 'soon', text: `More from ${masthead} soon.`, box: box(0.14, 0.52, 0.72, 0.12), maxSize: 36, minSize: 20, lineHeight: 1.35, font: 'display', weight: 400, italic: true, tone: 'muted', lang }));
+    return done(`Next issue. More from ${masthead} soon.`);
+  }
+
+  // Colophon: the set's name, its issue line, what it holds, and who made the software.
+  const openers = slots.filter((s) => s.kind === 'opener');
+  const last = slots[slots.length - 1];
+  const total = last ? last.page + last.pages - 1 : 1;
+  texts.push(fitPlateText({ id: 'title', text: masthead, box: box(0.12, 0.3, 0.76, 0.1), maxSize: 56, minSize: 28, lineHeight: 1.12, font: 'display', weight: 700, tone: 'ink', lang }));
+  texts.push(fitPlateText({ id: 'issue', text: issueLine, box: box(0.12, 0.42, 0.76, 0.05), maxSize: 26, minSize: 15, lineHeight: 1.2, font: 'body', weight: 400, tone: 'muted', lang }));
+  const holds = `${storiesWord(openers.length)} · ${total} pages`;
+  texts.push(fitPlateText({ id: 'holds', text: holds, box: box(0.12, 0.48, 0.76, 0.05), maxSize: 24, minSize: 14, lineHeight: 1.2, font: 'body', weight: 400, tone: 'muted', lang: 'en' }));
+  texts.push(fitPlateText({ id: 'made-with', text: MADE_WITH, box: box(0.1, 0.9, 0.8, 0.05), maxSize: 20, minSize: 14, lineHeight: 1.2, font: 'body', weight: 400, tone: 'faint', lang: 'en' }));
+  return done(`${masthead}${issueLine ? `, ${issueLine}` : ''}. ${holds}`);
+}

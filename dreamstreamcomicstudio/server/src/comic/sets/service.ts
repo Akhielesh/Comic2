@@ -390,6 +390,27 @@ export async function createCollection(deps: SetsDeps, args: { userId: string } 
 }
 
 /**
+ * The Director's collection card that made a collection (its one tap): the card is stamped with the new collection's id
+ * (message_patch), so a reload or another device shows "Open it" instead of a second "Make". Under the comic's own lock,
+ * after the collection exists; owner-scoped (another person's comic is a 404 and nothing happens). Best effort: a card
+ * that is gone (or a comic that cannot be read) changes nothing, and the collection stands.
+ */
+export async function stampCollectionCard(deps: Docs, args: { userId: string; projectId: string; cardId: string; setId: string }): Promise<void> {
+  try {
+    const session = await open(deps, args.projectId, args.userId);
+    await session.runExclusive(async () => {
+      const msg = (session.doc.conversation ?? []).find((m) => (m.cards ?? []).some((c) => c.type === 'collection' && c.id === args.cardId));
+      if (!msg?.cards) return;
+      const cards = msg.cards.map((c) => (c.type === 'collection' && c.id === args.cardId && !c.made ? { ...c, made: args.setId } : c));
+      session.commit([{ op: 'message_patch', id: msg.id, patch: { cards } }], { origin: 'job', label: 'Collection' });
+    });
+    await session.flush().catch(() => undefined);
+  } catch (err) {
+    logger.warn('comic_collection_card_stamp_failed', { message: (err as Error)?.message });
+  }
+}
+
+/**
  * After a series is renamed (its brief title, in the series studio): every issue's private series title follows — the
  * Share sheet's "Issue 2 of …", the title page in the studio and in exports, the Director's summary — and an issue still
  * titled as the series wrote it ("Moon Pirates · Issue 2") takes the new name. Readers keep the published title until

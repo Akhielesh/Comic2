@@ -10,7 +10,8 @@ import { SET_LIMITS, type PreviouslyPlate } from '../../../shared/comic/release/
 
 export interface PlateViewProps {
   doc: ComicDoc;
-  kind: PlateKind;
+  /** The book plate to lay out; absent when `layout` is given (a collection's plates: plates.ts setPlateLayout). */
+  kind?: PlateKind;
   /** Signed URL for a storage path (the back cover's art vignette, the Meet the cast figures). */
   urlFor?: (path: string) => string | undefined;
   className?: string;
@@ -21,7 +22,7 @@ export interface PlateViewProps {
 }
 
 export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, className, decorative, layout: given }) => {
-  const layout = useMemo(() => given ?? plateLayout(doc, kind), [given, doc, kind]);
+  const layout = useMemo(() => given ?? plateLayout(doc, kind ?? 'title'), [given, doc, kind]);
   const clipId = useId().replace(/:/g, '');
   const artUrl = layout.art ? urlFor?.(layout.art.path) : undefined;
   return (

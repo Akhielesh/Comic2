@@ -143,7 +143,7 @@ export function configurePublication(next: Partial<PublicationDeps>): () => void
  * not run is 'NOT_AVAILABLE' (contract §12.6: needs_check → 503 NOT_AVAILABLE, which the client
  * treats as retryable); 'SAFETY_UNAVAILABLE' is kept only so older callers still type-check.
  */
-export type PublishErrorReason = 'BAD_REQUEST' | 'NOT_FOUND' | 'NOT_READY' | 'SAFETY_BLOCKED' | 'LANG_INCOMPLETE' | 'CONFLICT' | 'NOT_AVAILABLE' | 'SAFETY_UNAVAILABLE' | 'FORBIDDEN';
+export type PublishErrorReason = 'BAD_REQUEST' | 'NOT_FOUND' | 'NOT_READY' | 'SAFETY_BLOCKED' | 'LANG_INCOMPLETE' | 'CONFLICT' | 'NOT_AVAILABLE' | 'SAFETY_UNAVAILABLE' | 'FORBIDDEN' | 'HANDMADE';
 
 /** A StudioError that carries the public API code and machine-readable details. */
 export class PublishError extends StudioError {
@@ -163,7 +163,7 @@ const notFound = (message = "This comic isn't published.") => new PublishError('
 
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const MAX_LANGUAGES = 12;
-const REQUEST_KEYS = new Set(['visibility', 'languages', 'defaultLang', 'startPage', 'allowDownload', 'allowEmbed', 'showCreator', 'excludePageIds']);
+const REQUEST_KEYS = new Set(['visibility', 'languages', 'defaultLang', 'startPage', 'allowDownload', 'allowEmbed', 'showCreator', 'excludePageIds', 'fromCollection']);
 const PATCH_KEYS = new Set(['visibility', 'defaultLang', 'startPage', 'allowDownload', 'allowEmbed', 'showCreator']);
 const PAGE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -216,8 +216,12 @@ export function parsePublishRequest(body: unknown): PublishRequest {
     }
     req.excludePageIds = [...new Set(body.excludePageIds as string[])];
   }
+  if (optBool(body.fromCollection, 'fromCollection')) req.fromCollection = true;
   return req;
 }
+
+/** A collection's "Publish N stories first" never publishes a handmade book: its Share sheet asks about the name first. */
+export const HANDMADE_FROM_COLLECTION = 'A handmade book is published from its own Share sheet, which asks about the artist’s name first.';
 
 /** Validate a settings patch (no languages or content; unknown keys → 400). */
 export function parseSettingsPatch(body: unknown): PublicationSettingsPatch {
@@ -942,6 +946,8 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
 
 async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
   const req = parsePublishRequest(rawReq);
+  // Refused before the budget is taken: nothing was published, so nothing counts.
+  if (req.fromCollection && ctx.session.doc.handmade) throw new PublishError('HANDMADE', HANDMADE_FROM_COLLECTION, { status: 409, code: 'CONFLICT' });
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
     const d = deps();

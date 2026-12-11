@@ -177,11 +177,13 @@ async function listedMembers(
       states?.push({ projectId: m.projectId, state: 'unrated', ...(title ? { title } : {}) });
       continue;
     }
+    // Its own visibility rides along, so the studio can read the story at the visibility the person picks.
+    const own = row.visibility === 'public' ? ('public' as const) : ('unlisted' as const);
     if (!visibilityAtLeast(row.visibility, visibility)) {
-      states?.push({ projectId: m.projectId, state: 'less_public', rating, ...(title ? { title } : {}) });
+      states?.push({ projectId: m.projectId, state: 'less_public', rating, visibility: own, ...(title ? { title } : {}) });
       continue;
     }
-    states?.push({ projectId: m.projectId, state: 'listed', rating, ...(title ? { title } : {}) });
+    states?.push({ projectId: m.projectId, state: 'listed', rating, visibility: own, ...(title ? { title } : {}) });
     out.push({
       memberId: m.projectId,
       row,

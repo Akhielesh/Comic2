@@ -2,8 +2,9 @@
 //
 //   POST /api/comic/projects/:id/next-issue      → { projectId, setId, n, doc, urls }   Start issue N+1 from comic :id
 //   POST /api/comic/sets                         { fromProjectId } → { setId }         make a series around one comic
-//                                                { kind:'collection', projectIds, wrapper?, family?, masthead?, title? }
-//                                                → { setId }                           make a collection (PUB-3)
+//                                                { kind:'collection', projectIds, wrapper?, family?, masthead?, title?,
+//                                                  fromCard?: { projectId, cardId } } → { setId }   make a collection (PUB-3);
+//                                                fromCard: the Director's card that asked, stamped "made" in its comic
 //   PUT  /api/comic/projects/:id/set/members     { add } | { remove } | { order } → { members }   (:id is the set)
 //   POST /api/comic/projects/:id/leave-sets      → { ok: true }                        before a delete (My comics)
 //
@@ -18,7 +19,7 @@ import { studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
 import { createSupabaseAssetStore } from '../comic/assets.js';
 import { spendIsByok } from '../comic/jobs.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
-import { changeMembers, createCollection, createSeriesFrom, leaveSets, startNextIssue, type MembersChange, type SetsDeps } from '../comic/sets/service.js';
+import { changeMembers, createCollection, createSeriesFrom, leaveSets, stampCollectionCard, startNextIssue, type MembersChange, type SetsDeps } from '../comic/sets/service.js';
 import { SET_LIMITS, SET_WRAPPERS, type SetWrapper } from '../../../shared/comic/release/set.js';
 import { createSupabaseDocStore } from '../comic/store.js';
 import { StudioError, type AssetStore, type DocStore } from '../comic/types.js';
@@ -110,18 +111,22 @@ export function createComicSetsRouter(deps: ComicSetsRouterDeps = {}): Router {
         }
         const wrapper = typeof body.wrapper === 'string' && (SET_WRAPPERS as readonly string[]).includes(body.wrapper) ? (body.wrapper as SetWrapper) : undefined;
         const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max * 4) : undefined);
-        reply(
-          res,
-          201,
-          await createCollection(setsDeps(), {
-            userId,
-            projectIds: ids as string[],
-            ...(wrapper ? { wrapper } : {}),
-            family: body.family === true,
-            ...(text(body.masthead, SET_LIMITS.mastheadChars) ? { masthead: text(body.masthead, SET_LIMITS.mastheadChars) } : {}),
-            ...(text(body.title, SET_LIMITS.titleChars) ? { title: text(body.title, SET_LIMITS.titleChars) } : {})
-          })
-        );
+        const card = isObject(body.fromCard) ? body.fromCard : null;
+        const fromCard =
+          card && typeof card.projectId === 'string' && PROJECT_ID.test(card.projectId) && typeof card.cardId === 'string' && PROJECT_ID.test(card.cardId)
+            ? { projectId: card.projectId, cardId: card.cardId }
+            : null;
+        const made = await createCollection(setsDeps(), {
+          userId,
+          projectIds: ids as string[],
+          ...(wrapper ? { wrapper } : {}),
+          family: body.family === true,
+          ...(text(body.masthead, SET_LIMITS.mastheadChars) ? { masthead: text(body.masthead, SET_LIMITS.mastheadChars) } : {}),
+          ...(text(body.title, SET_LIMITS.titleChars) ? { title: text(body.title, SET_LIMITS.titleChars) } : {})
+        });
+        // The Director's card remembers what it made (a reload shows "Open it", never a second collection).
+        if (fromCard) await stampCollectionCard(setsDeps(), { userId, ...fromCard, setId: made.setId });
+        reply(res, 201, made);
         return;
       }
       const from = typeof body.fromProjectId === 'string' ? body.fromProjectId : '';
