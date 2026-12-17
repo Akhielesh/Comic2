@@ -837,6 +837,17 @@ describe('ImmersiveReader: English chrome, the edition\'s own words (LANG-1)', (
     expect(within(chip).getByRole('button', { name: 'Start from the beginning' })).toBeInTheDocument();
   });
 
+  it('an issue without a chapter shows its series line in English, not marked as the comic\'s language', () => {
+    reduce = true;
+    const doc = drawnDoc();
+    doc.format = { ...doc.format, language: 'hi' };
+    doc.issueOf = { slug: 'Ser1esPage0000001', title: 'Moon Pirates', n: 2, count: 4 };
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} onExit={() => undefined} />);
+    const line = screen.getByTestId('reader-hud-chapter');
+    expect(line).toHaveTextContent('Moon Pirates · Issue 2 of 4');
+    expect(line).not.toHaveAttribute('lang');
+  });
+
   it('a chapter\'s name is the comic\'s own words: the HUD and the announcement say its language, the rest stays English', async () => {
     reduce = true;
     const doc = drawnDoc();

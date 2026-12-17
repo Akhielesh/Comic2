@@ -1326,7 +1326,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       )}
 
       {/* PUB-4: the creator's notes, in the strip the stage left free under the pages (empty under a page without one). */}
-      {noteStrip > 0 && shownNotes.length > 0 && <CreatorNote notes={shownNotes} height={noteStrip} />}
+      {noteStrip > 0 && shownNotes.length > 0 && <CreatorNote notes={shownNotes} height={noteStrip} lang={chapterLang} />}
 
       {/* Storyboard mode: the host's panel sheet (owner only). */}
       {storyboard?.overlay}

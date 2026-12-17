@@ -27,7 +27,11 @@ export function notesForItems(notes: readonly ShownNote[], items: readonly ({ pa
   return items.flatMap((it) => (it?.page && byId.has(it.page.id) ? [byId.get(it.page.id)!] : []));
 }
 
-export const CreatorNote: React.FC<{ notes: readonly ShownNote[]; height: number }> = ({ notes, height }) => (
+/**
+ * `lang` is the comic's own language (the notes are the creator's words, never translated): the reader's root is in the
+ * app's language (English chrome), so the note says its own for screen readers, like a chapter's name.
+ */
+export const CreatorNote: React.FC<{ notes: readonly ShownNote[]; height: number; lang?: string }> = ({ notes, height, lang }) => (
   <aside
     aria-label="The creator’s note"
     data-part="creator-note"
@@ -41,7 +45,9 @@ export const CreatorNote: React.FC<{ notes: readonly ShownNote[]; height: number
           <span lang="en" className="mr-1.5 text-[12px] font-semibold text-[var(--ds-reader-hud-muted)]">
             Page {n.n}
           </span>
-          <span dir="auto">{n.text}</span>
+          <span lang={lang} dir="auto">
+            {n.text}
+          </span>
         </p>
       ))}
     </div>

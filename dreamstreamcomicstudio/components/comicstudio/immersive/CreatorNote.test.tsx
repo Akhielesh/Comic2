@@ -96,6 +96,20 @@ describe('the creator’s notes in the reader', () => {
     expect(room().dataset.noteStrip).toBeUndefined();
   });
 
+  it('a note says the comic’s own language (the reader’s chrome is English); its page label stays English', () => {
+    writePrefs({ ...readPrefs(), creatorNotes: true });
+    const hindi = notedDoc();
+    hindi.format.language = 'hi';
+    render(<ImmersiveReader doc={hindi} urlFor={fakeUrlFor} intro={false} onExit={() => undefined} />);
+    fireEvent.keyDown(root(), { key: 'ArrowRight' });
+    fireEvent.keyDown(root(), { key: 'ArrowRight' });
+    expect(counter()).toBe('Page 2 of 6');
+    expect(root()).toHaveAttribute('lang', 'en');
+    const text = [...note()!.querySelectorAll('span')].find((s) => s.textContent === NOTE)!;
+    expect(text).toHaveAttribute('lang', 'hi');
+    expect([...note()!.querySelectorAll('span')].find((s) => s.textContent?.trim() === 'Page 2')).toHaveAttribute('lang', 'en');
+  });
+
   it('the strip height depends on the book, never on the page; notes follow the pages on screen', () => {
     expect(noteStripHeight(true, 2)).toBe(CREATOR_NOTE_STRIP);
     expect(noteStripHeight(true, 0)).toBe(0);
