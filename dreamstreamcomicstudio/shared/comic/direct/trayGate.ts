@@ -31,4 +31,9 @@ export const showableTake = (page: Pick<Page, 'render'>, landed: TakeLanded | un
 
 /** The Redraw tray has something to say about this page (cheap: the chunk loads only then). */
 export const trayMayShow = (doc: ComicDoc, page: Page, landed?: TakeLanded): boolean =>
-  !!page.render.asset?.path && (partsStale(doc, page) || isPageStale(doc, page) || (isDirectedTake(page) && !!landed?.(page.render.asset.path)));
+  !!page.render.asset?.path &&
+  (partsStale(doc, page) ||
+    isPageStale(doc, page) ||
+    (isDirectedTake(page) && !!landed?.(page.render.asset.path)) ||
+    // VIS-3: pinned spots with words wait in the tray.
+    (page.pins ?? []).some((p) => !!p.text));

@@ -234,7 +234,45 @@ export type RefOwner =
   | { kind: 'style' }
   | { kind: 'inbox' }
   /** The photos of a handmade book (doc.handmade.photos[].ref). */
-  | { kind: 'handmade' };
+  | { kind: 'handmade' }
+  /** VIS-3: a page's guides (Page.guides): the person's doodles for a pin. Added only through the refs route. */
+  | { kind: 'page'; id: string };
+
+// ── Point and say (VIS-3; docs/features/direct.md § Point and say) ───────────
+// Owner-only and never hashed: the publication snapshot copies page fields one by one, so neither ever publishes.
+
+/** One numbered spot the person pointed at on a drawn page, with what should change there. */
+export interface PagePin {
+  id: string;
+  /** Centre on the page's drawing, 0..1. */
+  x: number;
+  y: number;
+  /** Radius as a fraction of the page's longer side (absent: PIN_LIMITS.defaultR). */
+  r?: number;
+  /** What should change here (≤ PIN_LIMITS.text, one line). */
+  text: string;
+  /** The panel under the pin when it was dropped. */
+  panelId?: string;
+  /** The path of this pin's doodle (a GuideRef on the same page). */
+  guide?: string;
+  /** The words came from the mic (the composer read them back). */
+  heard?: true;
+  at: number;
+}
+/** A guide picture on a page (the person's own drawing, uploaded through the content screen): `guide` says what it
+ *  shows — an object to draw at a pin ('object', VIS-3) or a pose ('pose', VIS-4). */
+export type GuideRef = RefAsset & { panelId?: string; guide: 'pose' | 'object' };
+/** The caps of pins and guides (one source for the client, the sanitizer and the refs route). */
+export const PIN_LIMITS = {
+  perPage: 3,
+  text: 140,
+  guidesPerPage: 4,
+  guidesPerPanel: 2,
+  /** Radius bounds (a fraction of the page's longer side) and the default a tap drops. */
+  minR: 0.025,
+  maxR: 0.3,
+  defaultR: 0.06
+} as const;
 
 export type VersionOrigin = 'render' | 'edit' | 'derived' | 'adopted' | 'upload' | 'reused' | 'variation';
 
@@ -273,9 +311,15 @@ export interface VersionMeta {
 }
 /** VersionMeta.change (VIS-2; docs/features/direct.md § The Change card). */
 export interface VersionChange {
-  kind: 'direct';
+  /** 'direct': a panel redraw that drew the person's picks; 'pins' (VIS-3): a fix of the spots they pinned. */
+  kind: 'direct' | 'pins';
   panelIds?: string[];
   picks?: string[];
+  /** VIS-3: how many pinned spots the take fixed. */
+  spots?: number;
+  /** VIS-3: the person's doodles sent with it, and those left out for want of room (said on the Change card). */
+  guidesSent?: number;
+  guidesDropped?: number;
   /**
    * What the drawing followed, per checkable pick (owner decision 15): written by the take's own page check (the v2
    * check a directed redraw always runs), absent until it lands or when it could not read the panel.
@@ -1006,6 +1050,11 @@ export interface Page {
   motion?: PageMotion;
   /** Composed pages (LAY-1): the composition the page is laid out in (layout and sizes agree with it). */
   composition?: PageComposition;
+  // ── Point and say (VIS-3). Owner-only, never hashed, never published or exported. ──
+  /** Spots the person pinned with what to change (≤ PIN_LIMITS.perPage). */
+  pins?: PagePin[];
+  /** The person's doodles for those pins (≤ PIN_LIMITS.guidesPerPage, ≤ guidesPerPanel a panel). */
+  guides?: GuideRef[];
 }
 
 // ── Ship 2 (K2a; pro plan §5.2): panels as objects, consistency, staleness parts ─────────────────────────────
@@ -3222,6 +3271,43 @@ const normalizePanelShip2 = (panel: Panel): Panel => {
 };
 
 /** A page's Ship 2 keys made valid (the page is a fresh copy). */
+const PIN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
+/** One line, no control characters, ≤ PIN_LIMITS.text (shared by the client, normalize and the sanitizer). */
+export const pinText = (v: unknown): string =>
+  typeof v === 'string'
+    ? v
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, PIN_LIMITS.text)
+        .trim()
+    : '';
+/**
+ * A page's pins as stored: well-formed ones only (an id, a centre on the page, the radius in bounds, the words on one
+ * line), at most PIN_LIMITS.perPage, each id once; a panel that is gone is forgotten (the pin stays where it was).
+ * Undefined when none is left. Pure and idempotent.
+ */
+export const normalizePagePins = (raw: unknown, panelIds?: readonly string[]): PagePin[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out: PagePin[] = [];
+  const seen = new Set<string>();
+  for (const v of raw) {
+    if (!isObject(v) || typeof v.id !== 'string' || !PIN_ID_RE.test(v.id) || seen.has(v.id)) continue;
+    if (typeof v.x !== 'number' || typeof v.y !== 'number' || !Number.isFinite(v.x) || !Number.isFinite(v.y)) continue;
+    const pin: PagePin = { id: v.id, x: clamp01(v.x), y: clamp01(v.y), text: pinText(v.text), at: typeof v.at === 'number' && Number.isFinite(v.at) ? v.at : 0 };
+    if (typeof v.r === 'number' && Number.isFinite(v.r)) pin.r = Math.min(PIN_LIMITS.maxR, Math.max(PIN_LIMITS.minR, v.r));
+    if (typeof v.panelId === 'string' && v.panelId && (!panelIds || panelIds.includes(v.panelId))) pin.panelId = v.panelId;
+    if (typeof v.guide === 'string' && v.guide) pin.guide = v.guide;
+    if (v.heard === true) pin.heard = true;
+    seen.add(v.id);
+    out.push(pin);
+    if (out.length >= PIN_LIMITS.perPage) break;
+  }
+  return out.length ? out : undefined;
+};
+
 const normalizePageShip2 = (page: Page): Page => {
   if (page.artMode !== undefined && page.artMode !== 'panels') delete page.artMode;
   if (page.frameStyle !== undefined) {
@@ -3246,6 +3332,17 @@ const normalizePageShip2 = (page: Page): Page => {
     else delete page.motion;
   }
   if (page.balloons.some((b) => isObject(b) && ('rot' in b || 'minH' in b))) page.balloons = page.balloons.map(normalizeBalloonShip2);
+  // Point and say (VIS-3): only when present (old pages unchanged).
+  if (page.pins !== undefined) {
+    const pins = normalizePagePins(page.pins, page.panels.map((p) => p.id));
+    if (pins) page.pins = pins;
+    else delete page.pins;
+  }
+  if (page.guides !== undefined) {
+    const guides = asArray<GuideRef>(page.guides).filter((g) => isObject(g) && typeof g.path === 'string' && !!g.path && (g.guide === 'pose' || g.guide === 'object'));
+    if (guides.length) page.guides = guides.slice(0, PIN_LIMITS.guidesPerPage);
+    else delete page.guides;
+  }
   // Composed pages (LAY-1): only when present (old pages unchanged).
   if (page.composition !== undefined) {
     const composition = normalizePageComposition(page.composition, page.panels.length, page.panels.map((p) => p.id));
