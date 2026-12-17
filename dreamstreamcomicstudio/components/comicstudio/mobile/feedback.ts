@@ -70,8 +70,11 @@ export const motionAllowed = (): boolean => !reducedMotion() && !saveDataOn();
 /** Moments may vibrate: motion allowed and the Haptics preference on. */
 export const hapticsAllowed = (): boolean => motionAllowed() && hapticsEnabled();
 
-/** The moment's class for a surface to render (a held lift, a mount that plays once); '' under Save-Data. */
-export const momentClass = (moment: Moment): string => (saveDataOn() ? '' : MOMENTS[moment].motion);
+/**
+ * The moment's class for a surface to render (a held lift, a mount that plays once). A held lift always shows (it says
+ * what the finger is carrying; reduced motion keeps its shadow and drops the growth); a one-shot is '' under Save-Data.
+ */
+export const momentClass = (moment: Moment): string => (moment === 'lift' ? MOMENTS.lift.motion : saveDataOn() ? '' : MOMENTS[moment].motion);
 
 let lastReadyAt = Number.NEGATIVE_INFINITY;
 

@@ -92,8 +92,9 @@ describe('off states', () => {
     expect(saveDataOn()).toBe(true);
     expect(feel('snap', el)).toEqual({ vibrated: false, moved: false });
     expect(vibrate).not.toHaveBeenCalled();
-    expect(momentClass('lift')).toBe('');
     expect(momentClass('ready')).toBe('');
+    // A held lift still shows what the finger carries (reduced motion keeps its shadow and drops the growth).
+    expect(momentClass('lift')).toBe(LIFTED);
   });
 
   it('Haptics off: no vibration, but the moment still shows on screen (how iPhones read it)', () => {

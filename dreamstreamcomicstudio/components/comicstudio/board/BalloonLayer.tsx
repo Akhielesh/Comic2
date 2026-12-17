@@ -804,12 +804,19 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         if (mode === 'move' && (touch || selectionRef.current.length > 1)) select(id);
         return;
       }
+      // Every free edit saved here is fn-feel's commit: the tick as the drag lets go.
       if (mode === 'rotate') {
-        if (typeof st.rot === 'number' && st.rot !== rotOf(id)) commitRotate(id, st.rot);
+        if (typeof st.rot === 'number' && st.rot !== rotOf(id)) {
+          commitRotate(id, st.rot);
+          feel('commit');
+        }
         return;
       }
       if (mode === 'height') {
-        if (typeof st.minH === 'number') commitHeight(id, st.minH);
+        if (typeof st.minH === 'number') {
+          commitHeight(id, st.minH);
+          feel('commit');
+        }
         return;
       }
       if (!result) return;
@@ -822,7 +829,6 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         else changes.push({ id: lineId, patch: { w: b.w, pinned: true } });
       }
       commitMany(changes, mode === 'move' ? (changes.length > 1 ? 'Move balloons' : 'Move balloon') : mode === 'tail' ? 'Aim tail' : 'Resize balloon', mode === 'width' ? 'resize' : mode);
-      // A free edit saved (fn-feel's commit): the tick as the balloon is put down.
       if (changes.length) feel('commit');
       // A lifted (unselected) balloon becomes the selection once it is put down.
       if (touch && mode === 'move' && !wasSelected) select(id);
