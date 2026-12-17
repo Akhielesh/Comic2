@@ -1,4 +1,4 @@
-# Direct any panel with pictures (VIS-1, VIS-2, VIS-3, VIS-5)
+# Direct any panel with pictures (VIS-1, VIS-2, VIS-3, VIS-4, VIS-5)
 
 **What the person gets.** Any panel can be directed by tapping pictures instead of writing prompts: how close the
 camera is, where it looks from, the light, and each person's face, pose, gaze, spot and what they hold. Every pick is
@@ -504,3 +504,97 @@ a balloon opens it, the fourth pin's words, Draw it through the client's caps), 
 - The iPhone app's `haptics.play`: the hold uses fn-feel's `feel('lift')`; it will go through the bridge when the app
   shell lands (IOS-1 is not in this base).
 - Bringing pins back with "Back to the earlier take" after a pinned fix: they were drawn; the earlier take is in History.
+
+## 13. Show it with a drawing: the pose figure and pose drawings (VIS-4)
+
+**What the person gets.** Anyone in a panel can be posed by hand instead of described: a stick figure over the panel's
+own picture, dragged into shape, saved for free with plain words the drawing always follows. Where guide pictures are on
+(`COMIC_DRAW_GUIDES`, admins first) the figure also goes to the drawing as a picture, and a quick sketch of the pose or a
+photo of a figurine can stand in for it. A photo of a real person never can.
+
+**The ways in** (the Panel sheet's People tab, `layout/direct/PeopleTab.tsx`; owner-only, never in a reader):
+- Under the Pose tiles (and, in the big-picture variant, under the faces): **Pose the figure** for everyone; with
+  guides on, **Sketch a pose** and **Pose from a picture** too. A saved figure shows small with its words ("The figure:
+  right arm raised high, facing right") with Change the figure and Clear the pose; a pose drawing shows "From Maya's
+  pose drawing". A pose tile picked later replaces the figure (one pose source per person per panel).
+- **Pose the figure** (`layout/direct/PoseSheet.tsx`, lazy): a dialog, full screen on phones, with the panel's drawn
+  crop at 45% under the figure (plain paper on a page not drawn yet). It starts from the saved figure, else the pose tile
+  picked, else Stand. Drag a hand or foot (two-bone IK keeps the limb's length), an elbow or knee (turns the limb), the
+  neck (leans), the head, or the hips (moves the figure); two fingers twist it; a pen drags joints and, once seen,
+  fingers don't (palm rejection). The 16 presets (the vocabulary's poses), Flip, Facing (Front, Left, Right, Back) and,
+  per arm and leg, Raise / Lower / Bend buttons that say what they did ("Right arm, raised high"). Every joint is a
+  keyboard stop (Tab cycles them, hands and feet first); the arrow keys nudge it 1% (Shift 5%); hover shows the joint.
+  "Use this pose · free" is one undoable `panel` edit. Cancel and Esc change nothing.
+- **Big pictures** (`kidsControlsOf`): the six presets Run, Jump, Wave, Hug, Sit and Fly as big tiles, 56 px handles,
+  Flip; no twist, no facing, no limb buttons, no sketch or picture.
+- **Sketch a pose** reuses the sketch pad (`SketchPad.tsx`, pose mode): the panel's figure square at 30% under the
+  strokes, rasterized on the device and uploaded with `to=page:<id>&pose=<panelId>&cast=<castId>`. **Pose from a
+  picture** sends a chosen image the same way. The content screen applies, and so does its photo verdict: a photo of a
+  person is refused in one line ("That's a photo of a person, so use a drawing or the figure.", 422
+  `PHOTO_OF_PERSON`), a photo of anything but a figurine or another made thing likewise, and a picture the check could
+  not read is not kept (503; fail closed: likeness). The words are one source, `shared/comic/direct/pose/refusals.ts`.
+
+**The figure** (`shared/comic/direct/pose/skeleton.ts`, pure): 13 joints in the figure's own square (centred in the
+panel at its shorter side, so a wide or tall panel never stretches it), "right" the character's own; bone lengths from
+one table, presets built by forward kinematics, `moveJoint` (two-bone IK for hands and feet, rigid turns otherwise),
+`flipFigure` (an involution), `faceFigure`, `twistFigure`, `liftLimb` / `bendLimb`, `poseWords` (deterministic, at most
+12 words: "running, facing right" for a preset, else the body, each limb not at rest, a lean and the facing) and
+`poseShapes` / `poseSvg` (black strokes on white, no text; eyes when facing us, a nose when turned): one source for the
+figure on screen and the server's POSE GUIDE image. Stored as `PoseGuide {v: 1, j: 26 ints 0..1000, facing}`;
+`unpackFigure` restores canonical bone lengths so rounding never lets a limb drift.
+
+**Data** (`shared/comic/doc.ts`; optional): `PanelCastDirection.poseGuide?: PoseGuide` — the figure (`j`, `facing`) or
+the person's own drawing (`guide`, a pose `GuideRef` of the same page; the drawing wins). Inside `direction`, so it is
+in parts 'd'; `parts.ts` keeps a posed person's stance apart (`PanelParts.o`), so on a drawn panel the change reads
+"Panel 2: how Maya stands" (`StalePart` 'pose'; a figure replacing a Pose tile's words reads only as the stance). A panel
+without a figure fingerprints byte for byte as before. `GuideRef.castId` names a pose drawing's person. `pose:figure`
+and `pose:drawing` are pick ids; `orphanGuides` and `pinsLandedOps` never take a pose drawing a person's pose points at.
+
+**On the server:**
+- `sanitizeDirection` (`sanitize/consistency.ts` `posedGuideOf`) keeps a well-formed figure (26 ints in range, a known
+  facing) and a pose guide only when it is one of this page's pose guides for that person and its upload check did not
+  read it as a photo of a person; anything else is dropped, the rest of the direction kept.
+- The refs route's pose form (`routes/comicRefs.ts`): COMIC_DRAW_GUIDES; someone in that panel; at most two drawings a
+  panel (shared with pins' doodles); one commit: the person's earlier pose drawing and any guide nothing points at go,
+  the new `GuideRef {guide: 'pose', panelId, castId}` comes, and the panel's direction points at it.
+- Prompts (`prompts.ts`): the pose words always ride the panel's Who line (`directionPhrases`). With
+  `CompileOptions.poseGuides` (the runner sets it from caps.drawGuides) a posed person's POSE GUIDE goes too: the figure
+  as `__pose__:<panelId>:<castId>`, rendered at prepare time (`server/src/comic/direct/poseGuide.ts`: poseSvg →
+  sharp inside withSharpSlot, never stored) at the panel's place on the page canvas (the cells on a cells page) or on the
+  crop for a panel redraw; a drawing as itself (an author reference). Labels: "POSE GUIDE for panel N. A stick figure
+  showing only how NAME stands and faces. Copy the pose and the camera's viewpoint; never draw its lines." / "… The
+  author's drawing of how NAME stands. Copy only where bodies are and how they are posed; never its lines, style, faces
+  or clothes." At most two a job (doodles first on a fix), attached right after the characters but given only the slots
+  left once everything else has its own, so they are the first to go. The Who line says "pose as in POSE GUIDE (Image
+  n)"; a panel fix says "NAME stands as in the POSE GUIDE (Image n): copy the pose and which way they face, never its
+  lines." A figure that can't be drawn recompiles every pose guide out (the words still go). A doc without a pose figure
+  compiles byte for byte the same with the flag on or off.
+- What went: logged as counts (`comic_pose_guides`); a directed redraw's take adds them to `VersionChange.guidesSent` /
+  `guidesDropped` (the Change card says what was left out). A job that sent one gets the page check's guide-marks rule
+  (vision.ts, now naming "a stick figure") without switching to the longer check; a directed redraw already runs it.
+- Followed (`direct/followed.ts`): `pose:figure` reads the check's facing for that person ("Maya facing right ✓"; a
+  quarter turn off is close, a half turn missed); a pose drawing's facing is not known, so it is never claimed.
+- **directEval** (`server/scripts/directEval.ts`, dev only): `--spend`, the owner's own key (`DIRECT_EVAL_OPENROUTER_KEY`
+  or `DIRECT_EVAL_GEMINI_KEY`), never in CI, never by an agent. It draws synthetic one-panel pages of an invented fox
+  directed with a shot, an angle, a light, the figure and a doodle, reads them with the real page check and reports
+  the followed rate per pick, the pose-match rate, stray guide lines, refusals and cost; `--write` records the rates
+  beside the bars (pose match ≥ 70%, stray ≤ 2%) in `server/scripts/__fixtures__/directEval.thresholds.json`. The guard
+  and the thresholds are tested (`directEval.test.ts`, no call).
+
+**Gallery and QA.** The Gallery's "Show it with a drawing" showcase (`layout/direct/PoseGallery.tsx`): the figure, its
+big-picture variant, the People tab's three ways with a saved figure, and Draw it (page-compositions.md § Draw it).
+QA scene `?scene=pose` (`&state=tab|sketch`, `&who=kids`, `&guides=on`).
+
+**Tests.** `shared/comic/direct/pose/skeleton.test.ts` (IK keeps bones within 1% over 400 drags, flip is an involution,
+presets round-trip, poseWords golden per preset and ≤ 12 words, the SVG's colours and bounds, the figure's edit, stale
+reasons and followed), `server/src/comic/direct/vis4.server.test.ts` (words always, the guide only with the flag and
+after the characters, byte identity, the cap and trim, the crop, the PNG at three aspects and mirrored, a directed
+redraw end to end), `server/src/routes/comicRefs.pose.test.ts` (the route, the person-photo refusal, the sanitizer),
+`layout/direct/PoseFigure.test.tsx` (one finger drags, two twist and never drag, pen-first palm rejection, the keyboard,
+the sheet, the big-picture variant, the People tab's ways, Draw it, the gallery and the scene).
+
+**Left out, and why.** A Playwright touch run (the jsdom pointer tests pin drag versus twist; the layout smoke runs the
+scene). The sheet does not force the Panel sheet's full detent: the pose sheet is its own full-screen dialog on phones.
+The iPhone app's `haptics.play` (not in this base): the sheet's Use plays fn-feel's commit moment, the place to route it.
+A 3D mannequin, and photos of real people as pose guides (likeness).
+

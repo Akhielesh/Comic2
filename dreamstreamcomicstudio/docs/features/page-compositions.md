@@ -444,6 +444,33 @@ After an edit, when the frames now read in another order than their numbers (str
 a jump; right-to-left books read right to left), a soft note says so: "Readers may read panel 3 before panel 2", with
 **Renumber the panels** (free, one `panels_order` op, Undo; kids: "Fix the order"). Nothing is renumbered by itself.
 
+### Draw it: draw my own layout (VIS-4)
+
+Layout mode's bar starts with **Draw it** (`layout/direct/LayoutSketch.tsx`, lazy): a sketch layer over the page that
+starts from the page's frames, faint. Each stroke is read as it lands (`shared/comic/direct/sketch/strokes.ts`
+`classifyStroke`, `framesFromSketch`): a rough box is a new frame, pulled inside the margins and snapped to the margins
+and its neighbours with one gutter between (the frames it mostly covers are replaced, the rest give way, one drawn
+inside a frame is an inset); a line across a frame splits it; a scribble removes the frame under it; specks do nothing.
+Edges drawn nearly level become one edge, a side is never under `frameMin`, a page never holds more than nine, and the
+frames read in the page's order (right to left on a right-to-left book; `readingOrderOf`). Undo takes back a stroke;
+Start over starts from a blank page; Esc or × leaves the sketch with the layout as it was. One finger, a pen or the
+mouse draws; once a pen is seen fingers don't; a second finger cancels the stroke.
+
+**Use this layout · free** puts the frames on the page as one hand edit (`direct/sketch/layout.ts` `sketchLayoutEdit`
+through `handEdit`): LAY's own `page_frames`, and the person's `page_composition` (keep, `{id: 'custom', by: 'person'}`)
+where composed pages are on. VIS adds no layout op. When the drawing has more frames than the page has panels the
+button says **Add a panel** (empty panels join at the end: "Panel 4 is new and empty: say what happens in it"); with
+fewer it says **Remove panel 4** (its lines move to the panel before; refused in words when that would pass the
+lines cap). "Same as page 2" (`signature.differs`) shows softly; the person always wins. On a drawn page the new frames
+re-crop the drawing for free and the fit words and "Redraw page N to fit" follow as for any hand edit. The strokes stay
+on the device. The big-picture variant gets **Pick a look** instead (the Layout sheet's three big cards). Button
+alternative: the bar's Split and the panel's numbers.
+
+Tests: `shared/comic/direct/sketch/sketch.test.ts` (at least 95% of synthetic boxes, lines, scribbles and noise read
+right; a 2 × 2 grid snapped to margins and gutters; split, delete, frameMin, the cap, right to left; 95% of 200 synthetic
+rough layouts drawn as meant; the edit's exact Undo, the count rule, "Same as page 2") and the Draw it case in
+`layout/direct/PoseFigure.test.tsx`.
+
 ## 13. Gallery and QA
 
 - Gallery: Settings → Gallery → Comic Studio, "Page layouts" (`layout/LayoutGallery.tsx`): the sheet undrawn, drawn on
