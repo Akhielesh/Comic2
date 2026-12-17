@@ -1229,10 +1229,6 @@ const anchorSheetUnitUsd = (pin: RunPin, prices?: PriceBook): number => {
   return jobUnitUsd(spec, resolution, 'place', prices);
 };
 
-/**
- * Estimate for a spend action (counts what would actually be drawn now), on the comic's locked model. Registry
- * prices by default (what chips and the client quote with); with a PriceBook, real prices (gates, budget, run).
- */
 /** VIS-3: the action fixes pinned spots on its page (ids of pins with words there). */
 const pinsAsked = (doc: ComicDoc, action: { pageId: string; pins?: unknown }): boolean => {
   const page = Array.isArray(action.pins) && action.pins.length ? findPage(doc, action.pageId) : undefined;
@@ -1262,6 +1258,10 @@ const pinChangeOf = (pins: NonNullable<ImageJob['pins']>, compiled: CompiledImag
   };
 };
 
+/**
+ * Estimate for a spend action (counts what would actually be drawn now), on the comic's locked model. Registry
+ * prices by default (what chips and the client quote with); with a PriceBook, real prices (gates, budget, run).
+ */
 export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boolean, prices?: PriceBook): SpendEstimate {
   const pin = runPinOf(doc);
   // Ship 2 seams (pro plan §5.3): a panel fix prices its 'panel' jobs (actions/panelFix.ts: the locked model one tier

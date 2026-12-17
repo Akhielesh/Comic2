@@ -2586,7 +2586,10 @@ export const compileEdit = (
 
   const regionImage = refs.findIndex((r) => r.path === REGION_REFERENCE_PATH) + 1;
   const spotsImage = refs.findIndex((r) => r.path === SPOTS_REFERENCE_PATH) + 1;
-  const spotsWhere = spotsImage ? `The numbered red circles in Image ${spotsImage} mark where each numbered spot is; change only those spots.` : '';
+  // A panel's redraw that also takes pins draws the panel again; anything else changes only the spots.
+  const spotsWhere = spotsImage
+    ? `The numbered red circles in Image ${spotsImage} mark where each numbered spot is${fix === 'redraw' ? '; each spot must show its change in the new take' : '; change only those spots'}.`
+    : '';
   const where = args.hasRegion
     ? `The area to change is outlined in red in Image ${regionImage || 2}${panel ? ` (in panel ${panel.n})` : ''}.${spotsWhere ? ` ${spotsWhere}` : ''}`
     : spotsWhere

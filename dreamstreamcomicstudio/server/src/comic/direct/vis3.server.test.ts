@@ -13,6 +13,7 @@ import { estimateDocJobs } from '../../../../shared/comic/plan.js';
 import { buildSpotsSvg, decodeImageDataUrl, outlineSpotsDataUrl } from '../assets.js';
 import { JOB_TIMINGS, estimateSpendAction, sanitizePatchOps, startAction } from '../jobs.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
+import { compilePanelFix } from '../prompts.js';
 import { buildSnapshot, planSnapshot } from '../publication/snapshot.js';
 import { checkRenderSafety, onRenderVerdict } from '../safety/index.js';
 import { analyzePageRender, GUIDE_MARKS_RUBRIC, visionSystemPrompt, withGuideMarks } from '../vision.js';
@@ -168,6 +169,35 @@ describe('a pinned fix end to end', () => {
     expect(findPage(session.doc, 'pg_1')!.render.change).toBeUndefined();
     expect(findPage(session.doc, 'pg_1')!.pins).toEqual([PIN]);
     expect(analyzePageRender).toHaveBeenCalledWith(expect.not.objectContaining({ guided: true }));
+  });
+});
+
+describe('which references a pinned fix keeps when slots run short', () => {
+  const compile = (refCap?: number, guides = [{ path: DOODLE, spot: 1 }, { path: `${DOODLE}?2`, spot: 2 }, { path: `${DOODLE}?3`, spot: 3 }]) =>
+    compilePanelFix(pinnedDoc(), pinnedDoc().pages[0], {
+      panelN: 2,
+      mode: 'fix',
+      instruction: 'Change only the numbered spot: Spot 1 (panel 2): give her a red kite.',
+      panelBox: BOXES[1],
+      panelCrop: { x: 0, y: 0.45, w: 0.55, h: 0.55 },
+      spots: true,
+      guides,
+      ...(refCap !== undefined ? { refCap } : {})
+    }).references.map((r) => r.label);
+  const isGuide = (l: string) => l.startsWith('SKETCH GUIDE');
+
+  it('sends at most two doodles, after the page, the numbered spots and the cast', () => {
+    expect(compile()).toEqual(['PANEL TO FIX', 'CURRENT PAGE', 'SAME PAGE — SPOTS TO CHANGE, NUMBERED', 'CHARACTER SHEET: MAYA', 'SKETCH GUIDE for spot 1', 'SKETCH GUIDE for spot 2']);
+  });
+
+  it('the doodles are the first to go: the cast, the page and the numbered spots stay', () => {
+    const full = compile();
+    const kept = full.filter((l) => !isGuide(l));
+    expect(kept).toContain('CHARACTER SHEET: MAYA');
+    // Room for exactly everything but the doodles.
+    expect(compile(kept.length)).toEqual(kept);
+    // One slot more brings back the first doodle only.
+    expect(compile(kept.length + 1).filter(isGuide)).toEqual(['SKETCH GUIDE for spot 1']);
   });
 });
 
