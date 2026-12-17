@@ -52,20 +52,23 @@ Last updated: 2026-12-17, with the Studio Originals' artwork fix, after the iPho
 | #345 | The iPhone and iPad experience plan (`docs/ios/EXPERIENCE.md`, docs only): the bar every screen meets, the navigation map, sign-in with Apple, Google and email, every journey's states, the native reader, the embedded studio and its bridge, payments, accessibility, the App Review checklist, and the web packages IOS-2 to IOS-12. |
 | #347 | Studio Originals' artwork back: no cleanup deletes files that a published edition (live or withdrawn) still uses, and a cleanup that cannot read that list stops instead of guessing; the "Publish Studio Originals" run restored all nine books' missing files from the copies kept in this repo, with no edition, card or link changed. |
 | #348 | Customization release 5, direct it with pictures: free effects and sound words on any drawn page; one Panel sheet that directs any panel with picture tiles for the camera, light and mood, each person and quick fixes; Redraw your changes, which redraws only what changed after Approve and shows a before and after with Undo; the Director takes the same asks from a sentence, and when asked looks at a drawn page and says plainly what it noticed. |
+| #349 | The web side of the iPhone app: the Studio bridge (the phone's own photo picker, microphone, haptics and share sheet, and signing in from the app's own sign-in), a verification page for the app's email sign-in, fold-to-turn in the embedded reader, and Continue with Google on the app's own sign-in screen through a secure browser sheet, with Google hidden inside the app's web view and the web's own sign-in unchanged. |
 
-## In this release (The web side of the iPhone app)
+## In this release (Customization release 7: Publishing and editions)
 
-Everything the iPhone app needs from the web for its first build. **The Studio bridge** lets the app's embedded Studio
-use the phone's own photo picker, microphone, haptics and share sheet, and signs the person in from the app's own
-sign-in (the comics sign-in handoff) instead of asking twice. A **sign-in verification page** serves the human check
-for the app's own email sign-in. The embedded reader turns pages with **fold-to-turn**. **Continue with Google** on the
-app's own sign-in screen opens a secure browser sheet and returns to the app, following exactly the web's Google rules;
-Google stays hidden inside the app's web view, and the web's own Google, email and sign-up are unchanged. Choosing
-"Continue deleting" on the welcome-back screen keeps the Studio signed out inside the app. No SQL, no new keys.
+A finished comic becomes something people release, collect, print and look forward to. **Publish** gets a designed
+cover and link card before the first share. A comic can become **issue 1 of a series**, and the next issue starts free
+with the same cast and look. **Collections** gather comics into a magazine, an anthology, a treasury, a zine or a family
+shelf. **Print and keep** makes a print-shop PDF, a fold-and-staple booklet at home and keepsake cards, and a comic can
+carry an **Extras** section (alternate covers, sketches, notes from the creator). A comic can be **scheduled** to come
+out later ("Out on Friday"), with a teaser on its link until then. SQL to apply: `server/sql/comic_release_schedule.sql`
+(after `comic_publications.sql`, `comic_discovery.sql`, `studio_original_collection.sql` and
+`comic_reader_library.sql`); scheduling stays off until it is applied, and everything else works without it.
 
 ## Building now
 
-- **Customization release 7: Publishing and editions** (in its final checks).
+- **Customization release 6: Point, sketch and pose** (fn-feel, VIS-3, VIS-4): one shared feel for motion and haptics,
+  pins and doodles on the art, and the pose figure.
 
 Next for the iPhone app, from `docs/ios/EXPERIENCE.md` § 11: App Store readiness (IOS-6), Report and Block (IOS-4), My
 comics cards and the owner's reading list (IOS-3), and a grown-up's permission for young creators (IOS-12), then the
@@ -73,7 +76,7 @@ bridge's second version and push notifications (IOS-2, IOS-5).
 
 ## Next
 
-Releases 1 to 5 have shipped, 6 is building and 7 is in its final checks. The earlier Wave 2 items (the
+Releases 1 to 5 have shipped, 7 ships in this release, and 6 is building. The earlier Wave 2 items (the
 agent and Approve; the Director sees and finishes; finish and feel) are placed inside these releases.
 
 5. **Direct it with pictures.** A Panel sheet to change a panel by pointing at it, sound words and effects by tap or by
