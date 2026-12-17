@@ -104,7 +104,12 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     const onDown = (e: PointerEvent) => {
       const l = latest.current;
       if (e.pointerType === 'touch') touchedAt = Date.now();
-      if (!l.enabled || l.active || l.full || (e.pointerType === 'mouse' && e.button !== 0) || (e.pointerType === 'touch' && e.isPrimary === false) || ownGesture(e.target)) return;
+      // A second finger makes it a pinch: the first finger's hold is over.
+      if (e.pointerType === 'touch' && e.isPrimary === false) {
+        stop();
+        return;
+      }
+      if (!l.enabled || l.active || l.full || (e.pointerType === 'mouse' && e.button !== 0) || ownGesture(e.target)) return;
       stop();
       start = { id: e.pointerId, x: e.clientX, y: e.clientY };
       timer = setTimeout(() => {

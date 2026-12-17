@@ -112,6 +112,10 @@ describe('PinLayer', () => {
     act(() => void vi.advanceTimersByTime(PIN_HOLD_MS + 10));
     fireEvent.pointerDown(screen.getByTestId('balloon-hit'), { clientX: 10, clientY: 10, button: 0, pointerType: 'touch', pointerId: 3, isPrimary: true });
     act(() => void vi.advanceTimersByTime(PIN_HOLD_MS + 10));
+    // A second finger turns the hold into a pinch, even when the first finger stays still.
+    fireEvent.pointerDown(box, { clientX: 100, clientY: 30, button: 0, pointerType: 'touch', pointerId: 4, isPrimary: true });
+    fireEvent.pointerDown(box, { clientX: 160, clientY: 90, button: 0, pointerType: 'touch', pointerId: 5, isPrimary: false });
+    act(() => void vi.advanceTimersByTime(PIN_HOLD_MS + 10));
     expect(props.onDrop).not.toHaveBeenCalled();
   });
 
