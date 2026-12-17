@@ -406,7 +406,10 @@ Bigger, New colour, Take away, Add a… While the person types, Send shows the r
   Approve. "Add to Redraw · panel 2" keeps the pin waiting in the tray, for free.
 - **Ask the Director** — a question, words about the story or the book, or words the grammar can't place: an ordinary
   chat turn with the page and panel as its focus; the pin goes. Nothing is ever spent from here without a priced tap.
-A pin dropped on a balloon never opens the card: the balloon above the pins takes the tap (its own editor).
+A pin dropped on a balloon never opens the card: the balloon above the pins takes the tap (its own editor). Closing the
+card (Esc, ×) or moving to another pin keeps the words on the pin as they now read, cleared words included; Enter never
+spends (a redraw route saves the words for the tray). A panel's own redraw that also takes pins asks for each spot's
+change in the new take; a pins-only fix changes only the spots.
 
 **Draw it** (`layout/direct/SketchPad.tsx`; only with caps.drawGuides, `COMIC_DRAW_GUIDES`, admins first): a sketch
 pad over the pin's part of the page (shown at 30%), full screen on phones. A finger, a pen or the mouse draws; once a

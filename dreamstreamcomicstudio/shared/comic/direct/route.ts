@@ -112,13 +112,14 @@ const redrawPlan = (page: Page, panel: Panel | undefined, parsed: { intents: Cha
 };
 
 /**
- * The route for these words at this pin. `opts.kid`: the same routes in plain words. Pure: the doc is never changed.
+ * The route for these words at this pin. `opts.kid`: the same routes (the labels are already plain words; the composer
+ * words the buttons for kids). Pure: the doc is never changed.
  */
-export function routeChange(doc: ComicDoc, target: RouteTarget, words: string, opts: { kid?: boolean } = {}): ChangePlan {
+export function routeChange(doc: ComicDoc, target: RouteTarget, words: string, _opts: { kid?: boolean } = {}): ChangePlan {
   const page = doc.pages.find((p) => p.id === target.pageId);
   const said = typeof words === 'string' ? words.trim() : '';
-  if (!said) return plan('empty', opts.kid ? 'Say what to change' : 'Say what to change');
-  const director = (parsed?: { intents: ChangeIntent[]; confident: boolean }) => plan('director', opts.kid ? 'Ask the Director' : 'Ask the Director', parsed ?? {});
+  if (!said) return plan('empty', 'Say what to change');
+  const director = (parsed?: { intents: ChangeIntent[]; confident: boolean }) => plan('director', 'Ask the Director', parsed ?? {});
   if (!page) return director();
   const panel = target.panelId ? page.panels.find((p) => p.id === target.panelId) : undefined;
   const parsed = parseChange(said);

@@ -246,6 +246,28 @@ describe('PinComposer', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const ops = (studio.patch as ReturnType<typeof vi.fn>).mock.calls[0][0] as { op: string; patch: { pins: { text: string }[] } }[];
     expect(ops[0].patch.pins[0].text).toBe('make the tassel gold');
+    cleanup();
+    const gone = composer(pinsDemoDoc('one'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove this pin' }));
+    await waitFor(() => expect(gone.onClose).toHaveBeenCalled());
+    expect(gone.studio.patch).toHaveBeenCalledTimes(1);
+    expect(gone.studio.patch).toHaveBeenCalledWith([expect.objectContaining({ op: 'page', patch: { pins: null } })], expect.objectContaining({ undo: true }));
+  });
+
+  it('cleared words stay cleared on close; Enter on a redraw saves the words for the tray and never spends', async () => {
+    const cleared = composer(pinsDemoDoc('one'));
+    fireEvent.change(screen.getByTestId('pin-words'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(cleared.onClose).toHaveBeenCalled());
+    const ops = (cleared.studio.patch as ReturnType<typeof vi.fn>).mock.calls[0][0] as { patch: { pins: { text: string }[] } }[];
+    expect(ops[0].patch.pins[0].text).toBe('');
+    cleanup();
+    const entered = composer(pinsDemoDoc('one'));
+    fireEvent.change(screen.getByTestId('pin-words'), { target: { value: 'make the tassel gold' } });
+    fireEvent.keyDown(screen.getByTestId('pin-words'), { key: 'Enter' });
+    await waitFor(() => expect(entered.onClose).toHaveBeenCalled());
+    expect(entered.studio.patch).toHaveBeenCalledTimes(1);
+    expect(entered.studio.act).not.toHaveBeenCalled();
   });
 });
 
@@ -352,7 +374,7 @@ describe('the Change card after a pinned fix', () => {
         }
       ]
     };
-    render(<ChangeCard studio={makeStudio(pinned)} doc={pinned} page={pinned.pages[0]} byok rating="PG-13" />);
+    render(<ChangeCard studio={makeStudio(pinned)} doc={pinned} page={pinned.pages[0]} byok phone={false} rating="PG-13" />);
     expect(screen.getByTestId('change-card').textContent).toContain('2 spots fixed on page 1');
     expect(screen.getByTestId('change-guides-dropped').textContent).toMatch(/^Your drawing for a spot couldn’t go with it/);
     expect(screen.queryByTestId('change-again')).toBeNull();

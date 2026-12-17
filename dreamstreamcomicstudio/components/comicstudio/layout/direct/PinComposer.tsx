@@ -83,11 +83,13 @@ const usePinAnchor = (pinId: string, enabled: boolean, card: React.RefObject<HTM
       const vh = window.innerHeight;
       // Beside the pin, on the side with room; below it when neither side has room; always inside the screen.
       let left = b.right + 12;
+      let below = false;
       if (left + w > vw - 8) left = b.left - 12 - w;
-      if (left < 8) left = Math.min(Math.max(8, b.left + b.width / 2 - w / 2), vw - w - 8);
-      let top = b.top - 16;
-      if (left === Math.min(Math.max(8, b.left + b.width / 2 - w / 2), vw - w - 8)) top = b.bottom + 12;
-      top = Math.min(Math.max(8, top), Math.max(8, vh - h - 8));
+      if (left < 8) {
+        left = Math.min(Math.max(8, b.left + b.width / 2 - w / 2), vw - w - 8);
+        below = true;
+      }
+      const top = Math.min(Math.max(8, below ? b.bottom + 12 : b.top - 16), Math.max(8, vh - h - 8));
       setAt((prev) => (prev && prev.left === left && prev.top === top ? prev : { left, top }));
     };
     place();
@@ -142,13 +144,14 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
     return true;
   };
 
+  // Words changed (cleared too) are kept on the pin as they now read.
   const close = async (save = true) => {
-    if (save && words && words !== pin.text) await saveWords();
+    if (save && words !== pin.text) await saveWords();
     onClose();
   };
   // The host (the page editor) saves these words first when another pin is picked or dropped, or the mode changes.
   const saveIfChanged = async () => {
-    if (words && words !== pin.text) await saveWords();
+    if (words !== pin.text) await saveWords();
   };
   const saveLatest = useRef(saveIfChanged);
   saveLatest.current = saveIfChanged;
