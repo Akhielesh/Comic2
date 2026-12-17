@@ -55,6 +55,13 @@ tone, margins, word rows, furniture and page number positions; no pixels and no 
 for the published books only (never Tide or Bubble). They have no provenance record, cost or run id, because nothing
 was generated.
 
+## Release looks and the Library (PUB-1)
+
+The published cover carries its kicker line and badge (`snapshot.cover.kicker`, `snapshot.cover.badge`), drawn over the
+art by the reader's cover title layer. The Library listing keeps today's cover picture: the flattened "cover face" with
+its software title is left for sets (PUB-3). Where a cover cut from the book came from (`cover.source`) and the link
+card's design never reach the snapshot (`features/publishing-releases.md`).
+
 ## S2a lead decisions
 
 - Model Lab calls are recorded as `lab_<kind>` (`lab_page`, `lab_sheet`) instead of `page` / `sheet`. The model-stats
@@ -76,3 +83,14 @@ was generated.
 - Q-PRO4K: Model Lab D1 now runs on the model-test key, so it must be set before the owner clicks.
 - Making `spend` / `calls` required in `runner.ts` once every caller passes them.
 - Assets published before provenance existed carry none until rebuilt (production had 0 library rows at S2a).
+
+## Print & keep and Extras in exports (PUB-4)
+
+- The PDF and ZIP exports follow the one export sequence, so a comic with Extras exports its Extras plates after The
+  End and before the back cover (`export/sequence.ts`: one `plate-…` file per plate, a numbered suffix for each part of
+  "Behind the pages"). The motion comic leaves them out.
+- The print files (home booklet, print-shop PDF, keepsake QR cards) are made on the device by `export/printEdition.ts`,
+  `export/booklet.ts` and `export/keepsakeCard.ts` from the same sequence; a reader's or a collection's copy reads only
+  the public snapshot and is refused while downloads are off (`features/publishing-releases.md` § Print & keep).
+- The Library listing is unchanged: Extras pictures are `pub/` copies of the comic's own published snapshot and never
+  appear as Library assets.

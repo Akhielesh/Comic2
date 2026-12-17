@@ -18,7 +18,8 @@
 // also what keeps a tap on the cover from turning the page: the stages let a tap on a link through.
 
 import React from 'react';
-import { ArrowLeft, ArrowRight, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarPlus, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
+import { deviceZone, icsFileName, icsFor, isUnreleased, outShort } from '../../../shared/comic/release/schedule';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { readerOf } from '../../../shared/comic/doc';
 import { appDir, appLanguage } from '../../../shared/appLanguage';
@@ -37,8 +38,13 @@ export interface EndCardActions {
   authorName?: string;
   /** The link Share passes on (the reader's own share: Web Share, else the clipboard). */
   shareUrl?: string;
-  /** The next issue of a series (the studio program's series): the filled "Next: {label}". */
-  nextIssue?: { href: string; label: string; title: string; coverUrl?: string };
+  /** PUB-3: the next story of the collection this story is read in: the filled "Next story: {title}". */
+  nextStory?: { href: string; title: string; coverUrl?: string };
+  /**
+   * The next issue of a series (the studio program's series): the filled "Next: {label}". PUB-5: one still to come
+   * (`availableAt` ahead) is "Issue 3 · Out Fri 5 Dec" with Add to calendar, and the filled action is "See the series".
+   */
+  nextIssue?: { href: string; label: string; title: string; coverUrl?: string; availableAt?: number; seriesHref?: string };
   /** A comic to read next on this device (the w480 cover): the filled "Read next". */
   upNext?: { href: string; title: string; logline?: string; coverUrl?: string };
   /** The public Library: the filled button when there is nothing to read next. */
@@ -127,20 +133,48 @@ const safeHref = (href: string | undefined): string | undefined => {
 };
 
 type Primary =
-  | { kind: 'nextIssue'; href: string; label: string; title: string; coverUrl?: string }
+  | { kind: 'nextIssue'; href: string; label: string; title: string; coverUrl?: string; upcoming?: { line: string; at: number; teaserHref: string } }
+  | { kind: 'nextStory'; href: string; label: string; title: string; coverUrl?: string }
   | { kind: 'upNext'; href: string; label: string; title: string; logline?: string; coverUrl?: string }
   | { kind: 'library'; href: string; label: string }
   | { kind: 'readAgain' };
 
-/** The one filled action (SPEC §5.0.5): next issue > Up next > Browse the Library > Read again. */
-const primaryOf = (a: EndCardActions | undefined, copy: Copy): Primary => {
+/** The one filled action (SPEC §5.0.5): next story > next issue > Up next > Browse the Library > Read again. */
+const primaryOf = (a: EndCardActions | undefined, copy: Copy, now: number = Date.now(), tz: string = deviceZone()): Primary => {
+  const story = a?.nextStory && safeHref(a.nextStory.href);
+  // English chrome (owner decision 24); the title is the story's own.
+  if (story && a?.nextStory) return { kind: 'nextStory', href: story, label: `Next story: ${a.nextStory.title}`, title: a.nextStory.title, coverUrl: safeHref(a.nextStory.coverUrl) };
   const next = a?.nextIssue && safeHref(a.nextIssue.href);
+  // PUB-5: the next issue is not out yet: say when (the reader's own zone), and lead to the series page. English chrome.
+  if (next && a?.nextIssue && isUnreleased(a.nextIssue.availableAt, now)) {
+    const at = a.nextIssue.availableAt!;
+    const series = safeHref(a.nextIssue.seriesHref);
+    return { kind: 'nextIssue', href: series ?? next, label: series ? 'See the series' : `${a.nextIssue.label} · ${outShort(at, tz)}`, title: a.nextIssue.title, coverUrl: safeHref(a.nextIssue.coverUrl), upcoming: { line: `${a.nextIssue.label} · ${outShort(at, tz)}`, at, teaserHref: next } };
+  }
   if (next && a?.nextIssue) return { kind: 'nextIssue', href: next, label: copy.nextIssue(a.nextIssue.label), title: a.nextIssue.title, coverUrl: safeHref(a.nextIssue.coverUrl) };
   const up = a?.upNext && safeHref(a.upNext.href);
   if (up && a?.upNext) return { kind: 'upNext', href: up, label: copy.readNext, title: a.upNext.title, logline: a.upNext.logline, coverUrl: safeHref(a.upNext.coverUrl) };
   const library = safeHref(a?.browseLibraryHref);
   if (library) return { kind: 'library', href: library, label: copy.browseLibrary };
   return { kind: 'readAgain' };
+};
+
+/** PUB-5: the next issue's release as a calendar file, made on this device (nothing is sent). */
+const addToCalendar = (title: string, href: string, at: number) => {
+  try {
+    const url = new URL(href, typeof window === 'undefined' ? PATH_BASE : window.location.origin).toString();
+    const ics = icsFor({ uid: `${href.replace(/[^A-Za-z0-9]/g, '')}@comics.dreamstreamstudio.ai`, title: `${title} comes out`, url, at, now: Date.now() });
+    const blobUrl = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = icsFileName(title);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  } catch {
+    /* a calendar file is a nicety; the card still says when */
+  }
 };
 
 /** The paper's focus ring (offset on the paper, so it reads on any page colour), never the app ring. */
@@ -188,7 +222,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
   const lookTitle = endCard?.lookActions?.title || title;
   // A signed-in reader of a Studio Original gets its look actions; register interest is for everyone else.
   const makeHref = startLookHref || useLookHref ? undefined : safeHref(endCard?.makeLikeThisHref);
-  const next = primary.kind === 'nextIssue' || primary.kind === 'upNext' ? primary : null;
+  const next = primary.kind === 'nextIssue' || primary.kind === 'nextStory' || primary.kind === 'upNext' ? primary : null;
   const nextLogline = next?.kind === 'upNext' ? next.logline : undefined;
   const readAgain = (
     <button type="button" onClick={onReadAgain} className={primary.kind === 'readAgain' ? FILLED : GHOST} data-primary={primary.kind === 'readAgain' ? '' : undefined}>
@@ -254,7 +288,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
         {!ownerSteps && next && (
           // A copy of the filled link (see the header): a tap anywhere on the card opens it, with no second tab stop.
           <a
-            href={next.href}
+            href={next.kind === 'nextIssue' && next.upcoming ? next.upcoming.teaserHref : next.href}
             tabIndex={-1}
             aria-hidden="true"
             data-part="up-next"
@@ -270,7 +304,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
               />
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-medium text-[var(--ds-reader-ink-soft)]">{copy.upNext}</p>
+              <p className="text-[11px] font-medium text-[var(--ds-reader-ink-soft)]">{next.kind === 'nextIssue' && next.upcoming ? <span lang="en">{next.upcoming.line}</span> : copy.upNext}</p>
               <p id={nextTitleId} dir="auto" className="line-clamp-2 text-[14px] font-semibold [overflow-wrap:anywhere]">
                 {next.title}
               </p>
@@ -323,6 +357,11 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
         {((!ownerSteps && primary.kind !== 'readAgain') || onShare || otherLang || onDownload) && (
           <div className="flex max-w-full flex-wrap justify-center gap-1">
             {!ownerSteps && primary.kind !== 'readAgain' && readAgain}
+            {!ownerSteps && primary.kind === 'nextIssue' && primary.upcoming && (
+              <button type="button" lang="en" onClick={() => addToCalendar(primary.title, primary.upcoming!.teaserHref, primary.upcoming!.at)} className={GHOST}>
+                <CalendarPlus className="h-4 w-4" aria-hidden /> Add to calendar
+              </button>
+            )}
             {onShare && (
               <button type="button" onClick={onShare} className={GHOST}>
                 <Share2 className="h-4 w-4" aria-hidden /> {copy.share}

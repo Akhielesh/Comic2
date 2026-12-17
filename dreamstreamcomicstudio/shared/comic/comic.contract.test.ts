@@ -1107,8 +1107,9 @@ describe('v5 §16.5 sets', () => {
     // + line_move; Handmade Books: + handmade_order / _role / _recipe / _line / _choices / _gap / _figure / _pick / _pilot / _share;
     // Your drawings lead: + style_lead / style_sample (style_profile is the server's); What I learned: + style_trait /
     // style_tune / style_look; Studio Originals as looks: + style_mix; Composed pages: + page_composition; Page designs: +
-    // page_design; K2a: + Ship 2 when on
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + 1 + 1 + 1 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    // page_design; PUB-1: + release (the link card's design); PUB-3: + collection (a collection's design); PUB-4: +
+    // release_extras / release_print (the Extras section and the print choices, sanitized on the server); K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + 1 + 1 + 1 + 1 + 1 + 2 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
     expect(CLIENT_PATCHABLE_OPS.has('style_profile' as never)).toBe(false);
     expect(SERVER_ONLY_OPS).toContain('style_profile');
   });
@@ -1148,7 +1149,7 @@ describe('v5 §16.5 sets', () => {
       read_style: true,
       // Same hand: naming a figure from the drawings and keeping page 1 as drawn are free (Keep going rides the
       // run's own approval; the rest is charged by its own render_pages)
-      adopt_figure: true, adopt_figure_undo: true, style_keep: true
+      adopt_figure: true, adopt_figure_undo: true, style_keep: true, cover_from_page: true, cover_from_page_undo: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);
@@ -2025,6 +2026,14 @@ describe('Ship 2 contract (K2a)', () => {
       consistency: { maxRefs: 7 },
       // A page design (LAY-4): book metadata, like the lettering style.
       pageDesign: { id: 'story_under' },
+      // The link card's design (PUB-1): book metadata.
+      release: { v: 1, card: { template: 'quote' } },
+      set: { v: 1, kind: 'series', members: [{ projectId: 'issue-1', n: 1 }] },
+      memberOf: [{ setId: 'set-1', kind: 'series', n: 1, title: 'Moon Pirates' }],
+      series: { kind: 'series', count: 0, members: [] },
+      issueOf: { slug: 'AAAAAAAAAAAAAAAAA', title: 'Moon Pirates', n: 1, count: 1 },
+      // A published Extras section (PUB-4; snapshot only, excluded from versions like the series payload).
+      extras: { v: 1, notes: true },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
       tableRead: { cast: { narrator: 'Sulafat' }, editions: {} },
       // A publication snapshot's copies of the cast's recordings (TR-1; excluded: never in a live doc).

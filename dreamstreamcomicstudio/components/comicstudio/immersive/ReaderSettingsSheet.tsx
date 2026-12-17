@@ -31,6 +31,8 @@ export interface ReaderSettingsSheetProps {
   downloadBusy?: boolean;
   /** Read to me is offered (the device has a voice for the reading language): its speed and Skip sound effects show. */
   readAloud?: boolean;
+  /** PUB-4: the creator wrote notes for readers: "Show the creator's notes" shows. */
+  hasNotes?: boolean;
 }
 
 function Choice<T extends string | number>({ label, value, options, onChange, hint }: { label: string; value: T; options: { value: T; label: string; disabled?: boolean; title?: string }[]; onChange(v: T): void; hint?: string }) {
@@ -146,6 +148,14 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = (p) => {
             />
             <Toggle label="Skip sound effects" checked={!!prefs.skipSfx} onChange={(on) => p.onPrefs({ skipSfx: on ? true : undefined })} hint="Read the words and leave out the BOOMs." />
           </div>
+        )}
+        {p.hasNotes && (
+          <Toggle
+            label="Show the creator’s notes"
+            checked={!!prefs.creatorNotes}
+            onChange={(on) => p.onPrefs({ creatorNotes: on ? true : undefined })}
+            hint="A short note from the creator under each page that has one. Never over the art."
+          />
         )}
         {p.onCopyPageLink && !!p.pageNumber && p.pageNumber > 0 && (
           <button type="button" onClick={() => p.onCopyPageLink?.(p.pageNumber!)} className="press min-h-11 w-full rounded-xl bg-[var(--ds-reader-hud-hover)] text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)]">

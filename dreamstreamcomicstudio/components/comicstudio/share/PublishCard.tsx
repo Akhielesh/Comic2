@@ -27,6 +27,8 @@ import { useShareCapabilities } from './useShareCapabilities';
 import { NamesCheck } from '../handmade/NamesCheck';
 import { bylineViewOf, handmadeShareHold } from '../handmade/bylineModel';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
+import type { PublishRequest } from '../../../shared/comic/publication';
+import { deviceZone, isUnreleased, outLine, RELEASE_LIMITS, safeZone, scheduleButton, zonePlace } from '../../../shared/comic/release/schedule';
 
 type PublishCardData = Extract<Card, { type: 'publish' }>;
 
@@ -63,19 +65,69 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.status]);
 
+  // PUB-5: a card the Director made for a day and time ("send it to grandma Sunday morning"), or to release a scheduled
+  // link now (the card's request carries releaseAt null: "release it now"). The asked time is kept only while it is still
+  // at least five minutes ahead, the server's own limit; that is decided again at the tap, so a card tapped late never
+  // sends a time the server would refuse. When the time slipped while the card waited, the tap first re-words the card
+  // ("goes out as soon as you publish") and the next tap publishes now: nothing goes out that the card did not say.
+  const askedAt = typeof card.request?.releaseAt === 'number' ? card.request.releaseAt : null;
+  const releaseNow = card.request?.releaseAt === null;
+  const [clock, setClock] = useState(Date.now);
+  const keepable = (at: number) => askedAt !== null && askedAt >= at + RELEASE_LIMITS.minLeadMs;
+  const scheduled = keepable(clock) ? askedAt : null;
+  const zone = card.request?.releaseTz ? safeZone(card.request.releaseTz) : deviceZone();
+  // Coming back to the chat re-reads the clock (no timer: the words are checked again at the tap anyway).
+  useEffect(() => {
+    if (askedAt === null || typeof document === 'undefined') return;
+    const look = () => document.visibilityState !== 'hidden' && setClock(Date.now());
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('focus', look);
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('focus', look);
+    };
+  }, [askedAt]);
+  // The live link is still a Coming soon page, and this card releases it now.
+  const releasingNow = releaseNow && isUnreleased(doc?.publication?.releaseAt, clock);
   const heading =
-    card.mode === 'unpublish' ? `Unpublish “${title}”?` : card.mode === 'regenerate' ? 'Get a new link?' : card.mode === 'update' ? 'Update the published version?' : `Publish “${title}”?`;
+    card.mode === 'unpublish'
+      ? `Unpublish “${title}”?`
+      : card.mode === 'regenerate'
+        ? 'Get a new link?'
+        : releasingNow
+          ? `Release “${title}” now?`
+          : card.mode === 'update'
+            ? 'Update the published version?'
+            : scheduled !== null
+              ? `Schedule “${title}”?`
+              : `Publish “${title}”?`;
 
-  const actionFor = (excludePageIds?: string[]) => {
+  const actionFor = (excludePageIds: string[] | undefined, at: number) => {
     if (card.mode === 'unpublish') return { type: 'unpublish' as const, cardId: card.id };
     if (card.mode === 'regenerate') return { type: 'regenerate_link' as const, cardId: card.id };
+    const rest: PublishRequest = { ...(card.request || { visibility }) };
+    delete rest.releaseAt;
+    delete rest.releaseTz;
     const request = {
-      ...(card.request || { visibility }),
+      ...rest,
+      // A time still far enough ahead schedules it; "release it now" (or an asked time that has slipped) releases it now;
+      // no time at all keeps whatever the link has.
+      ...(keepable(at) ? { releaseAt: askedAt as number, releaseTz: zone } : releaseNow || askedAt !== null ? { releaseAt: null } : {}),
       visibility,
       ...(defaults.bylineOff ? { showCreator: false } : {}),
       ...(excludePageIds?.length ? { excludePageIds } : {})
     };
     return { type: 'publish' as const, cardId: card.id, request };
+  };
+
+  /** Sends the card's action as it reads now; when the asked time slipped since it was drawn, re-words the card instead. */
+  const send = (excludePageIds?: string[]) => {
+    const at = Date.now();
+    if (askedAt !== null && keepable(at) !== (scheduled !== null)) {
+      setClock(at);
+      return;
+    }
+    void run('go', actionFor(excludePageIds, at));
   };
 
   const go = (excludePageIds?: string[]) => {
@@ -88,7 +140,7 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
       return;
     }
     setArmed(false);
-    void run('go', actionFor(excludePageIds));
+    send(excludePageIds);
   };
 
   if (!doc) return null;
@@ -126,6 +178,13 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
                 : 'Readers will see the current version, including any edits since you published (after a quick safety check).'}
             </li>
           )}
+          {scheduled !== null && (
+            <li className="text-[13px] text-[var(--ds-ink)]">
+              {outLine(scheduled, zone)} ({zonePlace(zone)} time). Until then the link shows a Coming soon page with the cover and the date.
+            </li>
+          )}
+          {askedAt !== null && scheduled === null && <li className="text-[13px] text-[var(--ds-ink)]">The time you picked has passed, so it goes out as soon as you publish.</li>}
+          {releasingNow && <li className="text-[13px] text-[var(--ds-ink)]">Readers get the comic straight away instead of the Coming soon page.</li>}
           <li className="text-[12px] text-[var(--ds-muted)]">Read-only link{card.request?.allowDownload === false ? '' : ' · readers can download'} · free</li>
         </ul>
       )}
@@ -192,7 +251,7 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
             const exclude = askGrownUp.exclude;
             setAskGrownUp(null);
             setGrownUpOk(true);
-            void run('go', actionFor(exclude));
+            send(exclude);
           }}
         />
       ) : (card.status === 'pending' || card.status === 'failed') && !running && (
@@ -216,7 +275,7 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
             </PrimaryButton>
           ) : (
             <PrimaryButton className={big} disabled={!!hold} aria-describedby={hold ? holdId : undefined} onClick={() => go()}>
-              {card.status === 'failed' ? 'Retry' : card.mode === 'update' ? 'Update' : 'Publish'}
+              {card.status === 'failed' ? 'Retry' : releasingNow ? 'Release now' : card.mode === 'update' ? 'Update' : scheduled !== null ? scheduleButton(scheduled, zone) : 'Publish'}
             </PrimaryButton>
           )}
           {card.status === 'pending' && (

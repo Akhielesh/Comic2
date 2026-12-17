@@ -643,11 +643,14 @@ arrived. Until then Publish waits with "Getting the artist's name and the names 
 download any of it (`tests/config/platformChunks.test.ts` keeps the by-line card out of the reader's chunk). The sheet
 for a handmade book:
 - "Link only" reads **Family link** and is preselected on a comic never published (once the owner view says so):
-  read-only, downloads on, "Show my username" off (`PUBLISH_DEFAULTS` are untouched; the preselection is the UI's).
+  read-only, downloads on, "Show my username" off (`PUBLISH_DEFAULTS` are untouched; the preselection is the UI's). On
+  a first publish it is the Publish sheet's **Family & friends** tile and the button reads **Send to family**; the
+  switches wait under "More options" (PUB-1).
 - The publish panel carries "The artist's name" (the switch, the preview, the box), an optional **dedication** ("For
   Grandma", `ReaderSettings.dedication`; credits are never filled from the by-line) and **Names in this story**: where
   the by-line's name appears in what a link shows (every part the publish gate reads: the title, the logline, the
-  cover's line, the cast list, the blurb, the credits, the dedication, the look's name, the descriptions screen readers
+  cover's line, the line above the title, the badge, the link card's line (drawn on the public preview image), the cast
+  list, the blurb, the credits, the dedication, the look's name, the descriptions screen readers
   hear, chapter titles, every lettered line, and the same parts of every translation), found on the device with the
   by-line's salted hashes (`shared/comic/handmade/privacy.ts`: `nameTokensOf` folding (case, the marks of any script, a
   possessive) on whole words only; a script written without spaces matches a stretch of a run), and the names the
@@ -693,6 +696,22 @@ appliers), the build keeps each crop and the look as they were, and "Their page"
 
 **Logs**: the mask, the publish, the name check and removing the photos log counts and milliseconds only, never a name
 or a word of the story (`privacy.server.test.ts` reads every line).
+
+### The release look (PUB-1)
+
+A handmade book's cover is the child's own and is never altered by the release look: the Publish sheet's cover designer
+says "The cover is the child's own drawing, kept exactly as drawn", the client `cover` patch refuses the kicker, badge and
+title style on it, `cover_from_page` is refused, and the Director's `design_release` changes only its link card
+(`features/publishing-releases.md`).
+
+### Print & keep (PUB-4, owner decision 19)
+
+A handmade book can be printed and kept: the Print & keep sheet offers the home booklet ("Print at home" / kids "Print my
+book") and the Family keepsake (QR cards and the booklet), and no print-shop tile. The owner's print shows the real cover
+(the child's own drawing, exactly as drawn); anything made from a public link (a reader's "Print at home" or
+"Print-ready PDF") uses NB-5's masked cover, the one the public reader shows. The Extras section is never offered for a
+handmade book (the row hides itself and the server sanitizer refuses `release_extras` on one), so no earlier cover, sheet
+or note of a child's book is published that way (`features/publishing-releases.md` § Print & keep).
 
 ## Data (JSON in the doc; no SQL)
 

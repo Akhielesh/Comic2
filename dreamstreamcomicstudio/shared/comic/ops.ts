@@ -154,6 +154,10 @@ export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch,
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
+import { normalizeReleaseCard, withReleasePart, type ReleaseCard } from './release/card.js';
+import { normalizeExtras, normalizePrint, normalizeReaderNote, type ReleaseExtras, type ReleasePrint } from './release/extras.js';
+import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, type SeriesPointer } from './release/set.js';
+import { applyCollectionPatch, type CollectionPatch } from './release/collection.js';
 import { applyTableReadPatch, type TableReadPatch } from './tableReadState.js';
 import type { LookRestore } from './style/lookRestore.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
@@ -164,7 +168,7 @@ export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVa
 export type RefPatchKey = 'label' | 'note' | 'caption' | 'subject' | 'quality' | 'dhash' | 'path' | 'w' | 'h' | 'original' | 'crop' | 'variants';
 export type RefPatch = { [K in RefPatchKey]?: K extends 'path' | 'w' | 'h' ? RefAsset[K] : RefAsset[K] | null };
 /** `book` op patch: blurb/credits may be null (cleared; the undo inverse of a first blurb sends null). */
-export type BookPatch = Partial<Omit<BookSettings, 'blurb' | 'credits'>> & { blurb?: string | null; credits?: string[] | null };
+export type BookPatch = Partial<Omit<BookSettings, 'blurb' | 'credits' | 'previously'>> & { blurb?: string | null; credits?: string[] | null; previously?: PreviouslyPlate | null };
 /** Longest doc.planInputHash the plan_input_hash op stores. */
 export const PLAN_INPUT_HASH_MAX = 128;
 export type DocSafetyPatch = {
@@ -211,6 +215,18 @@ export type DocOp =
   /** Patch a render state. Setting a NEW `asset` snapshots the outgoing one into history (§5.3.1). */
   | { op: 'render'; target: RenderTarget; patch: Partial<RenderState> }
   | { op: 'cover'; patch: Partial<Omit<Cover, 'render'>> }
+  /** PUB-1: the link card's design (release/card.ts); null clears it (back to today's Cover card). Free. */
+  | { op: 'release'; card: ReleaseCard | null }
+  /** PUB-4: the Extras section (release/extras.ts): on, alternate covers, notes, sketches; null clears it. Free. */
+  | { op: 'release_extras'; extras: ReleaseExtras | null }
+  /** PUB-4: the owner's last print choices (trim, crop marks, home paper); null clears them. Free. */
+  | { op: 'release_print'; print: ReleasePrint | null }
+  /**
+   * PUB-3: a collection's own design (release/collection.ts): wrapper, family shelf, masthead, issue line, editor's note,
+   * cover and hidden cover lines; PUB-5: a series' rhythm and whether its page shows issues still to come. Never the
+   * members (server-only `set`). A no-op on anything but a set. Free.
+   */
+  | { op: 'collection'; patch: CollectionPatch }
   | { op: 'plan_status'; status: ComicDoc['planStatus'] }
   /** Append a message (or replace it when the id already exists). */
   | { op: 'message'; msg: Msg }
@@ -269,6 +285,10 @@ export type DocOp =
   // ── Safety & publication (server-only) ──
   | { op: 'safety'; patch: DocSafetyPatch }
   | { op: 'publication'; value: PublicationMirror | null }
+  /** PUB-2 (server only): a series project's membership, or null to clear it. */
+  | { op: 'set'; value: ComicSet | null }
+  /** PUB-2 (server only): the series this issue belongs to, or null when it left. */
+  | { op: 'member_of'; value: SeriesPointer[] | null }
 
   // ── Planning (server-only) ──
   /** Writer input fingerprint (jobs.planPages commits planInputHashOf(after) with the pages op): a string sets
@@ -516,6 +536,14 @@ export type StudioAction =
    * changed since (a new picture, the crop gone), so it is never half undone.
    */
   | { type: 'adopt_figure_undo'; characterId: string; path: string }
+  /**
+   * PUB-1 "From a picture in the book · Free": a part of a drawn page becomes the cover (software crop, the cover's shape,
+   * a new derived image in the comic's art lane). The cover's title becomes software lettering; the painted cover stays
+   * in its versions. `box` is 0..1 of the page's drawing.
+   */
+  | { type: 'cover_from_page'; pageId: string; box: Box }
+  /** Undo of cover_from_page (free): the cover it replaced comes back, as it was. Refused when the cover changed since. */
+  | { type: 'cover_from_page_undo'; path: string }
   /** "Keep going" on the Style check: page 1 is kept as it is and the paused run carries on under the same approval. */
   | { type: 'style_keep'; pageId: string }
   /** Table read: another voice for the narrator or a character (free; the lines it reads become changed). */
@@ -634,6 +662,12 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   // existing 17
   'brief', 'note_add', 'format', 'settings', 'source', 'style', 'character', 'character_remove', 'place',
   'place_remove', 'page', 'panel', 'line', 'balloons', 'balloon', 'cover', 'plan_status',
+  // --- PUB-1: the link card's design (server/src/comic/sanitize/release.ts) ---
+  'release',
+  // --- PUB-4: the Extras section and the print choices (server/src/comic/sanitize/release.ts) ---
+  'release_extras', 'release_print',
+  // --- PUB-3: a collection's design (server/src/comic/sanitize/collection.ts) ---
+  'collection',
   // v5
   'letter_style', 'line_style', 'line_move',
   'pages_reorder', 'page_insert', 'page_duplicate', 'page_delete', 'page_restore', 'book', 'reader',
@@ -660,6 +694,8 @@ export const INVERTIBLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([..
 export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
   'director_draft', 'work_plan', 'last_turn', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
   'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
+  // --- PUB-2: series membership (sets/service.ts) ---
+  'set', 'member_of',
   // --- history ---
   'history_restore',
   // --- Handmade Books: the book's start, what an upload's cleanup found, a stored flat ---
@@ -2150,6 +2186,14 @@ const mergePanelPatch = (panel: Panel, patch: Partial<Omit<Panel, 'lines'>>): Pa
   return merged;
 };
 
+/** The doc with its release set, or without one when nothing is left of it. */
+const withRelease = (doc: ComicDoc, release: ComicDoc['release']): ComicDoc => {
+  if (release) return { ...doc, release };
+  const next = { ...doc };
+  delete next.release;
+  return next;
+};
+
 /** A `page` patch without the keys their own ops own (frames, overlays, continuity). Same object when it has none. */
 const pagePatchOf = (patch: Partial<Omit<Page, 'panels' | 'render' | 'balloons'>>): Partial<Omit<Page, 'panels' | 'render' | 'balloons'>> => {
   if (!isObject(patch) || !PAGE_OBJECT_KEYS.some((k) => k in patch)) return patch;
@@ -2363,7 +2407,19 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       };
     case 'page': {
       const patch = pagePatchOf(op.patch); // Ship 2: frames, overlays and continuity have their own ops
-      return { ...doc, pages: mapPage(doc, op.id, (p) => ({ ...p, ...patch })) };
+      return {
+        ...doc,
+        pages: mapPage(doc, op.id, (p) => {
+          const next: Page = { ...p, ...patch };
+          // PUB-4: the note for readers clears to ABSENT (null or empty), never to a stored null.
+          if ('readerNote' in patch) {
+            const note = normalizeReaderNote(next.readerNote);
+            if (note) next.readerNote = note;
+            else delete next.readerNote;
+          }
+          return next;
+        })
+      };
     }
     case 'page_panels':
       return {
@@ -2398,8 +2454,33 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       };
     case 'render':
       return applyRenderPatch(doc, op.target, op.patch);
-    case 'cover':
-      return { ...doc, cover: { ...doc.cover, ...op.patch, render: doc.cover.render } };
+    case 'cover': {
+      const cover: Cover = { ...doc.cover, ...op.patch, render: doc.cover.render };
+      // PUB-1's extras and the title style clear to ABSENT (an Undo of a first kicker, or of a first title look, sends
+      // null), never to a stored null.
+      for (const k of ['kicker', 'badge', 'source', 'titleStyle'] as const) if (cover[k] === null || (k in cover && cover[k] === undefined)) delete cover[k];
+      return { ...doc, cover };
+    }
+    case 'collection': {
+      const set = applyCollectionPatch(doc.set, op.patch);
+      return set === doc.set || !set ? doc : { ...doc, set };
+    }
+    case 'release': {
+      // The card is one part of the release: the Extras and the print choices (PUB-4) stay as they are.
+      if (op.card === null) return doc.release?.card ? withRelease(doc, withReleasePart(doc.release, 'card', undefined)) : doc;
+      const card = normalizeReleaseCard(op.card);
+      return card ? withRelease(doc, withReleasePart(doc.release, 'card', card)) : doc;
+    }
+    case 'release_extras': {
+      if (op.extras === null) return doc.release?.extras ? withRelease(doc, withReleasePart(doc.release, 'extras', undefined)) : doc;
+      const extras = normalizeExtras(op.extras);
+      return extras ? withRelease(doc, withReleasePart(doc.release, 'extras', extras)) : doc;
+    }
+    case 'release_print': {
+      if (op.print === null) return doc.release?.print ? withRelease(doc, withReleasePart(doc.release, 'print', undefined)) : doc;
+      const print = normalizePrint(op.print);
+      return print ? withRelease(doc, withReleasePart(doc.release, 'print', print)) : doc;
+    }
     case 'plan_status':
       return { ...doc, planStatus: op.status };
     case 'message': {
@@ -2531,6 +2612,22 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
         return next;
       }
       return isPublicationMirror(op.value) ? { ...doc, publication: op.value } : doc;
+    }
+    case 'set': {
+      const set = op.value === null ? null : normalizeSet(op.value);
+      if (set) return { ...doc, set };
+      if (!doc.set) return doc;
+      const next = { ...doc };
+      delete next.set;
+      return next;
+    }
+    case 'member_of': {
+      const memberOf = op.value === null ? null : normalizeMemberOf(op.value);
+      if (memberOf) return { ...doc, memberOf };
+      if (!doc.memberOf) return doc;
+      const next = { ...doc };
+      delete next.memberOf;
+      return next;
     }
     case 'image_model': {
       const lock = normalizeImageModelLock(op.lock);

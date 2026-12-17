@@ -13,6 +13,10 @@ export interface LinkPreviewMockProps {
   imageUrl?: string;
   url: string;
   className?: string;
+  /** PUB-1: the designed card drawn in place of the published image (the Publish sheet's preview, before publishing). */
+  card?: React.ReactNode;
+  /** PUB-1: a dashed centre square: the part square apps (WhatsApp, Discord, iMessage) keep. */
+  squareGuide?: boolean;
 }
 
 const hostOf = (url: string) => {
@@ -23,7 +27,7 @@ const hostOf = (url: string) => {
   }
 };
 
-export const LinkPreviewMock: React.FC<LinkPreviewMockProps> = ({ title, description, imageUrl, url, className }) => {
+export const LinkPreviewMock: React.FC<LinkPreviewMockProps> = ({ title, description, imageUrl, url, className, card, squareGuide }) => {
   const [dark, setDark] = useState(false);
   const [broken, setBroken] = useState(false);
   return (
@@ -34,13 +38,16 @@ export const LinkPreviewMock: React.FC<LinkPreviewMockProps> = ({ title, descrip
         <div className={cx('ml-auto max-w-[340px] overflow-hidden rounded-2xl rounded-br-md shadow-sm', dark ? 'bg-[#2d333b] text-white' : 'bg-white text-[#1f2328]')}>
           <div className={cx('m-1 overflow-hidden rounded-xl', dark ? 'bg-black/25' : 'bg-black/5')}>
             <div className="relative aspect-[1200/630] w-full">
-              {imageUrl && !broken ? (
+              {card ? (
+                <div className="absolute inset-0">{card}</div>
+              ) : imageUrl && !broken ? (
                 <img src={imageUrl} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-cover" />
               ) : (
                 <div className="absolute inset-0 flex items-center justify-center opacity-60">
                   <ImageOff className="h-6 w-6" aria-hidden />
                 </div>
               )}
+              {squareGuide && <div aria-hidden data-testid="square-guide" className="pointer-events-none absolute inset-y-0 left-[23.75%] w-[52.5%] border-2 border-dashed border-white/80" />}
             </div>
             <div className="min-w-0 px-2.5 py-2">
               <div className="truncate text-[13px] font-semibold">{title}</div>
@@ -52,7 +59,7 @@ export const LinkPreviewMock: React.FC<LinkPreviewMockProps> = ({ title, descrip
         </div>
       </div>
       <figcaption className="mt-2 flex items-center justify-between gap-2 text-[12px] text-[var(--ds-muted)]">
-        <span className="min-w-0">This is what people see before they tap.</span>
+        <span className="min-w-0">{squareGuide ? 'This is what people see before they tap. Square apps keep the dashed middle.' : 'This is what people see before they tap.'}</span>
         <button
           type="button"
           onClick={() => setDark((d) => !d)}

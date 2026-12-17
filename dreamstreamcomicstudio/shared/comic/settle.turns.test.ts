@@ -162,6 +162,27 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // A release look (PUB-1): a status line with the look before and after and Undo; the next turn settles it.
+  {
+    type: 'release_look',
+    card: { type: 'release_look', id: 'k_rel', before: {}, after: { preset: 'storybook', kicker: 'Book one', card: { template: 'poster' } } },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  // A series card (PUB-2): one free tap (Start issue 2); the next turn settles it.
+  {
+    type: 'next_issue',
+    card: { type: 'next_issue', id: 'k_next', mode: 'start', n: 2 },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  // A collection card (PUB-3): one free tap makes the collection; the next turn settles it.
+  {
+    type: 'collection',
+    card: { type: 'collection', id: 'k_coll', stories: [{ projectId: 'p1', title: 'Dragon Days' }], wrapper: 'magazine', mastheads: ['Dragon Days & More'] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
   // VIS-5: a panel redraw the Director started landed (its Change card); the next turn settles it.
   {
     type: 'change',

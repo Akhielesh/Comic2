@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Director publish tools never act (sharing.md §11 #36) + the publish actions (card lifecycle).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ComicDoc } from '../../../../shared/comic/doc.js';
+import { normalizeDoc, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { fakeAssetStore, newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { createDirectorTurn } from '../tools.js';
@@ -9,9 +9,12 @@ import * as publication from '../publication/publication.js';
 import { createMemoryPublicationStore } from '../publication/store.js';
 import { PUBLISH_ACTIONS } from '../actions/publish.js';
 import { lineSourceHash } from '../../../../shared/comic/i18n.js';
-import { leftOutLine, MAX_CARD_LANGUAGES, publicationSummary, publishCardFor, publishToolGroup } from './publish.js';
+import { leftOutLine, MAX_CARD_LANGUAGES, publicationSummary, publishCardFor, publishPromptRules, publishToolGroup, releaseSummaryLine } from './publish.js';
 import { configureSafety } from '../safety/deps.js';
 import { installSafetyFakes, resetSafety } from '../safety/testkit.js';
+import { applyOps } from '../../../../shared/comic/ops.js';
+import { releaseLookUndoOps, type ReleaseLookCard } from '../../../../shared/comic/release/look.js';
+import { rememberTurnTimeZone } from '../history/hooks.js';
 
 const drawn = (): ComicDoc => {
   const doc = plannedDoc('proj-1');
@@ -38,7 +41,7 @@ describe('publish tool group', () => {
     expect(publishToolGroup.when!(testContext(undrawn), createDirectorTurn())).toBe(false);
     const { ctx, tools } = toolsFor(drawn());
     expect(publishToolGroup.when!(ctx, createDirectorTurn())).toBe(true);
-    expect(Object.keys(tools).sort()).toEqual(['get_share_link', 'publish_comic', 'unpublish_comic', 'update_publication']);
+    expect(Object.keys(tools).sort()).toEqual(['add_to_series', 'design_release', 'get_share_link', 'make_collection', 'propose_release_copy', 'publish_comic', 'start_next_issue', 'unpublish_comic', 'update_publication']);
     for (const t of Object.values(tools)) {
       expect(t.cost).toBe('free');
       expect(t.spec.function.description.startsWith('FREE — ')).toBe(true);
@@ -443,5 +446,185 @@ describe('publish actions (the user tap)', () => {
     const { tools, turn } = toolsFor(doc);
     expect(await tools.update_publication.execute({ allow_download: false })).toMatch(/edits made since publishing go live too/);
     expect(turn.cards).toMatchObject([{ type: 'publish', mode: 'update', request: { visibility: 'unlisted', allowDownload: false } }]);
+  });
+});
+
+describe('release look tools (PUB-1): free, applied at once, with Undo on the card', () => {
+  const lettered = (): ComicDoc => {
+    const doc = drawn();
+    doc.cover = { ...doc.cover, title: 'Spice Run', lettering: 'overlay', render: { status: 'ready', history: [], asset: { path: 'u/user-1/p/proj-1/img/cover.webp', source: 'generated', at: 1, w: 800, h: 1200, safety: { assessed: 'G', at: 1 } } } };
+    return doc;
+  };
+
+  it('design_release applies a title look, kicker, badge and card in one commit and shows the before/after card (nothing spent, nothing asked)', async () => {
+    const { ctx, turn, tools } = toolsFor(lettered());
+    const text = await tools.design_release.execute({ title_look: 'storybook', title_colour: '#FFCC00', kicker: 'Book one', badge: 'No. 2', card: 'poster', card_line: 'Maya races the market' });
+    expect(text).toMatch(/Release look is now: Poster card · Storybook title · “Book one” · No\. 2 \(free, applied; the card shows Undo\)/);
+    const doc = ctx.session.doc;
+    expect(doc.cover.titleStyle?.preset).toBe('storybook');
+    expect(doc.cover.titleStyle?.title?.textColor).toBe('#ffcc00');
+    expect([doc.cover.kicker, doc.cover.badge]).toEqual(['Book one', { kind: 'text', text: 'No. 2' }]);
+    expect(doc.release).toEqual({ v: 1, card: { template: 'poster', line: 'Maya races the market' } });
+    expect(turn.cards).toEqual([expect.objectContaining({ type: 'release_look', before: {}, after: expect.objectContaining({ preset: 'storybook', kicker: 'Book one' }) })]);
+    expect(turn.cards.some((c) => c.type === 'options' || c.type === 'publish')).toBe(false);
+    expect(ctx.billingFake.reserves).toHaveLength(0);
+    expect(tools.design_release.cost).toBe('free');
+    // Asking again for the same look changes nothing.
+    expect(await tools.design_release.execute({ title_look: 'storybook' })).toMatch(/Nothing to change/);
+  });
+
+  it('design_release refuses sales words, links and a card line that names nobody from the book; an Issue card needs a badge number', async () => {
+    const { ctx, tools, turn } = toolsFor(lettered());
+    expect(await tools.design_release.execute({ card_line: 'The most epic must-read of the year!' })).toMatch(/^Error: card_line/);
+    expect(await tools.design_release.execute({ kicker: 'Read it at example.com' })).toMatch(/^Error: kicker/);
+    expect(await tools.design_release.execute({ card_line: 'A story about a day' })).toMatch(/^Error: card_line/);
+    expect(await tools.design_release.execute({ card: 'issue' })).toMatch(/can't be drawn for this comic yet: Add a badge/);
+    expect(await tools.design_release.execute({ title_look: 'gothic' })).toMatch(/^Error: title_look/);
+    expect(ctx.session.doc.release).toBeUndefined();
+    expect(turn.cards).toHaveLength(0);
+  });
+
+  it('a live comic says readers see the new look after Update; a painted title is named honestly', async () => {
+    const doc = drawn();
+    doc.cover = { ...doc.cover, title: 'Spice Run', lettering: 'in_art' };
+    doc.publication = { visibility: 'unlisted', status: 'live', slug: 'Ab3dEf6hIj9kLm2nP', publishedRev: 4, publishedAt: Date.now(), languages: ['en'] };
+    const { tools } = toolsFor(doc);
+    const text = await tools.design_release.execute({ title_look: 'manga' });
+    expect(text).toMatch(/painted into the art/);
+    expect(text).toMatch(/Readers see it after the user taps Update/);
+  });
+
+  it('a handmade book keeps its cover: only its card can change', async () => {
+    const doc = normalizeDoc({ ...lettered(), handmade: { v: 1 } as unknown as ComicDoc['handmade'] });
+    const { ctx, tools } = toolsFor(doc);
+    expect(await tools.design_release.execute({ kicker: 'Book one' })).toMatch(/handmade book keeps its cover/);
+    expect(ctx.session.doc.cover.kicker).toBeUndefined();
+    expect(await tools.design_release.execute({ kicker: 'Book one', card: 'poster' })).toMatch(/only the link card changed/);
+    expect(ctx.session.doc.cover.kicker).toBeUndefined();
+    expect(ctx.session.doc.release?.card?.template).toBe('poster');
+  });
+
+  it('propose_release_copy gives the facts and passing lines from the first part of the book, never a question', async () => {
+    const { tools, turn } = toolsFor(lettered());
+    const text = await tools.propose_release_copy.execute({});
+    expect(text).toContain('Title: Spice Run');
+    expect(text).toContain('Leads: Maya');
+    expect(text).toContain('Places: Spice Market');
+    expect(text).toMatch(/Copy rules:/);
+    expect(turn.cards).toHaveLength(0);
+  });
+
+  it('the card keeps the cover’s exact title style from before, so its Undo puts the title back where it was', async () => {
+    const { ctx, turn, tools } = toolsFor(lettered());
+    expect(ctx.session.doc.cover.titleStyle).toBeUndefined();
+    await tools.design_release.execute({ title_look: 'poster' });
+    expect(turn.cards[0]).toMatchObject({ type: 'release_look', beforeTitleStyle: null });
+    const undo = releaseLookUndoOps(ctx.session.doc, turn.cards[0] as ReleaseLookCard);
+    const back = applyOps(ctx.session.doc, undo);
+    expect(back.cover).not.toHaveProperty('titleStyle');
+  });
+
+  it('the Quote card takes one of the book’s own lines, word for word; the Cover card takes no line, tone or quote', async () => {
+    const { ctx, tools } = toolsFor(lettered());
+    const facts = await tools.propose_release_copy.execute({});
+    const quoted = /Lines from the book[^\n]*\n- "([^"]+)"/.exec(facts)?.[1];
+    expect(quoted).toBeTruthy();
+    expect(await tools.design_release.execute({ quote: `“${quoted}”` })).toMatch(/Quote card/);
+    expect(ctx.session.doc.release?.card).toMatchObject({ template: 'quote', quoteLineId: expect.any(String) });
+    expect(await tools.design_release.execute({ quote: 'Words nobody in this book ever said' })).toMatch(/^Error: quote/);
+    expect(await tools.design_release.execute({ card: 'cover', card_line: 'Maya races the market' })).toMatch(/Cover card shows the comic's own title/);
+    // Going back to the Cover card drops the design's choices (nothing stored that nobody can see).
+    await tools.design_release.execute({ card: 'poster', card_line: 'Maya races the market' });
+    await tools.design_release.execute({ card: 'cover' });
+    expect(ctx.session.doc.release).toBeUndefined();
+  });
+
+  it('the summary names the release look only when there is one, and the rules forbid asking', () => {
+    const doc = lettered();
+    expect(releaseSummaryLine(doc)).toEqual([]);
+    doc.release = { v: 1, card: { template: 'quote' } };
+    expect(releaseSummaryLine(doc)).toEqual(['Release look: Quote card. Change it with design_release (free).']);
+    expect(publishPromptRules()).toMatch(/no ask_user/);
+    expect(publishPromptRules(true)).not.toMatch(/Library \+ link/);
+  });
+});
+
+
+describe('publish_comic release_at (PUB-5: "send it to grandma Sunday morning")', () => {
+  const NOW = Date.UTC(2026, 11, 11, 10, 0); // a Friday morning in London
+  const scheduled = (on: boolean, tz?: string) => {
+    const session = newSession(drawn());
+    const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, ...(on ? { releaseScheduling: true } : {}) } });
+    if (tz) rememberTurnTimeZone(ctx, tz);
+    const turn = createDirectorTurn();
+    const tools = Object.fromEntries(publishToolGroup.tools(ctx, turn).map((t) => [t.spec.function.name, t]));
+    return { ctx, turn, tools };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('is offered only once scheduling is on, and the rules say how to ask', () => {
+    const off = scheduled(false);
+    expect(off.tools.publish_comic.spec.function.parameters).not.toHaveProperty('properties.release_at');
+    expect(publishToolGroup.promptRules!(drawn(), off.ctx)).not.toContain('SCHEDULE');
+    const on = scheduled(true);
+    expect(on.tools.publish_comic.spec.function.parameters).toHaveProperty('properties.release_at');
+    expect(publishToolGroup.promptRules!(drawn(), on.ctx)).toContain('SCHEDULE (publish_comic release_at');
+  });
+
+  it('reads the day in the person’s zone, puts the time on the card, and says it back; "now" releases', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const { tools, turn } = scheduled(true, 'Europe/London');
+    const text = await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'sunday morning' });
+    expect(turn.cards[0]).toMatchObject({ type: 'publish', status: 'pending', request: { visibility: 'unlisted', releaseAt: Date.UTC(2026, 11, 13, 9, 0), releaseTz: 'Europe/London' } });
+    expect(text).toContain('It comes out Sunday 13 December at 9:00 am, London time.');
+    expect(text).toMatch(/NOT published yet/);
+
+    const ny = scheduled(true, 'America/New_York');
+    await ny.tools.publish_comic.execute({ visibility: 'public', release_at: 'friday 18:00' });
+    expect(ny.turn.cards[0]).toMatchObject({ request: { releaseAt: Date.UTC(2026, 11, 11, 23, 0), releaseTz: 'America/New_York' } });
+
+    const now = scheduled(true, 'Europe/London');
+    await now.tools.publish_comic.execute({ visibility: 'public', release_at: 'now' });
+    expect(now.turn.cards[0]).toMatchObject({ request: { visibility: 'public', releaseAt: null } });
+  });
+
+  it('a time it cannot read, or one too far off, is an error to fix; without scheduling no card is shown', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const { tools, turn } = scheduled(true, 'Europe/London');
+    expect(await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'next blue moon' })).toMatch(/^Error: /);
+    expect(await tools.publish_comic.execute({ visibility: 'unlisted', release_at: '2027-06-01 09:00' })).toMatch(/^Error: .*60 days/);
+    expect(turn.cards).toEqual([]);
+    const off = scheduled(false, 'Europe/London');
+    expect(await off.tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'sunday morning' })).toMatch(/isn’t switched on yet/);
+    expect(off.turn.cards).toEqual([]);
+  });
+
+  it('the summary tells the Director a link is scheduled, and when, in the zone it was set in', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const doc = drawn();
+    const friday6 = Date.UTC(2026, 11, 18, 18, 0);
+    doc.publication = { status: 'live', visibility: 'unlisted', slug: 'AbCdEfGhIjKlMnOpQ', languages: ['en'], publishedRev: 1, publishedAt: 1, releaseAt: friday6, releaseTz: 'America/Los_Angeles' };
+    expect(publicationSummary(doc).join('\n')).toContain('Scheduled: comes out Friday 18 December at 10:00 am, Los Angeles time');
+    // A mirror from before the zone was kept: UTC, said as UTC.
+    doc.publication = { ...doc.publication!, releaseTz: undefined };
+    expect(publicationSummary(doc).join('\n')).toContain('Scheduled: comes out Friday 18 December at 6:00 pm, UTC time');
+    doc.publication = { ...doc.publication!, releaseAt: NOW - 1000 };
+    expect(publicationSummary(doc).join('\n')).not.toContain('Scheduled');
+  });
+
+  it('a comic readers already have is never scheduled again: no card, and the way forward said', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const { tools, turn, ctx } = scheduled(true, 'Europe/London');
+    ctx.session.doc.publication = { status: 'live', visibility: 'unlisted', slug: 'AbCdEfGhIjKlMnOpQ', languages: ['en'], publishedRev: 1, publishedAt: 1 };
+    expect(await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'friday 18:00' })).toMatch(/already out.*No card was shown/);
+    expect(turn.cards).toEqual([]);
+    // Still scheduled: a new time is a new card.
+    ctx.session.doc.publication = { ...ctx.session.doc.publication!, releaseAt: Date.UTC(2026, 11, 13, 9, 0) };
+    await tools.publish_comic.execute({ visibility: 'unlisted', release_at: 'friday 18:00' });
+    expect(turn.cards[0]).toMatchObject({ request: { releaseAt: Date.UTC(2026, 11, 11, 18, 0) } });
   });
 });

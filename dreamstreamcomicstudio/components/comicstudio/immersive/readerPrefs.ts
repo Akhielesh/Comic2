@@ -38,6 +38,8 @@ export interface ReaderPrefs {
   readRate?: 0.75 | 1.25;
   /** Read to me leaves sound effects out (fn-readaloud); absent = read them. */
   skipSfx?: true;
+  /** PUB-4: show the creator's notes under the pages ("Behind the pages"); absent = off. */
+  creatorNotes?: true;
 }
 
 /** The Read to me speed a reader chose (1 when they chose none). */
@@ -99,7 +101,8 @@ export const sanitizePrefs = (raw: unknown): ReaderPrefs => {
     reduceMotion: r.reduceMotion === true,
     // Read to me (fn-readaloud): only a non-default choice is kept, so prefs stored before it read back unchanged.
     ...(r.readRate === 0.75 || r.readRate === 1.25 ? { readRate: r.readRate } : {}),
-    ...(r.skipSfx === true ? { skipSfx: true as const } : {})
+    ...(r.skipSfx === true ? { skipSfx: true as const } : {}),
+    ...(r.creatorNotes === true ? { creatorNotes: true as const } : {})
   };
 };
 

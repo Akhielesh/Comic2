@@ -949,3 +949,28 @@ describe('page layouts in the editor (docs/features/page-compositions.md)', () =
     expect(screen.queryByTestId('editor-layout')).toBeNull();
   });
 });
+
+describe('PUB-4: the note for readers under a page', () => {
+  it('saves the note on the page, capped at 280 letters', () => {
+    const { studio } = open();
+    const field = screen.getByLabelText('Note for readers') as HTMLTextAreaElement;
+    expect(field.placeholder).toBe('A line about how this page came to be (up to 280 letters)');
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: 'x'.repeat(300) } });
+    fireEvent.blur(field);
+    expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'page', id: 'pg_1', patch: { readerNote: 'x'.repeat(280) } }]);
+  });
+
+  it('clears the note when the field is emptied', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages[0].readerNote = 'Drawn on the train home.';
+    });
+    const { studio } = open('pg_1', doc);
+    const field = screen.getByLabelText('Note for readers') as HTMLTextAreaElement;
+    expect(field.value).toBe('Drawn on the train home.');
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: '   ' } });
+    fireEvent.blur(field);
+    expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'page', id: 'pg_1', patch: { readerNote: '' } }]);
+  });
+});

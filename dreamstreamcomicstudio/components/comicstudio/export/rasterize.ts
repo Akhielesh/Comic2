@@ -27,7 +27,7 @@ import { designOf } from '../../../shared/comic/composition/designs';
 import { drawPlateNodes, platePage, PLATE_W, withoutBandLines, type Plate, type PlateCanvas, type PlateNode } from '../../../shared/comic/composition/plate';
 import { drawComposeScene, type ComposeImage } from '../compose/composeCanvas';
 import { composeScene, ensureFxDrawings, fxDrawingsPending } from '../compose/pageNodes';
-import { plateLayout, type PlateKind } from '../timeline/plates';
+import { plateLayout, type PlateKind, type PlateLayout } from '../timeline/plates';
 import { drawLetteringOnPage, drawSvgNodes, type LayerFactory, type PathFactory } from './canvasDraw';
 import { coverTitleNodes } from './coverTitle';
 import { CANCELLED, ExportError } from './errors';
@@ -73,6 +73,12 @@ export interface RasterOptions {
    * and loads them once. Pictures loaded here are added to it and NOT released; the caller releases them.
    */
   pictures?: Map<string, LoadedImage>;
+  /**
+   * PUB-4 (print): draw only one layer of a page or cover. 'art': the picture (paper, frames, overlays), no words; 'letters':
+   * only the words (balloons, captions, the cover title, a page design's furniture and words) on transparent paper, at
+   * exactly the same size and place, so a print PDF can lay sharp PNG words over JPEG art. Absent: both, as always.
+   */
+  layer?: 'art' | 'letters';
 }
 
 /** Output canvas size for an image (keeps aspect; never above MAX_EXPORT_EDGE, nor above `maxEdge`). */
@@ -192,7 +198,7 @@ const encode = (canvas: HTMLCanvasElement, mime: 'image/png' | 'image/jpeg' = 'i
   });
 
 /** A white canvas of this size, tagged with the language (engines that read `lang` pick fallbacks by it). */
-const makeCanvas = (width: number, height: number, lang?: string): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } => {
+const makeCanvas = (width: number, height: number, lang?: string, transparent = false): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } => {
   if (typeof document === 'undefined') throw new ExportError('Exports run in the browser.');
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -204,8 +210,10 @@ const makeCanvas = (width: number, height: number, lang?: string): { canvas: HTM
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new ExportError('This browser can’t draw images for export.');
   if (lang && 'lang' in ctx) (ctx as CanvasRenderingContext2D & { lang: string }).lang = lang;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
+  if (!transparent) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+  }
   ctx.imageSmoothingQuality = 'high';
   return { canvas, ctx };
 };
@@ -215,9 +223,9 @@ type Letter = (ctx: CanvasRenderingContext2D, width: number, height: number) => 
 /** Draw an already-loaded image (plus optional lettering) and encode it. The image is not released. */
 export async function rasterizeImage(image: Pick<LoadedImage, 'source' | 'width' | 'height'>, opts: RasterOptions = {}, letter?: Letter, lang?: string): Promise<Blob> {
   const { width, height } = rasterSize(image.width, image.height, opts.longEdge, opts.maxEdge);
-  const { canvas, ctx } = makeCanvas(width, height, lang);
-  ctx.drawImage(image.source, 0, 0, width, height);
-  if (letter) await letter(ctx, width, height);
+  const { canvas, ctx } = makeCanvas(width, height, lang, opts.layer === 'letters');
+  if (opts.layer !== 'letters') ctx.drawImage(image.source, 0, 0, width, height);
+  if (letter && opts.layer !== 'art') await letter(ctx, width, height);
   if (opts.signal?.aborted) throw new ExportError(CANCELLED);
   return encode(canvas, opts.mime, opts.quality);
 }
@@ -269,8 +277,8 @@ const drawPlateParts = (ctx: CanvasRenderingContext2D, plate: Plate, parts: read
 const platedCanvas = (plate: Plate, artW: number, opts: RasterOptions, lang?: string) => {
   const full = artW / plate.live.w;
   const { width, height } = rasterSize(full, full / plate.aspect, opts.longEdge, opts.maxEdge);
-  const { canvas, ctx } = makeCanvas(width, height, lang);
-  drawPlateParts(ctx, plate, ['paper'], width, opts);
+  const { canvas, ctx } = makeCanvas(width, height, lang, opts.layer === 'letters');
+  if (opts.layer !== 'letters') drawPlateParts(ctx, plate, ['paper'], width, opts);
   const live = { x: plate.live.x * width, y: plate.live.y * height, width: plate.live.w * width, height: plate.live.h * height };
   return { canvas, ctx, width, live };
 };
@@ -281,9 +289,11 @@ async function rasterizePlatedImage(doc: ComicDoc, page: Page, image: Raster, op
   const plate = platePage(doc, page, pageAspectFor(doc, page, image.width, image.height), { measure });
   if (!plate) return rasterizeImage(image, opts, (ctx, w, h) => letterPage(ctx, doc, page, w, h, opts), lang);
   const { canvas, ctx, width, live } = platedCanvas(plate, image.width, opts, lang);
-  ctx.drawImage(image.source, live.x, live.y, live.width, live.height);
-  await letterPageIn(ctx, doc, withoutBandLines(page, plate.routed), live, { ...opts, measure });
-  drawPlateParts(ctx, plate, ['furniture', 'words'], width, opts);
+  if (opts.layer !== 'letters') ctx.drawImage(image.source, live.x, live.y, live.width, live.height);
+  if (opts.layer !== 'art') {
+    await letterPageIn(ctx, doc, withoutBandLines(page, plate.routed), live, { ...opts, measure });
+    drawPlateParts(ctx, plate, ['furniture', 'words'], width, opts);
+  }
   if (opts.signal?.aborted) throw new ExportError(CANCELLED);
   return encode(canvas, opts.mime, opts.quality);
 }
@@ -397,20 +407,26 @@ async function rasterizeComposedPage(doc: ComicDoc, page: Page, raster: { url?: 
     await loadPictures(scene.urls, images, owned, opts.pictures, opts.signal);
     if (plate && plated) {
       const { ctx, live } = plated;
-      ctx.save();
-      ctx.translate(live.x, live.y);
-      if (scene.mode === 'page') ctx.drawImage(drawing!.source, 0, 0, width, height);
-      drawComposeScene(ctx, scene, width, height, { images, makePath: opts.makePath, createLayer: opts.createLayer });
-      ctx.restore();
-      await letterPageIn(ctx, doc, withoutBandLines(page, plate.routed), live, { ...opts, measure });
-      drawPlateParts(ctx, plate, ['furniture', 'words'], plated.width, opts);
+      if (opts.layer !== 'letters') {
+        ctx.save();
+        ctx.translate(live.x, live.y);
+        if (scene.mode === 'page') ctx.drawImage(drawing!.source, 0, 0, width, height);
+        drawComposeScene(ctx, scene, width, height, { images, makePath: opts.makePath, createLayer: opts.createLayer });
+        ctx.restore();
+      }
+      if (opts.layer !== 'art') {
+        await letterPageIn(ctx, doc, withoutBandLines(page, plate.routed), live, { ...opts, measure });
+        drawPlateParts(ctx, plate, ['furniture', 'words'], plated.width, opts);
+      }
       if (opts.signal?.aborted) throw new ExportError(CANCELLED);
       return await encode(plated.canvas, opts.mime, opts.quality);
     }
-    const { canvas, ctx } = makeCanvas(width, height, lang);
-    if (scene.mode === 'page') ctx.drawImage(drawing!.source, 0, 0, width, height);
-    drawComposeScene(ctx, scene, width, height, { images, makePath: opts.makePath, createLayer: opts.createLayer });
-    await letterPage(ctx, doc, page, width, height, opts);
+    const { canvas, ctx } = makeCanvas(width, height, lang, opts.layer === 'letters');
+    if (opts.layer !== 'letters') {
+      if (scene.mode === 'page') ctx.drawImage(drawing!.source, 0, 0, width, height);
+      drawComposeScene(ctx, scene, width, height, { images, makePath: opts.makePath, createLayer: opts.createLayer });
+    }
+    if (opts.layer !== 'art') await letterPage(ctx, doc, page, width, height, opts);
     if (opts.signal?.aborted) throw new ExportError(CANCELLED);
     return await encode(canvas, opts.mime, opts.quality);
   } catch (err) {
@@ -453,9 +469,17 @@ export const renderImageToBlob = (imageUrl: string, opts: RasterOptions = {}): P
 export async function renderPlateToBlob(
   doc: ComicDoc,
   kind: PlateKind,
+  opts: RasterOptions & { art?: PlateArtImage | null; artUrl?: string; figureUrls?: Record<string, string>; part?: number } = {}
+): Promise<Blob> {
+  return renderPlateLayoutToBlob(doc, plateLayout(doc, kind, opts.part ?? 0), opts);
+}
+
+/** A plate already laid out (a book plate, or a collection's own: plates.ts setPlateLayout) at `plateWidth` px. */
+export async function renderPlateLayoutToBlob(
+  doc: ComicDoc,
+  layout: PlateLayout,
   opts: RasterOptions & { art?: PlateArtImage | null; artUrl?: string; figureUrls?: Record<string, string> } = {}
 ): Promise<Blob> {
-  const layout = plateLayout(doc, kind);
   const { width, height } = plateRasterSize(layout.width / layout.height, opts);
   let art: PlateArtImage | null | undefined = opts.art;
   let loaded: LoadedImage | null = null;
@@ -501,7 +525,7 @@ export async function renderSlotToBlob(
   slot: ExportSlot,
   opts: RasterOptions & { image?: Pick<LoadedImage, 'source' | 'width' | 'height'>; coverUrl?: string; coverArt?: PlateArtImage | null } = {}
 ): Promise<Blob> {
-  if (slot.plate) return renderPlateToBlob(doc, slot.plate, { ...opts, art: opts.coverArt, artUrl: opts.coverUrl, figureUrls: slot.figureUrls });
+  if (slot.plate) return renderPlateToBlob(doc, slot.plate, { ...opts, art: opts.coverArt, artUrl: opts.coverUrl, figureUrls: slot.figureUrls, ...(slot.part ? { part: slot.part } : {}) });
   const lang = doc.format.language;
   // The slot may come from another language's copy of the book: letter THIS doc's page.
   const page = slot.page ? (doc.pages.find((p) => p.id === slot.page!.id) ?? slot.page) : undefined;

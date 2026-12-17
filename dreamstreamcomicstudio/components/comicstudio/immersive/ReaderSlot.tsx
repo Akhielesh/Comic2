@@ -334,10 +334,10 @@ const PlateContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, 
   const box = letterbox(width, height, contentAspect);
   const urlFor = img.urlFor;
   const figureUrl = React.useCallback((path: string) => urlFor(path, { width: 480 }), [urlFor]);
-  if (item.plate !== 'cast') return null;
+  if (!item.plate) return null;
   return (
     <div className="absolute overflow-hidden" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-plate={item.plate}>
-      <PlateView doc={doc} kind="cast" urlFor={figureUrl} className="block h-full w-full" />
+      <PlateView doc={doc} kind={item.plate} part={item.part} urlFor={figureUrl} className="block h-full w-full" />
     </div>
   );
 };

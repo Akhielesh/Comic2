@@ -23,6 +23,7 @@ const counter = () => {
 const text = counter();
 const upload = counter();
 const publishLimit = counter();
+const setEditLimit = counter();
 const report = counter();
 const quote = counter();
 const active = counter();
@@ -50,7 +51,7 @@ mountComicOwnerRoutes(app, {
   requireAdmin: role('x-admin'),
   requireModerator: role('x-moderator'),
   requireActive: active.mw,
-  limits: { upload: [upload.mw], publish: [publishLimit.mw], translateQuote: [quote.mw] },
+  limits: { upload: [upload.mw], publish: [publishLimit.mw], translateQuote: [quote.mw], setEdit: [setEditLimit.mw] },
   comicRouter: fakeStudio
 });
 app.use('/api/moderation', (_req, res) => res.json({ route: 'moderation' }));
@@ -136,6 +137,18 @@ describe('owner mounts', () => {
     expect(publishLimit.hits).toEqual(['POST /api/comic/projects/p1/publication']);
     expect(quote.hits).toEqual(['GET /api/comic/projects/p1/translation-quote']);
     expect(active.hits).toHaveLength(3); // refs + both publication calls
+  });
+
+  it('set edits (members, leave, making a set) count on their own budget; Start issue N and publishing count as publishing', async () => {
+    publishLimit.hits.length = 0;
+    setEditLimit.hits.length = 0;
+    await call('/api/comic/projects/s1/set/members', { method: 'PUT', headers: user, body: { order: ['a', 'b'] } });
+    await call('/api/comic/projects/p1/leave-sets', { method: 'POST', headers: user, body: {} });
+    await call('/api/comic/sets', { method: 'POST', headers: user, body: { kind: 'collection', projectIds: ['a'] } });
+    await call('/api/comic/projects/p1/next-issue', { method: 'POST', headers: user, body: {} });
+    await call('/api/comic/projects/p1/publication', { method: 'POST', headers: user, body: { visibility: 'unlisted' } });
+    expect(setEditLimit.hits).toEqual(['PUT /api/comic/projects/s1/set/members', 'POST /api/comic/projects/p1/leave-sets', 'POST /api/comic/sets']);
+    expect(publishLimit.hits).toEqual(['POST /api/comic/projects/p1/next-issue', 'POST /api/comic/projects/p1/publication']);
   });
 
   it('W-M model routes: status/catalog/trends/:id answer on their own paths (text-limited once), the lab is admin-only, the static /models list still reaches the studio', async () => {

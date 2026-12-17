@@ -269,6 +269,18 @@ export interface AssetStore {
   cropRef(args: { userId: string; projectId: string; path: string; box?: Box; aspect?: '1:1' | '3:4' | '4:3' }): Promise<RefAsset>;
   /** Pad/crop a stored image to an aspect; returns a NEW asset with source 'derived'. */
   fitToAspect(args: { userId: string; projectId: string; path: string; aspect: AspectRatio; mode: 'pad' | 'crop' | 'auto' }): Promise<AssetRef>;
+  /**
+   * PUB-1: cut a part (box 0..1) of the owner's stored art into a NEW image in the comic's art lane (source 'derived',
+   * never a reference): "From a picture in the book". Optional: stores without it answer that it isn't available.
+   */
+  cropArt?(args: { userId: string; projectId: string; path: string; box: Box }): Promise<AssetRef>;
+  /**
+   * PUB-2: copy one of the owner's stored images from comic `from` into comic `to` (Start issue 2): the same lane (ref
+   * or img) under `to`, a new name, the same bytes, and every field of the asset kept (its source and safety verdict, so
+   * an upload stays an upload). Library images are shared and come back unchanged. Refuses anything else (another
+   * person's or comic's lane, tmp, q/, pub/). Optional: stores without it answer that it isn't available.
+   */
+  copyIntoComic?<T extends AssetRef>(asset: T, args: { userId: string; from: string; to: string }): Promise<T>;
   ensureVariants(asset: AssetRef): Promise<AssetVariant[]>;
   /** Move an object to the private quarantine lane (q/…); the original path stops resolving. */
   quarantine(path: string, reason: string): Promise<{ quarantinePath: string }>;

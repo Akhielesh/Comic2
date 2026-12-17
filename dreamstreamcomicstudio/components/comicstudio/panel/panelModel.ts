@@ -17,6 +17,7 @@ import type { ComicWorkSummary, FinishedKind, FinishedWork, WorkAttention } from
 import { STAGE_UNKNOWN, creditStepLabel, stageView, type StageFacts, type StageView } from '../../../shared/comic/stage';
 import { isStudioV4Project, resolveProjectView } from '../../../services/studioDeepLink';
 import { taskDestination, type TaskDestination } from '../home/workspaceTaskTarget';
+import { issuesWord } from '../../../shared/comic/release/set';
 
 export const PANEL_GROUPS = ['needs', 'working', 'finished', 'recent'] as const;
 export type PanelGroup = (typeof PANEL_GROUPS)[number];
@@ -99,6 +100,8 @@ export interface PanelComic {
   fresh: FinishedWork[];
   /** The time the group orders by. */
   at: number;
+  /** PUB-2: an issue listed right under its series in the same group (the row is indented beneath it). */
+  nestedIn?: string;
 }
 
 export interface PanelComicsGroup {
@@ -167,6 +170,27 @@ const unstagedLabel = (project: Project | undefined) => (resolveProjectView(proj
 
 const byAt = (a: PanelComic, b: PanelComic) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/**
+ * PUB-2: each issue right under its series when both sit in the same group, in issue order, marked `nestedIn` (the
+ * row is indented). An issue whose series is elsewhere keeps its own place.
+ */
+function nestIssues(list: PanelComic[], issueOf: ReadonlyMap<string, { setId: string; n: number }>): PanelComic[] {
+  const here = new Set(list.map((c) => c.id));
+  const under = new Map<string, PanelComic[]>();
+  const top: PanelComic[] = [];
+  for (const comic of list) {
+    const parent = issueOf.get(comic.id)?.setId;
+    if (parent && parent !== comic.id && here.has(parent) && !issueOf.has(parent)) {
+      const kids = under.get(parent) ?? [];
+      kids.push({ ...comic, nestedIn: parent });
+      under.set(parent, kids);
+    } else top.push(comic);
+  }
+  if (!under.size) return list;
+  const nOf = (c: PanelComic) => issueOf.get(c.id)?.n ?? 0;
+  return top.flatMap((c) => [c, ...(under.get(c.id) ?? []).sort((a, b) => nOf(a) - nOf(b))]);
+}
+
 /** Every comic once, in the group that needs the person most, each group in its own order. */
 export function panelComics({ projects, projectsLoaded = false, rows, stageRows, now, isCleared, current, recentLimit = RECENT_LIMIT }: PanelComicsInput): PanelComics {
   const rowById = new Map<string, ComicActivityRow>();
@@ -187,6 +211,7 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
   for (const id of projectById.keys()) add(id);
 
   const loaded = rows !== null;
+  const issueOf = new Map<string, { setId: string; n: number }>();
   const comics: PanelComic[] = ids.map((id): PanelComic => {
     const row = rowById.get(id);
     const listed = row ? undefined : stageRows?.get(id);
@@ -204,6 +229,10 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
       ? []
       : (row?.finished ?? []).filter((work) => !NOT_NEWS.has(work.kind) && isFreshWork(id, work, now, isCleared)).sort((a, b) => b.at - a.at);
     const base = { id, title, stage, studio, fresh };
+    // PUB-2: a series has no stages of its own; its row says what it holds.
+    const setFacts = row?.set ?? listed?.set ?? live?.summary?.set;
+    const seriesFacts = row?.series ?? listed?.series ?? live?.summary?.series;
+    if (seriesFacts) issueOf.set(id, seriesFacts);
     if (news?.attention) {
       // The credit step by who pays (and, for the open comic, who reads: its live facts), as the strip names it.
       const status = news.attention === 'credit' ? creditStepLabel(facts?.payer, facts?.young === true) : ATTENTION_LABEL[news.attention];
@@ -218,7 +247,7 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
       const latest = fresh[0];
       return { ...base, group: 'finished', status: finishedLabel(latest), task: taskDestination(latest.kind), at: latest.at };
     }
-    const status = stage ? stage.summary : !studio ? unstagedLabel(project) : loaded || live ? STAGE_UNKNOWN : null;
+    const status = setFacts ? `Series · ${issuesWord(setFacts.count)}` : stage ? stage.summary : !studio ? unstagedLabel(project) : loaded || live ? STAGE_UNKNOWN : null;
     return { ...base, group: 'recent', status, at: updatedAt };
   });
 
@@ -233,7 +262,7 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
       hiddenRecent = list.length - shown.length;
       list = shown;
     }
-    if (list.length) groups.push({ group, label: PANEL_GROUP_LABEL[group], comics: list });
+    if (list.length) groups.push({ group, label: PANEL_GROUP_LABEL[group], comics: nestIssues(list, issueOf) });
   }
   return { groups, hiddenRecent, empty: comics.length === 0 };
 }

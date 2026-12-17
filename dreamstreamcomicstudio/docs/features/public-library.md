@@ -332,3 +332,23 @@ or a listing row. The counters carry enums only.
 ## Catalog queries
 
 The Library reads eligible member publications from `projects` and editorial publications from `comic_originals_catalog()`. The production Discover list and shelf RPCs also include published Studio Originals and enforce their rating and visibility filters. Member reading progress uses its own authenticated RPC. See [Discover](discovery.md).
+
+## Series and collection shelves (PUB-3)
+After the first page of comics arrives, the Library asks once more (the same listing rule, `services/publicListing.ts`)
+for public set rows (`state->>setKind` not null; only columns every Library list already reads, the publish time from
+the mirrored `state.publishedAt`, newest rows first by `created_at` as in the grid) and shows them as two ds Shelf rows, **Series** and **Collections &
+magazines** (`components/comicstudio/library/SetShelves.tsx`, model in `setShelves.ts`), plus **New from series you
+follow** from this device's Follow list (`services/seriesFollow.ts`, one `.in('state->>shareSlug', …)` query). Set rows
+never take a grid card; an issue's card reads "Issue 2 · Moon Pirates" from its series row's `setMembers`. Kids-friendly
+applies to the shelves. Family shelves are link-only, so never listed. See series-and-collections.md.
+
+## Coming soon (PUB-5)
+
+A comic scheduled for later (`state.releaseAt`, mirrored by the server with the slug and removed on every other write)
+is off every list until its time: `filterPublicListing` adds `or=(state->>releaseAt.is.null,state->>releaseAt.lte.<now>)`
+(a 13-digit epoch-ms text compare) and `isPubliclyListed` keeps the same rule as the client backstop. It joins the lists
+by itself when the time passes; nothing writes. The Library's **Coming soon** shelf (`library/ComingSoonShelf.tsx`,
+above the set shelves) lists the inverse (`filterComingSoon`, soonest first, at most 12, G and PG in a kids Library),
+each card saying "Out Fri 18 Dec" in the reader's zone and linking to its Coming soon page. One query when the Library
+opens; no refresh timer. The account Library view (`comic_reader_private.listed`) and Discover leave it out in the
+database too (`server/sql/comic_release_schedule.sql`).

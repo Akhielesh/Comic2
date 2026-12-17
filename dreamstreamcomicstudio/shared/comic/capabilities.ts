@@ -95,6 +95,12 @@ export interface StudioCaps {
   /** Composed pages: the Director's and the Layout sheet's compositions, drawn into borderless cells
    *  (COMIC_COMPOSED_PAGES, off | admins | all). */
   composedPages?: boolean;
+  // --- Scheduled releases (publishing-releases.md § Out on Friday; PUB-5). Optional: absent = off ---
+  /**
+   * The release column is there (server/sql/comic_release_schedule.sql applied; a server-side probe, access.ts), so a
+   * publish may carry a release time: the When step, the Release row, teasers and Coming soon show only with it.
+   */
+  releaseScheduling?: boolean;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */

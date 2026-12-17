@@ -180,7 +180,8 @@ function ComicList({ projects, projectsLoaded, stageRows, accountId, disabled, c
             </div>
             <ul aria-labelledby={id} className="m-0 flex list-none flex-col gap-0.5 p-0">
               {shown.map((comic) => (
-                <li key={comic.id} className="min-w-0">
+                // PUB-2: an issue sits indented right under its series.
+                <li key={comic.id} className={comic.nestedIn ? 'min-w-0 pl-4' : 'min-w-0'} data-nested={comic.nestedIn ? '' : undefined}>
                   {row(comic)}
                 </li>
               ))}

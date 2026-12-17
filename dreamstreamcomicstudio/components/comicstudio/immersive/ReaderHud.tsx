@@ -36,6 +36,23 @@ export const HudButton: React.FC<
   </button>
 );
 
+/** PUB-3: where this story sits in its collection (a segment per story) and the way back to the contents. */
+export const StoryStrip: React.FC<{ n: number; count: number; title: string; contentsHref: string; hidden?: boolean }> = ({ n, count, title, contentsHref, hidden }) => (
+  <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px] text-[var(--ds-reader-hud-muted)]" lang="en" dir="ltr" data-testid="reader-hud-story">
+    <span className="flex shrink-0 gap-0.5" aria-hidden>
+      {Array.from({ length: Math.min(count, 12) }, (_, i) => (
+        <span key={i} className={`h-1 w-3 rounded-full ${i + 1 === n ? 'bg-[var(--ds-reader-hud-ink)]' : 'bg-[var(--ds-reader-hud-muted)] opacity-40'}`} />
+      ))}
+    </span>
+    <span className="truncate">
+      Story {n} of {count} ·{' '}
+      <a href={contentsHref} className={`underline ${hidden ? 'pointer-events-none' : 'pointer-events-auto'}`} data-no-turn aria-label={`Contents of ${title}`} tabIndex={hidden ? -1 : undefined}>
+        Contents
+      </a>
+    </span>
+  </div>
+);
+
 export interface ReaderHudProps {
   visible: boolean;
   title: string;
@@ -45,6 +62,11 @@ export interface ReaderHudProps {
   chapter?: string;
   /** The language the chapter's name is written in (the comic's own: chapter names are never translated). */
   chapterLang?: string;
+  /**
+   * PUB-3: the collection this story is read in. A segmented strip (one segment per story, this one filled) and "Story 2
+   * of 4 · Contents" (a link back to the collection's contents). English, in the HUD's own inks.
+   */
+  story?: { n: number; count: number; title: string; contentsHref: string };
   /**
    * Storyboard mode (dr-storyboard, the owner's studio only): "Storyboard: not drawn yet" after the counter (the page
    * number stays first, so a phone's truncated line keeps it), in the HUD's own ink (never a colour). English, like the
@@ -137,6 +159,7 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
                 </>
               ) : null}
             </p>
+            {p.story && <StoryStrip {...p.story} hidden={hidden} />}
           </div>
         </div>
         <div className={`${bar} ${glass} shrink-0 justify-end`}>

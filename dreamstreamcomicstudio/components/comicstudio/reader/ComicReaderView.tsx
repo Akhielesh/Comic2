@@ -253,7 +253,7 @@ const ScrollPage: React.FC<{
     // resolver (a public reader's resolves only published crops). Never a cover: no loading tile, no cover title.
     return (
       <div data-testid="reader-page" data-key={item.key} data-plate={item.plate} className={cx('relative w-full overflow-hidden', PAGE_SHADOW)} style={{ aspectRatio: String(aspect) }}>
-        {item.plate === 'cast' && <PlateView doc={doc} kind="cast" urlFor={plateUrl} className="absolute inset-0 block h-full w-full" />}
+        {item.plate && <PlateView doc={doc} kind={item.plate} part={item.part} urlFor={plateUrl} className="absolute inset-0 block h-full w-full" />}
       </div>
     );
   }

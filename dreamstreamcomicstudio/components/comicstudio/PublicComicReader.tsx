@@ -28,7 +28,7 @@ import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
 import { createReadingRecorder } from '../../services/libraryReadingSync';
 import { rememberLibraryPage } from '../../services/libraryDiscovery';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Download, ExternalLink, FileArchive, FileText, Flag, Home, Languages, RotateCcw, X } from 'lucide-react';
+import { BookOpen, Download, ExternalLink, FileArchive, FileText, Flag, Home, Languages, Printer, RotateCcw, Scissors, X } from 'lucide-react';
 import type { AssetRef, ComicDoc } from '../../shared/comic/doc';
 import { buildShareUrl, SHARE_PATH, SLUG_RE, type PublicPublicationInfo, type ShareChannel } from '../../shared/comic/publication';
 import { canServeToOwner, isContentRating, type ContentRating } from '../../shared/comic/safety';
@@ -65,6 +65,13 @@ import { copyText } from './share/useShareCapabilities';
 import { LIBRARY_HREF } from './share/shareModel';
 import { usePublicComic, type ShareBoot } from './share/usePublicComic';
 import { loadPublicComic } from './studioApi';
+import { rememberSeriesPlace, takeInParam, useNextIssue, useStoryPlace } from './reader/sets/seriesReader';
+import { readPublicPointer } from '../../shared/comic/release/set';
+
+const SeriesPage = React.lazy(() => import('./reader/sets/SeriesPage'));
+const ReaderPrintKeep = React.lazy(() => import('./share/ReaderPrintKeep'));
+const CollectionPage = React.lazy(() => import('./reader/sets/CollectionPage'));
+const ScheduledCover = React.lazy(() => import('./reader/sets/ScheduledCover'));
 
 export type PublicComicSource =
   | { kind: 'slug'; slug: string; embed?: boolean }
@@ -282,6 +289,17 @@ const ReaderShell: React.FC<ShellProps> = ({
     if (libraryReaderId === null) rememberLibraryPage({ slug: readingSlug, visibility: 'public' }, page, lastPageN);
     else if (libraryReaderId) void memberRecorder.current?.record(page, lastPageN);
   }, [readingSlug, libraryReaderId, page, lastPageN]);
+  // PUB-2: an issue of a series keeps this device's place in it, whatever the link's visibility (a family link too), so
+  // the series page can offer "Continue Issue 3 · page 5" tomorrow, in another tab. A reader who is not signed in only:
+  // a member's places follow their Library history and its consent.
+  const seriesIssueSlug =
+    mode === 'slug' && status === 'ready' && !embed && identityReady && !isOwner && libraryReaderId === null && publication?.slug === slug && !!readPublicPointer(doc?.issueOf)
+      ? slug
+      : undefined;
+  useEffect(() => {
+    if (!seriesIssueSlug || !page || lastPageN <= 0) return;
+    rememberSeriesPlace(seriesIssueSlug, page, lastPageN);
+  }, [seriesIssueSlug, page, lastPageN]);
 
   // "Complete" means read through to the end: a link that opens on the last page (?p=, the author's
   // start page) only counts once the reader has been on an earlier page too.
@@ -338,6 +356,8 @@ const ReaderShell: React.FC<ShellProps> = ({
   const readingExportable = !!downloadLang && sameLanguage(downloadLang, lang);
   const nameDownloadLang = exportable.length > 1 || !readingExportable;
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
+  // PUB-4: Print & keep for readers (Print at home, Print-ready PDF), opened from the download menu.
+  const [printOpen, setPrintOpen] = useState<'home' | 'shop' | null>(null);
   const safeUrlFor = useCallback((a?: AssetRef | string | null) => (a && typeof a === 'object' && !canServeToOwner(a) ? undefined : urlFor(a)), [urlFor]);
   // Resolves the line it showed, so a reader drawn over this notice (the immersive reader, the embed's
   // full-screen view) can repeat it.
@@ -390,6 +410,13 @@ const ReaderShell: React.FC<ShellProps> = ({
                   disabled: !!downloading
                 }
               ]
+            : []),
+          // PUB-4 (owner decision 18): print downloads, from the published snapshot only, while downloads are on.
+          ...(mode === 'slug' && publication && urls
+            ? [
+                { id: 'print_home', label: 'Print at home', icon: <Printer className="h-4 w-4" aria-hidden />, onSelect: () => setPrintOpen('home'), disabled: !!downloading },
+                { id: 'print_shop', label: 'Print-ready PDF', icon: <Scissors className="h-4 w-4" aria-hidden />, onSelect: () => setPrintOpen('shop'), disabled: !!downloading }
+              ]
             : [])
         ]
       : [];
@@ -432,10 +459,19 @@ const ReaderShell: React.FC<ShellProps> = ({
   useEffect(() => { if (lastPageN > 0 && page >= lastPageN) setReachedEnd(true); }, [page, lastPageN]);
   const composedPages = useComposedPagesCaps(libraryReaderId, !!lookSlug && reachedEnd);
   const designSlug = lookSlug && composedPages && originalDesign(lookSlug) ? lookSlug : undefined;
+  // PUB-2: an issue of a series fills the End card's "Next: Issue 3" once the reader reaches its last two pages (the
+  // series page is read once, on that event; never on a timer).
+  const nextIssue = useNextIssue(doc, lastPageN > 0 && page >= lastPageN - 1);
+  // PUB-3: a story opened from a collection page (`?in=`, taken out of the address bar at once) reads that collection once
+  // on opening; only when it lists this story do "Story 2 of 4 · Contents" and "Next story" show.
+  const [inSlug] = useState(() => (mode === 'slug' && !embed ? takeInParam() : null));
+  const story = useStoryPlace(mode === 'slug' ? slug : undefined, inSlug);
   const endCard = useMemo(
     () => {
       const look = lookSlug ? lookActionHrefs(lookSlug) : undefined;
       return {
+        ...(story?.next && !embed ? { nextStory: story.next } : {}),
+        ...(nextIssue && !embed ? { nextIssue } : {}),
         authorName: boot?.card.creator,
         shareUrl,
         // The End card's one filled button when there is nothing to read next, and register interest beside it
@@ -445,7 +481,7 @@ const ReaderShell: React.FC<ShellProps> = ({
         ...(look ? { lookActions: { title: sharedTitle, startHref: look.start, useHref: look.use, ...(designSlug ? { designHref: look.design } : {}) } } : {})
       };
     },
-    [boot?.card.creator, embed, isOwner, shareUrl, lookSlug, designSlug, sharedTitle]
+    [boot?.card.creator, embed, isOwner, shareUrl, lookSlug, designSlug, sharedTitle, nextIssue, story]
   );
 
   const confirmReadingLanguage = () => {
@@ -782,6 +818,7 @@ const ReaderShell: React.FC<ShellProps> = ({
           urlFor={urlFor}
           language={L.slot}
           endCard={endCard}
+          storyPlace={story}
           intro={immersive.intro}
           initialPage={immersive.page}
           allowDownload={builtInDownload}
@@ -796,6 +833,11 @@ const ReaderShell: React.FC<ShellProps> = ({
           onExit={() => setImmersive(null)}
           {...(castAudio ? { castAudio } : {})}
         />
+      )}
+      {printOpen && doc && publication && urls && (
+        <React.Suspense fallback={null}>
+          <ReaderPrintKeep src={{ publication, doc, urls }} lang={downloadLang} initial={printOpen} onClose={() => setPrintOpen(null)} />
+        </React.Suspense>
       )}
       {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} title={t('report')} />}
     </div>
@@ -817,10 +859,69 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
   const bootStart = pc.boot?.page !== undefined && start.page === undefined ? { ...start, page: pc.boot.page } : start;
   const { track: rawTrack } = pc;
   const track = useCallback((type: 'view' | 'complete' | 'share', lang?: string, channel?: ShareChannel) => rawTrack(type, channel, lang), [rawTrack]);
+  // PUB-5: a link still to come is its Coming soon page (the edge sent no pages). The boot card paints it at once when the
+  // edge's clock said so; the answer from the API decides after that.
+  const teaser = pc.status === 'teaser' ? pc.teaser : null;
+  const bootTeaser = !teaser && pc.status === 'loading' && pc.boot?.releaseAt !== undefined && pc.boot.releaseAt > Date.now() ? pc.boot : null;
+  if (teaser || bootTeaser) {
+    const card = teaser ? teaser.publication.card : bootTeaser!.card;
+    const releaseAt = teaser ? teaser.publication.releaseAt : bootTeaser!.releaseAt!;
+    return (
+      <React.Suspense fallback={null}>
+        <ScheduledCover
+          slug={slug}
+          title={card.title || 'Comic'}
+          {...(card.description ? { description: card.description } : {})}
+          {...(card.coverUrl ? { coverUrl: card.coverUrl } : {})}
+          {...(card.kindLabel ? { kindLabel: card.kindLabel } : {})}
+          {...(teaser?.publication.rating ? { rating: teaser.publication.rating } : {})}
+          releaseAt={releaseAt}
+          {...(teaser?.issueOf ? { issueOf: teaser.issueOf } : {})}
+          embed={embedMode}
+          onReadNow={pc.retry}
+          {...(onClose ? { onClose } : {})}
+        />
+      </React.Suspense>
+    );
+  }
+  // PUB-2: a series link is its series page (its issues, Start or Continue, Follow), never a reader of its own; it keeps
+  // the public pages' way home, Library link and Report.
+  if (pc.data?.doc?.series?.kind === 'collection') {
+    return (
+      <React.Suspense fallback={null}>
+        <CollectionPage
+          doc={pc.data.doc}
+          urls={pc.data.urls ?? null}
+          slug={slug}
+          rating={pc.data.publication?.rating}
+          kindLabel={pc.data.publication?.card?.kindLabel}
+          publication={pc.data.publication}
+          embed={embedMode}
+          canReport={!isOwner && identityReady && SLUG_RE.test(slug)}
+          onClose={onClose}
+        />
+      </React.Suspense>
+    );
+  }
+  if (pc.data?.doc?.series) {
+    return (
+      <React.Suspense fallback={null}>
+        <SeriesPage
+          doc={pc.data.doc}
+          urls={pc.data.urls ?? null}
+          slug={slug}
+          rating={pc.data.publication?.rating}
+          embed={embedMode}
+          canReport={!isOwner && identityReady && SLUG_RE.test(slug)}
+          onClose={onClose}
+        />
+      </React.Suspense>
+    );
+  }
   return (
     <ReaderShell
       mode="slug"
-      status={pc.status}
+      status={pc.status === 'teaser' ? 'loading' : pc.status}
       errorMessage={pc.error}
       onRetry={pc.retry}
       doc={pc.data?.doc ?? null}

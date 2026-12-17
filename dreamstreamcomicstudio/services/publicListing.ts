@@ -15,6 +15,11 @@
  *     cannot dress itself up as a publication by editing its own state keys. G, PG and PG-13 are the only
  *     ratings a publication can carry (the PG-13 ceiling), so this also keeps that ceiling.
  *
+ *   - PUB-5: `state.releaseAt` absent or already past: a comic scheduled for later stays off every list until
+ *     its time (the server mirrors the time with the slug, and removes it on every other write). Read at query
+ *     time, so it joins the lists by itself once its time comes; Coming soon (`filterComingSoon`) lists the
+ *     inverse. The time is a 13-digit epoch-ms number, so a text comparison orders it.
+ *
  * Older comics, made before the current Comic Studio, are not listed while LEGACY_PUBLIC_LISTING is false.
  * They are not deleted or changed, and a direct link to one still opens it (`getPublicProject` is a lookup
  * by id, not a listing). Turn this back on when those comics have been moved to the current studio.
@@ -48,27 +53,55 @@ export const isCurrentStudioListing = (row: PublicListingRow | null | undefined)
     && isContentRating(row.content_rating);
 };
 
-/** True for a row a public list may show and count. */
-export const isPubliclyListed = (row: PublicListingRow | null | undefined, legacy: boolean = LEGACY_PUBLIC_LISTING): boolean =>
-  legacy ? !!row && row.is_public === true && row.is_forced_private !== true : isCurrentStudioListing(row);
+/** PUB-5: a release time mirrored on the row (epoch ms), else undefined. */
+const releaseAtOf = (row: PublicListingRow | null | undefined): number | undefined => {
+  const v = stateKey(row?.state, 'releaseAt');
+  const n = typeof v === 'string' && /^\d{13}$/.test(v) ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+};
+
+/** PUB-5: a current publication whose release time is still ahead of `now` (Coming soon, never a list). */
+export const isComingSoon = (row: PublicListingRow | null | undefined, now: number = Date.now()): boolean => {
+  const at = releaseAtOf(row);
+  return at !== undefined && at > now && isCurrentStudioListing(row);
+};
+
+/** True for a row a public list may show and count (PUB-5: not one still scheduled for later). */
+export const isPubliclyListed = (row: PublicListingRow | null | undefined, legacy: boolean = LEGACY_PUBLIC_LISTING, now: number = Date.now()): boolean =>
+  legacy ? !!row && row.is_public === true && row.is_forced_private !== true : isCurrentStudioListing(row) && !isComingSoon(row, now);
 
 /** The filter methods of a PostgREST query builder this module uses (each returns the builder). */
 export interface ListingQuery {
   eq(column: string, value: unknown): ListingQuery;
   not(column: string, operator: string, value: unknown): ListingQuery;
   in(column: string, values: readonly unknown[]): ListingQuery;
+  or(filters: string): ListingQuery;
+  gt(column: string, value: unknown): ListingQuery;
 }
+
+/** `now` as the 13-digit text the mirrored `state->>releaseAt` compares against. */
+const releaseText = (now: number): string => String(Math.max(0, Math.floor(now))).padStart(13, '0');
 
 /**
  * Adds the listing rule to a `projects` query, so the database returns only listed rows. `state->>studioVersion`
  * compares as text ('4'); a row missing a key reads as null there and is left out. The builder's own type is
  * kept (the cast only spares the compiler from expanding Supabase's deep generic types).
  */
-export const filterPublicListing = <Q>(query: Q, legacy: boolean = LEGACY_PUBLIC_LISTING): Q => {
-  const base = (query as unknown as ListingQuery).eq('is_public', true).not('is_forced_private', 'is', true);
+export const filterPublicListing = <Q>(query: Q, legacy: boolean = LEGACY_PUBLIC_LISTING, now: number = Date.now()): Q => {
+  const base = publicUnheld(query as unknown as ListingQuery);
   if (legacy) return base as unknown as Q;
-  return base
-    .eq('state->>studioVersion', String(COMIC_STUDIO_VERSION))
-    .not('state->>shareSlug', 'is', null)
-    .in('content_rating', LISTED_RATINGS) as unknown as Q;
+  return currentStudio(base).or(`state->>releaseAt.is.null,state->>releaseAt.lte.${releaseText(now)}`) as unknown as Q;
 };
+
+/** Public and not held by moderation (every list's first two filters). */
+const publicUnheld = (q: ListingQuery): ListingQuery => q.eq('is_public', true).not('is_forced_private', 'is', true);
+
+const currentStudio = (q: ListingQuery): ListingQuery =>
+  q.eq('state->>studioVersion', String(COMIC_STUDIO_VERSION)).not('state->>shareSlug', 'is', null).in('content_rating', LISTED_RATINGS);
+
+/**
+ * PUB-5: the Library's Coming soon shelf: current, public, unheld publications whose release time is still ahead
+ * (the inverse of the release clause above; the same rule otherwise).
+ */
+export const filterComingSoon = <Q>(query: Q, now: number = Date.now()): Q =>
+  currentStudio(publicUnheld(query as unknown as ListingQuery)).gt('state->>releaseAt', releaseText(now)) as unknown as Q;

@@ -105,7 +105,18 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   // --- Ship 2 (K2a; pro plan §5.6): the book section. Extra meta keys (not TYPED_META_KEYS): captured, compared and
   //     restored generically through RestoreSet.metaExtra. They hold no image paths. ---
   scenes: 'meta',
-  consistency: 'meta'
+  consistency: 'meta',
+  // PUB-1: the link card's design. An extra meta key like scenes: captured, compared and restored generically (its crop
+  // names a page id and a box, never an image path).
+  release: 'meta',
+  // PUB-2: series membership is server-written and forward-only (a restore never moves an issue in or out of a series).
+  set: 'excluded',
+  memberOf: 'excluded',
+  // Public snapshots only (never on a live doc).
+  series: 'excluded',
+  // PUB-4: the published Extras section (public snapshots only).
+  extras: 'excluded',
+  issueOf: 'excluded'
 };
 
 /** Top-level keys a version never holds (and a restore never touches). */

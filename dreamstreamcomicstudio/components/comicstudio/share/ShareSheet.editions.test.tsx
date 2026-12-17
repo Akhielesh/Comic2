@@ -67,7 +67,7 @@ const studioFor = (doc: ComicDoc, publication: PublicationOwnerView | null, admi
 /** A paragraph by its whole text (language names sit in <bdi> elements, so the text spans several nodes). */
 const paragraph = (text: string) => screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === text);
 
-const markup = () => document.querySelector('[data-share-layout]')!.outerHTML.replace(/(id|for|aria-describedby|aria-labelledby)="[^"]*"/g, '$1=""');
+const markup = () => document.querySelector('[data-share-layout]')!.outerHTML.replace(/(id|for|aria-describedby|aria-labelledby|aria-controls)="[^"]*"/g, '$1=""');
 
 beforeEach(() => {
   // A wide desktop dialog.
@@ -214,10 +214,13 @@ describe('ShareSheet: a finished language reaches the live link in one tap (AH-2
 });
 
 describe('ShareSheet: a first publish starts with every finished language ticked (AH-2)', () => {
-  it('a private comic with a finished Hindi edition opens "Link only" with Hindi ticked, and Publish sends both', async () => {
+  it('a private comic with a finished Hindi edition opens "Anyone with the link" with Hindi ticked, and Publish sends both', async () => {
     const studio = studioFor(docWith(['hi'], false), privateView([EN, HI_READY]));
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Link only' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
+    // The folded "More options" says which languages go out, without opening it.
+    expect(screen.getByRole('button', { name: 'More options' })).toHaveAccessibleDescription(/English, Hindi/);
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
     expect(screen.getByRole('checkbox', { name: /Hindi/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     await waitFor(() => expect(api.publishComic).toHaveBeenCalledTimes(1));
@@ -253,7 +256,8 @@ describe('the stage off: an account it does not admit gets today’s sheet', () 
     }
     // First publish: Hindi stays unticked for a non-admin, exactly as before.
     render(<ShareSheet studio={studioFor(docWith(['hi'], false), privateView([EN, HI_READY]), false)} open onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Link only' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
     const hindi = screen.getByRole('checkbox', { name: /Hindi/ });
     expect(hindi).not.toBeChecked();
     expect(hindi).not.toBeDisabled();

@@ -13,6 +13,7 @@
 // writes it: readerModel COVER_ALT_LANG). `pageTranscript` joins the runs.
 
 import { castPlateMembers } from '../../../shared/comic/finish';
+import { plateLayout } from '../timeline/plates';
 import { findCharacter, type ComicDoc, type Line, type Page } from '../../../shared/comic/doc';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { COVER_ALT_LANG, fieldLanguage, type ReaderItem } from '../reader/readerModel';
@@ -113,6 +114,10 @@ export const pageTranscriptRuns = (doc: ComicDoc, item: ReaderItem | undefined, 
   if (!item) return [];
   const langs = fieldLangs(doc, source);
   const words = TRANSCRIPT_WORDS_LANG;
+  if (item.kind === 'plate' && item.plate && item.plate !== 'cast') {
+    // Previously… and the Extras (PUB-4): the plate's own description, as its alt text says it.
+    return [[run(plateLayout(doc, item.plate, item.part ?? 0).alt, words)]];
+  }
   if (item.kind === 'plate') {
     // Meet the cast (fn-premiere): the heading, then each name with its role word (English, as the page is lettered).
     const who = castPlateMembers(doc).map((m) => run(sentence(`${m.name}, ${m.role}`), words));

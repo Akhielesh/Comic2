@@ -269,6 +269,8 @@ export interface StudioController {
   act(action: StudioAction, opts?: ActOptions): Promise<StudioActOutcome | void>;
   /** Instant local+server content edit (dialogue text, names, settings). Undo defaults to true for user edits. */
   patch(ops: DocOp[], opts?: PatchOptions): Promise<void>;
+  /** Resolves once every edit queued so far is saved (or refused), sending the queue now. Optional for test fakes. */
+  whenSaved?(): Promise<void>;
   cancel(): Promise<void>;
   /** Reload the document from the server. */
   refresh(): Promise<void>;

@@ -25,6 +25,7 @@ import {
 } from '../../../../shared/comic/doc.js';
 import { SAFE_ID_RE, type DocOp } from '../../../../shared/comic/ops.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
+import { SET_LIMITS } from '../../../../shared/comic/release/set.js';
 import { canServeToOwner } from '../../../../shared/comic/safety.js';
 import type { OpSanitizer, SanitizeCtx } from '../extensions.js';
 import { isServerArt } from '../publication/snapshot.js';
@@ -273,6 +274,17 @@ const book: OpSanitizer<Op<'book'>> = {
       if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) throw bad('Invalid premiere time.');
       const had = doc.book?.premieredAt;
       patch.premieredAt = had || Math.min(Math.round(at), Date.now());
+    }
+    // PUB-2: a series issue's "Previously…" plate (on/off and its words, ≤ 300). Null clears it (Undo of a first one).
+    if (raw.previously !== undefined) {
+      if (raw.previously === null) patch.previously = null;
+      else {
+        const p = raw.previously as Record<string, unknown>;
+        if (!isObject(p) || typeof p.on !== 'boolean' || (p.text !== undefined && typeof p.text !== 'string')) throw bad('Invalid “Previously” page.');
+        const text = typeof p.text === 'string' ? p.text.trim() : '';
+        if (text.length > SET_LIMITS.previouslyChars) throw bad(`The “Previously” page can be up to ${SET_LIMITS.previouslyChars} characters.`);
+        patch.previously = { on: p.on, ...(text ? { text } : {}) };
+      }
     }
     if (raw.blurb !== undefined) {
       if (raw.blurb === null) patch.blurb = null;

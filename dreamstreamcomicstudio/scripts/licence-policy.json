@@ -237,6 +237,26 @@
         "source": "https://github.com/notofonts/notofonts.github.io/tree/957448b6168f09dca2c8005449e9b6f3fd2dd207/fonts"
       },
       {
+        "name": "Masthead faces (Lilita One, Fredoka, Kalam, Cinzel, Atkinson Hyperlegible, Bowlby One SC, Bungee)",
+        "version": "5.3.0",
+        "files": ["server/assets/fonts/LilitaOne-Regular.ttf", "server/assets/fonts/Fredoka-Bold.ttf", "server/assets/fonts/Kalam-Bold.ttf", "server/assets/fonts/Cinzel-Bold.ttf", "server/assets/fonts/AtkinsonHyperlegible-Bold.ttf", "server/assets/fonts/BowlbyOneSC-Regular.ttf", "server/assets/fonts/Bungee-Regular.ttf"],
+        "licence": "OFL-1.1",
+        "scope": "server",
+        "terms": "SIL Open Font License 1.1: embedded by the backend in cover mastheads and link-preview images; never sold on their own; the @fontsource latin WOFF tables unwrapped to TrueType (format only, scripts/fonts/woffToSfnt.mjs); copyright notices in OFL-Masthead.txt.",
+        "licenceFile": "server/assets/fonts/OFL-Masthead.txt",
+        "source": "https://www.npmjs.com/org/fontsource (@fontsource/lilita-one, fredoka, kalam, cinzel, atkinson-hyperlegible, bowlby-one-sc, bungee @5.3.0)"
+      },
+      {
+        "name": "Luckiest Guy",
+        "version": "5.3.0",
+        "files": ["server/assets/fonts/LuckiestGuy-Regular.ttf"],
+        "licence": "Apache-2.0",
+        "scope": "server",
+        "terms": "Apache License 2.0: embedded by the backend in cover mastheads and link-preview images; the @fontsource latin WOFF tables unwrapped to TrueType (format only); licence text in LICENSE-Apache-2.0-LuckiestGuy.txt.",
+        "licenceFile": "server/assets/fonts/LICENSE-Apache-2.0-LuckiestGuy.txt",
+        "source": "https://www.npmjs.com/package/@fontsource/luckiest-guy/v/5.3.0"
+      },
+      {
         "name": "QA harness fonts (Bangers, Comic Neue, Inter)",
         "files": ["qa/fonts/bangers-latin.woff2", "qa/fonts/comic-neue-*-latin.woff2", "qa/fonts/inter-latin.woff2"],
         "licence": "OFL-1.1",

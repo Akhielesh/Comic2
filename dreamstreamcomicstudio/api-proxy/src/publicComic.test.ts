@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from './proxy';
 import { maskedPath, summarize } from './cspReport';
-import { oembedFor, PUBLIC_RATINGS, publicRatingOf, slugFromShareUrl, trackProof, viewerHash } from './publicComic';
+import { oembedFor, PUBLIC_RATINGS, publicRatingOf, slugFromShareUrl, snapshotImagePaths, trackProof, viewerHash } from './publicComic';
 import { validateShareCardRpc } from '../../functions/_shared/shareHead';
 import { handleShare } from '../../functions/c/[[path]]';
 import { handleOg } from '../../functions/og/[[path]]';
@@ -440,5 +440,108 @@ describe('registered Studio Originals use the editorial publication authority', 
     const backend=stubFetch(name=>name==='comic_public_payload'?{publication:publication({slug}),doc:snapshot()}:null);
     expect((await call('/api/comic/public/s/'+slug)).status).toBe(404);
     expect(backend.calls.map(c=>c.url.split('/').pop())).toEqual(['comic_originals_public_payload']);
+  });
+});
+
+describe('snapshotImagePaths: the Extras and Meet the cast (PUB-4)', () => {
+  const K = 'K'.repeat(22);
+  const pic = (name: string, variants = false) => ({ path: `pub/${K}/${name}.webp`, source: 'generated', at: 0, ...(variants ? { variants: [{ path: `pub/${K}/${name}-w480.webp`, w: 480, h: 720 }] } : {}) });
+  const base = () => ({
+    cover: { render: { status: 'ready', asset: pic('cover-aaaaaaaaaaaa') } },
+    pages: [{ id: 'p1', render: { status: 'ready', asset: pic('page-bbbbbbbbbbbb', true) } }]
+  });
+
+  it('lists the alternate covers, the sketches and the cast crops with the pages, all under the publication prefix', () => {
+    const doc = {
+      ...base(),
+      cast: [
+        { id: 'c1', sheet: { status: 'ready', asset: pic('cast-cccccccccccc') } },
+        { id: 'c2', sheet: { status: 'none', history: [] } }
+      ],
+      extras: { v: 1, covers: [pic('cover-dddddddddddd')], sketches: [{ asset: pic('x-eeeeeeeeeeee'), label: 'Maya' }], notes: true }
+    };
+    expect(snapshotImagePaths(doc)).toEqual([
+      `pub/${K}/cover-aaaaaaaaaaaa.webp`,
+      `pub/${K}/page-bbbbbbbbbbbb.webp`,
+      `pub/${K}/page-bbbbbbbbbbbb-w480.webp`,
+      `pub/${K}/cover-dddddddddddd.webp`,
+      `pub/${K}/x-eeeeeeeeeeee.webp`,
+      `pub/${K}/cast-cccccccccccc.webp`
+    ]);
+  });
+
+  it('an older snapshot without Extras or cast crops lists exactly what it did before', () => {
+    expect(snapshotImagePaths(base())).toEqual([`pub/${K}/cover-aaaaaaaaaaaa.webp`, `pub/${K}/page-bbbbbbbbbbbb.webp`, `pub/${K}/page-bbbbbbbbbbbb-w480.webp`]);
+    expect(snapshotImagePaths({ ...base(), extras: { v: 1, notes: true } })).toHaveLength(3);
+  });
+
+  it('a malformed Extras list is refused as a whole (the comic is not served half-checked)', () => {
+    expect(snapshotImagePaths({ ...base(), extras: { v: 1, covers: 'cover.webp' } })).toBeNull();
+    expect(snapshotImagePaths({ ...base(), extras: { v: 1, covers: [{ path: 7 }] } })).toBeNull();
+    expect(snapshotImagePaths({ ...base(), extras: { v: 1, sketches: [{ asset: { path: null }, label: 'x' }] } })).toBeNull();
+    expect(snapshotImagePaths({ ...base(), cast: [{ id: 'c1', sheet: { status: 'ready', asset: { path: 3 } } }] })).toBeNull();
+  });
+});
+
+describe('PUB-5: a scheduled link is a teaser until it comes out', () => {
+  const DAY = 86_400_000;
+  const TEASER = `pub/${KEY}/og-en-fedcba987654.jpg`;
+  const scheduledCard = (releaseAt: number, extra: Record<string, unknown> = {}) => ({ ...publication().card, releaseAt, ogTeaser: { en: { path: TEASER, alt: 'Coming soon: Spice Run. Out Fri 18 Dec · 6:00 pm GMT' } }, ...extra });
+
+  it('the RPC’s teaser answer reaches the reader as the card, the rating, the time and the series pointer, never the pages', async () => {
+    const at = Date.now() + 2 * DAY;
+    stubFetch((name) =>
+      name === 'comic_public_payload'
+        ? { publication: publication({ rating: 'PG', releaseAt: at, card: scheduledCard(at) }), teaser: true, issueOf: { slug: 'Ser1esPage0000001', title: 'Moon Pirates', n: 3, count: 3, extra: 'dropped' } }
+        : null
+    );
+    const res = await call(`/api/comic/public/s/${SLUG}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = await res.json();
+    expect(body).toMatchObject({ teaser: true, publication: { slug: SLUG, releaseAt: at, rating: 'PG', allowDownload: false, startPage: null }, issueOf: { slug: 'Ser1esPage0000001', title: 'Moon Pirates', n: 3, count: 3 } });
+    expect(body).not.toHaveProperty('doc');
+    expect(body).not.toHaveProperty('urls');
+    expect(body.issueOf).not.toHaveProperty('extra');
+    expect(body.publication.assetKey).toBeUndefined();
+    expect(body.publication.card.ogTeaser.en.path).toBe(TEASER);
+    // The designed link card can crop inside pages ("Peek inside"): a teaser never names it, only the words and cover.
+    expect(body.publication.card.og).toEqual({});
+    expect(JSON.stringify(body)).not.toContain('og-en-0123456789ab');
+    expect(body.publication.card).toMatchObject({ title: publication().card.title, releaseAt: at });
+  });
+
+  it('an RPC from before the release SQL still hands back the pages: the card’s own time keeps them back', async () => {
+    const at = Date.now() + DAY;
+    stubFetch((name) => (name === 'comic_public_payload' ? { publication: publication({ card: scheduledCard(at) }), doc: snapshot() } : null));
+    const body = await (await call(`/api/comic/public/s/${SLUG}`)).json();
+    expect(body.teaser).toBe(true);
+    expect(body.publication.releaseAt).toBe(at);
+    expect(body).not.toHaveProperty('doc');
+    expect(body).not.toHaveProperty('urls');
+  });
+
+  it('once the time has passed the comic loads as always; a teaser with no time at all is the dead-link 404', async () => {
+    stubFetch((name) => (name === 'comic_public_payload' ? { publication: publication({ card: scheduledCard(Date.now() - 1000) }), doc: snapshot() } : null));
+    const out = await (await call(`/api/comic/public/s/${SLUG}`)).json();
+    expect(out.teaser).toBeUndefined();
+    expect(Object.keys(out.urls).length).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+    stubFetch((name) => (name === 'comic_public_payload' ? { publication: publication(), teaser: true } : null));
+    expect((await call(`/api/comic/public/s/${SLUG}`)).status).toBe(404);
+  });
+
+  it('link previews and oEmbed show the Coming soon card until the time, then the comic’s own; a teaser under another key is dropped', () => {
+    const origin = 'https://comics.dreamstreamstudio.ai';
+    const at = Date.UTC(2026, 11, 18, 18);
+    const card = validateShareCardRpc(publication({ card: scheduledCard(at) }))!;
+    expect(card.card.releaseAt).toBe(at);
+    expect(oembedFor(card, origin, undefined, undefined, undefined, at - 1)).toMatchObject({ thumbnail_url: `${origin}/og/${KEY}/og-en-fedcba987654.jpg` });
+    expect(oembedFor(card, origin, undefined, undefined, undefined, at + 1)).toMatchObject({ thumbnail_url: `${origin}/og/${KEY}/og-en-0123456789ab.jpg` });
+    const foreign = validateShareCardRpc(publication({ card: scheduledCard(at, { ogTeaser: { en: { path: `pub/${'Z'.repeat(22)}/og-en-fedcba987654.jpg` } } }) }))!;
+    expect(foreign.card.ogTeaser).toBeUndefined();
+    const bogus = validateShareCardRpc(publication({ card: { ...publication().card, releaseAt: 'friday', ogTeaser: { en: { path: TEASER } } } }))!;
+    expect(bogus.card.releaseAt).toBeUndefined();
+    expect(bogus.card.ogTeaser).toBeUndefined();
   });
 });

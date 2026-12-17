@@ -78,6 +78,15 @@ export interface ShareCardRpc {
   rating?: ShareRating;
 }
 
+/** PUB-5: a release time read from stored JSON (epoch ms, 2020..2100), else undefined. */
+export const shareReleaseAt = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v >= Date.UTC(2020, 0, 1) && v <= Date.UTC(2100, 0, 1) ? Math.round(v) : undefined;
+/** PUB-5: the link is a teaser at `now` (its release time still ahead). */
+export const isTeaserAt = (rpc: Pick<ShareCardRpc, 'card'>, now: number): boolean => {
+  const at = rpc.card.releaseAt;
+  return typeof at === 'number' && at > now;
+};
+
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const ASSET_KEY = /^[A-Za-z0-9]{22}$/;
 const OG_PATH = /^pub\/([A-Za-z0-9]{22})\/og-[a-z0-9]{2,12}-[0-9a-f]{12}\.jpg$/;
@@ -114,15 +123,19 @@ export function validateShareCardRpc(raw: unknown): ShareCardRpc | null {
   if (!languages.length) return null;
   const c = raw.card;
   if (!isRecord(c) || c.v !== 1) return null;
-  const og: ShareCard['og'] = {};
-  if (isRecord(c.og)) {
-    for (const [lang, entry] of Object.entries(c.og)) {
+  // An OG image (and PUB-5's teaser card) must live under THIS publication's key.
+  const images = (raw: unknown): ShareCard['og'] => {
+    const out: ShareCard['og'] = {};
+    if (!isRecord(raw)) return out;
+    for (const [lang, entry] of Object.entries(raw)) {
       if (!LANG_RE.test(lang) || !isRecord(entry) || typeof entry.path !== 'string') continue;
       const m = OG_PATH.exec(entry.path);
-      if (!m || m[1] !== assetKey) continue; // an OG image must live under THIS publication's key
-      og[lang] = { path: entry.path, w: 1200, h: 630, alt: clampText(entry.alt, 200) };
+      if (!m || m[1] !== assetKey) continue;
+      out[lang] = { path: entry.path, w: 1200, h: 630, alt: clampText(entry.alt, 200) };
     }
-  }
+    return out;
+  };
+  const og = images(c.og);
   const i18n: ShareCard['i18n'] = {};
   if (isRecord(c.i18n)) {
     for (const [lang, t] of Object.entries(c.i18n)) {
@@ -145,6 +158,13 @@ export function validateShareCardRpc(raw: unknown): ShareCardRpc | null {
   if (coverUrl && isPublicationImage(coverUrl, assetKey)) card.coverUrl = coverUrl;
   if (typeof c.creator === 'string' && c.creator.trim()) card.creator = clampText(c.creator, 40);
   if (typeof c.themeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.themeColor)) card.themeColor = c.themeColor;
+  // PUB-5: a scheduled link's release time and its teaser cards (the teaser shows until that time).
+  const releaseAt = shareReleaseAt(c.releaseAt);
+  if (releaseAt !== undefined) {
+    card.releaseAt = releaseAt;
+    const teaser = images(c.ogTeaser);
+    if (Object.keys(teaser).length) card.ogTeaser = teaser;
+  }
   const defaultLang = typeof raw.defaultLang === 'string' && languages.includes(raw.defaultLang) ? raw.defaultLang : languages[0];
   const startPage = typeof raw.startPage === 'number' && Number.isInteger(raw.startPage) && raw.startPage >= 1 && raw.startPage <= 500 ? raw.startPage : null;
   return {
@@ -196,6 +216,8 @@ export interface ShareHeadContext {
   page?: number;
   embed?: boolean;
   guided?: boolean;
+  /** PUB-5: the request time (injected in tests): before a scheduled release the preview shows the teaser card. */
+  now?: number;
 }
 
 /** The language this view renders in: the requested one if published, else the default. */
@@ -208,9 +230,14 @@ export const canonicalUrl = (rpc: ShareCardRpc, lang: string): string => {
   return lang && lang !== (rpc.defaultLang || rpc.languages[0]) ? `${base}?lang=${encodeURIComponent(lang)}` : base;
 };
 
-/** Same-origin OG image URL for a language (falls back to the default edition's image, then the cover). */
-export const ogImageUrl = (rpc: ShareCardRpc, lang: string, origin: string): { url: string; type: string; w?: number; h?: number; alt: string } | null => {
-  const entry = rpc.card.og[lang] || rpc.card.og[rpc.defaultLang || ''] || Object.values(rpc.card.og)[0];
+/**
+ * Same-origin OG image URL for a language (falls back to the default edition's image, then the cover). PUB-5: while the
+ * link is a teaser at `now`, its teaser card ("Out Fri 5 Dec · 6:00 pm GMT") comes first.
+ */
+export const ogImageUrl = (rpc: ShareCardRpc, lang: string, origin: string, now: number = Date.now()): { url: string; type: string; w?: number; h?: number; alt: string } | null => {
+  const teaser = isTeaserAt(rpc, now) ? rpc.card.ogTeaser : undefined;
+  const pick = (set: ShareCard['og'] | undefined) => (set ? set[lang] || set[rpc.defaultLang || ''] || Object.values(set)[0] : undefined);
+  const entry = pick(teaser) || pick(rpc.card.og);
   if (entry) return { url: `${origin.replace(/\/+$/, '')}/og/${entry.path.slice('pub/'.length)}`, type: 'image/jpeg', w: 1200, h: 630, alt: entry.alt };
   if (rpc.card.coverUrl) return { url: rpc.card.coverUrl, type: 'image/webp', alt: `Cover of ${rpc.card.title}` };
   return null;
@@ -224,7 +251,8 @@ export function renderShareHead(rpc: ShareCardRpc, ctx: ShareHeadContext): strin
   const description = clampText(text.description || rpc.card.description, 200);
   const previewDescription = ratedDescription(description, rpc.rating);
   const canonical = canonicalUrl(rpc, lang);
-  const image = ogImageUrl(rpc, lang, ctx.origin);
+  const now = ctx.now ?? Date.now();
+  const image = ogImageUrl(rpc, lang, ctx.origin, now);
   const isPublic = rpc.visibility === 'public';
   const pages = rpc.card.pageCount;
   // The preview's own words are the app's (English, owner decision 24): "Language: English, Hindi".
@@ -290,7 +318,9 @@ export function renderShareHead(rpc: ShareCardRpc, ctx: ShareHeadContext): strin
       pageCount: pages,
       kindLabel: rpc.card.kindLabel,
       ...(rpc.card.themeColor ? { themeColor: rpc.card.themeColor } : {}),
-      ...(rpc.card.creator ? { creator: rpc.card.creator } : {})
+      ...(rpc.card.creator ? { creator: rpc.card.creator } : {}),
+      // PUB-5: the reader paints the Coming soon page at once (still never the pages: the API answers a teaser).
+      ...(isTeaserAt(rpc, now) ? { releaseAt: rpc.card.releaseAt } : {})
     }
   };
   out.push(`<script type="application/json" id="ds-share-boot">${jsonForScript(boot)}</script>`);

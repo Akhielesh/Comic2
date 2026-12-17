@@ -1,6 +1,7 @@
 // Share sheet model (sharing.md §7.3): pure helpers for links, channel intents, the embed
 // snippet, status copy and in-app-browser detection. No React, no network.
 
+import { deviceZone, isUnreleased, scheduledLine } from '../../../shared/comic/release/schedule';
 import { stageAllows, type FlagStage } from '../../../shared/comic/capabilities';
 import type { AspectRatio, ComicDoc } from '../../../shared/comic/doc';
 import { languageName } from '../../../shared/appLanguage';
@@ -79,11 +80,18 @@ export function embedSnippet(url: string, title: string, aspect: AspectRatio | s
  */
 export function statusLine(
   view: PublicationOwnerView | null | undefined,
-  mirror?: PublicationMirror | null
+  mirror?: PublicationMirror | null,
+  now: number = Date.now(),
+  tz: string = deviceZone()
 ): { label: string; tone: 'muted' | 'public' | 'unlisted' | 'warn' } {
-  const known = view ? (view.visibility === 'private' || !view.slug ? null : { visibility: view.visibility, status: view.status }) : mirror || null;
+  const known = view ? (view.visibility === 'private' || !view.slug ? null : { visibility: view.visibility, status: view.status, releaseAt: view.releaseAt }) : mirror || null;
   if (!known) return { label: 'Private — only you can see it', tone: 'muted' };
   if (known.status === 'suspended') return { label: 'Paused by review — readers see “This link isn’t active”', tone: 'warn' };
+  // PUB-5: a link scheduled for later says when (in this device's zone) until then.
+  if (isUnreleased(known.releaseAt, now)) {
+    const when = scheduledLine(known.releaseAt!, tz, now);
+    return known.visibility === 'public' ? { label: `${when} · In the Library + link`, tone: 'public' } : { label: `${when} · Link only`, tone: 'unlisted' };
+  }
   return known.visibility === 'public' ? { label: 'Published · In the Library + link', tone: 'public' } : { label: 'Published · Link only', tone: 'unlisted' };
 }
 
@@ -132,6 +140,22 @@ export function languageNames(langs: readonly string[]): string {
 export const LIBRARY_HREF = '/?view=gallery';
 
 /** The two ways to publish, in words (Link only / Library + link): every published comic has a read-only link. */
+/** Who the Publish sheet is for: a kid (simple or young creator) gets big picture choices and no "More options". */
+export type PublishAudience = 'kid' | 'adult';
+export const audienceOf = (caps: { simple?: boolean; youngCreator?: boolean } | null | undefined): PublishAudience => (caps?.simple || caps?.youngCreator ? 'kid' : 'adult');
+
+/**
+ * The Publish sheet's one readiness line (PUB-1): the first readiness row that is not ready, with the fix it points to
+ * ('cover' opens the cover picker, 'pages' the Pages tab), or "Ready to publish".
+ */
+export const readinessLine = (rows: ReadonlyArray<{ ok: boolean | 'warn'; text: string }>): { text: string; ready: boolean; fix?: 'cover' | 'pages' } => {
+  // A row that stops the publish comes before one that only needs attention.
+  const row = rows.find((r) => r.ok === false) ?? rows.find((r) => r.ok !== true);
+  if (!row) return { text: 'Ready to publish', ready: true };
+  const fix = /cover/i.test(row.text) ? 'cover' : /\bpages?\b/i.test(row.text) ? 'pages' : undefined;
+  return { text: row.text, ready: false, ...(fix ? { fix } : {}) };
+};
+
 export const VISIBILITY_HINT: Record<'unlisted' | 'public', string> = {
   unlisted: 'Anyone with the link can read it; it isn’t listed',
   public: 'Listed in the Library, and you get a link to share'

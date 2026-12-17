@@ -56,6 +56,11 @@ export interface PublishGateResult {
   cover: { status: SafetyStatus; reasons: string[] } | null;
   /** Includes published translations. */
   text: { status: SafetyStatus; reasons: string[] };
+  /**
+   * PUB-4: each Extras picture's verdict (live path → status). Never a blocker: a picture that does not pass is left out of
+   * the Extras section. Absent when the publish has no Extras pictures.
+   */
+  extras?: Record<string, SafetyStatus>;
   checkedHash: string;
   /** Platform-paid. */
   costUsd: number;
@@ -239,7 +244,7 @@ async function classifyWindows(ctx: PublishGateContext, parts: string[], rating:
 export async function runPublishGateImpl(
   ctx: PublishGateContext,
   doc: ComicDoc,
-  opts: { pageIds: string[]; includeCover: boolean; languages: string[] }
+  opts: { pageIds: string[]; includeCover: boolean; languages: string[]; extras?: AssetRef[] }
 ): Promise<PublishGateResult> {
   const deps = safetyDeps();
   const rating = ctx.rating ?? effectiveRating(doc, ctx.caps?.ratingCeiling).rating;
@@ -307,6 +312,10 @@ export async function runPublishGateImpl(
     ...pageIds.map((id) => ({ target: { kind: 'page' as const, id }, asset: findPage(doc, id)?.render.asset })),
     ...(opts.includeCover && coverAsset ? [{ target: { kind: 'cover' as const }, asset: coverAsset }] : [])
   ];
+  // PUB-4: the Extras pictures, checked in the same pool after the pages and the cover (deduplicated; never a blocker).
+  const extraAssets = [...new Map((opts.extras || []).filter((a) => a?.path).map((a) => [a.path, a] as const)).values()];
+  const shown = pictures.length;
+  for (const a of extraAssets) pictures.push({ target: { kind: 'cover' as const }, asset: a });
 
   // The text verdict is cached by hash. Long text (more than one window) hashes with a version
   // prefix, so a verdict taken from a sampled read before windowing is never reused; short text
@@ -361,14 +370,17 @@ export async function runPublishGateImpl(
   ]);
 
   // Folded in a fixed order (pages as requested, the cover, then the words), whichever call answered first.
-  for (const j of judged) {
+  judged.forEach((j, i) => {
     costUsd += j.costUsd;
     if (j.op) ops.push(j.op);
+    if (i >= shown) return; // an Extras picture: its verdict is kept (op above), its outcome only leaves it out
     if (j.hashLine) statusesForHash.push(j.hashLine);
     if (j.blocker) blockers.push(j.blocker);
-  }
+  });
   const pages = Object.fromEntries(pageIds.map((id, i) => [id, judged[i].result] as const));
-  const cover = pictures.length > pageIds.length ? judged[pageIds.length].result : null;
+  const cover = shown > pageIds.length ? judged[pageIds.length].result : null;
+  const extras = extraAssets.length ? Object.fromEntries(extraAssets.map((a, i) => [a.path, judged[shown + i].result.status] as const)) : undefined;
+  if (extras) statusesForHash.push(...extraAssets.map((a, i) => `extra:${a.path}:${judged[shown + i].result.status}`));
 
   costUsd += textPart.costUsd;
   if (textPart.op) ops.push(textPart.op);
@@ -447,5 +459,5 @@ export async function runPublishGateImpl(
     totalMs: elapsed(),
     status
   });
-  return { status, rating, pages, cover, text, checkedHash, costUsd };
+  return { status, rating, pages, cover, text, checkedHash, costUsd, ...(extras ? { extras } : {}) };
 }

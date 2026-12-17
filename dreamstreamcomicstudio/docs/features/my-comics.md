@@ -185,3 +185,31 @@ row carries `coverFit: 'contain'` and `coverTone` (the measured paper's base col
 cover contained (never cropped to the box) on its paper tone: `ART_SCOPE` + `ART_SOFT_BG` with `--ds-art` set to the
 tone, tokens only; the words around it stay ink. A public row never carries either key.
 
+
+## Series (PUB-2)
+
+A series is one card in the grid (`components/comicstudio/sets/setsModel.ts`), drawn as a stack: two hairline sheets
+offset behind it (`COMIC_CARD_STACK`, tokens only). Its status line reads "3 issues · Issue 3 drawing", its stage word
+is "Series", and its next step "Open series" opens the series studio. The grid groups issues under their series with
+`groupSeries`, from the one stage read (each summary's `set` / `series` facts), so no doc is loaded. An issue whose
+series is not in the list (filtered out, or not loaded yet) keeps its own card, so nothing disappears. In the list's
+order the stack stands for its issues (`seriesActivity`): "Recently updated" places it by its newest issue's edit, and
+it rises with the Needs you cards when one of its issues waits on the person.
+
+The ⋯ menu offers **Start issue N** (free) on a studio comic with a drawn page; a young or simple creator's account
+reads **Make book N** (from the caps this page session already knows: a studio load or New comic's read; My comics
+alone never asks for them). On a series card it starts after the latest
+issue. "Setting up Issue N" ("Book N" for kids) shows while the issue is made, then the new issue opens in the studio.
+A failure shows calm words with OK.
+
+**Delete** on a series or an issue first asks the series to let it go (`POST /projects/:id/leave-sets`), so no series
+page keeps a deleted comic. The comic is deleted either way. The side panel nests each issue under its series in the
+same group, indented, in issue order. A series row reads "Series · N issues".
+
+See [`series-and-collections.md`](series-and-collections.md).
+
+## Collections (PUB-3)
+**New collection** (Collection · Magazine · Family shelf; kids: "Make a book") makes an empty collection for free and opens
+its studio. A collection is a stacked card in its wrapper's word ("Magazine · 4 stories", "Zine · 2 stories", "Family
+shelf · 2 stories"; a summary saved before the wrapper was kept reads "Collection"); its stories keep their
+own cards (a comic can be in several collections). Deleting a comic first leaves every set it is in (`leave-sets`).

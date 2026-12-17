@@ -59,6 +59,7 @@ export function narrationScript(doc: ComicDoc, items: readonly ReaderItem[], opt
   };
   items.forEach((item, itemIndex) => {
     if (item.withheld) return;
+    if (item.kind === 'plate' && item.plate && item.plate !== 'cast') return; // Previously…, the Extras: read on screen, not aloud
     if (item.kind === 'plate') {
       // Meet the cast (fn-premiere): one caption naming who is in the book.
       const names = castPlateMembers(doc).map((m) => m.name);

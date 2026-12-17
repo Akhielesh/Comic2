@@ -51,7 +51,8 @@ const db = await import('../services/db');
 const listed = (index: number, name: string, extra: Record<string, unknown> = {}) =>
   row(`comic-${String(index).padStart(3, '0')}`, name, { studioVersion: 4, shareSlug: `Slug${String(index).padStart(13, '0')}` }, { content_rating: 'PG', likes_count: 1, ...extra });
 const manyRows = (count: number) => Array.from({ length: count }, (_, index) => listed(index, `Story ${String(index).padStart(3, '0')}`));
-const LISTING_FILTERS = ['is_public=eq.true', 'is_forced_private=not.is.true', 'state->>studioVersion=eq.4', 'state->>shareSlug=not.is.null', 'content_rating=in.(G,PG,PG-13)'];
+// PUB-5: the last clause keeps a comic scheduled for later off every list until its time.
+const LISTING_FILTERS = ['is_public=eq.true', 'is_forced_private=not.is.true', 'state->>studioVersion=eq.4', 'state->>shareSlug=not.is.null', 'content_rating=in.(G,PG,PG-13)', expect.stringMatching(/^or=\(state->>releaseAt\.is\.null,state->>releaseAt\.lte\.\d{13}\)$/)];
 const WAIT = { timeout: 5000 };
 /** An Original's one line of facts. */
 const metaOf = (card: HTMLElement) => card.querySelector('.library-original-meta')?.textContent;
@@ -331,7 +332,8 @@ describe('Library discovery and recovery', { timeout: 15000 }, () => {
     await waitFor(() => expect(next).toHaveFocus());
     expect(screen.getAllByTestId('gallery-card')).toHaveLength(65);
     expect(screen.queryByRole('button', { name: 'Load more comics' })).toBeNull();
-    const later = fakeSupabase.queriesOn('projects').at(-1)!;
+    // The Library's set shelves (PUB-3) ask once after the first page: the next page is the last ranged query.
+    const later = fakeSupabase.queriesOn('projects').filter((q) => q.filters.some((f) => f.startsWith('range='))).at(-1)!;
     expect(later.filters).toEqual(expect.arrayContaining([...LISTING_FILTERS, 'order=likes_count.desc', 'order=id.asc', 'range=48-95']));
     expect(later.count).toBeUndefined();
   });

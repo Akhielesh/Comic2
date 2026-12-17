@@ -90,6 +90,14 @@ describe('every top-level key is assigned or excluded', () => {
       // A page design (LAY-4): book metadata, like the lettering style.
       pageDesign: { id: 'story_under', paper: 'kraft' },
       consistency: { maxRefs: 9 },
+      // The link card's design (PUB-1): book metadata.
+      release: { v: 1, card: { template: 'poster', line: 'Mira looks up' }, extras: { on: true, notes: true }, print: { trim: 'digest' } },
+      // What a public snapshot's Extras section published (PUB-4): snapshot-only, never a history section.
+      extras: { v: 1, notes: true },
+      set: { v: 1, kind: 'series', members: [{ projectId: 'issue-1', n: 1 }] },
+      memberOf: [{ setId: 'set-1', kind: 'series', n: 1, title: 'Moon Pirates' }],
+      series: { kind: 'series', count: 0, members: [] },
+      issueOf: { slug: 'AAAAAAAAAAAAAAAAA', title: 'Moon Pirates', n: 1, count: 1 },
       handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
       tableRead: { cast: { narrator: 'Sulafat' }, editions: {} },
       // A publication snapshot's copies of the cast's recordings (TR-1; excluded: never in a live doc).

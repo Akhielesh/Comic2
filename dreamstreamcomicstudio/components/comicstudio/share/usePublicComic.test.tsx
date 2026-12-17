@@ -124,3 +124,19 @@ describe('owner', () => {
     expect(api.trackPublicEvent).not.toHaveBeenCalled();
   });
 });
+
+describe('a link still to come (PUB-5)', () => {
+  it('asks for teasers and reports one as its own status; the boot card carries the time for the first paint', async () => {
+    vi.mocked(api.loadPublicComicBySlug).mockResolvedValue({ publication: { slug: SLUG, releaseAt: 1_797_616_800_000, card: { title: 'Soon' } }, teaser: true } as never);
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('teaser'));
+    expect(api.loadPublicComicBySlug).toHaveBeenCalledWith(SLUG, expect.objectContaining({ teasers: true }));
+    const el = document.createElement('script');
+    el.type = 'application/json';
+    el.id = 'ds-share-boot';
+    el.textContent = JSON.stringify({ slug: SLUG, card: { title: 'Soon', releaseAt: 1_797_616_800_000 } });
+    document.body.appendChild(el);
+    const { readShareBoot } = await import('./usePublicComic');
+    expect(readShareBoot(SLUG)?.releaseAt).toBe(1_797_616_800_000);
+  });
+});

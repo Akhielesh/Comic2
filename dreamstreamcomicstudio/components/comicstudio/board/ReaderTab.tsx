@@ -78,6 +78,7 @@ import { GhostButton, InlineField, PrimaryButton, Segmented, Surface, SwitchRow,
 // "Read the plan" (dr-storyboard): the owner's Storyboard reader loads on first use (its wireframes, panel sheet and
 // Approve page are nobody else's download).
 const StoryboardReader = React.lazy(() => import('../confidence/StoryboardReader'));
+const OwnerPrintKeep = React.lazy(() => import('../share/OwnerPrintKeep'));
 // Review my comic (dr-eye): the free whole-comic review, its own chunk on first use.
 const ReviewScreen = React.lazy(() => import('../review/ReviewScreen'));
 // "Replay premiere" (fn-premiere): "Your comic is ready" again, loaded only when asked for.
@@ -269,6 +270,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const [readerRun, setReaderRun] = useState(0);
   // "Replay premiere": the layer again (nothing is written).
   const [replay, setReplay] = useState(false);
+  // PUB-4: Print & keep from the owner's End card.
+  const [printOpen, setPrintOpen] = useState(false);
   const voice = useVoice(studio);
   // "Read the plan": the owner's Storyboard reader (every planned page, drawn or not, in the real reader).
   const [storyboard, setStoryboard] = useState(false);
@@ -989,6 +992,10 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
                           : undefined
                       }
                       onLeave={() => setImmersive(null)}
+                      onPrint={() => {
+                        setImmersive(null);
+                        setPrintOpen(true);
+                      }}
                     />
                   )
                 }
@@ -996,6 +1003,23 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           }
           onExit={() => setImmersive(null)}
         />
+      )}
+      {printOpen && (
+        <React.Suspense fallback={null}>
+          <OwnerPrintKeep
+            studio={studio}
+            doc={doc}
+            open
+            onClose={() => setPrintOpen(false)}
+            kids={premiereKids}
+            link={shareUrl || undefined}
+            onShareFirst={() => {
+              setPrintOpen(false);
+              setShareStart(undefined);
+              setShareOpen(true);
+            }}
+          />
+        </React.Suspense>
       )}
       {replay && (
         <React.Suspense fallback={null}>

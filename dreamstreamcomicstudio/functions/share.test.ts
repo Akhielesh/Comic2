@@ -465,3 +465,23 @@ it.each([
     expect((await handleShare(new Request(req.url+'/embed'),e)).status).toBe(200);
   }
 });
+
+describe('PUB-5: the share head of a scheduled link', () => {
+  const AT = Date.UTC(2026, 11, 18, 18);
+  const TEASER = `pub/${KEY}/og-en-fedcba987654.jpg`;
+  const scheduled = () => validateShareCardRpc(card({}, { releaseAt: AT, ogTeaser: { en: { path: TEASER, alt: 'Coming soon: Playtime at the Lake. Out Fri 18 Dec · 6:00 pm GMT' } } }))!;
+
+  it('previews with the Coming soon card and boots the reader with the time until then; afterwards the comic’s own card, no time', () => {
+    const before = renderShareHead(scheduled(), { origin: 'https://comics.dreamstreamstudio.ai', now: AT - 1 });
+    expect(before).toContain(`https://comics.dreamstreamstudio.ai/og/${KEY}/og-en-fedcba987654.jpg`);
+    expect(before).toContain('Coming soon: Playtime at the Lake');
+    expect(before).toContain(`"releaseAt":${AT}`);
+    // A language without its own teaser falls back to the default's teaser, never the comic's card.
+    expect(renderShareHead(scheduled(), { origin: 'https://comics.dreamstreamstudio.ai', lang: 'hi', now: AT - 1 })).toContain('og-en-fedcba987654.jpg');
+
+    const after = renderShareHead(scheduled(), { origin: 'https://comics.dreamstreamstudio.ai', now: AT + 1 });
+    expect(after).toContain(`/og/${KEY}/og-en-0123456789ab.jpg`);
+    expect(after).not.toContain('fedcba987654');
+    expect(after).not.toContain('"releaseAt"');
+  });
+});
