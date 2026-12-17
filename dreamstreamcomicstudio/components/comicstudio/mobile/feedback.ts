@@ -79,6 +79,7 @@ export const momentClass = (moment: Moment): string => (moment === 'lift' ? MOME
 let lastReadyAt = Number.NEGATIVE_INFINITY;
 
 /** The vibration alone (Android Chrome; a silent no-op where there is no vibration API, such as iOS). */
+// iPhone app (IOS-1): once its bridge ships, route MOMENTS[moment] to the bridge's haptics.play here (not imported yet).
 const vibrate = (moment: Moment, now: number): boolean => {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function' || !hapticsAllowed()) return false;
   if (moment === 'ready') {
