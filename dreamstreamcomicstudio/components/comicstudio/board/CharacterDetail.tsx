@@ -30,6 +30,10 @@ export const CAST_SWIPE_PX = 48;
 /** Which way a finished pointer gesture browses the cast: +1 next, -1 previous, 0 none (a tap, a scroll, a short drag). */
 export const castSwipeStep = (dx: number, dy: number): -1 | 0 | 1 => (Math.abs(dx) >= CAST_SWIPE_PX && Math.abs(dx) > Math.abs(dy) * 1.5 ? (dx < 0 ? 1 : -1) : 0);
 
+/** The cast strip's chips (the CHIP recipe): the one shown on the accent-soft tint with the accent edge, as the source chips. */
+const CAST_CHIP_CURRENT = 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]';
+const CAST_CHIP_IDLE = `${CHIP_VARIANT.outline} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`;
+
 /** What the inspector remembers for each character while it stays open: the tab and the portrait shown. */
 interface CharacterView {
   tab?: string;
@@ -136,13 +140,7 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
                   type="button"
                   aria-current={current ? 'true' : undefined}
                   onClick={() => browse(at)}
-                  className={cn(
-                    CHIP,
-                    CHIP_VARIANT.outline,
-                    'max-w-[12rem] shrink-0 cursor-pointer coarse:min-h-11 coarse:px-3',
-                    FOCUS_RING,
-                    current ? 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]' : 'hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'
-                  )}
+                  className={cn(CHIP, 'max-w-[12rem] shrink-0 cursor-pointer coarse:min-h-11 coarse:px-3', FOCUS_RING, current ? CAST_CHIP_CURRENT : CAST_CHIP_IDLE)}
                 >
                   <span className="min-w-0 truncate">{entry.name || 'Unnamed'}</span>
                 </button>
