@@ -36,6 +36,7 @@ const OWNED = [
 /** The views one click off the landing, under the same header (they load data, so only the design rules apply). */
 const VIEWS = [
   'components/AuthPage.tsx',
+  'components/AppleSignInButton.tsx',
   'components/RedeemInvite.tsx',
   'components/WaitlistForm.tsx',
   'components/PublicGallery.tsx',
@@ -47,7 +48,8 @@ const SCENES = [
   'qa/app/scenes/landing-signedin.tsx',
   'qa/app/scenes/auth.tsx',
   'qa/app/scenes/auth-signin.tsx',
-  'qa/app/scenes/auth-access.tsx'
+  'qa/app/scenes/auth-access.tsx',
+  'qa/app/scenes/auth-apple.tsx'
 ];
 
 const read = (rel: string) => readFileSync(path.join(APP_ROOT, rel), 'utf8');

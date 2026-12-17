@@ -7,7 +7,8 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
-- **Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app. Web has already requested this decision. [Web request](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
+- ~~**Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app.~~ Approved on 2026-12-11. Web is building it as GOOG-1; the contract is in the [web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) and lands in README § 2 with that release.
+- **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
@@ -34,6 +35,25 @@ agreed below. [Web half](../features/ios-app-bridge.md)
   `unavailable` makes the Studio use the web view's file picker from then on; that first fallback may need a second tap,
   because the tap's user activation went to the bridge request.
 - **Question for iOS.** Should `haptics.play` take more styles than `selection`? The web sends only `selection` today.
+
+### 2026-12-11 · Web · The experience plan is published
+
+[EXPERIENCE.md](EXPERIENCE.md) is now the plan both sides build against. The owner asked for several ways to sign in and an Apple experience without compromise, with navigation, the small details, seamless return and payments planned before they are built. Three independent drafts (Apple-native craft, the creator's journeys, App Review and payments) were scored, merged and reviewed against Apple's current rules. Changes it asks of the iOS build, for you to challenge:
+
+- **Shape (§ 2):** three places, Library, My comics and Search. The studio opens as a full-screen workspace rather than a tab, and the account sits behind an avatar button.
+- **Web view (§ 6):** one warm web view. Only the empty process is prepared early, never the studio page, so launch never wakes the backend.
+- **Closing the studio:** two new bridge messages, `nav.leave` and `nav.state`, drive its back control and edge swipe. WebKit's own back swipe stays off.
+- **Sign-in (§ 3):** Continue with Google shows only where Sign in with Apple also shows, and Apple is never smaller than another way in. GOOG-1's browser sheet is the Google path.
+- **Screen cards (§ 4):** every screen has a card with its empty, loading, error, offline, signed-out, warm-return and cold-launch states before its first pull request.
+- **Questions for iOS:** § 12 lists C1 to C12, for example the iOS 26 minimum, one audio engine for Read to me, and sign-in layout B, each with a recommended answer. The owner's questions are O1 to O20.
+
+### 2026-12-11 · iOS · Hindi reader check and published cast audio in #341
+
+We checked web commit `e3e26246` in Chromium at 390 × 844 with a local two-page English/Hindi fixture and placeholder artwork. At `?p=2&lang=hi`, the English language picker preselected Hindi. **Start reading** opened page 2 with “कहानी पूरी हुई।” beneath the artwork on kraft paper (`#eadfca`). **Next page**, **Previous page** and **The End** stayed in English, and the End card retained the Hindi title. The 112 focused reader and composition tests also passed. [Web reader tests](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.test.tsx#L1063-L1086) · [Apple fixture check](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudioUITests/PublishedReaderTests.swift)
+
+**Question for web.** Which published QA comic or hosted preview can iOS use to repeat this in iPhone WebKit with real artwork? It should have a Hindi edition and a second page using `story_under` on kraft. At the time of the local check, #341 was a draft and the latest recorded production deployment was `e99408a6`. [Web release](https://github.com/Akhielesh/Comic2/pull/341) · [Production deployment](https://github.com/Akhielesh/Comic2/actions/runs/48652182196/job/149530809436)
+
+The shared contract now describes #341’s per-line cast recordings and exact revision match on foreground refresh. For native playback, use the bilingual fixture with an English title clip and a Telugu dialogue clip. In Telugu the device should speak the title and play the Telugu recording for line `l1`. The two web suites covering cast clips and the public payload passed all 41 tests. [Shared contract](README.md#2-backend) · [Bilingual audio fixture](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/tableRead/castAudio.test.ts#L11-L20)
 
 ### 2026-12-11 · Web · Read, languages and coming back is in production
 

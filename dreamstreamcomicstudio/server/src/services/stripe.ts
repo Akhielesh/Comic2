@@ -682,6 +682,72 @@ export const reactivateSubscription = async (userId: string) => {
   return getSubscriptionStatusFromDb(userId);
 };
 
+/** Subscription states Stripe can still charge (or charge again). */
+const CHARGEABLE_SUBSCRIPTION_STATES = ['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused'];
+
+const isMissingStripeResource = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'resource_missing';
+
+/**
+ * Keep my account (docs/features/account-deletion.md): resume the renewal Delete my account stopped. 'ended' when the
+ * subscription is no longer live (its period ran out during the 30 days, so Stripe ended it): nothing is changed and
+ * the person is told the plan ended. Throws on a Stripe or database error.
+ */
+export const resumeSubscriptionIfLive = async (userId: string): Promise<'resumed' | 'ended'> => {
+  const client = assertStripe();
+  const subscriptionId = await resolveSubscriptionForUser(userId);
+  if (!subscriptionId) return 'ended';
+  let current: Stripe.Subscription;
+  try {
+    current = await client.subscriptions.retrieve(subscriptionId);
+  } catch (err) {
+    if (isMissingStripeResource(err)) return 'ended';
+    throw err;
+  }
+  if (!['active', 'trialing', 'past_due', 'unpaid'].includes(current.status)) return 'ended';
+  if (!current.cancel_at_period_end) return 'resumed';
+  const updated = await client.subscriptions.update(subscriptionId, { cancel_at_period_end: false });
+  await syncSubscriptionFromStripe(updated, 'api_reactivate_subscription');
+  return 'resumed';
+};
+
+/**
+ * The account-deletion purge, before the account's rows go (they hold the only link to its subscriptions): end every
+ * subscription of the account that could still charge, at once (not at the period end), so nothing is charged after
+ * the account is gone. The Stripe customer and its receipts stay at Stripe. Returns how many it ended; throws on any
+ * Stripe or database error, so the purge tries the step again on a later pass.
+ */
+export const cancelSubscriptionsForDeletedAccount = async (userId: string): Promise<number> => {
+  const client = assertStripe();
+  const admin = getAdmin();
+  const ids = new Set<string>();
+  const plan = await admin.from('user_plan_subscriptions').select('stripe_subscription_id').eq('user_id', userId).maybeSingle();
+  if (plan.error) throw new Error(`Subscription lookup failed: ${plan.error.message}`);
+  const planId = (plan.data as { stripe_subscription_id?: unknown } | null)?.stripe_subscription_id;
+  if (typeof planId === 'string' && planId) ids.add(planId);
+  const profile = await admin.from('payment_profiles').select('stripe_customer_id').eq('user_id', userId).maybeSingle();
+  if (profile.error) throw new Error(`Payment profile lookup failed: ${profile.error.message}`);
+  const customerId = (profile.data as { stripe_customer_id?: unknown } | null)?.stripe_customer_id;
+  if (typeof customerId === 'string' && customerId) {
+    for await (const sub of client.subscriptions.list({ customer: customerId, status: 'all', limit: 100 })) {
+      if (CHARGEABLE_SUBSCRIPTION_STATES.includes(sub.status)) ids.add(sub.id);
+    }
+  }
+  let ended = 0;
+  for (const id of ids) {
+    let sub: Stripe.Subscription;
+    try {
+      sub = await client.subscriptions.retrieve(id);
+    } catch (err) {
+      if (isMissingStripeResource(err)) continue;
+      throw err;
+    }
+    if (!CHARGEABLE_SUBSCRIPTION_STATES.includes(sub.status)) continue;
+    await client.subscriptions.cancel(id);
+    ended += 1;
+  }
+  return ended;
+};
+
 export const getSubscriptionStatus = async (userId: string) => getSubscriptionStatusFromDb(userId);
 
 export const createSetupIntent = async (customerId: string, userId: string) => {
