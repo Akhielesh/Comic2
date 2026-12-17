@@ -51,23 +51,20 @@ Last updated: 2026-12-17, with the Studio Originals' artwork fix, after the iPho
 | #343 | Accounts for the App Store: Delete my account (typed confirmation, signed out and hidden at once, a 30-day grace that signing in cancels, removed after it ends) and Sign in with Apple on the web and for the iPhone app, each hidden until its SQL and keys are in. SQL waiting to be applied, in order: `server/sql/apple_login.sql` (before the Apple keys), then `server/sql/account_deletion.sql`. |
 | #345 | The iPhone and iPad experience plan (`docs/ios/EXPERIENCE.md`, docs only): the bar every screen meets, the navigation map, sign-in with Apple, Google and email, every journey's states, the native reader, the embedded studio and its bridge, payments, accessibility, the App Review checklist, and the web packages IOS-2 to IOS-12. |
 | #347 | Studio Originals' artwork back: no cleanup deletes files that a published edition (live or withdrawn) still uses, and a cleanup that cannot read that list stops instead of guessing; the "Publish Studio Originals" run restored all nine books' missing files from the copies kept in this repo, with no edition, card or link changed. |
+| #348 | Customization release 5, direct it with pictures: free effects and sound words on any drawn page; one Panel sheet that directs any panel with picture tiles for the camera, light and mood, each person and quick fixes; Redraw your changes, which redraws only what changed after Approve and shows a before and after with Undo; the Director takes the same asks from a sentence, and when asked looks at a drawn page and says plainly what it noticed. |
 
-## In this release (Customization release 5: Direct it with pictures)
+## In this release (The web side of the iPhone app)
 
-Creators direct a comic by tapping pictures instead of writing prompts. **Effects and sound words** (rain, speed lines,
-BOOM!) go on any drawn page for free, with one Undo each. One **Panel sheet** directs any panel with picture tiles for
-the camera, the light and mood, each person (face, pose, gaze, where they stand) and quick fixes; every tap is a free
-change to the plan. **Redraw your changes** gathers those changes into one tray with its price, redraws only what
-changed after Approve, and shows a before and after with Undo. The Director takes the same asks from a sentence and
-answers with picture choices, and lettering tries itself on before it is kept. When asked, the Director looks at a
-drawn page and says plainly what it noticed; **Review my comic** does the same for the whole comic. No SQL.
+Everything the iPhone app needs from the web for its first build. **The Studio bridge** lets the app's embedded Studio
+use the phone's own photo picker, microphone, haptics and share sheet, and signs the person in from the app's own
+sign-in (the comics sign-in handoff) instead of asking twice. A **sign-in verification page** serves the human check
+for the app's own email sign-in. The embedded reader turns pages with **fold-to-turn**. **Continue with Google** on the
+app's own sign-in screen opens a secure browser sheet and returns to the app, following exactly the web's Google rules;
+Google stays hidden inside the app's web view, and the web's own Google, email and sign-up are unchanged. Choosing
+"Continue deleting" on the welcome-back screen keeps the Studio signed out inside the app. No SQL, no new keys.
 
 ## Building now
 
-- **The web side of the iPhone app (IOS-1):** the Studio bridge, the comics sign-in handoff, a sign-in verification
-  page for the app's own email sign-in, fold-to-turn in the embedded reader, and Google hidden inside the app's web view.
-- **Google sign-in in the iPhone app (GOOG-1):** Continue with Google on the app's own sign-in screen opens a secure
-  browser sheet and returns to the app; the web's Google sign-in is unchanged.
 - **Customization release 7: Publishing and editions** (in its final checks).
 
 Next for the iPhone app, from `docs/ios/EXPERIENCE.md` § 11: App Store readiness (IOS-6), Report and Block (IOS-4), My
@@ -76,7 +73,7 @@ bridge's second version and push notifications (IOS-2, IOS-5).
 
 ## Next
 
-Releases 1 to 4 have shipped, and 5 and 7 are building. The earlier Wave 2 items (the
+Releases 1 to 5 have shipped, 6 is building and 7 is in its final checks. The earlier Wave 2 items (the
 agent and Approve; the Director sees and finishes; finish and feel) are placed inside these releases.
 
 5. **Direct it with pictures.** A Panel sheet to change a panel by pointing at it, sound words and effects by tap or by

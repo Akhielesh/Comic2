@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { APPLE_BUNDLE_ID, APPLE_LOGIN_REDIRECT_URL, APPLE_SERVICES_ID } from '../config.js';
 import { decryptSecret, encryptSecret, isSecureStoreAvailable } from '../lib/secureStore.js';
 import { getSupabaseAdmin } from './supabase.js';
-import { validGoogleFlowToken } from './googleLoginFlow.js';
+import { APP_FLOW_ORIGIN, validGoogleFlowToken } from './googleLoginFlow.js';
 import { APPLE_AUTHORIZE_URL, AppleVerificationError, appleConfigured, appleEmailAuthoritative, appleNonceHash,
   exchangeAppleCode, verifyAppleIdToken, type AppleClient } from './appleIdentity.js';
 import { cleanName, type AppleLoginIdentity } from './appleLoginAccounts.js';
@@ -16,8 +16,8 @@ import { cleanName, type AppleLoginIdentity } from './appleLoginAccounts.js';
 const TABLE = 'apple_login_flows';
 const LIFETIME = 10 * 60_000;
 const randomToken = () => randomBytes(32).toString('base64url');
-/** The origin a native (iOS app) completion is bound to. Never an allowlisted web origin, so the two never cross. */
-export const APP_FLOW_ORIGIN = 'app';
+/** The origin a native (iOS app) completion is bound to: Google's marker (one for both providers, on two tables). */
+export { APP_FLOW_ORIGIN };
 /** Flow tokens, browser secrets and the app's nonce: 32 random bytes, base64url (43 characters). */
 export const validAppleFlowToken = validGoogleFlowToken;
 interface AuthorizeData { origin: string; nonce: string }

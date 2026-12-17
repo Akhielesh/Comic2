@@ -109,6 +109,7 @@ import { BREADCRUMB_TRAIL_MIN_WIDTH } from './breadcrumb/breadcrumbModel';
 import type { StudioNavItem } from './mobile/shell/MobileTabBar';
 import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobile/shell/PaneSwitcher';
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
+import { inAppWebView } from '../../services/appHost';
 import { useOpenSettingsRequests } from './openSettings';
 import { useNewComicRequests } from './newComic';
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
@@ -492,7 +493,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   }
   rows.push({ id: 'settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" />, opensSheet: true, onSelect: onOpenSettings });
   rows.push({ id: 'resync', label: 'Resync', icon: <RefreshCw className="h-4 w-4" />, hint: 'Reload the latest saved state', onSelect: () => void studio.refresh() });
-  if (install.canInstall) rows.push({ id: 'install', label: 'Install the app', icon: <Download className="h-4 w-4" />, hint: 'Open the studio from your home screen', onSelect: install.install });
+  // Never inside the DreamStream app itself (its web view is already the app).
+  if (install.canInstall && !inAppWebView()) rows.push({ id: 'install', label: 'Install the app', icon: <Download className="h-4 w-4" />, hint: 'Open the studio from your home screen', onSelect: install.install });
   // "How I talk" (simple-creation.md): this comic's own voice, one group of menuitemradio rows (free; not an undo step).
   rows.push(...voiceMenuRows({ caps: studio.caps, choice: doc.settings.voice, set: (voice) => void studio.patch([voiceChoiceOp(voice)], { undo: false }) }));
 

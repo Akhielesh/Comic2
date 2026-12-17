@@ -16,6 +16,8 @@
 //   reader's own 'reader:<id>' layer; native full screen needs none (the browser leaves it on Back itself). The
 //   immersive reader is an 'immersive' layer on the same stack (useImmersive): one history owner for every reader.
 
+import { inAppWebView } from './appHost';
+
 type WebkitElement = Element & {
   webkitRequestFullscreen?: () => void | Promise<void>;
   webkitRequestFullScreen?: () => void | Promise<void>;
@@ -224,7 +226,8 @@ const isStandalone = (): boolean => {
 };
 
 export const shouldShowIosFullscreenNote = (): boolean => {
-  if (!isIPhone() || isStandalone() || noteSeenThisSession) return false;
+  // Inside the DreamStream iOS app the reader is already the app: no Add to Home Screen advice there.
+  if (!isIPhone() || isStandalone() || inAppWebView() || noteSeenThisSession) return false;
   try {
     return window.localStorage.getItem(NOTE_KEY) !== 'seen';
   } catch {

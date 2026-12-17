@@ -30,6 +30,7 @@ import type { McpServerConfig } from '../apiTypes';
 import { ModelSelectionPanel } from './ModelSelectionPanel';
 import { PersonalProviderBalance, ProviderActivityPanel, useProviderActivity } from './usage/ProviderActivity';
 import { KeyBalancePanel } from './usage/KeyBalancePanel';
+import { buyLinksAllowed, useAppBridge } from '../services/appBridge';
 import type { ProviderBalanceReport } from '../shared/providerBalances';
 import { useAuth } from '../contexts/AuthContext';
 import { reconcileProviderMirror } from '../services/byokSync';
@@ -591,6 +592,9 @@ const ProviderCard: React.FC<{
   const hasKey = providerKeys.length > 0 || accountMeta.some((m) => m.provider === provider);
   const overLimit = active ? isOverLimit(active) : false;
   const accountSuffix = accountMeta.find((entry) => entry.provider === provider)?.suffix;
+  // Inside the iOS app a top-up link shows only where the app's storefront allows buying on the web (owner decision
+  // 27): the one rule every top-up link follows (services/appBridge buyLinksAllowed). On the web nothing changes.
+  const buyLinks = buyLinksAllowed(useAppBridge());
 
   // A new local credential, account mirror, or governance selection invalidates in-flight readings.
   const balanceScope = useMemo(() => ({}), [active?.key, accountSuffix, enabled]);
@@ -677,7 +681,7 @@ const ProviderCard: React.FC<{
             <p className={`text-[11px] ${MUTED} max-w-md`}>{meta.hint}</p>
             <div className="flex flex-wrap items-center gap-1.5">
               <LinkPill href={meta.keysUrl} icon={<Key className="w-3 h-3" />} accent>Get a key</LinkPill>
-              {def?.fundsUrl && <LinkPill href={def.fundsUrl} icon={<Wallet className="w-3 h-3" />}>Add funds</LinkPill>}
+              {buyLinks && def?.fundsUrl && <LinkPill href={def.fundsUrl} icon={<Wallet className="w-3 h-3" />}>Add funds</LinkPill>}
               {def?.docsUrl && <LinkPill href={def.docsUrl} icon={<BookOpen className="w-3 h-3" />}>Models</LinkPill>}
             </div>
           </div>

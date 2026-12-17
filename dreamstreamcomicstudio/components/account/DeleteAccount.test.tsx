@@ -18,11 +18,13 @@ import { ApiError } from '../../services/apiClient';
 import { __resetDeletionStatusForTests, fetchDeletionStatus } from '../../services/accountDeletion';
 import { DeleteAccountDialog, DeleteAccountRow } from './DeleteAccount';
 import AccountDeletionGate from './AccountDeletionGate';
+import { APP_SIGNED_OUT_KEY, signedOutInApp } from '../../services/appHost';
 
 const SCHEDULED = { available: true, state: 'scheduled', requestedAt: '2026-12-10T12:00:00.000Z', purgeAfter: '2027-01-09T12:00:00.000Z' };
 
 beforeEach(() => {
   __resetDeletionStatusForTests();
+  window.localStorage.removeItem(APP_SIGNED_OUT_KEY);
   auth.user = { id: 'acct-1', email: 'ada@example.test' };
   auth.signOutAll.mockReset().mockResolvedValue(undefined);
   api.get.mockReset();
@@ -253,6 +255,22 @@ describe('welcome back during the 30 days', () => {
     });
     expect(auth.signOutAll).toHaveBeenCalledTimes(1);
     expect(api.post).not.toHaveBeenCalled();
+    // Outside the iOS app nothing else is written.
+    expect(signedOutInApp()).toBe(false);
+  });
+
+  it('inside the iOS app, Continue deleting keeps the web view signed out instead of asking the app to sign back in', async () => {
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage: vi.fn() } } };
+    try {
+      render(<AccountDeletionGate initialStatus={SCHEDULED as never} />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Continue deleting' }));
+      });
+      expect(auth.signOutAll).toHaveBeenCalledTimes(1);
+      expect(signedOutInApp()).toBe(true);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+    }
   });
 
   it('says when it is too late, and only offers Sign out', async () => {

@@ -1,0 +1,160 @@
+# The web Studio inside the iOS app (IOS-1)
+
+The DreamStream iOS app runs the Comic Studio and, for some books, the public reader in a `WKWebView` on
+`https://comics.dreamstreamstudio.ai` (owner decision 30). This doc is the web half: what the page does differently
+inside the app, how it talks to the app, and what never changes. The shared contract both teams build against is
+[docs/ios/README.md](../ios/README.md) § 2, § 3.1 and § 3.2; questions and checks go in
+[docs/ios/COORDINATION.md](../ios/COORDINATION.md).
+
+## 1. Knowing it is inside the app
+
+`services/appHost.ts` (a few hundred bytes, the only part in a page's first load) reads
+`window.webkit.messageHandlers.dsBridge`. Its presence is the one signal: nothing is written to `window`, no listener
+is added and nothing is asked. Outside the app every function there answers "no" at once. Everything else is in
+`services/appBridge.ts`, loaded only where it is needed (`loadAppBridge()`, or the lazy Studio chunks that use it).
+
+What changes inside the app, with nothing asked of it:
+
+- **No Google button.** The sign-in page never offers Continue with Google and never asks whether it is available
+  (Google refuses to sign in inside embedded web views). Email and password stay. A system-browser Google flow that
+  returns to the app is an open owner question.
+- **No "get the app" chrome.** The Studio's Install the app row and the readers' one-time iPhone note
+  ("Share → Add to Home Screen …") are hidden.
+- **The public reader's page-turn command** (§ 4) is defined on `/c/<slug>`.
+
+## 2. Studio bridge v1
+
+The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page posts
+`{v:1, id, type, ...payload}` and `postMessage` answers with a Promise of `{v:1, id, status, ...data}`.
+
+- Every request carries a fresh `id` and resolves **exactly once** with `success`, `cancelled`, `unavailable` or
+  `denied`. A reply that is not a Promise, a rejection, a reply of another shape (one without `v: 1` or without the
+  request's `id` included) or for another `id`, and a request the app never answers are all `unavailable`.
+- The deadline is a **local timer started by that request and cleared by its answer** (`BRIDGE_TIMEOUT_MS`):
+  3 s for `bridge.hello` and `app.context`, 2 s for `haptics.play`, 30 s for `auth.handoff` (the backend may be waking),
+  2 min for `mic.request`, 10 min for `media.pick` and `share.open` (a person is choosing). Nothing calls `/api` on a
+  timer.
+- **Hello once per page.** `bridge.hello` (`{version:1, actions:[…]}` sent; `{version:1, actions:[…]}` back) says
+  which of the seven actions this app build serves; unknown names are ignored. Then `app.context` once, when offered.
+  A control decides in its own tap, from what hello said (`bridgeOffers(action)`), whether to use the app; an action
+  that answers `unavailable` is dropped for the rest of the visit, so the next tap goes straight to the web way.
+- **Public pages never ask.** On `/c/…` and `/share/…` the client sends nothing at all, so shared and public pages keep
+  their read-only permissions whatever the app answers. The reader uses only the handler's presence (§ 4).
+- React reads the bridge through `useAppBridge()` (`useSyncExternalStore`): outside the app a constant and no
+  subscription; inside, it says hello on first use and re-renders once the app has answered.
+
+| Action | Page sends | App answers (`success`) | Web side |
+| --- | --- | --- | --- |
+| `bridge.hello` | `version`, `actions` | `version: 1`, `actions` | Once per page (App starts it in the app). |
+| `app.context` | nothing | `surface` (`studio` \| `reader`), `buyOnWeb` (boolean) | Once per page. `buyOnWeb` true only where the storefront allows buying on the web (the US, owner decision 27). |
+| `auth.handoff` | `sn` (the Studio's own nonce), `path` (allowlisted Studio path) | `url` (the one-time link) | § 3. |
+| `media.pick` | `source` (`library` \| `camera`), `max` (1-20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` base64 | JPEG, PNG or WebP only (send HEIC as JPEG), 15 MB each decoded, never more than `max`; anything else is refused before it is decoded, and the person is told (below). |
+| `mic.request` | nothing | (granted) | `denied` stops dictation with "To talk, turn on the microphone for DreamStream in Settings, then try again." |
+| `haptics.play` | `style` (`selection`) | nothing | Fire and forget. |
+| `share.open` | `title`, `url`, `text?` | nothing | `cancelled` / `denied` is a quiet no; `unavailable` uses the web's share or copy. |
+
+### Where the Studio uses it
+
+- **Photos and the camera.** The composer's Photo library and Take a photo rows (and the "Use a look from…" sheet's
+  Files row) and the drawing tray's Add my drawings and Take a photo buttons ask the app (`pickImagesFromApp`); the
+  photos it returns go through exactly the same checks and preparation as picked files. A photo the Studio cannot take
+  (over 15 MB, or not a JPEG, PNG or WebP it can read) is never dropped in silence: the composer's notice line and the
+  tray's line say so ("That photo is over 15 MB — choose a smaller one.", "That photo couldn’t be opened — choose a JPG,
+  PNG or WebP.", or "N photos couldn’t come along — …" for several; `pickRefusedLine`), and the others still come.
+  Cancelling adds nothing and opens nothing. When the app cannot, today's file picker opens (a web view may need a
+  second tap for it, because the first tap's user activation was spent on the app). Other file inputs (the references
+  drawer, the handmade bench, page objects) keep the web view's own picker.
+- **The microphone.** On-device (Whisper) dictation asks the app after the model is ready and before the browser opens
+  the microphone (`requestMicFromApp`). `granted`, or an app that cannot ask, goes on to the browser's own request as
+  before. Browser dictation (Web Speech) must start inside the tap and is not gated.
+- **Haptics.** `haptic()` in `components/comicstudio/mobile/touch/pointerPolicy.ts` (long-press, lift, snap; the book
+  timeline and the handmade order strip now use it too) plays the app's selection tick inside the app and vibrates on
+  Android elsewhere. Reduced motion or Haptics off stays silent everywhere.
+- **Share.** `useShareCapabilities().share` opens the app's share sheet first in the Studio, then Web Share, then copy.
+- **Top-up links.** One rule, `buyLinksAllowed(useAppBridge())`, for every top-up link: on the web they show as
+  before; inside the app only when `app.context` says `buyOnWeb: true` (until it answers, none show). That covers a
+  credit card's own-key "Top up" links, Settings → API keys' "Add funds" pill on each provider and "Add funds" under
+  the OpenRouter balance, and a dashboard-only provider's "Open provider dashboard" link, which goes to the provider's
+  billing page on the web and to its own key console in the app without `buyOnWeb`. They are `target="_blank"` links,
+  which the app opens in Safari. Governed people never had a buy link and still have none; their "Ask for a top-up" is
+  a `mailto:` link, which the app hands to Mail (a web view does not open one by itself).
+
+## 3. Signing the Studio in
+
+A signed-out Studio inside the app does not show the landing. `App.tsx` (comics host, signed out, in the app, not on
+`/auth/callback`, `/c/…` or `/share/…`) shows "Signing you in…" and calls `signInFromApp()`:
+
+1. At most once per page and once per ten minutes in this tab (a `sessionStorage` stamp; a tab that cannot keep the
+   stamp is never signed in automatically, so a failure can never loop).
+2. It records its own sign-in nonce with `services/pendingSignIn.ts` (`markSignInStarted('handoff')`, the same record
+   every emailed link uses) and sends `auth.handoff` with `sn` and the page it is on (`comicsHandoffPathFor`: `/`,
+   `/?view=dashboard|gallery|settings` or `/?view=studio&id=<uuid>`, else `/`).
+3. The app calls `POST /api/auth/handoff` with its bearer token, no `Origin` header, and
+   `{"to":"comics","path","sn"}`; the backend answers `{ok:true,url}` with
+   `https://comics.dreamstreamstudio.ai/auth/callback?token_hash=…&type=magiclink&next=<path>&sn=<nonce>`.
+4. The Studio opens the URL only if it is exactly that: this origin (which must be the comics origin), `/auth/callback`,
+   no user, password or fragment, `type=magiclink`, a `token_hash` and the nonce it just recorded. The callback then
+   signs in as for any one-time link (no sign-in code changed).
+
+Anything else (the app does not offer the action, says no, times out, or returns another URL) leaves the normal
+sign-in page, never the landing. Access and refresh tokens never cross the bridge.
+
+**Signing out stays signed out.** Only a page that started signed out asks. Once someone is signed in on a page, a
+signed-out Studio there is their own doing (Sign out, Delete my account, a session that ended), and the page never asks
+the app to sign it straight back in. Sign out and Delete my account in the web Studio (`handleSignedOut`), and Continue
+deleting on the welcome-back screen during an account's 30 days (`AccountDeletionGate`), also leave a hold in this web
+view's storage (`ds.appSignedOut`, `services/appHost.ts`) and shows the sign-in page: later pages in the web view do not
+ask either, until someone signs in there again (which lifts it). The app's own sign-out or account switch clears the
+web view's data (README § 3.1), and with it the hold, so the next account is signed in by a fresh hand-off.
+
+The backend half (`server/src/routes/authHandoff.ts`, `shared/comicsHandoff.ts`): `to: "comics"` works whatever the
+Stream host switch says (`live` and `main` are unchanged), its origin is the `COMICS_ORIGIN` constant, its path a
+strict allowlist (a bad one answers 400 `invalid_path`), and it keeps every existing guardrail: the caller's own account
+only, the trusted-caller rule, 10 a minute per account, `no-store`, and no token or URL in the logs.
+
+## 4. The verification page for native email sign-in
+
+`public/turnstile-native.html` + `public/turnstile-native.js`, served as-is at
+`https://comics.dreamstreamstudio.ai/turnstile-native.html?action=native_signin` (also without `.html`; never redirected
+or rebranded by the comics edge). Its site key is the public `VITE_TURNSTILE_SITE_KEY`, written into a meta tag at
+build time (`services/turnstileNative.ts`, the Vite plugin in `vite.config.ts`).
+
+- Only `?action=native_signin`: any other page says "This page opens from the DreamStream app", loads nothing and posts
+  nothing.
+- It posts to `window.webkit.messageHandlers.dsTurnstile` exactly once per widget outcome:
+  `{v:1,t:"turnstile",action:"native_signin",token}`, then `{…, error:"expired"}` only after a token, or
+  `{…, error:"failed"}` (widget error, script load failure, or no site key). After `expired` or `failed` it is silent.
+- No globals of its own, no storage, no analytics, no console output, never the token anywhere but the one post.
+- Headers (`functions/_middleware.ts`): its own enforced CSP (`default-src 'none'`; scripts from itself and
+  `https://challenges.cloudflare.com`, frames and connections to that host only; inline styles; no base, form or
+  framing), `X-Frame-Options: DENY`, no referrer, `noindex`, `no-cache`.
+
+## 5. Fold to turn: `window.dsReader.next()`
+
+`components/comicstudio/reader/readerCommand.ts`. Defined only on `/c/<slug>` (never the embed) inside the app; outside
+it `window.dsReader` is undefined. The app runs `return await window.dsReader.next()` (`callAsyncJavaScript`).
+
+- It runs the reader's own Next (the action a swipe, a key or the arrow runs) on the reader on screen: the cover card
+  (Next opens the reader here on its cover, as Read here does), the inline reader, or the full-screen reader over it.
+- It resolves once. `{status:"success", page, pages, lang, atEnd}` when the reader settles on the next view: `page` is
+  the settled `?p=` locator (1-based first item of the view; 0 for the cover or an unnumbered plate such as Meet the
+  cast; the last page number on the separate End card), `pages` the numbered page total, `lang` the edition on screen,
+  `atEnd` true exactly when a further call would answer `end` (including a final spread that already shows End).
+- `{status:"unavailable", reason}` leaves the view where it is: `busy` while a picker, sheet, menu or dialog is open, a
+  turn is animating, the language question is up, or another `next()` is still running; `end` on the last view;
+  `loading` while there is nothing to turn yet.
+- A turn that never lands answers `busy` after 5 s; a scrolling reader (Scroll, webtoon) answers from where the scroll
+  comes to rest. The only timer is that call's own.
+
+## 6. Tests
+
+`services/appBridge.test.ts` (inert outside the app, envelope, resolve-once, timeouts cleared, hello once, context,
+public pages never asking, the hand-off's nonce, loop guard, sign-out hold and URL checks, refused photos, each action's
+fallback), `App.appSignIn.test.tsx` (the real App: a signed-out page asks once; Sign out and a session that ends never
+ask again), `server/src/routes/authHandoff.test.ts` and `server/src/services/authEmailLinks.test.ts` (the `comics`
+destination), `shared/comicsHandoff.test.ts`, `tests/edge/turnstileNative.test.ts` (the page's posts, headers, routing
+and edge branding), `components/comicstudio/reader/readerCommand.test.tsx` and the fold-to-turn block in
+`PublicComicReader.test.tsx`, and the in-app cases in `AuthPage.atlas.test.tsx`, `CreditCard.test.tsx`,
+`KeyBalancePanel.test.tsx`, `ProviderActivity.test.tsx`, `ApiConfiguration.validation.test.tsx`,
+`StudioComposer.test.tsx`, `DrawingTray.test.tsx`, `useDictation.test.ts`, `touch.test.tsx` and
+`services/fullscreen.test.ts`.

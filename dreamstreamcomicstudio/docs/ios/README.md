@@ -38,7 +38,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Accounts:** the same Supabase project as the web app. Sign in with the Supabase Swift SDK and send
   `Authorization: Bearer <access token>` on every request; the SDK refreshes the token. No service keys or provider
   keys ever ship in the app. The backend's auth, session and sign-up code is not changed for iOS without the owner's
-  explicit approval; Sign in with Apple (below) is the one approved change.
+  explicit approval; Sign in with Apple and Google sign-in in a browser sheet (both below) are the approved changes.
 - **Sign in with Apple** (owner decision 28; [the full contract](../features/sign-in-with-apple.md#the-ios-app)). Show
   the Apple button only when `GET /api/auth/apple/status` answers `native: true`. Before the native sheet, make `nonce`
   (32 random bytes, base64url without padding, 43 characters) and set the request's nonce to its SHA-256 in lowercase
@@ -57,9 +57,44 @@ These are product rules, not web details. An iOS build that breaks one does not 
   has changed since Apple was linked; show the message and offer the account's existing sign-in (email or Google),
   never a new account. `410` (from `/native/complete`): the profile step expired or was already used; start again at
   the native sheet. `400`: not verified, or an address Apple does not host (show the message; offer email sign-up).
-  `503`: Apple or the backend is unavailable.
+  `503`: Apple or the backend is unavailable. `429`: too many tries, the sign-in limit described for Google below.
   Apple's authorization code works once, so every retry starts again at the native sheet, never by resending the same
   request.
+- **Google sign-in** (owner decision 31, 2026-12-11; [the full contract](../features/google-sign-in.md#the-ios-app)).
+  Show Continue with Google on the native sign-in screen only when `GET /api/auth/google/status` answers `native: true`
+  (`enabled` is the web's button; Google stays hidden in the embedded web view, § 3.2). Every attempt:
+  1. Make `appSecret` (32 random bytes, base64url without padding, 43 characters) and keep it in memory for this
+     attempt only. `appChallenge` = base64url(SHA-256(`appSecret`)), 43 characters, the web's `browserChallenge` rule.
+  2. Get a fresh verification token from `turnstile-native.html?action=native_signin` (§ 3.2), then
+     `POST /api/auth/google/native/start` with `{ appChallenge, captchaToken }` (no session header, no `Origin`). The
+     answer is `{ authorizationUrl }`; `400` is a malformed challenge or a failed verification (get a fresh token);
+     `503` is unavailable; `429` is the sign-in limit (after step 5).
+  3. Open `authorizationUrl` in `ASWebAuthenticationSession` with `callbackURLScheme`
+     `ai.dreamstreamstudio.comicstudio` (the app's bundle ID; the server's return URL is a constant, nothing in a request
+     changes it) and `prefersEphemeralWebBrowserSession = false`, so a person already signed in to Google in Safari
+     only picks the account.
+  4. Google returns to the backend's existing callback, which sends the sheet to exactly
+     `ai.dreamstreamstudio.comicstudio:/auth/google#google_finish=<grant>` (an opaque 43-character one-time grant, never
+     a token, address or name), or `…#google_error=1` (cancelled at Google, or not verified: say "Google sign-in was
+     cancelled or expired. Try again or use email."). Closing the sheet (`canceledLogin`) is a quiet return. Read the
+     grant only from this session's completion handler; it is useless without this attempt's `appSecret`.
+  5. `POST /api/auth/google/native/complete` with `{ grant, appSecret }` (no `Origin`). The answers are the web's and
+     Apple's: `{ tokenHash }` (finish with `verifyOTP(tokenHash:type: .magiclink)`, as for Apple);
+     `{ needsProfile: true, firstName, email }` (a new person: show the profile step with the first name filled from
+     Google, username, date of birth and terms, and no last name, as on the web's Google form; then post again with the
+     same `grant` and `appSecret` and `profile: { username, firstName, dob, acceptedTerms: true, referralCode? }`, where
+     `referralCode` is as for Apple); `422 { code: 'invalid-profile' | 'username-taken', message, grant }` (correct the
+     profile and post the new `grant` with the same `appSecret`); `409 email-conflict` (offer the existing sign-in,
+     never a link); `409 identity-mismatch` (two-step sign-in, or the address changed: show the message and offer the
+     existing sign-in); `410` (expired 10 minutes after the sheet came back, already used, or not this attempt's secret:
+     start again at step 1); `400` (malformed, or an address Google does not vouch for: show the message and offer
+     email sign-up); `503`; `429` (the limit below). Branch on the status and `code`, never on the words.
+
+  Each provider's routes, `status` included, have one limit, the web's: 60 requests per 10 minutes per network
+  address. Over it, a route answers `429` with `Retry-After` (seconds) and a different body,
+  `{ error: { message, code: 'RATE_LIMITED' } }`, whose words are not for people. Say there were too many tries and
+  start again from the beginning once `Retry-After` has passed (by then a grant, or Apple's code, may have expired);
+  a `429` from `status` means the button stays hidden for now.
 - **Delete my account** (owner decision 29; [docs/features/account-deletion.md](../features/account-deletion.md)). The
   app uses the web's three routes and the web's words (`shared/accountDeletion.ts`: `deletionCopy`,
   `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date):
@@ -91,6 +126,16 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Cast recordings in a public comic.** The #341 public snapshot can include `doc.castAudio.editions[edition][lineKey] = {path, ms}`. Resolve `path` through the response’s top-level `urls` map. Use a clip for the selected edition and line. If it is absent or fails to load, read that line with the device voice in its language. Older publications can omit `castAudio` entirely. Recordings become available when the owner enables **Readers hear the cast** and publishes or updates the comic with eligible recordings. The public audio storage migration must be in place for clips to be copied. [Public payload fixture](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/api-proxy/src/publicComic.test.ts#L130-L145) · [Publication and playback rules](../features/table-read.md#readers-hear-the-cast-shared-and-public-readers)
 - **Comic documents:** the shapes are in `shared/comic/doc.ts` and its neighbours. Treat unknown fields as opaque and
   send back what you received: the web app adds fields often, and older comics lack newer ones.
+- **Signing the web Studio in (`comics` hand-off):** `POST /api/auth/handoff` with the native bearer token, no `Origin`
+  header, and `{"to":"comics","path":"<Studio path>","sn":"<the Studio's nonce>"}` answers `{ok:true,url}` with
+  `https://comics.dreamstreamstudio.ai/auth/callback?token_hash=…&type=magiclink&next=<path>&sn=<nonce>`. The origin is a
+  constant and the destination works whatever the Stream host switch says. `path` is one of `/`,
+  `/?view=dashboard`, `/?view=gallery`, `/?view=settings` or `/?view=studio&id=<uuid>` (empty means `/`); anything else
+  answers 400 `invalid_path`. It is the caller's own account only, 10 a minute per account, `no-store`, and the token
+  and URL are never logged. Errors: 401 `not_signed_in`, 400 `no_email` / `invalid_input` / `invalid_path`, 403
+  `forbidden_origin` (a browser Origin that is not ours), 409 `account_mismatch`, 429 (rate limit), 502
+  `handoff_failed` and 503 `unavailable` when the link cannot be made. Treat every error as "show the Studio's own
+  sign-in". The route is `server/src/routes/authHandoff.ts`; the path allowlist is `shared/comicsHandoff.ts`.
 
 ## 3. The app's shape (decided by the owner on 2026-12-10)
 
@@ -119,7 +164,32 @@ On the first-party Studio main frame, each request carries an ID and completes o
 | `share.open` | Present the system share sheet. |
 | `app.context` | Identify the embedded Studio so web can adapt its controls and open eligible US purchases in Safari. |
 
-**Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff.
+**Wire format (shipped in IOS-1).** The handler is `dsBridge`, registered as a `WKScriptMessageHandlerWithReply`. The
+page posts `{v:1, id, type, ...payload}`; the reply is `{v:1, id, status, ...data}` with the request's `id`. A reply
+that is not a Promise, a rejection, another shape (including one without `v: 1` or without the `id`) or another `id`
+counts as `unavailable`, as does no reply before the
+page's own deadline (3 s for `bridge.hello` and `app.context`, 2 s for `haptics.play`, 30 s for `auth.handoff`, 2 min
+for `mic.request`, 10 min for `media.pick` and `share.open`). The page says `bridge.hello` once per load and reads
+`app.context` once if offered; an action that answers `unavailable` is not asked again on that page. Pages under `/c/`
+and `/share/` never post to `dsBridge`.
+
+| Message | Page sends | App replies with `success` |
+| --- | --- | --- |
+| `bridge.hello` | `version: 1`, `actions` (the seven it knows) | `version: 1`, `actions` (those this build serves) |
+| `app.context` | nothing | `surface` (`studio` or `reader`), `buyOnWeb` (true only where the storefront allows buying on the web) |
+| `auth.handoff` | `sn`, `path` | `url` (the `comics` hand-off URL, § 2) |
+| `media.pick` | `source` (`library` or `camera`), `max` (1 to 20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` in base64; HEIC sent as JPEG; 15 MB each at most |
+| `mic.request` | nothing | nothing (`denied` when the person said no) |
+| `haptics.play` | `style: "selection"` | nothing |
+| `share.open` | `title`, `url`, optional `text` | nothing (`cancelled` when dismissed) |
+
+Links the Studio opens with `target="_blank"` (a top-up provider page) and `mailto:` links (a governed person's "Ask
+for a top-up") need the app to hand them to Safari and Mail. With `buyOnWeb` false or no `app.context`, the Studio shows
+no top-up link at all (credit cards, Settings → API keys and the provider balance alike). A `media.pick` photo the
+Studio cannot take (not JPEG, PNG or WebP, or over 15 MB) is refused with a line saying why; the others still come. The
+web half is described in [features/ios-app-bridge.md](../features/ios-app-bridge.md).
+
+**Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff. The Studio asks only on a page that started signed out: a sign-out on a signed-in page (Sign out, Delete my account, a session that ended) never asks the app to sign it straight back in, and after the web Studio's own Sign out it keeps a hold in its website data (`ds.appSignedOut`) and shows its sign-in page on later pages too, until someone signs in there or native sign-out clears the data.
 
 **Foreground recovery.** The embedded Studio owns its stream while visible. For a native progress screen, restore the last state and read the project once on foreground. If work is live, use `URLSession.bytes(for:)` to consume server-sent events from `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Treat background cancellation as normal and leave the original action running. Acceptance check: background during an approved draw, return, and see the same draw finish with one charge.
 
@@ -138,9 +208,32 @@ Web plans to ship the verification page, comics session handoff, Studio bridge c
 | Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
 | User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
 
-Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+The page is served as-is (with or without `.html`, never redirected or rebranded) under its own enforced CSP: scripts
+from itself and `https://challenges.cloudflare.com`, frames and connections to that host only, no framing. Any other
+`action` shows a plain line and posts nothing. A page without its site key posts `error:"failed"` once. The page keeps
+no storage, no analytics and no globals of its own, and never logs the token.
 
-**Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
+Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 hides Google sign-in inside
+the app from the presence of the `dsBridge` handler alone (known at once, so the button never flashes), not from
+`app.context`. The owner approved the browser-sheet Google flow on 2026-12-11. GOOG-1 is built: an app-bound, single-use grant returned through `ASWebAuthenticationSession`, following § 2, with a fresh `native_signin` token from this page for each attempt. The native sheet offers Google only when Google status reports `native: true` and Sign in with Apple is also available. [GOOG-1 contract](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) Sign in with Apple depends on the configured keys.
+
+**Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. IOS-1 defines
+`window.dsReader` only on `/c/<slug>` (never `/c/<slug>/embed`) when `dsBridge` is present. On the cover card, `next()`
+opens the reader on the page itself on its cover and answers `page: 0`; while the language question is up it answers
+`busy`; before the comic has loaded it answers `loading`. A turn that does not land within 5 s answers `busy`; a
+scrolling reader (Scroll, webtoon) answers from where the scroll comes to rest. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
+
+### 3.3 IOS-2 Studio Back agreement
+
+Both teams have agreed on the following interface for IOS-2. Implementation is pending on web and iOS. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
+
+| Result | Web action | Native action |
+| --- | --- | --- |
+| `{status:"consumed"}` | Close the topmost dialog or sheet, or go back one route within Studio. | Keep Studio visible. |
+| `{status:"root"}` | Report that the workspace has nothing left to go back to. | Dismiss Studio once. |
+| `{status:"busy"}` | Report that a transition is in progress. | Ignore this gesture. |
+
+Web sends `nav.state {canGoBack, modalOpen}` to keep the native edge-swipe affordance in sync. Web sends `nav.leave` when the person uses Studio’s own Close. With v2 active, disable WebKit’s history swipe so a single gesture triggers one action. Keep an explicit Close available for older Studio versions. [Navigation plan](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2)
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
@@ -148,6 +241,7 @@ Milestone 1 covers sign-in. Create account and Forgot password open the web flow
 | --- | --- | --- |
 | Buying usage or top-ups | Launch in the US App Store first with a "Buy on the web" link to the existing web checkout (no Apple fee). Add In-App Purchase before launching in any other country. Governed people never see a way to buy. | iOS: the link and the return to the app. Web: nothing new for the US launch. |
 | Sign in with Apple | Approved. Apple joins email and Google as a sign-in option on the web and in the app; existing sign-ins are unchanged. Hidden until the owner configures the Apple keys. | Web/backend: the provider, plus an exchange for the identity token the native Sign in with Apple sheet returns. iOS: the native sheet. |
+| Google sign-in in the app (decided 2026-12-11) | Approved. The native sign-in screen offers Continue with Google in the system's secure browser sheet, which returns to the app through the backend's existing Google callback; the web's Google rules apply exactly. Google stays hidden in the embedded web view. | Web/backend: built (the routes in § 2). iOS: the button, the browser sheet and the profile step. |
 | Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days shows Keep my account / Continue deleting, and Keep my account cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: built (the routes in § 2, the grace period and the purge; shown once its SQL is applied). iOS: the Settings row, the sheet and the welcome-back screen that call them. |
 | App shape | Native Library, reading, My comics, notifications and sign-in; the Comic Studio as the web studio inside the app at first. | iOS: native screens and the web view bridge. Web: whatever the bridge needs (agreed in the coordination log). |
 | User-generated comics | The public Library needs report and block. Report exists on the web; blocking is still to plan. | To plan. |

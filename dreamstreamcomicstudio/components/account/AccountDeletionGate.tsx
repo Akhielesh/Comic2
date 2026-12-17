@@ -15,6 +15,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiError } from '../../services/apiClient';
 import { fetchDeletionStatus, keepAccount } from '../../services/accountDeletion';
+import { inAppWebView, noteAppSignOut } from '../../services/appHost';
 import { deletionDateLabel, keepAccountCopy, welcomeBackCopy, type DeletionStatus } from '../../shared/accountDeletion';
 import { cn } from '../../lib/utils';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, toast } from '../ds';
@@ -101,6 +102,9 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
   const leave = async () => {
     setBusy('leave');
     await signOutAll();
+    // Inside the iOS app this is a sign-out on purpose, like Sign out and Delete my account (App's handleSignedOut): the
+    // web view stays signed out on its next pages instead of asking the app to sign it straight back in (appHost).
+    if (inAppWebView()) noteAppSignOut();
   };
 
   return (

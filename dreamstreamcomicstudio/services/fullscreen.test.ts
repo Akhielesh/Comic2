@@ -213,6 +213,17 @@ describe('one-time iPhone note', () => {
     expect(shouldShowIosFullscreenNote()).toBe(false);
   });
 
+  it('never shows inside the DreamStream iOS app (its web view is already the app)', () => {
+    setUA(IPHONE_UA);
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage: vi.fn() } } };
+    try {
+      expect(shouldShowIosFullscreenNote()).toBe(false);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+    }
+    expect(shouldShowIosFullscreenNote()).toBe(true);
+  });
+
   it('still shows only once when storage is blocked', () => {
     setUA(IPHONE_UA);
     const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
