@@ -14,7 +14,8 @@
 // the camera stays theirs). The light's Auto on a whole page lets go only of the panels the person lit: a mood the
 // writer gave a panel stays.
 
-import type { ComicDoc, DirectionLens, Page, Panel, PanelCastDirection, PanelDirection, PanelUserSet, ShotType } from '../doc.js';
+import type { ComicDoc, DirectionLens, Page, Panel, PanelCastDirection, PanelDirection, PanelUserSet, PoseGuide, ShotType } from '../doc.js';
+import { poseWords, unpackFigure } from './pose/skeleton.js';
 import type { DocOp } from '../ops.js';
 import { editOf, refuse, type EditResult } from '../editor/scene.js';
 import { lightFilterOps } from './light.js';
@@ -43,6 +44,8 @@ export type DirectChange =
   | { kind: 'mood'; mood: MoodId | 'auto'; scope?: 'panel' | 'page' }
   | { kind: 'face'; castId: string; face: FaceId | null }
   | { kind: 'pose'; castId: string; pose: PoseId | null }
+  /** VIS-4: the pose figure (or the person's own pose drawing) for one person; null clears it. Writes the pose words. */
+  | { kind: 'figure'; castId: string; guide: PoseGuide | null; words?: string }
   /** `at`: a cast member's id to look at (gaze 'cast'). */
   | { kind: 'gaze'; castId: string; gaze: GazeId | 'cast' | null; at?: string }
   | { kind: 'where'; castId: string; spot: { pos: Pos; depth: Depth } | null }
@@ -175,6 +178,7 @@ export function directEdit(doc: ComicDoc, target: DirectTarget, change: DirectCh
     }
     case 'face':
     case 'pose':
+    case 'figure':
     case 'gaze':
     case 'where':
     case 'holding': {
@@ -192,8 +196,18 @@ export function directEdit(doc: ComicDoc, target: DirectTarget, change: DirectCh
         } else if (change.kind === 'pose') {
           const p = POSES.find((x) => x.id === change.pose);
           one.pose = p?.words;
+          // A pose tile is the pose: a figure or drawing for this person gives way (one pose source at a time).
+          one.poseGuide = undefined;
           what = p ? `${name}: ${p.label.toLowerCase()}` : `${name}’s pose on auto`;
           pick = p ? `pose:${p.id}` : null;
+        } else if (change.kind === 'figure') {
+          // VIS-4: the figure writes its plain words (poseWords) at $0; a drawing leaves the words to the picture.
+          const g = change.guide;
+          const figure = g?.j ? unpackFigure(g) : null;
+          one.poseGuide = g ?? undefined;
+          one.pose = figure ? (change.words?.trim() || poseWords(figure)) : undefined;
+          what = !g ? `${name}’s pose on auto` : g.guide ? `${name}’s pose from a drawing` : `How ${name} stands`;
+          pick = !g ? null : g.guide ? 'pose:drawing' : 'pose:figure';
         } else if (change.kind === 'gaze') {
           if (change.gaze === 'cast') {
             const other = change.at && change.at !== change.castId ? person(change.at) : null;

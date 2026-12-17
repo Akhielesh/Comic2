@@ -7,11 +7,13 @@
 //   yes     the drawing shows it
 //   close   one step off (a shot one rung away on the camera ladder; a face of the same family; the centre for a side)
 //   missed  something else was drawn
-// A pick the check can't see (an angle, a light, a lens, a pose, what someone holds) or a reading the check left out is
+// VIS-4: the pose figure's facing is checked ("Maya facing right ✓"). A pick the check can't see (an angle, a light, a
+// lens, a pose tile, a pose drawing, what someone holds) or a reading the check left out is
 // never claimed either way: it is simply not listed. The server stores the result on the take (VersionChange.followed);
 // the Change card says it in symbols and in words ("Followed: close-up ✓ · Maya on the left ✓ · Maya happy ~ close").
 
-import type { ComicDoc, Panel, ShotType, VersionChange } from '../doc.js';
+import type { ComicDoc, Panel, PoseFacing, ShotType, VersionChange } from '../doc.js';
+import { facingWords } from './pose/skeleton.js';
 import { FACES, GAZES, PICK_IDS, SHOT_LADDER, SHOTS, shotOf, type FaceId, type GazeId } from './vocab.js';
 
 export type FollowedResult = 'yes' | 'close' | 'missed';
@@ -108,6 +110,15 @@ const gazeResult = (asked: GazeId, act: ActingRead): FollowedResult | undefined 
   return undefined; // up / down: the check reads no vertical gaze
 };
 
+/** The check's facing for a figure's: front ↔ camera, back ↔ away; a quarter turn off is close, a half turn missed. */
+const FACING_READ: Record<PoseFacing, NonNullable<ActingRead['facing']>> = { front: 'camera', back: 'away', left: 'left', right: 'right' };
+const facingResult = (asked: PoseFacing, drawn: NonNullable<ActingRead['facing']>): FollowedResult => {
+  const want = FACING_READ[asked];
+  if (want === drawn) return 'yes';
+  const opposite: Record<string, string> = { camera: 'away', away: 'camera', left: 'right', right: 'left' };
+  return opposite[want] === drawn ? 'missed' : 'close';
+};
+
 /**
  * What the redraw followed, one item per checkable pick, from the check's reading of the redrawn panel. `panel` is the
  * plan the redraw drew (its direction names who each face, place and gaze pick was for). Pure; bounded.
@@ -141,6 +152,19 @@ export function followedOf(doc: Pick<ComicDoc, 'cast'>, panel: Pick<Panel, 'dire
         const act = actOf(castId);
         if (!act?.side) continue;
         out.push({ pick, words: `${nameOf(doc, castId)} ${SIDE_WORDS[pos] ?? pos}`, result: sideResult(pos, act.side) });
+      }
+      continue;
+    }
+    if (kind === 'pose' && value === 'figure') {
+      // VIS-4: the figure's facing against the check's reading of how the person turns (a drawing's facing is not
+      // known, so a pose drawing is never claimed either way).
+      for (const [castId, one] of cast) {
+        const g = one.poseGuide;
+        if (!g?.j) continue;
+        const act = actOf(castId);
+        if (!act?.facing) continue;
+        const asked = g.facing ?? 'front';
+        out.push({ pick, words: `${nameOf(doc, castId)} ${facingWords(asked)}`, result: facingResult(asked, act.facing) });
       }
       continue;
     }

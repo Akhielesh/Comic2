@@ -56,7 +56,7 @@ export function compileChangeInstruction(doc: ComicDoc, page: Page, panel: Panel
   const out: string[] = [];
   if (all || parts.has('shot')) out.push(cameraWords(panel));
   if (all || parts.has('mood')) out.push(lightWords(panel) || 'Light: the scene’s own light');
-  if (all || parts.has('cast') || parts.has('direction')) out.push(peopleWords(doc, panel));
+  if (all || parts.has('cast') || parts.has('direction') || parts.has('pose')) out.push(peopleWords(doc, panel));
   if (!all && parts.has('direction') && !parts.has('shot') && panel.direction?.lens) out.push(`${panel.direction.lens} lens`);
   if (all || parts.has('action')) out.push(`Showing: ${clean(panel.action) || 'the same moment'}`);
   if (all || parts.has('place')) {
@@ -89,12 +89,20 @@ export function redrawPicks(doc: ComicDoc, page: Page, panel: Panel, reasons: St
       const face = faceIdOfWords(one.expression);
       if (face) out.push(`face:${face}`);
       const pose = poseIdOfWords(one.pose);
-      if (pose) out.push(`pose:${pose}`);
+      if (one.poseGuide) out.push(one.poseGuide.guide ? 'pose:drawing' : 'pose:figure');
+      else if (pose) out.push(`pose:${pose}`);
       const gaze = gazeIdOfWords(one.gaze);
       if (gaze) out.push(`gaze:${gaze}`);
       else if (clean(one.gaze)) out.push('gaze:cast');
       if (one.pos && one.depth) out.push(`where:${one.pos}-${one.depth}`);
       if (one.holding?.length) out.push('holding');
+    }
+  }
+  // VIS-4: a stance that changed names its figure or drawing (the page check reads its facing).
+  if (!all && !parts.has('direction') && parts.has('pose')) {
+    for (const r of reasons) {
+      const g = r.part === 'pose' && r.castId ? panel.direction?.cast?.[r.castId]?.poseGuide : undefined;
+      if (g) out.push(g.guide ? 'pose:drawing' : 'pose:figure');
     }
   }
   if (parts.has('cast')) out.push('cast:add');

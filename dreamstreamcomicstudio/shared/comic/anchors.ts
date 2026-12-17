@@ -29,7 +29,8 @@ import { castKindOf, consistencyOf, type AssetRef, type Character, type ComicDoc
 import { CONSISTENCY_LIMITS } from './limits.js';
 import { lockOf } from './modelLock.js';
 import { getImageModel, resolveImageJob, type ImageModelSpec } from './models.js';
-import { partsOf } from './parts.js';
+import { directionPartWithPose, partsOf } from './parts.js';
+import { POSES } from './direct/vocab.js';
 import { isPhotoLikeness, pickRefs, type RefContext } from './refRanking.js';
 import { pickSamples, SAMPLE_LABEL, sampleSet, sampleSlots, samplesLed, SOURCE_LABEL } from './style/sampleSet.js';
 import { REF_LIMITS } from './refs.js';
@@ -623,7 +624,7 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
 
 // ── Staleness parts ──────────────────────────────────────────────────────────
 
-export type StalePart = 'cast' | 'action' | 'place' | 'shot' | 'mood' | 'direction' | 'panel_added' | 'panel_removed' | 'continuity' | 'place_look' | 'prop';
+export type StalePart = 'cast' | 'action' | 'place' | 'shot' | 'mood' | 'direction' | 'pose' | 'panel_added' | 'panel_removed' | 'continuity' | 'place_look' | 'prop';
 
 export interface StaleReason {
   part: StalePart;
@@ -632,6 +633,8 @@ export interface StaleReason {
   panel?: number;
   placeId?: string;
   prop?: string;
+  /** VIS-4: the person whose stance changed (part 'pose'). */
+  castId?: string;
   /** "Panel 2: who's in it". */
   text: string;
 }
@@ -669,8 +672,20 @@ export const staleReasons = (doc: ComicDoc, page: Page, version: Pick<VersionMet
       out.push({ part: 'panel_added', panelId: panel.id, panel: panel.n, text: `Panel ${panel.n} is new` });
       continue;
     }
+    // VIS-4: a person shown with a pose figure or drawing (now or when drawn) has their stance apart: "how Maya stands".
+    const poses = a.o || b.o ? poseReasons(doc, panel, a, b) : null;
     for (const { k, part, words } of PANEL_PARTS) {
+      if (k === 'd' && poses) {
+        if (poses.direction) out.push({ part, panelId: panel.id, panel: panel.n, text: `Panel ${panel.n}: ${words}` });
+        continue;
+      }
       if (a[k] !== b[k]) out.push({ part, panelId: panel.id, panel: panel.n, text: `Panel ${panel.n}: ${words}` });
+    }
+    if (poses) {
+      for (const castId of poses.posed) {
+        const name = (doc.cast.find((c) => c.id === castId)?.name ?? '').trim() || 'someone';
+        out.push({ part: 'pose', panelId: panel.id, panel: panel.n, castId, text: `Panel ${panel.n}: how ${name} stands` });
+      }
     }
   }
   for (const id of Object.keys(was)) {
@@ -691,6 +706,32 @@ export const staleReasons = (doc: ComicDoc, page: Page, version: Pick<VersionMet
     if (before.props?.[name] !== now.props?.[name]) out.push({ part: 'prop', prop: name, text: `The state of “${name}”` });
   }
   return out;
+};
+
+/**
+ * VIS-4: which posed people's stance changed in a panel, and whether anything else in its direction did. A person posed
+ * now and not when it was drawn may have had a Pose tile's words then: those words (or none) are tried, so a figure
+ * that replaced them reads only as the stance. More than one newly posed person, or words of the writer's own, read as
+ * the direction too (never claimed unchanged without proof).
+ */
+const poseReasons = (doc: ComicDoc, panel: Page['panels'][number], a: PanelParts, b: PanelParts): { posed: string[]; direction: boolean } => {
+  const was = a.o ?? {};
+  const now = b.o ?? {};
+  const ids = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => panel.castIds.includes(id) || id in was);
+  const posed = ids.filter((id) => was[id] !== now[id]);
+  if (a.d === b.d) return { posed, direction: false };
+  const fresh = Object.keys(now).filter((id) => !(id in was));
+  const left = Object.keys(was).filter((id) => !(id in now));
+  let direction = true;
+  if (fresh.length + left.length === 1) {
+    const id = fresh[0] ?? left[0];
+    const tries: (string | undefined)[] = fresh.length ? [undefined, ...POSES.map((p) => p.words)] : [undefined];
+    if (left.length) {
+      // Their figure went: the stance now is plain words (or none); without them the rest must match what was drawn.
+      direction = directionPartWithPose(panel, id, undefined) !== a.d;
+    } else direction = !tries.some((w) => directionPartWithPose(panel, id, w) === a.d);
+  }
+  return { posed, direction };
 };
 
 /** The page version was drawn from parts that have changed since (false when the version carries no parts: I8). */

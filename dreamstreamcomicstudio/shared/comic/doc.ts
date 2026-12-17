@@ -267,7 +267,12 @@ export interface PagePin {
 }
 /** A guide picture on a page (the person's own drawing, uploaded through the content screen): `guide` says what it
  *  shows — an object to draw at a pin ('object', VIS-3) or a pose ('pose', VIS-4). */
-export type GuideRef = RefAsset & { panelId?: string; guide: 'pose' | 'object' };
+export type GuideRef = RefAsset & {
+  panelId?: string;
+  guide: 'pose' | 'object';
+  /** VIS-4: a pose guide's person (the panel direction's poseGuide points back at it). */
+  castId?: string;
+};
 /** The caps of pins and guides (one source for the client, the sanitizer and the refs route). */
 export const PIN_LIMITS = {
   perPage: 3,
@@ -1242,7 +1247,40 @@ export interface PanelCastDirection {
   holding?: string[];
   pos?: 'left' | 'center' | 'right';
   depth?: 'fg' | 'mid' | 'bg';
+  /** VIS-4: how this person stands, shown rather than said (the pose figure, or the person's own pose drawing). */
+  poseGuide?: PoseGuide;
 }
+
+/** Which way a posed figure turns, as the reader sees it. */
+export type PoseFacing = 'front' | 'left' | 'right' | 'back';
+export const POSE_FACINGS: readonly PoseFacing[] = ['front', 'left', 'right', 'back'];
+/** The pose figure's joints (13), each an (x, y) pair. */
+export const POSE_JOINT_COUNT = 13;
+
+/**
+ * A pose shown rather than said (VIS-4; docs/features/direct.md § Show it with a drawing). Either the pose figure —
+ * `j`, 13 joints as (x, y) ints 0..1000 in the figure's square (centred in the panel, side = the panel's shorter side;
+ * shared/comic/direct/pose/skeleton.ts) and `facing` — or the person's own pose drawing or figurine picture: `guide`,
+ * the path of a GuideRef ('pose') on the same page. One source per person per panel: a drawing replaces the figure.
+ * Inside `direction`, so it counts in parts 'd' (shared/comic/parts.ts reads it as the person's stance).
+ */
+export interface PoseGuide {
+  v: 1;
+  j?: number[];
+  facing?: PoseFacing;
+  guide?: string;
+}
+
+/** A well-formed PoseGuide (the drawing wins over the figure), or undefined. Pure. */
+export const normalizePoseGuide = (raw: unknown): PoseGuide | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const v = raw as Record<string, unknown>;
+  if (typeof v.guide === 'string' && v.guide && v.guide.length <= 512) return { v: 1, guide: v.guide };
+  const j = v.j;
+  if (!Array.isArray(j) || j.length !== POSE_JOINT_COUNT * 2 || !j.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1000)) return undefined;
+  const facing = typeof v.facing === 'string' && (POSE_FACINGS as readonly string[]).includes(v.facing) ? (v.facing as PoseFacing) : 'front';
+  return { v: 1, j: [...(j as number[])], facing };
+};
 export interface PanelDirection {
   lens?: DirectionLens;
   composition?: string;
@@ -1286,6 +1324,9 @@ export interface PanelParts {
   s: string;
   m: string;
   d?: string;
+  /** VIS-4: how each posed person stands (castId → fingerprint of their pose words and pose guide); only for a panel
+   *  with a pose figure or drawing, whose `d` then leaves those out (parts.ts). */
+  o?: Record<string, string>;
 }
 /** What a page version was drawn from, part by part (one record per page version; parts.ts partsOf). */
 export interface VersionParts {
@@ -2984,6 +3025,11 @@ export const normalizePanelDirection = (raw: unknown): PanelDirection | undefine
       if (pos) one.pos = pos;
       const depth = oneOfList(value.depth, ['fg', 'mid', 'bg'] as const);
       if (depth) one.depth = depth;
+      // VIS-4: only when present (a direction without one normalizes as before).
+      if (value.poseGuide !== undefined) {
+        const poseGuide = normalizePoseGuide(value.poseGuide);
+        if (poseGuide) one.poseGuide = poseGuide;
+      }
       if (!Object.keys(one).length) continue;
       cast[id] = one;
       n += 1;
@@ -3071,7 +3117,8 @@ export const normalizeVersionParts = (raw: unknown): VersionParts | undefined =>
     for (const [id, v] of Object.entries(raw.panels)) {
       if (budget <= 0) break;
       if (!safeId(id) || !isObject(v) || ![v.c, v.a, v.p, v.s, v.m].every(isHex6)) continue;
-      panels[id] = { c: v.c as string, a: v.a as string, p: v.p as string, s: v.s as string, m: v.m as string, ...(isHex6(v.d) ? { d: v.d } : {}) };
+      const o = isObject(v.o) ? Object.fromEntries(Object.entries(v.o).filter(([k, h]) => !!safeId(k) && isHex6(h)).slice(0, CONSISTENCY_LIMITS.castChanges)) : undefined;
+      panels[id] = { c: v.c as string, a: v.a as string, p: v.p as string, s: v.s as string, m: v.m as string, ...(isHex6(v.d) ? { d: v.d } : {}), ...(o && Object.keys(o).length ? { o: o as Record<string, string> } : {}) };
       budget -= 1;
     }
     if (Object.keys(panels).length) out.panels = panels;

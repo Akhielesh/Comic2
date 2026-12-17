@@ -157,10 +157,16 @@ export function removePinOps(page: Page, pinIds: readonly string[]): PinEdit {
 export const guideOf = (page: Pick<Page, 'guides'>, pin: Pick<PagePin, 'guide'>): GuideRef | undefined =>
   pin.guide ? page.guides?.find((g) => g.path === pin.guide) : undefined;
 
-/** Guides no pin points at any more (the refs route tidies them before the next doodle). */
-export const orphanGuides = (page: Pick<Page, 'pins' | 'guides'>): GuideRef[] => {
+/** VIS-4: the pose guides a panel's direction points at (a person's pose drawing on this page). */
+export const poseGuidePaths = (page: Pick<Page, 'panels'>): Set<string> =>
+  new Set(page.panels.flatMap((p) => Object.values(p.direction?.cast ?? {}).flatMap((one) => (one.poseGuide?.guide ? [one.poseGuide.guide] : []))));
+
+/** Guides nothing points at any more: a doodle no pin points at, a pose drawing no person's pose points at (the refs
+ *  route tidies them before the next upload). */
+export const orphanGuides = (page: Pick<Page, 'pins' | 'guides' | 'panels'>): GuideRef[] => {
   const used = new Set(pinsOf(page).flatMap((p) => (p.guide ? [p.guide] : [])));
-  return (page.guides ?? []).filter((g) => !used.has(g.path));
+  const posed = poseGuidePaths(page);
+  return (page.guides ?? []).filter((g) => (g.guide === 'pose' ? !posed.has(g.path) : !used.has(g.path)));
 };
 
 /**
@@ -172,7 +178,8 @@ export function pinsLandedOps(page: Page, pinIds: readonly string[]): DocOp[] {
   if (!pinIds.length || !pins.some((p) => pinIds.includes(p.id))) return [];
   const next = pins.filter((p) => !pinIds.includes(p.id));
   const keep = new Set(next.flatMap((p) => (p.guide ? [p.guide] : [])));
-  const drop = (page.guides ?? []).filter((g) => !keep.has(g.path));
+  // A person's pose drawing is not a pin's: it stays with their pose (VIS-4).
+  const drop = (page.guides ?? []).filter((g) => g.guide !== 'pose' && !keep.has(g.path));
   return [pinsOp(page, next), ...drop.map((g): DocOp => ({ op: 'ref_remove', owner: { kind: 'page', id: page.id }, path: g.path }))];
 }
 

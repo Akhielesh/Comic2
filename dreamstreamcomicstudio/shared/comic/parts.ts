@@ -32,9 +32,54 @@ export const panelPartsOf = (doc: Pick<ComicDoc, 'cast' | 'places'>, panel: Pane
   };
   if (panel.direction) {
     const { by: _by, ...direction } = panel.direction;
-    out.d = partHash(direction);
+    // VIS-4: a person shown with a pose figure or drawing has their stance in `o` (staleReasons: "how Maya stands");
+    // `d` keeps the rest. A panel without one hashes exactly as before.
+    const posed = Object.entries(direction.cast ?? {}).filter(([, one]) => !!one.poseGuide);
+    if (posed.length) {
+      const cast: Record<string, unknown> = { ...direction.cast };
+      const o: Record<string, string> = {};
+      for (const [id, one] of posed) {
+        const { pose, poseGuide, ...rest } = one;
+        o[id] = poseHashOf(pose, poseGuide);
+        if (Object.keys(rest).length) cast[id] = rest;
+        else delete cast[id];
+      }
+      const without = { ...direction, cast };
+      if (!Object.keys(cast).length) delete (without as { cast?: unknown }).cast;
+      // Nothing but stances: no `d`, as for a panel with no direction at all.
+      if (Object.keys(without).length) out.d = partHash(without);
+      out.o = o;
+    } else {
+      out.d = partHash(direction);
+    }
   }
   return out;
+};
+
+/** One posed person's stance, fingerprinted: their pose words and their figure or drawing. */
+export const poseHashOf = (pose: string | undefined, poseGuide: unknown): string => partHash([pose ?? '', poseGuide ?? null]);
+
+/**
+ * The `d` a panel would have had with `castId` posed by `pose` words and no figure (VIS-4): how staleReasons tells "a
+ * figure replaced the Pose tile's words" (only the stance changed) from a change to the rest of the direction.
+ */
+export const directionPartWithPose = (panel: Panel, castId: string, pose: string | undefined): string | undefined => {
+  if (!panel.direction) return undefined;
+  const { by: _by, ...direction } = panel.direction;
+  const cast: Record<string, unknown> = {};
+  for (const [id, one] of Object.entries(direction.cast ?? {})) {
+    if (id === castId) {
+      const { pose: _p, poseGuide: _g, ...rest } = one;
+      const next = pose ? { ...rest, pose } : rest;
+      if (Object.keys(next).length) cast[id] = next;
+    } else if (one.poseGuide) {
+      const { pose: _p, poseGuide: _g, ...rest } = one;
+      if (Object.keys(rest).length) cast[id] = rest;
+    } else cast[id] = one;
+  }
+  const without = { ...direction, cast };
+  if (!Object.keys(cast).length) delete (without as { cast?: unknown }).cast;
+  return Object.keys(without).length ? partHash(without) : undefined;
 };
 
 /** VersionParts.page: the page's spec inputs beyond its panels' parts (doc.ts pageFrameOf), fingerprinted. */

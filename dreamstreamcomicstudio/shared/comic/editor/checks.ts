@@ -101,7 +101,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 const check = (id: CheckId, state: CheckState, detail: string, targets: SceneRef[] = [], fixes: CheckFix[] = []): PageCheck => ({ id, state, title: TITLES[id], detail, targets, fixes });
 const frameRef = (id: string): SceneRef => ({ kind: 'frame', id });
 const nameOf = (doc: ComicDoc, castId?: string) => (castId && doc.cast.find((c) => c.id === castId)?.name) || 'Someone';
-const PART_WORDS: Record<keyof PanelParts, string> = { c: "who's in it", a: 'what happens', p: 'the place', s: 'the shot', m: 'the mood', d: 'the direction' };
+const PART_WORDS: Record<Exclude<keyof PanelParts, 'o'>, string> = { c: "who's in it", a: 'what happens', p: 'the place', s: 'the shot', m: 'the mood', d: 'the direction' };
 
 /**
  * One need meter per lettering setup. Docs are immutable and an edit keeps every subtree it does not touch, so the
@@ -425,8 +425,10 @@ function freshCheck(doc: ComicDoc, page: Page): PageCheck {
         if (was || is) changed.push({ panel: p, what: was ? 'changed' : 'new since the drawing' });
         continue;
       }
-      const keys = (Object.keys(PART_WORDS) as (keyof PanelParts)[]).filter((k) => (was[k] ?? '') !== (is[k] ?? ''));
-      if (keys.length) changed.push({ panel: p, what: keys.map((k) => PART_WORDS[k]).join(', ') });
+      const keys = (Object.keys(PART_WORDS) as (keyof typeof PART_WORDS)[]).filter((k) => (was[k] ?? '') !== (is[k] ?? ''));
+      // VIS-4: a posed person's stance is its own part (parts.ts `o`).
+      const stance = JSON.stringify(was.o ?? {}) !== JSON.stringify(is.o ?? {}) ? ['how someone stands'] : [];
+      if (keys.length || stance.length) changed.push({ panel: p, what: [...keys.map((k) => PART_WORDS[k]), ...stance].join(', ') });
     }
   }
   if (!stale && !changed.length) return check('fresh', 'ok', 'The drawing matches the script.');
