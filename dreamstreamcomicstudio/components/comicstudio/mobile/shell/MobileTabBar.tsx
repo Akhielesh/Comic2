@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FOCUS_RING_FLUSH, RADIUS_PILL, STATUS_DOT } from '../../../chat/studioDesign';
 import { navItemName } from '../../../ds/TabBar';
+import { momentClass } from '../feedback';
 
 
 import { cn } from '../../../../lib/utils';
@@ -18,6 +19,9 @@ export interface StudioNavItem {
   icon: React.ReactNode;
   /** Short visible badge text ("3/6"). */
   badge?: string;
+  /** What the badge shows, when it is live (the Board's pages-drawn count, counting up as pages land; fn-feel). `badge`
+   *  stays its words, which the item's name reads. */
+  badgeNode?: React.ReactNode;
   /** Spoken badge ("3 of 6 pages ready"). */
   badgeLabel?: string;
   /** A status dot: accent (new reply), amber (spend waiting), pulse (rendering). */
@@ -113,14 +117,17 @@ export const NavItemButton: React.FC<{ item: StudioNavItem; orientation: 'bar' |
         )}
       >
         {item.icon}
-        {item.dot && <span className={cn('absolute right-3 top-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface-strong)]', DOT_CLS[item.dot])} />}
+        {/* An approval waiting: its dot pops in as it appears (fn-feel's needs-you; no motion under reduced motion or Save-Data). */}
+        {item.dot && (
+          <span className={cn('absolute right-3 top-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface-strong)]', DOT_CLS[item.dot], item.dot === 'amber' && momentClass('needs-you'))} />
+        )}
       </span>
       {/* The rail is 56 px wide: the badge goes under the label there instead of squeezing it to "B…".
           The space between label and badge keeps them two words for the accessible-name check. */}
       <span aria-hidden className={cn('flex max-w-full items-center gap-1', orientation === 'rail' && 'flex-col [html.kb-open_&]:hidden')}>
         <span className="max-w-full truncate">{item.label}</span>{' '}
         {item.badge && (
-          <span className={`whitespace-nowrap ${RADIUS_PILL} bg-[var(--ds-well-strong)] px-1 py-px text-[9.5px] font-semibold tabular-nums text-[var(--ds-muted)]`}>{item.badge}</span>
+          <span className={`whitespace-nowrap ${RADIUS_PILL} bg-[var(--ds-well-strong)] px-1 py-px text-[9.5px] font-semibold tabular-nums text-[var(--ds-muted)]`}>{item.badgeNode ?? item.badge}</span>
         )}
       </span>
       {hint && item.disabledReason && <DisabledHint text={item.disabledReason} rect={hint} orientation={orientation} />}

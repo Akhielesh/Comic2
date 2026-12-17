@@ -12,6 +12,7 @@ import path from 'node:path';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Collapse, COLLAPSE_CLOSED, COLLAPSE_OPEN, CountUp, COUNT_UP_MS, InViewPause, LiveDot, PRESENCE_EXIT_MS, useInViewPause } from './index';
+import { COUNT_STEP_MS } from './CountUp';
 import * as ds from './index';
 import * as reveal from './useImageReveal';
 
@@ -186,6 +187,49 @@ describe('CountUp', () => {
     step(COUNT_UP_MS);
     expect(el.textContent).toBe('1000 pages');
     expect(frames).toHaveLength(0); // done: no more frames requested
+  });
+
+  // mode="change" (fn-feel: the Board badge's pages drawn): the value at once, then a count up from the number on screen.
+  it('change mode: shows the value at once, counts up from it when it rises, jumps when it falls', () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const { container, rerender } = render(<CountUp value={3} mode="change" />);
+    const el = container.querySelector('[data-slot="count-up"]')!;
+    expect(el.textContent).toBe('3');
+    expect(observers).toHaveLength(0);
+    expect(frames).toHaveLength(0);
+    rerender(<CountUp value={6} mode="change" />);
+    expect(el.textContent).toBe('3');
+    const step = (t: number) => act(() => {
+      now = t;
+      frames.shift()!(t);
+    });
+    step(0);
+    step(COUNT_STEP_MS * 0.5);
+    const mid = Number(el.textContent);
+    expect(mid).toBeGreaterThan(3);
+    expect(mid).toBeLessThan(6);
+    step(COUNT_STEP_MS * 3);
+    expect(el.textContent).toBe('6');
+    expect(frames).toHaveLength(0);
+    rerender(<CountUp value={2} mode="change" />);
+    expect(el.textContent).toBe('2');
+    expect(frames).toHaveLength(0);
+  });
+
+  it('change mode under reduced motion: every new value at once, no animation frame', () => {
+    reducedMotion = true;
+    const raf = vi.spyOn(window, 'requestAnimationFrame');
+    const { container, rerender } = render(<CountUp value={1} mode="change" />);
+    rerender(<CountUp value={4} mode="change" />);
+    expect(container.querySelector('[data-slot="count-up"]')!.textContent).toBe('4');
+    expect(raf).not.toHaveBeenCalled();
   });
 
   it('shows the value straight away when it is not above zero or the browser has no observer', () => {

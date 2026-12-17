@@ -85,6 +85,8 @@ import { headerVariantFor, isPhoneLayout, showsPaneSwitcher, type FormFactor, ty
 import { useFormFactor } from './mobile/useFormFactor';
 import { useKeyboardInset } from './mobile/useKeyboardInset';
 import { useThemeColor } from './mobile/useThemeColor';
+import { feel, saveDataOn } from './mobile/feedback';
+import { CountUp as DsCountUp } from '../ds/CountUp';
 import { useBackLayer } from './mobile/backStack';
 import { HEADER_BANNER_MIN_ORDER } from './mobile/headerSlots';
 import { ModeToggle } from './mobile/ModeToggle';
@@ -1312,6 +1314,18 @@ export const ComicStudioShell: React.FC<
     composerApi.current?.focus();
   };
 
+  // An approval opened while you were here (fn-feel's needs-you): one tick; on a phone the Chat tab's amber dot pops in.
+  // Not when a comic opens with one already waiting, and never on the approval card itself (it holds the price).
+  const comicId = doc?.id ?? null;
+  const approvalWaiting = doc?.gate?.status === 'open';
+  const approvalSeen = useRef<{ id: string; open: boolean } | null>(null);
+  useEffect(() => {
+    if (!comicId) return;
+    const before = approvalSeen.current;
+    approvalSeen.current = { id: comicId, open: approvalWaiting };
+    if (before && before.id === comicId && !before.open && approvalWaiting) feel('needs-you');
+  }, [comicId, approvalWaiting]);
+
   if (!doc) {
     if (studio.loadError) {
       return <FatalError message={studio.loadError} onRetry={() => void studio.refresh()} onBack={onBack} retrying={studio.refreshing} />;
@@ -1465,6 +1479,12 @@ export const ComicStudioShell: React.FC<
       icon: <LayoutGrid className="h-5 w-5" aria-hidden />,
       // Shown as words ("6 of 12"), so the spoken name starts with exactly what the tab shows.
       badge: progress.total ? `${progress.ready} of ${progress.total}` : undefined,
+      // The count rises as pages land (fn-feel: CountUp from the number shown; plain under Save-Data).
+      badgeNode: progress.total ? (
+        <>
+          {saveDataOn() ? progress.ready : <DsCountUp value={progress.ready} mode="change" />} of {progress.total}
+        </>
+      ) : undefined,
       badgeLabel: progress.total ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
       dot: pagesRendering > 0 ? 'pulse' : undefined,
       current: view === 'board' && !readerOpen,

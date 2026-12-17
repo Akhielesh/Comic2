@@ -36,6 +36,8 @@ import { ReaderTab } from './ReaderTab';
 import { StoryTab } from './StoryTab';
 import { StyleTab } from './StyleTab';
 import { pageProgress } from './boardModel';
+import { CountUp } from '../../ds/CountUp';
+import { saveDataOn } from '../mobile/feedback';
 import { useCostFormat } from './costFormat';
 import { GhostButton, PrimaryButton, cx, edgeFadeMask, useClickGuard, useEdgeClip, useElementSize } from './ui';
 import { useFormFactor } from '../mobile/useFormFactor';
@@ -332,7 +334,13 @@ export const BoardPane: React.FC<{
   const progress = pageProgress(doc);
   const badge = (id: BoardTab): React.ReactNode => {
     if (id === 'cast') return doc.cast.length ? doc.cast.length : null;
-    if (id === 'pages') return progress.total ? `${progress.ready}/${progress.total}` : null;
+    // Pages drawn count up as they land (fn-feel: CountUp from the number shown; plain under Save-Data).
+    if (id === 'pages')
+      return progress.total ? (
+        <>
+          {saveDataOn() ? progress.ready : <CountUp value={progress.ready} mode="change" />}/{progress.total}
+        </>
+      ) : null;
     if (id === 'style') return doc.style.status === 'locked' ? '✓' : null;
     return null;
   };

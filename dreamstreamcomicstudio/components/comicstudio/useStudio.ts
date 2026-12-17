@@ -183,6 +183,7 @@ import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, qui
 import { awayLine } from './live/awayLine';
 import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
 import { openTabSync, type TabSync } from './live/tabSync';
+import { feel } from './mobile/feedback';
 // --- live turns: the module-scope stream registry (liveturn LT-2) ---
 import {
   begin as liveBegin,
@@ -1253,6 +1254,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       for (let i = pending.length - 1; i >= 0; i -= 1) {
         const ops = opsOf(pending[i]);
         if (waitsOnDrawing(doc, ops)) {
+          // Can't go back yet (fn-feel's refuse): one tick with the words.
+          feel('refuse');
           say({ kind: 'info', text: `That image is still drawing — ${dir === 'undo' ? 'undo' : 'redo'} it once the drawing finishes.` });
           return false;
         }
@@ -1272,9 +1275,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (!entry) {
         // Comic History: nothing to undo locally, but an earlier saved moment may bring it back (free).
         if (opts?.onNothing?.()) return false;
+        // Nothing to take back (fn-feel's refuse): a tick, so a two-finger tap that did nothing is felt.
+        feel('refuse');
         if (announce) say({ kind: 'info', text: dir === 'undo' ? 'Nothing to undo yet — free edits from this session can be undone here.' : 'Nothing to redo.' });
         return false;
       }
+      // fn-feel: undo has its own moment; a redo puts an edit back, which is a save.
+      feel(dir === 'undo' ? 'undo' : 'commit');
       let noticeId: string | null = null;
       void enqueuePatch(opsOf(entry), {
         record: null,
