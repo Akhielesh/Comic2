@@ -24,7 +24,7 @@ price on its own button and starts at once when tapped (the balance check still 
   (a kid's three pictures come into view), "See pages" opens the Pages tab. "Checking your comic…" while the comic is
   checked; "Ready to publish" when all is well.
 - **More options** (adults; folded, `share/PublishPanel.tsx` `first`): every readiness row, the languages and the
-  switches (downloads, embedding, username). Folded, it says what goes out ("English, हिन्दी · downloads on · embedding
+  switches (downloads, embedding, username). Folded, it says what goes out ("English, Hindi · downloads on · embedding
   on"). A kid's sheet has none: the defaults hold (downloads on, the name off).
 - **Make it look great** (adults; `components/comicstudio/publish/LookDesigner.tsx`), folded to one row:
   "Look · Poster card · Storybook title · Change". Open, it shows:
