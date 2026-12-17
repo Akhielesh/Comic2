@@ -1,5 +1,5 @@
-// The `panel-fixes` QA scene (dr-panelfix): one <main>, a drawn page in "Fix a panel" mode with one target per panel,
-// panel 2's quick fixes open (a bottom sheet at phone width), the price as a share of the usage on the allowance and in
+// The `panel-fixes` QA scene (dr-panelfix): one <main>, a drawn page in "Change a panel" mode with one target per panel,
+// panel 2's Panel sheet open on its Fix tab (a bottom sheet at phone width), the price as a share of the usage on the allowance and in
 // dollars on an own key, a tap recorded as fix_panel with its quote and never sent anywhere; landed: "Panel 2 fixed",
 // Undo (recorded as a restore of the earlier take) and History.
 import React from 'react';
@@ -62,8 +62,8 @@ describe('panel-fixes QA scene', () => {
     expect(scene.id).toBe('panel-fixes');
     expect(screen.getAllByRole('main')).toHaveLength(1);
     const pick = screen.getByTestId('panel-pick');
-    expect(within(pick).getAllByRole('button', { name: /^Fix panel \d$/ }).length).toBeGreaterThanOrEqual(PANEL_FIXES_SCENE_PANEL_N);
-    const host = await screen.findByTestId('panel-fix-host');
+    expect(within(pick).getAllByRole('button', { name: /^Change panel \d$/ }).length).toBeGreaterThanOrEqual(PANEL_FIXES_SCENE_PANEL_N);
+    const host = await screen.findByTestId('direct-fix');
     expect(within(host).getByRole('heading', { name: `Quick fixes · panel ${PANEL_FIXES_SCENE_PANEL_N}` })).toBeTruthy();
     const price = within(host).getByTestId('panel-fix-price');
     expect(price.textContent).toMatch(/of your usage/);
@@ -76,14 +76,14 @@ describe('panel-fixes QA scene', () => {
   it('an own key reads dollars', async () => {
     at('&who=key');
     render(<scene.Scene />);
-    const host = await screen.findByTestId('panel-fix-host');
+    const host = await screen.findByTestId('direct-fix');
     expect(within(host).getByTestId('panel-fix-price').textContent).toMatch(DOLLARS);
   });
 
   it('landed: "Panel 2 fixed", Undo recorded as the earlier take back, History offered', async () => {
     at('&state=landed&who=key');
     render(<scene.Scene />);
-    const host = await screen.findByTestId('panel-fix-host');
+    const host = await screen.findByTestId('direct-fix');
     expect(within(host).getByTestId('panel-fix-status').textContent).toMatch(new RegExp(`^Panel ${PANEL_FIXES_SCENE_PANEL_N} fixed · ≈ \\$`));
     expect(within(host).getByRole('button', { name: /versions? — pick one \(free\)$/ })).toBeTruthy();
     fireEvent.click(within(host).getByTestId('panel-fix-undo'));
@@ -95,9 +95,9 @@ describe('panel-fixes QA scene', () => {
   it('pick mode only: the targets and the hint, nothing open; Done leaves it', () => {
     at('&open=0');
     render(<scene.Scene />);
-    expect(screen.queryByTestId('panel-fix-host')).toBeNull();
-    expect(screen.getByTestId('panel-pick-hint').textContent).toBe('Tap a panel to fix it.');
-    fireEvent.click(screen.getByTestId('fix-a-panel'));
+    expect(screen.queryByTestId('panel-sheet')).toBeNull();
+    expect(screen.getByTestId('panel-pick-hint').textContent).toBe('Tap a panel to change it.');
+    fireEvent.click(screen.getByTestId('change-a-panel'));
     expect(screen.queryByTestId('panel-pick')).toBeNull();
   });
 });

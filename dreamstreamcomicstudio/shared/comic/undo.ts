@@ -766,3 +766,53 @@ export const waitsOnDrawing = (doc: ComicDoc, ops: readonly DocOp[]): boolean =>
         return false;
     }
   });
+
+// ── VIS-2: undo of what the server commits for the person ────────────────────
+
+/** What a paid take's Undo says after "Undid: …" (docs/features/direct.md § Undo). */
+export const PAID_TAKE_UNDO_NOTE = 'The new take stays in Versions; what was spent stays spent.';
+
+/** Ops a server action may carry beside its edit without making the Undo partial: the chat's own record. */
+const UNDO_BOOKKEEPING: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>(['message', 'message_patch']);
+
+/**
+ * The `undo` an ops event carries (events.ts OpsUndo), or null when the change can't be undone exactly. `want: true`
+ * inverts the batch: every client-patchable op must invert exactly and everything else must be bookkeeping (a message,
+ * a card stamp, a free ledger line). `want: {forward, inverse}` names the exact pair (a fit, a paid take): every op in
+ * both must be client-patchable. Pure; the server calls it before applying `ops`.
+ */
+export function undoOfCommit(
+  before: ComicDoc,
+  ops: readonly DocOp[],
+  want: true | { forward: DocOp[]; inverse: DocOp[]; note?: string },
+  label: string
+): import('./events.js').OpsUndo | null {
+  const name = label.trim().slice(0, 80);
+  if (!name) return null;
+  if (want !== true) {
+    const ok = (list: readonly DocOp[]) => list.length > 0 && list.every((op) => !!op && CLIENT_PATCHABLE_OPS.has(op.op));
+    if (!ok(want.forward) || !ok(want.inverse)) return null;
+    return { label: name, forward: [...want.forward], inverse: [...want.inverse], ...(want.note ? { note: want.note } : {}) };
+  }
+  let cur = before;
+  let patchable = 0;
+  for (const op of ops) {
+    if (CLIENT_PATCHABLE_OPS.has(op.op)) {
+      if (!isUndoable(cur, [op])) return null;
+      patchable += 1;
+    } else if (!UNDO_BOOKKEEPING.has(op.op) && !(op.op === 'spend' && !(op.entry.usd > 0))) return null;
+    cur = applyOp(cur, op);
+  }
+  if (!patchable) return null;
+  const inverse = sendableOps(inverseOps(before, ops.filter((op) => CLIENT_PATCHABLE_OPS.has(op.op))));
+  if (!inverse.length || inverse.some((op) => !CLIENT_PATCHABLE_OPS.has(op.op))) return null;
+  return { label: name };
+}
+
+/**
+ * A server-named render_use pair (a paid take, a fit) still applies only while the drawing it switches FROM is on
+ * screen: an undo needs the forward's drawing current, a redo the inverse's. After a later drawing landed (a page
+ * redraw with no undo of its own), replaying the pair would silently throw that drawing off the page.
+ */
+export const renderPairCurrent = (doc: ComicDoc, entry: { forward: readonly DocOp[]; inverse: readonly DocOp[] }, dir: 'undo' | 'redo'): boolean =>
+  (dir === 'undo' ? entry.forward : entry.inverse).every((op) => op?.op !== 'render_use' || getRender(doc, op.target)?.asset?.path === op.path);

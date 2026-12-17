@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { lineSourceHash } from '../../../shared/comic/i18n';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { presetOps } from '../lettering/styleOps';
@@ -58,6 +58,29 @@ describe('page editor › Lettering style', () => {
     expect(studio.patch).toHaveBeenCalledTimes(1);
     expect(studio.patch).toHaveBeenCalledWith(presetOps('manga'), { undo: true, ...LETTERING_STYLE_UNDO });
     expect(LETTERING_STYLE_UNDO).toEqual({ label: 'Change lettering style', coalesce: 'lettering-style' });
+  });
+
+  it('resting on a style tries it on the page itself (VIS-5): no op, leaving reverts, a tap still chooses', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const studio = open();
+      (studio.patch as ReturnType<typeof vi.fn>).mockClear();
+      const section = letteringSection();
+      const group = within(section).getByRole('radiogroup', { name: 'Lettering style' });
+      const noir = within(group).getByRole('radio', { name: /Noir/ });
+      const page = () => document.querySelector<HTMLElement>('[data-trying]');
+      expect(page()).toBeNull();
+      fireEvent.pointerOver(noir, { pointerType: 'mouse' });
+      act(() => void vi.advanceTimersByTime(320));
+      expect(page()?.getAttribute('data-trying')).toBe('noir');
+      expect(studio.patch).not.toHaveBeenCalled();
+      fireEvent.pointerLeave(noir, { pointerType: 'mouse' });
+      expect(page()).toBeNull();
+      fireEvent.click(noir);
+      expect(studio.patch).toHaveBeenCalledWith(presetOps('noir'), { undo: true, ...LETTERING_STYLE_UNDO });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a translated edition: the styles are shown disabled with one line saying why', () => {

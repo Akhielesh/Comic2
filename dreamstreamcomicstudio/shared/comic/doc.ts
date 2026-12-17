@@ -21,6 +21,7 @@ import type { AssessedRating, ContentRating, SafetyCategory, SafetyStatus, Safet
 import type { PublishRequest, PublicationMirror } from './publication.js';
 import type { StudioMode } from './capabilities.js';
 import { isVoiceChoice, type VoiceChoice } from './voice.js';
+import { normalizeNoteQuiet, noteKeyOf, type NoteQuiet } from './noteQuiet.js';
 import { BASE_LETTERING_PRESET_IDS, DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
@@ -264,6 +265,22 @@ export interface VersionMeta {
    * GC-protected with its version.
    */
   paperless?: string;
+  /**
+   * VIS-2: a directed take (a panel redraw that drew the person's Panel sheet picks): the panels it drew and the
+   * vocabulary pick ids it carried. Server-written, never hashed; the Change card and the take's Undo read it.
+   */
+  change?: VersionChange;
+}
+/** VersionMeta.change (VIS-2; docs/features/direct.md § The Change card). */
+export interface VersionChange {
+  kind: 'direct';
+  panelIds?: string[];
+  picks?: string[];
+  /**
+   * What the drawing followed, per checkable pick (owner decision 15): written by the take's own page check (the v2
+   * check a directed redraw always runs), absent until it lands or when it could not read the panel.
+   */
+  followed?: { pick: string; words: string; result: 'yes' | 'close' | 'missed' }[];
 }
 /** Every VersionMeta key (asset replacement clears exactly these). */
 export const VERSION_META_KEYS: readonly (keyof VersionMeta)[] = [
@@ -271,7 +288,9 @@ export const VERSION_META_KEYS: readonly (keyof VersionMeta)[] = [
   // --- Ship 2 (K2a) ---
   'cuts', 'parts', 'anchorKeys',
   // --- Handmade Books ---
-  'paperless'
+  'paperless',
+  // --- VIS-2 ---
+  'change'
 ];
 
 export type RenderStatus = 'none' | 'queued' | 'rendering' | 'ready' | 'failed' | 'stale';
@@ -904,7 +923,31 @@ export interface Panel {
   frame?: PanelFrame;
   /** Per-panel art direction (lens, light, staging…). */
   direction?: PanelDirection;
+  /**
+   * VIS-1 (docs/features/direct.md): what the person chose for this panel in the Panel sheet (the camera, the light,
+   * who is in it and how they act). The Director and the writer keep these fields unless a turn names the panel
+   * (server/src/comic/direct/userSet.ts). Never hashed, not in parts, never published.
+   */
+  userSet?: PanelUserSet;
 }
+
+/** The parts of a panel the person set by hand (VIS-1). Only `true` is stored; an empty set is no set. */
+export interface PanelUserSet {
+  camera?: true;
+  mood?: true;
+  people?: true;
+}
+
+export const PANEL_USER_SET_KEYS = ['camera', 'mood', 'people'] as const;
+
+/** A well-formed PanelUserSet (only its three keys, only `true`), or undefined when nothing is set. */
+export const panelUserSetOf = (raw: unknown): PanelUserSet | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: PanelUserSet = {};
+  for (const k of PANEL_USER_SET_KEYS) if (o[k] === true) out[k] = true;
+  return Object.keys(out).length ? out : undefined;
+};
 
 /** A lettered balloon placed on a page (overlay lettering). Coordinates are page-normalized 0..1. */
 export interface Balloon {
@@ -1197,6 +1240,14 @@ export interface VersionParts {
   cont?: string;
   places?: Record<string, string>;
   props?: Record<string, string>;
+  /**
+   * VIS-1: everything the page's spec hash reads beyond its panels' own parts (panel order, layout, in-art lines, style,
+   * format and the drawn look: pageFrameOf), so a one-panel redraw makes the page current only when none of it moved.
+   * Absent on versions drawn before it was recorded (they keep their hash through a panel redraw).
+   */
+  page?: string;
+  /** VIS-1: per cast member on the page, the sheet the page was drawn with (a sheet drawn again is a page change). */
+  sheets?: Record<string, string>;
 }
 
 /** Book-wide consistency settings (doc.consistency). */
@@ -1461,6 +1512,11 @@ export interface Settings {
    * simpler", Settings); absent = Automatic. Balanced and Detailed win over a young creator's voice; Simple stays young.
    */
   voice?: VoiceChoice;
+  /**
+   * The Director's notes (dr-eye, shared/comic/noteQuiet.ts): review notes set aside, NOTICED lines snoozed ("Not
+   * now", until what they are about changes) and muted ("Don't mention again"). Absent on every older comic.
+   */
+  notes?: NoteQuiet;
 }
 
 export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read' | 'table_read';
@@ -1600,7 +1656,13 @@ export type OptionVisual =
   | { kind: 'image'; path: string; from: OptionImageFrom; projectId?: string }
   /** A published Studio Original's look (STY-5; shared/comic/originalStyles.ts): its picture and title; a tap adopts it
    *  for free (library_use original:<key>). */
-  | { kind: 'original'; key: string };
+  | { kind: 'original'; key: string }
+  // --- VIS-5 (docs/features/direct.md § The Director in pictures): a direction drawn by the Panel sheet's own glyphs,
+  //     ids from shared/comic/direct/vocab.ts only (direct/pictures.ts pictureVisualOf checks them). "Closer or wider?" ---
+  | { kind: 'shot'; shot: ShotType; angle?: import('./direct/vocab.js').AngleId }
+  | { kind: 'mood'; mood: import('./direct/vocab.js').MoodId }
+  | { kind: 'pose'; pose: import('./direct/vocab.js').PoseId }
+  | { kind: 'face'; face: import('./direct/vocab.js').FaceId };
 
 /** Where an 'image' option's picture lives. A Studio Original's look is its own visual ('original'), a preset's is 'preset'. */
 export type OptionImageFrom = 'comic' | 'image' | 'upload';
@@ -1904,7 +1966,36 @@ export type Card =
   // --- same hand on every page (STY-3): page 1 missed the drawings in Exactly; the run waits on the person ---
   | StyleCheckCard
   // Composed pages (LAY-1): what a layout tool changed, before and after, with Undo while the pages are unchanged.
-  | LayoutChangeCard;
+  | LayoutChangeCard
+  // VIS-5: a directed take the Director started landed (Before/After, Keep, Back to the earlier take, Try another).
+  | ChangeCard;
+
+/**
+ * "Panel 2 on page 3 redrawn" in the chat (VIS-5; docs/features/direct.md § The Director in pictures): a panel redraw the
+ * Director started from the person's words, drawn from their picks (VersionMeta.change). `path` is the take it speaks
+ * for and `parentPath` the drawing it replaced; the card shows Before/After only while the page still shows `path`.
+ * Ids and paths only: the card never stores a price (the take's own costUsd is read from the page).
+ */
+export interface ChangeCard {
+  type: 'change';
+  id: string;
+  pageId: string;
+  panelIds: string[];
+  path: string;
+  parentPath: string;
+}
+
+/** A stored change card, or undefined when malformed (dropped). */
+export const normalizeChangeCard = (v: unknown): ChangeCard | undefined => {
+  if (!isObject(v) || v.type !== 'change' || typeof v.id !== 'string' || !v.id || v.id.length > 80) return undefined;
+  const str = (x: unknown, max: number): string => (typeof x === 'string' && x && x.length <= max ? x : '');
+  const pageId = str(v.pageId, 120);
+  const path = str(v.path, 600);
+  const parentPath = str(v.parentPath, 600);
+  const panelIds = Array.isArray(v.panelIds) ? [...new Set(v.panelIds.filter((id): id is string => typeof id === 'string' && !!id && id.length <= 120))].slice(0, 9) : [];
+  if (!pageId || !path || !parentPath || !panelIds.length) return undefined;
+  return { type: 'change', id: v.id, pageId, panelIds, path, parentPath };
+};
 
 /** One page's layout as a layout change left it (numbers, catalog ids and the page's own row sentence). */
 export interface LayoutSnapshot {
@@ -1969,6 +2060,8 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'approve_gate', 'decline_gate', 'pick_style', 'plan_pages', 'approve_plan', 'patch', 'restore_render',
   'relayout_balloons', 'cancel', 'start_director_draft', 'take_over_director_draft', 'decline_draft_offer',
+  // --- dr-eye: the NOTICED line's Not now / Don't mention again (free) ---
+  'note_quiet',
   'fit_render', 'show_breakdown', 'use_preset', 'ref_crop',
   'publish', 'update_publication', 'unpublish', 'regenerate_link', 'decline_publish',
   'safety_recheck', 'swap_source_language', 'accept_translation_issue',
@@ -2040,6 +2133,12 @@ export interface Msg {
    * on replies that changed nothing.
    */
   receipt?: Receipt;
+  /**
+   * The key of the studio note this Director reply brought up (dr-eye, shared/comic/noticed.ts: its NOTICED line), with
+   * its "Not now" chips or without them (a reply that also asks something carries none): the Director does not bring
+   * it up again for a few messages. Absent on every other message.
+   */
+  noticed?: string;
 }
 
 export const DIRECTOR_DRAFT_IDEA_LIMIT = 200_000;
@@ -2924,13 +3023,15 @@ export const normalizeVersionParts = (raw: unknown): VersionParts | undefined =>
   }
   if (isHex6(raw.cont)) out.cont = raw.cont;
   if (isHex6(raw.context)) out.context = raw.context;
-  for (const k of ['places', 'props'] as const) {
+  if (isHex6(raw.page)) out.page = raw.page;
+  // The order parts.ts writes them in: panels, the cast's sheets, places, props (one budget).
+  for (const k of ['sheets', 'places', 'props'] as const) {
     const src = raw[k];
     if (!isObject(src)) continue;
     const rec: Record<string, string> = {};
     for (const [key, v] of Object.entries(src)) {
       if (budget <= 0) break;
-      const ok = k === 'places' ? !!safeId(key) : safeKey(key, PRO_PAGE_LIMITS.sceneNameChars);
+      const ok = k === 'props' ? safeKey(key, PRO_PAGE_LIMITS.sceneNameChars) : !!safeId(key);
       if (!ok || !isHex6(v)) continue;
       rec[key] = v;
       budget -= 1;
@@ -3110,6 +3211,12 @@ const normalizePanelShip2 = (panel: Panel): Panel => {
     const direction = normalizePanelDirection(panel.direction);
     if (direction) panel.direction = direction;
     else delete panel.direction;
+  }
+  // VIS-1: only when present (an older panel stays exactly as it was).
+  if (panel.userSet !== undefined) {
+    const userSet = panelUserSetOf(panel.userSet);
+    if (userSet) panel.userSet = userSet;
+    else delete panel.userSet;
   }
   return panel;
 };
@@ -3686,6 +3793,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       }
       if (stableStringify(next) !== stableStringify(card)) changed = true;
       out.push(next);
+    } else if (isObject(card) && (card as { type?: unknown }).type === 'change') {
+      const next = normalizeChangeCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'finishing') {
       const next = normalizeFinishingCard(card as Record<string, unknown>);
       if (!next) {
@@ -3731,6 +3846,7 @@ const normalizeMsg = (m: Msg): Msg => {
     if (receipt) msg.receipt = receipt;
     else delete msg.receipt;
   }
+  if (m.noticed !== undefined && !noteKeyOf(m.noticed)) delete msg.noticed;
   return msg;
 };
 
@@ -3867,6 +3983,11 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   doc.settings = { ...DEFAULT_SETTINGS, ...(input.settings || {}) }; // old docs get reviewFirstRender: true (intended)
   if (doc.settings.rating !== undefined && !CONTENT_RATING_SET.has(doc.settings.rating)) delete doc.settings.rating;
   if (doc.settings.voice !== undefined && !isVoiceChoice(doc.settings.voice)) delete doc.settings.voice;
+  if (doc.settings.notes !== undefined) {
+    const notes = normalizeNoteQuiet(doc.settings.notes);
+    if (notes) doc.settings.notes = notes;
+    else delete doc.settings.notes;
+  }
   const spend = (input.spend || {}) as Partial<Spend>;
   doc.spend = {
     totalUsd: typeof spend.totalUsd === 'number' ? spend.totalUsd : 0,
@@ -4473,6 +4594,21 @@ const pageSpecTuple = (doc: ComicDoc, page: Page): unknown[] => {
  * silently re-rendered. Key-order independent (F1).
  */
 export const pageSpecHash = (doc: ComicDoc, page: Page): string => hashString(stableStringify(pageSpecTuple(doc, page)));
+
+/**
+ * What pageSpecTuple reads beyond the panels' own parts (VIS-1; shared/comic/direct/redrawMeta.ts): `rest` is the panel
+ * order, the layout, the in-art lines, the style, the format and the drawn look; `sheets` is, per cast member on the
+ * page, the path of the sheet it is drawn from. The panels' fields and the cast's looks are left out: parts.ts records
+ * those per panel. Never hashed into the spec hash itself (parts.ts fingerprints it into VersionParts.page / .sheets).
+ */
+export const pageFrameOf = (doc: ComicDoc, page: Page): { rest: unknown[]; sheets: Record<string, string> } => {
+  const tuple = pageSpecTuple(doc, page);
+  const onPage = new Set(page.panels.flatMap((p) => p.castIds));
+  const sheets: Record<string, string> = {};
+  for (const c of doc.cast) if (onPage.has(c.id)) sheets[c.id] = c.sheet.asset?.path || '';
+  // [0] layout · [1] panels (parts) · [2] in-art lines · [3] cast (looks in parts, sheets above) · [4…] style and format.
+  return { rest: [page.panels.map((p) => p.id), tuple[0], tuple[2], ...tuple.slice(4)], sheets };
+};
 
 /** Pages whose current render no longer matches their spec. */
 export const isPageStale = (doc: ComicDoc, page: Page): boolean =>

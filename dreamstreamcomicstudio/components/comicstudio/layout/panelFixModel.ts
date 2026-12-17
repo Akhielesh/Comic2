@@ -15,8 +15,8 @@ import { canServeToOwner } from '../../../shared/comic/safety';
 
 /** The one fix a panel has in hand. */
 export interface PanelFixRun {
-  /** The chip it came from (its button keeps the busy look). */
-  fixId: QuickFixId;
+  /** The chip it came from (its button keeps the busy look); 'direct': the Panel sheet's "Redraw panel N" (VIS-1). */
+  fixId: QuickFixId | 'direct';
   /** The drawing the fix started from: Undo puts it back. */
   from: string;
   /** The price the chip showed (the quote the action carried). */
@@ -201,14 +201,26 @@ export function settlePanelFixRun(run: PanelFixRun, outcome: StudioActOutcome | 
 // ── The fix in hand, per comic, page and panel (while the studio stays open) ────────────────────────────────────────
 
 const runs = new Map<string, PanelFixRun>();
+/** Who shows a run (the Fix tab's chips and the Panel sheet's Redraw both speak for the same one, VIS-1). */
+const listeners = new Set<(key: string) => void>();
 
 export const panelFixKey = (docId: string, pageId: string, panelId: string): string => `${docId}/${pageId}/${panelId}`;
 
 export const panelFixRunOf = (key: string): PanelFixRun | null => runs.get(key) ?? null;
 
 export const rememberPanelFixRun = (key: string, run: PanelFixRun | null): void => {
+  if ((runs.get(key) ?? null) === run) return;
   if (run) runs.set(key, run);
   else runs.delete(key);
+  for (const listener of [...listeners]) listener(key);
+};
+
+/** Hear every change to a remembered run (the key that changed). Returns the unsubscribe. */
+export const subscribePanelFixRuns = (listener: (key: string) => void): (() => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 };
 
 /** Tests and the QA harness only. */

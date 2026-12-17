@@ -529,19 +529,27 @@ async function liveVerdict(
   return 'ok';
 }
 
-/** Remove a withheld page's public copies (pub/… object and its variants) from a live publication. */
-async function removePublishedCopy(c: SafetyCase, assets: AssetStore): Promise<number> {
+/**
+ * Remove a withheld page's public copies (pub/… object and its variants) from a live publication: 'none' when the page
+ * has none, 'removed', or 'failed' (logged; the copies may still be public, so nothing may say they were removed).
+ */
+async function removePublishedCopy(c: SafetyCase, assets: AssetStore): Promise<'none' | 'removed' | 'failed'> {
   const deps = safetyDeps();
   const pub = await deps.store.publicationByProject(c.projectId).catch(() => null);
   const snapshot = pub?.snapshot as ComicDoc | null | undefined;
-  if (!snapshot?.pages) return 0;
+  if (!snapshot?.pages) return 'none';
   const page = c.target.pageId ? snapshot.pages.find((p) => p.id === c.target.pageId) : c.target.page ? snapshot.pages[c.target.page - 1] : undefined;
   const asset = page?.render?.asset;
-  if (!asset?.path) return 0;
+  if (!asset?.path) return 'none';
   const paths = [asset.path, ...(asset.variants || []).map((v) => v.path)].filter((p) => typeof p === 'string' && p.startsWith('pub/'));
-  if (!paths.length) return 0;
-  await assets.remove(paths).catch((err) => logger.warn('comic_case_pub_remove_failed', { projectId: c.projectId, ...errorFacts(err) }));
-  return paths.length;
+  if (!paths.length) return 'none';
+  try {
+    await assets.remove(paths);
+    return 'removed';
+  } catch (err) {
+    logger.warn('comic_case_pub_remove_failed', { projectId: c.projectId, ...errorFacts(err) });
+    return 'failed';
+  }
 }
 
 /**
@@ -617,9 +625,10 @@ export async function resolveCase(
         if (live === 'ok') effects.push('verdict_x');
         if (q) effects.push('quarantined');
       }
-      const removed = await removePublishedCopy(c, assets);
-      if (removed) {
-        effects.push('public_copy_removed');
+      const copy = await removePublishedCopy(c, assets);
+      if (copy !== 'none') {
+        // Only a removal that happened is recorded; either way the comic is paused and its publication taken down.
+        effects.push(copy === 'removed' ? 'public_copy_removed' : 'public_copy_remove_failed');
         if (!info?.isForcedPrivate) {
           await deps.store.forcePrivate(c.projectId, 'moderator: a published page was withheld', actorId);
           effects.push('paused');

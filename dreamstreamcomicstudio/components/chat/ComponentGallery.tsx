@@ -1738,6 +1738,14 @@ const OriginalLooksShowcase = React.lazy(() => import('../comicstudio/style/Orig
 const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandGallery'));
 /** Page layouts: the Layout sheet (undrawn, drawn with Redraw's price, kids), the page family sheet and the layout card in chat (synthetic comic only). */
 const LayoutShowcase = React.lazy(() => import('../comicstudio/layout/LayoutGallery'));
+/** Effects and sound words (fn-effects): every tile of the Effects drawer, previewed on a synthetic drawn page (synthetic comic only). */
+const EffectsShowcase = React.lazy(() => import('../comicstudio/editor/assets/EffectsGallery'));
+/** Direct a panel (VIS-1): the Panel sheet's pictures for a planned panel, a drawn one that changed, and the big-picture variant (synthetic comic only). */
+const DirectShowcase = React.lazy(() => import('../comicstudio/layout/direct/DirectGallery'));
+/** Redraw your changes (VIS-2): the Redraw tray (one, many, drawing, kids) and the Change card's Before/After (synthetic comic only). */
+const RedrawShowcase = React.lazy(() => import('../comicstudio/layout/direct/RedrawGallery'));
+/** Review my comic (dr-eye): the Director's notes card, wide and at 320 px (synthetic notes only). */
+const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -1917,6 +1925,46 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the page layout demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the page layouts showcase" />}>
           <LayoutShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Effects and sound words: rain, snow, petals and sparkles; speed lines, focus lines, a burst and shock rings; sweat, hearts and anger marks; a torn-paper edge; and BOOM, WHOOSH, KRAK or your own word in the sound-effect looks. Each tile is the page’s own drawing with the effect on it; a tap puts it in the panel, free, with one Undo.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the effects demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the effects showcase" />}>
+          <EffectsShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Direct a panel: the camera (nine shots, six angles), the light (twelve moods) and each person’s face, pose, gaze and spot, all as pictures. Before a page is drawn every pick is a free change to the plan; after, the panel says it changed and offers to redraw only that panel at its price. Kids see three tabs of big pictures and a Magic row.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the Panel sheet demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Panel sheet showcase" />}>
+          <DirectShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Redraw your changes: changes to drawn panels wait in one tray, each a small redraw at its own price (a page redraw when that is cheaper), with Keep the old drawing for free. Redraw all asks for one Approve. A landed redraw shows Before and After, with a free way back to the earlier take.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the Redraw tray demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Redraw tray showcase" />}>
+          <RedrawShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Review my comic: the Director’s notes on the whole comic, from checks the studio already ran, for free. Each note shows where it is, offers a free fix where there is one, and asks the Director to look closer only when the person taps it.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the review demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the review showcase" />}>
+          <ReviewShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

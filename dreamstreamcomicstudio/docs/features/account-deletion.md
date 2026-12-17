@@ -112,7 +112,10 @@ recording progress in `purge_step`:
    publications, the account's lane `u/<id>/` in both art buckets (art, previews, reference and handmade photos, Image
    Studio pictures), the classic lane `<id>/` the browser writes in the public bucket (uploads and the profile photo,
    `services/db.ts` `clientUploadPath`), and the images held for a safety review, `q/<id>/` in the private bucket. A pass
-   that runs out of budget gives its lease back and the next one carries on. The R2 artwork backup deletes its copies
+   that runs out of budget gives its lease back and the next one carries on. A `pub/` folder that belongs to a Studio
+   Original is never drained, and while the Originals can't be read every `pub/` folder waits: the pass drains the
+   other folders, then fails like any failing pass below (`last_error` recorded, backed off, `account_purge_stuck` on
+   the sixth failure; [public-library.md](public-library.md#studio-originals) has the guard). The R2 artwork backup deletes its copies
    by its own retention (about 30 days after the source goes; photos within about a day;
    `docs/production/comic-artwork-backups.md`).
 3. **Connectors**: first the account's Sign in with Apple authorization is revoked (`revokeAppleSignIn`,

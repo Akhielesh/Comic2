@@ -195,7 +195,9 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   // preset picture that leads in their place says so itself (the earlier look's pictures made way for it).
   const kept = !unlead.length || art || hasArt ? '' : own ? ' Your drawings are kept in Style.' : " The earlier look's pictures stay in Style.";
   const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...(art || hasArt ? [] : unlead), ...cardOps, ...artOps, ...relead];
-  ctx.session.commit(ops, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user'), label: `Style: ${preset.name}` });
+  const commitOrigin = opts?.origin ?? (opts?.collectCard ? 'director' : 'user');
+  // VIS-2: a look the person picked is theirs to undo from the toast and Ctrl+Z (sent only when it undoes exactly).
+  ctx.session.commit(ops, { origin: commitOrigin, label: `Style: ${preset.name}`, ...(commitOrigin === 'user' ? { undo: true as const } : {}) });
   if (art) {
     void ctx.publishUrls([art.path, ...(art.variants || []).map((v) => v.path)]).catch(() => undefined);
     measureAfter(ctx, ops);

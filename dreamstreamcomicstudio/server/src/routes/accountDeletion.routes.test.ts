@@ -57,6 +57,7 @@ const deps: DeletionDeps = {
   renewal: { stop: async () => false, resume: async () => 'resumed', cancelAll: async () => 0 },
   connectors: { revokeAll: async () => 0 },
   apple: { revoke: async () => 'none' },
+  editionKeys: async () => new Set<string>(),
   now: () => Date.parse('2026-12-10T12:00:00.000Z')
 };
 

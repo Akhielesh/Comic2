@@ -26,7 +26,8 @@ the invented numbers and designs to review before the flip.
 
 **Release 4, dr-panelfix:** Fix one panel (§11). A drawn panel's quick fixes (hands, match the sheet, closer, brighter,
 an expression, say what's wrong) redraw only that panel in the same hand, with the cost stated, Undo and History. They
-are on the Pages board, in the page editor and through the Director. This is not behind the Pro switch: it is a paid
+are the Panel sheet's Fix tab on the Pages board (VIS-1, [direct.md](direct.md)), in the page editor and through the
+Director. This is not behind the Pro switch: it is a paid
 image step like an edit.
 
 **Release 4, LAY-3:** Layout mode (§12). In the page editor, beside Lettering and Mark up, in Easy and in Pro: drag the
@@ -67,6 +68,8 @@ rollout criteria: `docs/infrastructure/ENV_MATRIX.md`, "Comic Studio: Pro Edit".
 
 `PRO_EDIT_OPS_PATCHABLE` (`shared/comic/ops.ts`) is a code constant, `false`: the package that flips it does so after
 the PE-SERVER deploy (never in S2b; D1).
+`FX_LAYERS_PATCHABLE` (`shared/comic/ops.ts`, `true` since fn-effects) opens effect overlays and `blend` to every client
+ahead of the rest (§13).
 
 ## 2. The object model (`shared/comic/doc.ts`, all optional, never hashed)
 
@@ -425,31 +428,29 @@ copy of the page, a new version. The lettering stays exactly as it was, and Undo
 
 **Where.**
 
-- **Pages board:** a drawn page card has **Fix a panel** (ink, `aria-pressed`). It turns on a layer over the art with
-  one target per panel whose edges are checked (`PanelPickLayer`: a dashed outline and the panel number; keyboard users
-  land on the first target, Escape leaves). A tap opens that panel's quick fixes in a thin host (`PanelFixHost`,
-  `AdaptiveSheet`): a popover anchored to the panel on a tablet or a desktop, a bottom sheet on a phone. Clicks inside
-  the layer never open the editor. Panels without checked edges get no target, and one line says so: "Tap a panel to
-  fix it. Panel 3 can't be fixed on its own yet; open the page to mark an area there." (or "No panel here has checked
-  edges yet…" when none has). Compact cards (a phone's default two columns) have it too, with a short line that leaves
-  the art visible ("Tap a panel.", "Tap a panel. Panel 3: use Edit.", "No checked edges yet. Use Edit to mark an
-  area."); their fixes open in the bottom sheet. Escape on a target leaves pick mode with focus back on the **Fix a
-  panel** button.
-- **Page editor:** choosing a panel under **Where** shows the same quick fixes under the edit box, after "Mark an area
-  for a local edit", when that panel's edges are checked. Otherwise the scope line under **Where** gives
-  `panelEditBounds`'s reason once and no quick fixes show. A marked area stays a local edit (no quick fixes).
+- **Pages board:** a drawn page card has **Change a panel** (VIS-1; it was "Fix a panel"). It turns on a layer over
+  the art with a target on every panel (`PanelPickLayer`). A tap opens that panel's Panel sheet, and these quick fixes
+  are its **Fix** tab ([direct.md](direct.md)); the thin host that showed them alone (`PanelFixHost`) is gone. A panel
+  without checked edges can still be directed for free; its Fix tab gives `panelEditBounds`'s reason once, with **Open
+  the page** to mark an area there. Clicks inside the layer never open the editor, and Escape on a target leaves pick
+  mode with focus back on **Change a panel**. Compact cards (a phone's default two columns) have it too ("Tap a
+  panel."), with the sheet as a bottom sheet.
+- **Page editor:** choosing a panel under **Where** offers **Fix panel N** under the edit box, after "Mark an area
+  for a local edit", when that panel's edges are checked: it opens the Panel sheet on its Fix tab (VIS-1's one way into
+  a panel), where the quick fixes sit beside the panel's "Changed since drawn" bar and its Redraw panel N. Otherwise the
+  scope line under **Where** gives the reason once.
 - **Director:** "fix the hands in panel 2 on page 3" offers the `fix_panel` tool (Director group `layout`,
   `server/src/comic/tools/layout.ts`; its one `when` is a drawn page plus shared `PANEL_FIX_HINT_RE`). A fix the
   Director starts always waits for Approve (gate reason `redraw`): the card quotes it in the person's money words.
-- **The reader:** no entry here. A tap there turns the page; VIS-1's Panel sheet takes `PanelFixes` as its Fix tab
-  (never two sheets for one tap).
+- **The reader:** no entry here. A tap there turns the page. The owner's storyboard (planned pages) has "Direct this
+  panel" instead (VIS-1); a planned panel has nothing drawn to fix.
 
 **A page shown in its frames** (`artMode: 'panels'`: drawn into its layout's cells, or made editable). Each frame shows
 its panel's cut of the drawing, so a fix inside that cut is exactly what the frame shows. A panel there can be fixed
 when its cut is confirmed: the layout guide's cuts on a page that followed its cells (ok or loose; page-compositions.md
 § 11), or cuts the person confirmed. Its target on the board and its dashed outline in the editor sit on the frame the
-person sees (shared `panelShownBox`); the fix changes the cut. Each case that can't is refused in words, with "Mark an
-area" as the way: a shaped cell ("This panel is not rectangular."), a page whose guide said off or whose cuts need
+person sees (shared `panelShownBox`); the fix changes the cut. Each case that can't is refused in words (the Panel
+sheet's Fix tab and the editor's scope line; the panel can still be directed), with "Mark an area" as the way: a shaped cell ("This panel is not rectangular."), a page whose guide said off or whose cuts need
 review, a panel showing its own or a repositioned picture, and cuts the app only estimated, detected or read from the
 page check ("This panel's edges on the drawing aren't confirmed yet."). A page made editable keeps its cuts' source, so
 it is fixable when they were the person's or the guide's.
@@ -522,7 +523,9 @@ keeps its words but lets the doc say whether the fix still draws and lands.
    that rectangle of a copy of the page (`pasteIntoCut`, no feather) and saved lossless as a new version (origin
    `edit`, `parentPath` the drawing it started from).
 4. The balloons are left exactly as they were. The new version carries the frame geometry and shape at once
-   (`fixPanelMeta`): the parent's cuts, the parent's stored `aspect` (or none: never the crop's), and a pending report
+   (`fixPanelMeta`): the parent's cuts, the parent's stored `aspect` (or none: never the crop's), the parent's parts
+   with only this panel's entry made current when the redraw drew its plan (VIS-1's Redraw panel N; a fix that repairs
+   the drawing keeps the parent's entry, [direct.md § 5](direct.md#5-up-to-date-after-a-redraw)), and a pending report
    (shared `pendingPanelCheck`: the parent's frames and other panels' entries, first line "Panel 2 was redrawn and
    hasn't been checked yet. Run a page check to review it."). So panel edges measured only by the page check stay
    checked for the board's targets, the editor and a second tap. The page check then re-runs once (already in the
@@ -537,14 +540,15 @@ The fix's instruction is screened like an edit's (`routes/comic.ts actionInputTe
 
 - `layout/PanelFixes.test.tsx`: chips, price words (governed: no `$`), the tap and its quote, the typed field, gated,
   refused (the shape `act` resolves for the route's `refused`), failed, landed with Undo and History, undone, the
-  board's pick layer and host, Escape's focus, and a phone's compact card.
+  board's Change a panel layer and the Panel sheet's Fix tab, Escape's focus, and a phone's compact card.
 - `layout/panelFixModel.test.ts`: the pure states (landed while the page draws again, stopped while the sheet was
   closed, a finished fix never reading another panel's drawing as its own).
 - `board/PageEditor.test.tsx`: the editor block; a panel without checked edges says why once.
 - `shared/comic/panelEdit.test.ts` § a page shown in its frames: guide and user cuts fixable on rectangular cells, the
   target on the frame, and every refusal (a shaped cell, off or mismatched cuts, a repositioned or separate picture,
-  estimated, detected or vision cuts). `PanelFixes.test.tsx`: the board's targets on the frames.
-- `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0`.
+  estimated, detected or vision cuts). `PanelFixes.test.tsx`: the board's targets on the frames (checked on guide cuts;
+  every panel still gets a Change target, unchecked on estimated cuts, VIS-1).
+- `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0` (the Panel sheet opens on its Fix tab).
 - Server: `jobs.panelFix.test.ts` (with edges from the page check alone, a page with no stored shape, and a page shown in
   its frames: only that panel's pixels change, the page keeps its frames and the guide's cuts, and detected cuts are
   refused before any spend),
@@ -645,3 +649,115 @@ release slot, not by this package).
 **Left out on purpose:** dragging a panel's body to move it (arrows move it; a drag on a panel picks it, so a finger
 never shifts a panel by accident); free polygons beyond slants (catalog shapes stay catalog-only); a separate pinch zoom
 (the editor's stage zoom serves).
+
+## 13. Effects for everyone (fn-effects, release 5)
+
+Rain, snow, petals and sparkles; speed lines, focus lines, a burst and shock rings; sweat, hearts and anger marks; a
+torn-paper edge; and sound words (BOOM!, WHOOSH, KRAK!, or your own) — for everyone, Easy or Pro, by tap or by asking.
+Every one is a free software edit: nothing spends, nothing is redrawn, and a drawn page's spec hash does not move
+(overlays are never hashed; sound words are refused where the lettering is painted into the art, the one case lettering
+is hashed). One Undo each.
+
+**What is writable.** `FX_LAYERS_PATCHABLE` (`shared/comic/ops.ts`, `true`) opens two things the server refused before
+without `PRO_EDIT_OPS_PATCHABLE`: an effect overlay (`layer` kind `'effect'` + `fx`, every parameter inside its
+generator's schema, exactly as §5 checks it) and any known overlay's `blend` (VIS-2's light filters ride it). `opacity`
+0..1 was writable already. New limit `FX_LIMITS.effectsPerPage` (12): a new effect overlay, or a shape turned into one,
+past it is refused (409 LIMIT, "A page holds up to 12 effects — remove one first."); a page that already holds more keeps
+them and they still move, change and go. Library stickers and motion stay behind `PRO_EDIT_OPS_PATCHABLE` (and
+`COMIC_PRO_STICKERS` and the licence gate). Tests: `server/src/comic/sanitize/panels.effects.test.ts` (real switches),
+`panels.pro.test.ts` (holds the new switch off, so "off" still means the refusals from before PE-SERVER).
+
+**One catalogue** (`shared/comic/assets/effects.ts`, metadata only, read by the drawer and the Director): `EFFECT_TILES`
+(12 tiles in four rows: Weather, Action, Feelings, Border; each a registered generator, a seed and only the parameters it
+changes) and `SOUND_WORDS` (3, each in a base SFX face; `SOUND_FACES` = the SfxStylePicker's six). `effectTileOps` places a
+tile as ONE `layer` op: kind effect, the tile's name, a box in the panel (`fill` the panel, a `centre` box, a `mark` near
+its top; the box every renderer clips it to, `panelBoxesFor`), `clip` = the panel (kept in it); "Whole page" puts it over
+the page with no clip. The same tile again in the same place takes another seed. `soundWordOps` writes a `line` (kind
+sfx, the word, `sfxStylePatch(face)`) and its pinned `balloon` in the panel's upper middle. `tileOfLayer` / `effectNameOf`
+name a stored effect; `EFFECT_HINT_RE` is the Director's word list, built from the tiles' own names and words (plural
+or not: "a heart", "it rains", "snowfall"), less the everyday ones (`HINT_SKIPS`: "dramatic", "love", "fast"), plus the
+sounds as people type them (POW, BAM, CRASH, SPLASH, ZAP, …; never plural, "bangs" is hair). It is not re-exported from
+`assets/index.ts` (doc.ts imports that barrel).
+
+**The Effects drawer** (`components/comicstudio/editor/assets/`): `EffectsDrawer` (lazy; an AdaptiveSheet with `panel`:
+a bottom sheet on phones, a side sheet on touch tablets, a popover under its button on desktops; it closes on a phone once
+something lands, so the page and the new effect's handles are in view) around `EffectsPicker`:
+- **Where**: Panel 1…N and Whole page (radios). It opens on the panel asked for (VIS-1's "Add weather" passes
+  `panelId`), else the selected balloon's, else panel 1.
+- **Tiles**: 3 columns on phones, 4 wider, each a 44 px+ button whose picture is the page's own drawing cropped to the
+  place with the effect composed on it (`previewDocFor` → `composeScene` → `ComposeLayer`, the tree every renderer
+  draws; the effect drawings load once through compose's loader). Previews are still pictures, as effects print.
+- **Sound words**: BOOM!, WHOOSH, KRAK! in the comic's SFX font, the SfxStylePicker faces ("Sound word look": a face
+  picked applies to every word), and "Your own" (≤ 24 characters). Off, with the reason, where lettering is painted
+  into the art, in a translated edition (new lines start in the original) and on Whole page.
+- **On panel N**: the effects there by name, Select (its handles show) and Remove.
+- A tap: `studio.patch(ops, {undo: true, label: 'Add rain'})`, the new effect selected, a polite status line; the
+  footer reads `PRO_FREE_FOOTER`. No price, no colour beside anything.
+- The drawer has no scroller of its own: the sheet's body (or the popover's surface) scrolls it, so nothing is cut off at
+  the bottom sheet's half detent.
+- On a page effects can't go on (`effectsCanGoOn`: undrawn, being drawn, out of date, held back by the safety check, no
+  panels) every host shows why (`effectsPageNote`) in place of the tiles: the drawer, and the Pro Assets panel, which is
+  open on any page.
+
+**Where it opens**: the page editor's page actions, "Effects · Free" beside Layout and Page design (named by those words,
+no separate label), on a drawn page whose art the owner may see (`effectsCanGoOn` in `shared/comic/assets/effects.ts`,
+which the Director asks too; `board/EffectsEntry.tsx`, thin: the drawer loads when it opens, and only the catalogue's
+metadata ships with the editor), on the editor's "Where" panel. The drawer's controls hold still under reduced motion.
+In Pro (`COMIC_PRO_EDITOR_V2`), the assets part is ready: its panel (`AssetsPanel`, the same picker) is the dock's
+Assets tab and the 768 tablet's Assets drawer, and the "Effects & assets" coach tip shows.
+
+**Handles** (`editor/stage/OverlayHandles.tsx`, the first piece of PE-STAGE; lazy, so the transform engine stays out of
+the editor's first load): the selected overlay (`studio.selection.layerIds`) shows its box, a move area and four corner
+handles (44 px targets on touch) and a small bar (its name, Remove, Done). A drag previews live (the stage draws the
+preview doc) and lands as one `layer` op on release (`setBoxEdit`: clamped, a locked overlay refused, with a word why);
+Shift keeps the shape. A tap on the box that doesn't move (`TAP_SLOP_PX`, a finger's jitter is no move and no Undo entry)
+lets go of it, so the next tap reaches the balloons under it. Arrows nudge (the editor's overlay nudge); Delete or
+Backspace removes it from anywhere in the editor (the box rarely has focus: a tap on it keeps focus where it was, and the
+drawer selects without moving focus), never while typing or inside a sheet; Escape lets go of it first (the editor's
+step-back, after an open sheet takes its own Escape and before the editor closes). The bar sits above the box, else below
+it, else inside its top corner (a box as tall as the page, `overlayBarPlace`), and the page box lets the handles reach past
+its edge while they show (comics lettered in the art too), so Remove and Done are always on the page. The stage part
+itself stays not ready (no smart guides, carry or clipboard yet). Effects have no tap target of their own on the page
+(they fill panels and would swallow balloon taps): they are selected from the drawer's list or the Pro Layers panel.
+
+**The Director** (`server/src/comic/tools/effects.ts`, group `effects`, all FREE): `add_effect {pages, effect, panel?,
+whole_page?}` (weather without a panel goes in every panel of the page; the others take the panel named, a one-panel page
+needs none; undrawn pages, and pages whose art the safety check holds back, are named and left alone; an effect already
+there is kept; a refusal such as the 12-effect limit is said once, naming every place), `remove_effects {pages, panel?,
+effect?}` (a locked effect stays, named with how to unlock it, as the drawer and the handles keep it), `add_sound_word
+{page, panel?, word, look?}` (overlay lettering only; painted-in lettering needs a paid redraw, which is not this tool;
+like `add_effect`, a page not drawn yet or whose art the safety check holds back is named and left alone).
+Offered on a turn about effects or sound words (`EFFECT_HINT_RE`, also `GROUP_HINTS.effects`) when the book has a drawn
+page; the rule `EFFECTS_RULE` keeps them free and never a redraw, unless the person asks for the effect painted into the
+art itself (then the redraw is quoted as usual). Each commits through the conflict guard with origin director, so the
+work receipt words it ("Added rain"; weather spread over a page's panels "Added rain to 3 panels", "Removed rain from 3
+panels"; mixed effects counted, "Removed 2 effects"; a turn that swaps one for another says both,
+`shared/comic/receipt.ts`) with its own Undo. Summary line: "Effects: p1 panel 2 Rain, …".
+
+**Every renderer draws them already** (verified): the editor, board and owner reader (`ComicPageView` → `ComposedArt`),
+the immersive reader (`ReaderSlot`), print (`export/printView.ts`) and PNG / PDF / ZIP (`export/rasterize.ts`) compose
+overlays through `compose/pageNodes.ts` and wait for the lazy effect drawings; published snapshots keep `fx`, `clip`
+and `blend` (`publication/snapshot.ts publicLayers`).
+
+**Gallery and QA**: the Effects showcase in the component gallery (`EffectsGallery.tsx`: every tile and sound word on a
+synthetic drawn page, beside the page with what was added); the QA scene `effects` (`qa/app/scenes/effects.tsx`: the
+drawer open on panel 2, `state=selected` for the handles).
+
+**Tests**: `server/src/comic/sanitize/panels.effects.test.ts` (tiles, limits, round trips with the spec hash unchanged,
+sound words), `server/src/comic/tools/effects.test.ts` (the group golden: free, no spend or gate, words, receipt),
+`editor/assets/EffectsDrawer.test.tsx` (360 and 1024 px, the gallery holds every tile), `editor/stage/OverlayHandles.test.tsx`,
+`board/PageEditor.effects.test.tsx`, `qa/app/scenes/effects.test.tsx`.
+
+**Left out on purpose**: stickers (no catalogue yet; licence gate); per-effect sliders and rotation in the easy path (the
+Pro inspector owns parameters); a page tap target for unselected effects (above); animated previews (effects are still
+pictures in print).
+
+## 14. Bubbles try themselves on (VIS-5, release 5)
+
+The lettering style gallery can letter a real page (`PresetGallery sample`): each style drawn by the engine on that
+page's own lines and balloons over a small copy of its art, planned only once a tile has been in view. With
+`onPreview`, holding a tile (touch), resting on it (mouse) or holding Space tries the style with no op; a tap is one
+undoable `letter_style`. In the page editor the try-on re-letters the page being edited itself (letting go reverts; never
+in a translated edition, where the styles are disabled). The Panel sheet's Words tab shows it on its own copy of the
+page, as one sideways row of styles on phones, and adds per-speaker bubble shapes, text size and Move bubbles off faces
+(docs/features/direct.md § 11).

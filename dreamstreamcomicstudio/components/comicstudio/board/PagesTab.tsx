@@ -17,6 +17,7 @@
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
@@ -68,6 +69,8 @@ import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderO
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the pick layer and its quick fixes load on first use. */
 const PanelPickLayer = React.lazy(() => import('../layout/PanelPickLayer'));
+// VIS-2: the Redraw tray (lazy; it loads only once some page is drawn).
+const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
 // The Layout sheet (LAY-1, page-compositions.md): every layout this page can take, free; loads on first open.
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 // Drawn to the layout (LAY-2): the page's notice after a drawing into cells (loose / off); loads when a page has one.
@@ -273,14 +276,14 @@ export const PageCard: React.FC<{
     studio.openPage(page.id);
   };
   const scriptView = !compact && (status === 'planned' || status === 'empty' || (drawn && showScript));
-  // "Fix a panel": targets over the art, one tap opens that panel's quick fixes (any drawn, servable page card; on a
-  // phone's compact card the fixes open in the bottom sheet).
+  // "Change a panel" (VIS-1): a target over every panel of the art; one tap opens that panel's Panel sheet (camera, mood,
+  // people and the quick fixes; any drawn, servable page card; on a phone's compact card it opens as a bottom sheet).
   const [picking, setPicking] = useState(false);
   const canPick = drawn && !blocked && !waiting && !scriptView && page.panels.length > 0;
   // Open pick mode stays through a fix's drawing (its sheet says "Fixing panel 2"); it never starts on a busy page.
   const pickOn = picking && canPick;
   // Its own prefix: an id that starts with the card's would read as another page card (`[id^="board-page-card-"]`).
-  const pickToggleId = `fix-a-panel-${page.id}`;
+  const pickToggleId = `change-a-panel-${page.id}`;
   // Escape on a target: focus goes back to the toggle (still there: open pick mode keeps it) before the layer unmounts.
   const closePick = () => {
     document.getElementById(pickToggleId)?.focus({ preventScroll: true });
@@ -533,8 +536,8 @@ export const PageCard: React.FC<{
         {mismatch && <FitButton studio={studio} target={target} want={mismatch.want} disabled={busy} short={compact} />}
         {!compact && <VersionsButton studio={studio} target={target} label={`Page ${page.n}`} />}
         {canPick && (pickOn || !busy) && (
-          <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="fix-a-panel" aria-label={pickOn ? `Done fixing panels on page ${page.n}` : `Fix a panel on page ${page.n}`}>
-            {pickOn ? 'Done' : 'Fix a panel'}
+          <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="change-a-panel" aria-label={pickOn ? `Done changing panels on page ${page.n}` : `Change a panel on page ${page.n}`}>
+            {pickOn ? 'Done' : 'Change a panel'}
           </GhostButton>
         )}
         {editable && !compact && !scriptView && (
@@ -1014,6 +1017,9 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const pages = useMemo(() => sortedPages(doc), [doc]);
   // The open page-render approval's own targets, worked out once for every card.
   const gateTargets = useMemo(() => pageGateTargets(doc), [doc]);
+  // VIS-2: the Redraw tray's chunk loads only once a drawing is out of date or a directed take landed while it was open.
+  const takeLanded = studio.takeLanded;
+  const trayWork = useMemo(() => doc.pages.some((p) => trayMayShow(doc, p, takeLanded)), [doc, takeLanded]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [density, setDensityState] = useState<PagesDensity>(() => readDensity(ff.widthClass === 'compact' ? '2' : '1'));
   const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null } | null>(null);
@@ -1190,6 +1196,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       />
       <BookLayoutRow studio={studio} doc={doc} />
       <PageDesignRow studio={studio} doc={doc} />
+      {trayWork && (
+        <React.Suspense fallback={null}>
+          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} />
+        </React.Suspense>
+      )}
       {notice && (
         <p role="status" className="rounded-xl bg-[var(--ds-well)] px-3 py-2 text-[12px] text-[var(--ds-ink)]">
           {notice}

@@ -6,6 +6,11 @@ import { isPublishableOriginal, ORIGINAL_SLUGS } from '../../shared/comic/origin
 const endpoint = 'https://dreamstream-api.akhieleshsrirangam.workers.dev/api/internal/originals/';
 const audience = 'urn:dreamstream:originals-publisher';
 
+/** One line per book for the workflow log: its reader address and how many missing public files came back. */
+export const restoredLine = ({ url, restored }) =>
+  url + (restored ? ' (restored ' + restored + ' missing ' + (restored === 1 ? 'file' : 'files') + ')' : ' (no files missing)');
+
+/** Publishes, or for a live edition checks and restores, one book. Resolves to its reader URL and the restored count. */
 export async function publish(key, env = process.env, fetcher = fetch) {
   if (!isPublishableOriginal(key)) throw new Error('Select a Studio Original currently open for publication.');
   for (let poll = 0; poll < 100; poll++) {
@@ -24,10 +29,10 @@ export async function publish(key, env = process.env, fetcher = fetch) {
       throw new Error('Publishing ' + key + ' returned HTTP ' + reply.status + ' (' + code + ')');
     }
     const result = await reply.json();
-    if (result.state !== 'published' || result.slug !== ORIGINAL_SLUGS[key]) {
+    if (result.state !== 'published' || result.slug !== ORIGINAL_SLUGS[key] || !Number.isInteger(result.restored) || result.restored < 0) {
       throw new Error('Publishing ' + key + ' returned an incomplete result.');
     }
-    return 'https://comics.dreamstreamstudio.ai/c/' + result.slug;
+    return { url: 'https://comics.dreamstreamstudio.ai/c/' + result.slug, restored: result.restored };
   }
   throw new Error('Timed out waiting for ' + key);
 }
@@ -48,5 +53,5 @@ async function waitForRevision(revision) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await waitForRevision(process.env.GITHUB_SHA);
-  console.log(await publish(process.env.ORIGINAL_BOOK));
+  console.log(restoredLine(await publish(process.env.ORIGINAL_BOOK)));
 }

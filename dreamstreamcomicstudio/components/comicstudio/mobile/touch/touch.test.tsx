@@ -262,6 +262,62 @@ describe('TouchCanvas', () => {
     expect(Number(screen.getByRole('group', { name: 'Zoomable page' }).getAttribute('data-zoom'))).toBeGreaterThan(1);
   });
 
+  it('a quick two-finger tap reports 2 and three fingers report 3; the zoom stays where it was', () => {
+    const onFingerTap = vi.fn();
+    render(
+      <TouchCanvas onFingerTap={onFingerTap}>
+        <p data-testid="art">art</p>
+      </TouchCanvas>
+    );
+    const art = screen.getByTestId('art');
+    const canvas = screen.getByRole('group', { name: 'Zoomable page' });
+    fireEvent.pointerDown(art, { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' });
+    fireEvent.pointerDown(art, { pointerId: 2, clientX: 200, clientY: 200, pointerType: 'touch' });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 203, clientY: 202 });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 2 });
+    expect(onFingerTap).toHaveBeenCalledWith(2);
+    expect(canvas).toHaveAttribute('data-zoom', '1.00');
+    for (const id of [3, 4, 5]) fireEvent.pointerDown(art, { pointerId: id, clientX: 100 * id - 200, clientY: 100, pointerType: 'touch' });
+    for (const id of [3, 4, 5]) fireEvent.pointerUp(window, { pointerId: id });
+    expect(onFingerTap).toHaveBeenLastCalledWith(3);
+    expect(onFingerTap).toHaveBeenCalledTimes(2);
+  });
+
+  it('a pinch, a slow press or a preempted drag is never a finger tap', () => {
+    const onFingerTap = vi.fn();
+    const cancel = vi.fn();
+    render(
+      <TouchCanvas onFingerTap={onFingerTap}>
+        <Probe onCancel={cancel} />
+      </TouchCanvas>
+    );
+    const art = screen.getByTestId('art');
+    // A pinch: a finger travels past the touch slop.
+    fireEvent.pointerDown(screen.getByRole('group', { name: 'Zoomable page' }), { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' });
+    fireEvent.pointerDown(screen.getByRole('group', { name: 'Zoomable page' }), { pointerId: 2, clientX: 200, clientY: 200, pointerType: 'touch' });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 260, clientY: 260 });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 2 });
+    expect(onFingerTap).not.toHaveBeenCalled();
+    // A balloon drag the second finger cancelled: not a tap either.
+    fireEvent.pointerDown(art, { pointerId: 3, clientX: 100, clientY: 100, pointerType: 'touch' });
+    fireEvent.pointerDown(art, { pointerId: 4, clientX: 200, clientY: 200, pointerType: 'touch' });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(window, { pointerId: 3 });
+    fireEvent.pointerUp(window, { pointerId: 4 });
+    expect(onFingerTap).not.toHaveBeenCalled();
+    // Too slow: the fingers stay down past the tap window.
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValue(10_000);
+    fireEvent.pointerDown(screen.getByRole('group', { name: 'Zoomable page' }), { pointerId: 5, clientX: 100, clientY: 100, pointerType: 'touch' });
+    fireEvent.pointerDown(screen.getByRole('group', { name: 'Zoomable page' }), { pointerId: 6, clientX: 200, clientY: 200, pointerType: 'touch' });
+    now.mockReturnValue(10_600);
+    fireEvent.pointerUp(window, { pointerId: 5 });
+    fireEvent.pointerUp(window, { pointerId: 6 });
+    expect(onFingerTap).not.toHaveBeenCalled();
+  });
+
   it('keyboard + / − / 0 zoom while focused', () => {
     render(
       <TouchCanvas>

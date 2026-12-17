@@ -99,6 +99,7 @@ import {
   normalizePageLayer,
   normalizePanelCuts,
   normalizePanelDirection,
+  panelUserSetOf,
   normalizePanelFrame,
   normalizeScene,
   normalizeUnitBox,
@@ -363,7 +364,8 @@ type Quoted = { quotedUsd?: number };
 export type FixPanelMode = 'fix' | 'redraw' | 'draw' | 'extend';
 /** SPEND: one panel drawn again on the comic's locked model (one tier down) and put back into a copy of the page. */
 /** `safe`: draw it as the safer take (set by the server's screen on an adapt verdict, or the Director's tool). */
-export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean } & Quoted;
+/** `picks` (VIS-1): the Panel sheet's vocabulary pick ids for a redraw of the panel's plan changes (shared/comic/direct). */
+export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean; picks?: string[] } & Quoted;
 /** SPEND (text): directions, continuity and scenes for these pages (never story text). */
 export type EnrichPagesAction = { type: 'enrich_pages'; pageIds: string[] } & Quoted;
 /** Free: "Make panels editable". */
@@ -457,6 +459,9 @@ export type StudioAction =
   | { type: 'take_over_director_draft' }
   /** "Not now" on a draft_offer card: free, stamps the card, starts nothing. */
   | { type: 'decline_draft_offer'; cardId: string }
+  /** The Director's NOTICED line answered (dr-eye, shared/comic/noticed.ts): "Not now" (quiet until `hash` changes) or
+   *  "Don't mention again". Free; merges into settings.notes on the server, so a stale chip never undoes a newer answer. */
+  | { type: 'note_quiet'; key: string; hash?: string; how: 'snooze' | 'mute' }
   /** Skip on the "While it draws" card (fn-premiere): free, stamps the card skipped, changes nothing else. */
   | { type: 'skip_finishing'; cardId: string }
   /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
@@ -614,6 +619,15 @@ export const PRO_EDIT_OPS: readonly DocOp['op'][] = ['motion', 'page_motion'];
  * and computes their inverses (undo.ts), so the contract ships ahead of any writer.
  */
 export const PRO_EDIT_OPS_PATCHABLE = false;
+
+/**
+ * One-line switch (fn-effects, docs/features/pro-edit.md § Effects for everyone): effect overlays (`layer` kind
+ * 'effect' + `fx`, every parameter inside its generator's schema) and any known overlay's `blend` are client-writable
+ * for everyone, ahead of the rest of Pro Edit. The `layer` op itself was patchable already; this only lets the server
+ * sanitizer (server/src/comic/sanitize/panels.ts) accept those fields. Library stickers and motion stay behind
+ * PRO_EDIT_OPS_PATCHABLE. Off, the server refuses them exactly as before.
+ */
+export const FX_LAYERS_PATCHABLE = true;
 
 /** Ops a client may send in `patch` — free content edits: no spend, no renders, no billing, no new assets. */
 export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([
@@ -1934,6 +1948,8 @@ const applyPanelAdd = (doc: ComicDoc, op: Extract<DocOp, { op: 'panel_add' }>): 
   if (frame) panel.frame = frame;
   const direction = raw.direction === undefined ? undefined : normalizePanelDirection(raw.direction);
   if (direction) panel.direction = direction;
+  const userSet = raw.userSet === undefined ? undefined : panelUserSetOf(raw.userSet);
+  if (userSet) panel.userSet = userSet;
   const panels = page.panels.map((p) => (moved.size && p.lines.some((l) => moved.has(l.id)) ? { ...p, lines: p.lines.filter((l) => !moved.has(l.id)) } : p));
   panels.splice(clampInt(op.index ?? panels.length, 0, panels.length, panels.length), 0, panel);
   const nextPage: Page = { ...page, panels: renumberPanels(panels) };
@@ -2115,7 +2131,13 @@ const applyFinding = (doc: ComicDoc, op: Extract<DocOp, { op: 'finding' }>): Com
  *  (null clears it). Other keys merge exactly as before. */
 const mergePanelPatch = (panel: Panel, patch: Partial<Omit<Panel, 'lines'>>): Panel => {
   const merged = { ...panel, ...patch } as Panel;
-  if (!isObject(patch) || (!('frame' in patch) && !('direction' in patch))) return merged;
+  if (!isObject(patch) || (!('frame' in patch) && !('direction' in patch) && !('userSet' in patch))) return merged;
+  // VIS-1: what the person set by hand; null (an Undo back to nothing) or an empty set removes it.
+  if ('userSet' in patch) {
+    const userSet = panelUserSetOf(patch.userSet);
+    if (userSet) merged.userSet = userSet;
+    else delete merged.userSet;
+  }
   if ('frame' in patch) {
     if (panel.frame === undefined) delete merged.frame;
     else merged.frame = panel.frame;

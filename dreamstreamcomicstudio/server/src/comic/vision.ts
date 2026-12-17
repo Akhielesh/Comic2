@@ -507,11 +507,42 @@ export interface PreviousMarks {
   heads: SpeakerMark[];
 }
 
-/** analyzePageRender's v2 switch: present = COMIC_QC_V2 is on for this request. */
+/** analyzePageRender's v2 switch: present = COMIC_QC_V2 is on for this request, or the page is a directed redraw. */
 export interface QcV2Options {
   /** lastTrustedMarks(page): used when this reading's marks are untrusted (collapsed heads, an unreadable scale). */
   previousMarks?: PreviousMarks;
+  /**
+   * A directed redraw (owner decision 15: a panel redraw that drew the person's Panel sheet picks): the check also
+   * reads each panel's framing as drawn, so the Change card can say what was followed. Absent for every other check.
+   */
+  framing?: boolean;
 }
+
+/** The framing item (a directed redraw's check only): each panel's shot as drawn. */
+export const FRAMING_SHOTS = ['establishing', 'wide', 'full', 'medium', 'close_up', 'extreme_close_up', 'over_shoulder', 'insert', 'pov'] as const;
+const FRAMING_SCHEMA = { type: 'array', items: strict({ panel: { type: 'integer' }, shot: { type: 'string', enum: [...FRAMING_SHOTS] } }) };
+/** Output tokens the framing item may use per panel ({panel, shot} is about 10). */
+export const FRAMING_TOKENS_PER_PANEL = 14;
+/** The schema with the framing answer added. */
+export const withFramingItem = (schema: Record<string, unknown>): Record<string, unknown> =>
+  strict({ ...(schema as { properties: Record<string, unknown> }).properties, framing: FRAMING_SCHEMA });
+/** The framing rubric item, numbered after the last item the prompt lists (12 after a handmade or style item). */
+export const framingVisionRubric = (n: number): string =>
+  `${n}. framing: for each panel, {panel: n, shot: how close the camera is as drawn — establishing (the whole place, people small in it), wide (the setting fills the panel, whole figures small), full (whole bodies head to toe), medium (from the waist up), close_up (head and shoulders), extreme_close_up (only the eyes or one detail of a face), over_shoulder (past one person's shoulder), insert (one object, close) or pov (through a character's eyes)}. Judge the drawing, never the script.`;
+
+/** Framing entries from a reply: panels that exist, known shots, one per panel. */
+export const readFraming = (json: Record<string, unknown>, page: Pick<Page, 'panels'>): { panel: number; shot: (typeof FRAMING_SHOTS)[number] }[] => {
+  const panelNs = new Set(page.panels.map((p) => p.n));
+  const seen = new Set<number>();
+  const out: { panel: number; shot: (typeof FRAMING_SHOTS)[number] }[] = [];
+  for (const f of (Array.isArray(json.framing) ? json.framing : []).filter(isObject).slice(0, 40)) {
+    const panel = Number.isInteger(f.panel) && panelNs.has(f.panel as number) ? (f.panel as number) : undefined;
+    if (panel === undefined || seen.has(panel) || !(FRAMING_SHOTS as readonly string[]).includes(f.shot as string)) continue;
+    seen.add(panel);
+    out.push({ panel, shot: f.shot as (typeof FRAMING_SHOTS)[number] });
+  }
+  return out;
+};
 
 /** Compact rating anchors for the vision rubric (item 7); the IMAGE is rated, never the script. */
 const SAFETY_RUBRIC =
@@ -950,6 +981,8 @@ interface VisionReading {
   handmade?: ReturnType<typeof readHandmadeAnswer>;
   /** Your drawings lead: the answer about the best drawing (readStyleAnswer). */
   style?: ReturnType<typeof readStyleAnswer>;
+  /** A directed redraw's check: each panel's framing as drawn (readFraming). */
+  framing?: ReturnType<typeof readFraming>;
 }
 
 /** One character's acting as the check read it (v2). */
@@ -1577,7 +1610,17 @@ export async function analyzePageRender(args: {
    * for a samples-led comic that is not a handmade book (never beside `handmade`); the check answers `style`.
    */
   style?: { sample: string; inspired: boolean; elsewhere?: readonly TraitAxis[] };
-}): Promise<{ qc: CheckedQcReport; balloons: Balloon[]; costUsd?: number; model: string; safety?: SafetyVerdict; handmade?: ReturnType<typeof readHandmadeAnswer>; style?: ReturnType<typeof readStyleAnswer> }> {
+}): Promise<{
+  qc: CheckedQcReport;
+  balloons: Balloon[];
+  costUsd?: number;
+  model: string;
+  safety?: SafetyVerdict;
+  handmade?: ReturnType<typeof readHandmadeAnswer>;
+  style?: ReturnType<typeof readStyleAnswer>;
+  /** A directed redraw's check (qcV2.framing): each panel's framing and each character's acting as read (followed.ts). */
+  read?: { framing: ReturnType<typeof readFraming>; acting: { panel: number; castId: string; expression: string; gaze: string; facing?: (typeof QC_FACINGS)[number]; side?: QcSide }[] };
+}> {
   const { doc, page } = args;
   const v2 = !!args.qcV2;
   // One second image at most: a handmade book's cover wins (it never leads by samples here).
@@ -1610,33 +1653,38 @@ export async function analyzePageRender(args: {
   const drawnCount = page.panels.reduce((n, p) => n + new Set(p.castIds).size, 0);
   const v2Tokens = v2 ? QC_V2_TOKENS + drawnCount * QC_V2_TOKENS_PER_CHARACTER : 0;
 
+  // A directed redraw (owner decision 15): the framing item rides last, after any handmade or style item.
+  const framing = v2 && args.qcV2?.framing === true;
+  const baseSystem = args.handmade
+    ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`)
+    : styleSample
+      ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${styleVisionRubric(v2, styleSample.inspired, styleSample.elsewhere)}\n\nReply with JSON only`)
+      : visionSystemPrompt(doc, tag, v2);
+  const baseSchema = args.handmade
+    ? withHandmadeItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA)
+    : styleSample
+      ? withStyleItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA)
+      : v2
+        ? VISION_SCHEMA_V2
+        : VISION_SCHEMA;
   const result = await completeStructured<VisionReading | null>({
     llm: args.llm,
     role: 'vision',
-    system: args.handmade
-      ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`)
-      : styleSample
-        ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${styleVisionRubric(v2, styleSample.inspired, styleSample.elsewhere)}\n\nReply with JSON only`)
-        : visionSystemPrompt(doc, tag, v2),
+    system: framing ? baseSystem.replace('\n\nReply with JSON only', `\n${framingVisionRubric(args.handmade || styleSample ? 12 : 11)}\n\nReply with JSON only`) : baseSystem,
     user,
     schemaName: 'comic_page_check',
-    schema: args.handmade
-      ? withHandmadeItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA)
-      : styleSample
-        ? withStyleItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA)
-        : v2
-          ? VISION_SCHEMA_V2
-          : VISION_SCHEMA,
+    schema: framing ? withFramingItem(baseSchema) : baseSchema,
     validate: (json) => {
       const checked = normalizeVision(json, doc, page, overlay, v2);
       if (args.handmade && checked.value) checked.value.handmade = readHandmadeAnswer(json, args.handmade.cast);
       if (styleSample && checked.value) checked.value.style = readStyleAnswer(json);
+      if (framing && checked.value) checked.value.framing = readFraming(isObject(json) ? json : {}, page);
       return checked;
     },
     failure: "The page check didn't return a usable result.",
     fallback: () => null,
     temperature: 0.2,
-    maxTokens: Math.min(8_000, 2_200 + lineCount * 80 + page.panels.length * PANEL_CHECK_TOKENS + (overlay ? page.panels.length * 90 : 0) + v2Tokens + (args.handmade ? 260 : styleSample ? 200 : 0)),
+    maxTokens: Math.min(8_000, 2_200 + lineCount * 80 + page.panels.length * PANEL_CHECK_TOKENS + (overlay ? page.panels.length * 90 : 0) + v2Tokens + (args.handmade ? 260 : styleSample ? 200 : 0) + (framing ? page.panels.length * FRAMING_TOKENS_PER_PANEL : 0)),
     signal: args.signal
   });
   const checkedAt = Date.now();
@@ -1764,5 +1812,14 @@ export async function analyzePageRender(args: {
     ...(inscriptionNote ? { inscriptionNote } : {}),
     ...(inscribed.size ? { inscriptions: [...inscribed].slice(0, MAX_TEXT_FOUND) } : {})
   };
-  return { qc, balloons, ...cost, model: result.model, ...(safety ? { safety } : {}), ...(reading.handmade ? { handmade: reading.handmade } : {}), ...(reading.style ? { style: reading.style } : {}) };
+  return {
+    qc,
+    balloons,
+    ...cost,
+    model: result.model,
+    ...(safety ? { safety } : {}),
+    ...(reading.handmade ? { handmade: reading.handmade } : {}),
+    ...(reading.style ? { style: reading.style } : {}),
+    ...(framing ? { read: { framing: reading.framing ?? [], acting: reading.acting ?? [] } } : {})
+  };
 }

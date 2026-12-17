@@ -5,8 +5,7 @@
 // earlier take back, free) and History.
 //
 // One reusable, self-contained component (props: studio, pageId, panelId, byok, prices) in a lazy chunk: the page
-// editor shows it under its panel line, the Pages board in a thin sheet or popover (PanelFixHost). VIS-1's Panel sheet
-// takes it as its Fix tab. Prices in ink only (no colour on or beside a price or a control that spends); people on
+// editor shows it under its panel line, and VIS-1's Panel sheet (the board's "Change a panel") as its Fix tab. Prices in ink only (no colour on or beside a price or a control that spends); people on
 // DreamStream's allowance read a share of their usage, never dollars. No timers, no requests of its own: the studio's
 // doc says how the fix went (panelFixModel).
 
@@ -32,6 +31,7 @@ import {
   panelFixView,
   rememberPanelFixRun,
   settlePanelFixRun,
+  subscribePanelFixRuns,
   type PanelFixRun
 } from './panelFixModel';
 
@@ -88,6 +88,14 @@ export const PanelFixes: React.FC<PanelFixesProps> = ({ studio, pageId, panelId,
     const remembered = key ? panelFixRunOf(key) : null;
     runRef.current = remembered;
     setRunState(remembered);
+    // The same panel's run started elsewhere (the Panel sheet's Redraw, VIS-1) shows here too.
+    return subscribePanelFixRuns((changed) => {
+      if (changed !== key) return;
+      const now = panelFixRunOf(key);
+      if (now === runRef.current) return;
+      runRef.current = now;
+      setRunState(now);
+    });
   }, [key]);
   // The doc says how it went: landed, seen drawing, or done with (an Approve declined).
   useEffect(() => {
@@ -173,7 +181,7 @@ export const PanelFixes: React.FC<PanelFixesProps> = ({ studio, pageId, panelId,
   };
 
   const askInstruction = asking ? quickFixInstruction(asking.id, { name: nameOf(asking.castId), detail }) : null;
-  const pendingId: QuickFixId | null = (view.kind === 'fixing' || view.kind === 'gated') && run ? run.fixId : null;
+  const pendingId: QuickFixId | 'direct' | null = (view.kind === 'fixing' || view.kind === 'gated') && run ? run.fixId : null;
   const statusLine =
     view.kind === 'unavailable'
       ? view.line

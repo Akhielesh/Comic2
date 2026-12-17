@@ -110,6 +110,20 @@ export const hintPageId = (hint: StudioHint | null | undefined): string | undefi
 /** Optional quick-assign of one image attachment. */
 export type AttachmentTarget = RefOwner | { kind: 'new_character'; name: string; castKind?: CastKind } | null;
 
+/**
+ * VIS-2: an ops batch the person can undo although the server committed it: a free action they started (use_preset,
+ * relayout_balloons, fit_render) or a directed paid take landing. `label` names the Undo; `forward`/`inverse`, when
+ * given, are the exact client-patchable ops to replay (a fit or a take: render_use pairs), else the client inverts the
+ * batch's client-patchable ops itself. `note` is the notice's second sentence ("what was spent stays spent").
+ * Sent only when the undo is exact (shared/comic/undo.ts undoOfCommit).
+ */
+export interface OpsUndo {
+  label: string;
+  forward?: DocOp[];
+  inverse?: DocOp[];
+  note?: string;
+}
+
 export type StudioEvent =
   /**
    * First event: the doc revision the server started from. Client refetches if it is behind. `drafts` (an attach only,
@@ -118,7 +132,7 @@ export type StudioEvent =
    */
   | { type: 'hello'; rev: number; turnId: string; drafts?: Record<string, string> }
   /** Committed doc changes. `rev` is the revision AFTER applying them. origin: who caused it; label: undo text. */
-  | { type: 'ops'; rev: number; ops: DocOp[]; origin?: OpsOrigin; label?: string }
+  | { type: 'ops'; rev: number; ops: DocOp[]; origin?: OpsOrigin; label?: string; undo?: OpsUndo }
   /** Streaming assistant text for message `msgId` (append). */
   | { type: 'delta'; msgId: string; text: string }
   /** Agent / job activity for the live status line ("Drawing page 3…"). cost: tiny badge on the status line. source:

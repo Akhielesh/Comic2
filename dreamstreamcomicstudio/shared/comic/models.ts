@@ -544,6 +544,12 @@ export const QC_USD_PER_PAGE = 0.003;
  * more image in the same vision call, about 1,100 input tokens on the reading model: about $0.0005 a checked page.
  */
 export const HANDMADE_QC_EXTRA_USD = 0.0005;
+/**
+ * The longer page check on a directed redraw (owner decision 15; docs/features/direct.md § What was followed): a panel
+ * redraw that drew the person's Panel sheet picks always runs the v2 check (acting per character and each panel's
+ * framing), about 150–250 more output tokens on the reading model: about $0.0013 inside that redraw's quote.
+ */
+export const DIRECTED_CHECK_EXTRA_USD = 0.0013;
 /** Writer/director text spend for planning a page (strong model). */
 export const PLAN_USD_PER_PAGE = 0.012;
 /** Writer call that proposes style directions when render_style_options has none (provider cost; P2-AMEND —

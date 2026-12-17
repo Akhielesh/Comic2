@@ -37,6 +37,7 @@ import { styleCheckReadsSample } from './style/check.js';
 import { letteringAspect } from './lettering/layout.js';
 import {
   HANDMADE_QC_EXTRA_USD,
+  DIRECTED_CHECK_EXTRA_USD,
   PLATFORM_MARKUP,
   aspectMatches,
   estimateJobs,
@@ -137,6 +138,11 @@ export const handmadeQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): n
  */
 export const styleQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): number => handmadeQcExtraUsd(doc) || (styleCheckReadsSample(doc) ? HANDMADE_QC_EXTRA_USD : 0);
 
+/** Every checked image's extra check part: the style's (styleQcExtraUsd), plus the longer check of a directed redraw
+ *  (DIRECTED_CHECK_EXTRA_USD, owner decision 15). The client's quote and the server's re-quote both read this. */
+export const directedQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>, directed: boolean): number =>
+  styleQcExtraUsd(doc) + (directed ? DIRECTED_CHECK_EXTRA_USD : 0);
+
 /**
  * The estimate for image jobs on THIS comic's model (the user's PriceBook when given, else the registry list): with a
  * lock every kind (style swatches included) prices
@@ -147,10 +153,11 @@ export const styleQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): numb
 export function estimateDocJobs(
   doc: ComicDoc,
   jobs: { kind: ImageJobKind; count: number; label?: string }[],
-  opts: { byok: boolean; tier?: QualityTier; modelOverride?: string; lock?: ImageModelLock | null; prices?: PriceBook }
+  /** `directedCheck`: a panel redraw that draws the person's picks (its page check is the longer one: owner decision 15). */
+  opts: { byok: boolean; tier?: QualityTier; modelOverride?: string; lock?: ImageModelLock | null; prices?: PriceBook; directedCheck?: boolean }
 ): SpendEstimate {
   const lock = lockFor(doc, opts.lock);
-  const qcExtraUsd = styleQcExtraUsd(doc);
+  const qcExtraUsd = directedQcExtraUsd(doc, !!opts.directedCheck);
   return estimateJobs(jobs, opts.tier ?? doc.settings.quality, {
     override: opts.modelOverride ?? doc.settings.imageModelOverride,
     byok: opts.byok,
