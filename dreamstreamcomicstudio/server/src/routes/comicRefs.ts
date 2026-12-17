@@ -39,6 +39,7 @@ import { drawGuidesOn, styleSamplesCapsFromEnv, styleSamplesOn, type StudioCaps 
 import { PIN_LIMITS, type GuideRef, type Page, type PagePin } from '../../../shared/comic/doc.js';
 import { orphanGuides } from '../../../shared/comic/direct/pins.js';
 import { directEdit } from '../../../shared/comic/direct/ops.js';
+import { POSE_REFUSALS } from '../../../shared/comic/direct/pose/refusals.js';
 import { studioCapsFor } from '../comic/access.js';
 import { measureInBackground } from '../comic/style/measure.js';
 import { applyOps } from '../../../shared/comic/ops.js';
@@ -129,9 +130,9 @@ const POSE_PANEL_FULL = `A panel holds ${PIN_LIMITS.guidesPerPanel} drawings: re
 const POSE_GUIDES_OFF = 'Pose drawings aren’t on for your account yet. Pose the figure instead; its words always go.';
 /** A photo may show a pose only when it is of a figurine or another made thing (never a real person: likeness). */
 const FIGURINE_SUBJECTS: ReadonlySet<string> = new Set(['toy', 'robot', 'creature', 'animal', 'artwork', 'object']);
-export const POSE_PHOTO_OF_PERSON = 'That’s a photo of a person, so use a drawing or the figure.';
-export const POSE_PHOTO_OTHER = 'That’s a photo, so use a drawing, a figurine or the figure.';
-export const POSE_UNCHECKED = 'Couldn’t check that picture just now, so it wasn’t added. Try again, or pose the figure.';
+export const POSE_PHOTO_OF_PERSON = POSE_REFUSALS.person;
+export const POSE_PHOTO_OTHER = POSE_REFUSALS.photo;
+export const POSE_UNCHECKED = POSE_REFUSALS.unchecked;
 
 const lazy = <T>(make: () => T) => {
   let v: T | undefined;
@@ -426,7 +427,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         if (posing) {
           const photo = 'photo' in screened ? screened.photo : undefined;
           const subject = 'describe' in screened ? screened.describe?.subject : undefined;
-          if (photo === true && (subject === 'person' || !subject)) throw new StudioError('BAD_REQUEST', POSE_PHOTO_OF_PERSON, { status: 422 });
+          if (photo === true && (subject === 'person' || !subject)) throw new StudioError('PHOTO_OF_PERSON', POSE_PHOTO_OF_PERSON, { status: 422 });
           if (photo === true && !FIGURINE_SUBJECTS.has(subject)) throw new StudioError('BAD_REQUEST', POSE_PHOTO_OTHER, { status: 422 });
           if (photo !== true && photo !== false) throw new StudioError('NOT_AVAILABLE', POSE_UNCHECKED, { status: 503, retryable: true });
         }

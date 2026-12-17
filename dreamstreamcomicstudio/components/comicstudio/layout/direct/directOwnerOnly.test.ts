@@ -26,7 +26,10 @@ const ALLOWED = [
   'qa/app/scenes/direct.tsx',
   // VIS-3: Point and say (pins, their words, the sketch pad) on the owner's own page.
   'qa/app/scenes/pins.tsx',
-  'qa/app/scenes/redraw-tray.tsx'
+  'qa/app/scenes/redraw-tray.tsx',
+  // VIS-4: Draw it, Layout mode's lazy layout sketch (the owner's page editor only), and the pose scene.
+  'components/comicstudio/layout/LayoutMode.tsx',
+  'qa/app/scenes/pose.tsx'
 ];
 
 const READERS = [
@@ -59,6 +62,8 @@ describe('where the Panel sheet may load', () => {
       expect(src, reader).not.toMatch(/PanelSheet|DirectPanel/);
       // VIS-3: pins are the owner's working notes: no reader draws or reads them.
       expect(src, reader).not.toMatch(/PinLayer|PinComposer|SketchPad|\.pins\b/);
+      // VIS-4: the pose figure and the layout sketch are the owner's tools.
+      expect(src, reader).not.toMatch(/PoseFigure|PoseSheet|LayoutSketch|poseGuide/);
     }
   });
 });

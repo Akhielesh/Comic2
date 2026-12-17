@@ -2448,6 +2448,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                       onPreviewDoc={setLayoutPreview}
                       onLeave={leaveLayout}
                       onDockHeight={setLayoutPopDockH}
+                      {...(canLayout ? { onOpenLayouts: () => setLayoutOpen(true) } : {})}
                     />
                   </Suspense>
                 )}

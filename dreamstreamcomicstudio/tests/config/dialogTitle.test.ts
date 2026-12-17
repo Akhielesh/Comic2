@@ -68,7 +68,9 @@ const CENTRED: Record<string, 'DIALOG_TITLE' | 'DIALOG_TITLE_FROM_SM'> = {
   // The admin "New verification check" form, centred on the scrim.
   'components/VerificationCenter.tsx': 'DIALOG_TITLE',
   // Point and say's sketch pad (VIS-3): centred on the scrim; full screen on phones, the same title.
-  'components/comicstudio/layout/direct/SketchPad.tsx': 'DIALOG_TITLE'
+  'components/comicstudio/layout/direct/SketchPad.tsx': 'DIALOG_TITLE',
+  // Show it with a drawing's pose sheet (VIS-4): centred on the scrim; full screen on phones, the same title.
+  'components/comicstudio/layout/direct/PoseSheet.tsx': 'DIALOG_TITLE'
 };
 /** Modal (or modal-capable) surfaces that are not a centred dialog with a title, and why. */
 const NOT_CENTRED: Record<string, string> = {

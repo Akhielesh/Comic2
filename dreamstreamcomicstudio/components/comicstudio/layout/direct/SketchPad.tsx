@@ -16,6 +16,7 @@ import { Eraser, Undo2, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import type { Page, PagePin } from '../../../../shared/comic/doc';
 import { pageArtAspect, pinBox, pinNumber } from '../../../../shared/comic/direct/pins';
+import { POSE_REFUSALS } from '../../../../shared/comic/direct/pose/refusals';
 import { hasDrawing, STROKE_LIMITS, strokeWidth, tidyStroke, type Stroke, type StrokePoint } from '../../../../shared/comic/direct/sketch/strokes';
 import { DIALOG_TITLE, MUTED, OVERLAY, RADIUS_PANEL, SCRIM, Z } from '../../../chat/studioDesign';
 import { ModalPortal } from '../../../modals/ModalPortal';
@@ -32,7 +33,13 @@ const LINE = 0.012;
 export interface SketchPadProps {
   studio: StudioController;
   page: Page;
-  pin: PagePin;
+  /** VIS-3: the pin the doodle is for. */
+  pin?: PagePin;
+  /**
+   * VIS-4: or a person's pose in one panel ("Sketch a pose"): the pad shows the figure's square of that panel (`box`,
+   * page fractions) at 30% under the strokes, and the drawing is sent as their pose drawing (to=page&pose&cast).
+   */
+  pose?: { panelId: string; castId: string; name: string; box: { x: number; y: number; w: number; h: number } };
   /** The page's drawing, signed (shown faintly under the strokes). */
   imageUrl?: string;
   phone?: boolean;
@@ -96,7 +103,26 @@ export const refusalWords = (err: unknown): string => {
   return 'Couldn’t send the drawing. Check your connection and try again.';
 };
 
-export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUrl, phone = false, onClose, transport = xhrTransport, rasterize = rasterizeSketch }) => {
+/** VIS-4: the square a pose sketch traces (page fractions): the panel's figure square (its shorter side, centred). */
+export const poseTraceBox = (box: { x: number; y: number; w: number; h: number }, aspect: number): { x: number; y: number; w: number; h: number } => {
+  const wPx = box.w * aspect;
+  const side = Math.min(wPx, box.h);
+  const w = side / aspect;
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - side) / 2, w, h: side };
+};
+
+/** What a refused pose drawing says, by the route's answer (never raw error text). */
+export const poseRefusalWords = (err: unknown): string => {
+  if (err instanceof RefUploadError && err.status === 422 && err.code === 'PHOTO_OF_PERSON') return POSE_REFUSALS.person;
+  if (err instanceof RefUploadError && err.status === 422 && err.code === 'BAD_REQUEST') return POSE_REFUSALS.photo;
+  if (err instanceof RefUploadError && err.status === 503) return POSE_REFUSALS.unchecked;
+  if (err instanceof RefUploadError && err.status === 403) return 'Pose drawings aren’t on for your account yet. Pose the figure instead; its words always go.';
+  if (err instanceof RefUploadError && err.status === 409 && err.code === 'LIMIT') return 'This panel already holds two drawings: remove a pin’s drawing or another pose drawing first.';
+  if (err instanceof RefUploadError && err.status === 409) return 'That person is no longer in this panel. Add them again, then show their pose.';
+  return refusalWords(err);
+};
+
+export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, pose, imageUrl, phone = false, onClose, transport = xhrTransport, rasterize = rasterizeSketch }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [busy, setBusy] = useState(false);
@@ -107,8 +133,9 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
   const [side, setSide] = useState(320);
   const wrapRef = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
-  const n = pinNumber(page, pin.id) || 1;
-  const box = pinBox(pin, pageArtAspect(page));
+  const n = pin ? pinNumber(page, pin.id) || 1 : 1;
+  const box = pose ? poseTraceBox(pose.box, pageArtAspect(page)) : pin ? pinBox(pin, pageArtAspect(page)) : { x: 0, y: 0, w: 1, h: 1 };
+  const title = pose ? `Draw how ${pose.name} stands` : `Draw it · pin ${n}`;
 
   const cancel = useCallback(() => {
     abort.current?.abort();
@@ -239,15 +266,18 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
     abort.current = ac;
     let res: UploadResponse | null = null;
     try {
-      res = await transport({ projectId: studio.doc.id, blob, params: { to: { kind: 'page', id: page.id }, pin: pin.id, name: `pin-${n}-drawing.png` }, onProgress: () => undefined, signal: ac.signal });
+      const params = pose
+        ? { to: { kind: 'page' as const, id: page.id }, pose: { panelId: pose.panelId, castId: pose.castId }, name: 'pose-drawing.png' }
+        : { to: { kind: 'page' as const, id: page.id }, pin: pin?.id, name: `pin-${n}-drawing.png` };
+      res = await transport({ projectId: studio.doc.id, blob, params, onProgress: () => undefined, signal: ac.signal });
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       setBusy(false);
-      setError(refusalWords(err));
+      setError(pose ? poseRefusalWords(err) : refusalWords(err));
       return;
     }
     if (res?.ops?.length) scheduleRefresh(studio);
-    announce(`Drawing added to pin ${n}.`);
+    announce(pose ? `${pose.name}’s pose drawing added. It replaces the figure.` : `Drawing added to pin ${n}.`);
     onClose();
   };
 
@@ -275,14 +305,16 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
         >
           <div className="flex min-w-0 items-center gap-2">
             <h2 id="sketch-pad-title" className={cn('m-0 min-w-0 flex-1 truncate', DIALOG_TITLE)}>
-              Draw it · pin {n}
+              {title}
             </h2>
             <button type="button" aria-label="Close without sending" onClick={cancel} className="tap-target grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] coarse:h-11 coarse:w-11">
               <X className="h-4 w-4" aria-hidden />
             </button>
           </div>
           <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>
-            Draw roughly what goes here and its shape. It’s drawn properly in this page’s style; your lines are never copied. With a pen, fingers don’t draw.
+            {pose
+              ? `Draw how ${pose.name} stands: a stick figure is enough. Only the pose is copied, never your lines. With a pen, fingers don’t draw.`
+              : 'Draw roughly what goes here and its shape. It’s drawn properly in this page’s style; your lines are never copied. With a pen, fingers don’t draw.'}
           </p>
           <div ref={wrapRef} className={cn('relative min-h-0 w-full', phone ? 'flex-1' : 'aspect-square')}>
             <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-white" style={{ width: side, height: side }}>
@@ -291,7 +323,7 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
                 ref={canvasRef}
                 data-testid="sketch-canvas"
                 role="img"
-                aria-label={`Sketch pad for pin ${n}: draw with a finger, a pen or the mouse. ${strokes.length} ${strokes.length === 1 ? 'stroke' : 'strokes'} so far.`}
+                aria-label={`${pose ? `Sketch pad for ${pose.name}’s pose` : `Sketch pad for pin ${n}`}: draw with a finger, a pen or the mouse. ${strokes.length} ${strokes.length === 1 ? 'stroke' : 'strokes'} so far.`}
                 onPointerDown={onDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}
@@ -309,7 +341,7 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
             </GhostButton>
             <span className="flex-1" />
             <PrimaryButton className="coarse:min-h-11" disabled={!ready} busy={busy} onClick={() => void done()} data-testid="sketch-done">
-              Add to pin {n}
+              {pose ? 'Use this pose' : `Add to pin ${n}`}
             </PrimaryButton>
           </div>
           {error && (

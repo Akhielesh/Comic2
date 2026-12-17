@@ -3,8 +3,8 @@
 // stage (arrow keys move them) and what they hold. A contradiction lintDirections finds in this panel shows as one
 // quiet line with its free fix where one exists. The big-picture variant ("Faces") keeps the faces only.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { UserMinus, UserPlus } from 'lucide-react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ImageUp, PenLine, PersonStanding, UserMinus, UserPlus } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { castKindOf, type PanelCastDirection } from '../../../../shared/comic/doc';
 import { drawnCastIds, lintDirections } from '../../../../shared/comic/directions';
@@ -13,6 +13,20 @@ import { FOCUS_RING, MUTED, RADIUS_CONTROL } from '../../../chat/studioDesign';
 import { FaceGlyph, PoseGlyph } from '../../library/procedural/DirectGlyphs';
 import { GhostButton } from '../../board/ui';
 import { ChipRadios, NowBadge, QuietLine, SectionHeading, TileArt, TileGrid, type TabProps } from './tiles';
+import type { Box, Page, Panel, PoseGuide } from '../../../../shared/comic/doc';
+import { drawGuidesOn } from '../../../../shared/comic/capabilities';
+import { panelEditBounds } from '../../../../shared/comic/panelEdit';
+import { framesShown } from '../../../../shared/comic/editor/scene';
+import { pageArtAspect } from '../../../../shared/comic/direct/pins';
+import { packFigure, poseShapes, startFigure, unpackFigure, type Figure } from '../../../../shared/comic/direct/pose/skeleton';
+import { announce } from '../../../ds/announce';
+import { useFormFactor } from '../../mobile/useFormFactor';
+import { scheduleRefresh, xhrTransport, type UploadTransport } from '../../refs/useRefUpload';
+import type { StudioController } from '../../types';
+import { poseRefusalWords } from './SketchPad';
+
+const PoseSheetLazy = React.lazy(() => import('./PoseSheet'));
+const SketchPadLazy = React.lazy(() => import('./SketchPad'));
 
 type Pos = NonNullable<PanelCastDirection['pos']>;
 type Depth = NonNullable<PanelCastDirection['depth']>;
@@ -23,7 +37,37 @@ const ADD_SHOWN = 8;
 
 const PRESSED = 'aria-pressed:border-[var(--ds-ink)] aria-pressed:ring-1 aria-pressed:ring-[var(--ds-ink)] aria-checked:border-[var(--ds-ink)] aria-checked:ring-1 aria-checked:ring-[var(--ds-ink)]';
 
-export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, readOnly, apply }) => {
+/** VIS-4: where a panel sits on its page (page fractions): its checked box on a drawn page, else the planned frame. */
+export const panelBoxOn = (doc: Parameters<typeof framesShown>[0], page: Page, panel: Panel): Box | undefined => {
+  if (page.render.asset?.path) {
+    const b = panelEditBounds(page, panel.n);
+    if (b.ok) return b.box;
+  }
+  try {
+    return framesShown(doc, page).boxes[page.panels.findIndex((p) => p.id === panel.id)];
+  } catch {
+    return undefined;
+  }
+};
+
+/** A saved figure, small (the People tab's thumbnail of the pose). */
+export const FigureThumb: React.FC<{ guide: PoseGuide; size?: number }> = ({ guide, size = 36 }) => {
+  const figure = unpackFigure(guide);
+  if (!figure) return null;
+  const s = poseShapes(figure, { x: 0, y: 0, w: size, h: size });
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0 rounded-[var(--ds-radius-sm)] border border-[var(--ds-hairline)] bg-[var(--ds-surface)] text-[var(--ds-ink)]" data-testid="pose-thumb">
+      <g fill="none" stroke="currentColor" strokeWidth={Math.max(1.2, s.stroke * 0.8)} strokeLinecap="round">
+        {s.lines.map(([x1, y1, x2, y2], i) => (
+          <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} />
+        ))}
+        <circle cx={s.head.cx} cy={s.head.cy} r={s.head.r} />
+      </g>
+    </svg>
+  );
+};
+
+export const PeopleTab: React.FC<TabProps & { studio?: StudioController; transport?: UploadTransport }> = ({ doc, page, panel, profile, kid, readOnly, apply, studio, transport = xhrTransport }) => {
   const people = panel.castIds.map((id) => doc.cast.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
   const [who, setWho] = useState<string | null>(people[0]?.id ?? null);
   useEffect(() => {
@@ -39,10 +83,130 @@ export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
 
   const faceNow = faceIdOfWords(one.expression);
   const faceValue: FaceId | 'auto' | null = faceNow ?? (one.expression ? null : 'auto');
-  const poseNow = poseIdOfWords(one.pose);
-  const poseValue: PoseId | 'auto' | null = poseNow ?? (one.pose ? null : 'auto');
+  const poseNow = one.poseGuide ? undefined : poseIdOfWords(one.pose);
+  const poseValue: PoseId | 'auto' | null = poseNow ?? (one.pose || one.poseGuide ? null : 'auto');
+  // VIS-4: the pose figure, a pose sketch and a pose picture (the last two where COMIC_DRAW_GUIDES is on).
+  const ff = useFormFactor();
+  const [posing, setPosing] = useState(false);
+  const [sketching, setSketching] = useState(false);
+  const [pictureBusy, setPictureBusy] = useState(false);
+  const [poseNote, setPoseNote] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const uploadAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => uploadAbort.current?.abort(), []);
+  useEffect(() => setPoseNote(null), [who, panel.id]);
+  const guidesOn = !kid && drawGuidesOn(studio?.caps);
+  const box = useMemo(() => panelBoxOn(doc, page, panel), [doc, page, panel]);
+  const drawnUrl = studio && page.render.asset?.path ? studio.urlFor(page.render.asset, { width: 1024 }) : undefined;
+  const art = drawnUrl && box ? { url: drawnUrl, box, pageAspect: pageArtAspect(page) } : undefined;
+  const startPose: Figure | null = person ? startFigure(one.poseGuide, poseNow) : null;
+  const usePose = (figure: Figure, words: string) => {
+    if (!person) return;
+    setPosing(false);
+    apply({ kind: 'figure', castId: person.id, guide: packFigure(figure), words });
+  };
+  const onPicture = async (file: File | undefined) => {
+    if (!file || !person || !studio?.doc) return;
+    setPictureBusy(true);
+    setPoseNote(null);
+    const ac = new AbortController();
+    uploadAbort.current = ac;
+    try {
+      const res = await transport({ projectId: studio.doc.id, blob: file, params: { to: { kind: 'page', id: page.id }, pose: { panelId: panel.id, castId: person.id }, name: file.name }, onProgress: () => undefined, signal: ac.signal });
+      if (res?.ops?.length) scheduleRefresh(studio);
+      announce(`${person.name}’s pose picture added. It replaces the figure.`);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      const words = poseRefusalWords(err);
+      setPoseNote(words);
+      announce(words);
+    } finally {
+      if (uploadAbort.current === ac) setPictureBusy(false);
+    }
+  };
   const gazeNow = gazeIdOfWords(one.gaze);
   const lookAt = one.gaze && !gazeNow ? doc.cast.find((c) => c.name?.trim() && c.name.trim().toUpperCase() === one.gaze?.trim().toUpperCase())?.id : undefined;
+
+  const poseWays = person ? (
+    <div className="mt-2 min-w-0" data-testid="direct-pose-ways">
+      {one.poseGuide && (
+        <div className="mb-1.5 flex min-w-0 items-center gap-2" data-testid="direct-pose-now">
+          {one.poseGuide.j ? <FigureThumb guide={one.poseGuide} /> : <PenLine className="h-4 w-4 shrink-0 text-[var(--ds-muted)]" aria-hidden />}
+          <p className="m-0 min-w-0 flex-1 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+            {one.poseGuide.j ? `The figure: ${one.pose ?? ''}` : `From ${person.name}’s pose drawing`}
+          </p>
+        </div>
+      )}
+      <div role="group" aria-label={`Show how ${person.name} stands`} className="flex min-w-0 flex-wrap gap-1.5">
+        <GhostButton size={kid ? 'md' : 'sm'} className={kid ? 'min-h-[56px]' : 'coarse:min-h-11'} disabled={readOnly} onClick={() => setPosing(true)} data-testid="direct-pose-figure">
+          <PersonStanding className="h-3.5 w-3.5 shrink-0" aria-hidden /> {one.poseGuide?.j ? 'Change the figure' : 'Pose the figure'}
+        </GhostButton>
+        {guidesOn && (
+          <>
+            <GhostButton size="sm" className="coarse:min-h-11" disabled={readOnly || !box} onClick={() => setSketching(true)} data-testid="direct-pose-sketch">
+              <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden /> Sketch a pose
+            </GhostButton>
+            <GhostButton size="sm" className="coarse:min-h-11" disabled={readOnly} busy={pictureBusy} onClick={() => fileRef.current?.click()} data-testid="direct-pose-picture">
+              <ImageUp className="h-3.5 w-3.5 shrink-0" aria-hidden /> Pose from a picture
+            </GhostButton>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              data-testid="direct-pose-file"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                void onPicture(file);
+              }}
+            />
+          </>
+        )}
+        {one.poseGuide && (
+          <GhostButton size="sm" className="coarse:min-h-11" disabled={readOnly} onClick={() => apply({ kind: 'figure', castId: person.id, guide: null })} data-testid="direct-pose-clear">
+            Clear the pose
+          </GhostButton>
+        )}
+      </div>
+      {guidesOn && <QuietLine>A drawing or a figurine photo shows the pose. Never a photo of a real person.</QuietLine>}
+      {poseNote && (
+        <p role="alert" className="m-0 mt-1.5 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="direct-pose-note">
+          {poseNote}
+        </p>
+      )}
+      {posing && startPose && (
+        <Suspense fallback={null}>
+          <PoseSheetLazy
+            name={person.name}
+            panelN={panel.n}
+            start={startPose}
+            {...(art ? { art } : {})}
+            kids={kid}
+            coarse={ff.coarse}
+            phone={ff.widthClass === 'compact' || ff.heightClass === 'compact'}
+            onUse={usePose}
+            onClose={() => setPosing(false)}
+          />
+        </Suspense>
+      )}
+      {sketching && studio && box && (
+        <Suspense fallback={null}>
+          <SketchPadLazy
+            studio={studio}
+            page={page}
+            pose={{ panelId: panel.id, castId: person.id, name: person.name, box }}
+            {...(drawnUrl ? { imageUrl: drawnUrl } : {})}
+            phone={ff.widthClass === 'compact' || ff.heightClass === 'compact'}
+            transport={transport}
+            onClose={() => setSketching(false)}
+          />
+        </Suspense>
+      )}
+    </div>
+  ) : null;
 
   return (
     <div data-testid="direct-people">
@@ -88,6 +252,12 @@ export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
             ]}
           />
           {faceValue === null && <QuietLine>Now: {one.expression}</QuietLine>}
+          {kid && (
+            <>
+              <SectionHeading>{`${person.name}’s pose`}</SectionHeading>
+              {poseWays}
+            </>
+          )}
           {!kid && (
             <>
               <SectionHeading>Pose</SectionHeading>
@@ -102,7 +272,8 @@ export const PeopleTab: React.FC<TabProps> = ({ doc, page, panel, profile, kid, 
                   ...POSES.map((p) => ({ value: p.id, label: p.label, art: <TileArt><PoseGlyph pose={p.id} /></TileArt>, ...(p.id === poseNow ? { badge: <NowBadge /> } : {}), disabled: readOnly }))
                 ]}
               />
-              {poseValue === null && <QuietLine>Now: {one.pose}</QuietLine>}
+              {poseValue === null && !one.poseGuide && <QuietLine>Now: {one.pose}</QuietLine>}
+              {poseWays}
               <SectionHeading>Looking</SectionHeading>
               <ChipRadios<LookValue>
                 label={`Where ${person.name} looks`}

@@ -218,7 +218,7 @@ export const DirectPanel: React.FC<DirectPanelProps> = ({ studio, pageId, panelI
             <MoodTab {...tabProps} studio={studio} />
           </TabsContent>
           <TabsContent value="people">
-            <PeopleTab {...tabProps} />
+            <PeopleTab {...tabProps} studio={studio} />
           </TabsContent>
           {tabs.includes('words') && (
             <TabsContent value="words">

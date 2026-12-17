@@ -19,6 +19,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PenLine } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { ComicDoc, Page } from '../../../shared/comic/doc';
 import type { PriceBook } from '../../../shared/comic/modelLock';
@@ -62,7 +63,12 @@ export interface LayoutModeProps {
    * page re-fits above it and the bar never covers the panel or its handles; 0 when it is not docked.
    */
   onDockHeight?(px: number): void;
+  /** VIS-4: the big-picture variant's "Pick a look" (the Layout sheet's three big cards) instead of drawing. */
+  onOpenLayouts?(): void;
 }
+
+// VIS-4 (docs/features/page-compositions.md § Draw it): Draw my own layout, a lazy chunk opened from the bar.
+const LayoutSketchLazy = React.lazy(() => import('./direct/LayoutSketch'));
 
 type Preview = { r: EditOk; panelId?: string };
 
@@ -75,7 +81,7 @@ const spotStyle = (spot: PopoverSpot | null): React.CSSProperties => {
   return { left: spot.left, top: spot.top, maxHeight: spot.maxHeight };
 };
 
-export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId, onDockHeight }) => {
+export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId, onDockHeight, onOpenLayouts }) => {
   const doc = studio.doc;
   const { kids, drawn, compose, cellsPage } = view;
   const words = layoutWords(kids);
@@ -84,6 +90,8 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
   const [handle, setHandle] = useState<Handle | undefined>(undefined);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [notice, setNotice] = useState<string>('');
+  /** VIS-4: drawing the page's layout by hand (Draw it). */
+  const [sketching, setSketching] = useState(false);
   const layerRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement | null>(null);
   const [popAt, setPopAt] = useState<PopoverSpot | null>(null);
@@ -230,6 +238,18 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
       style={presentation === 'popover' && !docked ? spotStyle(popAt) : undefined}
     >
       <div className="flex min-w-0 flex-col gap-2">
+        {/* VIS-4: draw the page's panels by hand (the big-picture variant picks one of the Layout sheet's big cards). */}
+        {kids ? (
+          onOpenLayouts && (
+            <GhostButton size="sm" className="self-start coarse:min-h-11" disabled={!!waiting} onClick={onOpenLayouts} data-testid="layout-pick-look">
+              Pick a look
+            </GhostButton>
+          )
+        ) : (
+          <GhostButton size="sm" className="self-start coarse:min-h-11" disabled={!!waiting} onClick={() => setSketching(true)} data-testid="layout-draw-it">
+            <PenLine className="h-3.5 w-3.5" aria-hidden /> Draw it
+          </GhostButton>
+        )}
         {drawn && (
           <FitWord studio={studio} page={page} panelId={selectedId} previewBox={previewBox} kids={kids} cellsPage={cellsPage} byok={byok} prices={prices} />
         )}
@@ -247,6 +267,26 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
       </div>
     </FrameBar>
   );
+
+  if (sketching) {
+    return (
+      <div ref={layerRef} className="absolute inset-0" data-layout-mode="" data-testid="layout-mode">
+        <React.Suspense fallback={null}>
+          <LayoutSketchLazy
+            doc={doc}
+            page={page}
+            compose={compose}
+            presentation={docked ? 'dock' : presentation}
+            barHost={barHost}
+            onCommit={commit}
+            onDone={() => setSketching(false)}
+            {...(waiting ? { waiting } : {})}
+          />
+        </React.Suspense>
+        {typeof document !== 'undefined' && createPortal(<UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />, document.body)}
+      </div>
+    );
+  }
 
   return (
     <div ref={layerRef} className="absolute inset-0" data-layout-mode="" data-testid="layout-mode">

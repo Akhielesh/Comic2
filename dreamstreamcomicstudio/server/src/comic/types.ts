@@ -68,7 +68,9 @@ export type StudioErrorCode =
   /** 409: no director turn is reading the steer inbox; the client sends the note as a message when the turn ends. */
   | 'NOT_RUNNING'
   /** 409: STEER_LIMITS.inbox notes already wait or are being screened; the note stays in Up next. */
-  | 'BUSY';
+  | 'BUSY'
+  /** VIS-4, 422: a pose picture is a photo of a real person (likeness): a drawing, a figurine or the figure instead. */
+  | 'PHOTO_OF_PERSON';
 
 export class StudioError extends Error {
   readonly code: StudioErrorCode;

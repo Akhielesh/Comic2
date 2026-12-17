@@ -138,7 +138,9 @@ describe('a pose drawing (to=page:<id>&pose=<panelId>&cast=<castId>)', () => {
     const h = await harness(doc, { screen: verdict(true, 'person') });
     const res = await upload(h, posedQuery(doc).q);
     expect(res.status).toBe(422);
-    expect((await res.json()).error.message).toBe(POSE_PHOTO_OF_PERSON);
+    const body = await res.json();
+    expect(body.error.message).toBe(POSE_PHOTO_OF_PERSON);
+    expect(body.error.code).toBe('PHOTO_OF_PERSON');
     expect(refFiles(h)).toEqual([]);
     expect(h.doc().pages[0].guides).toBeUndefined();
   });
