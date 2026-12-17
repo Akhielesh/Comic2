@@ -376,15 +376,26 @@ Pins wait in the Redraw tray until they are drawn; where guide pictures are on, 
 **Dropping a pin** (`layout/direct/PinLayer.tsx`, lazy; owner-only, never in a reader):
 - "Point & say" replaces "Mark up" in the editor's mode row and on the phone toolbar (P toggles it on desktop; Esc leaves
   it). A tap on the art drops a numbered pin; dragging outward from the tap widens its circle. One finger draws it; a
-  second finger cancels it and pinches (the gesture arbiter's `pin` claim, preempted like Mark up's).
+  second finger cancels it and pinches (the gesture arbiter's `pin` claim, preempted like Mark up's). A tap on a
+  balloon (the lettering's own drawn outline, the one on top) drops no pin: the editor goes back to the lettering with
+  that balloon picked and its editor open, since its words, size and place change there for free.
 - Anywhere else on the art, a 500 ms hold that neither moves nor loses the gesture to a pan or a pinch drops one with
   fn-feel's lift (`feel('lift')`: the tick where vibration is allowed). A hold that starts on a balloon is the balloon's
   own (its menu). Right-click on the art offers "Pin a change here".
 - "Pin a spot" in the tools drops one in the middle of the page and focuses it, for the keyboard: the arrow keys move a
   pin (Shift: further), + and − resize it, Delete removes it, Enter opens its words. Each pin is a button a screen
   reader hears as "Pin 1, panel 2: make the hat red".
-- At most three pins a page (`PIN_LIMITS.perPage`); the fourth says so. Every change to the pins is one `page` op with
-  the whole list (`shared/comic/direct/pins.ts`), so each has its ordinary Undo.
+- At most three pins a page (`PIN_LIMITS.perPage`); the fourth says so ("A page holds 3 pins: send or remove one
+  first.") in Point & say's hint, under the greyed "Pin a spot", and when a tap, hold or right-click tries one. Every
+  change to the pins is one `page` op with the whole list (`shared/comic/direct/pins.ts`), so each has its ordinary
+  Undo; an Undo or Redo touches only the pins that edit changed, as the page holds them by then (`rebasePinOps` in the
+  studio's undo): a fix that landed since keeps its drawn pins gone.
+- A pin remembers the drawing it was placed on (`PagePin.on`). A panel fix or a page edit of that drawing keeps it
+  pointing there (the version names the drawing it was made from); a fresh drawing of the page, another take or an
+  earlier version leaves it "on an earlier drawing": dashed on the art, read so to a screen reader, counted in the
+  tools ("1 on an earlier drawing"), out of the tray and refused by the server until the person keeps it where it is
+  ("Keep it here · free" on its card) or moves it (moving or resizing a pin places it on the drawing on the page now,
+  and names the panel it is over).
 - Edit with AI's "Mark an area" and "Circle an object" keep the box and ellipse marks (the same mode, the area marker);
   the Pro rail's Mark up tool is the area marker too.
 
@@ -404,15 +415,25 @@ Bigger, New colour, Take away, Add a… While the person types, Send shows the r
   (the pins ride that one job), or "Fix 3 spots on page 1" (one `edit_page` across panels). Tapping it is the person's
   direct ask: it starts at once and states its cost; the server's balance check and a fresher price still stop it at
   Approve. "Add to Redraw · panel 2" keeps the pin waiting in the tray, for free.
+- **Camera and light words on drawn art** ("zoom in", "from below", "make it night") are the whole panel's, which a fix
+  of one spot can't change: the route stages them (`staged`). Either button first saves them to the panel's plan
+  exactly as the Panel sheet would (`directEdit`; free, one Undo; a light shows at once as its filter), and the price
+  is the panel's own redraw that draws them ("Redraw panel 2", or "Redraw in this light for real": `fix_panel` mode
+  'redraw' with its picks). The pin goes with them; when other words still need its spot ("zoom in and add a kite"),
+  it stays and rides that same redraw. A gutter pin has no panel to stage them on, so the Director takes those. Face
+  and pose words stay spot fixes: the pin says who.
 - **Ask the Director** — a question, words about the story or the book, or words the grammar can't place: an ordinary
   chat turn with the page and panel as its focus; the pin goes. Nothing is ever spent from here without a priced tap.
-A pin dropped on a balloon never opens the card: the balloon above the pins takes the tap (its own editor). Closing the
-card (Esc, ×) or moving to another pin keeps the words on the pin as they now read, cleared words included; Enter never
-spends (a redraw route saves the words for the tray). A panel's own redraw that also takes pins asks for each spot's
-change in the new take; a pins-only fix changes only the spots.
+A pin dropped on a balloon never opens the card: the balloon's own editor opens instead (above). Closing the card (Esc,
+×), moving to another pin, another page or closing the editor keeps the words on the pin as they now read, cleared
+words included (never for a pin that went meanwhile); Enter never spends (a redraw route saves the words for the tray).
+A panel's own redraw that also takes pins asks for each spot's change in the new take; a pins-only fix changes only the
+spots. When the page is redrawn whole first (below), the card says the pin waits for the new drawing.
 
-**Draw it** (`layout/direct/SketchPad.tsx`; only with caps.drawGuides, `COMIC_DRAW_GUIDES`, admins first): a sketch
-pad over the pin's part of the page (shown at 30%), full screen on phones. A finger, a pen or the mouse draws; once a
+**Draw it** (`layout/direct/SketchPad.tsx`; only with caps.drawGuides, `COMIC_DRAW_GUIDES`, admins first; the client
+keeps the server's literal `true` in `studioApi.ts` `asCaps`): a sketch pad over the pin's part of the page (shown at
+30%), full screen on phones. It is a modal dialog: the focus moves into it, Tab stays inside it, and closing gives the
+focus back to Draw it. A finger, a pen or the mouse draws; once a
 pen has drawn, fingers stop drawing (palm rejection), and two fingers never draw. Undo takes back a stroke; Clear starts
 again. Done rasterizes the strokes on the device — black on white, 1024 px, one PNG — and uploads only that picture
 through the refs route (`POST …/refs?to=page:<id>&pin=<pinId>`). The content screen applies; a refused doodle says why
@@ -420,7 +441,8 @@ in calm words and nothing is kept. Strokes (`shared/comic/direct/sketch/strokes.
 the same) never leave the device or enter the doc.
 
 **Data** (`shared/comic/doc.ts`; all optional, never hashed, never published, exported or shown in a reader):
-- `Page.pins?: PagePin[]` (`{id, x, y, r?, text ≤ 140, panelId?, guide?, heard?, at}`, ≤ 3). Normalized when present
+- `Page.pins?: PagePin[]` (`{id, x, y, r?, text ≤ 140, panelId?, guide?, heard?, on?, at}`, ≤ 3; `on` is the drawing
+  it was placed on). Normalized when present
   (`normalizePagePins`); a page without pins is exactly as before. A duplicated page starts without them.
 - `Page.guides?: GuideRef[]` (`RefAsset & {panelId?, guide: 'pose' | 'object'}`; ≤ 4 a page, ≤ 2 a panel). The page
   is a reference owner (`{kind: 'page', id}`, `page:<id>` in `refs.ts`): guides count toward the comic's photo cap, are
@@ -444,14 +466,20 @@ the same) never leave the device or enter the doc.
   lines, scribbles or red circles left in the art (`vision.ts` `GUIDE_MARKS_RUBRIC`, only for these jobs).
 - The doodle upload (`routes/comicRefs.ts`): `to=page:<id>&pin=<pinId>` needs caps.drawGuides (403 says to type
   instead), a pin on that page (409), room on the page (4) and in the panel (2, 409); then the normal upload pipeline
-  (magic bytes, content screen, private storage).
+  (magic bytes, content screen, private storage). Once the picture is stored, the pin, its page and their room are read
+  again, so the commit is built from the comic as it is then: a fix that landed meanwhile keeps its pins gone (a pin
+  that went is a 409, and the stored picture is removed).
+- Only pins that can be sent go to a fix (`pinIdsOn`, `sayingPins`): with words, and on the drawing on the page now.
 - `COMIC_DRAW_GUIDES` (off | admins | all; `capabilities.ts` `drawGuidesCapsFromEnv`, `access.ts`), production
   `admins` (api-proxy/wrangler.jsonc; `docs/infrastructure/ENV_MATRIX.md`). Off, pins, their words and the numbered
   spots keep working for everyone; only Draw it and the guide pictures wait.
 
 **The Redraw tray** (§10) lists pinned spots with words: all in one checkable panel, that panel's fix; in two or more
 panels (or a gutter, or an unchecked panel), one page edit; in a panel whose plan changed, inside that panel's redraw.
-Each pin item has "Remove the pins · free". A pin with no words waits on the page, not in the tray.
+Each pin item has "Remove the pins · free". A pin with no words, or on an earlier drawing, waits on the page, not in the
+tray. A page that is redrawn whole (a legacy drawing, a change beyond its panels, an unchecked panel, or three panels
+where the page is cheaper) lists no fix of its pins, which the new drawing would draw over: its item says its pins wait
+for the new drawing (`pinsWait`), and after it each pin is on an earlier drawing until it is kept or moved.
 
 **Gallery, QA, tests.** Gallery: "Point and say" (`layout/direct/PinGallery.tsx`: pins on the art, each route, kids, the
 tray, the sketch pad). QA: `?surface=app&scene=pins` (`&state=empty|one|two|guide`, `&who=allowance|kids`,
@@ -460,10 +488,13 @@ grammar, the router's golden of 300+ synthetic phrases × targets — free words
 to the Director — and the tray's pinned items), `server/src/comic/direct/vis3.server.test.ts` (the sanitizer, a pinned
 fix end to end with its spots, guide, record and landing, with guides off, without pins unchanged, the directed quote,
 the spots SVG golden and RTL numbering, the guide rule, never in a publication snapshot),
-`server/src/routes/comicRefs.pins.test.ts` (the doodle upload's flag, pin, caps, replacement and content screen),
-`layout/direct/PinComposer.test.tsx` (tap, drag, hold, right-click, keys, a second finger, every route, voice read-back,
-no dollars for governed people, kids, Draw it, the sketch pad's palm rejection and refusals, the tray, the Gallery and
-the QA scene), `layout/direct/directOwnerOnly.test.ts` (no reader imports pins), `tests/config/envMatrix.test.ts`.
+`server/src/routes/comicRefs.pins.test.ts` (the doodle upload's flag, pin, caps, replacement, content screen, and a fix
+landing while the picture is stored), `layout/direct/PinComposer.test.tsx` (tap, drag, hold, right-click, keys, a
+second finger, a balloon's tap, a full page, every route with camera and light staged on the plan, a pin on an earlier
+drawing, unsent words kept, voice read-back, no dollars for governed people, kids, Draw it, the sketch pad's focus, palm
+rejection and refusals, the tray, the Gallery and the QA scene), `board/PageEditor.pins.test.tsx` (the editor: a tap on
+a balloon opens it, the fourth pin's words, Draw it through the client's caps), `studioApi.v5.test.ts` (`asCaps` keeps
+`drawGuides`), `layout/direct/directOwnerOnly.test.ts` (no reader imports pins), `tests/config/envMatrix.test.ts`.
 
 **Left out on purpose (VIS-3):**
 - Pins and doodles on a whole-page redraw (`render_pages`, `planPageReferences`): a fresh page doesn't start from the

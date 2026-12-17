@@ -98,6 +98,7 @@ import {
 } from '../../shared/comic/doc';
 import { DEFAULT_CAPS, historyEnabled, liveQueueOn, steerOn, type StudioCaps } from '../../shared/comic/capabilities';
 import { getImageModel } from '../../shared/comic/models';
+import { rebasePinOps } from '../../shared/comic/direct/pins';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
 import type {
   BoardTab,
@@ -1248,7 +1249,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const doc = viewRef.current;
       if (!doc || !stateRef.current.base) return false;
       const api = undoRef.current;
-      const opsOf = (e: UndoEntry) => (dir === 'undo' ? e.inverse : e.forward);
+      // VIS-3: a pin edit carries the page's whole pin list; its step touches only the pins that edit changed, as the
+      // page holds them now (a fix that landed since keeps its pins gone).
+      const opsOf = (e: UndoEntry) => (dir === 'undo' ? rebasePinOps(doc, e.inverse, e.forward) : rebasePinOps(doc, e.forward, e.inverse));
       // Only an element: a handler passed straight to onClick hands its event here instead.
       const at = opts?.at instanceof Element ? opts.at : null;
       // An entry whose image is still drawing is not "gone": skipping it would silently drop it and

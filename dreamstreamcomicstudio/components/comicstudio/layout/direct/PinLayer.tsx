@@ -3,20 +3,23 @@
 //
 // Ways to drop a pin, all through the one onDrop:
 //   - Point & say on (the editor's mode): a tap drops a numbered pin; dragging outward from the tap widens its circle.
-//     One finger draws it; a second finger cancels it and pinches (TouchCanvas preempts it too).
+//     One finger draws it; a second finger cancels it and pinches (TouchCanvas preempts it too). A tap on a balloon is
+//     the balloon's (onBalloonAt opens its editor: its words, size and place change for free), never a pin.
 //   - anywhere on the art, Point & say off: a 500 ms hold (fn-feel's lift: the tick, where vibration is allowed) that
 //     neither moves nor loses the gesture to a pan or a pinch — never on a balloon, whose own hold opens its menu;
 //   - right-click on the art: "Pin a change here";
 //   - the editor's "Pin a spot" button (no gesture at all), then the arrow keys.
 // Each pin is a button: "Pin 1, panel 2: make the hat red". Selected, the arrow keys move it (Shift: further), + and −
-// resize it, Delete removes it, Enter opens its words. Pins are the owner's own notes: never in a reader.
+// resize it, Delete removes it, Enter opens its words. Pins are the owner's own notes: never in a reader. A pin left on
+// an earlier drawing of the page shows dashed until it is kept or moved. On a full page every way in still reaches
+// onDrop, so the editor says why no pin came.
 //
 // Chrome on the art uses ink and paper with the accent for the ring (no hue, no spark): a pin is not the comic's colour.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { cn } from '../../../../lib/utils';
 import type { Page, PagePin } from '../../../../shared/comic/doc';
-import { PIN_LIMITS, pageArtAspect, pinBox, pinLabel, pinRadius, pinsOf } from '../../../../shared/comic/direct/pins';
+import { PIN_LIMITS, pageArtAspect, pinBox, pinLabel, pinOnDrawing, pinRadius, pinsOf } from '../../../../shared/comic/direct/pins';
 import { FOCUS_RING, OVERLAY, RADIUS_CONTROL, Z } from '../../../chat/studioDesign';
 import { useGestureArbiter } from '../../mobile/touch/GestureArbiter';
 import { useZoom } from '../../mobile/touch/TouchCanvas';
@@ -51,6 +54,8 @@ export interface PinLayerProps {
   onRemove(id: string): void;
   /** Open the pin's words (Enter, or a tap on a selected pin). */
   onOpen(id: string): void;
+  /** A tap in Point & say landed on a balloon: true when the host opened that balloon instead (no pin drops). */
+  onBalloonAt?(x: number, y: number): boolean;
 }
 
 interface Draft {
@@ -59,7 +64,7 @@ interface Draft {
   r?: number;
 }
 
-export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selectedId, onSelect, onDrop, onChange, onRemove, onOpen }) => {
+export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selectedId, onSelect, onDrop, onChange, onRemove, onOpen, onBalloonAt }) => {
   const ref = useRef<HTMLDivElement>(null);
   const arbiter = useGestureArbiter();
   const zoom = useZoom();
@@ -70,8 +75,8 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
   const pins = pinsOf(page);
   const aspect = pageArtAspect(page);
   const full = pins.length >= PIN_LIMITS.perPage;
-  const latest = useRef({ enabled, active, full, onDrop });
-  latest.current = { enabled, active, full, onDrop };
+  const latest = useRef({ enabled, active, onDrop });
+  latest.current = { enabled, active, onDrop };
   useEffect(() => () => cleanup.current?.(), []);
 
   const pointOf = (clientX: number, clientY: number): { x: number; y: number } | null => {
@@ -109,7 +114,7 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
         stop();
         return;
       }
-      if (!l.enabled || l.active || l.full || (e.pointerType === 'mouse' && e.button !== 0) || ownGesture(e.target)) return;
+      if (!l.enabled || l.active || (e.pointerType === 'mouse' && e.button !== 0) || ownGesture(e.target)) return;
       stop();
       start = { id: e.pointerId, x: e.clientX, y: e.clientY };
       timer = setTimeout(() => {
@@ -131,7 +136,7 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     };
     const onContext = (e: MouseEvent) => {
       const l = latest.current;
-      if (!l.enabled || l.full || ownGesture(e.target)) return;
+      if (!l.enabled || ownGesture(e.target)) return;
       if (Date.now() - touchedAt < 1500) {
         e.preventDefault();
         return;
@@ -177,9 +182,9 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     };
   }, [menu]);
 
-  /** Point & say: a tap drops a pin; a drag outward widens it. */
+  /** Point & say: a tap drops a pin; a drag outward widens it. A balloon takes its own tap; a full page says so. */
   const onPointerDown = (e: React.PointerEvent) => {
-    if (!active || !ref.current || full) return;
+    if (!active || !ref.current) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if ((e.target as Element).closest?.('[data-pin]')) return;
     if (e.pointerType === 'touch' && e.isPrimary === false) {
@@ -193,6 +198,12 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     e.preventDefault();
     e.stopPropagation();
     cleanup.current?.();
+    if (onBalloonAt?.(at.x, at.y)) return;
+    if (full) {
+      // No fourth pin: the drop is refused with the words why (the editor shows and announces them).
+      onDrop(at.x, at.y);
+      return;
+    }
     const sx = e.clientX;
     const sy = e.clientY;
     let widened = false;
@@ -290,18 +301,25 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
       {pins.map((pin, i) => {
         const box = pinBox(pin, aspect);
         const selected = pin.id === selectedId;
+        // On an earlier drawing of the page: dashed and faint, until it is kept here or moved.
+        const earlier = !pinOnDrawing(page, pin);
         return (
           <React.Fragment key={pin.id}>
             <span
               aria-hidden
               data-testid="pin-ring"
-              className={cn('pointer-events-none absolute rounded-full border-2 border-[var(--ds-accent)] shadow-[0_0_0_1px_var(--ds-on-accent)]', selected ? 'bg-[var(--ds-accent-soft)]' : '')}
+              className={cn(
+                'pointer-events-none absolute rounded-full border-2 border-[var(--ds-accent)] shadow-[0_0_0_1px_var(--ds-on-accent)]',
+                earlier && 'border-dashed opacity-60',
+                selected ? 'bg-[var(--ds-accent-soft)]' : ''
+              )}
               style={ring(box)}
             />
             <button
               type="button"
               data-pin={pin.id}
               data-testid="pin"
+              data-earlier={earlier || undefined}
               aria-label={pinLabel(page, pin)}
               aria-pressed={selected}
               onPointerDown={(e) => e.stopPropagation()}
@@ -314,6 +332,7 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
               className={cn(
                 'pointer-events-auto absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-[var(--ds-on-accent)] bg-[var(--ds-accent)] text-[12px] font-semibold tabular-nums text-[var(--ds-on-accent)] shadow-[shadow:var(--ds-shadow-soft)]',
                 FOCUS_RING,
+                earlier && 'opacity-70',
                 selected && 'ring-2 ring-[var(--ds-ring)]'
               )}
               style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%`, width: 26 / scale, height: 26 / scale, fontSize: 12 / scale }}

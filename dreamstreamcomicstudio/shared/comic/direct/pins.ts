@@ -6,13 +6,18 @@
 // never hashed, never published, exported or shown in a reader (the publication snapshot copies page fields one by one).
 //
 // Every change to the pins is ONE `page` op carrying the whole list, so a pin's Undo is the studio's ordinary undo of
-// that op. Guides come and go only through the refs route (an upload adds one and points its pin at it) and the landing
-// of the redraw that drew them (pinsLandedOps), never a client ref op.
+// that op, made against the pins as they are by then (rebasePinOps: a fix that landed since keeps its pins gone). Guides
+// come and go only through the refs route (an upload adds one and points its pin at it) and the landing of the redraw
+// that drew them (pinsLandedOps), never a client ref op.
+//
+// A pin points at the drawing it was placed on (`on`). An edit of that drawing keeps it there; a fresh drawing, another
+// take or an earlier version leaves it on an earlier drawing (pinOnDrawing): it waits out of the tray, and is never sent,
+// until it is moved or kept where it is.
 //
 // Coordinates are fractions of the page's drawing (0..1, origin top-left); a pin's radius is a fraction of the page's
 // longer side, so a circle stays round on any page shape.
 
-import { newId, normalizePagePins, PIN_LIMITS, pinText, type Box, type ComicDoc, type GuideRef, type Page, type PagePin } from '../doc.js';
+import { newId, normalizePagePins, PIN_LIMITS, pinText, type Box, type ComicDoc, type GuideRef, type Page, type PagePin, type VersionOrigin } from '../doc.js';
 import { canServeToOwner } from '../safety.js';
 import type { DocOp } from '../ops.js';
 import { panelAtPoint, panelBoxesFor } from '../pageGeometry.js';
@@ -59,12 +64,34 @@ export const panelIdAt = (doc: Pick<ComicDoc, 'format'>, page: Page, x: number, 
 /** 1-based number of a pin on its page (the order it was dropped in), or 0. */
 export const pinNumber = (page: Pick<Page, 'pins'>, pinId: string): number => pinsOf(page).findIndex((p) => p.id === pinId) + 1;
 
+/**
+ * The pin points at the drawing on the page now: the one it was placed on, or an edit of it (a panel fix or a page edit
+ * changes only part of it; its version names the drawing it was made from). A fresh drawing, another take or an earlier
+ * version leaves it on an earlier drawing. A pin with no record of its drawing is taken as current.
+ */
+export const pinOnDrawing = (page: Partial<Pick<Page, 'render'>>, pin: Pick<PagePin, 'on'>): boolean => {
+  const r = page.render;
+  if (!pin.on || !r) return true;
+  let cur: { path?: string; origin?: VersionOrigin; parentPath?: string } | undefined = { path: r.asset?.path, origin: r.origin, parentPath: r.parentPath };
+  for (let i = 0; cur && i < 32; i += 1) {
+    if (cur.path === pin.on) return true;
+    if (cur.origin !== 'edit' || !cur.parentPath || cur.parentPath === cur.path) return false;
+    const parent: string = cur.parentPath;
+    const v = r.history.find((h) => h.path === parent);
+    cur = v ? { path: v.path, origin: v.origin, parentPath: v.parentPath } : { path: parent };
+  }
+  return false;
+};
+
+/** What a pin on an earlier drawing says (the composer, the editor's count, its label). */
+export const PIN_EARLIER = 'Placed on an earlier drawing of this page';
+
 /** "Pin 1, panel 2: make the hat red" (what a screen reader hears for a pin; nothing said yet reads so). */
-export const pinLabel = (page: Pick<Page, 'pins' | 'panels'>, pin: PagePin): string => {
+export const pinLabel = (page: Pick<Page, 'pins' | 'panels'> & Partial<Pick<Page, 'render'>>, pin: PagePin): string => {
   const n = pinNumber(page, pin.id) || 1;
   const panel = pin.panelId ? page.panels.find((p) => p.id === pin.panelId) : undefined;
   const where = panel ? `, panel ${panel.n}` : '';
-  return `Pin ${n}${where}: ${pin.text || 'nothing said yet'}`;
+  return `Pin ${n}${where}: ${pin.text || 'nothing said yet'}${pinOnDrawing(page, pin) ? '' : ` (${PIN_EARLIER.toLowerCase()})`}`;
 };
 
 /** A pin refused, in words, or its ops. */
@@ -74,13 +101,14 @@ export const PIN_FULL = `A page holds ${PIN_LIMITS.perPage} pins: send or remove
 
 const pinsOp = (page: Pick<Page, 'id'>, pins: PagePin[]): DocOp => ({ op: 'page', id: page.id, patch: { pins: pins.length ? pins : (null as unknown as undefined) } });
 
-/** A new pin (not yet on the page): its id, centre, the panel under it, and the time. */
+/** A new pin (not yet on the page): its id, centre, the panel under it, the drawing it is on, and the time. */
 export const newPin = (doc: Pick<ComicDoc, 'format'>, page: Page, x: number, y: number, opts: { r?: number; now?: number; id?: string } = {}): PagePin => {
   const cx = round4(clamp01(x));
   const cy = round4(clamp01(y));
   const panelId = panelIdAt(doc, page, cx, cy);
   const r = typeof opts.r === 'number' && Number.isFinite(opts.r) ? round4(Math.min(PIN_LIMITS.maxR, Math.max(PIN_LIMITS.minR, opts.r))) : undefined;
-  return { id: opts.id ?? newId('pin'), x: cx, y: cy, ...(r !== undefined && r !== PIN_LIMITS.defaultR ? { r } : {}), text: '', ...(panelId ? { panelId } : {}), at: opts.now ?? Date.now() };
+  const on = page.render.asset?.path;
+  return { id: opts.id ?? newId('pin'), x: cx, y: cy, ...(r !== undefined && r !== PIN_LIMITS.defaultR ? { r } : {}), text: '', ...(panelId ? { panelId } : {}), ...(on ? { on } : {}), at: opts.now ?? Date.now() };
 };
 
 /** Add a pin to the page (refused past PIN_LIMITS.perPage). */
@@ -92,17 +120,29 @@ export function addPinOps(page: Page, pin: PagePin): PinEdit {
   return { ok: true, ops: [pinsOp(page, next)], label: `Pin ${next.length} on page ${page.n}` };
 }
 
-/** Change a pin (its words, place, size, panel or doodle). Refused when the pin is gone or nothing changes. */
+/**
+ * Change a pin (its words, place, size, panel or doodle). Moving or resizing it places it on the drawing on the page now.
+ * Refused when the pin is gone or nothing changes.
+ */
 export function updatePinOps(page: Page, pinId: string, patch: Partial<Omit<PagePin, 'id' | 'at'>>, label?: string): PinEdit {
   const pins = pinsOf(page);
   const at = pins.findIndex((p) => p.id === pinId);
   if (at < 0) return { ok: false, reason: 'That pin is no longer on the page.' };
-  const merged: PagePin = { ...pins[at], ...patch, ...(patch.text !== undefined ? { text: pinText(patch.text) } : {}) };
+  const placed = patch.x !== undefined || patch.y !== undefined || patch.r !== undefined;
+  const drawing = page.render.asset?.path;
+  const merged: PagePin = { ...pins[at], ...patch, ...(patch.text !== undefined ? { text: pinText(patch.text) } : {}), ...(placed && drawing ? { on: drawing } : {}) };
   for (const k of Object.keys(merged) as (keyof PagePin)[]) if (merged[k] === undefined) delete merged[k];
   const next = normalizePagePins(pins.map((p, i) => (i === at ? merged : p)), page.panels.map((p) => p.id)) ?? [];
   if (JSON.stringify(next) === JSON.stringify(pins)) return { ok: false, reason: 'Nothing changed.' };
   return { ok: true, ops: [pinsOp(page, next)], label: label ?? `Pin ${at + 1} on page ${page.n}` };
 }
+
+/** Keep a pin from an earlier drawing where it is: it now points at the drawing on the page (free, one Undo). */
+export const keepPinHereOps = (page: Page, pinId: string): PinEdit => {
+  const drawing = page.render.asset?.path;
+  if (!drawing) return { ok: false, reason: 'This page has no drawing yet.' };
+  return updatePinOps(page, pinId, { on: drawing }, `Keep pin ${pinNumber(page, pinId) || 1} here`);
+};
 
 /** Remove pins (their doodles stay until the page's next doodle or redraw tidies them). */
 export function removePinOps(page: Page, pinIds: readonly string[]): PinEdit {
@@ -136,9 +176,9 @@ export function pinsLandedOps(page: Page, pinIds: readonly string[]): DocOp[] {
   return [pinsOp(page, next), ...drop.map((g): DocOp => ({ op: 'ref_remove', owner: { kind: 'page', id: page.id }, path: g.path }))];
 }
 
-/** Pins with words (a pin nobody said anything for is never sent). */
-export const sayingPins = (page: Pick<Page, 'pins'>, pinIds?: readonly string[]): PagePin[] =>
-  pinsOf(page).filter((p) => !!p.text && (!pinIds || pinIds.includes(p.id)));
+/** Pins that can be sent: with words (a pin nobody said anything for never is) and on the drawing on the page now. */
+export const sayingPins = (page: Pick<Page, 'pins' | 'render'>, pinIds?: readonly string[]): PagePin[] =>
+  pinsOf(page).filter((p) => !!p.text && (!pinIds || pinIds.includes(p.id)) && pinOnDrawing(page, p));
 
 /** One numbered spot to outline on the page (the server's outlineSpots draws these). */
 export interface Spot {
@@ -192,8 +232,8 @@ export const pinsRegion = (page: Pick<Page, 'pins' | 'render'>, pinIds: readonly
   return { x: round4(x0), y: round4(y0), w: round4(x1 - x0), h: round4(y1 - y0) };
 };
 
-/** Pin ids kept from untrusted input: ids of pins with words on this page, each once. */
-export const pinIdsOn = (page: Pick<Page, 'pins'>, raw: unknown): string[] => {
+/** Pin ids kept from untrusted input: ids of this page's pins that can be sent (sayingPins), each once. */
+export const pinIdsOn = (page: Pick<Page, 'pins' | 'render'>, raw: unknown): string[] => {
   if (!Array.isArray(raw)) return [];
   const have = new Set(sayingPins(page).map((p) => p.id));
   return [...new Set(raw.filter((v): v is string => typeof v === 'string' && have.has(v)))];
@@ -209,3 +249,46 @@ export const guidesForPins = (page: Pick<Page, 'pins' | 'guides'>, pinIds: reado
     const g = page.guides?.find((x) => x.path === p.guide);
     return g && canServeToOwner(g) ? [{ path: g.path, spot: i + 1 }] : [];
   });
+
+const isPinsOp = (op: DocOp): op is Extract<DocOp, { op: 'page' }> & { patch: { pins?: PagePin[] | null } } =>
+  op.op === 'page' && !!op.patch && typeof op.patch === 'object' && 'pins' in op.patch;
+const listOf = (v: unknown): PagePin[] => (Array.isArray(v) ? (v as PagePin[]) : []);
+/** The same pin, whatever order its keys were written in (a pin's values are all plain). */
+const same = (a: PagePin, b: PagePin): boolean => {
+  const keys = (p: PagePin) => (Object.keys(p) as (keyof PagePin)[]).filter((k) => p[k] !== undefined);
+  const ka = keys(a);
+  return ka.length === keys(b).length && ka.every((k) => a[k] === b[k]);
+};
+
+/**
+ * An Undo or Redo of a pin edit, made against the pins as they are now. A pin edit is one `page` op holding the whole
+ * list, so the list it recorded would also bring back pins a landed fix has drawn since (and drop pins added since).
+ * Only the pins that edit touched change: one it added goes, one it removed comes back in its place, one it changed
+ * takes its other value back unless it has left the page since. `apply`: the ops the step applies (an Undo's inverse);
+ * `other`: the step's other side (its forward ops). Ops that carry no pins pass through unchanged.
+ */
+export function rebasePinOps(doc: Pick<ComicDoc, 'pages'>, apply: readonly DocOp[], other: readonly DocOp[]): DocOp[] {
+  if (!apply.some(isPinsOp)) return apply as DocOp[];
+  return apply.map((op) => {
+    if (!isPinsOp(op)) return op;
+    const page = doc.pages.find((p) => p.id === op.id);
+    const side = [...other].reverse().find((o) => isPinsOp(o) && o.id === op.id) as (DocOp & { patch: { pins?: unknown } }) | undefined;
+    if (!page || !side) return op;
+    const from = new Map(listOf(side.patch.pins).map((p) => [p.id, p]));
+    const to = listOf(op.patch.pins);
+    const toById = new Map(to.map((p) => [p.id, p]));
+    // Added by the step: it goes. Changed by it: its other value, while it is still on the page.
+    const next = pinsOf(page)
+      .filter((p) => !(from.has(p.id) && !toById.has(p.id)))
+      .map((p) => {
+        const want = toById.get(p.id);
+        const was = from.get(p.id);
+        return want && was && !same(want, was) ? want : p;
+      });
+    // Removed by the step: back in its place.
+    to.forEach((p, i) => {
+      if (!from.has(p.id) && !next.some((q) => q.id === p.id)) next.splice(Math.min(i, next.length), 0, p);
+    });
+    return { ...op, patch: { ...op.patch, pins: next.length ? next.slice(0, PIN_LIMITS.perPage) : (null as unknown as undefined) } };
+  });
+}

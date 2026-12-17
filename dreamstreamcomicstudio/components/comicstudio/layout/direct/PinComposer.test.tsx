@@ -143,15 +143,43 @@ describe('PinLayer', () => {
     expect(props.onRemove).toHaveBeenCalledWith('pin_demo_1');
   });
 
-  it('three pins fill a page: no more holds or right-clicks', () => {
+  it('three pins fill a page: a hold or a tap still reaches the editor, which says why no pin came; no draft is drawn', () => {
     vi.useFakeTimers();
     const doc = pinsDemoDoc('two');
     const page = { ...doc.pages[0], pins: [...doc.pages[0].pins!, { id: 'pin_3', x: 0.5, y: 0.5, text: 'x', at: 3 }] };
     const props = layerProps({ page });
-    renderLayer(props);
+    const { rerender } = renderLayer(props);
     fireEvent.pointerDown(screen.getByTestId('page-box'), { clientX: 100, clientY: 30, button: 0, pointerType: 'touch', pointerId: 1, isPrimary: true });
     act(() => void vi.advanceTimersByTime(PIN_HOLD_MS + 10));
+    expect(props.onDrop).toHaveBeenCalledTimes(1);
+    const active = { ...props, active: true };
+    rerender(
+      <div data-testid="page-box" style={{ position: 'relative' }}>
+        <PinLayer {...active} />
+      </div>
+    );
+    fireEvent.pointerDown(screen.getByTestId('pin-layer'), { clientX: 50, clientY: 150, button: 0, pointerType: 'mouse' });
+    expect(props.onDrop).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('pin-draft')).toBeNull();
+  });
+
+  it('Point & say: a tap on a balloon is the balloon’s (the host opens it), never a pin', () => {
+    const onBalloonAt = vi.fn(() => true);
+    const props = layerProps({ active: true, page: pinsDemoDoc('empty').pages[0], onBalloonAt });
+    renderLayer(props);
+    fireEvent.pointerDown(screen.getByTestId('pin-layer'), { clientX: 50, clientY: 150, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerUp(window, { clientX: 50, clientY: 150 });
+    expect(onBalloonAt).toHaveBeenCalledWith(0.25, 0.5);
     expect(props.onDrop).not.toHaveBeenCalled();
+  });
+
+  it('a pin on an earlier drawing reads so, and shows dashed', () => {
+    const doc = pinsDemoDoc('one');
+    const page = { ...doc.pages[0], pins: [{ ...doc.pages[0].pins![0], on: 'gallery/an-earlier-take.svg' }] };
+    renderLayer(layerProps({ page }));
+    const pin = screen.getByRole('button', { name: /^Pin 1, panel 3: give the lantern a red tassel \(placed on an earlier drawing of this page\)$/ });
+    expect(pin.getAttribute('data-earlier')).toBe('true');
+    expect(screen.getByTestId('pin-ring').className).toContain('border-dashed');
   });
 });
 
@@ -177,6 +205,65 @@ describe('PinComposer', () => {
     expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', panelId: 'pn_direct_3', mode: 'fix', pins: ['pin_demo_1'], quotedUsd: usd }));
     expect((studio.act as ReturnType<typeof vi.fn>).mock.calls[0][0].instruction).toContain('Spot 1 (panel 3): give the lantern a red tassel.');
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('camera and light words: the panel’s own redraw of its plan (saved first, free, one Undo), never a fix of the spot', async () => {
+    const doc = pinsDemoDoc('one', { words: 'make it night' });
+    const { studio, onClose } = composer(doc);
+    const usd = estimateDocJobs(doc, panelFixJobs(), { byok: true, directedCheck: true }).usd;
+    expect(screen.getByTestId('pin-composer').getAttribute('data-route')).toBe('redraw');
+    const redraw = screen.getByTestId('pin-redraw');
+    expect(redraw.textContent).not.toMatch(/spot/);
+    expect(screen.getByTestId('pin-add').textContent).toBe('Add to Redraw · panel 3');
+    fireEvent.click(redraw);
+    await waitFor(() => expect(studio.act).toHaveBeenCalled());
+    const [ops, opts] = (studio.patch as ReturnType<typeof vi.fn>).mock.calls[0] as [{ op: string; patch?: { pins?: unknown } }[], { undo?: boolean }];
+    expect(ops.map((o) => o.op)).toContain('panel');
+    // The pin goes with its words: the plan carries them now.
+    expect(ops.at(-1)).toEqual({ op: 'page', id: 'pg_direct_1', patch: { pins: null } });
+    expect(opts.undo).toBe(true);
+    const action = (studio.act as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(action).toMatchObject({ type: 'fix_panel', panelId: 'pn_direct_3', mode: 'redraw', quotedUsd: usd });
+    expect(action.picks).toEqual(expect.arrayContaining([expect.stringMatching(/^mood:/)]));
+    expect(action.pins).toBeUndefined();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    cleanup();
+    // Add to Redraw saves the plan change only (free): nothing is spent.
+    const later = composer(pinsDemoDoc('one', { words: 'close-up' }));
+    fireEvent.click(screen.getByTestId('pin-add'));
+    await waitFor(() => expect(later.onClose).toHaveBeenCalled());
+    expect((later.studio.patch as ReturnType<typeof vi.fn>).mock.calls[0][0].map((o: { op: string }) => o.op)).toEqual(['panel', 'page']);
+    expect(later.studio.act).not.toHaveBeenCalled();
+  });
+
+  it('a pin on an earlier drawing sends nothing until it is kept here (free) or moved', async () => {
+    const doc = pinsDemoDoc('one');
+    doc.pages[0].pins![0].on = 'gallery/an-earlier-take.svg';
+    const { studio } = composer(doc);
+    expect(screen.getByTestId('pin-earlier').textContent).toMatch(/^Placed on an earlier drawing of this page/);
+    expect(screen.queryByTestId('pin-redraw')).toBeNull();
+    expect(screen.queryByTestId('pin-add')).toBeNull();
+    fireEvent.click(screen.getByTestId('pin-keep'));
+    await waitFor(() => expect(studio.patch).toHaveBeenCalled());
+    const ops = (studio.patch as ReturnType<typeof vi.fn>).mock.calls[0][0] as { patch: { pins: { on?: string }[] } }[];
+    expect(ops[0].patch.pins[0].on).toBe(doc.pages[0].render.asset!.path);
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('words typed and not sent are kept when the card goes (another page, the editor closing), never for a pin that went', () => {
+    const doc = pinsDemoDoc('one');
+    const first = composer(doc, { liveDoc: () => doc });
+    fireEvent.change(screen.getByTestId('pin-words'), { target: { value: 'make the tassel gold' } });
+    cleanup();
+    expect(first.studio.patch).toHaveBeenCalledTimes(1);
+    const ops = (first.studio.patch as ReturnType<typeof vi.fn>).mock.calls[0][0] as { patch: { pins: { text: string }[] } }[];
+    expect(ops[0].patch.pins[0].text).toBe('make the tassel gold');
+    // The pin went meanwhile (its fix landed, an Undo took it): nothing brings it back.
+    const gone = { ...doc, pages: [{ ...doc.pages[0], pins: undefined }] };
+    const second = composer(doc, { liveDoc: () => gone });
+    fireEvent.change(screen.getByTestId('pin-words'), { target: { value: 'make the tassel gold' } });
+    cleanup();
+    expect(second.studio.patch).not.toHaveBeenCalled();
   });
 
   it('a free change applies as one step (the pin goes with it); a story question asks the Director with the panel as focus', async () => {
@@ -315,6 +402,21 @@ describe('SketchPad', () => {
     expect(blob.type).toBe('image/png');
   });
 
+  it('the pad takes the focus and keeps Tab inside it; closing gives the focus back', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Draw it';
+    document.body.appendChild(opener);
+    opener.focus();
+    const { onClose } = pad(vi.fn());
+    const dialog = screen.getByTestId('sketch-dialog');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+    cleanup();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it('a refused doodle shows the content screen’s words and stays open', async () => {
     const transport = vi.fn<UploadTransport>(async () => {
       throw new RefUploadError(422, "Not added — this image doesn't fit DreamStream's content rules.", 'CONTENT_POLICY');
@@ -342,7 +444,8 @@ describe('pins in the Redraw tray', () => {
 describe('the gallery demo and the QA scene', () => {
   it('the gallery shows pins, every route, kids, the tray and the sketch pad', () => {
     render(<PinGallery />);
-    for (const id of ['page', 'redraw', 'free', 'director', 'kids', 'tray', 'sketch']) expect(screen.getByTestId(`pin-gallery-${id}`)).toBeTruthy();
+    for (const id of ['page', 'redraw', 'staged', 'free', 'director', 'kids', 'tray', 'sketch']) expect(screen.getByTestId(`pin-gallery-${id}`)).toBeTruthy();
+    expect(within(screen.getByTestId('pin-gallery-staged')).getByTestId('pin-composer').getAttribute('data-route')).toBe('redraw');
     expect(within(screen.getByTestId('pin-gallery-free')).getByTestId('pin-composer').getAttribute('data-route')).toBe('free');
     expect(within(screen.getByTestId('pin-gallery-director')).getByTestId('pin-composer').getAttribute('data-route')).toBe('director');
   });

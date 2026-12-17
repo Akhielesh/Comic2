@@ -429,6 +429,12 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           // 6. Store in the PRIVATE bucket.
           const saved = await ctx.assets.saveRef({ userId: session.userId, projectId: session.projectId, encoded });
           savedPath = saved.path;
+          // A doodle: its page and pin read again now the picture is stored (a fix may have landed and drawn the pin, or
+          // the person removed it, while it was stored): the commit is built from the comic as it is, never the snapshot.
+          const pinNow = doodle && owner.kind === 'page' ? pinFor(session.doc, owner.id, req.query.pin) : undefined;
+          if (pinNow && panelFull(pinNow.page, pinNow.pin, guidesReplaced(pinNow.page, pinNow.pin))) throw new StudioError('LIMIT', PANEL_GUIDES_FULL, { status: 409 });
+          const fullAfter = pinNow ? capacityError(freed(withoutReplaced(asBook(session.doc, owner), replaced)), owner, session.projectId, 1) : null;
+          if (fullAfter) throw fullAfter;
           const describe = 'describe' in screened ? screened.describe : undefined;
           const quality = { ...(measured.quality || {}), ...(describe?.multipleSubjects ? { multiSubject: true as const } : {}) };
           ref = {
@@ -447,20 +453,20 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
             ...('photo' in screened && typeof screened.photo === 'boolean' ? { photo: screened.photo } : {}),
             addedBy: 'user'
           };
-          if (doodle) {
+          if (pinNow) {
             // A doodle: which panel it is for and that it is an object to draw (not a pose; VIS-4 adds those).
-            ref = { ...ref, ...(doodle.pin.panelId ? { panelId: doodle.pin.panelId } : {}), guide: 'object' } as GuideRef;
+            ref = { ...ref, ...(pinNow.pin.panelId ? { panelId: pinNow.pin.panelId } : {}), guide: 'object' } as GuideRef;
           }
           op = { op: 'ref_add', owner, ref, ...(index !== undefined ? { index } : {}) };
           ops = [op];
-          if (doodle) {
+          if (pinNow) {
             // One commit: the doodles it replaces go, the new one comes, and its pin points at it.
-            const drop = guidesReplaced(doodle.page, doodle.pin);
-            const pins = (doodle.page.pins ?? []).map((p) => (p.id === doodle.pin.id ? { ...p, guide: ref.path } : p));
+            const drop = guidesReplaced(pinNow.page, pinNow.pin);
+            const pins = (pinNow.page.pins ?? []).map((p) => (p.id === pinNow.pin.id ? { ...p, guide: ref.path } : p));
             ops = [
               ...drop.map((g): DocOp => ({ op: 'ref_remove', owner, path: g.path })),
               op,
-              { op: 'page', id: doodle.page.id, patch: { pins } }
+              { op: 'page', id: pinNow.page.id, patch: { pins } }
             ];
           }
           if (handmade) {
@@ -493,7 +499,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
             ];
           }
           // 7. Commit. Never a stale op on the sheet: a redraw is offered, never forced.
-          session.commit(ops, { origin: 'user', label: owner.kind === 'inbox' ? 'Attach photo' : handmade ? 'Add a page of the book' : doodle ? 'Draw on a pin' : 'Add photo' });
+          session.commit(ops, { origin: 'user', label: owner.kind === 'inbox' ? 'Attach photo' : handmade ? 'Add a page of the book' : pinNow ? 'Draw on a pin' : 'Add photo' });
         } catch (err) {
           // Stored but never committed (e.g. the doc-size guard refused it): nothing points at the file.
           if (savedPath) void ctx.assets.remove([savedPath]).catch(() => undefined);

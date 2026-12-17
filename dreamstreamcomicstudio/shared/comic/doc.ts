@@ -257,6 +257,12 @@ export interface PagePin {
   guide?: string;
   /** The words came from the mic (the composer read them back). */
   heard?: true;
+  /**
+   * The drawing it was placed on (the page's asset path then). An edit of that drawing (a panel fix, a page edit) keeps
+   * the pin pointing at it; a fresh drawing, another take or an earlier version leaves it on an earlier drawing, out of
+   * the tray until it is moved or kept here (pinOnDrawing). Absent: placed before this was recorded (taken as current).
+   */
+  on?: string;
   at: number;
 }
 /** A guide picture on a page (the person's own drawing, uploaded through the content screen): `guide` says what it
@@ -3301,6 +3307,7 @@ export const normalizePagePins = (raw: unknown, panelIds?: readonly string[]): P
     if (typeof v.panelId === 'string' && v.panelId && (!panelIds || panelIds.includes(v.panelId))) pin.panelId = v.panelId;
     if (typeof v.guide === 'string' && v.guide) pin.guide = v.guide;
     if (v.heard === true) pin.heard = true;
+    if (typeof v.on === 'string' && v.on && v.on.length <= 512) pin.on = v.on;
     seen.add(v.id);
     out.push(pin);
     if (out.length >= PIN_LIMITS.perPage) break;

@@ -1,5 +1,6 @@
 // Gallery demo "Point and say" (VIS-3; docs/features/direct.md § Point and say): pins on a synthetic drawn page, a
-// pin's words with each route Send can take (free, a redraw at its price with Add to Redraw, Ask the Director), the
+// pin's words with each route Send can take (free, a redraw at its price with Add to Redraw, camera and light words
+// staged on the panel's plan for its own redraw, Ask the Director), the
 // big-picture chips with the mic first, the pins waiting in the Redraw tray, and the sketch pad (Draw it). Taps land on
 // a local copy of the comic: nothing is drawn, uploaded or charged here.
 
@@ -102,6 +103,9 @@ export const PinGallery: React.FC = () => (
     </Figure>
     <Figure title="On a drawn panel" note="The words go to one small redraw of that panel, at its price; Add to Redraw keeps the pin waiting for free." testId="pin-gallery-redraw">
       <ComposerDemo words="give the lantern a red tassel" drawGuides />
+    </Figure>
+    <Figure title="Camera and light" note="Zoom in, from below, make it night: saved to the panel’s plan for free, and the price is the panel’s own redraw that draws it." testId="pin-gallery-staged">
+      <ComposerDemo words="make it night" />
     </Figure>
     <Figure title="Free" note="Rain, sparkles or a lettering change: a free change, one Undo." testId="pin-gallery-free">
       <ComposerDemo words="add rain" />

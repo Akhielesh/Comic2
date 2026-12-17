@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComicDoc, PagePin } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import { PIN_FULL } from '../../../shared/comic/direct/pins';
+import { asCaps } from '../studioApi';
 import { PageEditor } from './PageEditor';
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 
@@ -21,11 +24,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const open = (doc: ComicDoc = makeSampleDoc()) => {
-  const studio = makeStudio(doc, { focusedPageId: 'pg_1' });
+const open = (doc: ComicDoc = makeSampleDoc(), over: Partial<ReturnType<typeof makeStudio>> = {}) => {
+  const studio = makeStudio(doc, { focusedPageId: 'pg_1', ...over });
   render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
   return { studio, doc };
 };
+/** The pins' layer and card are lazy chunks: on a busy machine they take longer than the default second to load. */
+const LAZY = { timeout: 5000 };
 const pinsPatched = (studio: ReturnType<typeof makeStudio>): PagePin[] | null | undefined => {
   const calls = (studio.patch as ReturnType<typeof vi.fn>).mock.calls as [DocOp[]][];
   const op = calls.map(([ops]) => ops.find((o) => o.op === 'page')).filter(Boolean).at(-1) as { patch: { pins?: PagePin[] | null } } | undefined;
@@ -36,7 +41,7 @@ describe('Point & say in the page editor', () => {
   it('a tap on the page drops a numbered pin as one page op (its Undo is the studio’s)', async () => {
     const { studio } = open();
     fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
-    const layer = await screen.findByTestId('pin-layer');
+    const layer = await screen.findByTestId('pin-layer', {}, LAZY);
     expect(layer.getAttribute('data-active')).toBe('true');
     layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.pointerDown(layer, { clientX: 100, clientY: 450, button: 0, pointerType: 'mouse' });
@@ -55,7 +60,7 @@ describe('Point & say in the page editor', () => {
     const radio = screen.getByRole('radio', { name: /Point & say/ });
     fireEvent.keyDown(document.body, { key: 'p' });
     expect(radio).toHaveAttribute('aria-checked', 'true');
-    expect((await screen.findByTestId('pin-layer')).getAttribute('data-active')).toBe('true');
+    expect((await screen.findByTestId('pin-layer', {}, LAZY)).getAttribute('data-active')).toBe('true');
     fireEvent.keyDown(document.body, { key: 'p' });
     expect(radio).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(screen.getAllByRole('button', { name: /Mark an area/ })[0]);
@@ -75,13 +80,63 @@ describe('Point & say in the page editor', () => {
       d.pages[0].pins = [{ id: 'pin_1', x: 0.3, y: 0.3, text: 'make the sky pink', at: 1 }];
     });
     const { studio } = open(doc);
-    const pin = await screen.findByRole('button', { name: /^Pin 1: make the sky pink/ });
+    const pin = await screen.findByRole('button', { name: /^Pin 1: make the sky pink/ }, LAZY);
     fireEvent.click(pin);
     fireEvent.click(pin);
-    expect(await screen.findByTestId('pin-composer')).toBeTruthy();
+    expect(await screen.findByTestId('pin-composer', {}, LAZY)).toBeTruthy();
     fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('pin-composer')).toBeNull());
     expect(studio.openPage).not.toHaveBeenCalledWith(null);
+  });
+
+  it('a tap on a balloon in Point & say opens that balloon (free), never a pin on it', async () => {
+    const { studio } = open();
+    // Where balloon 1 is drawn on the page (its hit box, as fractions of the page).
+    const hit = document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l1"]')!;
+    const cx = (parseFloat(hit.style.left) + parseFloat(hit.style.width) / 2) / 100;
+    const cy = (parseFloat(hit.style.top) + parseFloat(hit.style.height) / 2) / 100;
+    fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
+    const layer = await screen.findByTestId('pin-layer', {}, LAZY);
+    layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(layer, { clientX: cx * 400, clientY: cy * 600, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerUp(window, { clientX: cx * 400, clientY: cy * 600 });
+    expect(pinsPatched(studio)).toBeUndefined();
+    // Back on the lettering, with that balloon picked for its editor.
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Point & say/ })).toHaveAttribute('aria-checked', 'false'));
+    await waitFor(() => expect(document.querySelector('[data-testid="balloon-hit"][data-line-id="pg_1_l1"]')!.className).toContain('outline-dashed'));
+  });
+
+  it('the fourth pin says why it can’t drop: in the hint, beside Pin a spot, and on a tap', async () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages[0].pins = [0.6, 0.7, 0.8].map((y, i) => ({ id: `pin_${i + 1}`, x: 0.9, y, text: '', at: 1 }));
+    });
+    const { studio } = open(doc);
+    expect(screen.getByTestId('pe-pin-a-spot')).toBeDisabled();
+    expect(screen.getByTestId('pe-pins-full').textContent).toBe(PIN_FULL);
+    fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
+    const layer = await screen.findByTestId('pin-layer', {}, LAZY);
+    layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(layer, { clientX: 380, clientY: 300, button: 0, pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getAllByText(PIN_FULL).length).toBeGreaterThan(1));
+    expect(studio.patch).not.toHaveBeenCalled();
+  });
+
+  it('Draw it shows where the server turns guide pictures on, read through the caps the client keeps', async () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages[0].pins = [{ id: 'pin_1', x: 0.9, y: 0.9, text: 'add a kite', at: 1 }];
+    });
+    open(doc, { caps: asCaps({ ...DEFAULT_CAPS, drawGuides: true }) });
+    const pin = await screen.findByRole('button', { name: /^Pin 1: add a kite/ }, LAZY);
+    fireEvent.click(pin);
+    fireEvent.click(pin);
+    expect(await screen.findByTestId('pin-draw-it', {}, LAZY)).toBeTruthy();
+    cleanup();
+    open(doc, { caps: asCaps({ ...DEFAULT_CAPS }) });
+    const again = await screen.findByRole('button', { name: /^Pin 1: add a kite/ }, LAZY);
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await screen.findByTestId('pin-composer', {}, LAZY);
+    expect(screen.queryByTestId('pin-draw-it')).toBeNull();
   });
 
   it('the tools explain Point & say; a page with no drawing offers no pins', () => {

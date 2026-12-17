@@ -20,7 +20,7 @@ import { hasDrawing, STROKE_LIMITS, strokeWidth, tidyStroke, type Stroke, type S
 import { DIALOG_TITLE, MUTED, OVERLAY, RADIUS_PANEL, SCRIM, Z } from '../../../chat/studioDesign';
 import { ModalPortal } from '../../../modals/ModalPortal';
 import { announce } from '../../../ds/announce';
-import { GhostButton, PrimaryButton } from '../../board/ui';
+import { GhostButton, PrimaryButton, useFocusTrap } from '../../board/ui';
 import { BLOCKED_COPY, RefUploadError, scheduleRefresh, xhrTransport, type UploadResponse, type UploadTransport } from '../../refs/useRefUpload';
 import type { StudioController } from '../../types';
 
@@ -137,6 +137,11 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
       }
     };
   }, []);
+
+  // A modal pad: the focus moves into it and Tab stays inside it (it goes back to Draw it when the pad closes, above).
+  // Declared after the effect that remembers where the focus was.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
 
   // The pad is square and as large as the room allows (full screen on phones).
   useLayoutEffect(() => {
@@ -260,10 +265,13 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
     <ModalPortal>
       <div className={cn('fixed inset-0', Z.dialog, phone ? '' : SCRIM, 'grid place-items-center')} data-testid="sketch-pad">
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="sketch-pad-title"
-          className={cn('flex min-h-0 min-w-0 flex-col gap-2 p-3', OVERLAY, phone ? 'h-[100dvh] w-full pb-[calc(var(--sa-bottom-eff,0px)+12px)] pt-[calc(var(--sa-top-eff,0px)+12px)]' : cn('max-h-[90dvh] w-[min(32rem,calc(100vw-16px))] overflow-y-auto', RADIUS_PANEL))}
+          tabIndex={-1}
+          data-testid="sketch-dialog"
+          className={cn('flex min-h-0 min-w-0 flex-col gap-2 p-3 focus:outline-none', OVERLAY, phone ? 'h-[100dvh] w-full pb-[calc(var(--sa-bottom-eff,0px)+12px)] pt-[calc(var(--sa-top-eff,0px)+12px)]' : cn('max-h-[90dvh] w-[min(32rem,calc(100vw-16px))] overflow-y-auto', RADIUS_PANEL))}
         >
           <div className="flex min-w-0 items-center gap-2">
             <h2 id="sketch-pad-title" className={cn('m-0 min-w-0 flex-1 truncate', DIALOG_TITLE)}>

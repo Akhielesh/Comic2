@@ -12,7 +12,10 @@ import { directEdit } from './ops';
 import {
   addPinOps,
   guidesForPins,
+  keepPinHereOps,
   newPin,
+  pinOnDrawing,
+  rebasePinOps,
   orphanGuides,
   PIN_FULL,
   pinBox,
@@ -251,8 +254,6 @@ const SPOT_EDITS = [
   'change the shirt to blue',
   'give him a hat',
   'fix her hand',
-  'close-up',
-  'make it night time',
   'have her wave',
   'move her to the right',
   'make the sky golden and add a bird',
@@ -263,6 +264,8 @@ const SPOT_EDITS = [
   'get rid of the car'
 ];
 const PLAN_WORDS = ['close-up', 'make it night time', 'make her smile', 'have her wave', 'zoom out', 'from below', 'make it foggy'];
+/** Camera and light words: on drawn art they are the panel's plan (staged), never a fix of one spot. */
+const STAGED_ON_ART = ['close-up', 'make it night time', 'zoom out', 'from below', 'make it foggy', 'zoom in and add a kite'];
 const UNCLEAR = [
   'hmm',
   'what if she was older?',
@@ -282,10 +285,12 @@ const TARGETS: (string | undefined)[] = ['pn_1', 'pn_2', 'pn_3', 'pn_4', undefin
 describe('routeChange (the golden: 300 synthetic phrases × targets)', () => {
   const drawn = docOf(true);
   const plan = docOf(false);
-  const rows: { phrase: string; drawn: boolean; panelId?: string; want: RouteKind }[] = [];
+  const rows: { phrase: string; drawn: boolean; panelId?: string; want: RouteKind; staged?: true }[] = [];
   for (const panelId of TARGETS) {
     for (const phrase of FREE_ON_ART) rows.push({ phrase, drawn: true, panelId, want: 'free' });
     for (const phrase of SPOT_EDITS) rows.push({ phrase, drawn: true, panelId, want: 'redraw' });
+    // A gutter pin has no panel to stage camera or light on: the Director's.
+    for (const phrase of STAGED_ON_ART) rows.push({ phrase, drawn: true, panelId, want: panelId ? 'redraw' : 'director', ...(panelId ? { staged: true as const } : {}) });
     for (const phrase of UNCLEAR) rows.push({ phrase, drawn: true, panelId, want: 'director' });
     for (const phrase of PLAN_WORDS) rows.push({ phrase, drawn: false, panelId, want: panelId ? 'free' : 'director' });
     for (const phrase of FREE_ON_ART) rows.push({ phrase, drawn: false, panelId, want: 'director' });
@@ -305,7 +310,16 @@ describe('routeChange (the golden: 300 synthetic phrases × targets)', () => {
       expect(out.priceKind).toBe('none');
       expect(out.label).toBe('Free');
     }
-    if (out.kind === 'redraw') {
+    if (out.kind === 'redraw' && row.staged) {
+      // Saved to the panel's plan first (free), so the panel's own redraw draws it; never a spot fix that can't.
+      expect(out.staged).toBe(true);
+      expect(out.ops.length).toBeGreaterThan(0);
+      expect(out.ops.every((o) => o.op === 'panel' || o.op === 'layer')).toBe(true);
+      expect(out.priceKind).toBe('panel');
+      expect(out.label).toBe(`Redraw panel ${row.panelId!.slice(3)}`);
+      expect(!!out.keepPin).toBe(row.phrase.includes(' and add '));
+    } else if (out.kind === 'redraw') {
+      expect(out.staged).toBeUndefined();
       expect(out.ops).toEqual([]);
       expect(out.priceKind).toBe(row.panelId ? 'panel' : 'page');
       expect(out.label).toBe(row.panelId ? `Redraw panel ${row.panelId.slice(3)}` : 'Fix on page 1');
@@ -334,6 +348,29 @@ describe('routeChange (the golden: 300 synthetic phrases × targets)', () => {
     expect(sheet.ok).toBe(true);
     if (!sheet.ok) return;
     expect(out.ops).toEqual(sheet.ops);
+  });
+
+  it('camera and light words on drawn art write the Panel sheet’s own ops (the light shows at once as its filter)', () => {
+    for (const [words, change] of [
+      ['close-up', { kind: 'shot', shot: 'close_up' }],
+      ['make it night time', { kind: 'mood', mood: 'night' }]
+    ] as const) {
+      const out = routeChange(drawn, { pageId: 'pg_1', panelId: 'pn_3' }, words);
+      const sheet = directEdit(drawn, { pageId: 'pg_1', panelId: 'pn_3' }, change);
+      expect(sheet.ok).toBe(true);
+      if (!sheet.ok) return;
+      // A new light filter's id is fresh each time; everything else is the same op.
+      const same = (ops: DocOp[]) => ops.map((o) => (o.op === 'layer' ? { ...o, id: 'x' } : o));
+      expect(same(out.ops)).toEqual(same(sheet.ops));
+      // Staged, the panel's own redraw carries the plan change (the tray's panel item: fix_panel 'redraw' with picks).
+      const tray = redrawTray(applyOps(drawn, out.ops), { byok: true, pageIds: ['pg_1'] });
+      const item = tray.items.find((i) => i.panelIds.includes('pn_3'))!;
+      expect(item.action).toMatchObject({ type: 'fix_panel', mode: 'redraw', panelId: 'pn_3' });
+      expect((item.action as { picks?: string[] }).picks?.length).toBeGreaterThan(0);
+    }
+    // Nothing the plan can take (no closer shot than the closest): the Director answers.
+    const tight: ComicDoc = { ...drawn, pages: drawn.pages.map((p) => ({ ...p, panels: p.panels.map((x) => (x.id === 'pn_3' ? { ...x, shot: 'extreme_close_up' as const } : x)) })) };
+    expect(routeChange(tight, { pageId: 'pg_1', panelId: 'pn_3' }, 'zoom in').kind).toBe('director');
   });
 
   it('nothing said is empty; an unknown page asks the Director', () => {
@@ -406,10 +443,95 @@ describe('pins in the Redraw tray', () => {
     expect(redrawTray(docOf(), o).items).toEqual([]);
   });
 
+  it('a whole-page redraw waits first: its pins aren’t sent as a fix it would draw over, and the page item says they wait', () => {
+    const doc = withPins(docOf(), [pin('p1', 0.2, 0.2, 'make the hat red', 'pn_1', { on: 'test/page-1.png' }), pin('p2', 0.8, 0.8, 'add a kite', 'pn_4', { on: 'test/page-1.png' })]);
+    // Drawn before the per-panel record and out of date since: the page is drawn whole.
+    const legacy: ComicDoc = { ...doc, pages: [{ ...pageOf(doc), render: { ...pageOf(doc).render, parts: undefined, specHash: 'older' } }] };
+    const tray = redrawTray(legacy, o);
+    expect(tray.items.map((i) => i.kind)).toEqual(['page']);
+    expect(tray.items[0].action.type).toBe('render_pages');
+    expect(tray.items[0].pinsWait).toBe(2);
+    expect(itemWhy(tray.items[0])).toMatch(/Its 2 pins wait for the new drawing: then check they point at the right spots\.$/);
+    expect(tray.usd).toBe(tray.items[0].usd);
+  });
+
+  it('after a fresh drawing (or another version) a pin is on an earlier drawing: out of the tray and never sent until kept or moved', () => {
+    const doc = withPins(docOf(), [pin('p1', 0.2, 0.2, 'make the hat red', 'pn_1', { on: 'test/page-1.png' })]);
+    expect(pinOnDrawing(pageOf(doc), pageOf(doc).pins![0])).toBe(true);
+    const page = pageOf(doc);
+    const was = page.render.asset!;
+    // An edit of that drawing (a panel fix, a page edit) keeps it pointing there.
+    const edited = withPins(
+      { ...doc, pages: [{ ...page, render: { ...page.render, asset: { ...was, path: 'test/page-1-fix.png' }, origin: 'edit', parentPath: was.path, history: [{ ...was }] } }] },
+      page.pins!
+    );
+    expect(pinOnDrawing(pageOf(edited), page.pins![0])).toBe(true);
+    expect(redrawTray(edited, o).items.map((i) => i.pinIds)).toEqual([['p1']]);
+    // A fresh drawing of the page: the spot may be anything now.
+    const fresh = withPins({ ...doc, pages: [{ ...page, render: { ...page.render, asset: { ...was, path: 'test/page-1-v2.png' }, origin: 'render', history: [{ ...was }] } }] }, page.pins!);
+    const p = pageOf(fresh);
+    expect(pinOnDrawing(p, p.pins![0])).toBe(false);
+    expect(pinLabel(p, p.pins![0])).toBe('Pin 1, panel 1: make the hat red (placed on an earlier drawing of this page)');
+    expect(redrawTray(fresh, o).items).toEqual([]);
+    expect(trayMayShow(fresh, p)).toBe(false);
+    expect(pinIdsOn(p, ['p1'])).toEqual([]);
+    // Kept here (free), or moved: it points at the drawing on the page now.
+    const kept = keepPinHereOps(p, 'p1');
+    expect(kept.ok).toBe(true);
+    if (!kept.ok) return;
+    const after = applyOps(fresh, kept.ops);
+    expect(pageOf(after).pins![0].on).toBe('test/page-1-v2.png');
+    expect(redrawTray(after, o).items.map((i) => i.pinIds)).toEqual([['p1']]);
+    const moved = updatePinOps(p, 'p1', { x: 0.25 });
+    expect(moved.ok && (moved.ops[0] as { patch: { pins: PagePin[] } }).patch.pins[0].on).toBe('test/page-1-v2.png');
+    // A new pin records the drawing it was dropped on.
+    expect(newPin(fresh, p, 0.3, 0.3).on).toBe('test/page-1-v2.png');
+  });
+
   it('a page that is drawing holds its pins', () => {
     const doc = withPins(docOf(), [pin('p1', 0.2, 0.2, 'add a kite', 'pn_1')]);
     doc.pages[0].render = { ...doc.pages[0].render, status: 'rendering' };
     expect(redrawTray(doc, o).busy).toEqual([{ pageId: 'pg_1', n: 1 }]);
+  });
+});
+
+describe('Undo and Redo of a pin edit (rebasePinOps)', () => {
+  it('a fix that landed since keeps its pin gone: Undo puts back only what that edit changed', () => {
+    let doc = withPins(docOf(), [pin('p1', 0.2, 0.2, 'make the hat red', 'pn_1'), pin('p2', 0.8, 0.8, 'add a kite', 'pn_4')]);
+    // The person changes pin 2's words (one undoable edit).
+    const said = updatePinOps(pageOf(doc), 'p2', { text: 'add a red kite' });
+    if (!said.ok) throw new Error(said.reason);
+    const inverse = inverseOps(doc, said.ops);
+    doc = applyOps(doc, said.ops);
+    // Pin 1's fix lands (server side): pin 1 goes.
+    doc = applyOps(doc, pinsLandedOps(pageOf(doc), ['p1']));
+    expect(pageOf(doc).pins!.map((p) => p.id)).toEqual(['p2']);
+    // Undo: pin 2's words go back; pin 1 stays gone (as recorded, the inverse would bring it back).
+    expect(applyOps(doc, inverse).pages[0].pins!.map((p) => p.id)).toEqual(['p1', 'p2']);
+    const undone = applyOps(doc, rebasePinOps(doc, inverse, said.ops));
+    expect(pageOf(undone).pins).toEqual([expect.objectContaining({ id: 'p2', text: 'add a kite' })]);
+    // Redo puts the words back, still without pin 1.
+    const redone = applyOps(undone, rebasePinOps(undone, said.ops, inverse));
+    expect(pageOf(redone).pins).toEqual([expect.objectContaining({ id: 'p2', text: 'add a red kite' })]);
+  });
+
+  it('Undo of a drop removes only that pin; Undo of a removal brings it back in its place; other ops pass through', () => {
+    let doc = withPins(docOf(), [pin('p1', 0.2, 0.2, 'make the hat red', 'pn_1')]);
+    const dropped = addPinOps(pageOf(doc), pin('p2', 0.8, 0.8, '', 'pn_4'));
+    if (!dropped.ok) throw new Error(dropped.reason);
+    const undoDrop = inverseOps(doc, dropped.ops);
+    doc = applyOps(doc, dropped.ops);
+    // Pin 1 is changed by another edit after the drop: the drop's Undo leaves that alone.
+    doc = applyOps(doc, (updatePinOps(pageOf(doc), 'p1', { text: 'make the hat blue' }) as { ops: DocOp[] }).ops);
+    const afterUndo = applyOps(doc, rebasePinOps(doc, undoDrop, dropped.ops));
+    expect(pageOf(afterUndo).pins).toEqual([expect.objectContaining({ id: 'p1', text: 'make the hat blue' })]);
+    const gone = removePinOps(pageOf(afterUndo), ['p1']);
+    if (!gone.ok) throw new Error(gone.reason);
+    const back = inverseOps(afterUndo, gone.ops);
+    const removed = applyOps(afterUndo, gone.ops);
+    expect(pageOf(applyOps(removed, rebasePinOps(removed, back, gone.ops))).pins).toEqual([expect.objectContaining({ id: 'p1', text: 'make the hat blue' })]);
+    const other: DocOp[] = [{ op: 'panel', pageId: 'pg_1', id: 'pn_1', patch: { shot: 'wide' } }];
+    expect(rebasePinOps(doc, other, other)).toBe(other);
   });
 });
 

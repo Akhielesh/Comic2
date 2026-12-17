@@ -7,6 +7,10 @@
 //   redraw    the drawing has to change: one redraw of the pin's panel ("Redraw panel 2 · price": fix_panel 'fix'
 //             with numbered spots) or, off a checkable panel, a page edit. The person's words travel as they said them.
 //             "Add to Redraw" keeps the pin waiting in the tray instead (free).
+//             Camera and light words are about the whole panel, which a fix of one spot can't change: on drawn art they
+//             are `staged` instead, saved to the panel's plan (free, VIS-1's directEdit, one Undo) so the panel's own
+//             redraw draws them, as a pick on the Panel sheet would be. Any other clause in the same words keeps the pin,
+//             whose spot rides that same redraw (`keepPin`).
 //   director  the words aren't clear enough to route (or are about the whole story): an ordinary chat turn with the
 //             page and panel as its focus. Nothing is ever spent from here without a priced tap.
 //   empty     nothing said yet.
@@ -44,6 +48,10 @@ export interface ChangePlan {
   /** The words were understood clause by clause. */
   confident: boolean;
   intents: ChangeIntent[];
+  /** kind 'redraw' on drawn art: `ops` save camera or light words to the panel's plan first (free), for its redraw. */
+  staged?: true;
+  /** With `staged`: other clauses still need the spot, so the pin stays and rides the panel's redraw; else it goes. */
+  keepPin?: true;
 }
 
 const plan = (kind: RouteKind, label: string, rest: Partial<ChangePlan> = {}): ChangePlan => ({
@@ -151,7 +159,30 @@ export function routeChange(doc: ComicDoc, target: RouteTarget, words: string, _
     return plan('free', 'Free', { ops, opsLabel: labels.join(' · '), confident: true, intents: parsed.intents });
   }
 
-  if (drawn(page)) return redrawPlan(page, panel, parsed);
+  if (drawn(page)) {
+    // Camera and light are the whole panel's: staged on its plan so its own redraw draws them (never a spot fix that
+    // can't). A gutter pin has no panel to stage them on, so the Director takes those.
+    const planned = parsed.intents.filter((i) => i.kind === 'camera' || i.kind === 'light');
+    if (!planned.length) return redrawPlan(page, panel, parsed);
+    if (!panel) return director(parsed);
+    const changes: DirectChange[] = [];
+    for (const intent of planned) {
+      const c = freeChange(doc, panel, intent);
+      if (!c) return director(parsed);
+      changes.push(...c);
+    }
+    const applied = applyChanges(doc, { pageId: page.id, panelId: panel.id }, changes);
+    if (!applied || !applied.ops.length) return director(parsed);
+    const own = panelEditBounds(page, panel.n).ok === true;
+    return plan('redraw', own ? `Redraw panel ${panel.n}` : `Redraw page ${page.n}`, {
+      ops: applied.ops,
+      opsLabel: applied.labels.join(' · '),
+      priceKind: own ? 'panel' : 'page',
+      staged: true,
+      ...(planned.length < parsed.intents.length ? { keepPin: true as const } : {}),
+      ...parsed
+    });
+  }
 
   // A page not drawn yet: camera, light, face and pose words change the plan for free; anything else is the Director's.
   if (!panel) return director(parsed);

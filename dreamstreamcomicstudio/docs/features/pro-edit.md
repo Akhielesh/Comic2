@@ -769,4 +769,6 @@ page, as one sideways row of styles on phones, and adds per-speaker bubble shape
 The Easy mode row and the phone toolbar's "Mark up" is now **Point & say** (`docs/features/direct.md` §12): a tap on the
 art drops a numbered pin and the pin's card says what changes there, with the route and price on Send. The box and the
 circle marks stay, as Edit with AI's "Mark an area" and "Circle an object" (the same `markup` mode, the area marker), and
-the Pro rail's Mark up tool (M) is the area marker as before. P turns Point & say on and off on desktop.
+the Pro rail's Mark up tool (M) is the area marker as before. P turns Point & say on and off on desktop. In Point & say
+the balloons are not editable, so a tap on one is read against the lettering's drawn outlines: it drops no pin and goes
+back to the lettering with that balloon picked and its editor open (its words, size and place change there for free).

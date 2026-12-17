@@ -11,7 +11,8 @@ import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicDoc, GuideRef, PagePin } from '../../../shared/comic/doc.js';
 import { KEYS, fakeAssetStore, fakeBilling, fakeDocStore, fakeImages, plannedDoc, scriptedLlm, type FakeAssetStore, type FakeDocStore } from '../comic/orchestrator.fakes.js';
-import { __resetSessionsForTests } from '../comic/session.js';
+import { __resetSessionsForTests, getStudioSession } from '../comic/session.js';
+import { pinsLandedOps } from '../../../shared/comic/direct/pins.js';
 import { __resetRefUploadsForTests, createComicRefsRouter } from './comicRefs.js';
 
 type Deps = NonNullable<Parameters<typeof createComicRefsRouter>[0]>;
@@ -144,6 +145,34 @@ describe('a pin’s doodle (to=page:<id>&pin=<pinId>)', () => {
     const res = await upload(h, `to=page:${doc.pages[0].id}&pin=pin_c`);
     expect(res.status).toBe(409);
     expect((await res.json()).error.message).toMatch(/A panel holds 2 drawings/);
+  });
+
+  it('a fix that lands while the doodle is stored is never undone: its pin stays gone (409, nothing kept) and other pins stay as they are', async () => {
+    const panel = doc0PanelId();
+    const doc = pinnedDoc([pin('pin_a', panel), pin('pin_b', panel, { text: 'add a dog' })]);
+    const h = await harness(doc);
+    const save = h.assets.saveRef.bind(h.assets);
+    // The landing of a fix that drew `drawn` commits while the picture is being stored.
+    const landDuringSave = (drawn: string) => {
+      h.assets.saveRef = async (args) => {
+        const session = await getStudioSession('proj-1', 'user-1', h.store);
+        session.commit(pinsLandedOps(session.doc.pages[0], [drawn]), { origin: 'job', label: 'Fix 1 spot' });
+        return save(args);
+      };
+    };
+    landDuringSave('pin_a');
+    const gone = await upload(h, `to=page:${doc.pages[0].id}&pin=pin_a`);
+    expect(gone.status).toBe(409);
+    expect(refFiles(h)).toEqual([]);
+    const session = await getStudioSession('proj-1', 'user-1', h.store);
+    expect(session.doc.pages[0].pins?.map((p) => p.id)).toEqual(['pin_b']);
+    // A doodle for pin_b while pin_c's fix lands: the commit is built from the page as it is then (pin_c stays gone).
+    session.commit([{ op: 'page', id: doc.pages[0].id, patch: { pins: [pin('pin_b', panel, { text: 'add a dog' }), pin('pin_c', panel, { text: 'add a cat' })] } }], { origin: 'user', label: 'Pins' });
+    landDuringSave('pin_c');
+    const kept = await upload(h, `to=page:${doc.pages[0].id}&pin=pin_b`);
+    expect(kept.status).toBe(201);
+    const body = await kept.json();
+    expect(session.doc.pages[0].pins).toEqual([expect.objectContaining({ id: 'pin_b', guide: body.ref.path })]);
   });
 
   it('422 when the content screen refuses it: nothing is stored and the pin is unchanged', async () => {

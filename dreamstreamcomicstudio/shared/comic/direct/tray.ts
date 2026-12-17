@@ -71,6 +71,9 @@ export interface TrayItem {
   pinIds?: string[];
   /** VIS-3: the job is only the pinned spots (a fix of the drawing as it is, nothing in the plan changed). */
   pinsOnly?: true;
+  /** VIS-3, a page job: the page's pins with words that wait for it (a fix now would be drawn over; after it, each pin
+   *  is on an earlier drawing until it is kept or moved). */
+  pinsWait?: number;
   /** The one paid action this item sends (its quote bound). */
   action: SpendAction;
   usd: number;
@@ -243,18 +246,20 @@ export function redrawTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
     // Pins a panel redraw below takes along (the rest become their own fix after the page's changes).
     const folded = new Set<string>();
     const stale = reasons.length > 0 || legacy;
-    if (legacy) items.push(pageItem(doc, page, [], 'legacy', o));
-    else if (stale && pageWideStale(doc, page)) items.push(pageItem(doc, page, reasons, 'page', o));
+    // A whole-page redraw draws the page afresh: a fix of its pins now would be drawn over, so they wait for it.
+    let pageJob: TrayItem | null = null;
+    if (legacy) items.push((pageJob = pageItem(doc, page, [], 'legacy', o)));
+    else if (stale && pageWideStale(doc, page)) items.push((pageJob = pageItem(doc, page, reasons, 'page', o)));
     else if (stale) {
       const changed = page.panels.filter((p) => reasons.some((r) => r.panelId === p.id)).sort((a, b) => a.n - b.n);
       let whole = false;
       if (changed.some((p) => panelEditBounds(page, p.n).ok === false)) {
-        items.push(pageItem(doc, page, reasons, 'unchecked', o));
+        items.push((pageJob = pageItem(doc, page, reasons, 'unchecked', o)));
         whole = true;
       } else if (changed.length >= 3) {
         const pageUsd = pageJobUsd(doc, page.id, o);
         if (pageUsd < changed.length * onePanel()) {
-          items.push(pageItem(doc, page, reasons, 'cheaper', o));
+          items.push((pageJob = pageItem(doc, page, reasons, 'cheaper', o)));
           whole = true;
         }
       }
@@ -295,7 +300,8 @@ export function redrawTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
       }
     }
     const rest = pinned.filter((p) => !folded.has(p.id));
-    if (rest.length) items.push(pinItem(doc, page, rest.map((p) => p.id), o, onePanel(true)));
+    if (rest.length && pageJob) pageJob.pinsWait = rest.length;
+    else if (rest.length) items.push(pinItem(doc, page, rest.map((p) => p.id), o, onePanel(true)));
   }
   const pageNs = [...new Set(items.map((i) => i.pageN))].sort((a, b) => a - b);
   return {
@@ -327,6 +333,13 @@ export const itemAction = (item: TrayItem, kid = false): string => {
 /** Why a page item is the whole page, or what a panel job leaves out of date, in words (null when nothing needs saying). */
 export const itemWhy = (item: TrayItem): string | null => {
   if (item.kind === 'panel') return item.pageStays ? `Drawn before changes were recorded panel by panel, so page ${item.pageN} stays out of date until it’s redrawn whole.` : null;
+  const why = pageWhy(item);
+  if (!item.pinsWait) return why;
+  const pins = item.pinsWait === 1 ? 'Its pin waits' : `Its ${item.pinsWait} pins wait`;
+  return `${why ? `${why} ` : ''}${pins} for the new drawing: then check ${item.pinsWait === 1 ? 'it points' : 'they point'} at the right ${item.pinsWait === 1 ? 'spot' : 'spots'}.`;
+};
+
+const pageWhy = (item: TrayItem): string | null => {
   switch (item.why) {
     case 'cheaper':
       return `One page redraw is cheaper than ${item.panelIds.length} panel redraws.`;

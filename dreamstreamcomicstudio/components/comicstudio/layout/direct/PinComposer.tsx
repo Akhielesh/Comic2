@@ -10,9 +10,15 @@
 //     in it, the panel's own redraw when it changed too, or one page edit across panels). Tapping it is the person's
 //     direct ask: it starts at once and states its cost (the server's balance check and a fresher price still stop it
 //     at Approve). "Add to Redraw" keeps the pin waiting in the tray instead, for free.
+//     Camera and light words are the whole panel's (route `staged`): both buttons first save them to the panel's plan
+//     (free, one Undo, as the Panel sheet would), and the price is the panel's own redraw that draws them; the pin goes
+//     with them, or rides that redraw when other words still need its spot.
 //   - Ask the Director: words the router isn't sure of go to the chat as an ordinary turn, with the page and panel as
 //     its focus. Nothing is spent from here without a priced tap.
 // Draw it (COMIC_DRAW_GUIDES): the sketch pad, whose doodle goes with the pin as a SKETCH GUIDE.
+// A pin left on an earlier drawing of the page (a fresh drawing or another version since) sends nothing until the
+// person keeps it where it is (free) or moves it. Words typed and not sent are kept on the pin when the card goes
+// (another page, the editor closing), unless the pin itself has gone.
 //
 // Prices in ink only, beside ink buttons (no colour on or beside a price or a spend control); governed people read a
 // share of their usage, never dollars (useCostFormat). No timers and no requests of its own beyond the person's taps.
@@ -20,11 +26,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MessageSquare, PenLine, Trash2, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { applyOps } from '../../../../shared/comic/ops';
+import { applyOps, type DocOp } from '../../../../shared/comic/ops';
 import type { ComicDoc, Page, PagePin } from '../../../../shared/comic/doc';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
-import { pinLabel, pinNumber, PIN_LIMITS, removePinOps, updatePinOps } from '../../../../shared/comic/direct/pins';
-import { routeChange } from '../../../../shared/comic/direct/route';
+import { keepPinHereOps, PIN_EARLIER, pinLabel, pinNumber, PIN_LIMITS, pinOnDrawing, pinsOf, removePinOps, updatePinOps } from '../../../../shared/comic/direct/pins';
+import { routeChange, type ChangePlan } from '../../../../shared/comic/direct/route';
 import { pinSuggestions } from '../../../../shared/comic/direct/suggest';
 import { itemAction, redrawTray, type TrayItem } from '../../../../shared/comic/direct/tray';
 import { DictationButton } from '../../../chat/DictationButton';
@@ -57,13 +63,28 @@ export interface PinComposerProps {
   onDrawIt?(): void;
   /** The host saves the words typed so far before it moves to another pin or closes the card from outside. */
   registerSave?(save: (() => Promise<void>) | null): void;
+  /** The comic as it is now (the host's latest): words left unsent are kept when the card goes, unless the pin went. */
+  liveDoc?(): ComicDoc | null;
 }
 
-/** The job the Redraw tray sends for this pin, with the pin's words as typed now. */
-const trayItemFor = (doc: ComicDoc, page: Page, pin: PagePin, text: string, byok: boolean, prices?: PriceBook): TrayItem | null => {
-  const said = updatePinOps(page, pin.id, { text });
-  const live = said.ok ? applyOps(doc, said.ops) : doc;
-  return redrawTray(live, { byok, ...(prices ? { prices } : {}), pageIds: [page.id] }).items.find((i) => i.pinIds?.includes(pin.id)) ?? null;
+/** What saving the card's words does to the comic: the words on the pin, or (a staged route) the plan change first
+ *  with the pin going, or staying with its words when other clauses still need its spot. */
+const sendOps = (page: Page, pin: PagePin, text: string, route: Pick<ChangePlan, 'ops' | 'staged' | 'keepPin'>): DocOp[] => {
+  if (!route.staged) {
+    const said = updatePinOps(page, pin.id, { text });
+    return said.ok ? said.ops : [];
+  }
+  const pinOps = route.keepPin ? updatePinOps(page, pin.id, { text }) : removePinOps(page, [pin.id]);
+  return [...route.ops, ...(pinOps.ok ? pinOps.ops : [])];
+};
+
+/** The job the Redraw tray sends for this pin, with the pin's words as typed now (a staged route: the panel's own
+ *  redraw of its new plan, with the pin's spot when it stays). */
+const trayItemFor = (doc: ComicDoc, page: Page, pin: PagePin, text: string, route: ChangePlan, byok: boolean, prices?: PriceBook): TrayItem | null => {
+  const live = applyOps(doc, sendOps(page, pin, text, route));
+  const items = redrawTray(live, { byok, ...(prices ? { prices } : {}), pageIds: [page.id] }).items;
+  if (!route.staged || route.keepPin) return items.find((i) => i.pinIds?.includes(pin.id)) ?? null;
+  return items.find((i) => !!pin.panelId && i.panelIds.includes(pin.panelId)) ?? items.find((i) => i.kind === 'page' && !i.pinsOnly) ?? null;
 };
 
 /** Where the card sits beside its pin (wider screens): fixed to the viewport, kept on screen. */
@@ -108,7 +129,7 @@ const usePinAnchor = (pinId: string, enabled: boolean, card: React.RefObject<HTM
   return at;
 };
 
-export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin, byok, prices, kid = false, drawGuides = false, phone = false, inline = false, onClose, onDrawIt, registerSave }) => {
+export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin, byok, prices, kid = false, drawGuides = false, phone = false, inline = false, onClose: hostClose, onDrawIt, registerSave, liveDoc }) => {
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
   const [text, setText] = useState(pin.text);
@@ -133,13 +154,30 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
 
   const words = text.trim();
   const route = useMemo(() => routeChange(doc, { pageId: page.id, ...(pin.panelId ? { panelId: pin.panelId } : {}) }, words, { kid }), [doc, page.id, pin.panelId, words, kid]);
-  const item = useMemo(() => (route.kind === 'redraw' ? trayItemFor(doc, page, pin, words, byok, prices) : null), [route.kind, doc, page, pin, words, byok, prices]);
+  const item = useMemo(() => (route.kind === 'redraw' ? trayItemFor(doc, page, pin, words, route, byok, prices) : null), [route, doc, page, pin, words, byok, prices]);
   const chips = useMemo(() => pinSuggestions(page, pin, { kid }), [page, pin, kid]);
+  /** Placed on an earlier drawing of the page: nothing is sent until it is kept here or moved. */
+  const earlier = !pinOnDrawing(page, pin);
+  /** A whole-page redraw is waiting on this page: the pin waits for it (a fix now would be drawn over). */
+  const pageFirst = useMemo(
+    () => route.kind === 'redraw' && !item && redrawTray(doc, { byok, ...(prices ? { prices } : {}), pageIds: [page.id] }).items.some((i) => i.kind === 'page' && !i.pinsOnly),
+    [route.kind, item, doc, byok, prices, page.id]
+  );
+
+  // The card closed itself (a button, Esc): its words are dealt with. Otherwise, when it goes (another page, the editor
+  // closing), unsent words are kept on the pin.
+  const closed = useRef(false);
+  const savedText = useRef(pin.text);
+  const onClose = () => {
+    closed.current = true;
+    hostClose();
+  };
 
   /** The words saved on the pin (it waits in the tray with them). */
   const saveWords = async (): Promise<boolean> => {
     const said = updatePinOps(page, pin.id, { text: words, ...(heard && heard.trim() === words ? { heard: true as const } : {}) }, `Pin ${n} words`);
     if (!said.ok) return said.reason === 'Nothing changed.';
+    savedText.current = words;
     await studio.patch(said.ops, { undo: true, label: said.label });
     return true;
   };
@@ -160,6 +198,26 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
     registerSave(() => saveLatest.current());
     return () => registerSave(null);
   }, [registerSave]);
+  // The card goes without closing itself: unsent words are kept, read against the comic as it is now (a pin that went
+  // meanwhile, its fix landed or an Undo took it, is never brought back).
+  const unsent = useRef({ pageId: page.id, pinId: pin.id, words, n });
+  unsent.current = { pageId: page.id, pinId: pin.id, words, n };
+  useEffect(
+    () => () => {
+      const u = unsent.current;
+      if (closed.current || !liveDoc || u.words === savedText.current) return;
+      const livePage = liveDoc()?.pages.find((p) => p.id === u.pageId);
+      const now = livePage ? pinsOf(livePage).find((p) => p.id === u.pinId) : undefined;
+      if (!livePage || !now || now.text === u.words) return;
+      const said = updatePinOps(livePage, u.pinId, { text: u.words }, `Pin ${u.n} words`);
+      if (said.ok) void studio.patch(said.ops, { undo: true, label: said.label });
+    },
+    [] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Another pin's card in the same place: the words saved for this one are that pin's.
+  useEffect(() => {
+    savedText.current = pin.text;
+  }, [pin.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyFree = () =>
     fire('free', async () => {
@@ -170,8 +228,24 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
       onClose();
     });
 
+  /** A staged route: the plan change saved (free, one Undo), the pin gone or kept with its words. */
+  const saveStaged = async (): Promise<boolean> => {
+    const ops = sendOps(page, pin, words, route);
+    if (!ops.length) return false;
+    savedText.current = words;
+    await studio.patch(ops, { undo: true, label: route.opsLabel || `Pin ${n}` });
+    return true;
+  };
+
   const addToRedraw = () =>
     fire('add', async () => {
+      if (route.staged) {
+        if (!(await saveStaged())) return;
+        const where = item ? (item.kind === 'page' ? `Page ${item.pageN}` : `Panel ${item.panelNs[0]}`) : 'It';
+        announce(`${route.opsLabel || 'Saved to the plan'}. ${where} waits in the Redraw tray.`);
+        onClose();
+        return;
+      }
       if (await saveWords()) {
         announce(`Pin ${n} waits in the Redraw tray.`);
         onClose();
@@ -182,9 +256,9 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
     if (!item) return;
     fire('redraw', async () => {
       setNote(null);
-      if (!(await saveWords())) return;
+      if (!(await (route.staged ? saveStaged() : saveWords()))) return;
       // The action as the tray sends it, read again after the words were saved (the same quote the button showed).
-      const fresh = trayItemFor(studio.doc ?? doc, page, pin, words, byok, prices) ?? item;
+      const fresh = (route.staged ? item : trayItemFor(studio.doc ?? doc, page, pin, words, route, byok, prices)) ?? item;
       let outcome: ReturnType<typeof actOutcomeOf> = null;
       try {
         outcome = actOutcomeOf(await studio.act({ ...fresh.action, quotedUsd: item.usd } as typeof fresh.action));
@@ -223,6 +297,14 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
       el.setSelectionRange(t.length, t.length);
     });
   };
+
+  const keepHere = () =>
+    fire('keep', async () => {
+      const kept = keepPinHereOps(page, pin.id);
+      if (!kept.ok) return;
+      await studio.patch(kept.ops, { undo: true, label: kept.label });
+      announce(`Pin ${n} kept here, on this drawing.`);
+    });
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -301,7 +383,8 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              if (route.kind === 'free') applyFree();
+              if (earlier) void close();
+              else if (route.kind === 'free') applyFree();
               else if (route.kind === 'redraw') addToRedraw();
               else if (route.kind === 'director') askDirector();
             }
@@ -329,14 +412,24 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
         )}
       </div>
       {pin.guide && <p className={cn('m-0 text-[11px] leading-snug', MUTED)}>Your drawing goes with this pin.</p>}
+      {earlier && (
+        <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="pin-earlier">
+          {PIN_EARLIER}. Keep it here if it still points at the right spot, or move it first.
+        </p>
+      )}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="pin-send">
-        {route.kind === 'empty' && <p className={cn('m-0 text-[12px]', MUTED)}>{kid ? 'Say what to change, or tap one above.' : 'Say what to change, or pick a suggestion.'}</p>}
-        {route.kind === 'free' && (
+        {earlier && (
+          <GhostButton size="sm" className="coarse:min-h-11" busy={busyKey === 'keep'} onClick={keepHere} data-testid="pin-keep">
+            Keep it here <span className={cn('font-normal', MUTED)}>· free</span>
+          </GhostButton>
+        )}
+        {!earlier && route.kind === 'empty' && <p className={cn('m-0 text-[12px]', MUTED)}>{kid ? 'Say what to change, or tap one above.' : 'Say what to change, or pick a suggestion.'}</p>}
+        {!earlier && route.kind === 'free' && (
           <GhostButton size="sm" className="coarse:min-h-11" busy={busyKey === 'free'} onClick={applyFree} data-testid="pin-apply">
             {sendWords} <span className={cn('font-normal', MUTED)}>· free</span>
           </GhostButton>
         )}
-        {route.kind === 'redraw' && item && (
+        {!earlier && route.kind === 'redraw' && item && (
           <>
             <GhostButton size="sm" className="min-w-0 coarse:min-h-11" busy={busyKey === 'redraw'} keepFocusWhileBusy onClick={redrawNow} data-testid="pin-redraw">
               <span className="min-w-0 [overflow-wrap:anywhere]">{sendWords}</span> <span className={cn('shrink-0 font-normal tabular-nums', MUTED)}>· {cost.quote(item.usd)}</span>
@@ -346,13 +439,21 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
             </GhostButton>
           </>
         )}
-        {route.kind === 'redraw' && !item && (
-          // The page can't take a fix right now (drawing, or held by the safety check): the words wait on the pin.
-          <GhostButton size="sm" className="coarse:min-h-11" busy={busyKey === 'add'} onClick={addToRedraw} data-testid="pin-add">
-            Save for later <span className={cn('font-normal', MUTED)}>· free</span>
-          </GhostButton>
+        {!earlier && route.kind === 'redraw' && !item && (
+          // The page can't take a fix right now (drawing, held by the safety check, or redrawn whole first): the words
+          // wait on the pin.
+          <>
+            {pageFirst && (
+              <p className={cn('m-0 basis-full text-[12px] leading-snug', MUTED)} data-testid="pin-page-first">
+                Page {page.n} is redrawn whole first, so this pin waits for the new drawing.
+              </p>
+            )}
+            <GhostButton size="sm" className="coarse:min-h-11" busy={busyKey === 'add'} onClick={addToRedraw} data-testid="pin-add">
+              Save for later <span className={cn('font-normal', MUTED)}>· free</span>
+            </GhostButton>
+          </>
         )}
-        {route.kind === 'director' && (
+        {!earlier && route.kind === 'director' && (
           <GhostButton size="sm" className="coarse:min-h-11" busy={busyKey === 'ask'} onClick={askDirector} data-testid="pin-ask">
             <MessageSquare className="h-3.5 w-3.5" aria-hidden /> Ask the Director
           </GhostButton>

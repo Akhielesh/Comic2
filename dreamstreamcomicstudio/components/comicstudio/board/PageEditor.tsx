@@ -30,7 +30,7 @@
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
-import { addPinOps, newPin, PIN_FULL, PIN_LIMITS, pinsOf, removePinOps, updatePinOps } from '../../../shared/comic/direct/pins';
+import { addPinOps, newPin, PIN_FULL, PIN_LIMITS, panelIdAt, pinOnDrawing, pinsOf, removePinOps, updatePinOps } from '../../../shared/comic/direct/pins';
 import { kidsControlsOf } from '../../../shared/comic/direct/profile';
 import { drawGuidesOn } from '../../../shared/comic/capabilities';
 import type { DirectTab } from '../../../shared/comic/direct/profile';
@@ -1687,12 +1687,44 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
 
   // ── Point and say (VIS-3; docs/features/direct.md § Point and say) ──
   const pinsHere = pinsOf(sourcePage);
+  /** Pins left on an earlier drawing of this page (a fresh drawing or another version since): they wait to be kept or moved. */
+  const pinsEarlier = pinsHere.filter((p) => !pinOnDrawing(sourcePage, p)).length;
+  /** The comic as it is now, for a pin card that goes without closing itself (its unsent words are kept). */
+  const docNow = useRef(doc);
+  docNow.current = doc;
+  const liveDoc = useCallback(() => docNow.current, []);
   const pinTarget = pinOpen ? pinsHere.find((p) => p.id === pinOpen) : undefined;
   const sketchPin = sketchFor ? pinsHere.find((p) => p.id === sketchFor) : undefined;
   const pinsActive = mode === 'markup' && markKind === 'pin' && artOk && !busy;
   const pinKid = kidsControlsOf(doc, studio.caps ?? undefined);
+  /** The balloon drawn at a point of the page (page fractions; the one on top), while the lettering shows on the art. */
+  const balloonAt = (x: number, y: number): string | null => {
+    if (!overlayLettering || !lettering) return null;
+    const hit = [...plans]
+      .sort((a, b) => b.z - a.z)
+      .find((p) => {
+        const o = outlineFractions(p, H);
+        return x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h;
+      });
+    return hit?.lineId ?? null;
+  };
+  /**
+   * A pin dropped on a balloon opens that balloon instead (no pin): its words, size, place and style are changed there,
+   * for free, never through a paid redraw of the art under it.
+   */
+  const openBalloonAt = (x: number, y: number): boolean => {
+    const lineId = balloonAt(x, y);
+    if (!lineId) return false;
+    // Back on the lettering (and, in Pro, its Select tool), with that balloon picked and its editor open.
+    changeMode('move');
+    selectAndInspect([lineId]);
+    setNotice(null);
+    announce('That’s a balloon: its editor is open. Its words, size and place change for free.');
+    return true;
+  };
   /** A pin dropped by a tap, a drag, a hold, right-click or "Pin a spot": saved at once (Undo takes it back). */
-  const dropPin = (x: number, y: number, r?: number, opts: { open?: boolean } = {}) => {
+  const dropPin = (x: number, y: number, r?: number, opts: { open?: boolean; balloons?: boolean } = {}) => {
+    if (opts.balloons !== false && openBalloonAt(x, y)) return null;
     const pin = newPin(doc, sourcePage, x, y, r !== undefined ? { r } : {});
     const added = addPinOps(sourcePage, pin);
     if (!added.ok) {
@@ -1708,7 +1740,10 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     return pin.id;
   };
   const changePin = (id: string, patch: { x?: number; y?: number; r?: number }) => {
-    const moved = updatePinOps(sourcePage, id, patch, 'Move pin');
+    const was = pinsHere.find((p) => p.id === id);
+    // Moved into another panel (or a gutter): the pin names the panel it is over now.
+    const at = was && (patch.x !== undefined || patch.y !== undefined) ? panelIdAt(doc, sourcePage, patch.x ?? was.x, patch.y ?? was.y) : was?.panelId;
+    const moved = updatePinOps(sourcePage, id, { ...patch, panelId: at }, 'Move pin');
     if (moved.ok) void studio.patch(moved.ops, { undo: true, label: moved.label, coalesce: `pin-move-${id}` });
   };
   const removePin = (id: string) => {
@@ -1723,7 +1758,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const pinASpot = () => {
     if (!artOk || busy) return;
     if (mode !== 'markup' || markKind !== 'pin') changeMode('markup', 'pin');
-    const id = dropPin(0.5, 0.5, undefined, { open: false });
+    const id = dropPin(0.5, 0.5, undefined, { open: false, balloons: false });
     if (id) requestAnimationFrameSafe(() => document.querySelector<HTMLElement>(`[data-pin="${id}"]`)?.focus({ preventScroll: true }));
   };
   // A pin that went (its redraw landed, an Undo) closes its words and its pad.
@@ -2082,7 +2117,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const hint =
     mode === 'markup'
       ? markKind === 'pin'
-        ? `${touchWords ? 'Tap' : 'Click'} where something should change${touchWords ? '' : ' · drag to widen · Esc to stop'}`
+        ? pinsHere.length >= PIN_LIMITS.perPage
+          ? PIN_FULL
+          : `${touchWords ? 'Tap' : 'Click'} where something should change${touchWords ? '' : ' · drag to widen · Esc to stop'}`
         : 'Drag on the page to mark what should change.'
       : layoutOn
         ? layoutWords(layoutView.on && layoutView.kids).hint
@@ -2357,6 +2394,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                       selectedId={pinSel}
                       onSelect={setPinSel}
                       onDrop={(x, y, r) => void dropPin(x, y, r)}
+                      onBalloonAt={openBalloonAt}
                       onChange={changePin}
                       onRemove={removePin}
                       onOpen={(id) => {
@@ -2462,6 +2500,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               setSketchFor(pinTarget.id);
             }}
             registerSave={registerPinSave}
+            liveDoc={liveDoc}
           />
         </Suspense>
       )}
@@ -2515,9 +2554,15 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           {pinsHere.length > 0 && (
             <span className="text-[12px] text-[var(--ds-muted)]" data-testid="pe-pin-count">
               {pinsHere.length === 1 ? '1 pin on this page' : `${pinsHere.length} pins on this page`}
+              {pinsEarlier > 0 ? ` · ${pinsEarlier} on an earlier drawing: open ${pinsEarlier === 1 ? 'it' : 'each'} to keep or move it` : ''}
             </span>
           )}
         </div>
+        {artOk && pinsHere.length >= PIN_LIMITS.perPage && (
+          <p className="mb-0 mt-2 text-[12px] leading-snug text-[var(--ds-muted)]" data-testid="pe-pins-full">
+            {PIN_FULL}
+          </p>
+        )}
       </section>
       {/* Edit with AI (peek) */}
       <section aria-labelledby="pe-ai">
