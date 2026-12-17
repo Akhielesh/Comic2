@@ -14,7 +14,7 @@ import { cn } from '../../../../lib/utils';
 import type { Box, PoseFacing } from '../../../../shared/comic/doc';
 import { bendLimb, faceFigure, flipFigure, KID_PRESET_IDS, LIMB_NAMES, LIMBS, limbSpeech, liftLimb, poseWords, presetFigure, presetOf, PRESET_IDS, type Figure, type Limb } from '../../../../shared/comic/direct/pose/skeleton';
 import { POSES, type PoseId } from '../../../../shared/comic/direct/vocab';
-import { DIALOG_TITLE, MUTED, OVERLAY, OVERLINE, RADIUS_PANEL, SCRIM, Z } from '../../../chat/studioDesign';
+import { DIALOG_TITLE, MUTED, OVERLAY, OVERLINE, RADIUS_PANEL, SCRIM, WRAP_TEXT, Z } from '../../../chat/studioDesign';
 import { ModalPortal } from '../../../modals/ModalPortal';
 import { Segmented } from '../../../ds/Segmented';
 import { PoseGlyph } from '../../library/procedural/DirectGlyphs';
@@ -134,7 +134,9 @@ export const PoseSheet: React.FC<PoseSheetProps> = ({ name, panelN, start, art, 
           <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>
             {kids ? 'Pick a pose, or drag a hand or a foot.' : 'Drag a hand, foot, elbow or knee. Two fingers turn the figure. Tab to a joint and use the arrow keys (Shift for bigger steps).'}
           </p>
-          <div ref={stageRef} className={cn('relative mx-auto w-full min-w-0 overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface)]', phone ? 'max-h-[52dvh]' : 'max-h-[56dvh]')} style={{ aspectRatio: String(aspect), maxWidth: `calc(${phone ? 52 : 56}dvh * ${aspect})` }} data-testid="pose-stage">
+          {/* shrink-0: the figure is absolutely placed, so in the scrolling column the stage would otherwise shrink to
+              nothing once the sheet's content is taller than the screen (a 360 px phone). */}
+          <div ref={stageRef} className={cn('relative mx-auto w-full min-w-0 shrink-0 overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface)]', phone ? 'max-h-[52dvh]' : 'max-h-[56dvh]')} style={{ aspectRatio: String(aspect), maxWidth: `calc(${phone ? 52 : 56}dvh * ${aspect})` }} data-testid="pose-stage">
             {art && <div aria-hidden className="pointer-events-none absolute inset-0 bg-no-repeat opacity-45" style={backdropStyle(art)} data-testid="pose-backdrop" />}
             <PoseFigure figure={figure} onChange={setFigure} onSettle={(f) => setSaid(poseWords(f))} kids={kids} coarse={coarse} name={name} />
           </div>
@@ -154,12 +156,16 @@ export const PoseSheet: React.FC<PoseSheetProps> = ({ name, panelN, start, art, 
                     aria-pressed={preset === id}
                     onClick={() => pick(id)}
                     data-preset={id}
-                    className={cn('min-w-0 justify-start coarse:min-h-11 aria-pressed:border-[var(--ds-ink)] aria-pressed:ring-1 aria-pressed:ring-[var(--ds-ink)]', kids && 'min-h-[56px] flex-col justify-center gap-0.5 text-[13px]')}
+                    className={cn(
+                      // A label never cuts off: "Ready to fight" wraps to a second line in a narrow column.
+                      '!h-auto min-h-8 min-w-0 justify-start !whitespace-normal py-1 text-start leading-tight coarse:min-h-11 aria-pressed:border-[var(--ds-ink)] aria-pressed:ring-1 aria-pressed:ring-[var(--ds-ink)]',
+                      kids && 'min-h-[56px] flex-col justify-center gap-0.5 text-center text-[13px]'
+                    )}
                   >
                     <span className="grid h-6 w-6 shrink-0 place-items-center" aria-hidden>
                       <PoseGlyph pose={id} size={kids ? 28 : 22} />
                     </span>
-                    <span className="min-w-0 truncate">{kids ? p.kid : p.label}</span>
+                    <span className={WRAP_TEXT}>{kids ? p.kid : p.label}</span>
                   </GhostButton>
                 );
               })}
@@ -178,6 +184,7 @@ export const PoseSheet: React.FC<PoseSheetProps> = ({ name, panelN, start, art, 
               <Segmented<PoseFacing>
                 label="Facing"
                 size="sm"
+                className="shrink-0"
                 value={figure.facing}
                 options={FACINGS}
                 onChange={(facing) => {

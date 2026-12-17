@@ -72,6 +72,21 @@ describe('the pose figure', () => {
     expect(lengthsKept(latest, start)).toBe(true);
   });
 
+  it('a press on overlapping hit circles takes the nearest joint, not the circle painted last', () => {
+    const start = presetFigure('stand');
+    let latest = start;
+    render(<Host onLatest={(f) => (latest = f)} />);
+    // The press lands on the right shoulder's circle (painted after the neck's, so on top of it) but sits on the neck.
+    const neck = at(start, J.neck);
+    fireEvent.pointerDown(screen.getByTestId(`pose-joint-${J.rShoulder}`), { pointerId: 1, pointerType: 'touch', ...neck });
+    expect(screen.getByTestId(`pose-joint-${J.neck}`).getAttribute('class')).toContain('cursor-grabbing');
+    expect(screen.getByTestId(`pose-joint-${J.rShoulder}`).getAttribute('class')).not.toContain('cursor-grabbing');
+    fireEvent.pointerMove(screen.getByTestId('pose-figure'), { pointerId: 1, pointerType: 'touch', clientX: neck.clientX + 30, clientY: neck.clientY });
+    fireEvent.pointerUp(screen.getByTestId('pose-figure'), { pointerId: 1, pointerType: 'touch', clientX: neck.clientX + 30, clientY: neck.clientY });
+    expect(latest).not.toBe(start);
+    expect(latest.pts[J.neck]).not.toEqual(start.pts[J.neck]);
+  });
+
   it('a second finger means a twist, never a drag; the big-picture variant has no twist', () => {
     const start = presetFigure('stand');
     let latest = start;

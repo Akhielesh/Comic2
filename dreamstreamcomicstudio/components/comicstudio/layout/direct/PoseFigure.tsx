@@ -99,8 +99,29 @@ export const PoseFigure: React.FC<PoseFigureProps> = ({ figure, onChange, onSett
     return { x: (clientX - r.left - (r.width - s) / 2) / s, y: (clientY - r.top - (r.height - s) / 2) / s };
   }, []);
 
-  const onJointDown = (joint: number) => (e: React.PointerEvent) => {
+  /**
+   * The joint a press takes: the nearest one to the finger. On a small stage a figure's joints sit closer than a
+   * 44 px finger (neck and shoulders, an elbow by the hip), so their hit circles overlap and the circle painted last
+   * would win; the nearest joint is what the person meant.
+   */
+  const nearestJoint = (clientX: number, clientY: number, fallback: number): number => {
+    const at = toFigure(clientX, clientY);
+    let best = fallback;
+    let bestD = Infinity;
+    for (const j of TAB_ORDER) {
+      const p = latest.current.pts[j];
+      const d = Math.hypot(p.x - at.x, p.y - at.y);
+      if (d < bestD) {
+        bestD = d;
+        best = j;
+      }
+    }
+    return best;
+  };
+
+  const onJointDown = (circle: number) => (e: React.PointerEvent) => {
     if (disabled) return;
+    const joint = nearestJoint(e.clientX, e.clientY, circle);
     if (e.pointerType === 'pen') penSeen.current = true;
     if (e.pointerType === 'touch') {
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });

@@ -521,10 +521,13 @@ photo of a figurine can stand in for it. A photo of a real person never can.
   crop at 45% under the figure (plain paper on a page not drawn yet). It starts from the saved figure, else the pose tile
   picked, else Stand. Drag a hand or foot (two-bone IK keeps the limb's length), an elbow or knee (turns the limb), the
   neck (leans), the head, or the hips (moves the figure); two fingers twist it; a pen drags joints and, once seen,
-  fingers don't (palm rejection). The 16 presets (the vocabulary's poses), Flip, Facing (Front, Left, Right, Back) and,
+  fingers don't (palm rejection). A press takes the joint nearest the finger: on a small stage joints sit closer than a
+  44 px finger, so their hit circles overlap, and the circle painted last never wins over a nearer joint (the smoke's
+  hit-target probe allowlists that overlap as `pose-fp-joint-nearest-press`). The 16 presets (the vocabulary's poses), Flip, Facing (Front, Left, Right, Back) and,
   per arm and leg, Raise / Lower / Bend buttons that say what they did ("Right arm, raised high"; said once, by the
   words line's own polite live region). Every joint is a keyboard stop (Tab cycles them, hands and feet first); the
-  arrow keys nudge it 1% (Shift 5%); hover shows the joint. "Use this pose · free" is one undoable `panel` edit. Cancel
+  arrow keys nudge it 1% (Shift 5%); hover shows the joint. A preset's name wraps to a second line rather than cut off
+  ("Ready to fight" in a narrow column), and Facing keeps its four words whole on a row of its own when Flip leaves no room. "Use this pose · free" is one undoable `panel` edit. Cancel
   and Esc change nothing.
 - **Big pictures** (`kidsControlsOf`): the six presets Run, Jump, Wave, Hug, Sit and Fly as big tiles, 56 px handles,
   Flip; no twist, no facing, no limb buttons, no sketch or picture.
@@ -606,10 +609,11 @@ after the characters, byte identity, the cap and trim, the crop, the PNG at thre
 redraw end to end, the third posed person named on the take, each stance stamped as drawn so a hips drag with the same
 words is a change only where the POSE GUIDE went), `server/src/routes/comicRefs.pose.test.ts` (the route, the
 person-photo and not-a-figurine refusals by code, the sanitizer), `comicRefs.pins.test.ts` (a panel full of pose
-drawings), `layout/direct/PoseFigure.test.tsx` (one finger drags, two twist and never drag, pen-first palm rejection,
-the keyboard, the sheet said once, the big-picture variant, the People tab's ways, each refusal's words, the Change
+drawings), `layout/direct/PoseFigure.test.tsx` (one finger drags, a press on overlapping circles takes the nearest joint, two twist and
+never drag, pen-first palm rejection, the keyboard, the sheet said once, the big-picture variant, the People tab's ways, each refusal's words, the Change
 card's dropped pose, Draw it, the gallery and the scene) and the touch run `tests/e2e/editor.pose.spec.ts` (real CDP
-touch and pen on Chromium over `?scene=pose`: a one-finger hand drag keeps the arm's length and never scrolls the sheet,
+touch and pen on Chromium over `?scene=pose`: the figure keeps its stage on a 360 px phone (the stage never shrinks in the
+sheet's scrolling column), a one-finger hand drag keeps the arm's length and never scrolls the sheet,
 two fingers twist with the second on the paper or on a joint, a finger after a pen never drags).
 
 **Left out, and why.** The sheet does not force the Panel sheet's full detent: the pose sheet is its own full-screen dialog on phones.

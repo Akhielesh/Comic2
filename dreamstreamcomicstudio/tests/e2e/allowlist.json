@@ -39,6 +39,16 @@
       "reason": "BalloonLayer resolves a touch within 22 px (NEAREST_TAP_PX) to the nearest balloon through the art layer behind it, so probes landing on that layer still select the balloon."
     },
     {
+      "id": "pose-fp-joint-nearest-press",
+      "check": "hit-target",
+      "owner": "P1-QA",
+      "match": {
+        "testid": "^pose-joint-\\d+$",
+        "detail": "^(44x44|56x56); probe \\(-?\\d+,-?\\d+\\) → circle$"
+      },
+      "reason": "VIS-4 pose figure: a stick figure's 13 joints sit closer than a finger (neck and shoulders, an elbow by the hips) on a small stage, so their 44 px hit circles overlap; PoseFigure takes the joint nearest the press, never the circle painted last, so a probe landing on a neighbour joint's circle picks whichever joint is nearer, the best split any layout can give."
+    },
+    {
       "id": "qa-kit-main-scroll-focus",
       "check": "axe",
       "owner": "P1-QA",
