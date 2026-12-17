@@ -282,6 +282,20 @@ describe('moderator cases', () => {
     await expect(resolveCase('mod-1', opened.id!, { action: 'dismiss', reason: '' })).rejects.toMatchObject({ status: 409 });
   });
 
+  it('a public copy that could not be removed is never recorded as removed; the comic is still paused and taken down', async () => {
+    const takeDown = vi.fn(async () => undefined);
+    configureSafety({ removePublicationObjects: takeDown });
+    fakes.sessions.set(PROJECT, newSession(plannedDoc(PROJECT), undefined, OWNER));
+    vi.spyOn(assets, 'remove').mockRejectedValueOnce(new StudioError('NOT_AVAILABLE', "Published copies couldn't be removed right now.", { status: 503, retryable: true }));
+    const opened = await fakes.store.openCase({ kind: 'report', projectId: PROJECT, ownerUserId: OWNER, target: { page: 1, pageId: 'pg_1', path: PUB_PAGE }, reason: 'violent' });
+    const out = await resolveCase('mod-1', opened.id!, { action: 'withhold', reason: 'gore on page 1' });
+    expect(out.effects).toEqual(['public_copy_remove_failed', 'paused']);
+    expect(assets.files.has(PUB_PAGE)).toBe(true);
+    expect(fakes.store.projects.get(PROJECT)?.isForcedPrivate).toBe(true);
+    expect(takeDown).toHaveBeenCalledWith(PROJECT);
+    expect(fakes.store.actions.at(-1)).toMatchObject({ action: 'withhold_page', metadata: { effects: ['public_copy_remove_failed', 'paused'] } });
+  });
+
   it('restore an appealed page through the live session (verdict by admin, object moved back)', async () => {
     const session = newSession(flaggedDoc('X', true), undefined, OWNER);
     fakes.sessions.set(PROJECT, session);

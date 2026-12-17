@@ -20,6 +20,7 @@ import { COMICS_ORIGIN } from '../../../services/productHost.js';
 import { APP_PUBLIC_URL, COMIC_PRIVATE_BUCKET, STORAGE_BUCKET } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { stopStudioWorkFor } from '../comic/session.js';
+import { protectedEditionKeys, type EditionKeys } from '../comic/originals/protectedKeys.js';
 import { disconnectAccountConnector } from '../connectors/disconnect.js';
 import { listConnections } from '../connectors/store.js';
 import { revokeAppleSignIn, type AppleRevocation } from './appleLoginAccounts.js';
@@ -120,6 +121,11 @@ export interface DeletionDeps {
    * requires it when an account is deleted, and its token rows go with the auth user, so it runs before that.
    */
   apple: { revoke(userId: string): Promise<AppleRevocation> };
+  /**
+   * The Studio Originals' asset keys (originals/protectedKeys.ts): their pub/ folders are never drained, and no pub/
+   * folder is while this answers null.
+   */
+  editionKeys(): Promise<EditionKeys | null>;
   now(): number;
 }
 
@@ -324,12 +330,36 @@ const accountFolders = (row: DeletionRow, d: DeletionDeps, keys: string[]): { bu
   { bucket: d.privateBucket, folder: `q/${row.user_id}` }
 ];
 
-/** Storage: every folder of the account (accountFolders), within one pass's budget. True when nothing is left. */
+/**
+ * The account's publication keys whose pub/ folders may go. A Studio Original's folder is never the account's and is
+ * left out; when the editions can't be read, every pub/ folder waits for a later pass (`waiting`, which fails the
+ * pass once the other folders are drained).
+ */
+async function drainablePublicationKeys(row: DeletionRow, d: DeletionDeps): Promise<{ keys: string[]; waiting: boolean }> {
+  const keys = (await d.store.publicationKeys(row.user_id)).filter((key) => ASSET_KEY_RE.test(key));
+  if (!keys.length) return { keys, waiting: false };
+  const editions = await d.editionKeys().catch(() => null);
+  if (!editions) {
+    logger.warn('account_purge_publications_waiting', { folders: keys.length });
+    return { keys: [], waiting: true };
+  }
+  const own = keys.filter((key) => !editions.has(key));
+  if (own.length < keys.length) logger.warn('account_purge_edition_kept', { folders: keys.length - own.length });
+  return { keys: own, waiting: false };
+}
+
+/**
+ * Storage: every folder of the account (accountFolders), within one pass's budget. True when nothing is left, false
+ * when the budget ran out. When everything else is drained but the publication folders are held back because the
+ * Studio Originals couldn't be read, it throws: the pass fails, records the error and backs off like any failed pass.
+ */
 async function purgeStorage(row: DeletionRow, d: DeletionDeps): Promise<boolean> {
   const budget: Budget = { objects: PURGE_OBJECTS_PER_PASS, lists: PURGE_LISTS_PER_PASS };
-  for (const { bucket, folder } of accountFolders(row, d, await d.store.publicationKeys(row.user_id))) {
+  const publications = await drainablePublicationKeys(row, d);
+  for (const { bucket, folder } of accountFolders(row, d, publications.keys)) {
     if (!(await drainFolder(d.storage, bucket, folder, budget))) return false;
   }
+  if (publications.waiting) throw new Error('Publication folders wait: the Studio Originals could not be read');
   return true;
 }
 
@@ -660,6 +690,7 @@ export function defaultDeps(): DeletionDeps {
     },
     connectors: { revokeAll: (userId) => revokeAccountConnectors(userId) },
     apple: { revoke: revokeAppleSignIn },
+    editionKeys: () => protectedEditionKeys(),
     now: () => Date.now()
   };
   return defaults;

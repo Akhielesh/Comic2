@@ -4,8 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-11, with the iPhone and iPad experience plan (`docs/ios/EXPERIENCE.md`), after "Accounts for the
-App Store" shipped.
+Last updated: 2026-12-17, with the Studio Originals' artwork fix, after the iPhone and iPad experience plan shipped.
 
 ## How work ships
 
@@ -51,13 +50,15 @@ App Store" shipped.
 | #341 | Read, languages and coming back: a real Table read, a cast of AI voices made only after the person sees its cost and taps Approve, with "Readers hear the cast" for shared and public links when the author turns it on; the app and every reader stay in English while a comic's lettering changes language, and readers still choose the edition; coming back to a tab or the phone app is one quiet catch-up that reattaches running work. SQL waiting to be applied, in order: `server/sql/comic_private_audio.sql`, then `server/sql/comic_public_audio.sql`. |
 | #343 | Accounts for the App Store: Delete my account (typed confirmation, signed out and hidden at once, a 30-day grace that signing in cancels, removed after it ends) and Sign in with Apple on the web and for the iPhone app, each hidden until its SQL and keys are in. SQL waiting to be applied, in order: `server/sql/apple_login.sql` (before the Apple keys), then `server/sql/account_deletion.sql`. |
 
-## In this release (the iPhone and iPad experience plan)
+| #345 | The iPhone and iPad experience plan (`docs/ios/EXPERIENCE.md`, docs only): the bar every screen meets, the navigation map, sign-in with Apple, Google and email, every journey's states, the native reader, the embedded studio and its bridge, payments, accessibility, the App Review checklist, and the web packages IOS-2 to IOS-12. |
 
-Docs only. `docs/ios/EXPERIENCE.md` is the plan the iOS app and this codebase build against: the bar every screen
-meets, the navigation map, sign-in with Apple, Google and email, the journeys with every screen's states, the native
-reader and Table read, the embedded studio and its bridge, seamless return, payments, accessibility and performance
-budgets, the App Review checklist, who builds what in order (web packages IOS-2 to IOS-12), and the open questions
-with recommended answers. No code, no SQL.
+## In this release (Studio Originals' artwork back)
+
+The nine Studio Originals lost the published files their pictures are served from. This release stops every cleanup
+from deleting files that a published edition (live or withdrawn) still uses, and failing to read that list now blocks
+the deletion. It also lets the existing "Publish Studio Originals" run restore missing files from the copies kept in
+this repo, without changing any edition, card or link. After the backend deploy, that run is started once by hand. No
+SQL.
 
 ## Building now
 

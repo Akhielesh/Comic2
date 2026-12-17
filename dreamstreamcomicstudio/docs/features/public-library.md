@@ -209,14 +209,36 @@ Originals stay download-free, delete the migration and record that decision here
 
 Readers can search by art style, format, reading direction or page count. **Start a comic like this** opens an editable brief in the same tab, including after sign-up or sign-in. A sign-up verification link opened in another browser can restore the selection through its registered public edition identifier. The brief carries over the public art technique and reading format. The Director plans the new story and shows a quote before any drawing begins.
 
-Each registered editorial slug uses its own published share-card and frozen-payload RPC on the ordinary `/c/<slug>`, embed and oEmbed routes. Withdrawing the publication removes its Library entry and makes its reader unavailable. Editorial feedback opens the shared report form with the title and current page editable before submission.
+Each registered editorial slug uses its own published share-card and frozen-payload RPC on the ordinary `/c/<slug>`, embed and oEmbed routes. Withdrawing the publication removes its Library entry and makes its reader unavailable; its artwork stays in its folder, which no deletion touches (below). Editorial feedback opens the shared report form with the title and current page editable before submission.
 
 An edition's artwork lives under `comic-assets/pub/<asset_key>/`, like a member publication's, but it has no
-`comic_publications` row. The publication orphan sweep therefore skips every `asset_key` in
-`studio_original_editions`, whatever the edition's status, at two levels. The server (`sweepOrphanPublications`)
-reads the edition keys first and deletes nothing if it cannot. `server/sql/studio_original_orphan_guard.sql` also
-excludes them from `comic_publication_orphan_keys()`. Re-apply that file after `comic_publications.sql` whenever
-the latter is re-applied.
+`comic_publications` row, so anything that reasons from that table can take an edition's folder for an orphan. One
+server guard, `server/src/comic/originals/protectedKeys.ts`, answers which `pub/` folders belong to an edition (every
+`studio_original_editions` row, whatever its status: a withdrawn edition's snapshot and card still name its folder;
+reused for a minute; the read has the asset store's 30-second storage time limit), and every deletion under
+`pub/` asks it:
+
+- the asset store's `remove` (every cleanup, moderation removal and photo purge goes through it) keeps an edition's
+  files and deletes the rest;
+- the asset store's `removePrefix` (the orphan sweep, moderation takedowns, a republished suspension's old key) never
+  empties an edition's folder;
+- the orphan sweep (`sweepOrphanPublications`) reads the same keys first and skips them;
+- the account purge never drains an edition's folder.
+
+It fails closed: while the editions can't be read (a missing table, an error or a read that times out), nothing under
+`pub/` is deleted, and the callers try again later. A failed or timed-out read is never reused. The account purge then
+drains the account's other folders and ends the pass as failed, so it backs off and raises `account_purge_stuck` like
+any failing pass ([account-deletion.md](account-deletion.md)). A moderator's withhold that can't remove a page's public
+copy records `public_copy_remove_failed` instead of `public_copy_removed`, and still pauses the comic.
+`server/sql/studio_original_orphan_guard.sql` also excludes every edition key from `comic_publication_orphan_keys()`,
+whatever its status, so the two guards agree. Re-apply that file after `comic_publications.sql` whenever the latter is
+re-applied.
+
+Before the server guard shipped (2026-11-26), the sweep could remove an edition's folder from the day after it was
+published. If artwork is ever missing again, running the publisher puts it back: for a live edition whose source is
+unchanged it checks every file the live snapshot and card name, and stores the missing ones from the bundle, without a
+new review and without touching the edition's snapshot, card, date or slug
+([originals-artwork-check.md § Repairing missing artwork](../production/originals-artwork-check.md#repairing-missing-artwork)).
 
 ### Registering and publishing an edition
 
