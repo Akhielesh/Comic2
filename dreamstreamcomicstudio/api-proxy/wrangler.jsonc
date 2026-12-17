@@ -101,7 +101,11 @@
     "COMIC_STYLE_PAUSE": "all",
     // Composed pages (docs/features/page-compositions.md): compositions, drawing into borderless cells, re-crops.
     // Admins first (LAY-2); all after the owner's layout eval: off | admins | all; + deploy. Kill switch: "off".
-    "COMIC_COMPOSED_PAGES": "admins"
+    "COMIC_COMPOSED_PAGES": "admins",
+    // Point and say (docs/features/direct.md § Point and say): the person's doodles for a pin go to the drawing as guide
+    // pictures. Admins first (owner decision 22); all after the owner's directEval: off | admins | all; + deploy. Kill
+    // switch: "off" (pins, their words and numbered spots keep working for everyone).
+    "COMIC_DRAW_GUIDES": "admins"
   },
 
   "d1_databases": [

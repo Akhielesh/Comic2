@@ -106,6 +106,9 @@ export interface FixPanelCompileOptions extends CompileOptions {
   panelCrop: Box;
   /** A marked area inside the panel is outlined on the page reference. */
   hasRegion?: boolean;
+  /** VIS-3: pinned spots are numbered on the page reference (`__spots__`), with the person's doodles for them. */
+  spots?: boolean;
+  guides?: { path: string; spot: number }[];
 }
 
 /** The compiled image job for this fix (prompts.compilePanelFix). Throws a sentence when the page or panel is gone. */
@@ -114,8 +117,8 @@ export function compileFixPanel(doc: ComicDoc, action: FixPanelAction, opts: Fix
   const panel = page?.panels.find((p) => p.id === action.panelId);
   if (!page || !panel) throw new StudioError('BAD_REQUEST', 'That panel is no longer on the page.', { status: 400 });
   const mode = action.mode === 'redraw' ? 'redraw' : action.mode === 'extend' ? 'extend' : 'fix';
-  const { panelBox, panelCrop, hasRegion, ...compile } = opts;
-  return compilePanelFix(doc, page, { ...compile, panelN: panel.n, mode, instruction: words(action.instruction), panelBox, panelCrop, hasRegion: !!hasRegion });
+  const { panelBox, panelCrop, hasRegion, spots, guides, ...compile } = opts;
+  return compilePanelFix(doc, page, { ...compile, panelN: panel.n, mode, instruction: words(action.instruction), panelBox, panelCrop, hasRegion: !!hasRegion, ...(spots ? { spots } : {}), ...(guides?.length ? { guides } : {}) });
 }
 
 export interface FixPanelFinishInput {

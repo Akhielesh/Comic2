@@ -95,6 +95,10 @@ export interface StudioCaps {
   /** Composed pages: the Director's and the Layout sheet's compositions, drawn into borderless cells
    *  (COMIC_COMPOSED_PAGES, off | admins | all). */
   composedPages?: boolean;
+  // --- Point and say (direct.md § Point and say; VIS-3). Optional: absent = off (an older server) ---
+  /** Doodles and pose pictures go to the drawing as guide images (COMIC_DRAW_GUIDES, off | admins | all). Off, pins,
+   *  their words and numbered spots still work for everyone; only "Draw it" and the guide pictures wait. */
+  drawGuides?: boolean;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */
@@ -385,3 +389,19 @@ export const COMPOSED_PAGES_FLAG_DEFAULT: FlagStage = 'admins';
 export const composedPagesCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'composedPages'>> => ({
   composedPages: stageAllows(parseFlagStage(env[COMPOSED_PAGES_ENV], COMPOSED_PAGES_FLAG_DEFAULT), isAdmin)
 });
+
+// --- Guide pictures (direct.md § Point and say; VIS-3, VIS-4) ---
+
+/** The server env var behind guide pictures: the person's doodles (VIS-3) and pose guides (VIS-4) sent to the drawing. */
+export const DRAW_GUIDES_ENV = 'COMIC_DRAW_GUIDES';
+/** Unset = admins (owner decision 22): production names `admins` in api-proxy/wrangler.jsonc and moves to `all` after the
+ *  owner's directEval (pose match ≥ 70%, stray guide lines on ≤ 2% of pages). */
+export const DRAW_GUIDES_FLAG_DEFAULT: FlagStage = 'admins';
+
+/** caps.drawGuides for one user, from the server env (access.ts studioCapsFor). */
+export const drawGuidesCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'drawGuides'>> => ({
+  drawGuides: stageAllows(parseFlagStage(env[DRAW_GUIDES_ENV], DRAW_GUIDES_FLAG_DEFAULT), isAdmin)
+});
+
+/** Guide pictures are on for these caps (absent = off). */
+export const drawGuidesOn = (caps: Pick<StudioCaps, 'drawGuides'> | null | undefined): boolean => caps?.drawGuides === true;

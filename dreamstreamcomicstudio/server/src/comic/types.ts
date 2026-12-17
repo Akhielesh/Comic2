@@ -255,6 +255,8 @@ export interface AssetStore {
   signUrls(paths: string[], opts?: { ttlSec?: number; scope?: { userId: string; projectId: string } }): Promise<Record<string, string>>;
   /** Draw a red outline on a copy of the image (Mark-up edits); box is normalized. */
   outlineRegion(dataUrl: string, box: { x: number; y: number; w: number; h: number }, shape?: 'ellipse'): Promise<string>;
+  /** VIS-3 (Point and say): numbered circles for the pinned spots on a copy of the image (spots normalized). */
+  outlineSpots?(dataUrl: string, spots: readonly { n: number; x: number; y: number; r: number }[]): Promise<string>;
 
   // ── v5 (contract §12.5) ──
   /** Magic-byte sniff + pixel limits + AVIF + min edge 128 → WebP (long edge 2048, or 3072 for a handmade book). */

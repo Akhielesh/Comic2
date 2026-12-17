@@ -90,6 +90,8 @@ export function fakeDocStore(): FakeDocStore {
 export interface FakeAssetStore extends AssetStore {
   files: Map<string, string>;
   outlines: { dataUrl: string; box: { x: number; y: number; w: number; h: number } }[];
+  /** Every outlineSpots call (VIS-3), in order. */
+  spotted: { dataUrl: string; spots: { n: number; x: number; y: number; r: number }[] }[];
   signed: string[][];
   missing: Set<string>;
   // ── v5 fakes (contract §12.5) ──
@@ -137,6 +139,7 @@ export function fakeAssetStore(opts: { restoreQuarantined?: boolean } = {}): Fak
   const store: FakeAssetStore = {
     files: new Map(),
     outlines: [],
+    spotted: [],
     signed: [],
     missing: new Set(),
     async saveGenerated({ userId, projectId, dataUrl, model }) {
@@ -165,6 +168,10 @@ export function fakeAssetStore(opts: { restoreQuarantined?: boolean } = {}): Fak
     async outlineRegion(dataUrl, box) {
       store.outlines.push({ dataUrl, box });
       return 'data:image/png;base64,T1VUTElORUQ=';
+    },
+    async outlineSpots(dataUrl, spots) {
+      store.spotted.push({ dataUrl, spots: [...spots] });
+      return 'data:image/png;base64,U1BPVFM=';
     },
 
     // ── v5 ──

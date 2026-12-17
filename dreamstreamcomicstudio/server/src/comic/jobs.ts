@@ -88,6 +88,7 @@ import {
   type SpendKind,
   type StyleBible,
   type StyleFit,
+  type VersionChange,
   type VersionMeta,
   confirmPolicyFor
 } from '../../../shared/comic/doc.js';
@@ -112,7 +113,7 @@ import {
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck.js';
 import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHealth.js';
 import type { OpsOrigin } from '../../../shared/comic/events.js';
-import { DEFAULT_CAPS, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { DEFAULT_CAPS, drawGuidesOn, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
 import { readSamplesOf } from '../../../shared/comic/style/traits.js';
@@ -211,6 +212,7 @@ import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRender
 import { followedOf, type FollowedItem } from '../../../shared/comic/direct/followed.js';
 import { compileFixPanel, coversPlan, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
 import { lightLandedOps } from '../../../shared/comic/direct/light.js';
+import { guidesForPins, pinIdsOn, pinsLandedOps, pinsOf, spotsOf, type Spot } from '../../../shared/comic/direct/pins.js';
 import { inverseOps as inverseOpsOf, PAID_TAKE_UNDO_NOTE } from '../../../shared/comic/undo.js';
 import { sanitizePicks } from '../../../shared/comic/direct/vocab.js';
 import { targetedPanelIds } from './direct/userSet.js';
@@ -225,7 +227,7 @@ import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
 import { scopePanelCheck } from '../../../shared/comic/panelFix.js';
 import { changeCardOf } from '../../../shared/comic/direct/pictures.js';
 import { panelizeAfterLetter } from './panelize/server.js';
-import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH } from './prompts.js';
+import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH, SPOTS_REFERENCE_PATH } from './prompts.js';
 import { InflightJobs, findJobHashAsset, findSpecHashVersion, jobHashOf, reusedLabel } from './reuse.js';
 import { checkRenderSafety, mergeRenderVerdicts, onRenderVerdict, screenUploadPreview, takePageCheckSlot, takeRenderSafetyFollowups } from './safety/index.js';
 import { estimateTextCostUsd, resolveTextRoute } from './textModels.js';
@@ -250,6 +252,7 @@ import { MODEL_LOCKED_CODE, assertSettingsPatchAllowed, modelLockedError, modelN
 import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
+import { sanitizePins } from './sanitize/pins.js';
 import { sayLine, youngCreatorFor } from './voice.js';
 import { finishingCardsOf, offerFinishingFor } from './finishing.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
@@ -1230,11 +1233,42 @@ const anchorSheetUnitUsd = (pin: RunPin, prices?: PriceBook): number => {
  * Estimate for a spend action (counts what would actually be drawn now), on the comic's locked model. Registry
  * prices by default (what chips and the client quote with); with a PriceBook, real prices (gates, budget, run).
  */
+/** VIS-3: the action fixes pinned spots on its page (ids of pins with words there). */
+const pinsAsked = (doc: ComicDoc, action: { pageId: string; pins?: unknown }): boolean => {
+  const page = Array.isArray(action.pins) && action.pins.length ? findPage(doc, action.pageId) : undefined;
+  return !!page && pinIdsOn(page, action.pins).length > 0;
+};
+
+/** The panels a page-wide fix of pins touched (the pins' own panels). */
+const spottedPanels = (doc: ComicDoc, job: ImageJob): string[] => {
+  const page = job.target.kind === 'page' ? findPage(doc, job.target.id) : undefined;
+  if (!page || !job.pins) return [];
+  return [...new Set(pinsOf(page).filter((p) => job.pins!.ids.includes(p.id) && !!p.panelId).map((p) => p.panelId!))];
+};
+
+/**
+ * VIS-3: the version's record of a pinned fix: how many spots, and how many of the person's doodles went with it and
+ * were left out (no room, or not loadable). A panel redraw that also drew the person's picks keeps its 'direct' record
+ * and gains the spots.
+ */
+const pinChangeOf = (pins: NonNullable<ImageJob['pins']>, compiled: CompiledImageJob, existing: VersionChange | undefined, panelIds: string[]): VersionChange => {
+  const sent = compiled.references.filter((r) => /^SKETCH GUIDE\b/.test(r.label)).length;
+  const dropped = Math.max(0, pins.guides - sent);
+  return {
+    ...(existing ?? { kind: 'pins' as const, ...(panelIds.length ? { panelIds } : {}) }),
+    spots: pins.spots.length,
+    ...(pins.guides ? { guidesSent: sent } : {}),
+    ...(dropped ? { guidesDropped: dropped } : {})
+  };
+};
+
 export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boolean, prices?: PriceBook): SpendEstimate {
   const pin = runPinOf(doc);
   // Ship 2 seams (pro plan §5.3): a panel fix prices its 'panel' jobs (actions/panelFix.ts: the locked model one tier
   // down + one check run); adding detail prices its writer pass (actions/consistency.ts). Same functions as their gates.
-  if (action.type === 'fix_panel') return priceImageJobs(doc, fixPanelJobs(doc, action), byok, prices, pin, coversPlan(action));
+  // A fix of pinned spots is a directed one too (owner decision 15): its check is the longer one (VIS-3).
+  if (action.type === 'fix_panel') return priceImageJobs(doc, fixPanelJobs(doc, action), byok, prices, pin, coversPlan(action) || pinsAsked(doc, action));
+  if (action.type === 'edit_page' && pinsAsked(doc, action)) return priceImageJobs(doc, [{ kind: 'edit', count: 1, label: 'page edit' }], byok, prices, pin, true);
   if (action.type === 'enrich_pages') return enrichPagesQuote(doc, action, byok);
   if (action.type === 'render_pages') {
     const q = renderPagesQuote(doc, action, byok, pin);
@@ -2967,6 +3001,12 @@ interface ImageJob {
   lightPanelIds?: string[];
   /** VIS-2: a directed take: its landing carries its own free Undo under this label (back to the earlier take). */
   takeUndo?: string;
+  /**
+   * VIS-3 (Point and say): the pinned spots this job draws — outlined and numbered on the page reference
+   * (`__spots__`), cleared with their doodles when it lands, recorded on the version (VersionMeta.change), and its page
+   * check also looks for stray guide lines or circles. `guides`: how many doodles were asked to ride along.
+   */
+  pins?: { ids: string[]; spots: Spot[]; guides: number };
   /** Page jobs: "Redraw with my layout" — with COMIC_LAYOUT_GUIDE on, the guide is drawn from the page's frames (render_pages.followFrames). */
   followFrames?: boolean;
   /** Called once the image is stored (a scheduled run's `after` dependency with settle 'stored'). */
@@ -3217,6 +3257,12 @@ class RenderRun {
 
   private commit(ops: DocOp[], label?: string) {
     return commitAs(this.ctx, ops, 'job', label);
+  }
+
+  /** VIS-3: the pins a fix drew go when it lands, with their doodles (pins.ts pinsLandedOps, read at landing). */
+  private pinsLanded(pageId: string, ids: readonly string[]): DocOp[] {
+    const page = findPage(this.session.doc, pageId);
+    return page ? pinsLandedOps(page, ids) : [];
   }
 
   /**
@@ -3546,7 +3592,21 @@ class RenderRun {
     };
   }
 
+  /**
+   * VIS-3: the pins a fix draws, from the action's ids (only pins with words on this page). The doodles go only where
+   * COMIC_DRAW_GUIDES lets this person send them (caps.drawGuides); the pins and their words always go.
+   */
+  private pinWorkOf(page: Page, raw: unknown): ImageJob['pins'] | undefined {
+    const ids = pinIdsOn(page, raw);
+    if (!ids.length) return undefined;
+    const spots = spotsOf(page, ids);
+    const guides = drawGuidesOn(this.ctx.caps) ? guidesForPins(page, ids).length : 0;
+    logger.info('comic_pins_fix', { projectId: this.ctx.projectId, n: ids.length, guides });
+    return { ids, spots, guides };
+  }
+
   private editJob(p: Page, action: EditPageRun): ImageJob {
+    const pins = this.pinWorkOf(p, action.pins);
     const scoped = action.panelN !== undefined && action.region === undefined ? panelEditBounds(p, action.panelN) : undefined;
     if (scoped?.ok === false) throw badRequest(scoped.reason);
     const panelBox = scoped?.ok ? scoped.box : undefined;
@@ -3575,10 +3635,18 @@ class RenderRun {
           const live = panelEditBounds(page, panelN!);
           if (!live.ok || page.render.asset?.path !== parentPath || JSON.stringify(live.box) !== JSON.stringify(panelBox)) throw badRequest('The panel changed before this edit started. Choose it again; nothing was charged.');
         }
-        return compileEdit(doc, page, { instruction, ...(panelN !== undefined ? { panelN } : {}), hasRegion: !!region && !panelBox, ...(panelCrop ? { panelCrop, panelBox } : {}), ...this.compileOpts(opts) });
+        return compileEdit(doc, page, {
+          instruction,
+          ...(panelN !== undefined ? { panelN } : {}),
+          hasRegion: !!region && !panelBox,
+          ...(panelCrop ? { panelCrop, panelBox } : {}),
+          ...(pins ? { spots: true, guides: pins.guides ? guidesForPins(page, pins.ids) : [] } : {}),
+          ...this.compileOpts(opts)
+        });
       },
       prev: this.prevOf({ kind: 'page', id: p.id }),
       keepStatusOnFailure: true,
+      ...(pins ? { pins, landedOps: () => this.pinsLanded(p.id, pins.ids), takeUndo: `spot fix on page ${p.n}` } : {}),
       ...(region ? { region } : {}),
       ...(region && action.regionShape === 'ellipse' ? { regionShape: 'ellipse' as const } : {}),
       ...(panelCrop ? {
@@ -3643,6 +3711,7 @@ class RenderRun {
     };
     const region = sanitizeBox(action.region);
     const instruction = clean(action.instruction, 2000);
+    const pins = this.pinWorkOf(page, action.pins);
     // VIS-1: a redraw from the Panel sheet names its picks (vocabulary ids only; counts, no words).
     const picks = sanitizePicks(action.picks);
     if (picks.length) logger.info('comic_direct_redraw', { projectId: this.ctx.projectId, picks: picks.join(','), n: picks.length, mode: action.mode });
@@ -3654,7 +3723,14 @@ class RenderRun {
       activityLabel: action.mode === 'redraw' ? `Drawing ${where} again` : action.mode === 'extend' ? `Redrawing ${where} to fit` : `Fixing ${where}`,
       compile: (doc, opts) => {
         if (!unchanged(doc)) throw badRequest('The panel changed before this fix started. Choose it again; nothing was charged.');
-        return compileFixPanel(doc, action, { ...this.compileOpts(opts), panelBox, panelCrop, hasRegion: !!region });
+        const live = findPage(doc, page.id);
+        return compileFixPanel(doc, action, {
+          ...this.compileOpts(opts),
+          panelBox,
+          panelCrop,
+          hasRegion: !!region,
+          ...(pins ? { spots: true, guides: pins.guides && live ? guidesForPins(live, pins.ids) : [] } : {})
+        });
       },
       prev: this.prevOf({ kind: 'page', id: page.id }),
       keepStatusOnFailure: true,
@@ -3679,8 +3755,9 @@ class RenderRun {
       extraMeta: (doc) => fixPanelMeta(doc, action, panelBox),
       // VIS-2: a redraw that drew the person's picks is a directed take: its own free Undo, and a mood pick's light
       // filter goes when it lands.
-      ...(coversPlan(action) ? { takeUndo: `redraw of panel ${panel.n} on page ${page.n}` } : {}),
-      ...(coversPlan(action) && picks.some((p) => p.startsWith('mood:')) ? { lightPanelIds: [panel.id] } : {})
+      ...(coversPlan(action) ? { takeUndo: `redraw of panel ${panel.n} on page ${page.n}` } : pins ? { takeUndo: `spot fix in panel ${panel.n} on page ${page.n}` } : {}),
+      ...(coversPlan(action) && picks.some((p) => p.startsWith('mood:')) ? { lightPanelIds: [panel.id] } : {}),
+      ...(pins ? { pins, landedOps: () => this.pinsLanded(page.id, pins.ids) } : {})
     };
     await this.run([job], action.mode === 'redraw' ? `Drawing ${where} again` : action.mode === 'extend' ? `Redrawing ${where} to fit` : `Fixing ${where}`, async () => {
       await this.runJob(job);
@@ -4976,7 +5053,7 @@ class RenderRun {
             // Same hand (STY-3): the stored art measured against the drawings ($0) before the check that reads it.
             const styleFit = job.handmadeFit ? undefined : await measurePageFit(ctx, ctx.session.doc, dataUrl);
             const fits = job.handmadeFit ? { handmadeFit: job.handmadeFit } : styleFit ? { styleFit } : {};
-            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: { ...job.panelCheck, path: asset.path } } : {}) });
+            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: { ...job.panelCheck, path: asset.path } } : {}), ...(job.pins ? { guided: true } : {}) });
           })().finally(() => (qcMs = Date.now() - startedAt)),
           capped ? undefined : imageCheck()
         ]);
@@ -5225,6 +5302,17 @@ class RenderRun {
           }
           throw new StudioError('NOT_FOUND', `Couldn't prepare ${job.label.toLowerCase()} to draw — nothing was charged. Try again in a moment.`, { status: 404 });
         }
+        if (ref.path === SPOTS_REFERENCE_PATH) {
+          if (!job.pins?.spots.length || !this.ctx.assets.outlineSpots) continue;
+          // Pinned spots are in page coordinates, numbered on the whole page like `__region__`: Image 1 for an edit, the
+          // `__page__` reference for a panel fix (listed after it).
+          const pageAt = job.kind === 'panel' ? attached.findIndex((a) => a.startsWith(`${PAGE_REFERENCE_PATH}:`)) : 0;
+          const current = pageAt >= 0 ? references[pageAt]?.dataUrl : undefined;
+          if (!current) throw new StudioError('NOT_FOUND', "Couldn't load the page to mark the spots.", { status: 404 });
+          references.push({ label: ref.label, dataUrl: await this.ctx.assets.outlineSpots(current, job.pins.spots) });
+          attached.push(`${SPOTS_REFERENCE_PATH}:${hashString(JSON.stringify(job.pins.spots))}`);
+          continue;
+        }
         if (ref.path === '__region__') {
           if (!job.region) continue;
           if (!regionDataUrl) {
@@ -5374,6 +5462,8 @@ class RenderRun {
     }
     const anchorKeys = page ? this.anchorKeysOf(docAtCompile, page, compiled, attachedSet, previousPage) : undefined;
     const extra = job.extraMeta ? job.extraMeta(docAtCompile) : {};
+    // VIS-3: a fix of pinned spots says so on its version (the Change card reads it), with its doodles sent and dropped.
+    const pinChange = job.pins ? pinChangeOf(job.pins, compiled, extra.change, job.panelId ? [job.panelId] : spottedPanels(docAtCompile, job)) : undefined;
     return {
       ...(specHash ? { specHash } : {}),
       resolution: compiled.resolution,
@@ -5385,7 +5475,8 @@ class RenderRun {
       ...(reported || refPaths.length ? { refPaths } : {}),
       ...(parts ? { parts } : {}),
       ...(anchorKeys ? { anchorKeys } : {}),
-      ...extra
+      ...extra,
+      ...(pinChange ? { change: pinChange } : {})
     };
   }
 
@@ -5688,7 +5779,9 @@ export async function letterPage(
    * is still the page's drawing, the lettering is left exactly as it is and the frames are not detected again (only
    * that panel's pixels changed).
    */
-  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string; picks?: string[] }; undoLabel?: string } = {}
+  /** guided (VIS-3): the drawing was a fix of pinned spots (numbered circles, maybe doodles): a directed check that also
+   *  looks for stray guide lines, circles or numbers left in the art (owner decision 15: its quote carried it). */
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string; picks?: string[] }; undoLabel?: string; guided?: boolean } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
@@ -5707,6 +5800,8 @@ export async function letterPage(
   let visionError: StudioError | undefined;
   // A directed redraw (owner decision 15): the panel's redraw drew the person's picks.
   const directed = !!opts.panel?.picks?.length;
+  // VIS-3: a pinned fix runs the longer check too (no framing: it carried no picks) and looks for guide marks left behind.
+  const guided = opts.guided === true;
   let followed: FollowedItem[] | undefined;
   if (dataUrl && !signal.aborted && (!stored || opts.forceVision)) {
     const end = activity(ctx, `Checking page ${page.n}`, 'text');
@@ -5721,7 +5816,7 @@ export async function letterPage(
       // directed redraw runs it whatever the flag says, with the panels' framing too (owner decision 15: its quote
       // carried DIRECTED_CHECK_EXTRA_USD), so the Change card can say what was followed.
       const qcV2 =
-        p5FlagOn('qcV2', ctx.caps?.admin === true) || directed ? { qcV2: { previousMarks: lastTrustedMarks(page), ...(directed ? { framing: true } : {}) } } : {};
+        p5FlagOn('qcV2', ctx.caps?.admin === true) || directed || guided ? { qcV2: { previousMarks: lastTrustedMarks(page), ...(directed ? { framing: true } : {}) } } : {};
       // Handmade Books: the child's cover (the style board) rides the same call as THE ARTIST'S OWN DRAWING — by the rule
       // the quote used (handmadeCheckReadsCover), and only when the style meter's fit is there to merge its answer with.
       const handmadeCheck = handmadeFit && handmadeCheckReadsCover(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
@@ -5736,6 +5831,7 @@ export async function letterPage(
         llm: billedLlm(ctx, { stage: 'qc', operation: 'comic.text.vision', tracker }),
         signal,
         ...qcV2,
+        ...(guided ? { guided: true } : {}),
         ...(handmadeCheck ? { handmade: handmadeCheck } : {}),
         ...(styleCheck ? { style: styleCheck } : {})
       });
@@ -6838,7 +6934,12 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             layout: (v) => str(v, 1000),
             turnHook: clearable((v) => str(v, 500)),
             // Reader look: chapter openers ("" or null clears; the safety patch screen reads the text).
-            chapterTitle: (v) => (v === null || v === '' ? null : str(v, DOC_LIMITS.chapterTitleChars) || undefined)
+            chapterTitle: (v) => (v === null || v === '' ? null : str(v, DOC_LIMITS.chapterTitleChars) || undefined),
+            // VIS-3 (Point and say): the page's pins as a whole list; [] or null clears them (sanitize/pins.ts).
+            pins: clearable((v) => {
+              const pins = sanitizePins(v, p);
+              return pins && !pins.length ? CLEAR : pins;
+            })
           },
           'page'
         );

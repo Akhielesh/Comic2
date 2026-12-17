@@ -16,6 +16,10 @@ import { describe, expect, it } from 'vitest';
 import {
   COMPOSED_PAGES_ENV,
   COMPOSED_PAGES_FLAG_DEFAULT,
+  DRAW_GUIDES_ENV,
+  DRAW_GUIDES_FLAG_DEFAULT,
+  drawGuidesCapsFromEnv,
+  drawGuidesOn,
   LIVE_FLAG_DEFAULTS,
   PRESET_BOARD_ENV,
   PRESET_BOARD_FLAG_DEFAULT,
@@ -256,5 +260,36 @@ describe('Composed pages (LAY-2): COMIC_COMPOSED_PAGES', () => {
     expect(row).toContain('Kill switch');
     expect(row).toContain('extra references');
     expect(row).toContain('page-compositions.md');
+  });
+});
+
+describe('Point and say (VIS-3): COMIC_DRAW_GUIDES', () => {
+  const vars = wranglerVars();
+  const rowOf = (name: string) => text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+
+  it('is admins in production vars and in code (owner decision 22), staged off | admins | all, and decides drawGuidesOn', () => {
+    expect(DRAW_GUIDES_ENV).toBe('COMIC_DRAW_GUIDES');
+    expect(DRAW_GUIDES_FLAG_DEFAULT).toBe('admins');
+    expect(vars.COMIC_DRAW_GUIDES).toBe('admins');
+    expect(drawGuidesCapsFromEnv(vars, true).drawGuides).toBe(true);
+    expect(drawGuidesCapsFromEnv(vars, false).drawGuides).toBe(false);
+    for (const admin of [true, false]) {
+      expect(drawGuidesCapsFromEnv({}, admin).drawGuides).toBe(admin);
+      expect(drawGuidesCapsFromEnv({ COMIC_DRAW_GUIDES: 'off' }, admin).drawGuides).toBe(false);
+      expect(drawGuidesCapsFromEnv({ COMIC_DRAW_GUIDES: 'all' }, admin).drawGuides).toBe(true);
+    }
+    expect(drawGuidesOn(drawGuidesCapsFromEnv({ COMIC_DRAW_GUIDES: 'all' }, false))).toBe(true);
+    expect(drawGuidesOn({ admin: true } as never)).toBe(false);
+    expect(drawGuidesOn(undefined)).toBe(false);
+  });
+
+  it('has exactly one matrix row, which names the stages, production admins, the price and the kill switch', () => {
+    expect(firstCells.filter((c) => c.split(/[\s/→,`]+/).includes('COMIC_DRAW_GUIDES'))).toHaveLength(1);
+    const row = rowOf('COMIC_DRAW_GUIDES');
+    for (const stage of ['`off`', '`admins`', '`all`']) expect(row).toContain(stage);
+    expect(row).toContain('**Production: `admins`**');
+    expect(row).toContain('Kill switch');
+    expect(row).toContain('direct.md');
+    expect(row).toContain('pins, their typed or spoken words and the numbered spots keep working');
   });
 });

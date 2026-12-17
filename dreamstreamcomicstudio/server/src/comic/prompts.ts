@@ -149,6 +149,12 @@ export const DEFAULT_STYLE_SPEC =
 
 /** Path placeholder for the red-outlined copy of the page; the job runner substitutes the real image. */
 export const REGION_REFERENCE_PATH = '__region__';
+/** VIS-3 (Point and say): the page with the pinned spots as numbered red circles; the job runner substitutes it. */
+export const SPOTS_REFERENCE_PATH = '__spots__';
+/** VIS-3: the most of the person's doodles one fix sends (they are dropped first when the model runs out of slots). */
+export const GUIDES_PER_JOB = 2;
+/** A doodle's legend (the label names its spot). */
+export const SKETCH_GUIDE_INSTRUCTION = "The author's rough drawing of what to add there and roughly its shape. Draw it properly in this page's style; never copy the scribble or its lines.";
 /** A bounded panel and its nearby context; generated locally before any image reservation. */
 export const PANEL_EDIT_REFERENCE_PATH = '__panel_edit__';
 /** A panel fix's Image 1: the panel's crop of the page's current drawing (the runner makes it: raster.cropForPanel). */
@@ -941,7 +947,7 @@ export { effectiveLayout, harmonizePanelSizes, layoutConflicts };
 
 // ── References ───────────────────────────────────────────────────────────────
 
-export type ReferenceKind = 'earlier_page' | 'character' | 'place' | 'style' | 'previous_page' | 'current_page' | 'region' | 'author' | 'page_art' | 'layout';
+export type ReferenceKind = 'earlier_page' | 'character' | 'place' | 'style' | 'previous_page' | 'current_page' | 'region' | 'author' | 'page_art' | 'layout' | 'spots' | 'guide';
 
 export interface PlannedReference {
   evidencePageId?: string;
@@ -2494,7 +2500,10 @@ export const compileEdit = (
   doc: ComicDoc,
   page: Page,
   /** `fix`: a panel fix (compilePanelFix) — the 'panel' job, its crop and page made by the runner (`__panel__`, `__page__`). */
-  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' | 'extend' } & CompileOptions
+  /** VIS-3: `spots` — pinned spots are outlined and numbered on the page (`__spots__`, the instruction says what changes
+   *  at each); `guides` — the person's doodles for those spots, after the characters and before the style sample, at
+   *  most GUIDES_PER_JOB and the first to go when the model runs out of slots. A job without either is unchanged. */
+  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' | 'extend'; spots?: boolean; guides?: { path: string; spot: number }[] } & CompileOptions
 ): CompiledRenderJob => {
   // Handmade Books: an edit starts from the drawing without the notebook paper (it is laid under the result again),
   // so the lines never double.
@@ -2528,6 +2537,15 @@ export const compileEdit = (
       instruction: 'Shows only where to make the change.'
     });
   }
+  if (args.spots) {
+    refs.push({
+      kind: 'spots',
+      slot: 'object',
+      label: 'SAME PAGE — SPOTS TO CHANGE, NUMBERED',
+      path: SPOTS_REFERENCE_PATH,
+      instruction: 'Each red circle marks one spot, numbered as in the instruction. Shows only where each change goes.'
+    });
+  }
   // A route's reference cap (refCap) clamps the budget as on every other job, so the recompile it asks for fits.
   let total = Math.max(0, Math.min(spec.refs.total, args.refCap ?? spec.refs.total)) - refs.length;
   // Your drawings lead: the best drawing rides with every edit (its slot is held back from the characters).
@@ -2557,12 +2575,23 @@ export const compileEdit = (
     characterSlots -= 1;
     total -= 1;
   }
+  // VIS-3: the person's doodles take what is left after the characters (the sample's slot was held back first), so under
+  // slot pressure they are the first to go (the job records how many went; the Change card says so).
+  for (const g of (args.guides ?? []).slice(0, GUIDES_PER_JOB)) {
+    if (total <= 0) break;
+    refs.push({ kind: 'guide', slot: 'object', label: `SKETCH GUIDE for spot ${g.spot}`, path: g.path, instruction: SKETCH_GUIDE_INSTRUCTION, userRef: true });
+    total -= 1;
+  }
   if (sampleHold) refs.push(...labelSamples(pickSamples(sampleSet(doc), 1), spec.refs.style > 0 ? 'style' : 'object', { total: 1, objects: 1 }));
 
   const regionImage = refs.findIndex((r) => r.path === REGION_REFERENCE_PATH) + 1;
+  const spotsImage = refs.findIndex((r) => r.path === SPOTS_REFERENCE_PATH) + 1;
+  const spotsWhere = spotsImage ? `The numbered red circles in Image ${spotsImage} mark where each numbered spot is; change only those spots.` : '';
   const where = args.hasRegion
-    ? `The area to change is outlined in red in Image ${regionImage || 2}${panel ? ` (in panel ${panel.n})` : ''}.`
-    : panel
+    ? `The area to change is outlined in red in Image ${regionImage || 2}${panel ? ` (in panel ${panel.n})` : ''}.${spotsWhere ? ` ${spotsWhere}` : ''}`
+    : spotsWhere
+      ? spotsWhere
+      : panel
       ? `The change is in panel ${panel.n}, which shows: ${sentence(clip(safeText(panel.action, args), 180))}`
       : '';
   const keepLettering =
@@ -2587,7 +2616,7 @@ export const compileEdit = (
     where,
     ...(args.panelCrop && panel ? page.panels.filter((other) => Math.abs(other.n - panel.n) === 1).slice(0, 2).map((other) => `Continuity context only — ${other.n < panel.n ? 'previous' : 'next'} panel ${other.n}: ${sentence(clip(safeText(other.action, args), 160))} Do not redraw this neighboring panel.`) : []),
     `Keep everything else exactly as it is: page layout, panel borders, every other panel, ${keepAppearance}, ${keepLettering}, ${keepColor}.` +
-      `${args.hasRegion ? ' Do not add a red outline to the result.' : ''} ${args.panelCrop ? 'Output only the complete Image 1 crop at the same framing; never output the full page or add panels.' : 'Output the full page at the same framing.'}`,
+      `${args.hasRegion ? ' Do not add a red outline to the result.' : ''}${spotsImage ? ' Do not add red circles or numbers to the result.' : ''} ${args.panelCrop ? 'Output only the complete Image 1 crop at the same framing; never output the full page or add panels.' : 'Output the full page at the same framing.'}`,
     frameSentence(aspect, args.panelCrop ? 'panel crop' : 'page'),
     appearances.size > 0 && [...appearances.values()].map(c =>
       `Identity and current look for ${castLabel(c)} wherever redrawn, subject to the requested edit: ${describeLook(c, { colors: doc.format.colorMode !== 'bw', storyFixes: args.storyFixes })}`
@@ -2615,13 +2644,13 @@ export const compileEdit = (
 export const compilePanelFix = (
   doc: ComicDoc,
   page: Page,
-  args: { panelN: number; mode: 'fix' | 'redraw' | 'extend'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean } & CompileOptions
+  args: { panelN: number; mode: 'fix' | 'redraw' | 'extend'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean; spots?: boolean; guides?: { path: string; spot: number }[] } & CompileOptions
 ): CompiledRenderJob => {
-  const { panelN, mode, panelBox, panelCrop, hasRegion, instruction: asked, ...opts } = args;
+  const { panelN, mode, panelBox, panelCrop, hasRegion, spots, guides, instruction: asked, ...opts } = args;
   const said = sentence(asked ?? '');
   if (mode === 'fix' && !said) throw new StudioError('BAD_REQUEST', `Say what to fix in panel ${panelN}.`, { status: 400 });
   const instruction = said || (mode === 'extend' ? 'the same characters, place and action, composed to fill the new shape.' : 'the same characters, place and action, drawn better and true to their sheets.');
-  return compileEdit(doc, page, { ...opts, instruction, panelN, hasRegion: !!hasRegion, panelCrop, panelBox, fix: mode });
+  return compileEdit(doc, page, { ...opts, instruction, panelN, hasRegion: !!hasRegion, panelCrop, panelBox, fix: mode, ...(spots ? { spots } : {}), ...(guides?.length ? { guides } : {}) });
 };
 
 // ── Cover (§6.6) ─────────────────────────────────────────────────────────────

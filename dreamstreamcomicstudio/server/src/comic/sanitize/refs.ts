@@ -38,11 +38,16 @@ const ownerArg = (raw: unknown, what = 'owner'): RefOwner => {
   if (raw.kind === 'style') return { kind: 'style' };
   if (raw.kind === 'inbox') return { kind: 'inbox' };
   if (raw.kind === 'handmade') return { kind: 'handmade' };
+  // VIS-3: a page's doodles arrive only through the refs route and leave with their pin's redraw (never a client op).
+  if (raw.kind === 'page') throw bad(PAGE_GUIDES_ONLY);
   if ((raw.kind === 'character' || raw.kind === 'place') && typeof raw.id === 'string' && SAFE_ID_RE.test(raw.id)) {
     return { kind: raw.kind, id: raw.id };
   }
   throw bad(`Invalid photo ${what}.`);
 };
+
+/** VIS-3: the client never edits a page's guides directly. */
+export const PAGE_GUIDES_ONLY = 'A drawing for a pin is added with Draw it on the pin, and goes when the pin is drawn or removed.';
 
 const missingOwner = (owner: RefOwner) =>
   bad(owner.kind === 'character' ? 'That character is no longer in the cast.' : owner.kind === 'place' ? 'That place is no longer in the story.' : 'Invalid photo owner.');
@@ -61,7 +66,7 @@ const pathArg = (v: unknown): string => {
 
 /** A label this owner can carry (character views for a character, place views for a place, …). */
 const labelFits = (owner: RefOwner, v: unknown): v is NonNullable<RefAsset['label']> =>
-  isRefLabel(v) && owner.kind !== 'handmade' && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(v));
+  isRefLabel(v) && owner.kind !== 'handmade' && owner.kind !== 'page' && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(v));
 
 /** The photos of a handmade book carry their own cleanup: a client may only remove one (the book's ops do the rest). */
 const HANDMADE_ONLY_REMOVE = 'Photos of the book are added by sending them to the book, and changed from their own menu.';
