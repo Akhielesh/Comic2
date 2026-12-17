@@ -1,8 +1,10 @@
-// The user's usage left, kept fresh WITHOUT a timer (P1-LIMITS): read on mount, when the window
-// regains focus, and shortly after something was spent (`refreshKey` changes — e.g. a comic's
-// spend total). The backend container sleeps when idle; nothing here may poll it.
+// The user's usage left, kept fresh WITHOUT a timer (P1-LIMITS): read on mount, when the person comes back (the resume
+// coordinator's `later` lane, services/resume.ts: after the studio's own catch-up, never in the same instant), and
+// shortly after something was spent (`refreshKey` changes — e.g. a comic's spend total). The backend container sleeps
+// when idle; nothing here may poll it.
 
 import { useEffect, useRef, useState } from 'react';
+import { onReturn } from '../../services/resume';
 import {
   getLastAllowanceStatus,
   refreshAllowanceStatus,
@@ -26,16 +28,10 @@ export const useUsageAllowance = (opts: { refreshKey?: unknown; enabled?: boolea
     setStatus(getLastAllowanceStatus());
     const unsubscribe = subscribeAllowanceStatus(setStatus);
     void refreshAllowanceStatus();
-    const onFocus = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void refreshAllowanceStatus(FOCUS_MIN_AGE_MS);
-    };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
+    const offReturn = onReturn(() => void refreshAllowanceStatus(FOCUS_MIN_AGE_MS), { lane: 'later' });
     return () => {
       unsubscribe();
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
+      offReturn();
     };
   }, [enabled]);
 

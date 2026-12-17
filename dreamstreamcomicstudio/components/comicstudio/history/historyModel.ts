@@ -10,7 +10,7 @@
 
 import { archiveOf, isPageStale, type ComicDoc, type Line, type Page } from '../../../shared/comic/doc';
 import { editionProgress, i18nOf, translationStatus } from '../../../shared/comic/i18n';
-import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { lockedModelId, lockedSpecId } from '../../../shared/comic/modelLock';
 import { formatUsd } from '../../../shared/comic/models';
 import { applyOps } from '../../../shared/comic/ops';
@@ -291,7 +291,7 @@ export const changeGroupsOf = (changes: readonly ChangeItem[]): ChangeGroup[] =>
     else if (c.what === 'pages_added' && id) page(id, n).lines.push('New page');
     else if (c.what === 'pages_removed' && id) page(id, n).lines.push('Moved to Deleted');
     else if (c.what === 'translation' && c.lang) {
-      const name = languageSpec(c.lang)?.english || c.lang;
+      const name = languageName(c.lang);
       const count = c.count ?? c.lineIds?.length ?? 0;
       other.push({ key: `ed:${c.lang}`, title: name, lang: c.lang, lines: [count ? `${count} ${count === 1 ? 'line' : 'lines'} changed` : 'Edition updated'] });
     } else if (c.what === 'character') other.push({ key: `char:${c.id}`, title: c.name || 'A character', lines: ['Look or voice changed'] });
@@ -349,7 +349,7 @@ export const restoredText = (scope: RestoreScope, at: string, doc?: Pick<ComicDo
     case 'line':
       return `Line restored from ${at}`;
     case 'language':
-      return `${languageSpec(scope.lang)?.english || scope.lang} restored from ${at}`;
+      return `${languageName(scope.lang)} restored from ${at}`;
     default:
       return `Restored from ${at}`;
   }
@@ -431,7 +431,7 @@ export const restorableId = (side: CompareSide | undefined): string | null => {
 export const languageChips = (a: ComicDoc, b: ComicDoc): { lang: string; label: string; source: boolean }[] => {
   const source = b.format.language || a.format.language || 'en';
   const langs = [...new Set([...Object.keys(i18nOf(a).editions), ...Object.keys(i18nOf(b).editions)])].filter((l) => l !== source).sort();
-  const name = (l: string) => languageSpec(l)?.english || l;
+  const name = (l: string) => languageName(l);
   return [{ lang: source, label: name(source), source: true }, ...langs.map((l) => ({ lang: l, label: name(l), source: false }))];
 };
 
@@ -474,7 +474,7 @@ export interface RestorePreview {
 }
 
 const pagesWord = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`;
-const langName = (l: string) => languageSpec(l)?.english || l;
+const langName = (l: string) => languageName(l);
 
 /**
  * What restoring the whole book to `version` would do to `live`, computed with the shared engine (the same

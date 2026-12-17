@@ -159,6 +159,11 @@ export type StreamRequest =
       tz?: string;
       /** The sender's screen, input and view (normalizeStudioHint); this turn only. */
       hint?: StudioHint;
+      /**
+       * Try again on a reply that stopped part-way (RES-1, dr-resume item 1): when the comic's `lastTurn` failed on the
+       * same words, the Director continues it (its RESUME line) instead of starting over. Ignored otherwise.
+       */
+      resume?: true;
     }
   | {
       kind: 'action';

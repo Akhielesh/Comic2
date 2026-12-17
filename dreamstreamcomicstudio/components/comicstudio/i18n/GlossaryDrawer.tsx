@@ -7,6 +7,7 @@ import { BookA, Plus, Trash2 } from 'lucide-react';
 import type { ComicDoc, GlossaryTerm } from '../../../shared/comic/doc';
 import { i18nOf, translationStatus } from '../../../shared/comic/i18n';
 import { dirOf, languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { glossaryRenameOps, syncGlossaryOps } from '../../../shared/comic/translationPlan';
 import type { DocOp } from '../../../shared/comic/ops';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
@@ -45,8 +46,8 @@ function FormInput({ doc, term, lang, onCommit }: { doc: ComicDoc; term: Glossar
   };
   return (
     <label className="flex min-w-0 items-center gap-2">
-      <span className="w-20 shrink-0 truncate text-[11.5px] text-[var(--ds-muted)]" title={spec?.english}>
-        {spec?.english || lang}
+      <span className="w-20 shrink-0 truncate text-[11.5px] text-[var(--ds-muted)]" title={languageName(lang)}>
+        {languageName(lang)}
       </span>
       <input
         value={value}
@@ -63,7 +64,7 @@ function FormInput({ doc, term, lang, onCommit }: { doc: ComicDoc; term: Glossar
         maxLength={80}
         placeholder={term.policy === 'keep' ? term.term : 'Set by the translator'}
         disabled={term.policy === 'keep'}
-        aria-label={`${term.term} in ${spec?.english || lang}`}
+        aria-label={`${term.term} in ${languageName(lang)}`}
         style={{ fontFamily: cssFontFamily(lang, 'legible') }}
         className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2.5 text-[14px] text-[var(--ds-ink)] placeholder:text-[var(--ds-faint)] focus:border-[var(--ds-focus)] focus:outline-none focus:ring-2 focus:ring-ds-focus/15 disabled:opacity-60 coarse:h-11 coarse:text-[16px]"
       />
@@ -94,7 +95,7 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({ studio, open, on
     });
     patch(ops, 'Rename in translations');
     const lines = ops.filter((o) => o.op === 'translation' || o.op === 'edition_text').length;
-    setNote(from && lines ? `Renamed ${from} → ${to} in ${lines} ${languageSpec(lang)?.english || lang} line${lines === 1 ? '' : 's'} (free).` : `Saved ${to} (free).`);
+    setNote(from && lines ? `Renamed ${from} → ${to} in ${lines} ${languageName(lang)} line${lines === 1 ? '' : 's'} (free).` : `Saved ${to} (free).`);
   };
   const add = () => {
     const term = draft.trim().slice(0, 80);

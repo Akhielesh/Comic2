@@ -15,13 +15,15 @@ vi.mock('./supabase', () => ({
   isStoredSession: () => true
 }));
 
-import { __resetAppStatus } from './appStatus';
+import { __resetAppStatus, appStatus, installAppStatusCapture } from './appStatus';
+import { __resetResumeForTests } from './resume';
 import { __resetOnlineStore, useConnectivity } from '../components/ds/useOnline';
 import { get } from './apiClient';
 
 beforeEach(() => {
   __resetAppStatus();
   __resetOnlineStore();
+  __resetResumeForTests();
 });
 afterEach(() => {
   __resetOnlineStore();
@@ -52,5 +54,43 @@ describe('apiClient safeFetch → useOnline', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(result.current).toEqual({ online: true, reason: null });
+  });
+});
+
+describe('the browser waking up is no failure to show (RES-1, services/resume.ts)', () => {
+  it('a request that fails while the page is hidden, or right after it shows again, reports nothing; later it does', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let visibility: DocumentVisibilityState = 'visible';
+    const spy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Load failed')));
+    const { result } = renderHook(() => useConnectivity());
+    visibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await act(async () => {
+      await expect(get('/api/x')).rejects.toThrow();
+    });
+    visibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await act(async () => {
+      await expect(get('/api/x')).rejects.toThrow();
+    });
+    expect(appStatus.getSnapshot().events).toEqual([]);
+    expect(result.current).toEqual({ online: true, reason: null });
+    // Well after the return, a request that never arrives is reported as before.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+      await expect(get('/api/x')).rejects.toThrow();
+    });
+    expect(appStatus.getSnapshot().events[0]).toMatchObject({ level: 'error', source: 'network' });
+    spy.mockRestore();
+  });
+
+  it('a cancelled request left unhandled is never reported as an error', async () => {
+    installAppStatusCapture();
+    const abort = new Error('The user aborted a request.');
+    abort.name = 'AbortError';
+    window.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: abort }));
+    window.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new Error('Real bug') }));
+    expect(appStatus.getSnapshot().events.map((e) => e.message)).toEqual(['Real bug']);
   });
 });

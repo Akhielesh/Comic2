@@ -13,6 +13,7 @@
 
 import { graphemes } from '../../../shared/comic/textLayout';
 import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import type { ComicDoc } from '../../../shared/comic/doc';
 
 /** Longest stem (graphemes) a download name keeps. */
@@ -92,8 +93,7 @@ export function exportFileStem(doc: Pick<ComicDoc, 'brief'> & Partial<Pick<Comic
 /** Folder name for one language inside an "all languages" ZIP: "te-telugu", "zh-Hans-chinese-simplified". */
 export function languageFolderName(lang: string): string {
   const code = safeLangCode(lang) ?? 'lang';
-  const english = languageSpec(code)?.english;
-  const label = english ? sanitizeFilename(english, { fallback: '' }) : '';
+  const label = languageSpec(code) ? sanitizeFilename(languageName(code), { fallback: '' }) : '';
   return label ? `${code}-${label}` : code;
 }
 

@@ -16,7 +16,7 @@
 import type { Request } from 'express';
 import type { QualityTier } from '../../../shared/comic/doc.js';
 import { ANCHORS_ENV, anchorKindsFromFlag } from '../../../shared/comic/anchors.js';
-import { PAID_PLAN_IDS, composedPagesCapsFromEnv, liveCapsFromEnv, presetBoardCapsFromEnv, proCapsFromEnv, resolveStudioCaps, simpleCapsFromEnv, styleSamplesCapsFromEnv, stylePauseCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { PAID_PLAN_IDS, composedPagesCapsFromEnv, liveCapsFromEnv, presetBoardCapsFromEnv, proCapsFromEnv, resolveStudioCaps, simpleCapsFromEnv, styleSamplesCapsFromEnv, stylePauseCapsFromEnv, tableReadCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { isContentRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { BILLING_ENABLED } from '../config.js';
 import { TtlCache } from '../lib/cache.js';
@@ -187,6 +187,8 @@ export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps:
     ...stylePauseCapsFromEnv(env, caps.admin),
     // COMIC_COMPOSED_PAGES: compositions and drawing into their cells (LAY-2; page-compositions.md).
     ...composedPagesCapsFromEnv(env, caps.admin),
+    // COMIC_TABLE_READ: the cast Table read, recorded only after Approve (TR-1; table-read.md).
+    ...tableReadCapsFromEnv(env, caps.admin),
     // PUB-5: scheduled releases, once the release column is there (comic_release_schedule.sql; publishing-releases.md).
     ...(releaseReady ? { releaseScheduling: true } : {})
   };

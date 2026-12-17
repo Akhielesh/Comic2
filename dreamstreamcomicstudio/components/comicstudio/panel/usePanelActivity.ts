@@ -6,12 +6,15 @@
 //
 // When it fetches (SH-C1; the backend and the database stay idle otherwise): when the list mounts (the panel opens),
 // when the tab comes back into view or gets focus after FOCUS_REFRESH_MS, shortly after a run settles in this tab
-// (WORK_CHANGED_EVENT), on reconnecting, and when the person asks (Refresh). Never on a timer. A load nobody asked for
+// (WORK_CHANGED_EVENT), on reconnecting, and when the person asks (Refresh). A return (back to the tab, focus, the network)
+// is the resume coordinator's (services/resume.ts, RES-1), in its `later` lane: after the studio's own catch-up, never in
+// the same instant as it. Never on a timer. A load nobody asked for
 // over rows already shown is quiet (`background`): the list does not announce it or move. A per-account memory shows
 // the last rows at once when the panel opens again, and skips the fetch while they are fresher than CACHE_FRESH_MS. A
 // response for another account, or one that arrives after unmount, is dropped.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onReturn } from '../../../services/resume';
 import { loadComicActivity, type ComicActivityRow } from '../../../services/comicWorkspaceActivity';
 import type { FinishedKind, FinishedWork } from '../../../shared/comic/workspaceActivity';
 import { WORK_CHANGED_EVENT, WORK_FOCUS_REFRESH_MS } from '../home/workspaceTaskTarget';
@@ -103,8 +106,10 @@ export function usePanelActivity(accountId: string): PanelActivity {
   useEffect(() => {
     let settled: number | undefined;
     const visible = () => document.visibilityState !== 'hidden';
-    const back = () => {
-      if (visible() && Date.now() - lastAttempt.current > FOCUS_REFRESH_MS) recheck();
+    const back = (cause: string) => {
+      if (!visible()) return;
+      // Back online: read again (the last read may have failed offline); otherwise only after a while.
+      if (cause === 'online' || Date.now() - lastAttempt.current > FOCUS_REFRESH_MS) recheck();
     };
     const workChanged = (event: Event) => {
       if ((event as CustomEvent<{ accountId?: string }>).detail?.accountId !== accountId || !visible()) return;
@@ -119,16 +124,12 @@ export function usePanelActivity(accountId: string): PanelActivity {
         redraw((n) => n + 1);
       }
     };
-    document.addEventListener('visibilitychange', back);
-    window.addEventListener('focus', back);
-    window.addEventListener('online', recheck);
+    const offReturn = onReturn((info) => back(info.cause), { lane: 'later' });
     window.addEventListener('offline', wentOffline);
     window.addEventListener(WORK_CHANGED_EVENT, workChanged);
     window.addEventListener('storage', storage);
     return () => {
-      document.removeEventListener('visibilitychange', back);
-      window.removeEventListener('focus', back);
-      window.removeEventListener('online', recheck);
+      offReturn();
       window.removeEventListener('offline', wentOffline);
       window.removeEventListener(WORK_CHANGED_EVENT, workChanged);
       window.removeEventListener('storage', storage);

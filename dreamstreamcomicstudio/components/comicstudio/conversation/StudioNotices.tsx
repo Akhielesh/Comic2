@@ -7,13 +7,16 @@
 //  - StudioNoticeToast: studio.notice — "Undid: move a balloon · Redo", "Nothing to undo yet",
 //    "That image is still drawing — undo it once the drawing finishes". Dismissible, and it
 //    fades on its own after a few seconds (a UI timer only — nothing here calls the server).
+//  - ResumeLine (RES-1, reliability.md): coming back, quietly — "Reconnecting…" while a catch-up after a return
+//    is still running past its grace, "Offline — showing what you had" while the device is offline, and once, what
+//    changed while the person was away ("While you were away: pages 3–5 finished"). Never an error, never a colour.
 //  - SavedByEditorNote: after a turn or job in which software did the work, one subtle line:
 //    "Free — done by the editor, no AI cost" (decisions-final #6), with the amount it saved in
 //    the user's terms (dollars for admins / own key, a share of usage for everyone else).
 
 import { openApiKeysLink } from '../../account/accountNav';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, CircleCheck, Coffee, Info, PenLine, RefreshCw, Redo2, ShieldCheck, Undo2, X } from 'lucide-react';
+import { ChevronDown, CircleCheck, Coffee, History, Info, PenLine, RefreshCw, Redo2, ShieldCheck, Undo2, WifiOff, X } from 'lucide-react';
 import type { ComicStudioController } from '../useStudio';
 import { useElementSize } from '../board/ui';
 import { useFormFactor } from '../mobile/useFormFactor';
@@ -36,6 +39,8 @@ export interface ErrorPresentation {
   hint?: string;
   /** Offer "Resync" (reload the comic) — only when the state may really be out of date. */
   resync: boolean;
+  /** The words on that button (default "Resync"). */
+  resyncLabel?: string;
   accountAction?: string;
 }
 
@@ -66,6 +71,9 @@ export const errorPresentation = (code: string | null | undefined): ErrorPresent
       return { tone: 'info', hint: 'Give it a moment, then try again.', resync: false };
     case 'CONFLICT':
       return { tone: 'problem', resync: true };
+    // The catch-up truly could not read the comic (RES-1): the comic on screen is as the person left it; one way on.
+    case 'SYNC_READ':
+      return { tone: 'info', resync: true, resyncLabel: 'Try again' };
     default:
       return { tone: 'problem', resync: true };
   }
@@ -146,7 +154,7 @@ export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, '
       title="Reload the latest state of this comic"
       data-banner-resync=""
     >
-      <RefreshCw className="h-3 w-3" aria-hidden /> Resync
+      <RefreshCw className="h-3 w-3" aria-hidden /> {p.resyncLabel ?? 'Resync'}
     </button>
   );
   const dismiss = (
@@ -277,6 +285,50 @@ export const StudioNoticeToast: React.FC<{ studio: Pick<ComicStudioController, '
       <button type="button" onClick={() => studio.clearNotice?.()} aria-label="Dismiss" className={CLOSE_BTN}>
         <X className="h-3.5 w-3.5" aria-hidden />
       </button>
+    </div>
+  );
+};
+
+/** How long "While you were away: …" stays before fading on its own. */
+export const AWAY_LINE_MS = 10_000;
+
+/**
+ * Coming back, quietly (RES-1): one muted line above the composer. "Reconnecting…" only while a catch-up is still
+ * running after its grace (a quick one says nothing), "Offline — showing what you had" while the device is offline, and
+ * otherwise, once, what changed while the person was away. A polite status (read out once, never interrupting), ink on
+ * paper with an icon, never a colour and never an error: a real failure is the error banner's, with Try again.
+ */
+export const ResumeLine: React.FC<{ studio: Pick<ComicStudioController, 'resumeLine'>; className?: string }> = ({ studio, className }) => {
+  const line = studio.resumeLine;
+  const away = line?.away ?? null;
+  const [hovered, setHovered] = useState(false);
+  useExpire(away && !hovered && !line?.state ? away.id : null, AWAY_LINE_MS, () => line?.dismissAway());
+  if (!line || (!line.state && !away)) return null;
+  const text = line.state === 'reconnecting' ? 'Reconnecting…' : line.state === 'offline' ? 'Offline — showing what you had' : away?.text ?? '';
+  const icon =
+    line.state === 'reconnecting' ? (
+      <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+    ) : line.state === 'offline' ? (
+      <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
+    ) : (
+      <History className="h-3.5 w-3.5 shrink-0" aria-hidden />
+    );
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-resume-line={line.state ?? 'away'}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      className={cx('flex min-w-0 items-center gap-1.5 px-1 text-[11.5px] text-[var(--ds-muted)] animate-fade-in motion-reduce:animate-none', className)}
+    >
+      {icon}
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{text}</span>
+      {!line.state && away && (
+        <button type="button" onClick={() => line.dismissAway()} aria-label="Dismiss" className={CLOSE_BTN}>
+          <X className="h-3 w-3" aria-hidden />
+        </button>
+      )}
     </div>
   );
 };

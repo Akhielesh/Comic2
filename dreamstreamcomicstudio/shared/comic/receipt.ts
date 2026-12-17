@@ -25,7 +25,7 @@ import { findPage, getRender, renderTargetKey, trashOf, type Character, type Com
 import { CLIENT_PATCHABLE_OPS, applyOp, type DocOp } from './ops.js';
 import { compactOps, inverseOps, isNoopOn, isUndoable, sameWire, sendableOps, waitsOnDrawing } from './undo.js';
 import { i18nOf } from './i18n.js';
-import { languageSpec } from './languages.js';
+import { languageName } from '../appLanguage.js';
 import { plainCopy, type Voice } from './voice.js';
 import { failedSteps, receiptCount, RECEIPT_LIMITS, type Receipt, type ReceiptItem, type ReceiptKind, type ReceiptStep } from './receiptDoc.js';
 
@@ -464,7 +464,6 @@ const coverLabel = (before: ComicDoc, after: ComicDoc): string => {
   return 'Updated the cover text';
 };
 
-const languageName = (lang: string): string => languageSpec(lang)?.english || lang;
 const languagesLabel = (key: string, before: ComicDoc, after: ComicDoc): string => {
   if (key === 'glossary') return 'Updated the glossary';
   const lang = key.slice('lang:'.length);

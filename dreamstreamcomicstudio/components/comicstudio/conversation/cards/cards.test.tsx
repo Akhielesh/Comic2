@@ -825,6 +825,12 @@ describe('RecapCard', () => {
     // The drawings lead the look (COMIC_STYLE_SAMPLES): chosen, and named for what it is.
     expect(recapRows(doc, { drawingsLead: true }).find((r) => r.key === 'style')).toEqual({ key: 'style', label: 'Look', value: 'Your drawings' });
   });
+
+  it('recapRows names the comic’s language in English only (owner decision 24: a plain-text row cannot mark an own name)', () => {
+    const doc = lakeDoc();
+    doc.format = { ...doc.format, language: 'te' };
+    expect(recapRows(doc).find((r) => r.key === 'format')?.value).toBe('Storybook · 1 page · 4:5 · Telugu');
+  });
 });
 
 describe('NoticeCard and CardRenderer', () => {

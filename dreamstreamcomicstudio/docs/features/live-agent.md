@@ -537,8 +537,11 @@ while something drew or a draft was planning or "ready"), and five-minute privat
 `tests/config/sleepabilityGuard.test.ts` fails on any new timer chain that reaches /api.
 
 **What the studio reads, and when.**
-- On load, and once when the person comes back (the tab turns visible, the window gets focus, the network returns; one
-  read shared by the three events a waking browser sends): `GET /projects/:id`. Never on a timer.
+- On load, and once when the person comes back: `GET /projects/:id`. Never on a timer. Since RES-1 the return is the one
+  resume coordinator's (`services/resume.ts`: the tab visible again, a back/forward restore, a frozen page resumed, the
+  network back, or focus after a real absence, all one return), the read is the studio's one catch-up, asked `since` the
+  revision on screen (a comic still there answers in one small line), and a backend still waking is tried again quietly
+  (`docs/features/reliability.md`).
 - `GET /projects/:id/revision` stays on the server for tabs still running an older bundle; the client no longer calls it.
 
 **Work running elsewhere arrives by one attach stream.**
@@ -570,8 +573,8 @@ while something drew or a draft was planning or "ready"), and five-minute privat
   (`attachOnly`), the activity line says what the comic shows when no step is live ("2 images still drawing…", as with
   no stream at all), because the renders' start lines went out before the attach joined.
 - A dropped attach shows no error (the person did nothing): it reads the comic once, which may attach again, and that
-  read is quiet too (`StudioState.quietSync`): offline or mid-deploy it fails with no error line, and the next return
-  reads again. After `ATTACH_MAX_BREAKS` (3) breaks in a row it waits for the person to come back. A clean end resets
+  read is quiet too (`StudioState.quietSync`): a backend waking is tried again quietly (RES-1), offline it shows the
+  offline line, and only a read that still fails after its retries says one calm line with Try again. After `ATTACH_MAX_BREAKS` (3) breaks in a row it waits for the person to come back. A clean end resets
   the count. An attach's `done` leaves the last turn's spend and saving alone (it ran nothing), so "Free, done by the
   editor" from a reply beside it still shows.
 - A resync that fails stops the chase (`refresh_error` drops the revision gap it was after), so a server that is down is
@@ -968,3 +971,35 @@ Full contract: `docs/features/page-compositions.md` §7.
 - **Tests:** `server/src/comic/tools/layout.compositions.test.ts` (the tools, the `when` and the halves, refusals,
   kids, the card), `server/src/comic/askLess.test.ts` (`layoutAskRefusal`), `shared/comic/conflicts.test.ts`
   (`layout:<pageId>`), `shared/comic/settle.turns.test.ts` (the card's summary).
+
+## 18. Coming back, and tabs in step (RES-1)
+
+Owner decision 25. The whole contract is `docs/features/reliability.md`; what touches the live agent:
+
+- **One return, one catch-up.** The resume coordinator (`services/resume.ts`) hears the page come back once and runs
+  the studio's catch-up first (`urgent`), the art renewal after it (`soon`) and the side panel, usage, My comics,
+  dashboards and the bell last (`later`). The catch-up is `useStudio`'s only resync: one at a time, never while hidden
+  or offline, `since` the revision on screen (the whole comic instead while the copy on screen may differ at its own
+  revision: a dropped field clear, an unknown op, a History restore; `StudioState.fullRead`), quiet retries for a
+  waking backend that end on hide or when the comic is left, "Reconnecting…" only after 2 s.
+- **Streams that drop while away are not errors.** In the quiet window a dropped message, action or attach stream ends
+  as `lost`; a message whose stream was lost waits in its bubble (`awaitingSync`) until the catch-up says whether the
+  reply is there (any new message the person typed: the server may add a note after the words or hide them), still
+  coming (`live.turn`: the attach brings it) or never started ("This didn't reach the Director. Try again."); a read
+  that failed leaves it waiting. An action whose stream was lost hands its card calm words (`LOST_ACTION_COPY`), never
+  a failure. The stream's 45 s idle watchdog rests while the page is away.
+- **What changed while away** is one line under the conversation after a catch-up that found a newer comic
+  (`live/awayLine.ts`).
+- **Tabs in step** (`live/tabSync.ts`). One `BroadcastChannel` per account and comic (`ds-comic:<account>:<comic>`). A
+  tab passes on each batch of ops its own streams brought from the server (revision, ops, origin, undo label; at most
+  `TAB_SYNC_MAX_OPS`) and the signed links they carried (at most `TAB_SYNC_MAX_URLS`); another tab of the same comic
+  applies the batch through the reducer's `server_ops`, with the same revision guard as a stream: a batch it already has
+  changes nothing, a gap makes it read the comic once. A tab never passes on what it heard from another tab, so nothing
+  echoes, and nothing here reaches the backend. Without `BroadcastChannel` the studio works as before.
+- **Try again continues the turn.** A failed reply's Try again carries `resume: true`; the Director hears what was
+  already done in two RESUME lines of its DOC SUMMARY (outside the VOICE block) and finishes only the rest, never
+  quoting, approving or drawing again what is there (`server/src/comic/resumeTurn.ts`; reliability.md §5). A restart
+  mid-turn leaves one line with the same Try again.
+- **Tests:** `components/comicstudio/live/comingBack.repro.test.tsx` (before and after, two tabs, Try again),
+  `live/comingBack.units.test.ts`, `services/resume.test.ts`, `useStudio.sleep.test.tsx`,
+  `server/src/comic/resumeTurn.test.ts`, `server/src/routes/comic.routes.test.ts`.

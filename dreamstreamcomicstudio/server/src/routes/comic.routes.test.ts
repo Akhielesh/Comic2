@@ -983,6 +983,12 @@ describe('POST /projects/:id/stream', () => {
     await new Promise((r) => setTimeout(r, 30));
     // Before the fix this was a Stop: the model call was cancelled and no reply was ever committed.
     expect(abortedDuringCall).toBe(false);
+    // RES-1: coming back mid-turn, the studio's catch-up finds the turn still running (and the comic knows it is under
+    // way, so a restart now would offer Try again instead of losing it).
+    const rev = peekStudioSession('proj-1')!.doc.rev;
+    const back = await (await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-1' })).json();
+    expect(back).toMatchObject({ unchanged: true, rev, live: { turn: true } });
+    expect(peekStudioSession('proj-1')!.doc.lastTurn).toMatchObject({ status: 'running', text: 'draw something' });
     release();
     const docOf = () => store.docs.get('proj-1')!.doc;
     for (let i = 0; i < 100 && docOf().conversation.length < 2; i += 1) await new Promise((r) => setTimeout(r, 20));
@@ -990,6 +996,8 @@ describe('POST /projects/:id/stream', () => {
     expect(session.abort.signal.aborted).toBe(false); // the session was never stopped
     expect(docOf().conversation.map((m) => m.text)).toEqual(['draw something', 'Here is the plan.']);
     expect(docOf().conversation[1].text).not.toContain('(stopped)');
+    // The reply went through: nothing is left to continue.
+    expect(docOf().lastTurn).toBeUndefined();
   });
 
   describe('Stop is scoped to what it says it stops', () => {
@@ -1440,6 +1448,9 @@ describe('parseStreamRequest', () => {
     }
     // A message never carries one.
     expect(parseStreamRequest({ kind: 'message', text: 'hi', confirmedAgoMs: 5_000 })).toEqual({ kind: 'message', text: 'hi' });
+    // RES-1: Try again on a turn that stopped part-way says so; only a literal true counts.
+    expect(parseStreamRequest({ kind: 'message', text: 'hi', resume: true })).toEqual({ kind: 'message', text: 'hi', resume: true });
+    for (const resume of ['true', 1, {}, false]) expect(parseStreamRequest({ kind: 'message', text: 'hi', resume })).toEqual({ kind: 'message', text: 'hi' });
   });
 
   it('passes focus through, keeping only valid parts', () => {
@@ -1488,6 +1499,26 @@ describe('caps (GET/POST projects)', () => {
     expect((await res.json()).caps).toMatchObject({ plan: 'paid', qualityTiers: ['draft', 'standard', 'pro'], modelOverride: true, defaultMode: 'pro' });
     const admin = await (await api('/api/comic/projects', { user: 'admin-1', body: {} })).json();
     expect(admin.caps).toMatchObject({ plan: 'admin', admin: true });
+  });
+
+  it('a conditional read (RES-1): the same revision answers in one small line, with caps and what runs; any other gets the comic', async () => {
+    seed();
+    const full = await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json();
+    const rev = full.doc.rev as number;
+    const res = await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-1' });
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const same = await res.json();
+    expect(same).toEqual({ unchanged: true, rev, caps: expect.objectContaining({ plan: 'free' }), live: expect.any(Object) });
+    expect(same).not.toHaveProperty('doc');
+    expect(same).not.toHaveProperty('urls');
+    // An older revision (or a newer one after a restart), or a malformed `since`, gets the whole comic as always.
+    for (const since of [String(rev + 1), 'abc', '-1', '1e3']) {
+      const other = await (await api(`/api/comic/projects/proj-1?since=${since}`, { user: 'user-1' })).json();
+      expect(other.doc?.id, since).toBe('proj-1');
+      expect(other.unchanged, since).toBeUndefined();
+    }
+    // Another account's comic is never answered, conditional or not.
+    expect((await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-2' })).status).toBe(404);
   });
 
   it('a storybook starts with its free title and end plates; an unknown kind is ignored', async () => {
@@ -1850,6 +1881,34 @@ describe('message pipeline: screen → intent router → director', () => {
     expect(runDirectorTurn).toHaveBeenCalledTimes(1);
   });
 
+  it('Try again on a turn that stopped part-way goes back to the Director, never to a free answer (RES-1)', async () => {
+    const doc = plannedDoc();
+    doc.conversation = [
+      { id: 'u0', role: 'user', text: 'show me the pages', at: 1 },
+      { id: 'a0', role: 'assistant', text: "Sorry — I couldn't finish that just now.", at: 2, nextSteps: [{ label: 'Try again', say: 'show me the pages', resume: true }] }
+    ];
+    doc.lastTurn = { status: 'failed', text: 'show me the pages', msgId: 'u0', at: 1, done: ['Planned the pages'] };
+    seed(doc);
+    intent = (text) => (/show me the pages/i.test(text) ? { kind: 'show_pages', reply: '3 pages, 9 panels.', cards: [], nextSteps: [] } : null);
+    llm.script.director = [{ text: 'The pages are planned; here they are.' }];
+    await stream('proj-1', { kind: 'message', text: 'show me the pages', resume: true });
+    expect(runDirectorTurn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runDirectorTurn).mock.calls[0][1]).toMatchObject({ text: 'show me the pages', resume: true });
+    const system = String(llm.calls[0].messages[0].content);
+    expect(system).toContain('RESUME: this message is Try again');
+    expect(system).toContain('RESUME, already done and kept: Planned the pages.');
+    // The turn went through: nothing is left to continue.
+    expect(peekStudioSession('proj-1')!.doc.lastTurn).toBeUndefined();
+  });
+
+  it('a resume flag on other words (or with no failed turn) is an ordinary message: free answers still answer', async () => {
+    seed();
+    intent = (text) => (/show me the pages/i.test(text) ? { kind: 'show_pages', reply: '3 pages, 9 panels.', cards: [], nextSteps: [] } : null);
+    await stream('proj-1', { kind: 'message', text: 'show me the pages', resume: true });
+    expect(runDirectorTurn).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
+  });
+
   it('a tapped option is recorded on its card even when the free intent router answers it (no director turn)', async () => {
     const doc = plannedDoc();
     doc.conversation = [
@@ -2183,6 +2242,23 @@ describe('Ship 2 actions through the route parser and the stream (refused before
     const stub = await stream('proj-1', { kind: 'action', action: SHIP2_ACTIONS[2].action });
     expect(stub.events.at(-1)).toMatchObject({ type: 'done' });
     expect(stub.events.at(-1)).not.toHaveProperty('refused');
+  });
+
+  it('the Table read’s Approve and its redo report a refusal on the closing done, so the sheet says why; caps say no voice key can record', async () => {
+    usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
+    // A plan not yet approved, nothing drawn: the story is not settled, so nothing records and nothing is spent.
+    seed();
+    for (const action of [{ type: 'table_read', lang: 'en', quotedUsd: 0.01 }, { type: 'table_read_redo', lang: 'en', keys: ['ln_1_2'], quotedUsd: 0.01 }]) {
+      const out = await stream('proj-1', { kind: 'action', action });
+      expect(out.events.some((e) => e.type === 'error'), action.type).toBe(false);
+      const done = out.events.at(-1) as Extract<StudioEvent, { type: 'done' }>;
+      expect(done, action.type).toMatchObject({ type: 'done', spentUsd: 0, refused: { code: 'NOT_AVAILABLE' } });
+      expect(done.refused?.message, action.type).toMatch(/settled/);
+    }
+    expect(store.docs.get('proj-1')!.doc.tableRead).toBeUndefined();
+    // These test keys hold no Gemini key: the sheet is told nothing can record (it says why and offers nothing paid).
+    const caps = (await (await api('/api/comic/caps', { user: 'user-1' })).json()).caps;
+    expect(caps).toMatchObject({ tableRead: true, tableReadKey: false });
   });
 
   it('Make panels editable (panelize_page) is free for everyone: one commit shows the drawing in its frames; nothing drawn or spent, no "$"', async () => {

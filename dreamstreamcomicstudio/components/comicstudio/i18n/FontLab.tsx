@@ -8,6 +8,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { LANGUAGES, SCRIPTS, dirOf } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import { graphemes } from '../../../shared/comic/textLayout';
 import { FONT_REGISTRY } from '../../../shared/comic/lettering/fonts';
 import { PrimaryButton } from '../board/ui';
@@ -81,7 +82,7 @@ export const FontLab: React.FC = () => {
               const text = SAMPLE_TEXT[l.code] || SAMPLE_TEXT.en;
               return (
                 <tr key={l.code} className="border-b border-[var(--ds-hairline-soft)] align-top">
-                  <td className="py-2 pr-3">{l.english}</td>
+                  <td className="py-2 pr-3">{languageName(l.code)}</td>
                   <td className="py-2 pr-3 text-[18px] font-bold" lang={l.code} dir={dirOf(l.code)} style={{ fontFamily: cssFontFamily(l.code, 'dialogue') }}>
                     {text}
                   </td>

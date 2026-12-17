@@ -635,10 +635,10 @@ describe('ImmersiveReader on iPhone', () => {
   });
 });
 
-// fx-readerchrome: the counter counts to the book's page total, and the full-screen reader speaks the edition — its
-// HUD, counter, announcements and toasts in the reading language, its root, transcript and cover declaring it (lang,
-// dir) so a screen reader picks the right voice, and every part of the transcript in its own language.
-describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
+// fx-readerchrome: the counter counts to the book's page total. Owner decision 24 (LANG-1): the HUD, counter,
+// announcements and toasts stay English in every edition and the root says en; only the comic's own words (the
+// transcript, the title, the logline, chapter names) speak their language and say so (lang, dir).
+describe('ImmersiveReader: English chrome, the edition\'s own words (LANG-1)', () => {
   const text = (t: string) => ({ text: t, status: 'reviewed', sourceHash: 'x', at: 1 });
   /** The drawn book with one edition: the title and the first caption translated, every other line left to the source. */
   const editionDoc = (lang: string, title: string, caption: string): ComicDoc => {
@@ -674,25 +674,28 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     expect(screen.getByRole('slider', { name: 'Page' })).toHaveAttribute('aria-valuetext', 'Page 1 of 6');
   });
 
-  it('Hindi: the HUD, counter, announcement and dialog speak Hindi; the root and transcript say hi, English framing and untranslated lines say en', async () => {
+  it('Hindi: the HUD, counter, announcement and dialog stay English; the root says en, the transcript says hi, English framing and untranslated lines say en', async () => {
     reduce = true;
     setViewport(1280, 800);
     const doc = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली। गर्मी से पहले।');
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} language={slot('hi')} endCard={{ shareUrl: 'https://comics.example.test/c/AbCdEfGhIjKlMnOpQ' }} onExit={() => undefined} />);
-    expect(counter()).toBe('पेज 1 / 6');
-    await waitFor(() => expect(live()).toBe('पेज 1 / 6।'));
-    // The page a screen reader moves onto is named in Hindi too, with the same total.
-    expect(screen.getByRole('group', { name: 'पेज 1 / 6' })).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: /^Page / })).toBeNull();
-    expect(root()).toHaveAttribute('lang', 'hi');
+    expect(counter()).toBe('Page 1 of 6');
+    await waitFor(() => expect(live()).toBe('Page 1 of 6.'));
+    // The page a screen reader moves onto is named in English too, with the same total.
+    expect(screen.getByRole('group', { name: 'Page 1 of 6' })).toBeInTheDocument();
+    expect(root()).toHaveAttribute('lang', 'en');
     expect(root()).toHaveAttribute('dir', 'ltr');
-    expect(root()).toHaveAttribute('aria-label', 'केसर चोर पढ़ रहे हैं');
-    for (const name of ['रीडर बंद करें', 'यह कॉमिक शेयर करें', 'डाउनलोड', 'रीडर सेटिंग्स']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^(Close reader|Share this comic|Download|Reader settings)$/ })).toBeNull();
+    expect(root()).toHaveAttribute('aria-label', 'Reading केसर चोर');
+    for (const name of ['Close reader', 'Share this comic', 'Download', 'Reader settings']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    // The HUD's title chip is the edition's own words and says so.
+    expect(within(screen.getByTestId('reader-hud')).getByText('केसर चोर')).toHaveAttribute('lang', 'hi');
     const transcript = screen.getByTestId('reader-transcript');
     expect(transcript).toHaveAttribute('lang', 'hi');
     expect(transcript).toHaveAttribute('dir', 'ltr');
-    expect(transcript).toHaveAccessibleName('पेज का पाठ');
+    // The transcript's name is the app's word, outside the edition's lang.
+    const region = screen.getByRole('region', { name: 'Page transcript' });
+    expect(region).not.toHaveAttribute('lang');
+    expect(region.contains(transcript)).toBe(true);
     const english = Array.from(transcript.querySelectorAll('span[lang="en"]')).map((s) => s.textContent);
     // The transcript's own words, an untranslated line and the (never localized) panel action are English.
     expect(english).toEqual(expect.arrayContaining(['Page 1.', 'Panel 1.', 'Just one more…', 'The spice market at dawn, stalls opening under striped awnings.']));
@@ -701,34 +704,31 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     expect(transcript).toHaveTextContent(/Caption: पुरानी दिल्ली। गर्मी से पहले।(?!\.)/);
   });
 
-  it('Arabic: the chrome reads right to left while the stage keeps its own direction; the transcript says ar, rtl', () => {
+  it('Arabic: the chrome stays English and left to right; the stage keeps its own direction; the transcript says ar, rtl', () => {
     reduce = true;
     render(<ImmersiveReader doc={editionDoc('ar', 'لص الزعفران', 'دلهي القديمة.')} urlFor={fakeUrlFor} intro={false} initialPage={2} language={slot('ar')} onExit={() => undefined} />);
-    expect(counter()).toBe('الصفحة 2 من 6');
-    expect(root()).toHaveAttribute('lang', 'ar');
-    expect(root()).toHaveAttribute('dir', 'rtl');
+    expect(counter()).toBe('Page 2 of 6');
+    expect(root()).toHaveAttribute('lang', 'en');
+    expect(root()).toHaveAttribute('dir', 'ltr');
     expect(screen.getByTestId('book-stage').closest('[dir]')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByTestId('reader-transcript')).toHaveAttribute('lang', 'ar');
     expect(screen.getByTestId('reader-transcript')).toHaveAttribute('dir', 'rtl');
-    expect(screen.getByRole('button', { name: 'إغلاق القارئ' })).toBeInTheDocument();
-    // The settings sheet is written in English and says so (an English voice, left to right).
-    fireEvent.click(screen.getByRole('button', { name: 'إعدادات القارئ' }));
+    expect(screen.getByRole('button', { name: 'Close reader' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reader settings' }));
     const sheet = screen.getByRole('dialog', { name: 'Reader settings' });
     expect(sheet.closest('[lang]')).toHaveAttribute('lang', 'en');
     expect(sheet.closest('[dir]')).toHaveAttribute('dir', 'ltr');
   });
 
-  it('"Their page" (a handmade book, the owner’s reader) speaks the edition too: its toggle, layer and pages in Hindi', () => {
+  it('"Their page" (a handmade book, the owner’s reader) stays English in a Hindi edition: its toggle, layer and pages', () => {
     reduce = true;
     const doc = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली। गर्मी से पहले।');
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} language={slot('hi')} onExit={() => undefined} theirPages={{ [doc.pages[0].id]: ['u/hand-1.webp'] }} />);
-    const toggle = screen.getByRole('button', { name: 'उनका पन्ना' });
-    fireEvent.click(toggle);
-    const layer = screen.getByRole('region', { name: /^उनका पन्ना: वह हाथ से लिखा पन्ना/ });
-    expect(within(layer).getByAltText('हाथ से लिखा पन्ना')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'कॉमिक के पेज पर वापस जाएँ' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^(Their page|Back to the comic page)$/ })).toBeNull();
-    // The root says hi, so a screen reader reads the layer's name in a Hindi voice.
-    expect(layer.closest('[lang]')).toHaveAttribute('lang', 'hi');
+    fireEvent.click(screen.getByRole('button', { name: 'Their page' }));
+    const layer = screen.getByRole('region', { name: /^Their page: the handwritten page this page came from/ });
+    expect(within(layer).getByAltText('The handwritten page')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to the comic page' })).toBeInTheDocument();
+    expect(layer.closest('[lang]')).toHaveAttribute('lang', 'en');
   });
 
   it('"Their page" on a spread keeps the book\'s sides in an Arabic edition: page 2\'s handwriting left, page 3\'s right', () => {
@@ -736,17 +736,16 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     setViewport(1280, 800);
     const doc = editionDoc('ar', 'لص الزعفران', 'دلهي القديمة.');
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={2} language={slot('ar')} onExit={() => undefined} theirPages={{ [doc.pages[1].id]: ['u/hand-2.webp'], [doc.pages[2].id]: ['u/hand-3.webp'] }} />);
-    // A left-to-right book: the spread shows page 2 on the left and page 3 on the right, under a right-to-left chrome.
-    expect(root()).toHaveAttribute('dir', 'rtl');
-    fireEvent.click(screen.getByRole('button', { name: 'الصفحة الأصلية' }));
+    // A left-to-right book: the spread shows page 2 on the left and page 3 on the right.
+    expect(root()).toHaveAttribute('dir', 'ltr');
+    fireEvent.click(screen.getByRole('button', { name: 'Their page' }));
     const layer = screen.getByTestId('immersive-their-page');
-    // The row runs left to right like the spread, never mirrored by the chrome; its name keeps the edition's voice.
     expect(layer).toHaveAttribute('dir', 'ltr');
-    expect(layer.closest('[lang]')).toHaveAttribute('lang', 'ar');
-    expect(layer).toHaveAccessibleName(/^الصفحة الأصلية: /);
+    expect(layer.closest('[lang]')).toHaveAttribute('lang', 'en');
+    expect(layer).toHaveAccessibleName(/^Their page: /);
     const imgs = within(layer).getAllByRole('img');
     expect(imgs.map((img) => img.getAttribute('src') || '')).toEqual([expect.stringContaining('hand-2'), expect.stringContaining('hand-3')]);
-    expect(imgs.map((img) => img.getAttribute('alt'))).toEqual(['الصفحة المكتوبة بخط اليد 1 من 2', 'الصفحة المكتوبة بخط اليد 2 من 2']);
+    expect(imgs.map((img) => img.getAttribute('alt'))).toEqual(['The handwritten page 1 of 2', 'The handwritten page 2 of 2']);
   });
 
   it('"Their page" on a right-to-left book\'s spread runs right to left like the spread, in reading order, under an English chrome', () => {
@@ -766,53 +765,53 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     expect(imgs[0]).toHaveAttribute('alt', 'The handwritten page 1 of 2');
   });
 
-  it('a cover\'s own description (English, written by DreamStream) says en in a Hindi edition; without one the cover is named in Hindi', async () => {
+  it('a cover\'s own description (English, written by DreamStream) says en in a Hindi edition; without one the cover is named in English', async () => {
     reduce = true;
     const doc = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली। गर्मी से पहले।');
     doc.cover.readerAlt = 'The original hand-drawn cover: two people, a car and a flag.';
     const view = render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage="cover" language={slot('hi')} onExit={() => undefined} />);
-    expect(root()).toHaveAttribute('lang', 'hi');
+    expect(root()).toHaveAttribute('lang', 'en');
     const described = await screen.findByRole('img', { name: 'The original hand-drawn cover: two people, a car and a flag.' });
     expect(described).toHaveAttribute('lang', 'en');
-    // The transcript reads it in an English voice too.
+    // The transcript (in the edition's lang) reads it in an English voice too.
     const english = Array.from(screen.getByTestId('reader-transcript').querySelectorAll('span[lang="en"]')).map((s) => s.textContent);
     expect(english).toContain('The original hand-drawn cover: two people, a car and a flag.');
     view.unmount();
     const plain = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली। गर्मी से पहले।');
     render(<ImmersiveReader doc={plain} urlFor={fakeUrlFor} intro={false} initialPage="cover" language={slot('hi')} onExit={() => undefined} />);
-    const named = await screen.findByRole('img', { name: / का कवर$/ });
-    expect(named).not.toHaveAttribute('lang');
-    expect(named.closest('[lang]')).toHaveAttribute('lang', 'hi');
+    const named = await screen.findByRole('img', { name: /^(Cover of .+|Loading cover)$/ });
+    expect(named.closest('[lang]')).toHaveAttribute('lang', 'en');
   });
 
-  it('Japanese: the end reads おしまい with the language’s own stop; an undrawn deep link explains itself in Japanese', async () => {
+  it('Japanese: the end reads "The End" with an English stop; an undrawn deep link explains itself in English', async () => {
     reduce = true;
     const doc = editionDoc('ja', 'サフランどろぼう', '旧デリー。');
     const { unmount } = render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} language={slot('ja')} onExit={() => undefined} />);
-    expect(counter()).toBe('1 / 6 ページ');
+    expect(counter()).toBe('Page 1 of 6');
     press('End');
-    expect(counter()).toBe('おしまい');
-    await waitFor(() => expect(live()).toBe('おしまい。'));
-    expect(within(screen.getByTestId('end-card')).getByRole('heading', { name: 'おしまい' })).toBeInTheDocument();
+    expect(counter()).toBe('The End');
+    await waitFor(() => expect(live()).toBe('The End.'));
+    expect(within(screen.getByTestId('end-card')).getByRole('heading', { name: 'The End' })).toBeInTheDocument();
     unmount();
     const partial = makeSampleDoc((d) => {
       d.i18n = { glossary: [], editions: { ja: { lang: 'ja', register: 'everyday', lines: {}, balloons: {} } } } as unknown as ComicDoc['i18n'];
     });
     render(<ImmersiveReader doc={partial} urlFor={fakeUrlFor} intro={false} initialPage={3} language={slot('ja')} onExit={() => undefined} />);
-    expect(screen.getByRole('status')).toHaveTextContent('3ページはまだ描かれていません。1ページを表示しています。');
+    expect(screen.getByRole('status')).toHaveTextContent('Page 3 isn’t drawn yet — showing page 1.');
   });
 
-  it('the cover intro names the book in the reading language, its title in the language it is written in', () => {
+  it('the cover intro names the book in English, its title in the language it is written in', () => {
     const doc = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली।');
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro language={slot('hi')} onExit={() => undefined} />);
-    expect(screen.getByTestId('cover-intro')).toHaveAccessibleName('केसर चोर खोलें');
+    expect(screen.getByTestId('cover-intro')).toHaveAccessibleName('Open केसर चोर');
     expect(screen.getByRole('heading', { level: 1, name: 'केसर चोर' })).toHaveAttribute('lang', 'hi');
     // The logline was not translated: it says it is English (never read in the Hindi voice).
     const intro = screen.getByRole('heading', { level: 1, name: 'केसर चोर' }).parentElement as HTMLElement;
+    expect(intro).not.toHaveAttribute('lang');
     expect(within(intro).getByText('A pickpocket steals saffron to pay for her brother’s surgery.')).toHaveAttribute('lang', 'en');
   });
 
-  it('an edition that kept the English title: the HUD chip, the cover and the End card say en; the cover is named in Hindi', async () => {
+  it('an edition that kept the English title: the HUD chip, the cover and the End card say en; the cover is named in English', async () => {
     reduce = true;
     const doc = drawnDoc();
     doc.i18n = {
@@ -820,21 +819,34 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
       editions: { hi: { lang: 'hi', register: 'everyday', lines: { pg_1_l1: text('पुरानी दिल्ली।') }, balloons: {} } }
     } as unknown as ComicDoc['i18n'];
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} language={slot('hi')} onExit={() => undefined} />);
-    expect(counter()).toBe('कवर');
+    expect(counter()).toBe('Cover');
     expect(within(screen.getByTestId('reader-hud')).getByText('The Saffron Thief')).toHaveAttribute('lang', 'en');
-    expect(screen.getByRole('group', { name: 'कवर' })).toBeInTheDocument();
-    expect(await screen.findByRole('img', { name: /^(The Saffron Thief का कवर|कवर लोड हो रहा है)$/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Cover' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /^(Cover of The Saffron Thief|Loading cover)$/ })).toBeInTheDocument();
     press('End');
     expect(within(screen.getByTestId('end-card')).getByText('The Saffron Thief')).toHaveAttribute('lang', 'en');
   });
 
-  it('Arabic: the resume chip speaks Arabic and pads its leading edge (logical padding mirrors with dir="rtl")', () => {
+  it('Arabic edition: the resume chip stays English and pads its leading edge (logical padding)', () => {
     const doc = editionDoc('ar', 'لص الزعفران', 'دلهي القديمة.');
     writePosition(doc.id, { key: doc.pages[2].id, at: Date.now() });
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} language={slot('ar')} onExit={() => undefined} />);
-    const chip = screen.getByRole('button', { name: 'تابع من الصفحة 3' }).parentElement!;
+    const chip = screen.getByRole('button', { name: 'Continue from page 3' }).parentElement!;
     expect(chip.className.split(/\s+/)).toContain('ps-4');
     expect(chip.className.split(/\s+/)).not.toContain('pl-4');
-    expect(within(chip).getByRole('button', { name: 'ابدأ من البداية' })).toBeInTheDocument();
+    expect(within(chip).getByRole('button', { name: 'Start from the beginning' })).toBeInTheDocument();
+  });
+
+  it('a chapter\'s name is the comic\'s own words: the HUD and the announcement say its language, the rest stays English', async () => {
+    reduce = true;
+    const doc = drawnDoc();
+    doc.format = { ...doc.format, language: 'hi' };
+    doc.pages[0].chapterTitle = 'पहला दिन';
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} onExit={() => undefined} />);
+    expect(screen.getByTestId('reader-hud-chapter')).toHaveAttribute('lang', 'hi');
+    await waitFor(() => expect(live()).toBe('Page 1 of 6. Chapter: पहला दिन.'));
+    const name = within(screen.getByTestId('reader-live')).getByText('पहला दिन');
+    expect(name).toHaveAttribute('lang', 'hi');
+    expect(screen.getByTestId('reader-live')).not.toHaveAttribute('lang');
   });
 });

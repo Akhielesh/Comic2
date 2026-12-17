@@ -355,7 +355,8 @@ describe('a turn that crashes after its loop still answers for the notes it neve
     );
     expect(reply.nextSteps).toEqual([
       { label: 'Send my note', say: 'make it rain' },
-      { label: 'Try again', say: 'Make a comic' }
+      // RES-1: Try again continues the turn that broke (resume), it never starts over.
+      { label: 'Try again', say: 'Make a comic', resume: true }
     ]);
   });
 });

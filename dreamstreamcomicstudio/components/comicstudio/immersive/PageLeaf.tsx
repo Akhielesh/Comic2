@@ -37,6 +37,8 @@ export interface PageLeafProps {
   showThroughBox?: { x: number; y: number; w: number; h: number };
   paperTexture: boolean;
   dedication?: string;
+  /** The language the dedication is written in (the comic's own words, never translated: its source language). */
+  dedicationLang?: string;
   /** Riffle: number of leaves (paper fronts for 1..n−1, paper backs for 0..n−2). */
   riffle?: number;
   /** Riffle stacking order (forward: earlier fronts on top; reverse: later fronts on top). */
@@ -73,7 +75,7 @@ const PaperFace: React.FC<{ x: number; W: number; H: number; z: number; setRef: 
   );
 };
 
-export const PageLeaf: React.FC<PageLeafProps> = ({ refs, W, H, frontX, backX, backExtra, showThroughSrc, showThroughBox, paperTexture, dedication, riffle, mode, board }) => {
+export const PageLeaf: React.FC<PageLeafProps> = ({ refs, W, H, frontX, backX, backExtra, showThroughSrc, showThroughBox, paperTexture, dedication, dedicationLang, riffle, mode, board }) => {
   const r = refs.current;
   const n = riffle && riffle > 1 ? riffle : 0;
   return (
@@ -120,6 +122,7 @@ export const PageLeaf: React.FC<PageLeafProps> = ({ refs, W, H, frontX, backX, b
           showThroughBox={showThroughBox}
           texture={paperTexture}
           dedication={backExtra === 'endpaper' ? dedication : undefined}
+          dedicationLang={dedicationLang}
         />
       )}
       {n > 0 &&

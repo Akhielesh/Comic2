@@ -232,7 +232,8 @@ export const SPEND_KIND_LABEL: Record<SpendKind, string> = {
   qc: 'Quality checks',
   translate: 'Translations',
   read: 'Reading the book',
-  style_read: 'Reading your drawings'
+  style_read: 'Reading your drawings',
+  table_read: 'Table reads'
 };
 
 export const cssAspect = (ratio: AspectRatio | string): string => String(ratio || '2:3').replace(':', ' / ');

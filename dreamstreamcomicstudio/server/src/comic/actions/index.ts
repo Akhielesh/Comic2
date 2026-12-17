@@ -36,6 +36,8 @@ import { WORK_PLAN_ACTIONS } from './workPlan.js';
 import { STYLE_ACTIONS } from './style.js';
 // --- Releases (PUB-1): a cover cut from a picture in the book, and its Undo (software only, free) ---
 import { RELEASE_ACTIONS } from './release.js';
+// --- Table read (table-read.md): the cast records the script after Approve; lines again; a voice picked ---
+import { TABLE_READ_ACTIONS } from './tableRead.js';
 
 /**
  * Ship 2 (pro plan §5.3): a Ship 2 action joins the registries once shared/comic/doc.ts names it among the StudioAction
@@ -81,7 +83,8 @@ const registry = createKeyedRegistry<ActionHandler>({
     HANDMADE_ACTIONS,
     WORK_PLAN_ACTIONS,
     STYLE_ACTIONS,
-    RELEASE_ACTIONS
+    RELEASE_ACTIONS,
+    TABLE_READ_ACTIONS
   ]
 });
 

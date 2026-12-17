@@ -95,6 +95,13 @@ export interface SnapshotPlan {
    * out with the pages. Copied best-effort (a failed copy drops that picture, never the publish).
    */
   extras?: ExtrasPlan;
+  /**
+   * "Readers hear the cast" (TR-1): the cast's current recordings of the published editions, by edition and line key: the
+   * live recording, its copy under pub/<assetKey>/ and its length. Planned only when the owner turned it on (and the cast
+   * Table read is on), and only for lines readers get (a withheld page's never go out); publish() copies them and drops
+   * any it couldn't (the comic still publishes; those lines are read by the reader's device).
+   */
+  audio?: Record<string, Record<string, CastAudioPlan>>;
   /** Snapshot `id` (the publication id — never the project id). */
   publicationId?: string;
   /** Snapshot createdAt/updatedAt (published_at, epoch ms). */
@@ -114,6 +121,13 @@ export interface ExtrasPlan {
   covers: ExtraCopyPlan[];
   sketches: (ExtraCopyPlan & { label: string })[];
   notes?: true;
+}
+
+/** One recorded line of a publish plan (SnapshotPlan.audio). */
+export interface CastAudioPlan {
+  src: string;
+  dst: string;
+  ms: number;
 }
 
 /** One Meet the cast crop of a publish plan (SnapshotPlan.castCrops). */

@@ -4,6 +4,9 @@ An iOS app for DreamStream is being built alongside the web app. This file is th
 build against: the web app and backend in this repository, and the iOS app. Change it by pull request. When the two
 sides disagree, write both positions under "Open questions" in [COORDINATION.md](COORDINATION.md) and the owner decides.
 
+The experience plan, [EXPERIENCE.md](EXPERIENCE.md), sets the bar every screen meets and the order of work; this file
+stays the wire contract (routes, bridge messages, rules).
+
 ## 1. Rules the iOS app keeps, exactly as the web app does
 
 These are product rules, not web details. An iOS build that breaks one does not ship.
@@ -35,13 +38,57 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Accounts:** the same Supabase project as the web app. Sign in with the Supabase Swift SDK and send
   `Authorization: Bearer <access token>` on every request; the SDK refreshes the token. No service keys or provider
   keys ever ship in the app. The backend's auth, session and sign-up code is not changed for iOS without the owner's
-  explicit approval (see the open questions on Sign in with Apple).
+  explicit approval; Sign in with Apple (below) is the one approved change.
+- **Sign in with Apple** (owner decision 28; [the full contract](../features/sign-in-with-apple.md#the-ios-app)). Show
+  the Apple button only when `GET /api/auth/apple/status` answers `native: true`. Before the native sheet, make `nonce`
+  (32 random bytes, base64url without padding, 43 characters) and set the request's nonce to its SHA-256 in lowercase
+  hex; ask for `.fullName` and `.email`. Then `POST /api/auth/apple/native` with
+  `{ identityToken, authorizationCode, nonce, givenName?, familyName? }` (no session header). A returning person gets
+  `{ tokenHash }`: finish with the Supabase Swift SDK's `verifyOTP(tokenHash:type: .magiclink)`, the same session the
+  web gets. A new person gets `{ needsProfile: true, firstName, lastName, email, privateEmail, grant }`: show the
+  profile step (first and last name filled from Apple, username, date of birth, terms; the young-creator and money
+  rules follow from the account as everywhere), then `POST /api/auth/apple/native/complete` with
+  `{ grant, nonce, profile: { username, firstName, lastName?, dob, acceptedTerms: true, referralCode? } }` for
+  `{ tokenHash }` (`referralCode`: the 32 lowercase hex characters of the member referral link the app was opened
+  from, credited as on the web; anything else is ignored), or a 422 with a fresh `grant` to correct the profile.
+  Errors are `{ code?, message }`; branch on the status and `code`, never on the words:
+  `409 email-conflict`: the address already has an account; offer its sign-in, never a link.
+  `409 identity-mismatch` (from `/native` or `/native/complete`): the account uses two-step sign-in, or its address
+  has changed since Apple was linked; show the message and offer the account's existing sign-in (email or Google),
+  never a new account. `410` (from `/native/complete`): the profile step expired or was already used; start again at
+  the native sheet. `400`: not verified, or an address Apple does not host (show the message; offer email sign-up).
+  `503`: Apple or the backend is unavailable.
+  Apple's authorization code works once, so every retry starts again at the native sheet, never by resending the same
+  request.
+- **Delete my account** (owner decision 29; [docs/features/account-deletion.md](../features/account-deletion.md)). The
+  app uses the web's three routes and the web's words (`shared/accountDeletion.ts`: `deletionCopy`,
+  `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date):
+  - `GET /api/account/deletion` → `{ available, state: 'none' | 'scheduled' | 'purging', requestedAt?, purgeAfter?,
+    keptPrivate? }` (`?details=1` adds `{ paidPlan, nurseries, classicPublic }` for the sheet's extra lines;
+    `keptPrivate`, scheduled only, feeds `welcomeBackCopy`). Show the Settings row only while `available` is true (false
+    until the server's SQL is applied).
+  - `POST /api/account/deletion` with `{ "confirm": "DELETE" }`, sent only after the person typed DELETE (any case,
+    and any width: the server folds a full-width ＤＥＬＥＴＥ from a Japanese, Chinese or Korean keyboard) on the sheet. The answer is the status (`scheduled`). The server has already revoked every session, the app's
+    included: sign out locally and return to the signed-out start. 400 `CONFIRM_REQUIRED`, 503 `NOT_AVAILABLE`.
+  - After every sign-in, read the status fresh (never a copy kept from before the sign-in: the account may have been
+    deleted on the web meanwhile) before showing anything else. While `state` is `scheduled`, show
+    "Your account is set to be deleted on <date>" with **Keep my account** (`POST /api/account/deletion/cancel`; the
+    answer is `{ state: 'none', planEnded? }`: the comics, share links and Library listings are back, and
+    `keepAccountCopy` words the confirmation, including a plan that ended meanwhile) and **Continue deleting** (sign
+    out, nothing else). Signing in alone changes nothing: only Keep my account cancels. It cannot be dismissed.
+    `purging` (or 409 `PURGING` from the cancel) offers Sign out only.
+  - Read the status on sign-in and when Settings opens, never on a timer. A failed read shows nothing, but the
+    sign-in read is still owed: read again when the app returns to the foreground and on the next screen change until
+    an answer arrives, so a person who signs in during the 30 days always reaches the choice. The read is limited only
+    by the account group's limit; the stricter deletion limit (20 in 10 minutes) holds back the two POSTs alone.
 - **Where the routes are defined:** `server/src/index.ts` mounts every route group; the comic studio lives in
   `server/src/routes/comic.ts` (projects, the per-comic stream `POST /api/comic/projects/:id/stream` that carries
   messages and actions and streams the Director's work back, references and uploads), with `comicLibrary.ts`,
   `comicPublication.ts`, `comicI18n.ts` and `comicHistory.ts` beside it. Read-only share links resolve through
   `/api/shares/token`. Published comics are served to everyone by the `comics-edge` Worker and `api-proxy/src/publicComic.ts`.
   There is no OpenAPI description yet; the route files and their tests (`*.routes.test.ts`) are the contract.
+- **Catching up on return.** When restoring a cached project for the signed-in account, send its revision once in `GET /api/comic/projects/:id?since=<rev>`. An exact match returns HTTP 200 with `{unchanged: true, rev, caps, live}`. Keep the cached document and apply the returned `caps` and `live`, which can change independently. Any different revision, including a lower server revision after a restart, returns the full project. Use the existing foreground reattachment in § 3.1 when work is live. [Route in #341](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/server/src/routes/comic.ts#L1455-L1471)
+- **Cast recordings in a public comic.** The #341 public snapshot can include `doc.castAudio.editions[edition][lineKey] = {path, ms}`. Resolve `path` through the response’s top-level `urls` map. Use a clip for the selected edition and line. If it is absent or fails to load, read that line with the device voice in its language. Older publications can omit `castAudio` entirely. Recordings become available when the owner enables **Readers hear the cast** and publishes or updates the comic with eligible recordings. The public audio storage migration must be in place for clips to be copied. [Public payload fixture](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/api-proxy/src/publicComic.test.ts#L130-L145) · [Publication and playback rules](../features/table-read.md#readers-hear-the-cast-shared-and-public-readers)
 - **Comic documents:** the shapes are in `shared/comic/doc.ts` and its neighbours. Treat unknown fields as opaque and
   send back what you received: the web app adds fields often, and older comics lack newer ones.
 
@@ -76,13 +123,32 @@ On the first-party Studio main frame, each request carries an ID and completes o
 
 **Foreground recovery.** The embedded Studio owns its stream while visible. For a native progress screen, restore the last state and read the project once on foreground. If work is live, use `URLSession.bytes(for:)` to consume server-sent events from `POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`. Treat background cancellation as normal and leave the original action running. Acceptance check: background during an approved draw, return, and see the same draw finish with one charge.
 
+### 3.2 IOS-1 integration agreement
+
+Web plans to ship the verification page, comics session handoff, Studio bridge client and embedded reader command in IOS-1 after the web release currently in final checks. Test against the IOS-1 PR when web posts it. [Web package and wire formats](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169)
+
+**Studio bridge.** The WebKit handler for the seven § 3.1 messages is `dsBridge`. The embedded public reader can use its presence to detect the app. The Studio host accepts privileged requests only from its trusted Studio main frame. Public comic pages keep their read-only permissions.
+
+**Native email sign-in.** Each sign-in attempt loads `https://comics.dreamstreamstudio.ai/turnstile-native.html?action=native_signin` in a non-persistent WebKit view. The only allowed navigation destinations are the comics HTTPS origin, `https://challenges.cloudflare.com`, `about:blank` and `about:srcdoc`. Accept `dsTurnstile` messages only from the main frame at the comics HTTPS origin. Require version 1, type `turnstile` and action `native_signin`. The page sends one result per widget outcome through `window.webkit.messageHandlers.dsTurnstile.postMessage(...)`.
+
+| Result | Native behavior |
+| --- | --- |
+| `{v:1,t:"turnstile",action:"native_signin",token}` | Pass the fresh, single-use token to Supabase as `captchaToken` for this attempt. Keep tokens out of logs. |
+| Same envelope with `error:"expired"` | Reload the page for a fresh token. |
+| Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
+| User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
+
+Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 uses `app.context` to hide Google sign-in in embedded WebKit. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+
+**Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
+
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
 | Item | Decision | Who builds what |
 | --- | --- | --- |
 | Buying usage or top-ups | Launch in the US App Store first with a "Buy on the web" link to the existing web checkout (no Apple fee). Add In-App Purchase before launching in any other country. Governed people never see a way to buy. | iOS: the link and the return to the app. Web: nothing new for the US launch. |
 | Sign in with Apple | Approved. Apple joins email and Google as a sign-in option on the web and in the app; existing sign-ins are unchanged. Hidden until the owner configures the Apple keys. | Web/backend: the provider, plus an exchange for the identity token the native Sign in with Apple sheet returns. iOS: the native sheet. |
-| Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: the route, the grace period and the purge. iOS: the Settings row that calls it. |
+| Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days shows Keep my account / Continue deleting, and Keep my account cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: built (the routes in § 2, the grace period and the purge; shown once its SQL is applied). iOS: the Settings row, the sheet and the welcome-back screen that call them. |
 | App shape | Native Library, reading, My comics, notifications and sign-in; the Comic Studio as the web studio inside the app at first. | iOS: native screens and the web view bridge. Web: whatever the bridge needs (agreed in the coordination log). |
 | User-generated comics | The public Library needs report and block. Report exists on the web; blocking is still to plan. | To plan. |
 | Age rating and the Kids category | Stay out of the Kids category; the young-creator mode stays as on the web. | Proposed. |

@@ -6,7 +6,8 @@
  * is visible, and the data is missing or older than `staleAfterMs`:
  *
  *   - the element comes into view, or back into view (useInViewPause's one shared IntersectionObserver);
- *   - the window regains focus, or the tab becomes visible again;
+ *   - the person comes back (the tab visible again, focus, the network back): the resume coordinator's `later` lane
+ *     (services/resume.ts, RES-1), so a dashboard never reads in the same instant as the urgent catch-up;
  *   - the hook mounts, or is enabled, with nothing loaded yet (`lastAt` null).
  *
  * There is no timer here, so a widget nobody looks at asks for nothing, and one someone is looking at refreshes on
@@ -20,6 +21,7 @@
  */
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { useInViewPause } from './useInViewPause';
+import { onReturn } from '../../services/resume';
 
 export interface RefreshWhenStaleOptions {
   /** When the shown data was read (ms since the epoch, or an ISO time); null or undefined when nothing is loaded. */
@@ -71,17 +73,16 @@ export function useRefreshWhenStale<T extends Element>(ref: RefObject<T | null>,
     if (inView) check();
   });
 
-  useEffect(() => {
-    const onReturn = () => {
-      if (!tabHidden()) check();
-    };
-    window.addEventListener('focus', onReturn);
-    document.addEventListener('visibilitychange', onReturn);
-    return () => {
-      window.removeEventListener('focus', onReturn);
-      document.removeEventListener('visibilitychange', onReturn);
-    };
-  }, [check]);
+  useEffect(
+    () =>
+      onReturn(
+        () => {
+          if (!tabHidden()) check();
+        },
+        { lane: 'later' }
+      ),
+    [check]
+  );
 
   // Mounted (or re-enabled) with nothing loaded: read as soon as it is on screen. A loaded view waits for a return.
   // Data that goes back to none (a new account, a reset) is new: an earlier attempt no longer holds the read back.

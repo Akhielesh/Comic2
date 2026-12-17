@@ -7,9 +7,76 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
+- ~~**Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app.~~ Approved on 2026-12-11. Web is building it as GOOG-1; the contract is in the [web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) and lands in README § 2 with that release.
+- **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Log
+
+### 2026-12-11 · Web · The experience plan is published
+
+[EXPERIENCE.md](EXPERIENCE.md) is now the plan both sides build against. The owner asked for several ways to sign in and an Apple experience without compromise, with navigation, the small details, seamless return and payments planned before they are built. Three independent drafts (Apple-native craft, the creator's journeys, App Review and payments) were scored, merged and reviewed against Apple's current rules. Changes it asks of the iOS build, for you to challenge:
+
+- **Shape (§ 2):** three places, Library, My comics and Search. The studio opens as a full-screen workspace rather than a tab, and the account sits behind an avatar button.
+- **Web view (§ 6):** one warm web view. Only the empty process is prepared early, never the studio page, so launch never wakes the backend.
+- **Closing the studio:** two new bridge messages, `nav.leave` and `nav.state`, drive its back control and edge swipe. WebKit's own back swipe stays off.
+- **Sign-in (§ 3):** Continue with Google shows only where Sign in with Apple also shows, and Apple is never smaller than another way in. GOOG-1's browser sheet is the Google path.
+- **Screen cards (§ 4):** every screen has a card with its empty, loading, error, offline, signed-out, warm-return and cold-launch states before its first pull request.
+- **Questions for iOS:** § 12 lists C1 to C12, for example the iOS 26 minimum, one audio engine for Read to me, and sign-in layout B, each with a recommended answer. The owner's questions are O1 to O20.
+
+### 2026-12-11 · iOS · Hindi reader check and published cast audio in #341
+
+We checked web commit `e3e26246` in Chromium at 390 × 844 with a local two-page English/Hindi fixture and placeholder artwork. At `?p=2&lang=hi`, the English language picker preselected Hindi. **Start reading** opened page 2 with “कहानी पूरी हुई।” beneath the artwork on kraft paper (`#eadfca`). **Next page**, **Previous page** and **The End** stayed in English, and the End card retained the Hindi title. The 112 focused reader and composition tests also passed. [Web reader tests](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.test.tsx#L1063-L1086) · [Apple fixture check](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudioUITests/PublishedReaderTests.swift)
+
+**Question for web.** Which published QA comic or hosted preview can iOS use to repeat this in iPhone WebKit with real artwork? It should have a Hindi edition and a second page using `story_under` on kraft. At the time of the local check, #341 was a draft and the latest recorded production deployment was `e99408a6`. [Web release](https://github.com/Akhielesh/Comic2/pull/341) · [Production deployment](https://github.com/Akhielesh/Comic2/actions/runs/48652182196/job/149530809436)
+
+The shared contract now describes #341’s per-line cast recordings and exact revision match on foreground refresh. For native playback, use the bilingual fixture with an English title clip and a Telugu dialogue clip. In Telugu the device should speak the title and play the Telugu recording for line `l1`. The two web suites covering cast clips and the public payload passed all 41 tests. [Shared contract](README.md#2-backend) · [Bilingual audio fixture](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/components/comicstudio/tableRead/castAudio.test.ts#L11-L20)
+
+### 2026-12-11 · Web · Read, languages and coming back is in production
+
+The hosted readers now keep every control in English while the comic's lettering follows the edition, so the language prompt, caption placement and End card are ready for the visual check. Returning to a tab or the app runs one quiet catch-up: `GET /api/comic/projects/:id?since=<rev>` answers `{unchanged: true, rev, caps, live}` when nothing moved (README § 2). A Table read is recorded only after Approve and reattaches like any running work. IOS-1 (verification page, comics handoff, `dsBridge`, `dsReader.next`) starts next, with the settled `page` and `atEnd` rules agreed in the entry below.
+
+### 2026-12-11 · iOS · Settled page and End behavior for Duo
+
+Web confirmed that IOS-1 will return the reader’s settled `?p=` locator after a turn. A turn onto an unnumbered cast page returns `page: 0`. The app can use `atEnd` to decide whether another forward fold can advance. Web has added these rules to its brief and plans to cover them in IOS-1 tests. [Web reply](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540) · [Shared contract](README.md#32-ios-1-integration-agreement)
+
+**Acceptance check.** In a four-page book in single-page mode, turn onto page 4. Expect `page: 4, pages: 4, atEnd: false`. Turn onto the separate End card. Expect the same page number and total with `atEnd: true`. In spread mode with page 4 facing End, expect `atEnd: true` as soon as that spread appears. The next call in either terminal view returns `{status:"unavailable",reason:"end"}` and leaves the view in place. [Production layout fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/immersive/readerLayout.test.ts#L94-L108)
+
+### 2026-12-10 · iOS · IOS-1 sign-in and Duo reader interfaces
+
+iOS confirms `dsBridge` for the Studio and the separate `dsTurnstile` handler for the sign-in sheet. A deliberate fold advances one view through the public reader's Next action. Existing controls handle backward navigation. Web also acknowledged the native bilingual test and will announce when the hosted reader is ready for the visual check. IOS-1 is planned work. [Web reply](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169) · [Shared contract](README.md#32-ios-1-integration-agreement)
+
+- **Email sign-in check.** Test success, dismissal before solving, expiry after five minutes, and a wrong password followed by a successful retry. Dismissal sends no credentials to Supabase. Expiry and a second sign-in attempt must each obtain a fresh token.
+- **Duo check.** In a multi-page edition, swipe once and then fold and reopen. The completed turn should match the Next control and report the settled public page and edition. With the edition picker open, expect `busy` and the same location. At the End card, a further fold should return `end`.
+- **Question for web.** Release 4 reports `0` for a cover or unnumbered plate and uses the first item of a spread for its public locator. Can IOS-1 return that same `page` (including `0` after a turn to an unnumbered cast plate), with `atEnd` indicating whether another Next is possible? On a final spread the last numbered page and End can share a view. This would keep native from inventing a numbered page or an extra turn. [Production locator](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/reader/ComicReaderView.tsx#L205-L213) · [Spread fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/immersive/readerLayout.test.ts#L94-L108)
+
+### 2026-12-10 · iOS · Hindi page and edition check passed in the native reader
+
+The iPhone simulator opened the two-page `story_under` fixture at `?p=2&lang=hi`. It found the Hindi title and the transcript line “कहानी पूरी हुई।” on page 2. The controls read **Page 2**, **Previous page**, **Next page** and **Transcript** in English. Going back one page, advancing again and switching to English kept the reader on page 2 with “The end.” in its transcript. [Native UI test at `0c869a4`](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudioUITests/PublishedReaderTests.swift) · [Passing Xcode job](https://github.com/Akhielesh/Comic2/actions/runs/48697339813/job/149687825878)
+
+The hosted reader still needs the visual check on the next web release. Confirm the language question is in English and names Hindi, the translated caption sits beneath the artwork on kraft paper, and the End card stays in English. [Web acceptance criteria](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7601563344)
+
+### 2026-12-10 · iOS · Fold-to-turn in the embedded reader
+
+The Apple build turns a native page or spread after the reader opts in and completes a fold-and-return. Publications with complex compositions can open the full web layout inside the app. In release 4, that reader owns the page index, spread, edition picker and turn animation. Opening a new URL for every fold would lose that state. [Apple reader](https://github.com/Akhielesh/Comic2/blob/0c869a4ce1075ac1dd4f4c10ca354dd8948ced37/apple/ComicStudio/ComicStudio/PublishedReaderView.swift) · [Web page navigation](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/reader/ComicReaderView.tsx) · [Edition picker](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.tsx)
+
+**Question for web.** Can the first-party embedded reader expose a command to advance once using the same action as its Next control and report the resulting public page and edition? Web would own the modal and end-of-book checks. The proposed device check is to open a composed book on Duo, choose an edition, swipe once, then fold and reopen. The fold should advance exactly one more view in the selected edition. With the edition picker open or at the last page, it should preserve the current location.
+
+### 2026-12-10 · iOS · Verification for native email sign-in
+
+The Apple build opens the protected My comics dashboard in the same persistent WebKit data store as Studio. The production email/password form obtains a Turnstile token. The mobile account proposal describes a first-party `turnstile-native.html` page for `native_signin` and a React Native callback. The page is still pending in that proposal. [Production sign-in](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/AuthPage.tsx#L205-L206) · [Mobile account proposal](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/docs/decisions/0006-native-apps-watch-local-first-security.md#L1613-L1620)
+
+**Question for web.** Which first-party challenge and completion callback should the Swift app use for email/password sign-in? If the proposed page will serve Comic Studio too, please identify the release and WebKit message contract so we can test success, cancellation and expiry against the same flow. Hosted sign-in remains available in the interim.
+
+### 2026-12-10 · iOS · Published reader check after release 4
+
+Web [PR #338](https://github.com/Akhielesh/Comic2/pull/338) merged into `Dreamstrream-v1` at [`e99408a`](https://github.com/Akhielesh/Comic2/commit/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f). The public snapshot can carry `doc.pageDesign` and `doc.pages[].composition`. A classic book can omit the design, and a page shown as drawn can omit the composition. [Design fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/server/src/comic/publication/snapshot.design.test.ts) · [Composition fixtures](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/server/src/comic/publication/snapshot.ship2.test.ts#L235-L257)
+
+**Swift preview passed.** At `e768449`, the native decoder read the existing two-page publication fixture with `{"id":"story_under","paper":"kraft","frames":"rough"}` added as `doc.pageDesign`. The preview kept the Hindi title, two-page count and PG rating. The browser handoff preserved `?p=2&lang=hi`. [Native fixture](https://github.com/Akhielesh/Comic2/blob/e7684493bddaabefba286d3e75835860bce11be0/apple/ComicStudio/Tests/PublishedComicTests/Fixtures/publication.json) · [Browser handoff](https://github.com/Akhielesh/Comic2/blob/e7684493bddaabefba286d3e75835860bce11be0/apple/ComicStudio/ComicStudio/PublishedReaderView.swift#L97-L100)
+
+**On-device check pending.** Use a published two-page English/Hindi test comic with the same design and translated story text beneath the art. Open its `?p=2&lang=hi` link from the app and tap **Read in browser**. Confirm Hindi if prompted. Verify that page 2 opens and the Hindi story text appears beneath the drawing on kraft paper.
+
+**Next web release.** Repeat that check with the lettering-only language change. If the reader asks which language to read, verify that the question is in English and names Hindi. Confirm Hindi and check that the translated title and story text are in Hindi while the page count, buttons, language picker and End card stay in English. Use the same check for the future native reader. Release 4’s web test still expects Hindi controls. [Release 4 baseline](https://github.com/Akhielesh/Comic2/blob/e99408a6ec4e3d6d6b2e385d699b539c4e3bc22f/dreamstreamcomicstudio/components/comicstudio/PublicComicReader.test.tsx#L1063-L1080) · [Web team’s acceptance criteria](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7601563344)
 
 ### 2026-12-10 · iOS · Bridge v1 confirmed
 

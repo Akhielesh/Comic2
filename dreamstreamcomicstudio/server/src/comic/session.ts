@@ -46,6 +46,7 @@ import { canServeToOwner } from '../../../shared/comic/safety.js';
 import { gateClosedFor, gateStampOps } from '../../../shared/comic/settle.js';
 import { logger } from '../lib/logger.js';
 import { isLibraryPath, isPublicationPath, isQuarantinePath } from './storagePaths.js';
+import { interruptedTurnOps } from './resumeTurn.js';
 import { StudioError, type AssetStore, type DocStore, type ProjectRowSummary, type StudioErrorCode, type StudioEventListener, type StudioSessionApi } from './types.js';
 // --- history (versions plan §4.1; H0 seam: no-op hooks until H2) ---
 import { createHistoryHooks, type HistoryHooks } from './history/hooks.js';
@@ -372,6 +373,11 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     const { leaseUntil: _lease, ...rest } = profile;
     ops.push({ op: 'style_profile', fps: [], profile: { ...rest, status: 'failed' } });
   }
+  // Table read: a recording whose lease ran out ended (its recorded lines stay; the sheet offers the rest again, priced).
+  // Never re-run here: an unfinished line settled nothing.
+  for (const [lang, edition] of Object.entries(doc.tableRead?.editions ?? {})) {
+    if (edition.run && edition.run.leaseUntil <= opts.now) ops.push({ op: 'table_read', patch: { lang, run: null } });
+  }
   for (const { target, render } of listRenderTargets(doc)) {
     if (render.status !== 'queued' && render.status !== 'rendering') continue;
     const age = opts.now - (render.updatedAt || 0);
@@ -387,6 +393,9 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     ops.push({ op: 'work_plan', plan: { ...plan, status: 'paused', steps, stop: { reason: 'stopped', at: opts.now } } });
     ops.push({ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: WORK_PLAN_RESTART_TEXT, at: opts.now, ...(typeof plan.approvedAt === 'number' ? { runAt: plan.approvedAt } : {}) } });
   }
+  // A Director turn still 'running' died with the process (RES-1): it becomes 'failed' with one line and a Try again that
+  // continues it (resumeTurn.ts). What it did is in the comic already; nothing restarts by itself.
+  if (opts.allInFlight) ops.push(...interruptedTurnOps(doc, opts.now));
   if (doc.gate && doc.gate.status === 'open' && opts.now - (doc.gate.createdAt || 0) > GATE_EXPIRY_MS) {
     ops.push({ op: 'gate', gate: { ...doc.gate, status: 'declined' } });
     // Settled cards: the card says the approval lapsed ("Closed after a day"), never the creator's "Not now".
@@ -508,6 +517,22 @@ export const openSteerOf = (session: StudioSessionApi): (() => SteerNote[]) =>
 
 // ── Session ──────────────────────────────────────────────────────────────────
 
+/**
+ * Which abort controllers a Stop can reach, per session (routes/comic.ts opens and closes it per stream request; see
+ * StopScope there). A queued render, a plan run and a translation capture the controller they started under, so every
+ * message request swaps in a fresh one: `turns` are the controllers of director turns still in flight, `earlier` the
+ * ones a later turn swapped out while work started under them may still run. Kept on the session so that stopping a
+ * whole account (stopStudioWorkFor) reaches every one of them, not only the newest.
+ */
+export interface StopScope {
+  /** Controllers of message requests whose director turn has not ended. */
+  turns: Set<AbortController>;
+  /** Controllers a later turn swapped out while work started under them may still run. */
+  earlier: Set<AbortController>;
+  /** Open stream requests. Each stays open until the work it started has settled, so at 0 nothing uses `earlier`. */
+  open: number;
+}
+
 export interface StudioSessionOptions {
   projectId: string;
   userId: string;
@@ -536,6 +561,8 @@ export class StudioSession implements StudioSessionApi {
   readonly userId: string;
   /** Comic History seam (versions plan §4.1). */
   readonly history: HistoryHooks;
+  /** Every controller a Stop can reach (StopScope; routes/comic.ts keeps it, stopStudioWorkFor reads all of it). */
+  readonly stopScope: StopScope = { turns: new Set(), earlier: new Set(), open: 0 };
 
   private current: ComicDoc;
   private readonly store: DocStore;
@@ -1333,6 +1360,36 @@ export function scheduleVariantBackfill(
 
 /** Cached session for a project if one exists (no load, no ownership check). */
 export const peekStudioSession = (projectId: string): StudioSession | undefined => sessions.get(projectId);
+
+/**
+ * Delete my account (docs/features/account-deletion.md): stop everything running for one account, on each of its
+ * comics: the director turns in flight, the work earlier requests started under the controllers they swapped out (a
+ * plan approved before the latest message keeps drawing under its own), the current controller, and a Director draft.
+ * That is Stop the director and Stop drawing at once. A picture already being drawn finishes and is kept (it was paid
+ * for once it started); steps not yet started never start, so they are never charged. Returns how many comics had
+ * something stopped.
+ *
+ * The aborted controller stays in place, as after Stop: a director turn still reading `session.abort` must see it
+ * aborted. The next stream request starts under a fresh one (routes/comic.ts), so a comic opened after Keep my
+ * account starts clean. An idle comic is not touched at all.
+ */
+export function stopStudioWorkFor(userId: string): number {
+  let stopped = 0;
+  for (const session of sessions.values()) {
+    if (session.userId !== userId) continue;
+    const scope = session.stopScope;
+    const running = session.busy || session.turnRunning || scope.turns.size > 0 || scope.earlier.size > 0;
+    if (running) {
+      for (const c of scope.turns) c.abort();
+      for (const c of scope.earlier) c.abort();
+      scope.earlier.clear();
+      session.abort.abort();
+    }
+    const draft = session.stopDirectorDraft();
+    if (running || draft) stopped += 1;
+  }
+  return stopped;
+}
 
 /** Test hook: drop every cached session and stop the sweeper. */
 export function __resetSessionsForTests(): void {

@@ -11,7 +11,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Globe2, Link2 } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
-import { languageSpec } from '../../../shared/comic/languages';
+import { languageName } from '../../../shared/appLanguage';
 import type { PublicationOwnerView, PublishReadiness, PublishRequest } from '../../../shared/comic/publication';
 import { CONTROL_BTN, FOCUS_RING, OVERLINE, RADIUS_CONTROL, STATUS_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx, plural } from '../conversation/ui';
@@ -225,9 +225,10 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
       ))}
     </ul>
   );
-  // What "More options" holds, folded: the languages that go out and the switches ("English, हिन्दी · downloads on").
+  // What "More options" holds, folded: the languages that go out, named in the app's language, and the switches
+  // ("English, Hindi · downloads on").
   const moreSummary = [
-    sent.length > 1 ? sent.map((l) => languageSpec(l)?.endonym || l).join(', ') : '',
+    sent.length > 1 ? sent.map((l) => languageName(l)).join(', ') : '',
     allowDownload ? 'downloads on' : 'downloads off',
     allowEmbed ? 'embedding on' : 'embedding off',
     !bylineOff && showCreator ? 'your username shown' : ''
@@ -270,7 +271,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
                     }}
                     className="h-4 w-4 accent-[var(--ds-accent)]"
                   />
-                  {languageSpec(lang)?.endonym || lang}
+                  {languageName(lang)}
                   {isSource && <span className="text-[11px] text-[var(--ds-muted)]">original</span>}
                   {!ready && known && <span className="text-[11px] text-[var(--ds-muted)]">not ready</span>}
                 </label>
@@ -280,7 +281,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
           <p className="m-0 mt-1.5 text-[12px] text-[var(--ds-muted)]">Readers can choose from the languages you publish before they start reading.</p>
           {unready.length > 0 && (
             <p className={cx('m-0 mt-1.5 text-[12px]', TONE_TEXT.warning)}>
-              {unready.map((l) => languageSpec(l)?.english || l).join(', ')} {unready.length === 1 ? 'isn’t' : 'aren’t'} ready to publish: untick {unready.length === 1 ? 'it' : 'them'} to publish without {unready.length === 1 ? 'it' : 'them'}, or finish the translation first.
+              {unready.map((l) => languageName(l)).join(', ')} {unready.length === 1 ? 'isn’t' : 'aren’t'} ready to publish: untick {unready.length === 1 ? 'it' : 'them'} to publish without {unready.length === 1 ? 'it' : 'them'}, or finish the translation first.
             </p>
           )}
           {sent.length > 1 && (
@@ -296,7 +297,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
               >
                 {sent.map((l) => (
                   <option key={l} value={l}>
-                    {`${languageSpec(l)?.endonym || l}${l === source ? ' (original)' : ''}`}
+                    {`${languageName(l)}${l === source ? ' (original)' : ''}`}
                   </option>
                 ))}
               </select>
