@@ -1,7 +1,7 @@
 // The page editor's thumb-zone toolbar on phones (mobile.md §5.6): a bottom bar in portrait, a vertical
 // rail on the stage's left edge in landscape.
 //
-//   [Move | Mark up (| Layout)] · Undo · Redo · Lettering · Tools
+//   [Move | Point & say (| Layout)] · Undo · Redo · Lettering · Tools
 //
 // "Lettering" opens the lettering tray (add Speech / Thought / Caption / SFX, Tidy, Fix edges, show or
 // hide the lettering) — or, when balloons are selected, brings their inspector back. "Tools" opens the
@@ -9,13 +9,15 @@
 // target with a visible label (portrait) or a name and tooltip (the rail), and the tray sits IN the
 // layout — beside the rail or above the bar — so it never covers the page.
 //
-// The buttons size to their labels (flex-auto: a content basis, the spare room shared), so "Mark up" and
+// "Point & say" (VIS-3) drops pins on the art and says what should change there; Edit with AI's "Mark an area" uses the
+// same mode for a box or a circle.
+// The buttons size to their labels (flex-auto: a content basis, the spare room shared), so "Point & say" and
 // "Lettering" read in full at 320 px (DC-0 #10); a label only truncates on a screen narrower than that.
 // Pro (PE-SHELL, agent-editor plan C9): a "Layers" button opens the Layers sheet when the Layers part is mounted.
 // LAY-3: a third mode, "Layout" (shape the panels by hand), only where the page offers it (`layout` set).
 
 import React from 'react';
-import { Cloud, Eye, EyeOff, Layers, LayoutPanelLeft, MessageCircle, MousePointer2, PanelBottomOpen, Redo2, Sparkles, Square, SquareDashed, Type, Undo2, Wand2, Zap } from 'lucide-react';
+import { Cloud, Eye, EyeOff, Layers, LayoutPanelLeft, MapPin, MessageCircle, MousePointer2, PanelBottomOpen, Redo2, Sparkles, Square, Type, Undo2, Wand2, Zap } from 'lucide-react';
 import type { LineKind } from '../../../../shared/comic/doc';
 
 import { FOCUS_RING, TONE_CHIP_ON_ART, TONE_TEXT } from '../../../chat/studioDesign';
@@ -41,7 +43,7 @@ export interface EditorToolbarProps {
   orientation: 'horizontal' | 'vertical';
   mode: EditorMode;
   onModeChange(mode: EditorMode): void;
-  /** Mark up needs a drawing. */
+  /** Point & say needs a drawing. */
   markupDisabled?: boolean;
   /** LAY-3: the page offers Layout mode (absent = no third button, today's bar). */
   layout?: { label?: string };
@@ -249,8 +251,8 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           vertical={vertical}
           role="radio"
           checked={mode === 'markup'}
-          label="Mark up"
-          icon={<SquareDashed className="h-4 w-4" aria-hidden />}
+          label="Point & say"
+          icon={<MapPin className="h-4 w-4" aria-hidden />}
           disabled={markupDisabled}
           onClick={() => onModeChange('markup')}
         />

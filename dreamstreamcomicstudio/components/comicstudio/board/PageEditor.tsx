@@ -30,6 +30,9 @@
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
+import { addPinOps, newPin, PIN_FULL, PIN_LIMITS, pinsOf, removePinOps, updatePinOps } from '../../../shared/comic/direct/pins';
+import { kidsControlsOf } from '../../../shared/comic/direct/profile';
+import { drawGuidesOn } from '../../../shared/comic/capabilities';
 import type { DirectTab } from '../../../shared/comic/direct/profile';
 import { loadProExtras } from '../lettering/pro/proExtras';
 import { useViewHidden } from '../editor/layers/viewHidden';
@@ -45,6 +48,7 @@ import {
   LayoutGrid,
   LayoutPanelLeft,
   Lock,
+  MapPin,
   MessageSquare,
   MousePointer2,
   Palette,
@@ -187,6 +191,10 @@ import { EffectsButton } from './EffectsEntry';
 const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
 // VIS-1: the Panel sheet (camera, mood, people and the quick fixes as pictures), loaded on first use.
 const PanelSheet = React.lazy(() => import('../layout/direct/PanelSheet'));
+// VIS-3 (Point and say): the pins on the art, a pin's words and its sketch pad, loaded for a drawn page.
+const PinLayerLazy = React.lazy(() => import('../layout/direct/PinLayer'));
+const PinComposerLazy = React.lazy(() => import('../layout/direct/PinComposer'));
+const SketchPadLazy = React.lazy(() => import('../layout/direct/SketchPad'));
 /** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 /** Drawn to the layout (LAY-2): the page's notice after a drawing into cells, loaded when the page has one. */
@@ -839,6 +847,13 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const [mode, setMode] = useState<Mode>('move');
   const [region, setRegion] = useState<Box | null>(null);
   const [markShape, setMarkShape] = useState<MarkShape>('box');
+  // VIS-3: Point & say (the 'markup' mode) drops pins; "Mark an area" in Edit with AI marks a box or a circle instead.
+  const [markKind, setMarkKind] = useState<'pin' | 'area'>('pin');
+  /** What the Pro rail's Mark up tool opens next (the tool is the area marker; P asks for pins). */
+  const nextMarkKind = useRef<'pin' | 'area' | null>(null);
+  const [pinSel, setPinSel] = useState<string | null>(null);
+  const [pinOpen, setPinOpen] = useState<string | null>(null);
+  const [sketchFor, setSketchFor] = useState<string | null>(null);
   const [instruction, setInstruction] = useState('');
   const [editIntent, setEditIntent] = useState<'describe' | 'add' | 'replace' | 'remove'>('describe');
   const [panelN, setPanelN] = useState<number | undefined>(undefined);
@@ -1304,6 +1319,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     const t = pro.tool;
     if (t === 'markup') {
       if (!artOk || busy) return;
+      setMarkKind(nextMarkKind.current ?? 'area');
+      nextMarkKind.current = null;
       setMode('markup');
       setAddKind(null);
       setTrayOpen(false);
@@ -1505,6 +1522,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     if (typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || editingLineId || menu) return;
+      // A pin's words and its sketch pad take their own Esc (they close first).
+      if (pinOpen || sketchFor) return;
+      if (mode === 'markup' && markKind === 'pin' && !isEditableTarget(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+        changeMode('move');
+        return;
+      }
       if (addKind) {
         e.preventDefault();
         e.stopPropagation();
@@ -1542,7 +1567,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [addKind, editingLineId, selection, trayOpen, menu, mode, sourcePage.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [addKind, editingLineId, selection, trayOpen, menu, mode, markKind, pinOpen, sketchFor, sourcePage.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // F6 moves between the selected balloon (or anywhere in the editor) and the open lettering panel, both ways.
   useEffect(() => {
@@ -1620,7 +1645,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // The chosen panel ("Where"), for its quick fixes on a drawn, servable page whose edges for it are checked (they say
   // themselves while it draws). Unchecked edges: the scope line above already says why, once.
   const fixPanel = panelN && !region && artOk && selectedPanelBounds?.ok === true ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
-  const changeMode = (m: Mode) => {
+  const changeMode = (m: Mode, kind: 'pin' | 'area' = 'pin') => {
     if (m === 'layout') {
       enterLayout();
       if (pro.pro && railed) settleTool('frames');
@@ -1628,9 +1653,78 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     }
     setMode(m);
     setAddKind(null);
-    if (m === 'markup') setTrayOpen(false);
+    if (m === 'markup') {
+      setTrayOpen(false);
+      setMarkKind(kind);
+      nextMarkKind.current = kind;
+    }
+    if (m !== 'markup') {
+      setPinOpen(null);
+      setPinSel(null);
+    }
     if (pro.pro && railed) settleTool(m === 'markup' ? 'markup' : 'select');
   };
+  /** Mark an area (a box or a circle) for Edit with AI: the 'markup' mode's area marker. */
+  const markArea = () => changeMode('markup', 'area');
+
+  // ── Point and say (VIS-3; docs/features/direct.md § Point and say) ──
+  const pinsHere = pinsOf(sourcePage);
+  const pinTarget = pinOpen ? pinsHere.find((p) => p.id === pinOpen) : undefined;
+  const sketchPin = sketchFor ? pinsHere.find((p) => p.id === sketchFor) : undefined;
+  const pinsActive = mode === 'markup' && markKind === 'pin' && artOk && !busy;
+  const pinKid = kidsControlsOf(doc, studio.caps ?? undefined);
+  /** A pin dropped by a tap, a drag, a hold, right-click or "Pin a spot": saved at once (Undo takes it back). */
+  const dropPin = (x: number, y: number, r?: number, opts: { open?: boolean } = {}) => {
+    const pin = newPin(doc, sourcePage, x, y, r !== undefined ? { r } : {});
+    const added = addPinOps(sourcePage, pin);
+    if (!added.ok) {
+      setNotice(added.reason === PIN_FULL ? PIN_FULL : added.reason);
+      announce(added.reason);
+      return null;
+    }
+    void studio.patch(added.ops, { undo: true, label: added.label });
+    setPinSel(pin.id);
+    if (opts.open !== false) setPinOpen(pin.id);
+    announce(`${added.label} dropped.`);
+    return pin.id;
+  };
+  const changePin = (id: string, patch: { x?: number; y?: number; r?: number }) => {
+    const moved = updatePinOps(sourcePage, id, patch, 'Move pin');
+    if (moved.ok) void studio.patch(moved.ops, { undo: true, label: moved.label, coalesce: `pin-move-${id}` });
+  };
+  const removePin = (id: string) => {
+    const gone = removePinOps(sourcePage, [id]);
+    if (!gone.ok) return;
+    void studio.patch(gone.ops, { undo: true, label: gone.label });
+    if (pinOpen === id) setPinOpen(null);
+    if (pinSel === id) setPinSel(null);
+    announce('Pin removed.');
+  };
+  /** "Pin a spot": one in the middle of the page, focused, so the arrow keys move it (no gesture at all). */
+  const pinASpot = () => {
+    if (!artOk || busy) return;
+    if (mode !== 'markup' || markKind !== 'pin') changeMode('markup', 'pin');
+    const id = dropPin(0.5, 0.5, undefined, { open: false });
+    if (id) requestAnimationFrameSafe(() => document.querySelector<HTMLElement>(`[data-pin="${id}"]`)?.focus({ preventScroll: true }));
+  };
+  // A pin that went (its redraw landed, an Undo) closes its words and its pad.
+  useEffect(() => {
+    if (pinOpen && !pinsHere.some((p) => p.id === pinOpen)) setPinOpen(null);
+    if (sketchFor && !pinsHere.some((p) => p.id === sketchFor)) setSketchFor(null);
+    if (pinSel && !pinsHere.some((p) => p.id === pinSel)) setPinSel(null);
+  }, [pinsHere, pinOpen, sketchFor, pinSel]);
+  // P (desktop): Point & say on and off. Never in a field, with a modifier, or while a balloon is being typed into.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'p' && e.key !== 'P')) return;
+      if (isEditableTarget(e.target) || editingLineId || !artOk || busy) return;
+      e.preventDefault();
+      changeMode(mode === 'markup' && markKind === 'pin' ? 'move' : 'markup', 'pin');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canEdit = artOk && !busy && selectedPanelBounds?.ok !== false && instruction.trim().length > 0 && (editIntent === 'describe' || !!region || !!panelN);
   const submitEdit = () => {
@@ -1968,7 +2062,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const touchWords = phone || ff.coarse;
   const hint =
     mode === 'markup'
-      ? 'Drag on the page to mark what should change.'
+      ? markKind === 'pin'
+        ? `${touchWords ? 'Tap' : 'Click'} where something should change${touchWords ? '' : ' · drag to widen · Esc to stop'}`
+        : 'Drag on the page to mark what should change.'
       : layoutOn
         ? layoutWords(layoutView.on && layoutView.kids).hint
         : addKind
@@ -2026,7 +2122,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           onChange={changeMode}
           options={[
             { value: 'move', label: (<><MousePointer2 className="h-3 w-3" aria-hidden /> {overlayLettering ? 'Lettering' : 'View'}</>) },
-            { value: 'markup', label: (<><SquareDashed className="h-3 w-3" aria-hidden /> Mark up</>), disabled: !artOk },
+            { value: 'markup', label: (<><MapPin className="h-3 w-3" aria-hidden /> Point &amp; say</>), disabled: !artOk },
             // LAY-3: only where the page offers it (never a dead button).
             ...(layoutView.on ? [{ value: 'layout' as const, label: (<><LayoutPanelLeft className="h-3 w-3" aria-hidden /> Layout</>) }] : [])
           ]}
@@ -2232,7 +2328,25 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                   />
                 }
               >
-                <MarkupLayer active={mode === 'markup' && artOk && !busy} region={region} panelN={panelN} shape={markShape} onRegion={markRegion} />
+                <MarkupLayer active={mode === 'markup' && markKind === 'area' && artOk && !busy} region={region} panelN={panelN} shape={markShape} onRegion={markRegion} />
+                {artOk && (pinsHere.length > 0 || mode !== 'layout') && (
+                  <Suspense fallback={null}>
+                    <PinLayerLazy
+                      page={sourcePage}
+                      active={pinsActive}
+                      enabled={artOk && !busy && mode === 'move' && !addKind && !layoutOn}
+                      selectedId={pinSel}
+                      onSelect={setPinSel}
+                      onDrop={(x, y, r) => void dropPin(x, y, r)}
+                      onChange={changePin}
+                      onRemove={removePin}
+                      onOpen={(id) => {
+                        setPinSel(id);
+                        setPinOpen(id);
+                      }}
+                    />
+                  </Suspense>
+                )}
                 {selectedPanelShown && (
                   <div
                     data-testid="panel-edit-boundary"
@@ -2307,6 +2421,32 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           data-testid="layout-bar-host"
         />
       )}
+      {pinTarget && (
+        <Suspense fallback={null}>
+          <PinComposerLazy
+            studio={studio}
+            doc={doc}
+            page={sourcePage}
+            pin={pinTarget}
+            byok={byok}
+            {...(prices ? { prices } : {})}
+            kid={pinKid}
+            drawGuides={drawGuidesOn(studio.caps)}
+            phone={phone}
+            onClose={() => {
+              const id = pinTarget.id;
+              setPinOpen(null);
+              requestAnimationFrameSafe(() => document.querySelector<HTMLElement>(`[data-pin="${id}"]`)?.focus({ preventScroll: true }));
+            }}
+            onDrawIt={() => setSketchFor(pinTarget.id)}
+          />
+        </Suspense>
+      )}
+      {sketchPin && (
+        <Suspense fallback={null}>
+          <SketchPadLazy studio={studio} page={sourcePage} pin={sketchPin} {...(imageUrl ? { imageUrl } : {})} phone={phone} onClose={() => setSketchFor(null)} />
+        </Suspense>
+      )}
       {phone && compactInspectorOpen && (
         // The inspector sheet covers the toolbar: keep undo / redo one tap away just above it.
         <div
@@ -2335,6 +2475,27 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} pageIds={trayPageIds} className="mb-3" />
         </Suspense>
       )}
+      {/* Point and say (VIS-3): pins with words on the art; they wait in the Redraw tray above. */}
+      <section aria-labelledby="pe-pins" className="mb-3" data-testid="pe-pins">
+        <SectionTitle id="pe-pins" icon={<MapPin className="h-3.5 w-3.5" />}>
+          Point &amp; say
+        </SectionTitle>
+        <p className="mb-2 text-[12px] leading-snug text-[var(--ds-muted)]">
+          {artOk
+            ? `${phone || ff.coarse ? 'Hold' : 'Right-click or hold'} on the art, or turn on Point & say${phone || ff.coarse ? '' : ' (P)'}, and say what should change there. Up to ${PIN_LIMITS.perPage} pins a page; they wait in the Redraw tray.`
+            : 'Pins go on a drawing: draw this page first.'}
+        </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <GhostButton size="xs" disabled={!artOk || busy || pinsHere.length >= PIN_LIMITS.perPage} onClick={pinASpot} data-testid="pe-pin-a-spot">
+            <MapPin className="h-3 w-3" aria-hidden /> Pin a spot
+          </GhostButton>
+          {pinsHere.length > 0 && (
+            <span className="text-[12px] text-[var(--ds-muted)]" data-testid="pe-pin-count">
+              {pinsHere.length === 1 ? '1 pin on this page' : `${pinsHere.length} pins on this page`}
+            </span>
+          )}
+        </div>
+      </section>
       {/* Edit with AI (peek) */}
       <section aria-labelledby="pe-ai">
         <SectionTitle id="pe-ai" icon={<WandSparkles className="h-3.5 w-3.5" />}>
@@ -2350,7 +2511,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               onChange={(event) => {
                 const intent = event.target.value as typeof editIntent;
                 setEditIntent(intent);
-                if (intent !== 'describe' && !region && !panelN) changeMode('markup');
+                if (intent !== 'describe' && !region && !panelN) markArea();
               }}
             >
               <option value="describe">Describe a change</option>
@@ -2401,14 +2562,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               </button>
             </span>
           ) : (
-            <GhostButton size="xs" disabled={!artOk || busy} onClick={() => changeMode('markup')}>
+            <GhostButton size="xs" disabled={!artOk || busy} onClick={markArea}>
               <SquareDashed className="h-3 w-3" aria-hidden /> Mark an area
             </GhostButton>
           )}
           <GhostButton size="xs" disabled={!artOk || busy} onClick={() => {
             clearRegion();
             setMarkShape(markShape === 'circle' ? 'box' : 'circle');
-            changeMode('markup');
+            markArea();
           }}>
             {markShape === 'circle' ? 'Mark a box' : 'Circle an object'}
           </GhostButton>
@@ -2460,7 +2621,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           </div>
         )}
       </section>
-      <PageObjects doc={doc} page={sourcePage} studio={studio} region={region} onMark={() => changeMode('markup')} />
+      <PageObjects doc={doc} page={sourcePage} studio={studio} region={region} onMark={markArea} />
     </>
   );
   const actionsSection = (

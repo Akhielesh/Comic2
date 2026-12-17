@@ -30,6 +30,7 @@ import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { panelBoxOf } from '../../../../shared/comic/assets/effects';
 import { priceMoved } from '../../../../shared/comic/workPlan';
 import { itemAction, itemWhy, keepOldDrawingOps, redrawTray, trayLine, trayRunPlan, type TrayApproveReason, type TrayItem } from '../../../../shared/comic/direct/tray';
+import { removePinOps } from '../../../../shared/comic/direct/pins';
 import { effectiveRating, safetyStatusOf, type ContentRating } from '../../../../shared/comic/safety';
 import { kidsControlsOf } from '../../../../shared/comic/direct/profile';
 import { MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL } from '../../../chat/studioDesign';
@@ -425,6 +426,22 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
               <span className="min-w-0 [overflow-wrap:anywhere]">{itemAction(item, kid)}</span>{' '}
               <span className={cn('shrink-0 font-normal tabular-nums', MUTED)}>· {cost.quote(item.usd)}</span>
             </GhostButton>
+            {item.pinsOnly && !!item.pinIds?.length && page && (
+              // VIS-3: pinned spots go for free (Undo brings them back with their words).
+              <GhostButton
+                size="sm"
+                className={ITEM_BUTTON}
+                disabled={running}
+                onClick={() => {
+                  const gone = removePinOps(page, item.pinIds!);
+                  if (gone.ok) void studio.patch(gone.ops, { undo: true, label: gone.label });
+                }}
+                data-testid="tray-unpin"
+              >
+                <span className="min-w-0 [overflow-wrap:anywhere]">{item.pinIds.length === 1 ? 'Remove the pin' : 'Remove the pins'}</span>{' '}
+                <span className={cn('shrink-0 font-normal', MUTED)}>· free</span>
+              </GhostButton>
+            )}
             {revert && (
               <GhostButton size="sm" className={ITEM_BUTTON} disabled={running} onClick={() => keepOld(item, revert)} data-testid="tray-keep">
                 <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="min-w-0 [overflow-wrap:anywhere]">{kid ? 'Keep it how it was' : 'Keep the old drawing'}</span>{' '}
@@ -432,7 +449,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
               </GhostButton>
             )}
           </div>
-          {!revert && entries && item.kind === 'panel' && !kid && (
+          {!revert && entries && item.kind === 'panel' && !item.pinsOnly && !kid && (
             <p className={cn('m-0 text-[11px] leading-snug', MUTED)}>Keep the old drawing isn’t offered here: change it back in the Panel sheet, or redraw it.</p>
           )}
           {notes[item.id] && (

@@ -68,7 +68,7 @@ export const pinLabel = (page: Pick<Page, 'pins' | 'panels'>, pin: PagePin): str
 };
 
 /** A pin refused, in words, or its ops. */
-export type PinEdit = { ok: true; ops: DocOp[]; label: string } | { ok: false; reason: string };
+export type PinEdit = { ok: true; ops: DocOp[]; label: string; reason?: undefined } | { ok: false; reason: string };
 
 export const PIN_FULL = `A page holds ${PIN_LIMITS.perPage} pins: send or remove one first.`;
 

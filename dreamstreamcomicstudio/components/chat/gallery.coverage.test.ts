@@ -44,3 +44,15 @@ describe('gallery shows the Panel sheet showcase', () => {
     expect(src).toMatch(/<DirectShowcase \/>/);
   });
 });
+
+// VIS-3: the Point and say showcase (pins, the composer's routes, kids, the tray, the sketch pad) is a lazy section too;
+// its own test (components/comicstudio/layout/direct/PinComposer.test.tsx, "the gallery demo") holds what it shows.
+describe('gallery shows the Point and say showcase', () => {
+  it('lazy-loads the Pins showcase', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = readFileSync(join(__dirname, 'ComponentGallery.tsx'), 'utf8');
+    expect(src).toMatch(/React\.lazy\(\(\) => import\('\.\.\/comicstudio\/layout\/direct\/PinGallery'\)\)/);
+    expect(src).toMatch(/<PinsShowcase \/>/);
+  });
+});

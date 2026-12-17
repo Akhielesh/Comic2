@@ -386,7 +386,7 @@ describe('pins in the Redraw tray', () => {
   it('a panel that changed takes its pins along in its one redraw', () => {
     let doc = withPins(docOf(), [pin('p1', 0.2, 0.2, 'make the hat red', 'pn_1')]);
     const edit = directEdit(doc, { pageId: 'pg_1', panelId: 'pn_1' }, { kind: 'shot', shot: 'close_up' });
-    if (!edit.ok) throw new Error(edit.reason);
+    if (edit.ok === false) throw new Error(edit.reason);
     doc = applyOps(doc, edit.ops);
     const tray = redrawTray(doc, o);
     expect(tray.items).toHaveLength(1);

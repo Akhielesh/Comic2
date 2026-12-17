@@ -24,6 +24,8 @@ const ALLOWED = [
   // Review my comic (dr-eye): a note's "Fix panel N" opens the Panel sheet on its Fix tab (the owner's studio only).
   'components/comicstudio/review/ReviewScreen.tsx',
   'qa/app/scenes/direct.tsx',
+  // VIS-3: Point and say (pins, their words, the sketch pad) on the owner's own page.
+  'qa/app/scenes/pins.tsx',
   'qa/app/scenes/redraw-tray.tsx'
 ];
 
@@ -55,6 +57,8 @@ describe('where the Panel sheet may load', () => {
       const src = readFileSync(path.join(APP_ROOT, reader), 'utf8');
       expect(src, reader).not.toMatch(/layout\/direct\/|['"]\.\.?\/direct\//);
       expect(src, reader).not.toMatch(/PanelSheet|DirectPanel/);
+      // VIS-3: pins are the owner's working notes: no reader draws or reads them.
+      expect(src, reader).not.toMatch(/PinLayer|PinComposer|SketchPad|\.pins\b/);
     }
   });
 });

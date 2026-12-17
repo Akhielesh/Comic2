@@ -41,6 +41,10 @@
 // fn-feel (deliberate, flag-independent, refreshed): the editor's page box carries `data-moment-stage`, where undo, redo
 // and "nothing to undo" from the keys and the Pro top bar play their on-screen moment. Pinned by useStudio.undo.test.tsx
 // and docs/features/comic-studio-motion.md § Studio feel.
+//
+// VIS-3 (deliberate, flag-independent, refreshed): "Mark up" is "Point & say" (a pin icon) in the mode row and on the
+// phone toolbar, and a drawn page's tools open with a Point & say section (how to pin, "Pin a spot"). Pinned by
+// layout/direct/PinComposer.test.tsx and board/PageEditor.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -28,8 +28,8 @@ const bar = (layers?: { open: boolean; onToggle(): void }) =>
 describe('EditorToolbar labels (DC-0 #10)', () => {
   it('every bar button takes its label’s width (flex-auto), never an equal flex-1 share', () => {
     bar();
-    for (const name of ['Move', 'Mark up', 'Undo', 'Redo', 'Lettering', 'Page tools']) {
-      const b = screen.getByRole(name === 'Move' || name === 'Mark up' ? 'radio' : 'button', { name });
+    for (const name of ['Move', 'Point & say', 'Undo', 'Redo', 'Lettering', 'Page tools']) {
+      const b = screen.getByRole(name === 'Move' || name === 'Point & say' ? 'radio' : 'button', { name });
       expect(b.className).toMatch(/\bflex-auto\b/);
       expect(b.className).not.toMatch(/\bflex-1\b/);
       expect(b.className).toMatch(/min-w-\[44px\]/);

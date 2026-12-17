@@ -1744,6 +1744,8 @@ const EffectsShowcase = React.lazy(() => import('../comicstudio/editor/assets/Ef
 const DirectShowcase = React.lazy(() => import('../comicstudio/layout/direct/DirectGallery'));
 /** Redraw your changes (VIS-2): the Redraw tray (one, many, drawing, kids) and the Change card's Before/After (synthetic comic only). */
 const RedrawShowcase = React.lazy(() => import('../comicstudio/layout/direct/RedrawGallery'));
+/** Point and say (VIS-3): pins on the art, a pin's words with each route Send takes, the big-picture chips, pins in the Redraw tray and the sketch pad (synthetic comic only). */
+const PinsShowcase = React.lazy(() => import('../comicstudio/layout/direct/PinGallery'));
 /** Review my comic (dr-eye): the Director's notes card, wide and at 320 px (synthetic notes only). */
 const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
 
@@ -1955,6 +1957,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the Redraw tray demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Redraw tray showcase" />}>
           <RedrawShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Point and say: hold on the art (or turn on Point &amp; say) to drop a numbered pin, then say or type what should change there. Send shows where the words go: a free change, one small redraw at its price, or the Director. Pins wait in the Redraw tray; Draw it sends a rough doodle with the pin.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the Point and say demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Point and say showcase" />}>
+          <PinsShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>
