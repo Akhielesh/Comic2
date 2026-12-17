@@ -1059,7 +1059,7 @@ const setRefs = (doc: ComicDoc, owner: RefOwner, refs: RefAsset[]): ComicDoc => 
         ...doc,
         pages: doc.pages.map((p) => {
           if (p.id !== owner.id) return p;
-          const next = { ...p, guides: refs as GuideRef[] };
+          const next: Page = { ...p, guides: refs as GuideRef[] };
           if (!refs.length) delete next.guides;
           return next;
         })
