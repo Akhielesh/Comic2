@@ -156,6 +156,9 @@ describe('CollectionStudio: moves, Undo and the preview', () => {
     const label = () => within(preview).getByText(/· Page/).textContent;
     expect(label()).toBe('Cover · Page 1');
     const next = within(preview).getByRole('button', { name: 'Next page' });
+    // The arrows are icon buttons (44 px square under a touch pointer), never a narrow text-size button.
+    expect(next).toHaveAttribute('data-size', 'icon');
+    expect(within(preview).getByRole('button', { name: 'Previous page' })).toHaveAttribute('data-size', 'icon');
     fireEvent.click(next);
     expect(label()).toBe('Contents · Page 2');
     expect(within(preview).getByRole('img', { name: /^Contents: 1\. Story A, page 4; 2\. Story B, page 6; 3\. Story C, page 8$/ })).toBeInTheDocument();

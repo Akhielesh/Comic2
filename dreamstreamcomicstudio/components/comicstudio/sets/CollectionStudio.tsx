@@ -623,14 +623,15 @@ export const CollectionStudio: React.FC<CollectionStudioProps> = ({ studio, onBa
         </div>
         <aside aria-label="Preview" className="hidden md:block">
           <div className="sticky top-4 space-y-2" data-part="collection-preview">
+            {/* The pager's arrows are icon buttons: 44 px square under a touch pointer (a foldable or a phone held wide). */}
             <div className="flex items-center justify-between gap-1">
-              <Button type="button" variant="ghost" size="sm" aria-label="Previous page" disabled={slotIndex === 0} onClick={() => setSlotAt(slotIndex - 1)}>
+              <Button type="button" variant="ghost" size="icon" aria-label="Previous page" disabled={slotIndex === 0} onClick={() => setSlotAt(slotIndex - 1)}>
                 <ChevronLeft className="h-4 w-4" aria-hidden />
               </Button>
               <p className="m-0 min-w-0 truncate text-center text-[12px] text-[var(--ds-muted)] tabular-nums" aria-live="polite">
                 {slotName(slot)} · {pageWords(slot)}
               </p>
-              <Button type="button" variant="ghost" size="sm" aria-label="Next page" disabled={slotIndex >= slots.length - 1} onClick={() => setSlotAt(slotIndex + 1)}>
+              <Button type="button" variant="ghost" size="icon" aria-label="Next page" disabled={slotIndex >= slots.length - 1} onClick={() => setSlotAt(slotIndex + 1)}>
                 <ChevronRight className="h-4 w-4" aria-hidden />
               </Button>
             </div>
