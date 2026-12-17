@@ -93,6 +93,8 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     if (!host) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let start: { id: number; x: number; y: number } | null = null;
+    // A touch hold also raises the browser's context menu on some phones: the hold is the pin, never a second one.
+    let touchedAt = 0;
     const stop = () => {
       if (timer) clearTimeout(timer);
       timer = null;
@@ -101,6 +103,7 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     const ownGesture = (t: EventTarget | null) => !!(t as Element | null)?.closest?.(OWN_GESTURE);
     const onDown = (e: PointerEvent) => {
       const l = latest.current;
+      if (e.pointerType === 'touch') touchedAt = Date.now();
       if (!l.enabled || l.active || l.full || (e.pointerType === 'mouse' && e.button !== 0) || (e.pointerType === 'touch' && e.isPrimary === false) || ownGesture(e.target)) return;
       stop();
       start = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -124,6 +127,10 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     const onContext = (e: MouseEvent) => {
       const l = latest.current;
       if (!l.enabled || l.full || ownGesture(e.target)) return;
+      if (Date.now() - touchedAt < 1500) {
+        e.preventDefault();
+        return;
+      }
       const p = pointOf(e.clientX, e.clientY);
       if (!p) return;
       e.preventDefault();

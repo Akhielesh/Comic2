@@ -19,7 +19,6 @@ import { pageArtAspect, pinBox, pinNumber } from '../../../../shared/comic/direc
 import { hasDrawing, STROKE_LIMITS, strokeWidth, tidyStroke, type Stroke, type StrokePoint } from '../../../../shared/comic/direct/sketch/strokes';
 import { DIALOG_TITLE, MUTED, OVERLAY, RADIUS_PANEL, SCRIM, Z } from '../../../chat/studioDesign';
 import { ModalPortal } from '../../../modals/ModalPortal';
-import { useDialogA11y } from '../../../studio/kit/useDialogA11y';
 import { announce } from '../../../ds/announce';
 import { GhostButton, PrimaryButton } from '../../board/ui';
 import { BLOCKED_COPY, RefUploadError, scheduleRefresh, xhrTransport, type UploadResponse, type UploadTransport } from '../../refs/useRefUpload';
@@ -115,8 +114,29 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, imageUr
     abort.current?.abort();
     onClose();
   }, [onClose]);
-  useDialogA11y(true, cancel);
-  useEffect(() => () => abort.current?.abort(), []);
+  // Esc closes the pad only (taken at the window, before the editor's own Esc would close the editor), and focus goes
+  // back to where it was.
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+  useEffect(() => {
+    const before = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancelRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      abort.current?.abort();
+      try {
+        before?.focus?.({ preventScroll: true });
+      } catch {
+        /* gone */
+      }
+    };
+  }, []);
 
   // The pad is square and as large as the room allows (full screen on phones).
   useLayoutEffect(() => {

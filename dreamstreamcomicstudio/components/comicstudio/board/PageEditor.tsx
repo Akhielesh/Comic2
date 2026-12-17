@@ -854,6 +854,16 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const [pinSel, setPinSel] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState<string | null>(null);
   const [sketchFor, setSketchFor] = useState<string | null>(null);
+  /** The open pin card's "save the words typed so far" (before another pin opens, or Point & say closes). */
+  const pinSave = useRef<(() => Promise<void>) | null>(null);
+  const registerPinSave = useCallback((save: (() => Promise<void>) | null) => {
+    pinSave.current = save;
+  }, []);
+  /** Open a pin's card (the open one's words are kept first). */
+  const openPin = (id: string | null) => {
+    if (pinOpen && pinOpen !== id) void pinSave.current?.();
+    setPinOpen(id);
+  };
   const [instruction, setInstruction] = useState('');
   const [editIntent, setEditIntent] = useState<'describe' | 'add' | 'replace' | 'remove'>('describe');
   const [panelN, setPanelN] = useState<number | undefined>(undefined);
@@ -1522,8 +1532,16 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     if (typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || editingLineId || menu) return;
-      // A pin's words and its sketch pad take their own Esc (they close first).
-      if (pinOpen || sketchFor) return;
+      // The sketch pad takes its own Esc; so does a pin's card when the focus is in it. Elsewhere, Esc closes the card
+      // first (its words kept), before it leaves Point & say or closes the editor.
+      if (sketchFor) return;
+      if (pinOpen) {
+        if ((e.target as Element | null)?.closest?.('[data-testid="pin-composer"]')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openPin(null);
+        return;
+      }
       if (mode === 'markup' && markKind === 'pin' && !isEditableTarget(e.target)) {
         e.preventDefault();
         e.stopPropagation();
@@ -1659,7 +1677,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       nextMarkKind.current = kind;
     }
     if (m !== 'markup') {
-      setPinOpen(null);
+      openPin(null);
       setPinSel(null);
     }
     if (pro.pro && railed) settleTool(m === 'markup' ? 'markup' : 'select');
@@ -1684,7 +1702,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     }
     void studio.patch(added.ops, { undo: true, label: added.label });
     setPinSel(pin.id);
-    if (opts.open !== false) setPinOpen(pin.id);
+    if (opts.open !== false) openPin(pin.id);
+    else openPin(null);
     announce(`${added.label} dropped.`);
     return pin.id;
   };
@@ -2342,7 +2361,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                       onRemove={removePin}
                       onOpen={(id) => {
                         setPinSel(id);
-                        setPinOpen(id);
+                        openPin(id);
                       }}
                     />
                   </Suspense>
@@ -2438,7 +2457,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               setPinOpen(null);
               requestAnimationFrameSafe(() => document.querySelector<HTMLElement>(`[data-pin="${id}"]`)?.focus({ preventScroll: true }));
             }}
-            onDrawIt={() => setSketchFor(pinTarget.id)}
+            onDrawIt={() => {
+              void pinSave.current?.();
+              setSketchFor(pinTarget.id);
+            }}
+            registerSave={registerPinSave}
           />
         </Suspense>
       )}

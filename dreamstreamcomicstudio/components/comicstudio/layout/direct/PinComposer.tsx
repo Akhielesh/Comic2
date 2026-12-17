@@ -55,6 +55,8 @@ export interface PinComposerProps {
   onClose(): void;
   /** Open the sketch pad for this pin. */
   onDrawIt?(): void;
+  /** The host saves the words typed so far before it moves to another pin or closes the card from outside. */
+  registerSave?(save: (() => Promise<void>) | null): void;
 }
 
 /** The job the Redraw tray sends for this pin, with the pin's words as typed now. */
@@ -70,7 +72,8 @@ const usePinAnchor = (pinId: string, enabled: boolean, card: React.RefObject<HTM
   useLayoutEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
     const place = () => {
-      const badge = document.querySelector<HTMLElement>(`[data-pin="${CSS.escape(pinId)}"]`);
+      // Pin ids are safe ids (letters, digits, _ and -): no escaping needed in the selector.
+      const badge = document.querySelector<HTMLElement>(`[data-pin="${pinId}"]`);
       const box = card.current;
       if (!badge || !box) return;
       const b = badge.getBoundingClientRect();
@@ -103,7 +106,7 @@ const usePinAnchor = (pinId: string, enabled: boolean, card: React.RefObject<HTM
   return at;
 };
 
-export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin, byok, prices, kid = false, drawGuides = false, phone = false, inline = false, onClose, onDrawIt }) => {
+export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin, byok, prices, kid = false, drawGuides = false, phone = false, inline = false, onClose, onDrawIt, registerSave }) => {
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
   const [text, setText] = useState(pin.text);
@@ -143,6 +146,17 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
     if (save && words && words !== pin.text) await saveWords();
     onClose();
   };
+  // The host (the page editor) saves these words first when another pin is picked or dropped, or the mode changes.
+  const saveIfChanged = async () => {
+    if (words && words !== pin.text) await saveWords();
+  };
+  const saveLatest = useRef(saveIfChanged);
+  saveLatest.current = saveIfChanged;
+  useEffect(() => {
+    if (!registerSave) return;
+    registerSave(() => saveLatest.current());
+    return () => registerSave(null);
+  }, [registerSave]);
 
   const applyFree = () =>
     fire('free', async () => {

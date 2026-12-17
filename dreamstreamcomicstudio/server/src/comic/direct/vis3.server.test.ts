@@ -129,6 +129,8 @@ describe('a pinned fix end to end', () => {
     expect(labels.slice(0, 2)).toEqual(['PANEL TO FIX', 'CURRENT PAGE']);
     expect(labels).toContain('SAME PAGE — SPOTS TO CHANGE, NUMBERED');
     expect(labels).toContain('SKETCH GUIDE for spot 1');
+    // The numbered spots say where; no red area box beside them.
+    expect(labels.some((l) => l.includes('AREA TO CHANGE'))).toBe(false);
     // The spots are drawn on the page reference, numbered as on the page.
     expect(ctx.assetsFake.spotted).toHaveLength(1);
     expect(ctx.assetsFake.spotted[0].spots).toEqual([{ n: 1, x: 0.25, y: 0.75, r: 0.08 }]);

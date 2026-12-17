@@ -117,10 +117,15 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const after = r.asset.path;
   const before = r.parentPath;
   const imgAspect = r.asset.w && r.asset.h ? r.asset.w / r.asset.h : 2 / 3;
-  const box = panelBoxOf(doc, page, panel.id) ?? null;
-  const label = `Panel ${panel.n}`;
+  // VIS-3: a fix of pinned spots. Across panels the comparison shows the whole page; "Try another" is not offered (its
+  // pins were drawn and cleared: pinning the spot again is the way to ask for another).
+  const spots = r.change?.kind === 'pins' ? (r.change.spots ?? 0) : 0;
+  const acrossPanels = spots > 0 && (r.change?.panelIds?.length ?? 0) > 1;
+  const dropped = r.change?.guidesDropped ?? 0;
+  const box = acrossPanels ? null : (panelBoxOf(doc, page, panel.id) ?? null);
+  const label = acrossPanels ? `Page ${page.n}` : `Panel ${panel.n}`;
   const spent = typeof r.costUsd === 'number' && r.costUsd > 0 ? cost.quote(r.costUsd) : null;
-  const canTry = canServeToOwner(r.asset) && panelEditBounds(page, panel.n).ok === true;
+  const canTry = !spots && canServeToOwner(r.asset) && panelEditBounds(page, panel.n).ok === true;
   // Both takes sit in one SafetyVeil, judged by the one that needs it most: an earlier take over the comic's rating
   // blurs the comparison with the veil's own words (Show), a take still being checked says "Checking…".
   const beforeAsset = versionAt(page, before) ?? { path: before, source: 'generated' as const, at: 0 };
@@ -171,7 +176,11 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
       className={cn('flex min-w-0 max-w-[560px] flex-col gap-2 border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] p-3', RADIUS_PANEL)}
     >
       <p className="m-0 text-[13px] font-medium text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-        {kid ? `Panel ${panel.n} is drawn again!` : `${label} on page ${page.n} redrawn`}
+        {spots
+          ? `${spots === 1 ? '1 spot' : `${spots} spots`} fixed ${acrossPanels ? `on page ${page.n}` : `in panel ${panel.n} on page ${page.n}`}`
+          : kid
+            ? `Panel ${panel.n} is drawn again!`
+            : `${label} on page ${page.n} redrawn`}
         {spent && <span className={cn('font-normal tabular-nums', MUTED)}> · {spent}</span>}
       </p>
       <SafetyVeil asset={veilAsset} rating={rating}>
@@ -195,6 +204,12 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
           <span className="sr-only">{followed.spoken}</span>
         </p>
       )}
+      {dropped > 0 && (
+        <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-guides-dropped">
+          {dropped === 1 ? 'Your drawing for a spot' : `${dropped} of your drawings`} couldn’t go with it (no room beside the page’s other
+          pictures), so {dropped === 1 ? 'that spot was' : 'those spots were'} drawn from your words.
+        </p>
+      )}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <GhostButton size="sm" className="coarse:min-h-11" onClick={keep} data-testid="change-keep">
           <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> Keep
@@ -205,7 +220,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
           busy={busyKey === 'back'}
           keepFocusWhileBusy
           onClick={back}
-          aria-label={`Back to the earlier take of panel ${panel.n} (free). The new take stays in Versions; what was spent stays spent.`}
+          aria-label={`Back to the earlier take of ${acrossPanels ? `page ${page.n}` : `panel ${panel.n}`} (free). The new take stays in Versions; what was spent stays spent.`}
           data-testid="change-back"
         >
           <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="min-w-0 truncate">{kid ? 'Go back' : 'Back to the earlier take'}</span>{' '}

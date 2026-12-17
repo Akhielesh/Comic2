@@ -3638,7 +3638,8 @@ class RenderRun {
         return compileEdit(doc, page, {
           instruction,
           ...(panelN !== undefined ? { panelN } : {}),
-          hasRegion: !!region && !panelBox,
+          // VIS-3: pinned spots are numbered on the page instead of the red area box (the area still bounds the paste).
+          hasRegion: !!region && !panelBox && !pins,
           ...(panelCrop ? { panelCrop, panelBox } : {}),
           ...(pins ? { spots: true, guides: pins.guides ? guidesForPins(page, pins.ids) : [] } : {}),
           ...this.compileOpts(opts)
@@ -3728,7 +3729,7 @@ class RenderRun {
           ...this.compileOpts(opts),
           panelBox,
           panelCrop,
-          hasRegion: !!region,
+          hasRegion: !!region && !pins,
           ...(pins ? { spots: true, guides: pins.guides && live ? guidesForPins(live, pins.ids) : [] } : {})
         });
       },

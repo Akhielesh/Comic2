@@ -20,6 +20,7 @@ import { PinComposer } from './PinComposer';
 import { pinsDemoDoc, PinGallery } from './PinGallery';
 import { RedrawTray } from './RedrawTray';
 import { SketchPad } from './SketchPad';
+import { ChangeCard } from './ChangeCard';
 import scene from '../../../../qa/app/scenes/pins';
 
 vi.mock('../../../chat/DictationButton', () => ({
@@ -328,5 +329,33 @@ describe('the gallery demo and the QA scene', () => {
     expect(screen.getByTestId('pin-layer').getAttribute('data-active')).toBe('true');
     expect(document.body.textContent).not.toContain('$');
     window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('the Change card after a pinned fix', () => {
+  it('says how many spots were fixed, that a doodle was left out, and offers no Try another', () => {
+    const doc = pinsDemoDoc('empty');
+    const page = doc.pages[0];
+    const pinned: ComicDoc = {
+      ...doc,
+      pages: [
+        {
+          ...page,
+          render: {
+            ...page.render,
+            asset: { path: 'gallery/direct-page-after.svg', source: 'generated', at: 2, w: 600, h: 900 },
+            parentPath: 'gallery/direct-page.svg',
+            origin: 'edit',
+            change: { kind: 'pins', panelIds: ['pn_direct_1', 'pn_direct_3'], spots: 2, guidesSent: 1, guidesDropped: 1 },
+            history: [page.render.asset!]
+          }
+        }
+      ]
+    };
+    render(<ChangeCard studio={makeStudio(pinned)} doc={pinned} page={pinned.pages[0]} byok rating="PG-13" />);
+    expect(screen.getByTestId('change-card').textContent).toContain('2 spots fixed on page 1');
+    expect(screen.getByTestId('change-guides-dropped').textContent).toMatch(/^Your drawing for a spot couldn’t go with it/);
+    expect(screen.queryByTestId('change-again')).toBeNull();
+    expect(screen.getByTestId('change-back')).toBeTruthy();
   });
 });
