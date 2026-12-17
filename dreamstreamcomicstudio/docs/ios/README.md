@@ -180,13 +180,25 @@ no storage, no analytics and no globals of its own, and never logs the token.
 
 Milestone 1 covers sign-in. Create account and Forgot password open the web flows. IOS-1 hides Google sign-in inside
 the app from the presence of the `dsBridge` handler alone (known at once, so the button never flashes), not from
-`app.context`. A system-browser Google flow that returns to the app needs the owner's approval. Sign in with Apple depends on the configured keys.
+`app.context`. The owner approved the browser-sheet Google flow on 2026-12-11. GOOG-1 proposes an app-bound, single-use grant returned through `ASWebAuthenticationSession`; the planned native sheet offers Google only when Google status reports `native: true` and Sign in with Apple is also available. [GOOG-1 proposal](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) Sign in with Apple depends on the configured keys.
 
 **Duo page turns.** A reader who enables fold-to-turn can advance one view per completed gesture. On an embedded first-party `/c/<slug>` reader exposing `window.dsReader.next`, native uses `callAsyncJavaScript` in the page content world to run `return await window.dsReader.next()`. Web invokes its existing Next action and resolves once. A success returns `{status:"success",page,pages,lang,atEnd}`. `page` uses the same settled locator as `?p=`. It is the 1-based number of the first item in the view, `0` for a cover or unnumbered plate, and the last numbered page on a separate End card. `pages` is the reader’s numbered page total and `lang` is the current edition. `atEnd` is true exactly when a further `next()` would return `unavailable` with reason `end`, including a final spread that already shows End. An unavailable result returns `{status:"unavailable",reason}` with `busy` for a picker, sheet, dialog or animation, `end` at the End card, or `loading`. Leave the current view in place on an unavailable result. The fold gesture is forward-only. IOS-1 defines
 `window.dsReader` only on `/c/<slug>` (never `/c/<slug>/embed`) when `dsBridge` is present. On the cover card, `next()`
 opens the reader on the page itself on its cover and answers `page: 0`; while the language question is up it answers
 `busy`; before the comic has loaded it answers `loading`. A turn that does not land within 5 s answers `busy`; a
 scrolling reader (Scroll, webtoon) answers from where the scroll comes to rest. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7612544540)
+
+### 3.3 IOS-2 Studio Back agreement
+
+Both teams have agreed on the following interface for IOS-2. Implementation is pending on web and iOS. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
+
+| Result | Web action | Native action |
+| --- | --- | --- |
+| `{status:"consumed"}` | Close the topmost dialog or sheet, or go back one route within Studio. | Keep Studio visible. |
+| `{status:"root"}` | Report that the workspace has nothing left to go back to. | Dismiss Studio once. |
+| `{status:"busy"}` | Report that a transition is in progress. | Ignore this gesture. |
+
+Web sends `nav.state {canGoBack, modalOpen}` to keep the native edge-swipe affordance in sync. Web sends `nav.leave` when the person uses Studio’s own Close. With v2 active, disable WebKit’s history swipe so a single gesture triggers one action. Keep an explicit Close available for older Studio versions. [Navigation plan](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2)
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
