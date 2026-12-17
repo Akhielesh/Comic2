@@ -1003,3 +1003,47 @@ Owner decision 25. The whole contract is `docs/features/reliability.md`; what to
 - **Tests:** `components/comicstudio/live/comingBack.repro.test.tsx` (before and after, two tabs, Try again),
   `live/comingBack.units.test.ts`, `services/resume.test.ts`, `useStudio.sleep.test.tsx`,
   `server/src/comic/resumeTurn.test.ts`, `server/src/routes/comic.routes.test.ts`.
+
+## 19. The person's panel picks (VIS-1, USER-SET)
+
+Full contract: `docs/features/direct.md` §6.
+
+- **What is marked.** A pick in the Panel sheet sets `Panel.userSet` (`camera`, `mood`, `people`: only `true`). It is
+  plan data only: never hashed, never in the parts, never published.
+- **The summary line.** The Director reads one line after the focus line: "USER-SET (the person chose these in the
+  Panel sheet; keep them unless they name that panel): p1 panel 2 camera, mood; …" (`server/src/comic/direct/userSet.ts
+  userSetLine`). Nothing when no panel is marked.
+- **The commit guard.** `directorTurnBody` records the turn (`session.directing`: the person's words and focus). On a
+  Director commit (`origin: 'director'`), `respectUserSet` strips the protected fields from ops on marked panels the turn
+  did not name (camera: shot, angle and the direction's lens; mood: the mood and the direction's light; people: the cast
+  list, the direction's cast and off-panel voices), and logs `comic_userset_kept {projectId, n}`. A turn names a panel by
+  its focus, "page N panel M", "panel M on page N", or "panel M" with one page in focus or a one-page book. The person's
+  own edits, the sheet and other origins are never filtered.
+- **Re-plans.** The writer's `normalizePlan` carries `userSet` (and so the marked fields) across a re-plan of the same
+  page unless the Director's turn targeted that panel (`userSetTargets`).
+- **Tests:** `server/src/comic/direct/direct.server.test.ts` (targeting, the guard on a real StudioSession commit, the
+  writer carry, the summary line).
+
+## Undo of server actions the person started (VIS-2)
+
+An ops event may carry `undo: {label, forward?, inverse?, note?}` (`shared/comic/events.ts OpsUndo`). The server sends it
+only when the change undoes exactly (`shared/comic/undo.ts undoOfCommit`: every client-patchable op inverts and the rest
+is bookkeeping, or an explicit pair of client-patchable ops). The reducer queues such a batch in `undoInbox` whatever its
+origin, and the studio records it on its one undo stack under that label (an explicit pair as is,
+`useUndo.ts explicitUndoEntry`, replayed only while its drawing is current: `renderPairCurrent`). Wired today:
+`use_preset`, `relayout_balloons` (a page check that ran with it is committed on its own) and `fit_render` the person
+started, and a directed paid take landing (its Undo goes back to the earlier take for free; its notice says what was
+spent stays spent, from the pill and Ctrl/Cmd+Z too). The reducer also remembers the directed takes that land while the
+studio is open (`takesLanded`, `StudioController.takeLanded`): only those get the Change card. Tests:
+`server/src/comic/direct/vis2.undo.server.test.ts`.
+
+## 20. Directing in words and asking in pictures (VIS-5)
+
+The `direct` group (docs/features/direct.md § 11): `direct_panel` makes the Panel sheet's own free edits from the
+person's words, and starts one panel redraw at once only when their words asked for it now on a panel they named
+(read by the server, never the model's say-so: a price question, a "should I…?" or a "don't spend" never counts), with
+its cost in the reply; "try" stages it for the Redraw tray, and a second panel in the same turn waits for Approve.
+`redraw_changes` quotes the tray: one job asked for starts, one asked about is only quoted, two or more point to the
+tray's one Approve. Neither tool runs on a handmade book. ask_user can
+show shot, mood, pose and face pictures (`{kind, id}`, vocabulary ids only; an unknown one is dropped and its option
+stays). A redraw the Director started lands with the chat's Change card on its run's message.

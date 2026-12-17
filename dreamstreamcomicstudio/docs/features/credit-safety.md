@@ -192,3 +192,18 @@ cooldown), `shared/comic/credit.test.ts`, `shared/comic/attention.test.ts`, `com
 `services/keyBalance.test.ts`, `components/comicstudio/usage/{CreditCard,KeyBalanceSlot}.test.tsx` (the header by width,
 the Spending sheet line, and the real StudioHeader at 360 px carrying it), `components/usage/KeyBalancePanel.test.tsx`
 (and the OpenRouter card showing the panel's newer reading).
+
+## The Redraw tray (VIS-2)
+
+The tray (docs/features/direct.md § 10) never spends without a tap. One item tapped is a direct ask that starts at once
+and states its cost; the server's balance check, the budget and a fresher price still stop it. "Redraw all" asks for one
+Approve in the tray first whenever it is two or more jobs, past the big-spend line or under confirm 'always'
+(`shared/comic/direct/tray.ts trayApproveReason`; a governed person's stored "never ask" reads as 'big'). The comic's
+budget is never approved in the tray: only the server's budget gate can let a spend past it, so the run takes just the
+jobs that fit under the budget, and when not even the first fits that one goes alone and the server's gate asks for it
+in the chat (`trayRunPlan`): every job is asked about once. The approved jobs run one after another, each with its own
+quote; a fresher price past the approved one by more than 15% + $0.01 stops the run before that job, and nothing more
+starts. A job whose stream ends without an answer stops the run too: the next never starts beside one still drawing. Quotes come only from the shared price book
+(`estimateDocJobs(panelFixJobs)`, `quoteRenderPages`). Prices sit in muted ink beside ink buttons; people on
+DreamStream's allowance read a share of their usage. Going back to an earlier take is always free, and what was spent
+stays spent.

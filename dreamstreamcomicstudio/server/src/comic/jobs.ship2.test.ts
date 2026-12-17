@@ -553,7 +553,10 @@ describe('fix_panel through the run engine (hooks faked): generated references, 
     expect(ctx.callsFake.rows.at(-1)).toMatchObject({ kind: 'panel', outcome: 'ok', refs: 2 });
     const page = findPage(session.doc, 'pg_1')!;
     expect(page.render.asset!.path).not.toBe(own('p1'));
-    expect(page.render).toMatchObject({ status: 'ready', origin: 'edit', parentPath: own('p1'), cuts: USER_CUTS, parts: partsOf(session.doc, page) });
+    // The panels' parts are today's; what the page reads beyond its panels stays the base's (none here: VIS-1).
+    const { page: _pageWide, sheets: _sheets, ...drawnParts } = partsOf(session.doc, page);
+    expect(page.render).toMatchObject({ status: 'ready', origin: 'edit', parentPath: own('p1'), cuts: USER_CUTS, parts: drawnParts });
+    expect(page.render.parts?.page).toBeUndefined();
     expect(page.render.history.map((v) => v.path)).toContain(own('p1'));
     const entry = session.doc.spend.entries.find((e) => e.label.startsWith('Panel 2 on page 1'))!;
     expect(entry).toMatchObject({ refs: 2, outcome: 'ok' });
@@ -627,6 +630,15 @@ describe('versionMeta stamps parts and the anchors really attached (pro plan §5
     const p2 = findPage(session.doc, 'pg_2')!;
     expect(p2.render.parts).toEqual(partsOf(session.doc, p2));
     expect(p2.render.anchorKeys).toEqual(expect.arrayContaining(['char:c_maya', 'char:c_arjun']));
+    // VIS-1: an edit draws on the drawing it starts from, so what the page reads beyond its panels (here the style,
+    // changed since) stays the base's record: a later one-panel redraw never reads the new style as drawn.
+    const drawnPage = p2.render.parts!.page;
+    session.commit([{ op: 'style', patch: { spec: `${session.doc.style.spec} Heavy ink washes.` } }], { origin: 'user' });
+    await (await startAction(ctx, { type: 'edit_page', pageId: 'pg_2', instruction: 'Make the lantern brighter.' }, { confirmed: true })).done;
+    const edited = findPage(session.doc, 'pg_2')!;
+    expect(edited.render.origin).toBe('edit');
+    expect(edited.render.parts?.page).toBe(drawnPage);
+    expect(partsOf(session.doc, edited).page).not.toBe(drawnPage);
     // Only what was really attached: an anchor whose image can't load is not counted.
     const missing = plannedDoc();
     missing.cast = missing.cast.map((c) => ({ ...c, sheet: { status: 'ready', asset: drawn(`sheet-${c.id}`), history: [] } }));

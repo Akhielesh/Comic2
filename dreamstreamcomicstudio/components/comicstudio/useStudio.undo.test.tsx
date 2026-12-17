@@ -5,7 +5,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { StreamRequest, StudioEvent } from '../../shared/comic/events';
+import type { OpsUndo, StreamRequest, StudioEvent } from '../../shared/comic/events';
+import { PAID_TAKE_UNDO_NOTE } from '../../shared/comic/undo';
 import { applyOps, type DocOp } from '../../shared/comic/ops';
 import { normalizeDoc, type ComicDoc } from '../../shared/comic/doc';
 import { DEFAULT_CAPS, resolveStudioCaps } from '../../shared/comic/capabilities';
@@ -32,8 +33,8 @@ import { useStudio } from './useStudio';
 
 let server: ComicDoc;
 let requests: StreamRequest[];
-/** Director batches the next message turn commits ({ops, label}). */
-let directorQueue: { ops: DocOp[]; label?: string }[];
+/** Director batches the next message turn commits ({ops, label}); a job batch may carry its own Undo (VIS-2). */
+let directorQueue: { ops: DocOp[]; label?: string; origin?: 'director' | 'job'; undo?: OpsUndo }[];
 /** The next patch request is refused in-stream with this code. */
 let rejectNextPatch: { code: string; message: string } | null;
 
@@ -86,7 +87,7 @@ beforeEach(() => {
       const ops = req.action.ops;
       onEvent({ type: 'ops', rev: commit(ops), ops, origin: 'user' });
     } else if (req.kind === 'message') {
-      for (const b of directorQueue.splice(0)) onEvent({ type: 'ops', rev: commit(b.ops), ops: b.ops, origin: 'director', ...(b.label ? { label: b.label } : {}) });
+      for (const b of directorQueue.splice(0)) onEvent({ type: 'ops', rev: commit(b.ops), ops: b.ops, origin: b.origin ?? 'director', ...(b.label ? { label: b.label } : {}), ...(b.undo ? { undo: b.undo } : {}) });
     }
     onEvent({ type: 'done', rev: server.rev, spentUsd: 0 });
   });
@@ -542,5 +543,62 @@ describe('publication', () => {
       await result.current.send('unpublish it');
     });
     await waitFor(() => expect(api.getPublication).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('a paid take lands with its own free Undo (VIS-2)', () => {
+  const target = { kind: 'page' as const, id: 'pg_1' };
+  const TAKE = 'u/proj/pages/p1-take.png';
+  const landTake = () => ({
+    origin: 'job' as const,
+    label: 'redraw of panel 2 on page 1',
+    ops: [{ op: 'render', target, patch: { status: 'ready', asset: { path: TAKE, source: 'generated', at: T }, parentPath: 'u/proj/pages/p1.png', change: { kind: 'direct', panelIds: ['pn_2'] } } } as DocOp],
+    undo: {
+      label: 'redraw of panel 2 on page 1',
+      forward: [{ op: 'render_use', target, path: TAKE, at: T } as DocOp],
+      inverse: [{ op: 'render_use', target, path: 'u/proj/pages/p1.png', at: T } as DocOp],
+      note: PAID_TAKE_UNDO_NOTE
+    }
+  });
+
+  it('the pill and Ctrl+Z (studio.undo) say what was kept: the take stays in Versions, the spend stays spent', async () => {
+    const { result } = await setup();
+    directorQueue.push(landTake());
+    await act(async () => {
+      await result.current.send('redraw panel 2');
+    });
+    await waitFor(() => expect(result.current.undoLabel).toBe('redraw of panel 2 on page 1'));
+    expect(result.current.doc!.pages[0].render.asset?.path).toBe(TAKE);
+    // It landed while the studio was open: the Change card may speak for it.
+    expect(result.current.takeLanded?.(TAKE)).toBe(true);
+    expect(result.current.takeLanded?.('u/proj/pages/p1.png')).toBe(false);
+    act(() => result.current.undo());
+    expect(result.current.doc!.pages[0].render.asset?.path).toBe('u/proj/pages/p1.png');
+    expect(result.current.notice).toMatchObject({ kind: 'undo', text: `Undid: redraw of panel 2 on page 1. ${PAID_TAKE_UNDO_NOTE}` });
+    await settle(result);
+  });
+
+  it('after a later drawing landed, the take’s Undo never throws that drawing off the page: it goes, and says why', async () => {
+    const { result } = await setup();
+    directorQueue.push(landTake());
+    await act(async () => {
+      await result.current.send('redraw panel 2');
+    });
+    await waitFor(() => expect(result.current.undoLabel).toBe('redraw of panel 2 on page 1'));
+    // A whole-page redraw lands (a job with no Undo of its own).
+    directorQueue.push({ origin: 'job', ops: [{ op: 'render', target, patch: { status: 'ready', asset: { path: 'u/proj/pages/p1-later.png', source: 'generated', at: T + 1 } } } as DocOp] });
+    await act(async () => {
+      await result.current.send('redraw page 1');
+    });
+    await waitFor(() => expect(result.current.doc!.pages[0].render.asset?.path).toBe('u/proj/pages/p1-later.png'));
+    const sentBefore = patchRequests().length;
+    act(() => result.current.undo());
+    expect(result.current.doc!.pages[0].render.asset?.path).toBe('u/proj/pages/p1-later.png');
+    expect(result.current.notice).toMatchObject({ kind: 'info', text: expect.stringMatching(/drawing changed since then/) });
+    expect(result.current.undoLabel).not.toBe('redraw of panel 2 on page 1');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 220));
+    });
+    expect(patchRequests()).toHaveLength(sentBefore);
   });
 });

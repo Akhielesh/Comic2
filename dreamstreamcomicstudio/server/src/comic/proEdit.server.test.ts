@@ -1,8 +1,10 @@
 // @vitest-environment node
 // Pro Edit contract on the server (master plan §2.10, §2.12 PE-0; owner sign-off D5 pending): access.ts turns the three
 // new flags into caps (all off when unset), and no client batch can write a Pro op or a Pro field yet: the patch
-// sanitizer refuses the motion ops (not client-patchable), effect layers (an unknown kind to it), patches to an opaque
-// layer, Pro keys on overlays, reader motion and Pro lettering. PE-SERVER widens each of these behind its sanitizer.
+// sanitizer refuses the motion ops (not client-patchable), patches to an opaque layer, reader motion and Pro lettering.
+// PE-SERVER widens each of these behind its sanitizer. Effects for everyone (fn-effects, FX_LAYERS_PATCHABLE): an effect
+// overlay inside its generator's schema and an overlay's blend are written by every client; an `fx` on another kind of
+// overlay is still refused.
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Request } from 'express';
@@ -69,21 +71,25 @@ describe('no client can write a Pro op or a Pro field (PE-0)', () => {
     refuse(doc, [{ op: 'page_motion', pageId, patch: { hold: 500 } }], /can't be changed directly/);
   });
 
-  it('effect layers, patches to an opaque layer and reader motion are refused; Pro keys never reach a stored overlay', () => {
+  it('patches to an opaque layer and reader motion are refused; effects and blend are everyone\'s (fn-effects), an fx on a shape never lands', () => {
     const doc = fixture();
     const pageId = doc.pages[0].id;
     expect(doc.pages[0].layers!.map((l) => l.id)).toEqual(['ly_future', 'ly_shape']);
-    refuse(doc, [{ op: 'layer', pageId, id: 'ly_fx', patch: { kind: 'effect', box, fx: { gen: 'speed-lines', v: 1, seed: 1, params: {} } } }], /overlay kind/);
+    const effect = { kind: 'effect', box, fx: { gen: 'speed-lines', v: 1, seed: 1, params: {} } };
+    expect(sanitizePatchOps(doc, [{ op: 'layer', pageId, id: 'ly_fx', patch: effect }], sctx())).toEqual([{ op: 'layer', pageId, id: 'ly_fx', patch: effect }]);
+    refuse(doc, [{ op: 'layer', pageId, id: 'ly_fx', patch: { ...effect, fx: { gen: 'speed-lines', v: 1, seed: 1, params: { count: 999 } } } }], /out of range/);
     refuse(doc, [{ op: 'layer', pageId, id: 'ly_future', patch: { box: { x: 0.3, y: 0.3, w: 0.2, h: 0.2 } } }], /Invalid overlay/);
     refuse(doc, [{ op: 'reader', patch: { motion: 'on' } }], /Unknown reader setting/);
     const lined = doc.pages.flatMap((p) => p.panels.flatMap((pn) => pn.lines.map((l) => ({ pageId: p.id, lineId: l.id }))))[0];
     expect(lined).toBeDefined();
     refuse(doc, [{ op: 'line_style', pageId: lined.pageId, lineIds: [lined.lineId], patch: { warp: 'arc', fillGradient: { from: '#000000', to: '#ffffff', angle: 0 } } }], /nothing valid/);
-    // Pro keys on an ordinary overlay patch are dropped by the sanitizer (only known keys are rebuilt).
-    const ops = sanitizePatchOps(doc, [{ op: 'layer', pageId, id: 'ly_shape', patch: { opacity: 0.5, blend: 'multiply', fx: { gen: 'x', v: 1, seed: 1, params: {} } } }], sctx()) as DocOp[];
-    expect(ops).toEqual([{ op: 'layer', pageId, id: 'ly_shape', patch: { opacity: 0.5 } }]);
+    // An overlay's opacity and blend are written; effect settings on a shape are refused (it would silently lose them).
+    refuse(doc, [{ op: 'layer', pageId, id: 'ly_shape', patch: { fx: { gen: 'speed-lines', v: 1, seed: 1, params: {} } } }], /Only an effect overlay/);
+    refuse(doc, [{ op: 'layer', pageId, id: 'ly_shape', patch: { blend: 'difference' } }], /blend/);
+    const ops = sanitizePatchOps(doc, [{ op: 'layer', pageId, id: 'ly_shape', patch: { opacity: 0.5, blend: 'multiply' } }], sctx()) as DocOp[];
+    expect(ops).toEqual([{ op: 'layer', pageId, id: 'ly_shape', patch: { opacity: 0.5, blend: 'multiply' } }]);
     const after = applyOps(doc, ops);
-    expect(after.pages[0].layers!.find((l) => l.id === 'ly_shape')).toEqual({ id: 'ly_shape', kind: 'shape', box, shape: { type: 'rect' }, opacity: 0.5 });
+    expect(after.pages[0].layers!.find((l) => l.id === 'ly_shape')).toEqual({ id: 'ly_shape', kind: 'shape', box, shape: { type: 'rect' }, opacity: 0.5, blend: 'multiply' });
     // A delete of the opaque layer passes the sanitizer but the op leaves it as written (never client-writable).
     const del = sanitizePatchOps(doc, [{ op: 'layer', pageId, id: 'ly_future', patch: null }], sctx()) as DocOp[];
     expect(applyOps(doc, del).pages[0].layers!.map((l) => l.id)).toEqual(['ly_future', 'ly_shape']);

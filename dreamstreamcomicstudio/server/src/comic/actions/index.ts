@@ -34,6 +34,8 @@ import { HANDMADE_ACTIONS } from './handmade.js';
 import { WORK_PLAN_ACTIONS } from './workPlan.js';
 // --- Your drawings lead (style-from-drawings.md): the paid style read, a direct ask or a plan row ---
 import { STYLE_ACTIONS } from './style.js';
+// --- dr-eye: the NOTICED line's Not now / Don't mention again ---
+import { NOTE_QUIET_ACTIONS } from './noteQuiet.js';
 // --- Table read (table-read.md): the cast records the script after Approve; lines again; a voice picked ---
 import { TABLE_READ_ACTIONS } from './tableRead.js';
 
@@ -81,6 +83,7 @@ const registry = createKeyedRegistry<ActionHandler>({
     HANDMADE_ACTIONS,
     WORK_PLAN_ACTIONS,
     STYLE_ACTIONS,
+    NOTE_QUIET_ACTIONS,
     TABLE_READ_ACTIONS
   ]
 });

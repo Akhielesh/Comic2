@@ -212,7 +212,16 @@ export interface DirectorBatch {
   at: number;
   /** The stream (one director reply) it came from: batches of one reply undo together. */
   streamId?: string;
+  /** VIS-2: whose Undo it is ('user': a free action or a directed take the person started). Absent: the Director's. */
+  origin?: 'user' | 'director';
+  /** VIS-2: the exact ops to replay, named by the server (events.ts OpsUndo). */
+  explicit?: { forward: DocOp[]; inverse: DocOp[] };
+  /** VIS-2: the notice's second sentence. */
+  note?: string;
 }
+
+/** VIS-2: how many landed takes a visit remembers for the Change card (the newest are the ones it shows). */
+const MAX_TAKES_LANDED = 24;
 
 /** Keep at most this many director batches queued (the hook drains them every render). */
 export const MAX_UNDO_INBOX = 50;
@@ -270,6 +279,11 @@ export interface StudioState {
   aiChangeAt?: number;
   /** The latest moment the server saved (the `history` event): an open History panel updates live. */
   lastHistoryVersion?: VersionRow;
+  /**
+   * VIS-2: the drawings of the directed takes that landed while this studio was open (VersionMeta.change), oldest first.
+   * The Change card speaks only for these: a take from an earlier visit is finished work. Optional; absent = none.
+   */
+  takesLanded?: string[];
   // --- live agent (plan §3 A1; optional so an older state shape stays valid; absent = empty) ---
   queue?: QueueState;
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
@@ -712,11 +726,34 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   const origin = event.origin;
   const label = typeof event.label === 'string' && event.label.trim() ? event.label.trim() : undefined;
   // A director edit is undoable: queue it with the exact base it applied to (inverse before apply).
-  const undoInbox = restored
-    ? []
-    : origin === 'director' && event.ops.length
-      ? [...state.undoInbox, { rev: event.rev, before: base, ops: event.ops, ...(label ? { label } : {}), at: now, ...(streamId ? { streamId } : {}) }].slice(-MAX_UNDO_INBOX)
-      : state.undoInbox;
+  // VIS-2: a batch the server says the person can undo (a free action they started, a directed take landing) is queued
+  // the same way, under its own name, whatever its origin (events.ts OpsUndo; sent only when exact).
+  const undo = event.undo && typeof event.undo === 'object' && typeof event.undo.label === 'string' && event.undo.label.trim() ? event.undo : undefined;
+  const queued: DirectorBatch | null = !event.ops.length
+    ? null
+    : undo
+      ? {
+          rev: event.rev,
+          before: base,
+          ops: event.ops,
+          label: undo.label,
+          at: now,
+          origin: origin === 'director' ? 'director' : 'user',
+          ...(Array.isArray(undo.forward) && Array.isArray(undo.inverse) ? { explicit: { forward: undo.forward, inverse: undo.inverse } } : {}),
+          ...(typeof undo.note === 'string' && undo.note ? { note: undo.note } : {})
+        }
+      : origin === 'director'
+        ? { rev: event.rev, before: base, ops: event.ops, ...(label ? { label } : {}), at: now, ...(streamId ? { streamId } : {}) }
+        : null;
+  const undoInbox = restored ? [] : queued ? [...state.undoInbox, queued].slice(-MAX_UNDO_INBOX) : state.undoInbox;
+  // VIS-2: a directed take landing now (its render patch carries VersionMeta.change) is this visit's to show.
+  const landedNow = event.ops.flatMap((op) => {
+    if (op?.op !== 'render' || op.target?.kind !== 'page') return [];
+    const patch = op.patch as { asset?: { path?: unknown }; change?: { panelIds?: unknown } } | undefined;
+    const path = patch?.asset?.path;
+    return typeof path === 'string' && path && Array.isArray(patch?.change?.panelIds) && patch.change.panelIds.length ? [path] : [];
+  });
+  const takesLanded = landedNow.length ? [...(state.takesLanded ?? []).filter((p) => !landedNow.includes(p)), ...landedNow].slice(-MAX_TAKES_LANDED) : state.takesLanded;
 
   return withView({
     ...state,
@@ -732,6 +769,7 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
     ...(unknownOp ? { hardRefresh: true } : {}),
     ...(restored ? { historyRestoreRev: event.rev } : {}),
     ...(aiChange ? { aiChangeAt: now } : {}),
+    ...(takesLanded !== state.takesLanded ? { takesLanded } : {}),
     lastOps: {
       rev: event.rev,
       ops: event.ops,

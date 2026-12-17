@@ -162,6 +162,13 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // VIS-5: a panel redraw the Director started landed (its Change card); the next turn settles it.
+  {
+    type: 'change',
+    card: { type: 'change', id: 'k_change', pageId: p1.id, panelIds: [p1.panels[0].id], path: 'p/new.png', parentPath: 'p/old.png' },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
   // Same hand: page 1 missed the drawings in Exactly; Keep going (the server stamps style.pilot 'kept') settles it.
   {
     type: 'style_check',

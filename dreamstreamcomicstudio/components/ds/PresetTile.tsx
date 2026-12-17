@@ -41,6 +41,12 @@ export interface PresetTileProps {
    * 'left' (a right-to-left lettering sample starts there); the badge sits top-left, so 'left' is for badge-less tiles.
    */
   checkSide?: 'right' | 'left';
+  /**
+   * The label wraps onto more lines (hyphenated, a long word broken as a last resort) instead of cutting with an
+   * ellipsis, and the tile fills its grid row so a row's tiles stay one height. For small tiles whose words must stay
+   * whole (the Panel sheet's shots and angles, five to a row).
+   */
+  wrapLabel?: boolean;
   disabled?: boolean;
   /** Roving focus (PresetGrid): only one tile in the tab order. */
   tabIndex?: number;
@@ -52,7 +58,7 @@ export interface PresetTileProps {
 /** The tile control: the panel radius, a hairline, the chosen ring in ink. */
 export const PRESET_TILE = `group/preset relative flex w-full min-w-0 flex-col gap-2 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-2 text-left ${RADIUS_PANEL} ${LIFT} ${PRESS} disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-[var(--ds-ink)] aria-pressed:border-[var(--ds-ink)] aria-checked:ring-1 aria-checked:ring-[var(--ds-ink)] aria-pressed:ring-1 aria-pressed:ring-[var(--ds-ink)] ${DENSITY.coarse}`;
 
-export function PresetTile({ label, description, hint, art, aspect = '4 / 5', selected, onSelect, semantics = 'radio', badge, checkSide = 'right', disabled = false, tabIndex, onKeyDown, buttonRef, className }: PresetTileProps) {
+export function PresetTile({ label, description, hint, art, aspect = '4 / 5', selected, onSelect, semantics = 'radio', badge, checkSide = 'right', wrapLabel = false, disabled = false, tabIndex, onKeyDown, buttonRef, className }: PresetTileProps) {
   const hintId = React.useId();
   return (
     <button
@@ -69,7 +75,7 @@ export function PresetTile({ label, description, hint, art, aspect = '4 / 5', se
       onKeyDown={onKeyDown}
       data-slot="preset-tile"
       data-state={selected ? 'on' : 'off'}
-      className={`${cn(PRESET_TILE, className)} ${FOCUS_RING}`}
+      className={`${cn(PRESET_TILE, wrapLabel && 'h-full', className)} ${FOCUS_RING}`}
     >
       {/* Spans only: a button holds phrasing content, never a <div>. */}
       <MediaTile as="span" aspect={aspect} lift={false} chip={badge} className="pointer-events-none">
@@ -81,7 +87,13 @@ export function PresetTile({ label, description, hint, art, aspect = '4 / 5', se
         </span>
       ) : null}
       <span className="flex min-w-0 flex-col gap-0.5 px-0.5 pb-0.5">
-        <span className="min-w-0 truncate text-[13px] font-medium leading-5 text-[var(--ds-ink)]">{label}</span>
+        {wrapLabel ? (
+          <span data-slot="preset-label" className="min-w-0 hyphens-auto text-[12px] font-medium leading-tight text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+            {label}
+          </span>
+        ) : (
+          <span className="min-w-0 truncate text-[13px] font-medium leading-5 text-[var(--ds-ink)]">{label}</span>
+        )}
         {description ? <span className="line-clamp-2 text-[12px] leading-4 text-[var(--ds-muted)]">{description}</span> : null}
       </span>
       {/* `hidden`: out of the tile's name and never shown, yet still its description (aria-describedby reads it). */}

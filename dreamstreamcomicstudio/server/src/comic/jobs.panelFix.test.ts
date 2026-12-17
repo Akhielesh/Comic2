@@ -295,6 +295,50 @@ describe('a tapped fix: starts at once, states its price, redraws only that pane
   });
 });
 
+describe('a directed redraw (owner decision 15): the longer page check, priced in its quote, says what was followed', () => {
+  const directed = { type: 'fix_panel' as const, pageId: 'pg_1', panelId: 'pn_1_2', mode: 'redraw' as const, instruction: 'CLOSE-UP: head and shoulders fill the panel.', picks: ['shot:close_up'] };
+
+  it('the quote carries the longer check exactly as the client prices it; a plain fix does not', () => {
+    const doc = fixableDoc();
+    const plain = estimateDocJobs(doc, panelFixJobs(), { byok: true }).usd;
+    const longer = estimateDocJobs(doc, panelFixJobs(), { byok: true, directedCheck: true }).usd;
+    expect(longer).toBeGreaterThan(plain);
+    expect(estimateSpendAction(doc, directed, true).usd).toBe(longer);
+    expect(estimateSpendAction(doc, tap, true).usd).toBe(plain);
+  });
+
+  it('runs the v2 check with the framing item whatever COMIC_QC_V2 says, and the take records what it followed', async () => {
+    const env = process.env.COMIC_QC_V2;
+    delete process.env.COMIC_QC_V2;
+    try {
+      vi.mocked(analyzePageRender).mockResolvedValue({
+        qc: { ...FRESH_QC },
+        balloons: [],
+        read: { framing: [{ panel: 2, shot: 'medium' }], acting: [] }
+      } as never);
+      const { session, ctx } = await setup();
+      const started = await startAction(ctx, directed, { confirmed: true });
+      expect(started.outcome.status).toBe('started');
+      await started.done;
+      await ctx.settled();
+      const args = vi.mocked(analyzePageRender).mock.calls.at(-1)![0] as { qcV2?: { framing?: boolean } };
+      expect(args.qcV2?.framing).toBe(true);
+      const page = findPage(session.doc, 'pg_1')!;
+      expect(page.render.change).toMatchObject({ kind: 'direct', panelIds: ['pn_1_2'], picks: ['shot:close_up'], followed: [{ pick: 'shot:close_up', words: 'close-up', result: 'close' }] });
+      // A plain fix keeps today's check (no framing, nothing followed).
+      vi.mocked(analyzePageRender).mockClear();
+      const again = await startAction(ctx, { ...tap, panelId: 'pn_1_3' }, { confirmed: true });
+      await again.done;
+      await ctx.settled();
+      const plainArgs = vi.mocked(analyzePageRender).mock.calls.at(-1)![0] as { qcV2?: unknown };
+      expect(plainArgs.qcV2).toBeUndefined();
+    } finally {
+      if (env === undefined) delete process.env.COMIC_QC_V2;
+      else process.env.COMIC_QC_V2 = env;
+    }
+  });
+});
+
 describe('a page shown in its frames (release review: drawn to its layout, or made editable)', () => {
   /** Page 1 drawn into its cells: the guide's cuts (ok) and each panel shown in its cell, with no vision check. */
   const GUIDE_CUTS: PanelCuts = { ...USER_CUTS, by: 'guide', cuts: USER_CUTS.cuts.map((c) => ({ ...c, conf: 0.92 })) };

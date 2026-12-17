@@ -5,6 +5,7 @@
 // persistence can be tested in isolation with in-memory fakes. See
 // docs/features/comic-studio-v4.md §4 for how they fit together.
 
+import type { UserSetTurn } from './direct/userSet.js';
 import type {
   AspectRatio,
   AssetRef,
@@ -354,7 +355,8 @@ export interface StudioSessionApi {
    * Apply ops atomically, bump rev, emit an `ops` event, schedule persistence. Returns the new doc.
    * `origin`/`label` ride on the ops event (undo labels, "saved by software" attribution).
    */
-  commit(ops: DocOp[], opts?: { origin?: OpsOrigin; label?: string }): ComicDoc;
+  /** VIS-2: `undo` makes the change the person's to undo (shared/comic/undo.ts undoOfCommit; sent only when exact). */
+  commit(ops: DocOp[], opts?: { origin?: OpsOrigin; label?: string; undo?: true | { forward: DocOp[]; inverse: DocOp[]; note?: string } }): ComicDoc;
   emit(event: StudioEvent): void;
   subscribe(listener: StudioEventListener): () => void;
   /** Persist now (end of turn). */
@@ -362,6 +364,11 @@ export interface StudioSessionApi {
   /** Abort controller for the currently running turn/jobs. */
   readonly abort: AbortController;
   resetAbort(): AbortController;
+  /**
+   * VIS-1 USER-SET (server/src/comic/direct/userSet.ts): the Director turn now running (the person's words and focus),
+   * so a Director commit keeps the picks on panels that turn did not name. Set when a turn starts.
+   */
+  directing?: UserSetTurn;
 }
 
 export interface StudioContext {

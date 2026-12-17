@@ -49,16 +49,18 @@ Last updated: 2026-12-17, with the Studio Originals' artwork fix, after the iPho
 | #338 | Customization release 4, Originals-grade layouts: tap a drawn panel to fix only that panel; every page laid out for its moment from a catalog modelled on the Studio Originals, free to change with Undo; pages drawn into their planned frames and checked honestly; Layout mode to shape gutters, slants, edges and shadows by hand; page designs (paper, margins, running heads, page numbers); the Originals' page designs one tap away. No SQL. |
 | #341 | Read, languages and coming back: a real Table read, a cast of AI voices made only after the person sees its cost and taps Approve, with "Readers hear the cast" for shared and public links when the author turns it on; the app and every reader stay in English while a comic's lettering changes language, and readers still choose the edition; coming back to a tab or the phone app is one quiet catch-up that reattaches running work. SQL waiting to be applied, in order: `server/sql/comic_private_audio.sql`, then `server/sql/comic_public_audio.sql`. |
 | #343 | Accounts for the App Store: Delete my account (typed confirmation, signed out and hidden at once, a 30-day grace that signing in cancels, removed after it ends) and Sign in with Apple on the web and for the iPhone app, each hidden until its SQL and keys are in. SQL waiting to be applied, in order: `server/sql/apple_login.sql` (before the Apple keys), then `server/sql/account_deletion.sql`. |
-
 | #345 | The iPhone and iPad experience plan (`docs/ios/EXPERIENCE.md`, docs only): the bar every screen meets, the navigation map, sign-in with Apple, Google and email, every journey's states, the native reader, the embedded studio and its bridge, payments, accessibility, the App Review checklist, and the web packages IOS-2 to IOS-12. |
+| #347 | Studio Originals' artwork back: no cleanup deletes files that a published edition (live or withdrawn) still uses, and a cleanup that cannot read that list stops instead of guessing; the "Publish Studio Originals" run restored all nine books' missing files from the copies kept in this repo, with no edition, card or link changed. |
 
-## In this release (Studio Originals' artwork back)
+## In this release (Customization release 5: Direct it with pictures)
 
-The nine Studio Originals lost the published files their pictures are served from. This release stops every cleanup
-from deleting files that a published edition (live or withdrawn) still uses, and failing to read that list now blocks
-the deletion. It also lets the existing "Publish Studio Originals" run restore missing files from the copies kept in
-this repo, without changing any edition, card or link. After the backend deploy, that run is started once by hand. No
-SQL.
+Creators direct a comic by tapping pictures instead of writing prompts. **Effects and sound words** (rain, speed lines,
+BOOM!) go on any drawn page for free, with one Undo each. One **Panel sheet** directs any panel with picture tiles for
+the camera, the light and mood, each person (face, pose, gaze, where they stand) and quick fixes; every tap is a free
+change to the plan. **Redraw your changes** gathers those changes into one tray with its price, redraws only what
+changed after Approve, and shows a before and after with Undo. The Director takes the same asks from a sentence and
+answers with picture choices, and lettering tries itself on before it is kept. When asked, the Director looks at a
+drawn page and says plainly what it noticed; **Review my comic** does the same for the whole comic. No SQL.
 
 ## Building now
 
@@ -66,8 +68,7 @@ SQL.
   page for the app's own email sign-in, fold-to-turn in the embedded reader, and Google hidden inside the app's web view.
 - **Google sign-in in the iPhone app (GOOG-1):** Continue with Google on the app's own sign-in screen opens a secure
   browser sheet and returns to the app; the web's Google sign-in is unchanged.
-- **Customization release 5: Direct it with pictures** and **release 7: Publishing and editions** (both in their final
-  checks).
+- **Customization release 7: Publishing and editions** (in its final checks).
 
 Next for the iPhone app, from `docs/ios/EXPERIENCE.md` § 11: App Store readiness (IOS-6), Report and Block (IOS-4), My
 comics cards and the owner's reading list (IOS-3), and a grown-up's permission for young creators (IOS-12), then the

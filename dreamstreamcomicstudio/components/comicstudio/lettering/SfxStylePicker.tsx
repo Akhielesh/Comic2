@@ -8,15 +8,17 @@ interface SfxStylePickerProps {
   languages: readonly string[];
   onPick(effect: DrawnSfxEffect): void;
   pro?: boolean;
+  /** The group's name (default "Sound effect style"; the Effects drawer calls it "Sound word look"). */
+  label?: string;
 }
 
-export function SfxStylePicker({ value, languages, onPick, pro }: SfxStylePickerProps) {
+export function SfxStylePicker({ value, languages, onPick, pro, label: named }: SfxStylePickerProps) {
   const id = React.useId();
   const baseIds = sfxStyleIds();
   const choices = pro ? sfxStyleIds(true).slice(baseIds.length) : baseIds;
   const disabled = (effect: DrawnSfxEffect) => languages.some((lang) => !sfxStyleSupports(effect, lang));
   const hasScriptNote = choices.some(disabled);
-  const label = pro ? 'Pro sound effect style' : 'Sound effect style';
+  const label = named ?? (pro ? 'Pro sound effect style' : 'Sound effect style');
   return (
     <div className="space-y-1">
       <div role="radiogroup" aria-label={label} aria-describedby={hasScriptNote ? id : undefined} className="grid grid-cols-3 gap-1" data-testid={pro ? 'pro-sfx' : undefined}>

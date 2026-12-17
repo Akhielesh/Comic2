@@ -533,3 +533,8 @@ premiere) is in `docs/features/comic-reader.md` § The finish line.
   lines, Meet the cast only when shown, the Director told the picks), `comic.contract.test.ts`, `timeline/FinishingCard.test.tsx` (each tap one patch with Undo, Skip and Done,
   the kids card, no price and no Library), and the Gallery demo `premiere/PremiereGallery.test.tsx` ("The finish line":
   the grown-up and kids cards, a pick renaming the demo's own comic with Undo).
+
+## VIS-2
+
+No new chat card: the Redraw tray and its Change card live on the board and in the page editor
+(docs/features/direct.md § 10). The Change card in the chat is VIS-5's.

@@ -24,7 +24,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ComicDoc } from '../../shared/comic/doc';
 import { applyOp, CLIENT_PATCHABLE_OPS, type DocOp } from '../../shared/comic/ops';
-import { compactOps, describeOps, inverseOps, isNoopOn, isUndoable, sameWire, sendableOps, waitsOnDrawing } from '../../shared/comic/undo';
+import { compactOps, describeOps, inverseOps, isNoopOn, isUndoable, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing } from '../../shared/comic/undo';
 
 export const UNDO_LIMIT = 100;
 export const COALESCE_WINDOW_MS = 600;
@@ -49,6 +49,10 @@ export interface UndoEntry {
   patchIds: string[];
   /** Server revision of a director batch. */
   rev?: number;
+  /** VIS-2: the notice's second sentence after "Undid: …" (a paid take: "what was spent stays spent"). */
+  note?: string;
+  /** VIS-2: a pair the server named (explicitUndoEntry): it replays only while its drawing is current (renderPairCurrent). */
+  pair?: true;
 }
 
 export interface UndoStacks {
@@ -61,7 +65,7 @@ export const EMPTY_UNDO: UndoStacks = { undo: [], redo: [] };
 // ── Op helpers ───────────────────────────────────────────────────────────────
 // sendableOps, compactOps, sameWire, isNoopOn and waitsOnDrawing live in shared/comic/undo.ts (the receipts under each
 // Director reply read them too); they are re-exported here for the studio's callers.
-export { compactOps, isNoopOn, sameWire, sendableOps, waitsOnDrawing };
+export { compactOps, isNoopOn, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing };
 
 /** "Undo Move balloon" / "Move balloon" → "move balloon" (the UI prefixes "Undo"). */
 export const normalizeUndoLabel = (label: string | undefined): string | undefined => {
@@ -81,6 +85,7 @@ export interface MakeUndoEntryOptions {
   patchId?: string;
   rev?: number;
   at: number;
+  note?: string;
 }
 
 /**
@@ -111,7 +116,31 @@ export function makeUndoEntry(before: ComicDoc, ops: readonly DocOp[], opts: Mak
     ...(opts.group ? { group: opts.group } : {}),
     at: opts.at,
     patchIds: opts.patchId ? [opts.patchId] : [],
-    ...(typeof opts.rev === 'number' ? { rev: opts.rev } : {})
+    ...(typeof opts.rev === 'number' ? { rev: opts.rev } : {}),
+    ...(opts.note ? { note: opts.note } : {})
+  };
+}
+
+/**
+ * VIS-2: an entry the server named exactly (a fit, a directed paid take: render_use pairs; events.ts OpsUndo). Only
+ * client-patchable ops are kept; null when either side is left empty (never a partial "Undid: …").
+ */
+export function explicitUndoEntry(forward: readonly DocOp[], inverse: readonly DocOp[], opts: MakeUndoEntryOptions): UndoEntry | null {
+  const keep = (ops: readonly DocOp[]) => ops.filter((op) => op && typeof op === 'object' && CLIENT_PATCHABLE_OPS.has(op.op));
+  const f = keep(forward);
+  const i = keep(inverse);
+  if (!f.length || !i.length || f.length !== forward.length || i.length !== inverse.length) return null;
+  return {
+    id: nextEntryId(),
+    label: normalizeUndoLabel(opts.label) || describeOps(f),
+    origin: opts.origin,
+    forward: f,
+    inverse: i,
+    at: opts.at,
+    patchIds: [],
+    pair: true,
+    ...(typeof opts.rev === 'number' ? { rev: opts.rev } : {}),
+    ...(opts.note ? { note: opts.note } : {})
   };
 }
 

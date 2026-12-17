@@ -325,6 +325,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
+  change: { kind: 'status', settles: 'moved past (its Before/After, Back and Try another stay while the page still shows that take; its line names the panel)' },
   style_check: {
     kind: 'question',
     settles: 'Keep going (page 1 kept), page 1 drawn again and passing with nothing left waiting, End plan, a newer Style check, or moved past once decided',
@@ -604,6 +605,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'credit':
     case 'source_note':
     case 'layout_change':
+    case 'change':
       return passed ? settled('passed') : LIVE;
     default: {
       // Every card type the doc can store has a rule above: a new one does not compile until it gets one here (and in
@@ -1238,6 +1240,12 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
         return { text: `New page design · ${after}`, tone: 'plain', link: BOARD_LINK };
       }
       return { text: `New layout · ${what}`, tone: 'plain', link: BOARD_LINK };
+    }
+    case 'change': {
+      // A directed take the Director started (VIS-5): which panel, by number; the pictures stay in Versions.
+      const page = Array.isArray(doc.pages) ? doc.pages.find((p) => p.id === card.pageId) : undefined;
+      const n = page?.panels.find((p) => p.id === card.panelIds?.[0])?.n;
+      return { text: page && n ? `Panel ${n} on page ${page.n} redrawn` : 'A panel redrawn', tone: 'plain', link: BOARD_LINK };
     }
     case 'notice': {
       const fixes = Array.isArray(card.fixes) ? card.fixes.length : 0;

@@ -216,6 +216,9 @@ const ImageVisual: React.FC<{ visual: Extract<OptionVisual, { kind: 'image' }>; 
   return <img src={src} alt="" draggable={false} loading="lazy" decoding="async" className="block h-full w-full select-none object-cover" data-visual="image" />;
 };
 
+/** VIS-5: a direction (shot, light, pose, face) drawn by the Panel sheet's glyphs; lazy so the chat's first load stays. */
+const DirectPictureArt = React.lazy(() => import('../../library/procedural/DirectPictureArt'));
+
 /** The picture for one option visual (null when it can't be drawn; the tile still works). */
 export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | null; urlFor: ComicStudioController['urlFor'] }> = ({ visual, doc, urlFor }) => {
   switch (visual.kind) {
@@ -263,6 +266,15 @@ export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | n
     }
     case 'image':
       return typeof visual.path === 'string' && visual.path ? <ImageVisual visual={visual} doc={doc} urlFor={urlFor} /> : null;
+    case 'shot':
+    case 'mood':
+    case 'pose':
+    case 'face':
+      return (
+        <React.Suspense fallback={null}>
+          <DirectPictureArt visual={visual} />
+        </React.Suspense>
+      );
     case 'original':
       // A published Studio Original's look (STY-5): the kit's own thumbnail (nothing for a key with no kit).
       return kitAdoptItem(String(visual.key)) ? (

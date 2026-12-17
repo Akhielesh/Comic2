@@ -278,8 +278,10 @@ switch, and a stored `startSimple` is kept as it is.
 
 The choice applies at once. It is kept per account in this browser (`ds.comic-voice.v1:<user id>`), and blocked
 storage keeps it for the page. It syncs through the account snapshot (`studios.comic {voice?, startSimple?,
-typingHelp?}`), where the account's copy wins field by field. `typingHelp` is **Fix my typing** (KID-5): a switch under
-the voices, for everyone and on unless turned off (`voice-dictation.md` § Typing help).
+typingHelp?, fingerUndo?}`), where the account's copy wins field by field. `typingHelp` is **Fix my typing** (KID-5): a switch under
+the voices, for everyone and on unless turned off (`voice-dictation.md` § Typing help). `fingerUndo` is **Tap with two
+fingers to undo** (VIS-2), its own card, Touch, under this one (`components/account/TouchGesturesCard.tsx`; on unless
+turned off; `direct.md` § Finger taps).
 
 **The studio's ⋯ menu → "How I talk"**, one group of `menuitemradio` rows:
 

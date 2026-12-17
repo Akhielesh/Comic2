@@ -200,7 +200,7 @@ export interface ProCoachCard {
 
 export const PRO_COACH_CARDS: readonly ProCoachCard[] = [
   { id: 'layers', title: 'Layers', body: 'Every balloon and overlay on the page in reading order. Pick one, hide it in this view, or lock it so it stays put.' },
-  { id: 'effects', title: 'Effects & assets', body: 'Speed lines, bursts, looks and sound-effect words, ready to drop on the page. Each one is a free edit you can undo.' },
+  { id: 'effects', title: 'Effects & assets', body: 'Rain, speed lines, hearts, a torn edge and sound words, ready to drop in a panel. Each one is a free edit you can undo.' },
   // Readers play motion only with COMIC_READER_MOTION (master plan §2.10; off by default): the honest default copy
   // promises the preview and the video, and "Readers see it too." joins it only when reader motion is on.
   { id: 'animate', title: 'Animate', body: 'Give a balloon or an effect an entrance you can preview here and export as video.' }
