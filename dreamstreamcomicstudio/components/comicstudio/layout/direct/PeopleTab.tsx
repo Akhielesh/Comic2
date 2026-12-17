@@ -100,10 +100,10 @@ export const PeopleTab: React.FC<TabProps & { studio?: StudioController; transpo
   const drawnUrl = studio && page.render.asset?.path ? studio.urlFor(page.render.asset, { width: 1024 }) : undefined;
   const art = drawnUrl && box ? { url: drawnUrl, box, pageAspect: pageArtAspect(page) } : undefined;
   const startPose: Figure | null = person ? startFigure(one.poseGuide, poseNow) : null;
-  const usePose = (figure: Figure, words: string) => {
+  const usePose = (figure: Figure) => {
     if (!person) return;
     setPosing(false);
-    apply({ kind: 'figure', castId: person.id, guide: packFigure(figure), words });
+    apply({ kind: 'figure', castId: person.id, guide: packFigure(figure) });
   };
   const onPicture = async (file: File | undefined) => {
     if (!file || !person || !studio?.doc) return;

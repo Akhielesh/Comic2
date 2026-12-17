@@ -95,8 +95,8 @@ function PoseScene() {
           kids={kid}
           coarse={ff.coarse}
           phone={ff.widthClass === 'compact' || ff.heightClass === 'compact'}
-          onUse={(figure, words) => {
-            apply({ kind: 'figure', castId: 'c_maya', guide: packFigure(figure), words });
+          onUse={(figure) => {
+            apply({ kind: 'figure', castId: 'c_maya', guide: packFigure(figure) });
             setSheet(false);
           }}
           onClose={() => setSheet(false)}

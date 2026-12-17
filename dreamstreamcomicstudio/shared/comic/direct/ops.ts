@@ -44,8 +44,9 @@ export type DirectChange =
   | { kind: 'mood'; mood: MoodId | 'auto'; scope?: 'panel' | 'page' }
   | { kind: 'face'; castId: string; face: FaceId | null }
   | { kind: 'pose'; castId: string; pose: PoseId | null }
-  /** VIS-4: the pose figure (or the person's own pose drawing) for one person; null clears it. Writes the pose words. */
-  | { kind: 'figure'; castId: string; guide: PoseGuide | null; words?: string }
+  /** VIS-4: the pose figure (or the person's own pose drawing) for one person; null clears it. Writes the pose words
+   *  (poseWords of the figure as stored, so the words and the saved joints always agree). */
+  | { kind: 'figure'; castId: string; guide: PoseGuide | null }
   /** `at`: a cast member's id to look at (gaze 'cast'). */
   | { kind: 'gaze'; castId: string; gaze: GazeId | 'cast' | null; at?: string }
   | { kind: 'where'; castId: string; spot: { pos: Pos; depth: Depth } | null }
@@ -205,7 +206,7 @@ export function directEdit(doc: ComicDoc, target: DirectTarget, change: DirectCh
           const g = change.guide;
           const figure = g?.j ? unpackFigure(g) : null;
           one.poseGuide = g ?? undefined;
-          one.pose = figure ? (change.words?.trim() || poseWords(figure)) : undefined;
+          one.pose = figure ? poseWords(figure) : undefined;
           what = !g ? `${name}’s pose on auto` : g.guide ? `${name}’s pose from a drawing` : `How ${name} stands`;
           pick = !g ? null : g.guide ? 'pose:drawing' : 'pose:figure';
         } else if (change.kind === 'gaze') {

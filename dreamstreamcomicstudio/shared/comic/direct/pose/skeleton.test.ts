@@ -136,6 +136,8 @@ describe('the skeleton', () => {
       let f = presetFigure(PRESET_IDS[i % 16]);
       f = moveJoint(f, [J.rHand, J.lFoot, J.neck, J.lHand][i % 4], { x: r(), y: r() });
       expect(poseWords(f).split(/\s+/).length).toBeLessThanOrEqual(POSE_WORDS_MAX);
+      // Stored whole: never longer than a direction's per-person text.
+      expect(poseWords(f).length).toBeLessThanOrEqual(80);
     }
     // A posed figure says its limbs, its lean and its facing.
     const posed = moveJoint(moveJoint(faceFigure(presetFigure('stand'), 'right'), J.rHand, { x: 0.45, y: 0.05 }), J.neck, { x: 0.62, y: 0.25 });

@@ -5389,6 +5389,8 @@ class RenderRun {
       }
       guideOn = false;
       cells = null;
+      // VIS-4: no POSE GUIDE either (a figure is no stored asset; the pose words still go).
+      posesOff = true;
       result = { compiled: compileWith(withoutAssets(rowsDoc, new Set(collectAssetPaths(docAtCompile)))), references: [], attached: [] };
     }
     const { compiled, references, attached } = result;

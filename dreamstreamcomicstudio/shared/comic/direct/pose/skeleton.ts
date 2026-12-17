@@ -17,6 +17,7 @@
 // turns about the neck, the hips move the whole figure. poseWords describes a pose in at most 12 plain words.
 
 import { POSE_JOINT_COUNT, type PoseFacing, type PoseGuide } from '../../doc.js';
+import { PRO_PAGE_LIMITS } from '../../limits.js';
 import { POSES, type PoseId } from '../vocab.js';
 
 export interface Pt {
@@ -482,11 +483,12 @@ export const presetOf = (f: Figure, tol = 0.02): PoseId | undefined =>
   });
 
 const countWords = (s: string): number => s.split(/\s+/).filter(Boolean).length;
-/** The most words poseWords says. */
+/** The most words poseWords says, and the most characters (a direction's per-person text, so it is stored whole). */
 export const POSE_WORDS_MAX = 12;
+export const POSE_WORDS_CHARS = PRO_PAGE_LIMITS.directionCastTextChars;
 
 /**
- * The figure in plain words, deterministic, at most POSE_WORDS_MAX words: "running, facing right" for a preset as it
+ * The figure in plain words, deterministic, at most POSE_WORDS_MAX words and POSE_WORDS_CHARS characters: "running, facing right" for a preset as it
  * is; otherwise the body ("lying down", "crouching", "sitting"), each arm and leg that is not at rest, a lean, and the
  * facing ("right arm raised high, left knee bent, leaning forward, facing right"). Sent to the model whatever the
  * guide flag says, and written into the panel's direction (`pose`) when the figure is saved.
@@ -523,11 +525,13 @@ export function poseWords(f: Figure): string {
   // Keep the most telling first (the body, the arms, the lean, the legs), always the facing, within the word cap.
   const kept: typeof items = [];
   let words = countWords(facing.text);
+  let chars = facing.text.length;
   for (const item of [...items].sort((a, b) => a.at - b.at)) {
     const n = countWords(item.text);
-    if (words + n > POSE_WORDS_MAX) continue;
+    if (words + n > POSE_WORDS_MAX || chars + item.text.length + 2 > POSE_WORDS_CHARS) continue;
     kept.push(item);
     words += n;
+    chars += item.text.length + 2;
   }
   if (!kept.length) return `standing, ${facing.text}`;
   return [...kept.sort((a, b) => a.at - b.at), facing].map((i) => i.text).join(', ');

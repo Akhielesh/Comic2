@@ -143,10 +143,18 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
     announce(`${n} ${n === 1 ? 'panel' : 'panels'} drawn.${result.notes.length ? ` ${result.notes.join(' ')}` : ''}`);
   }, [result]);
 
+  // A refused layout (a panel's lines would pass the cap, a locked frame) says why here: the sketch stays open.
+  const [refused, setRefused] = useState('');
+  useEffect(() => setRefused(''), [strokes, blank]);
   const use = useCallback(() => {
     const r = sketchLayoutEdit(doc, page, result.frames, { fit: true, compose });
+    if (r.ok === false) {
+      setRefused(r.reason);
+      announce(r.reason);
+      return;
+    }
     onCommit(r);
-    if (r.ok) onDone();
+    onDone();
   }, [doc, page, result.frames, compose, onCommit, onDone]);
 
   const n = result.frames.length;
@@ -170,9 +178,9 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
         {n && fit.kind !== 'same' ? ` · page ${page.n} has ${page.panels.length}` : ''}
         {same !== null && changed ? ` · Same as page ${same}` : ''}
       </p>
-      {(result.notes.length > 0 || waiting) && (
-        <p role="status" className={cn('m-0 text-[12px] leading-snug', MUTED)} data-testid="layout-sketch-note">
-          {waiting ?? result.notes.join(' ')}
+      {(result.notes.length > 0 || waiting || refused) && (
+        <p role="status" className={cn('m-0 text-[12px] leading-snug [overflow-wrap:anywhere]', refused ? 'text-[var(--ds-ink)]' : MUTED)} data-testid="layout-sketch-note">
+          {waiting ?? (refused || result.notes.join(' '))}
         </p>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
