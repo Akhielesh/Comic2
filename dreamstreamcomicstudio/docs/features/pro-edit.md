@@ -30,7 +30,7 @@ are the Panel sheet's Fix tab on the Pages board (VIS-1, [direct.md](direct.md))
 Director. This is not behind the Pro switch: it is a paid
 image step like an edit.
 
-**Release 4, LAY-3:** Layout mode (§12). In the page editor, beside Lettering and Mark up, in Easy and in Pro: drag the
+**Release 4, LAY-3:** Layout mode (§12). In the page editor, beside Lettering and Point & say, in Easy and in Pro: drag the
 lines between panels, their corners and slants, draw a new panel on empty paper, and use the panel bar (Bigger, Split,
 Join, Edge, More). On a drawn page every change re-crops the drawing for free and says honestly whether it still fits;
 "Redraw panel 2 to fit" and "Redraw page 3 to fit" are direct asks with their price. Where composed pages are off for
@@ -268,7 +268,8 @@ pinned by `board/PageEditor.flagOff.test.tsx`).
   the 768 tool row with a Layers / Assets drawer and the inspector sheet capped at 40%, and on phones a Layers sheet above
   the thumb bar (a side sheet in landscape).
 - **Tools and keys** (`editor/keys.ts`, `editor/shortcuts.ts`): V T B S U M H Z pick Select, Text, Balloon, Sound effect,
-  Shapes, Mark up, Hand and Zoom; Shift+P switches Easy | Pro; `?` opens the shortcut sheet; Tab / Shift+Tab walk the
+  Shapes, Mark up (the area marker: a box or a circle for Edit with AI), Hand and Zoom; P turns on Point & say (pins with
+  words on the art, VIS-3, `docs/features/direct.md` §12); Shift+P switches Easy | Pro; `?` opens the shortcut sheet; Tab / Shift+Tab walk the
   balloons in reading order; Cmd+A selects every balloon; R / Shift+R rotate 15°.
 - **Parts contract:** each part is `{part, loadPanel, Panel, samples}`; `selectLayers` selects from the Layers panel; Edit
   lettering opens the lettering inspector; the arrow fix; the height floor (`minH`).
@@ -364,7 +365,7 @@ aside never jumps up to the panel for a pick made in it, also when the panel had
 balloon picked on the page still brings the panel into view).
 
 On a landscape phone the floating panel's room starts at the stage column: it never covers the toolbar rail (Move /
-Mark up, Undo, Lettering, Tools). The tablet's lettering sheet has hairlines on three sides, as the tools sheet it stands
+Point & say, Undo, Lettering, Tools). The tablet's lettering sheet has hairlines on three sides, as the tools sheet it stands
 on, and a drag up from the collapsed handle keeps the home-indicator inset under the handle row (the sheet's top follows
 the finger from the first pixel).
 
@@ -384,7 +385,7 @@ undo / redo and the language switch hold a fixed slot at its end (`editor-tool-s
 truncate first). A mouse keeps the wrapping row. A touch tablet in portrait opens with the Page tools collapsed to
 their handle unless the person opened them last time (`cs.editor.tools`), so the page keeps at least 60 % of a 768 × 1024
 screen. The touch hint is one line inside the canvas (never above the stage, so it moves nothing), and the hint for the
-current mode (+ Speech, Mark up) shows there too. It lets every tap and drag through to the page under it (only "Got it"
+current mode (+ Speech, Point & say) shows there too. It lets every tap and drag through to the page under it (only "Got it"
 is a target), and while the zoom controls show at the canvas's foot it stands clear above them (`canvasHintBottom`).
 "Got it" is remembered per account (`cs.coach.editor:<account>`, the device key when signed out; storage in try/catch).
 
@@ -572,7 +573,7 @@ redraw costs anything, and that is the person's own direct ask with its price. T
 are in [page-compositions.md § Shape it by hand](page-compositions.md#12-shape-it-by-hand-lay-3).
 
 **Where it shows** (shared `layoutModeOf`, `shared/comic/editor/handLayout.ts`): a third segment, **Layout**, beside
-Lettering and Mark up, in Easy and in Pro, only where the page's panels are its own to shape:
+Lettering and Point & say, in Easy and in Pro, only where the page's panels are its own to shape:
 
 | Page | Layout mode |
 |---|---|
@@ -761,3 +762,11 @@ undoable `letter_style`. In the page editor the try-on re-letters the page being
 in a translated edition, where the styles are disabled). The Panel sheet's Words tab shows it on its own copy of the
 page, as one sideways row of styles on phones, and adds per-speaker bubble shapes, text size and Move bubbles off faces
 (docs/features/direct.md § 11).
+
+
+## Point & say replaces Mark up (VIS-3)
+
+The Easy mode row and the phone toolbar's "Mark up" is now **Point & say** (`docs/features/direct.md` §12): a tap on the
+art drops a numbered pin and the pin's card says what changes there, with the route and price on Send. The box and the
+circle marks stay, as Edit with AI's "Mark an area" and "Circle an object" (the same `markup` mode, the area marker), and
+the Pro rail's Mark up tool (M) is the area marker as before. P turns Point & say on and off on desktop.
