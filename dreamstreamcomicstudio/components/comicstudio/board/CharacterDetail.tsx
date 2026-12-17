@@ -71,9 +71,19 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
     chip?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     if (focus) chip?.focus({ preventScroll: true });
   };
+  const prevButton = useRef<HTMLButtonElement>(null);
+  const nextButton = useRef<HTMLButtonElement>(null);
+  /** The footer arrows: reaching an end disables the arrow just pressed, so its focus moves to the other one (not the page). */
+  const step = (dir: -1 | 1) => {
+    const next = index + dir;
+    const pressed = (dir < 0 ? prevButton : nextButton).current;
+    const hadFocus = !!pressed && document.activeElement === pressed;
+    browse(next);
+    if (hadFocus && (next <= 0 || next >= cast.length - 1)) (dir < 0 ? nextButton : prevButton).current?.focus();
+  };
   /** A swipe (fn-feel): the next character with the lift tick, or a nudge where the cast ends. */
-  const swipe = (step: -1 | 1) => {
-    const next = index + step;
+  const swipe = (dir: -1 | 1) => {
+    const next = index + dir;
     if (next < 0 || next >= cast.length) {
       feel('refuse', portrait.current);
       return;
@@ -102,14 +112,14 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           {browsing && (
             <div role="group" aria-label="Browse the cast" className="flex items-center gap-2">
-              <IconButton label="Previous character" variant="outline" disabled={index <= 0} onClick={() => browse(index - 1)}>
+              <IconButton ref={prevButton} label="Previous character" variant="outline" disabled={index <= 0} onClick={() => step(-1)}>
                 <ChevronLeft />
               </IconButton>
               <span role="status" aria-live="polite" className="text-[12px] tabular-nums text-[var(--ds-muted)]" data-testid="cast-position">
                 <span aria-hidden>{index + 1} / {cast.length}</span>
                 <span className="sr-only">{character.name}, character {index + 1} of {cast.length}</span>
               </span>
-              <IconButton label="Next character" variant="outline" disabled={index >= cast.length - 1} onClick={() => browse(index + 1)}>
+              <IconButton ref={nextButton} label="Next character" variant="outline" disabled={index >= cast.length - 1} onClick={() => step(1)}>
                 <ChevronRight />
               </IconButton>
             </div>
@@ -168,8 +178,8 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
                   const start = gesture.current;
                   gesture.current = null;
                   if (!start || start.pointer !== event.pointerId) return;
-                  const step = castSwipeStep(event.clientX - start.x, event.clientY - start.y);
-                  if (step) swipe(step);
+                  const dir = castSwipeStep(event.clientX - start.x, event.clientY - start.y);
+                  if (dir) swipe(dir);
                 }}
                 onPointerCancel={() => {
                   gesture.current = null;

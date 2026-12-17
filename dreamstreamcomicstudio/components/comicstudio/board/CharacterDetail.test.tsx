@@ -64,6 +64,21 @@ describe('Character inspection', () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
+  it('an arrow that reaches the end of the cast hands its focus to the other arrow', () => {
+    const studio = makeStudio();
+    render(<CharacterDetail studio={studio} characterId={studio.doc!.cast[1].id} onClose={() => {}} />);
+    const prev = screen.getByRole('button', { name: 'Previous character' });
+    const next = screen.getByRole('button', { name: 'Next character' });
+    next.focus();
+    fireEvent.click(next);
+    expect(next).toBeDisabled();
+    expect(prev).toHaveFocus();
+    fireEvent.click(prev);
+    fireEvent.click(prev);
+    expect(prev).toBeDisabled();
+    expect(next).toHaveFocus();
+  });
+
   it('each character keeps its own tab; saved sheets are that character’s own VersionStack; Edit opens the one shown', async () => {
     const doc = makeSampleDoc((d) => { d.pages = []; });
     const studio = makeStudio(doc);
