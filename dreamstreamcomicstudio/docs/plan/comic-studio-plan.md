@@ -73,7 +73,7 @@ bridge's second version and push notifications (IOS-2, IOS-5).
 
 ## Next
 
-Releases 1 to 4 have shipped, and 5 and 7 are building. The earlier Wave 2 items (the
+Releases 1 to 5 have shipped, 6 is building and 7 is in its final checks. The earlier Wave 2 items (the
 agent and Approve; the Director sees and finishes; finish and feel) are placed inside these releases.
 
 5. **Direct it with pictures.** A Panel sheet to change a panel by pointing at it, sound words and effects by tap or by
