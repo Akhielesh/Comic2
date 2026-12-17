@@ -24,12 +24,20 @@ import {
 import { aspectFromSize, aspectMatches } from './models.js';
 import { isPanelSourceArchive } from './history/apply.js';
 import { castPageShown } from './finish.js';
+import { previouslyText, readPublicSeries, SET_WRAPPERS, type SetWrapper } from './release/set.js';
+import { extrasOf, notePlateCount } from './release/extras.js';
 
-export type BookSlotKind = 'cover' | 'title' | 'cast' | 'page' | 'end' | 'back_cover';
+/** PUB-4: the Extras section's plates, after The End (release/extras.ts). */
+export type ExtrasSlotKind = 'extras_covers' | 'extras_sketches' | 'extras_note';
+export type BookSlotKind = 'cover' | 'title' | 'previously' | 'cast' | 'page' | 'end' | ExtrasSlotKind | 'back_cover';
+export const EXTRAS_SLOT_KINDS: readonly ExtrasSlotKind[] = ['extras_covers', 'extras_sketches', 'extras_note'];
+export const isExtrasSlot = (kind: string): kind is ExtrasSlotKind => (EXTRAS_SLOT_KINDS as readonly string[]).includes(kind);
 export interface BookSlot {
-  key: string; // 'cover' | 'title' | 'cast' | page.id | 'end' | 'back_cover'
+  key: string; // 'cover' | 'title' | 'previously' | 'cast' | page.id | 'end' | 'extras_covers' | 'extras_sketches' | 'extras_note-N' | 'back_cover'
   kind: BookSlotKind;
   label: string;
+  /** "Behind the pages" spans as many plates as its notes need: which one this is (0-based). */
+  part?: number;
   page?: Page;
   asset?: AssetRef;
   plate?: boolean; // drawn by software, free
@@ -79,8 +87,9 @@ export function aspectMismatch(doc: ComicDoc, asset?: AssetRef): { want: AspectR
 }
 
 /**
- * studio: includes undrawn pages; public: drawn pages + enabled plates only. Order: cover → title → Meet the cast →
- * pages by n → end → back cover. Meet the cast (fn-premiere) shows only while switched on with at least one sheet to
+ * studio: includes undrawn pages; public: drawn pages + enabled plates only. Order: cover → title → Previously… (PUB-2:
+ * an issue's recap, while on with words) → Meet the cast → pages by n → end → the Extras (PUB-4: alternate covers,
+ * sketches, Behind the pages) → back cover. Meet the cast (fn-premiere) shows only while switched on with at least one sheet to
  * show (shared/comic/finish.ts castPageShown); in a public snapshot those are the published crops.
  */
 export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'public' } = {}): BookSlot[] {
@@ -93,6 +102,7 @@ export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'publi
     slots.push({ key: 'cover', kind: 'cover', label: 'Cover', asset: cover.asset, drawn: coverDrawn, status: coverStatus(doc) });
   }
   if (book.titlePage) slots.push({ key: 'title', kind: 'title', label: 'Title page', plate: true, drawn: true, status: 'ready' });
+  if (previouslyText(doc)) slots.push({ key: 'previously', kind: 'previously', label: 'Previously…', plate: true, drawn: true, status: 'ready' });
   if (castPageShown(doc)) slots.push({ key: 'cast', kind: 'cast', label: 'Meet the cast', plate: true, drawn: true, status: 'ready' });
   for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
     const drawn = page.render.status === 'ready' && !!page.render.asset;
@@ -100,6 +110,14 @@ export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'publi
     slots.push({ key: page.id, kind: 'page', label: `Page ${page.n}`, page, asset: page.render.asset, drawn, status: clipStatus(doc, page) });
   }
   if (book.endPage) slots.push({ key: 'end', kind: 'end', label: 'The End', plate: true, drawn: true, status: 'ready' });
+  // PUB-4: the Extras section, after The End and before the back cover (only what it holds).
+  const extras = extrasOf(doc);
+  if (extras?.covers.length) slots.push({ key: 'extras_covers', kind: 'extras_covers', label: 'Alternate covers', plate: true, drawn: true, status: 'ready' });
+  if (extras?.sketches.length) slots.push({ key: 'extras_sketches', kind: 'extras_sketches', label: 'Sketches', plate: true, drawn: true, status: 'ready' });
+  const noteParts = extras ? notePlateCount(extras.notes) : 0;
+  for (let part = 0; part < noteParts; part += 1) {
+    slots.push({ key: part ? `extras_note-${part + 1}` : 'extras_note', kind: 'extras_note', label: noteParts > 1 ? `Behind the pages (${part + 1} of ${noteParts})` : 'Behind the pages', part, plate: true, drawn: true, status: 'ready' });
+  }
   if (book.backCover === 'auto') slots.push({ key: 'back_cover', kind: 'back_cover', label: 'Back cover', plate: true, drawn: true, status: 'ready' });
   return slots;
 }
@@ -140,6 +158,68 @@ export function pageSideOf(doc: ComicDoc, page: Pick<Page, 'id' | 'n'>): 'left' 
   const ltrSide = readingFirst ? 'left' : 'right';
   if (doc.format?.readingDirection !== 'rtl') return ltrSide;
   return ltrSide === 'left' ? 'right' : 'left';
+}
+
+// ── A collection, printed whole (PUB-3) ──────────────────────────────────────
+
+/** One slot of a collection as a book: software plates around each story's own pages. */
+export type SetSlotKind = 'cover' | 'masthead' | 'contents' | 'note' | 'opener' | 'story' | 'next_issue' | 'colophon';
+
+/** A story as the set holds it: its public card (slug, place, title, page count) or the studio's view of it. */
+export interface SetStoryCard {
+  slug: string;
+  n: number;
+  title: string;
+  pageCount: number;
+}
+
+export interface SetSlot {
+  key: string;
+  kind: SetSlotKind;
+  /** The printed page the slot starts on (the cover is page 1). */
+  page: number;
+  /** How many printed pages it takes: a story its own pages (at least one), every plate one. */
+  pages: number;
+  /** An opener's or a story's place in the set. */
+  story?: SetStoryCard & { count: number };
+}
+
+/** A collection's wrapper and editor's note: the owner's doc (`set`) or a public snapshot (`series.front`). */
+export function setFrontOf(doc: Pick<ComicDoc, 'set' | 'series'>): { wrapper: SetWrapper; note?: string } {
+  const own = doc.set?.kind === 'collection' ? doc.set : undefined;
+  const front = own ? undefined : readPublicSeries(doc.series)?.front;
+  const raw = own?.wrapper ?? front?.wrapper;
+  const wrapper = (SET_WRAPPERS as readonly unknown[]).includes(raw) ? (raw as SetWrapper) : 'magazine';
+  const note = (own?.note ?? front?.note ?? '').trim();
+  return { wrapper, ...(note ? { note } : {}) };
+}
+
+/**
+ * A collection in print order (one layout for the studio's preview and every export): cover → "This book belongs to"
+ * (a treasury) → contents → the editor's note (when there is one) → each story [its opener, its own pages] → "Next
+ * issue" (a magazine) → colophon. Each slot says the page it starts on, so the contents print true page numbers.
+ */
+export function setSequence(setDoc: Pick<ComicDoc, 'set' | 'series'>, memberCards: readonly SetStoryCard[]): SetSlot[] {
+  const { wrapper, note } = setFrontOf(setDoc);
+  const cards = [...memberCards].sort((a, b) => a.n - b.n);
+  const slots: SetSlot[] = [];
+  let page = 1;
+  const push = (kind: SetSlotKind, key: string, pages = 1, story?: SetSlot['story']) => {
+    slots.push({ key, kind, page, pages, ...(story ? { story } : {}) });
+    page += pages;
+  };
+  push('cover', 'cover');
+  if (wrapper === 'treasury') push('masthead', 'masthead');
+  if (cards.length) push('contents', 'contents');
+  if (note) push('note', 'note');
+  cards.forEach((c, i) => {
+    const story = { slug: c.slug, n: i + 1, title: c.title, pageCount: Math.max(1, Math.floor(c.pageCount) || 1), count: cards.length };
+    push('opener', `opener-${c.slug}`, 1, story);
+    push('story', `story-${c.slug}`, story.pageCount, story);
+  });
+  if (wrapper === 'magazine') push('next_issue', 'next_issue');
+  push('colophon', 'colophon');
+  return slots;
 }
 
 export function reorderIds(ids: string[], fromIndex: number, toIndex: number): string[] {

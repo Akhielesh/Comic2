@@ -221,6 +221,21 @@ describe('MyComicCard: the ⋯ menu keeps every older action', () => {
     }
   });
 
+  it('PUB-2: Start issue N in the menu, and a young or simple creator’s "Make book N"', async () => {
+    for (const [kids, words] of [[false, 'Start issue 2'], [true, 'Make book 2']] as const) {
+      const project = studio();
+      const a = { ...actions(), startIssue: vi.fn() };
+      const model = { ...myComicCard(project, { stage: draw(6), attention: null }, 'settled', NOW, 'en'), nextIssue: { from: 's1', n: 2, ...(kids ? { kids: true as const } : {}) } };
+      render(<MyComicCard project={project} model={model} renaming={false} actions={a} />);
+      const card = screen.getByRole('article', { name: 'Spice Market' });
+      const menu = await openMenu(card, 'Spice Market');
+      fireEvent.click(within(menu).getByRole('menuitem', { name: words }));
+      await flush();
+      expect(a.startIssue).toHaveBeenCalledExactlyOnceWith('s1', 2);
+      cleanup();
+    }
+  });
+
   it('classic: Duplicate works; a featured comic shows its star and offers to unmark it', async () => {
     const { card, actions: a } = renderCard(classic({ isFeatured: true }));
     expect(within(card).getByRole('img', { name: 'Featured' })).toBeInTheDocument();

@@ -273,9 +273,16 @@ Container in 2026-10 (`adminak/` in `Akhielesh/Akhielesh`); the site Worker fall
   client for Auth + owner-scoped tables only.
 - **Auth:** `requireAuth` validates Bearer JWT; `optionalAuth` fails open. Username login via
   DB triggers (`resolve_email_from_username`).
-- **Schema:** 65 idempotent `server/sql/*.sql` files, applied **manually** (no runner).
+- **Schema:** 94 idempotent `server/sql/*.sql` files, applied **manually** (no runner).
   Several tables predate their SQL files (`user_settings`, `projects`, `profiles`,
   `studio_runs`, `user_api_keys`) — reconcile against live, don't assume a blank slate.
+  Order matters where a file patches another's functions. **`comic_release_schedule.sql`** (PUB-5, scheduled
+  releases; ask-first, **not applied**): apply it after `comic_publications.sql`, `comic_discovery.sql`,
+  `studio_original_collection.sql` and `comic_reader_library.sql` (it edits `comic_public_payload`,
+  `comic_publication_track`, `comic_discover_list` and `comic_reader_private.listed` in place and aborts on a body it
+  does not expect), and again after any of those is re-applied. Apply it before scheduling is expected to show: the
+  server probes for the `release_at` column and keeps the When step hidden until it is there. Harness:
+  `server/sql/tests/comic_release_schedule.test.sql`.
 - **Storage:** Supabase Storage holds live Comic artwork and private references. The dedicated backup Worker copies both buckets to a private Cloudflare R2 archive every six hours.
 - **RLS:** every table has RLS on, in three tiers — owner-scoped (client-direct OK),
   public-read, and service-role-only (`revoke all from anon, authenticated`).
@@ -441,3 +448,4 @@ no Supabase Edge Functions.** Treat the autopilot specs as target design only.
 | 2026-11-12 | **Voice engine self-hosted on Pages**: the private voice model's ONNX runtime is built into `dist/ort/<onnxruntime-web version>/` (4 files, 36.6 MB; the largest 23.6 MB, under the 25 MiB file limit) and served through the Pages middleware (`functions/_middleware.ts`), which now runs for `/ort/*` as well as page loads; `cdn.jsdelivr.net` is no longer contacted for it. The bytes are pinned by SHA-256 in `services/dictation/ortRuntime.ts`; `public/_headers` holds no `/ort` rule on purpose. The model weights still come from Hugging Face, now at a fixed commit per size. No new paid resources (Pages static assets; bandwidth is not metered). |
 | 2026-11-13 | **Python runtime self-hosted on Pages** (owner's rule: no unpinned third-party script in our origin). The chat playground's Pyodide no longer comes from `cdn.jsdelivr.net`: `vite.config.ts` `pyodideRuntime()` copies the five pinned files from `node_modules/pyodide` (now an exact version, 314.0.0, shared with the backend) to `dist/pyodide/314.0.0/` and fails the build on a version or hash mismatch; the Pages middleware serves that folder with the voice engine's own code (`servePyodideRuntime` → `serveCheckedRuntimeFile`); the runner is a same-origin module worker (`services/pyRunner.worker.ts`). The browser moves from Pyodide 0.26.4 (Python 3.12) to 314.0.0 (Python 3.14). Pages serves 13.5 MB more static files. No new paid resources. |
 | 2026-11-18 | **Main front page → Comic Studio** (`docs/infrastructure/main-front-page.md`): while `MAIN_FRONT_PAGE_TO_COMICS` (`services/productHost.ts`) is on, the Pages middleware answers the apex's bare `/` (no query but tracking keys, no `ds_member` hint cookie) with a no-store `302` to `https://comics.dreamstreamstudio.ai/`; every other page, query and host is served as before, and `?home=1` always serves. The main app keeps the non-secret `ds_member` hint in step with its session. No new paid resources. |
+| 2026-12-11 | **Scheduled releases (PUB-5), SQL written, not applied:** `server/sql/comic_release_schedule.sql` adds `comic_publications.release_at` and patches the public payload, track, Discover and account-Library SQL in place; apply after `comic_publications.sql`, `comic_discovery.sql`, `studio_original_collection.sql` and `comic_reader_library.sql` (§4). No env var, no Worker, no timer: the release happens at read time. |

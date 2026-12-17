@@ -6,6 +6,7 @@
 
 export type DictationErrorCode =
   | 'mic-blocked'
+  | 'mic-blocked-app'
   | 'no-mic'
   | 'mic-busy'
   | 'mic-off-here'
@@ -44,6 +45,8 @@ export const DICTATION_ACTION_LABEL: Record<DictationErrorAction, string> = {
 
 export const DICTATION_ERROR_COPY: Record<DictationErrorCode, Pick<DictationErrorInfo, 'message' | 'tone' | 'action'>> = {
   'mic-blocked': { message: "To talk, allow the microphone for this site in your browser's settings, then try again.", tone: 'error', action: 'retry' },
+  // Inside the DreamStream iOS app, which asks for the microphone itself (Studio bridge mic.request).
+  'mic-blocked-app': { message: 'To talk, turn on the microphone for DreamStream in Settings, then try again.', tone: 'error', action: 'retry' },
   'no-mic': { message: 'No microphone was found on this device.', tone: 'error', action: 'retry' },
   'mic-busy': { message: 'Another app is using the microphone right now.', tone: 'error', action: 'retry' },
   'mic-off-here': { message: 'Voice typing is turned off on this page.', tone: 'error', action: 'type' },

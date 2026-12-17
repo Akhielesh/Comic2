@@ -8,6 +8,8 @@
 // The director never sees or writes image prompts; the job runner compiles those from
 // the doc. See docs/features/comic-studio-v4.md §6.8.
 
+import { normalizeReleaseLook, releaseLookWords } from '../../../shared/comic/release/look.js';
+import { nextIssueCardLabel } from '../../../shared/comic/release/set.js';
 import { userSetLine } from './direct/userSet.js';
 import { compositionOf } from '../../../shared/comic/composition/choose.js';
 import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
@@ -358,6 +360,13 @@ function summaryBody(doc: ComicDoc, compact: boolean, book = ''): string {
   const lines: string[] = [`DOC SUMMARY (rev ${doc.rev})`];
   lines.push(`Title: ${clip(b.title, 120) || '(untitled)'}${b.logline ? ` | Logline: ${clip(b.logline, 240)}` : ''}`);
   if (b.premise) lines.push(`Premise: ${clip(b.premise, 600)}`);
+  // PUB-2: an issue of a series knows the story so far (a ≤ 60-word tail; the writer gets the whole line).
+  const series = doc.memberOf?.find((p) => p.kind === 'series');
+  if (series) {
+    const words = (series.soFar || '').split(/\s+/).filter(Boolean);
+    const tail = words.length > 60 ? `…${words.slice(-60).join(' ')}` : words.join(' ');
+    lines.push(`Series: issue ${series.n} of "${clip(series.title, 120)}" — same cast, look and lettering as before.${tail ? ` So far: ${tail}` : ''}`);
+  }
   const facts = [b.genre && `genre ${clip(b.genre, 80)}`, b.tone && `tone ${clip(b.tone, 80)}`, b.audience && `audience ${clip(b.audience, 80)}`, b.setting && `setting ${clip(b.setting, 200)}`]
     .filter(Boolean)
     .join('; ');
@@ -489,6 +498,18 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       // Studio Original's title). Never a person.
       const looks = (card.looks ?? []).map(lookNameOf).filter(Boolean).join(' / ');
       return `[couldn't use that picture: ${sourceRuleWords(card.code, card.limit)}${looks ? ` closest looks offered: ${looks}` : ''}]`;
+    }
+    case 'next_issue':
+      // PUB-2: the series card (free; the person's tap does the work).
+      return `[offered: ${card.mode === 'series' ? 'make it a series' : nextIssueCardLabel(card).toLowerCase()} (free, one tap)${tail}]`;
+    case 'collection':
+      // PUB-3: the collection card (free; the person's tap makes it). Its stories by title, and the masthead ideas.
+      return `[offered to make a ${card.wrapper} of ${card.stories.map((st) => `"${st.title}"`).join(', ')}${card.mastheads.length ? ` with masthead ideas: ${card.mastheads.join(' / ')}` : ''} (free, one tap)${tail}]`;
+    case 'release_look': {
+      // PUB-1: a free release-look change (design_release), in catalog words and the person's own short lines.
+      const before = releaseLookWords(normalizeReleaseLook(card.before)) || 'the default look';
+      const after = releaseLookWords(normalizeReleaseLook(card.after)) || 'the default look';
+      return `[changed the release look (free): ${before} → ${after}${tail}]`;
     }
     case 'change': {
       // A directed take the Director started (VIS-5): which panel was redrawn from the person's picks; ids only.

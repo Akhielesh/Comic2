@@ -99,6 +99,12 @@ export interface StudioCaps {
   /** Doodles and pose pictures go to the drawing as guide images (COMIC_DRAW_GUIDES, off | admins | all). Off, pins,
    *  their words and numbered spots still work for everyone; only "Draw it" and the guide pictures wait. */
   drawGuides?: boolean;
+  // --- Scheduled releases (publishing-releases.md § Out on Friday; PUB-5). Optional: absent = off ---
+  /**
+   * The release column is there (server/sql/comic_release_schedule.sql applied; a server-side probe, access.ts), so a
+   * publish may carry a release time: the When step, the Release row, teasers and Coming soon show only with it.
+   */
+  releaseScheduling?: boolean;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */

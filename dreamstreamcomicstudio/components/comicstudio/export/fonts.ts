@@ -99,11 +99,11 @@ export function exportFaces(
         }
       }
     }
-    if (doc.cover?.lettering === 'overlay') {
+    if (doc.cover?.lettering === 'overlay' || doc.cover?.kicker || doc.cover?.badge) {
       const a = doc.cover.render?.asset;
       const aspect = a?.w && a?.h ? a.w / a.h : letteringAspect(doc, null);
       const plan = planCoverTitle(doc, aspect, estimateMeasure);
-      for (const blk of [plan.title, plan.tagline]) if (blk) add(blk.font, undefined, blk.text, blk.lang);
+      for (const blk of [plan.title, plan.tagline, plan.kicker, plan.badge]) if (blk) add(blk.font, undefined, blk.text, blk.lang);
     }
   }
   for (const e of extra) {

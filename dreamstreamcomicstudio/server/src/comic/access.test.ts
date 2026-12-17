@@ -114,6 +114,14 @@ describe('studioCapsFor', () => {
     warn.mockRestore();
   });
 
+  it('offers scheduled releases only once the release column is there (PUB-5); a failed probe keeps them off', async () => {
+    expect((await studioCapsFor(req('r1'), { byok: false }, deps({ releaseColumnReady: async () => true }))).releaseScheduling).toBe(true);
+    expect((await studioCapsFor(req('r2'), { byok: false }, deps({ releaseColumnReady: async () => false }))).releaseScheduling).toBeUndefined();
+    expect((await studioCapsFor(req('r3'), { byok: false }, deps({ releaseColumnReady: async () => { throw new Error('db down'); } }))).releaseScheduling).toBeUndefined();
+    // No service key (tests, a bare server): no probe, no scheduling.
+    expect((await studioCapsFor(req('r4'), { byok: false }, deps())).releaseScheduling).toBeUndefined();
+  });
+
   it('marks an under-13 account a young creator only when the age lookup answered PG (simple-creation.md)', async () => {
     expect((await studioCapsFor(req('k1'), { byok: false }, deps({ accountCeilingFor: async () => 'PG' }))).youngCreator).toBe(true);
     expect((await studioCapsFor(req('k2'), { byok: false }, deps({ accountCeilingFor: async () => 'PG-13' }))).youngCreator).toBeUndefined();

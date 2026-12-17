@@ -25,9 +25,11 @@ import { CONTENT_RATINGS, type ContentRating } from '../../shared/comic/safety';
 import { refOwnerKey } from '../../shared/comic/refs';
 import type { LibraryIndex, LibraryKind, LibraryQuote, LibraryRunView } from '../../shared/comic/library';
 import { SLUG_RE } from '../../shared/comic/publication';
+import { readReleaseAt } from '../../shared/comic/release/schedule';
 import type { VersionRow } from '../../shared/comic/history/types';
 import type {
   PublicComicPayload,
+  PublicComicTeaser,
   PublicPublicationInfo,
   ReaderLanguage,
   PublicationOwnerView,
@@ -350,6 +352,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.presetBoard === true) caps.presetBoard = true;
   // Composed pages (page-compositions.md; LAY-2): only a literal `true` offers compositions, re-crops and their notices.
   if (v.composedPages === true) caps.composedPages = true;
+  // Scheduled releases (PUB-5): only a literal `true` (the server found the release column) shows the When step.
+  if (v.releaseScheduling === true) caps.releaseScheduling = true;
   // Table read (TR-1): only a literal `true` offers the cast recording (the device's Read to me is always there).
   if (v.tableRead === true) caps.tableRead = true;
   // Guide pictures (VIS-3; COMIC_DRAW_GUIDES): only a literal `true` offers Draw it on a pin.
@@ -637,6 +641,13 @@ export function fetchCaps(accountId: string): Promise<StudioCaps | null> {
  * on the right start in its first frame instead of flashing the other one while the kept promise settles.
  */
 export const peekCaps = (accountId: string): StudioCaps | null | undefined => capsKnown.get(accountId || 'anon');
+/**
+ * PUB-2: the caps a studio load already returned for this signed-in account, kept as if read here, so My comics can word
+ * its menu for a young or simple creator ("Make book 2") without a request of its own.
+ */
+export const rememberCaps = (accountId: string, caps: StudioCaps): void => {
+  if (accountId) capsKnown.set(accountId, caps);
+};
 /** Tests only: forget the session's caps. */
 export const resetCapsCacheForTests = (): void => {
   capsByAccount.clear();
@@ -1256,16 +1267,41 @@ export async function resolveComicCase(
 // ── Public reader (P1-PUBLISH edge: api-proxy/src/publicComic.ts) ────────────
 
 /** GET /api/comic/public/s/:slug — the frozen snapshot `{publication, doc, urls}`. One canonical 404. */
-export async function loadPublicComicBySlug(slug: string, opts: { signal?: AbortSignal } = {}): Promise<PublicComicPayload> {
+export function loadPublicComicBySlug(slug: string, opts?: { signal?: AbortSignal; teasers?: false }): Promise<PublicComicPayload>;
+/** PUB-5: with `teasers`, a link still to come resolves to its teaser (the public reader's Coming soon page). */
+export function loadPublicComicBySlug(slug: string, opts: { signal?: AbortSignal; teasers: true }): Promise<PublicComicPayload | PublicComicTeaser>;
+export async function loadPublicComicBySlug(slug: string, opts: { signal?: AbortSignal; teasers?: boolean } = {}): Promise<PublicComicPayload | PublicComicTeaser> {
+  const out = await loadPublicSlug(slug, { ...(opts.signal ? { signal: opts.signal } : {}) });
+  if (out.kind === 'comic') return out.payload;
+  if (opts.teasers) return out.teaser;
+  // A link still to come has no pages yet: to anything that wants the comic, it is not there.
+  throw new StudioApiError('not_found', "This comic isn't out yet.", { status: 404 });
+}
+
+/**
+ * PUB-5: GET /api/comic/public/s/:slug as either the comic or, before a scheduled release, its teaser (the card, the
+ * rating, the time and the series pointer; never pages). The edge decides; the reader only paints what it gets.
+ */
+async function loadPublicSlug(slug: string, opts: { signal?: AbortSignal } = {}): Promise<{ kind: 'comic'; payload: PublicComicPayload } | { kind: 'teaser'; teaser: PublicComicTeaser }> {
   return call('public', async () => {
-    const res = await publicRequest<{ publication?: unknown; doc?: unknown; urls?: unknown }>(`/api/comic/public/s/${enc(slug)}`, {
+    const res = await publicRequest<{ publication?: unknown; doc?: unknown; urls?: unknown; teaser?: unknown; issueOf?: unknown }>(`/api/comic/public/s/${enc(slug)}`, {
       headers: { Accept: 'application/json' },
       signal: opts.signal
     });
     if (!res || !isObject(res.publication) || typeof res.publication.slug !== 'string') {
       throw new StudioApiError('server', 'The comic link sent back something unreadable. Try reloading.', { status: 200 });
     }
-    return { publication: res.publication as unknown as PublicComicPayload['publication'], doc: asDoc(res.doc), urls: asUrls(res.urls) };
+    if (res.teaser === true) {
+      const releaseAt = readReleaseAt(res.publication.releaseAt);
+      if (releaseAt === undefined) throw new StudioApiError('server', 'The comic link sent back something unreadable. Try reloading.', { status: 200 });
+      const p = res.issueOf;
+      const issueOf =
+        isObject(p) && typeof p.slug === 'string' && SLUG_RE.test(p.slug) && typeof p.n === 'number'
+          ? { slug: p.slug, title: typeof p.title === 'string' ? p.title.slice(0, 120) : 'Series', n: p.n, count: typeof p.count === 'number' ? p.count : p.n }
+          : undefined;
+      return { kind: 'teaser', teaser: { publication: { ...(res.publication as unknown as PublicComicPayload['publication']), releaseAt }, teaser: true, ...(issueOf ? { issueOf } : {}) } };
+    }
+    return { kind: 'comic', payload: { publication: res.publication as unknown as PublicComicPayload['publication'], doc: asDoc(res.doc), urls: asUrls(res.urls) } };
   });
 }
 

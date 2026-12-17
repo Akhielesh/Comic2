@@ -771,11 +771,13 @@ steps…"), and a comic that still stores it reads as "Ask for big spends only" 
 ### Sharing for a young creator
 
 `publishDefaultsFor(doc, caps)` decides how the share sheet starts. A young creator's comic (like a handmade book) reads
-**Family link** for the link choice, preselected on a comic never published. The creator's name stays off: no "Show my
-username", a publish sends it off, and an older "on" can only be turned off. **Library + link** takes one more step
-first, before a first publish too: "Everyone can read this. Check with a grown-up first.", with **Keep the family link**
-and **A grown-up said yes** (which goes on to the Library publish, or to the usual "List it in the Library?" step on a
-live link). Every other comic's sheet is as it was.
+**Family link** for the link choice, preselected on a comic never published. On a first publish that choice is the
+Publish sheet's picture tile (PUB-1, `features/publishing-releases.md`): a kid's tiles say **Share with my family**
+(already chosen) and **Put it in the Library**, and the one button says **Send to family**, so a kid reaches a family
+link in two taps. The creator's name stays off: no "Show my username", a publish sends it off, and an older "on" can
+only be turned off. The Library takes one more step first, before a first publish too: "Everyone can read this. Check
+with a grown-up first.", with **Keep the family link** and **A grown-up said yes** (which goes on to the Library
+publish, or to the usual "List it in the Library?" step on a live link).
 
 The studio's publish card (the one the Director offers, `share/PublishCard.tsx`) reads the same defaults: "Family link"
 for the link, the same grown-up step before a Library card (**Keep the family link** turns the card into a family link),

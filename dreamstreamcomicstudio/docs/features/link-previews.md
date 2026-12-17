@@ -101,6 +101,12 @@ template change writes a new file instead of reusing the old card (`buildOg` reu
 matches). Cards are drawn only when a comic is published or updated: a comic published before the change keeps
 its old card until its next Update. `functions/og/[[path]].ts` serves them same-origin with a 5-minute cache.
 
+A comic whose owner designed its link card (PUB-1, `features/publishing-releases.md`) gets a Poster, Panel, Quote,
+Issue or Peek inside card instead, painted by `publication/ogTemplates.ts` from the same layout the Publish sheet
+previews (the masthead faces vendored in `server/assets/fonts`, the rating chip beside the meta words inside the centre
+square, ≤ 300 KB, its own content hash and `OG_TEMPLATE_REV`). The Cover card above stays byte-identical, and a design
+that cannot be drawn falls back to it.
+
 ## Checking a card
 
 - Tests: `comics-edge/src/index.test.ts` (an old reader link with and without the middleware's mark),
@@ -118,3 +124,22 @@ its old card until its next Update. `functions/og/[[path]].ts` serves them same-
 | Share-link heads | `functions/c/*`, `functions/_shared/shareHead.ts` | the Pages build (Pages Functions) |
 | An old reader link's share head and its mark | `functions/_middleware.ts` | the Pages build; the edge that reads the mark ships with `comics-edge/**` from the same push. While only the edge is live, a public old link shows the Comic Studio head instead of the comic's; while only the middleware is, nothing changes |
 | Per-comic card | `server/src/comic/publication/ogImage.ts` | the backend deploy (`deploy-api-proxy.yml`, `server/**`), then each comic's next publish or Update |
+
+## Series (PUB-2)
+
+A series page is a publication like any comic's: its own slug and its own card (the series' own cover look). Its
+snapshot lists each listed issue with a copy of that issue's cover under the series' own key (`pub/<key>/m/…`). The
+edge serves those copies (`api-proxy/src/publicComic.ts` adds `series.members[].cover.path`). A series card design of
+its own (`ShareCard.set` / `issue`) and a series OG template are left for later
+([`series-and-collections.md`](series-and-collections.md)).
+
+## Scheduled links (PUB-5)
+
+Before its release time a link previews with its **teaser card** (`card.ogTeaser`, "COMING SOON · Out Fri 18 Dec ·
+6:00 pm GMT", painted at publish by `publication/teaser.ts` under the same key and the same `og-<lang>-<hash>.jpg`
+shape, so `/og/*` serves it unchanged). `ogImageUrl(rpc, lang, origin, now)` and `oembedFor(…, now)` prefer it while
+`card.releaseAt` is ahead of the request time, then fall back to the comic's own card; the boot card carries the time so
+the reader paints the Coming soon page at once. A teaser card under another key is dropped (`validateShareCardRpc`).
+The teaser payload the reader gets (`/api/comic/public/s/<slug>` before the time) carries its card from an allow-list
+(`teaserCardOf`: title, blurb, cover, kind, aspect, titles per language, the teaser card) and never the designed link
+card, which can crop inside pages ("Peek inside", a page as the card).

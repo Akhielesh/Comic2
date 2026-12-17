@@ -42,6 +42,22 @@ import { FX_GEN_RE, FX_PARAM_KEY_RE, type FxParamValue, type LayerFx } from './f
 import { normalizeAssetLibRef } from './assets/index.js';
 import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
 import type { HandmadeBook } from './handmade/types.js';
+import { normalizeCoverBadge, normalizeCoverSource, normalizeKicker, normalizeRelease, type CoverBadge, type CoverSource, type ReleaseState } from './release/card.js';
+import { isMastheadPreset, type MastheadPresetId } from './lettering/masthead.js';
+import {
+  normalizeMemberOf,
+  normalizePreviously,
+  normalizeSet,
+  type ComicSet,
+  type PreviouslyPlate,
+  type PublicSeries,
+  type NextIssueCard,
+  type PublicSeriesPointer,
+  type SeriesPointer
+} from './release/set.js';
+import type { ReleaseLookCard } from './release/look.js';
+import type { CollectionCard } from './release/collection.js';
+import { normalizeReaderNote, type PublicExtras } from './release/extras.js';
 import { normalizePublishedCastAudio, normalizeTableRead, tableReadPaths, type PublishedCastAudio, type TableReadState } from './tableReadState.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
@@ -1052,6 +1068,11 @@ export interface Page {
   balloons: Balloon[];
   /** Starts a chapter here (reader scrubber marks, End-card TOC). ≤ 60 chars. Not hashed. */
   chapterTitle?: string;
+  /**
+   * PUB-4: the creator's note for readers under this page ("Behind the pages", ≤ 280, one paragraph). Published only while
+   * the Extras notes are on (release/extras.ts); readers switch it on themselves. Not hashed.
+   */
+  readerNote?: string;
   // ── Ship 2 (K2a; pro plan §5.2). Optional and never hashed: a page without them renders exactly as before. ──
   /** 'panels' = the page is shown as its panel frames (read through artModeOf, which falls back to 'page'). */
   artMode?: 'panels';
@@ -1369,6 +1390,8 @@ export interface CoverTitleStyle {
   box?: Box;
   /** Tagline top (0..1). Default: just under the title block. */
   taglineY?: number;
+  /** PUB-1: the masthead look (lettering/masthead.ts). Absent = Classic, the title every cover had before. */
+  preset?: MastheadPresetId;
 }
 export const DEFAULT_COVER_TITLE_BOX: Box = { x: 0.06, y: 0.04, w: 0.88, h: 0.2 };
 
@@ -1385,6 +1408,13 @@ export interface Cover {
    *  before the first cover render the author may pick it for free (a `cover` patch). */
   lettering?: LetteringMode;
   titleStyle?: CoverTitleStyle;
+  // ── PUB-1 (release/card.ts): software extras, drawn over any cover (CoverTitleLayer); never in a spec hash ──
+  /** The small line above the title (≤ 40). */
+  kicker?: string;
+  /** "No. 2", "Vol. 1" on a disc in a corner (≤ 12). */
+  badge?: CoverBadge;
+  /** Where a cover cut from the book came from ("From a picture in the book"). Private: never in a snapshot. */
+  source?: CoverSource;
 }
 
 /** Deterministic book furniture — laid out by software, never billed. */
@@ -1412,6 +1442,11 @@ export interface BookSettings {
    * premiere plays once per comic; Replay in the Read tab never writes it. Absent on every older comic.
    */
   premieredAt?: number;
+  /**
+   * PUB-2: the "Previously…" plate after the title page of a series issue: on, with its text (≤ 300; issue N-1's blurb
+   * or logline when the issue was started). Stored only when set; absent on every other comic.
+   */
+  previously?: PreviouslyPlate;
 }
 export const DEFAULT_BOOK: BookSettings = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true };
 
@@ -2069,6 +2104,12 @@ export type Card =
   | StyleCheckCard
   // Composed pages (LAY-1): what a layout tool changed, before and after, with Undo while the pages are unchanged.
   | LayoutChangeCard
+  // Releases (PUB-1): the Director's design_release change to the cover look and the link card, with Undo.
+  | ReleaseLookCard
+  // Series (PUB-2): the Director's start_next_issue / add_to_series card, one free tap.
+  | NextIssueCard
+  // Collections (PUB-3): the Director's make_collection card (stories, wrapper, masthead ideas), one free tap.
+  | CollectionCard
   // VIS-5: a directed take the Director started landed (Before/After, Keep, Back to the earlier take, Try another).
   | ChangeCard;
 
@@ -2195,6 +2236,8 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
   'adopt_figure', 'adopt_figure_undo', 'style_keep',
+  // --- releases (PUB-1): a cover cut from a picture in the book, and its Undo (software only) ---
+  'cover_from_page', 'cover_from_page_undo',
   // --- Table read: picking another voice for someone in the cast (free; the lines it reads become changed), and Stop on
   //     the sheet (stops only the recording) ---
   'table_read_voice', 'table_read_stop'
@@ -2360,6 +2403,24 @@ export interface ComicDoc {
   /** A photographed handmade book (handmade/types.ts). Private: never in a public snapshot, never rewound by History.
    *  Absent on every other comic. */
   handmade?: HandmadeBook;
+  /** PUB-1: how the comic is released (the link card's design). Owner-only; the server draws the card from it. */
+  release?: ReleaseState;
+  /**
+   * PUB-2/PUB-3: a series' or a collection's membership (server-written; its pages stay []) and a collection's design (the
+   * `collection` op). Absent on every comic.
+   */
+  set?: ComicSet;
+  /**
+   * PUB-2/PUB-3: the sets this comic belongs to (server-written; at most one series and eight collections). Private: an
+   * issue's snapshot gets a public pointer to its series; a collection's stories carry none.
+   */
+  memberOf?: SeriesPointer[];
+  /** PUB-2, PUBLIC SNAPSHOTS ONLY: a series page's issue cards (sets/publish.ts). Never on a live doc. */
+  series?: PublicSeries;
+  /** PUB-2, PUBLIC SNAPSHOTS ONLY: an issue's link to its series page (sets/refresh.ts). Never on a live doc. */
+  issueOf?: PublicSeriesPointer;
+  /** PUB-4, PUBLIC SNAPSHOTS ONLY: the published Extras section (pub/ copies; release/extras.ts). Never on a live doc. */
+  extras?: PublicExtras;
   /** Table read (owner decision 23; tableRead.ts): the cast's voices and each edition's recorded lines. Owner-only: never
    *  in a public snapshot, never rewound by History. Absent until the owner swaps a voice or approves a recording. */
   tableRead?: TableReadState;
@@ -3570,6 +3631,12 @@ export const normalizePage = (p: Page, i: number): Page => {
   if (typeof page.chapterTitle === 'string' && page.chapterTitle.trim()) {
     page.chapterTitle = page.chapterTitle.trim().slice(0, DOC_LIMITS.chapterTitleChars);
   } else delete page.chapterTitle;
+  // PUB-4: absent stays absent (older pages deep-equal); a note is one clean paragraph of ≤ 280 characters.
+  if (page.readerNote !== undefined) {
+    const note = normalizeReaderNote(page.readerNote);
+    if (note) page.readerNote = note;
+    else delete page.readerNote;
+  }
   return normalizePageShip2(page); // Ship 2 (frames, layers, continuity, balloon rot/minH): only when present
 };
 
@@ -4049,7 +4116,8 @@ export const pickBook = (raw: unknown): BookSettings => {
     uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim,
     // Kept only when on / set, so a comic that never used them stores (and hashes) exactly what it did before.
     ...(b.castPage === true ? { castPage: true } : {}),
-    ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {})
+    ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {}),
+    ...(normalizePreviously(b.previously) ? { previously: normalizePreviously(b.previously)! } : {})
   };
 };
 
@@ -4135,7 +4203,7 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     sheet: asRender(p.sheet)
   }));
   doc.pages = renumberPages(asArray<Page>(input.pages).map(normalizePage));
-  doc.cover = { ...(input.cover || {}), render: asRender(input.cover?.render) }; // lettering ABSENT stays absent (= in_art)
+  doc.cover = normalizeCoverExtras({ ...(input.cover || {}), render: asRender(input.cover?.render) }); // lettering ABSENT stays absent (= in_art)
   doc.planStatus = input.planStatus || (doc.pages.length ? 'draft' : 'none');
   doc.settings = { ...DEFAULT_SETTINGS, ...(input.settings || {}) }; // old docs get reviewFirstRender: true (intended)
   if (doc.settings.rating !== undefined && !CONTENT_RATING_SET.has(doc.settings.rating)) delete doc.settings.rating;
@@ -4199,6 +4267,23 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     if (book) doc.handmade = book;
     else delete doc.handmade;
   }
+  // --- PUB-1: the release design; absent stays absent, malformed is dropped ---
+  if (input.release !== undefined) {
+    const release = normalizeRelease(input.release);
+    if (release) doc.release = release;
+    else delete doc.release;
+  }
+  // --- PUB-2: series membership; absent stays absent, malformed is dropped ---
+  if (input.set !== undefined) {
+    const set = normalizeSet(input.set);
+    if (set) doc.set = set;
+    else delete doc.set;
+  }
+  if (input.memberOf !== undefined) {
+    const memberOf = normalizeMemberOf(input.memberOf);
+    if (memberOf) doc.memberOf = memberOf;
+    else delete doc.memberOf;
+  }
   // --- Table read: absent stays absent; a malformed state is dropped, never guessed ---
   if (input.tableRead !== undefined) {
     const tableRead = normalizeTableRead(input.tableRead);
@@ -4213,6 +4298,32 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);
+};
+
+/**
+ * PUB-1's cover extras, cleaned where present (kicker, badge, source, the masthead preset); a cover without them is
+ * returned as it is, so older covers normalize byte-identical.
+ */
+export const normalizeCoverExtras = (cover: Cover): Cover => {
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(cover, k);
+  const preset = cover.titleStyle && typeof cover.titleStyle === 'object' && has('titleStyle') && 'preset' in cover.titleStyle;
+  if (!has('kicker') && !has('badge') && !has('source') && !preset) return cover;
+  const out: Cover = { ...cover };
+  const kicker = normalizeKicker(cover.kicker);
+  if (kicker) out.kicker = kicker;
+  else delete out.kicker;
+  const badge = normalizeCoverBadge(cover.badge);
+  if (badge) out.badge = badge;
+  else delete out.badge;
+  const source = normalizeCoverSource(cover.source);
+  if (source) out.source = source;
+  else delete out.source;
+  if (preset && out.titleStyle) {
+    const ts = { ...out.titleStyle };
+    if (!isMastheadPreset(ts.preset)) delete ts.preset;
+    out.titleStyle = ts;
+  }
+  return out;
 };
 
 // ── Accessors (R9) ───────────────────────────────────────────────────────────

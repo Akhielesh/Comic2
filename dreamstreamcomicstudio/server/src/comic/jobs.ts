@@ -23,6 +23,9 @@
 // the reply, with next steps computed after the run. Nothing is ever left "queued".
 
 import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
+import { normalizeCoverBadge, normalizeKicker, RELEASE_LIMITS } from '../../../shared/comic/release/card.js';
+import { refuseSetDoc, retitleAfterPatch } from './sets/guard.js';
+import { isMastheadPreset } from '../../../shared/comic/lettering/masthead.js';
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { drawWhatWords, handmadeCheckWords, handmadeDrawScope, handmadeDrawTargets, handmadePasses, type DrawScope } from '../../../shared/comic/handmade/draw.js';
@@ -63,6 +66,7 @@ import {
   type Card,
   type Character,
   type ComicDoc,
+  type CoverTitleStyle,
   type ComicKind,
   type ColorMode,
   type ConfirmPolicy,
@@ -92,6 +96,7 @@ import {
   type VersionMeta,
   confirmPolicyFor
 } from '../../../shared/comic/doc.js';
+import { normalizeReaderNote } from '../../../shared/comic/release/extras.js';
 import {
   CLIENT_PATCHABLE_OPS,
   PRO_EDIT_OPS_PATCHABLE,
@@ -1615,6 +1620,8 @@ async function startActionScoped(ctx: StudioContext, action: StudioAction, opts:
   if (!action || typeof action !== 'object' || typeof (action as { type?: unknown }).type !== 'string') {
     throw badRequest('Unknown action.');
   }
+  // PUB-2: a series is never planned, drawn or directed (sets/guard.ts).
+  refuseSetDoc(ctx.session.doc);
   // Feature actions (contract §12.1) go through the registry; core types never do. Ship 2 (pro plan §5.3): fix_panel is
   // an image spend on the core pipeline (quote, gate, budget, lock, preflight, reservation); panelize_page,
   // rebind_panels, apply_finding, flatten_page and enrich_pages are registered handlers (enrich_pages through the gate).
@@ -6589,6 +6596,63 @@ const clearable =
     v === null ? CLEAR : fn(v);
 
 /**
+ * PUB-1: a cover patch's design keys. The kicker (≤ 40) and badge (≤ 12) are words drawn over any cover; the title style
+ * holds the masthead preset (an id from shared/comic/lettering/masthead.ts), the title block (snapped to a third by the
+ * Publish sheet) and the title and tagline styles (sanitized like any lettering style; no Pro face from a client).
+ * A handmade book's cover is the child's own and is never altered: these keys are refused on it.
+ */
+const coverDesignSanitizers = (doc: ComicDoc): Record<string, (v: unknown) => unknown> => {
+  const notHandmade = (fn: (v: unknown) => unknown) => (v: unknown) => {
+    if (doc.handmade) throw badRequest('A handmade book keeps its cover exactly as drawn.');
+    return fn(v);
+  };
+  return {
+    kicker: notHandmade(
+      clearable((v) => {
+        if (typeof v !== 'string') throw badRequest('Invalid kicker.');
+        if (Array.from(v.trim()).length > RELEASE_LIMITS.kickerChars) throw badRequest(`The line above the title can be up to ${RELEASE_LIMITS.kickerChars} characters.`);
+        return normalizeKicker(v) ?? CLEAR;
+      })
+    ),
+    badge: notHandmade(
+      clearable((v) => {
+        if (isObject(v) && typeof v.text === 'string' && Array.from(v.text.trim()).length > RELEASE_LIMITS.badgeChars) throw badRequest(`A badge can be up to ${RELEASE_LIMITS.badgeChars} characters.`);
+        const badge = normalizeCoverBadge(v);
+        if (!badge) throw badRequest('A badge is a few words, like “No. 2”.');
+        return badge;
+      })
+    ),
+    titleStyle: notHandmade(
+      clearable((v) => {
+        if (!isObject(v)) throw badRequest('Invalid cover title style.');
+        const out: CoverTitleStyle = {};
+        if (v.preset !== undefined) {
+          if (!isMastheadPreset(v.preset)) throw badRequest('That title look isn’t one the studio knows.');
+          out.preset = v.preset;
+        }
+        if (v.box !== undefined) {
+          const b = v.box;
+          const box = isObject(b) ? { x: num(b.x, 0, 0.9), y: num(b.y, 0, 0.95), w: num(b.w, 0.1, 1), h: num(b.h, 0.04, 0.6) } : null;
+          if (!box || box.x === undefined || box.y === undefined || box.w === undefined || box.h === undefined) throw badRequest('Invalid title position.');
+          out.box = { x: box.x, y: box.y, w: Math.min(box.w, 1 - box.x), h: Math.min(box.h, 1 - box.y) };
+        }
+        for (const key of ['title', 'tagline'] as const) {
+          if (v[key] === undefined) continue;
+          const style = sanitizeLetterStylePatch(v[key]);
+          if (style) out[key] = style;
+        }
+        if (v.taglineY !== undefined) {
+          const y = num(v.taglineY, 0, 0.95);
+          if (y === undefined) throw badRequest('Invalid tagline position.');
+          out.taglineY = y;
+        }
+        return out;
+      })
+    )
+  };
+};
+
+/**
  * Copy only the listed keys whose sanitizer accepts the value; throws when a present key is invalid,
  * except a sanitizer that answers DROP (that key is left out and the rest of the edit still applies)
  * or CLEAR (the key is unset).
@@ -6891,6 +6955,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
     if (!isObject(raw) || typeof raw.op !== 'string') throw badRequest('Invalid change.');
     const kind = raw.op as DocOp['op'];
     if (!CLIENT_PATCHABLE_OPS.has(kind)) throw badRequest(`“${kind}” can't be changed directly.`);
+    // PUB-2: a series changes only its words and settings (sets/guard.ts), never pages, cast or look.
+    refuseSetDoc(doc, kind);
     const id = (v: unknown, what: string) => {
       if (typeof v !== 'string' || !SAFE_ID.test(v)) throw badRequest(`Invalid ${what} id.`);
       return v;
@@ -7042,7 +7108,10 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             pins: clearable((v) => {
               const pins = sanitizePins(v, p);
               return pins && !pins.length ? CLEAR : pins;
-            })
+            }),
+            // PUB-4: the note for readers under this page (one paragraph, ≤ 280; null or '' clears it). The batch-wide
+            // screen reads it and the publish gate checks it again while the Extras notes are on (publishableText).
+            readerNote: (v) => (v === null || v === '' ? null : normalizeReaderNote(v) ?? undefined)
           },
           'page'
         );
@@ -7203,7 +7272,13 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
       case 'cover': {
         const patch = pick(
           raw.patch,
-          { title: clearable((v) => str(v, 200)), tagline: clearable((v) => str(v, 300)), direction: clearable((v) => str(v, 1500)) },
+          {
+            title: clearable((v) => str(v, 200)),
+            tagline: clearable((v) => str(v, 300)),
+            direction: clearable((v) => str(v, 1500)),
+            // PUB-1: the cover's software extras (free; drawn over the art, never part of a spec hash).
+            ...coverDesignSanitizers(doc)
+          },
           'cover'
         );
         out.push({ op: 'cover', patch });
@@ -7351,6 +7426,8 @@ function applyPatch(ctx: StudioContext, ops: unknown, opts: RunActionOptions): A
   commitAs(ctx, withLeadDrafted(ctx.session.doc, sanitized), originOf(opts));
   // Drawings adopted, added, starred or hidden are measured for free (style/measure.ts), never on a timer.
   measureAfter(ctx, sanitized);
+  // PUB-2: a renamed series re-points its issues' private series title (sets/guard.ts).
+  retitleAfterPatch(ctx, sanitized);
   return { status: 'done', message: `Saved ${plural(sanitized.length, 'change')}.` };
 }
 

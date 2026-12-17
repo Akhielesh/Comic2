@@ -57,6 +57,12 @@ export interface PublicationRow {
   publishedAt?: number | null;
   unpublishedAt?: number | null;
   updatedAt?: number;
+  /**
+   * PUB-5: the `release_at` column (server/sql/comic_release_schedule.sql) to WRITE with this row: a number schedules,
+   * null clears, undefined leaves the column as it is (rows are never read with it: card.releaseAt is the server's copy,
+   * written together). Only set when scheduling is on or a schedule is being cleared.
+   */
+  releaseAt?: number | null;
 }
 
 /** One day of `comic_publication_stats`. */
@@ -84,6 +90,12 @@ export interface SnapshotPlan {
    */
   castCrops?: Record<string, CastCropPlan>;
   /**
+   * PUB-4: the Extras this publish copies (only pictures that passed the gate at the publication's rating): live path →
+   * its pub/ copy (`cover-<sha12>` for an alternate cover, `x-<sha12>` for a sketch), and whether the creator's notes go
+   * out with the pages. Copied best-effort (a failed copy drops that picture, never the publish).
+   */
+  extras?: ExtrasPlan;
+  /**
    * "Readers hear the cast" (TR-1): the cast's current recordings of the published editions, by edition and line key: the
    * live recording, its copy under pub/<assetKey>/ and its length. Planned only when the owner turned it on (and the cast
    * Table read is on), and only for lines readers get (a withheld page's never go out); publish() copies them and drops
@@ -96,6 +108,19 @@ export interface SnapshotPlan {
   publishedAt?: number;
   /** Snapshot `rev` (published_rev). */
   rev?: number;
+}
+
+/** PUB-4: one picture of the Extras in a publish plan. */
+export interface ExtraCopyPlan {
+  src: string;
+  dst: string;
+  w?: number;
+  h?: number;
+}
+export interface ExtrasPlan {
+  covers: ExtraCopyPlan[];
+  sketches: (ExtraCopyPlan & { label: string })[];
+  notes?: true;
 }
 
 /** One recorded line of a publish plan (SnapshotPlan.audio). */

@@ -123,6 +123,7 @@ import {
   getPublication,
   isAbortError,
   loadStudioProject,
+  rememberCaps,
   signStudioUrls,
   steerStudio,
   streamStudio,
@@ -536,9 +537,12 @@ export const browserTimeZone = (): string | undefined => {
   }
 };
 
-/** A stream request carrying the sender's time zone (only while Comic History is on; otherwise unchanged). */
+/**
+ * A stream request carrying the sender's time zone (only while Comic History is on, or scheduled releases are: the
+ * Director reads "Sunday morning" in it; otherwise unchanged).
+ */
 export const withTimeZone = (request: StreamRequest, caps: StudioCaps): StreamRequest => {
-  if (!historyEnabled(caps)) return request;
+  if (!historyEnabled(caps) && caps?.releaseScheduling !== true) return request;
   const tz = browserTimeZone();
   return tz ? { ...request, tz } : request;
 };
@@ -594,6 +598,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const tapsRef = useRef(0);
   const patchQueueRef = useRef<QueuedPatch[]>([]);
   const patchInFlightRef = useRef(false);
+  // Every queued edit's save, until it settles (whenSaved: Publish waits for a field it just left).
+  const pendingSavesRef = useRef(new Set<Promise<void>>());
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshPromiseRef = useRef<Promise<void> | null>(null);
   const cancelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -799,6 +805,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           if (loadedCaps && mountedRef.current && generation === generationRef.current) {
             setCaps(loadedCaps);
             setCapsFromServer(true);
+            // The account's caps, kept for this page session (My comics' "Make book N" reads them without a request).
+            rememberCaps(accountId, loadedCaps);
           }
           d({ type: 'load_success', doc, urls, now: Date.now() });
           adoptLive(generation, loadedCaps, doc);
@@ -1216,10 +1224,24 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       );
       if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
       patchTimerRef.current = setTimeout(() => void flushPatches(), PATCH_DEBOUNCE_MS);
-      return Promise.all(settled).then(() => undefined);
+      const saved = Promise.all(settled).then(() => undefined);
+      pendingSavesRef.current.add(saved);
+      void saved.then(() => pendingSavesRef.current.delete(saved));
+      return saved;
     },
     [flushPatches]
   );
+
+  /**
+   * Resolves once every edit queued so far has been sent and settled (saved or refused), sending the queue now instead of
+   * after the debounce. Publishing calls it first, so a line typed a moment before Publish goes out with the comic.
+   */
+  const whenSaved = useCallback(async (): Promise<void> => {
+    const pending = [...pendingSavesRef.current];
+    if (!pending.length) return;
+    void flushPatches();
+    await Promise.all(pending);
+  }, [flushPatches]);
 
   /** User content edit (contract §13.1): undoable unless `undo: false`; drags/scrubs coalesce by key. */
   const patch = useCallback(
@@ -2385,6 +2407,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       send,
       act,
       patch,
+      whenSaved,
       cancel,
       refresh,
       tab: shownTab,
@@ -2464,6 +2487,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       send,
       act,
       patch,
+      whenSaved,
       cancel,
       refresh,
       shownTab,

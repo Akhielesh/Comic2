@@ -849,6 +849,9 @@ export const writerUserMessage = (
   const f = doc.format;
   const targets = opts.targets || null;
   const parts: string[] = [];
+  // PUB-2: issue N+1 of a series continues the story: the series so far (≤ 600, deterministic, written at Start issue).
+  const series = doc.memberOf?.find((p) => p.kind === 'series');
+  if (series?.soFar) parts.push(`SERIES SO FAR (this is issue ${series.n} of "${clean(series.title)}"; continue it, keep the cast as they are)\n${clean(series.soFar)}`);
   parts.push(
     `BRIEF\n${compactJson({
       title: clean(b.title),

@@ -86,6 +86,15 @@ describe('storyboardItems', () => {
     ]);
   });
 
+  it('keeps the Extras (PUB-4) after the last page, where the reader has them, never before page 1', () => {
+    const d = bookOf();
+    d.pages = d.pages.map((p) => (p.n === 1 ? { ...p, readerNote: 'The lane was my street as a kid.' } : p));
+    d.release = { v: 1, extras: { on: true, notes: true } };
+    const keys = storyboardItems(d).map((i) => i.key);
+    expect(keys).toEqual(['pg_1', 'pg_2', 'pg_3', 'extras_note']);
+    expect(storyboardItems(d).at(-1)).toMatchObject({ kind: 'plate', plate: 'extras_note' });
+  });
+
   it('lays a right-to-left book out right to left (the blueprint mirrors), and Read to me follows it', () => {
     const ltr = bookOf(false);
     const rtl = bookOf(true);

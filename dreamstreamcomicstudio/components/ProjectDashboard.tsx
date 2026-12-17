@@ -17,6 +17,7 @@ import {
   STATUS_SURFACE,
   TEXT_3XL,
   OVERLAY,
+  TONE_TEXT,
   Z
 } from './chat/studioDesign';
 import { cn } from '../lib/utils';
@@ -25,7 +26,8 @@ const ProjectInfoModal = React.lazy(() => import('./modals/ProjectInfoModal').th
 import { DataRescue } from './DataRescue';
 import { ReadinessChecklist } from './ReadinessChecklist';
 import { LoadingState } from './ds/LoadingState';
-import { streamStudio } from './comicstudio/studioApi';
+import { peekCaps, streamStudio } from './comicstudio/studioApi';
+import { audienceOf } from './comicstudio/share/shareModel';
 import { isStudioV4Project, studioPageProgress } from '../services/studioDeepLink';
 import { ComicIdeaForm, ComicWorkspaceFrame, WORKSPACE_NAV_DRAWER_BELOW } from './comicstudio/ComicCreationWorkspace';
 import { SimpleStart } from './comicstudio/start/SimpleStart';
@@ -56,6 +58,11 @@ import {
 } from './comicstudio/home/homeModel';
 import { STAGE_LABEL } from '../shared/comic/stage';
 import { withLookBrief } from './comicstudio/library/originalLooks';
+import { collectionCardModel, groupSeries, nextIssueEntry, seriesActivity, seriesCardModel } from './comicstudio/sets/setsModel';
+import { NewCollectionMenu } from './comicstudio/sets/NewCollectionMenu';
+import { NextIssueTransition, useStartNextIssue } from './comicstudio/sets/StartIssue';
+import { leaveSeries } from './comicstudio/sets/seriesApi';
+import { useOpenComicRequests } from './comicstudio/sets/openComic';
 
 /** How a new comic starts: the conversational Comic Studio (default) or a classic pipeline. */
 export type NewComicMode = 'studio' | 'classic' | 'pagestudio';
@@ -313,6 +320,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   // when its comic does.
   const now = useMemo(() => Date.now(), [projectsLoaded, stages.rows]);
   const models = useCardModels(projects, stages.rows, stages.status, now);
+  // PUB-2: a young or simple creator's cards say "Make book 2" (and "Setting up Book 2"), from the caps this page session
+  // already knows (a studio load or New comic's read; studioApi peekCaps). My comics alone never asks for them.
+  const kidsWords = audienceOf((accountId ? peekCaps(accountId) : undefined) ?? simpleStart.caps ?? null) === 'kid';
 
   const filteredProjects = useMemo(() => {
     const now = Date.now();
@@ -384,8 +394,16 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         matchesStep(project)
       );
     });
-    // The default order puts every comic that waits on the person first ("Needs you"), then the most recently edited.
-    return orderMyComics(matched, sortOption, (project) => !!models.get(project.id)?.needsYou);
+    // The default order puts every comic that waits on the person first ("Needs you"), then the most recently edited. A
+    // series' stacked card stands for the issues folded under it: it needs you when one of them does, and it was edited
+    // when its newest issue was (PUB-2).
+    const stacks = seriesActivity(matched, stages.rows, (id) => !!models.get(id)?.needsYou);
+    return orderMyComics(
+      matched,
+      sortOption,
+      (project) => !!models.get(project.id)?.needsYou || !!stacks.get(project.id)?.needsYou,
+      (project) => Math.max(project.updatedAt, stacks.get(project.id)?.at ?? 0)
+    );
   }, [projects, searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, stages.rows, models]);
 
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -395,8 +413,46 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     setVisibleCount(PAGE_SIZE);
   }, [searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter]);
 
-  const displayedProjects = filteredProjects.slice(0, visibleCount);
-  const hasMore = visibleCount < filteredProjects.length;
+  // PUB-2: one stacked card per series; its issues fold under it (an issue whose series is not listed stays on its own).
+  const series = useMemo(() => groupSeries(filteredProjects, stages.rows), [filteredProjects, stages.rows]);
+  const listedProjects = series.top;
+  // Each card keeps its model object while its words are the same (MyComicCard is memoised): typing in the search
+  // regroups the list, and only a card whose series words changed re-renders.
+  const seriesCards = useRef(new Map<string, { base: MyComicCardModel; key: string; model: MyComicCardModel }>());
+  const cardModels = useMemo(() => {
+    const byId = new Map(projects.map((p) => [p.id, p] as const));
+    const out = new Map(models);
+    const kept = new Map<string, { base: MyComicCardModel; key: string; model: MyComicCardModel }>();
+    for (const [id, model] of models) {
+      if (model.kind !== 'studio') continue;
+      const group = series.groups.get(id);
+      let next: MyComicCardModel | null = null;
+      const setFacts = stages.rows.get(id)?.set;
+      if (group) {
+        const stacked = seriesCardModel(model, group, byId, stages.rows);
+        // An issue that waits on the person marks its series' card, which stands for it in the list.
+        next = group.issues.some((issue) => models.get(issue.id)?.needsYou) ? { ...stacked, needsYou: true } : stacked;
+      } else if (setFacts?.kind === 'collection') {
+        // PUB-3: a collection is a stack of its stories, opened into its studio (its stories keep their own cards).
+        next = collectionCardModel(model, setFacts);
+      } else if (model.canRead && !stages.rows.get(id)?.set) {
+        // A comic with a drawn page to continue from (a lone comic, or an issue whose series is not listed).
+        const entry = nextIssueEntry(id, stages.rows.get(id));
+        if (entry) next = { ...model, nextIssue: entry };
+      }
+      if (!next) continue;
+      if (kidsWords && next.nextIssue) next = { ...next, nextIssue: { ...next.nextIssue, kids: true } };
+      const key = JSON.stringify([next.status, next.stageWord, next.needsYou, next.series, next.nextIssue]);
+      const hit = seriesCards.current.get(id);
+      const entry = hit && hit.base === model && hit.key === key ? hit : { base: model, key, model: next };
+      kept.set(id, entry);
+      out.set(id, entry.model);
+    }
+    seriesCards.current = kept;
+    return out;
+  }, [models, series, projects, stages.rows, kidsWords]);
+  const displayedProjects = listedProjects.slice(0, visibleCount);
+  const hasMore = visibleCount < listedProjects.length;
   const resetFilters = () => {
     setSearchTerm('');
     setSortOption('updated');
@@ -512,8 +568,16 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   };
 
   // One stable set of card handlers (every card is memoised): each reads the latest props and state through a ref.
-  const latest = useRef({ projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename });
-  latest.current = { projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename };
+  // PUB-2: the new issue opens in the studio (App's opener answers the open request); the steps show above the list.
+  useOpenComicRequests(onOpenStudioWork);
+  const nextIssue = useStartNextIssue();
+  const [issueN, setIssueN] = useState(2);
+  const startIssue = (from: string, n: number) => {
+    setIssueN(n);
+    return nextIssue.start(from);
+  };
+  const latest = useRef({ projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename, startIssue });
+  latest.current = { projects, accountId, onOpenProject, onReadProject, onUpdateProject, onDuplicateProject, commitRename, startIssue };
   const cardActions = useMemo<MyComicCardActions>(() => ({
     // The next step deep-links: the studio opens at that place (task target), and never starts anything on arrival.
     open: (id: string, destination: TaskDestination | null) => {
@@ -531,7 +595,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     toggleFeatured: (id: string) => latest.current.onUpdateProject(id, (prev) => ({ state: { ...prev.state, isFeatured: !prev.state.isFeatured } })),
     details: (id: string) => setInfoProjectId(id),
     duplicate: (id: string) => latest.current.onDuplicateProject(id),
-    askDelete: (id: string) => setDeleteId(id)
+    askDelete: (id: string) => setDeleteId(id),
+    // PUB-2: Start issue N (free) makes the next issue and opens it in the studio.
+    startIssue: (from: string, n: number) => void latest.current.startIssue(from, n)
   }), []);
   const openContinue = (id: string, destination?: TaskDestination | null) => cardActions.open(id, destination ?? null);
 
@@ -557,6 +623,10 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 {comicWorkspace && onNavigate && <Button variant="outline" onClick={() => onNavigate('images')}>Create an image</Button>}
                 <Button variant={comicWorkspace ? 'outline' : 'default'} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
               </div>
+            )}
+            {/* PUB-3: a collection of the person's own comics (Collection, Magazine, Family shelf). Free; it opens its studio. */}
+            {!isCreating && comicWorkspace && projects.length > 0 && (
+              <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />
             )}
           </div>
 
@@ -754,7 +824,22 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
             )}
           </div>
 
-          {filteredProjects.length === 0 ? (
+          {(nextIssue.phase.kind === 'copying' || nextIssue.phase.kind === 'opening') && (
+            <NextIssueTransition n={nextIssue.phase.kind === 'opening' ? nextIssue.phase.started.n : issueN} faces={[]} step={nextIssue.phase.kind} kids={kidsWords} />
+          )}
+          {(nextIssue.phase.kind === 'error' || nextIssue.phase.kind === 'ready') && (
+            <p
+              role={nextIssue.phase.kind === 'error' ? 'alert' : 'status'}
+              data-part="next-issue-error"
+              className={cn('mb-4 flex flex-wrap items-center gap-2 text-[length:var(--ds-text-sm)]', nextIssue.phase.kind === 'error' ? TONE_TEXT.danger : 'text-[var(--ds-muted)]')}
+            >
+              {nextIssue.phase.message}
+              <Button type="button" variant="ghost" size="sm" onClick={nextIssue.reset}>
+                OK
+              </Button>
+            </p>
+          )}
+          {listedProjects.length === 0 ? (
             <EmptyState
               variant="inline"
               title="No comics match"
@@ -774,7 +859,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
           ) : (
             <ul role="list" aria-label="Your comics" className={MY_COMICS_GRID}>
               {displayedProjects.map((project, index) => {
-                const model = models.get(project.id);
+                const model = cardModels.get(project.id);
                 if (!model) return null;
                 return (
                   <li key={project.id} className="min-w-0">
@@ -789,7 +874,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
               <Button
                 variant="outline"
                 data-show-more=""
-                aria-label={`Show more comics, ${filteredProjects.length - visibleCount} more`}
+                aria-label={`Show more comics, ${listedProjects.length - visibleCount} more`}
                 onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
                 className="w-full max-w-xs"
               >
@@ -812,7 +897,12 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 variant="destructive"
                 onClick={() => {
                   const name = deleteTarget.name.trim() || 'Untitled comic';
-                  onDeleteProject(deleteTarget.id);
+                  const id = deleteTarget.id;
+                  const row = stages.rows.get(id);
+                  // PUB-2: a series lets its issues go (they stay in My comics) and an issue leaves its series first, so
+                  // no series page keeps a comic that is gone. Best effort: the comic is deleted either way.
+                  if (row?.set || row?.series) void leaveSeries(id).catch(() => undefined).finally(() => onDeleteProject(id));
+                  else onDeleteProject(id);
                   announce(`Deleted ${name}`);
                 }}
               >

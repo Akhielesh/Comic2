@@ -30,6 +30,7 @@ import { costFormat, useCostFormat } from '../conversation/cost';
 import { DOLLAR_CONTEXT } from '../../../services/costDisplay';
 import { useAction } from '../conversation/cards/useAction';
 import { CardShell, GhostButton } from '../conversation/ui';
+import { buyLinksAllowed, useAppBridge } from '../../../services/appBridge';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -159,6 +160,9 @@ export const CreditCardView: React.FC<CardProps<CreditCardData>> = ({ card, stud
   // Own-key amounts are the person's own money: dollars. The allowance's prices follow the viewer (governed: usage words).
   const viewerCost = useCostFormat(studio);
   const ownCost = useCostFormat({ byok: true });
+  // Inside the iOS app a top-up link shows only where its storefront allows buying on the web (the US, owner decision
+  // 27); the app opens it in the browser. On the web nothing changes.
+  const buyLinks = buyLinksAllowed(useAppBridge());
   const { run, isPending } = useAction(studio.act);
   const youngCreator = youngCreatorOf(studio.caps);
   const young = useMemo(() => !own && youngPersonIn(youngCreator, studio.doc), [own, youngCreator, studio.doc]);
@@ -168,7 +172,7 @@ export const CreditCardView: React.FC<CardProps<CreditCardData>> = ({ card, stud
   // Own key: one Top up per key that ran out of credit (a key with no image quota needs billing turned on, which its
   // provider page also is); named when there are two. The allowance has no self-serve top-up: ask support.
   const keys = own ? keysOf(card) : [];
-  const fundLinks = keys
+  const fundLinks = (buyLinks ? keys : [])
     .map((k) => ({ provider: k.provider, href: getProviderDef(k.provider)?.fundsUrl ?? null }))
     .filter((k): k is { provider: CreditKey['provider']; href: string } => !!k.href);
   const offer = card.reason === 'short' ? card.fits : card.rest;

@@ -16,6 +16,7 @@ import { cx } from '../conversation/ui';
 import type { ReaderShareProps } from './ReaderShare';
 import { readerShareTriggerClass } from './readerShareTrigger';
 import { ShareSheet } from './ShareSheet';
+import { OPEN_SHARE_EVENT, shareSectionOf, type ShareSheetSection } from './openShare';
 
 import { FOCUS_RING, STATUS_DOT, TONE_FILL } from '../../chat/studioDesign';
 export interface ShareTarget {
@@ -34,7 +35,7 @@ export interface ShareButtonProps {
   inMenu?: boolean;
 }
 
-export const OPEN_SHARE_EVENT = 'ds:open-share';
+export { OPEN_SHARE_EVENT, openShareSheet } from './openShare';
 
 /**
  * Where a comic is shared, in the words the header's Share button and the phone ⋯ menu's Share row both use: the state
@@ -52,11 +53,6 @@ export const shareStatus = (publication: ComicDoc['publication'] | undefined, be
 export const shareStatusWords = (publication: ComicDoc['publication'] | undefined, behind: boolean): string => {
   const { state, note } = shareStatus(publication, behind);
   return note ? `${state}, ${note}` : state;
-};
-
-/** Open the studio Share sheet from anywhere (a card, a chip, the reader tab). */
-export const openShareSheet = (): void => {
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(OPEN_SHARE_EVENT));
 };
 
 const buttonCls = (compact?: boolean) =>
@@ -123,7 +119,12 @@ const ReaderShareTarget: React.FC<{ target: ShareTarget; compact?: boolean }> = 
 
 export const ShareButton: React.FC<ShareButtonProps> = ({ studio, target, compact, inMenu }) => {
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  // The section an open request asked for (a board's Extras clip opens the sheet on its Extras row).
+  const [section, setSection] = useState<ShareSheetSection | undefined>();
+  const close = useCallback(() => {
+    setOpen(false);
+    setSection(undefined);
+  }, []);
   // Only a button that renders its sheet (the comic has loaded) answers an open request.
   const canOpen = useRef(false);
   canOpen.current = !!studio?.doc;
@@ -131,6 +132,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({ studio, target, compac
     if (!studio) return;
     const onOpen = (event: Event) => {
       if (!canOpen.current) return;
+      setSection(shareSectionOf(event));
       setOpen(true);
       // Answered: useStudio's open_share then leaves the board where it is and asks the Read tab for no second sheet.
       event.preventDefault();
@@ -156,7 +158,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({ studio, target, compac
           {dot && <span aria-hidden className={cx('absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', dot)} />}
         </button>
       )}
-      <ShareSheet studio={studio} open={open} onClose={close} />
+      <ShareSheet studio={studio} open={open} onClose={close} {...(section ? { start: section } : {})} />
     </>
   );
 };

@@ -380,8 +380,8 @@ Pins wait in the Redraw tray until they are drawn; where guide pictures are on, 
   balloon (the lettering's own drawn outline, the one on top) drops no pin: the editor goes back to the lettering with
   that balloon picked and its editor open, since its words, size and place change there for free.
 - Anywhere else on the art, a 500 ms hold that neither moves nor loses the gesture to a pan or a pinch drops one with
-  fn-feel's lift (`feel('lift')`: the tick where vibration is allowed). A hold that starts on a balloon is the balloon's
-  own (its menu). Right-click on the art offers "Pin a change here".
+  fn-feel's lift (`feel('lift')`: the tick where vibration is allowed, the app's own tick inside the iOS app). A hold
+  that starts on a balloon is the balloon's own (its menu). Right-click on the art offers "Pin a change here".
 - "Pin a spot" in the tools drops one in the middle of the page and focuses it, for the keyboard: the arrow keys move a
   pin (Shift: further), + and − resize it, Delete removes it, Enter opens its words. Each pin is a button a screen
   reader hears as "Pin 1, panel 2: make the hat red".
@@ -501,8 +501,6 @@ a balloon opens it, the fourth pin's words, Draw it through the client's caps), 
   drawing the pins point at. Pins wait for their fix; VIS-4 adds the pose guide to page renders.
 - Telling who is under a pin from the drawing: the page check returns head marks, not people's outlines, so "on a
   person" means a drawn head inside the circle.
-- The iPhone app's `haptics.play`: the hold uses fn-feel's `feel('lift')`; it will go through the bridge when the app
-  shell lands (IOS-1 is not in this base).
 - Bringing pins back with "Back to the earlier take" after a pinned fix: they were drawn; the earlier take is in History.
 
 ## 13. Show it with a drawing: the pose figure and pose drawings (VIS-4)
@@ -617,6 +615,5 @@ sheet's scrolling column), a one-finger hand drag keeps the arm's length and nev
 two fingers twist with the second on the paper or on a joint, a finger after a pen never drags).
 
 **Left out, and why.** The sheet does not force the Panel sheet's full detent: the pose sheet is its own full-screen dialog on phones.
-The iPhone app's `haptics.play` (not in this base): the sheet's Use plays fn-feel's commit moment, the place to route it.
 A 3D mannequin, and photos of real people as pose guides (likeness).
 

@@ -22,8 +22,9 @@
 
 import crypto from 'node:crypto';
 import { mapAssetRefs, newId, pageSourcePaths, versionsOf, type AssetRef, type Card, type ComicDoc, type Msg, type Page, type RenderState, type SafetyBlocker } from '../../../../shared/comic/doc.js';
+import { extrasOf } from '../../../../shared/comic/release/extras.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { editionReadiness } from '../../../../shared/comic/i18n.js';
+import { editionReadiness, localizeDoc } from '../../../../shared/comic/i18n.js';
 import { sameLanguage } from '../../../../shared/comic/languages.js';
 import { languageName } from '../../../../shared/appLanguage.js';
 import {
@@ -51,7 +52,15 @@ import { StudioError, type AssetStore, type StudioContext, type StudioErrorCode 
 import type { CastAudioPlan, CastCropPlan, PublicationRow, SnapshotPlan, StatsRow } from './index.js';
 import { cropToWebp, decodeImageDataUrl } from '../assets.js';
 import { newAssetKey, newSlug } from './ids.js';
-import { ogHash, renderOgCard, dominantColor, type OgRenderInput } from './ogImage.js';
+import { ogHash, renderOgCard, dominantColor, ratingMeta, scriptsCovered, type OgRenderInput } from './ogImage.js';
+import { renderTemplateCard, sourceKey, templateOgHash } from './ogTemplates.js';
+import { releaseCardOf } from '../../../../shared/comic/release/card.js';
+import { isSetDoc } from '../../../../shared/comic/release/set.js';
+import { cardLayout, type CardSource } from '../../../../shared/comic/release/cardLayout.js';
+import { cardInputOf, cardMeta, cardTemplateReady } from '../../../../shared/comic/release/cardInput.js';
+import { checkReleaseAt, isUnreleased, readReleaseAt, safeZone } from '../../../../shared/comic/release/schedule.js';
+import { buildTeaserOg, teaserPathsOf, type TeaserCards } from './teaser.js';
+import { estimateMeasure } from '../../../../shared/comic/lettering/layout.js';
 import {
   buildShareCard,
   buildSnapshot,
@@ -69,6 +78,7 @@ import {
   ogPath,
   OG_PATH_RE,
   planSnapshot,
+  leftOutExtrasOf,
   snapshotPaths,
   withServerVariants
 } from './snapshot.js';
@@ -84,6 +94,8 @@ export interface PublicationDeps {
   /** Public object URL of a pub/ path (Supabase public bucket). */
   publicUrl: (path: string) => string;
   renderOg: (input: OgRenderInput) => Promise<{ jpeg: Buffer; w: 1200; h: 630; themeColor: string }>;
+  /** PUB-5: paints a template plan (the teaser card); renderTemplateCard by default. */
+  renderCard: typeof renderTemplateCard;
   newSlug: () => string;
   newAssetKey: () => string;
   /**
@@ -117,6 +129,7 @@ const deps = (): PublicationDeps => ({
   now: overrides.now || (() => Date.now()),
   publicUrl: overrides.publicUrl || ((p) => publicObjectUrl(p)),
   renderOg: overrides.renderOg || renderOgCard,
+  renderCard: overrides.renderCard || renderTemplateCard,
   newSlug: overrides.newSlug || newSlug,
   newAssetKey: overrides.newAssetKey || newAssetKey,
   assets: overrides.assets || defaultAssets
@@ -138,7 +151,7 @@ export function configurePublication(next: Partial<PublicationDeps>): () => void
  * not run is 'NOT_AVAILABLE' (contract §12.6: needs_check → 503 NOT_AVAILABLE, which the client
  * treats as retryable); 'SAFETY_UNAVAILABLE' is kept only so older callers still type-check.
  */
-export type PublishErrorReason = 'BAD_REQUEST' | 'NOT_FOUND' | 'NOT_READY' | 'SAFETY_BLOCKED' | 'LANG_INCOMPLETE' | 'CONFLICT' | 'NOT_AVAILABLE' | 'SAFETY_UNAVAILABLE' | 'FORBIDDEN';
+export type PublishErrorReason = 'BAD_REQUEST' | 'NOT_FOUND' | 'NOT_READY' | 'SAFETY_BLOCKED' | 'LANG_INCOMPLETE' | 'CONFLICT' | 'NOT_AVAILABLE' | 'SAFETY_UNAVAILABLE' | 'FORBIDDEN' | 'HANDMADE';
 
 /** A StudioError that carries the public API code and machine-readable details. */
 export class PublishError extends StudioError {
@@ -158,8 +171,8 @@ const notFound = (message = "This comic isn't published.") => new PublishError('
 
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const MAX_LANGUAGES = 12;
-const REQUEST_KEYS = new Set(['visibility', 'languages', 'defaultLang', 'startPage', 'allowDownload', 'allowEmbed', 'showCreator', 'excludePageIds']);
-const PATCH_KEYS = new Set(['visibility', 'defaultLang', 'startPage', 'allowDownload', 'allowEmbed', 'showCreator']);
+const REQUEST_KEYS = new Set(['visibility', 'languages', 'defaultLang', 'startPage', 'allowDownload', 'allowEmbed', 'showCreator', 'excludePageIds', 'fromCollection', 'releaseAt', 'releaseTz']);
+const PATCH_KEYS = new Set(['visibility', 'defaultLang', 'startPage', 'allowDownload', 'allowEmbed', 'showCreator', 'releaseAt', 'releaseTz']);
 const PAGE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -174,14 +187,28 @@ const optStartPage = (v: unknown): number | null | undefined => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 500) throw badRequest('“startPage” must be a page number from 1 to 500.');
   return v;
 };
+/** PUB-5: a release time (null = release now), five minutes to sixty days ahead of `now`. */
+const optReleaseAt = (v: unknown, now: number, allowNull: boolean): number | null | undefined => {
+  if (v === undefined) return undefined;
+  if (v === null && allowNull) return null;
+  const why = checkReleaseAt(v, now);
+  if (why) throw badRequest(why);
+  return Math.round(v as number);
+};
+/** PUB-5: the person's IANA zone ("Europe/London"); one the runtime doesn't know is refused. */
+const optZone = (v: unknown): string | undefined => {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || safeZone(v) !== v) throw badRequest('“releaseTz” must be a time zone like “Europe/London”.');
+  return v;
+};
 const optLang = (v: unknown, key: string): string | undefined => {
   if (v === undefined) return undefined;
   if (typeof v !== 'string' || !LANG_RE.test(v)) throw badRequest(`“${key}” must be a language code like “en” or “hi”.`);
   return v;
 };
 
-/** Validate a PublishRequest body (unknown keys → 400). */
-export function parsePublishRequest(body: unknown): PublishRequest {
+/** Validate a PublishRequest body (unknown keys → 400). `now` checks a release time's bounds. */
+export function parsePublishRequest(body: unknown, now = Date.now()): PublishRequest {
   if (!isRecord(body)) throw badRequest('Send a publish request.');
   for (const key of Object.keys(body)) if (!REQUEST_KEYS.has(key)) throw badRequest(`Unknown field “${key.slice(0, 40)}”.`);
   if (body.visibility !== 'unlisted' && body.visibility !== 'public') throw badRequest('Choose who can see it: “unlisted” or “public”.');
@@ -211,11 +238,19 @@ export function parsePublishRequest(body: unknown): PublishRequest {
     }
     req.excludePageIds = [...new Set(body.excludePageIds as string[])];
   }
+  if (optBool(body.fromCollection, 'fromCollection')) req.fromCollection = true;
+  const releaseAt = optReleaseAt(body.releaseAt, now, true);
+  if (releaseAt !== undefined) req.releaseAt = releaseAt;
+  const releaseTz = optZone(body.releaseTz);
+  if (releaseTz) req.releaseTz = releaseTz;
   return req;
 }
 
-/** Validate a settings patch (no languages or content; unknown keys → 400). */
-export function parseSettingsPatch(body: unknown): PublicationSettingsPatch {
+/** A collection's "Publish N stories first" never publishes a handmade book: its Share sheet asks about the name first. */
+export const HANDMADE_FROM_COLLECTION = 'A handmade book is published from its own Share sheet, which asks about the artist’s name first.';
+
+/** Validate a settings patch (no languages or content; unknown keys → 400). `now` checks a new release time. */
+export function parseSettingsPatch(body: unknown, now = Date.now()): PublicationSettingsPatch {
   if (!isRecord(body)) throw badRequest('Send the settings to change.');
   for (const key of Object.keys(body)) if (!PATCH_KEYS.has(key)) throw badRequest(`Unknown field “${key.slice(0, 40)}”.`);
   const patch: PublicationSettingsPatch = {};
@@ -231,9 +266,28 @@ export function parseSettingsPatch(body: unknown): PublicationSettingsPatch {
     const v = optBool(body[key], key);
     if (v !== undefined) patch[key] = v;
   }
+  // PUB-5: Change moves a scheduled release (Release now is a publish with releaseAt null; Cancel unpublishes).
+  const releaseAt = optReleaseAt(body.releaseAt, now, false);
+  if (typeof releaseAt === 'number') patch.releaseAt = releaseAt;
+  const releaseTz = optZone(body.releaseTz);
   if (!Object.keys(patch).length) throw badRequest('Nothing to change.');
+  if (releaseTz) patch.releaseTz = releaseTz;
   return patch;
 }
+
+/** PUB-5: scheduling needs the release column (caps.releaseScheduling); without it a time is refused, never ignored. */
+export const SCHEDULING_OFF = 'Scheduling isn’t switched on yet, so nothing was published. Publish it now, or try again later.';
+export const ALREADY_OUT = 'It’s already out, so its release time can’t change.';
+const refuseSchedulingOff = (ctx: StudioContext) => {
+  if (!ctx.caps?.releaseScheduling) throw new PublishError('CONFLICT', SCHEDULING_OFF, { status: 409, code: 'CONFLICT' });
+};
+/** A live card's release time, while it is still ahead of `now`. */
+export const futureReleaseOf = (card: unknown, now: number): number | undefined => {
+  const at = readReleaseAt((card as { releaseAt?: unknown } | null | undefined)?.releaseAt);
+  return at !== undefined && at > now ? at : undefined;
+};
+/** The owner's zone kept with a schedule (server-only: safety is never public), else UTC. */
+const releaseZoneOf = (safety: Record<string, unknown> | undefined, asked?: string): string => safeZone(asked ?? safety?.releaseTz ?? 'UTC');
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -331,8 +385,11 @@ const previewPathOf = (live?: AssetRef): string | undefined => {
   return ((asset.variants || []).find((v) => v.w === 1080) || (asset.variants || []).slice(-1)[0] || asset).path;
 };
 
-const pubPathsOfCard = (card: ShareCard | Record<string, never> | undefined): string[] =>
-  isRecord(card) && isRecord((card as unknown as ShareCard).og) ? Object.values((card as unknown as ShareCard).og).map((o) => o?.path).filter((p): p is string => typeof p === 'string') : [];
+const pubPathsOfCard = (card: ShareCard | Record<string, never> | undefined): string[] => [
+  ...(isRecord(card) && isRecord((card as unknown as ShareCard).og) ? Object.values((card as unknown as ShareCard).og).map((o) => o?.path).filter((p): p is string => typeof p === 'string') : []),
+  // PUB-5: a scheduled link's teaser cards live under the same key (a new link copies them; an update cleans them up).
+  ...teaserPathsOf(card)
+];
 
 const mirrorOf = (row: PublicationRow): PublicationMirror | null =>
   isLiveish(row)
@@ -342,7 +399,15 @@ const mirrorOf = (row: PublicationRow): PublicationMirror | null =>
         slug: row.slug,
         publishedRev: row.publishedRev,
         publishedAt: row.publishedAt ?? row.updatedAt ?? 0,
-        languages: [...row.languages]
+        languages: [...row.languages],
+        // PUB-5: the release time, while the card carries one (the Director's summary and My comics read it), and the
+        // owner's zone it was set in (the Director says the time back their way).
+        ...(readReleaseAt((row.card as ShareCard | undefined)?.releaseAt) !== undefined
+          ? {
+              releaseAt: readReleaseAt((row.card as ShareCard).releaseAt),
+              ...(typeof row.safety?.releaseTz === 'string' && safeZone(row.safety.releaseTz) === row.safety.releaseTz ? { releaseTz: row.safety.releaseTz } : {})
+            }
+          : {})
       }
     : null;
 
@@ -425,6 +490,7 @@ const withSource = (source: string, requested: readonly string[]): string[] => [
 
 /** Live readiness from the doc (no network, no spend): drives the sheet and the publish card. */
 export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: PublishRequest): Promise<PublishReadiness> {
+  if (isSetDoc(doc)) return (await import('../sets/refresh.js')).seriesReadiness(ctx, doc, req);
   const rating = ratingOf(ctx, doc);
   const exclude = new Set(req?.excludePageIds || []);
   const pages = (doc.pages || []).filter((p) => !exclude.has(p.id));
@@ -470,6 +536,8 @@ export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: Publ
   const safetyStatus: PublishReadiness['safety']['status'] = blockedPages.length ? 'blocked' : unchecked ? 'needs_check' : 'cleared';
   // PD-5: pictures publishing will leave out are listed (never a blocker), so nobody is surprised by the published page.
   const leftOutPictures = leftOutPicturesOf(doc, drawn, rating);
+  // PUB-4: Extras pictures that can't go out at this rating (never a blocker; the Extras row says so).
+  const leftOutExtras = leftOutExtrasOf(doc, rating);
   return {
     ok: drawn.length > 0 && missing.length === 0 && stalePages.length === 0 && safetyStatus !== 'blocked' && languages.every((l) => !l.requested || l.publishable),
     drawnPages: drawn.length,
@@ -478,7 +546,8 @@ export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: Publ
     stalePages,
     safety: { status: safetyStatus, blockedPages, reasons: [...reasons] },
     languages,
-    ...(leftOutPictures.length ? { leftOutPictures } : {})
+    ...(leftOutPictures.length ? { leftOutPictures } : {}),
+    ...(leftOutExtras ? { leftOutExtras } : {})
   };
 }
 
@@ -538,6 +607,12 @@ async function buildView(ctx: StudioContext, doc: ComicDoc, row: PublicationRow 
       if (Number.isInteger(card.pageCount) && card.pageCount > 0) view.card.pageCount = card.pageCount;
       // A suspended link's copies are taken down: no broken cover either.
       if (row.status === 'live' && typeof card.coverUrl === 'string' && /^https:\/\//.test(card.coverUrl)) view.card.coverUrl = card.coverUrl;
+      // PUB-5: a scheduled link: when it comes out, and whether that time has passed (readers then get the comic).
+      const releaseAt = readReleaseAt(card.releaseAt);
+      if (releaseAt !== undefined) {
+        view.releaseAt = releaseAt;
+        view.released = releaseAt <= d.now();
+      }
     }
     // The consented exclusions that still apply, so an Update from the sheet can resend them (a blocked
     // verdict stays blocked). Only pages publishing would still refuse: blocked now (readiness is computed
@@ -570,7 +645,14 @@ async function buildView(ctx: StudioContext, doc: ComicDoc, row: PublicationRow 
 /** GET /publication: the owner's view (readiness computed live; stats for the last 14 days). */
 export async function getPublicationView(ctx: StudioContext): Promise<PublicationOwnerView> {
   const row = await deps().store.get(ctx.projectId, ctx.userId);
-  return buildView(ctx, ctx.session.doc, row, { stats: true });
+  const view = await buildView(ctx, ctx.session.doc, row, { stats: true });
+  // PUB-5: an issue's When step offers its series' usual day first (one owner-scoped read of the series, only while
+  // scheduling is on and the comic is an issue).
+  if (ctx.caps?.releaseScheduling && !isSetDoc(ctx.session.doc) && ctx.session.doc.memberOf?.some((p) => p.kind === 'series')) {
+    const rhythm = await (await import('../sets/refresh.js')).seriesRhythmOf(ctx.session.doc, ctx.userId);
+    if (rhythm) view.seriesRhythm = rhythm;
+  }
+  return view;
 }
 
 // ── Gate interpretation ──────────────────────────────────────────────────────
@@ -750,6 +832,29 @@ async function cutCastCrops(
   return { plan: Object.keys(made).length ? { ...rest, castCrops: made } : rest, written };
 }
 
+/**
+ * PUB-4: copy the planned Extras pictures into pub/ (best-effort: a copy that fails drops that picture from the Extras,
+ * never the publish). A copy the previous snapshot already holds (same picture, so the same pub/ name) is reused.
+ */
+async function copyExtras(ctx: StudioContext, plan: SnapshotPlan, have: Set<string>): Promise<{ plan: SnapshotPlan; written: string[] }> {
+  const ex = plan.extras;
+  if (!ex || (!ex.covers.length && !ex.sketches.length)) return { plan, written: [] };
+  const written: string[] = [];
+  const failed = new Set<string>();
+  await mapLimit([...ex.covers, ...ex.sketches], 4, async (c) => {
+    if (have.has(c.dst)) return;
+    try {
+      await ctx.assets.copyObject(c.src, c.dst);
+      written.push(c.dst);
+    } catch (err) {
+      failed.add(c.src);
+      logger.warn('comic_publish_extra_copy_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  });
+  if (!failed.size) return { plan, written };
+  return { plan: { ...plan, extras: { ...ex, covers: ex.covers.filter((c) => !failed.has(c.src)), sketches: ex.sketches.filter((c) => !failed.has(c.src)) } }, written };
+}
+
 /** Give assets without downscales their 480/1080 variants (P1-STORAGE), best-effort. */
 async function withVariants(ctx: StudioContext, doc: ComicDoc, pageIds: string[], includeCover: boolean): Promise<ComicDoc> {
   const want = new Set(pageIds);
@@ -792,7 +897,28 @@ async function buildOg(
   const source = localizedText(doc, doc.format.language, pageCount);
   let coverBuf: Buffer | null | undefined;
   let themeColor = previous?.themeColor;
+  // PUB-1: the person's card design. 'cover' (and every comic that never designed one) is today's card, untouched below.
+  const design = releaseCardOf(doc);
+  // The card pictures only published pages (never one left out of this publication).
+  const published = new Set(plan.pageIds);
+  const pubDoc: ComicDoc = { ...doc, pages: doc.pages.filter((p) => published.has(p.id)) };
+  const useTemplate = design.template !== 'cover' && cardTemplateReady(pubDoc, design.template).ok;
+  // Each picture a designed card uses is read once for the whole publish, however many languages it is drawn in.
+  const pictureReads = new Map<string, Promise<Buffer | null>>();
   for (const lang of languages) {
+    if (useTemplate) {
+      try {
+        if (coverBuf === undefined) coverBuf = await bufferOf(ctx, coverPath);
+        if (!themeColor) themeColor = await dominantColor(coverBuf);
+        const entry = await buildTemplateOg(ctx, { doc: pubDoc, lang, source, pageCount, rating, themeColor, hasCover: !!coverAsset, coverPath, coverBuf, assetKey: plan.assetKey, previous: previous?.og?.[lang]?.path, kind, pictureReads });
+        if (entry.written) written.push(entry.path);
+        og[lang] = { path: entry.path, w: 1200, h: 630, alt: entry.alt };
+        continue;
+      } catch (err) {
+        // The designed card is a nicety too: fall back to the Cover card for this language.
+        logger.warn('comic_og_template_failed', { projectId: ctx.projectId, lang, template: design.template, message: (err as Error)?.message });
+      }
+    }
     const text = localizedText(doc, lang, pageCount);
     const base = { title: text.title, subtitle: text.description, kindLabel: kind, pageCount, lang, showMark: true as const, languagesLabel: langsLabel, fallbackTitle: source.title, ...(rating ? { rating } : {}) };
     const hash = ogHash({ ...base, coverPath });
@@ -816,6 +942,107 @@ async function buildOg(
     }
   }
   return { og, ...(themeColor ? { themeColor } : {}), written };
+}
+
+/**
+ * PUB-1: one language's designed card (Poster, Panel, Quote, Issue, Peek inside). The plan is the shared cardLayout the
+ * Publish sheet previews; its pictures are the published cover and parts of published pages, read before the render
+ * takes its sharp slot. The file name hashes the plan and the picture paths, so an unchanged card is reused.
+ */
+async function buildTemplateOg(
+  ctx: StudioContext,
+  a: {
+    doc: ComicDoc;
+    lang: string;
+    source: { title: string };
+    pageCount: number;
+    rating?: ContentRating;
+    themeColor?: string;
+    hasCover: boolean;
+    coverPath?: string;
+    coverBuf: Buffer | null;
+    assetKey: string;
+    previous?: string;
+    kind: string;
+    /** The publish's picture reads by path, shared by every language's card. */
+    pictureReads: Map<string, Promise<Buffer | null>>;
+  }
+): Promise<{ path: string; alt: string; written: boolean }> {
+  const text = localizedText(a.doc, a.lang, a.pageCount);
+  // A script the vendored faces cannot draw (CJK) is drawn in the source language, as on the Cover card.
+  const drawable = scriptsCovered(text.title);
+  const title = drawable ? text.title : a.source.title;
+  const lang = drawable ? a.lang : a.doc.format.language;
+  const chip = ratingMeta(a.rating);
+  const words = { title, meta: cardMeta(a.doc, a.pageCount), ...(chip ? { chip } : {}), lang, ...(a.themeColor ? { themeColor: a.themeColor } : {}), hasCover: a.hasCover };
+  // The Quote design quotes the edition's own words; a line the vendored faces cannot draw falls back to the original's.
+  const localized = cardInputOf(lang === a.doc.format.language ? a.doc : localizeDoc(a.doc, lang), words);
+  const input = localized.quote && !scriptsCovered(localized.quote.text) ? cardInputOf(a.doc, words) : localized;
+  const plan = cardLayout(input, estimateMeasure);
+  const sources = new Map<string, CardSource>();
+  for (const img of plan.images) sources.set(sourceKey(img.src), img.src);
+  const paths: Record<string, string> = {};
+  for (const [key, src] of sources) {
+    const path = src.kind === 'cover' ? a.coverPath : previewPathOf(a.doc.pages.find((p) => p.id === src.pageId)?.render.asset);
+    if (path) paths[key] = path;
+  }
+  const path = ogPath(a.assetKey, a.lang, templateOgHash(plan, paths));
+  const of = `${text.title}, a ${a.kind.toLowerCase()}`;
+  const alt = cleanText(
+    input.template === 'quote' && input.quote
+      ? `“${input.quote.text}”, a line from ${of}`
+      : input.template === 'peek'
+        ? `Three pictures from ${of}`
+        : input.hero?.kind === 'page'
+          ? `A picture from ${of}`
+          : `Cover of ${of}`,
+    200
+  );
+  if (a.previous === path) return { path, alt, written: false };
+  const pictures = new Map<string, Buffer | null>();
+  for (const [key, p] of Object.entries(paths)) {
+    if (key === 'cover' && p === a.coverPath) {
+      pictures.set(key, a.coverBuf);
+      continue;
+    }
+    let read = a.pictureReads.get(p);
+    if (!read) a.pictureReads.set(p, (read = bufferOf(ctx, p)));
+    pictures.set(key, await read);
+  }
+  const out = await renderTemplateCard(plan, pictures);
+  await ctx.assets.putObject(path, out.jpeg, 'image/jpeg', '31536000');
+  return { path, alt, written: true };
+}
+
+/**
+ * PUB-5: a scheduled link's teaser cards, from what readers get: the frozen card's own titles (per language), the
+ * published cover copy and the snapshot's title look. Used by a publish and by a moved release (no live doc involved).
+ */
+async function teaserFor(
+  ctx: StudioContext,
+  a: { card: ShareCard; snapshot: ComicDoc; languages: string[]; rating?: ContentRating; assetKey: string; releaseAt: number; tz: string; meta?: string; previous?: TeaserCards }
+): Promise<{ ogTeaser: TeaserCards; written: string[] }> {
+  const coverPath = coverUrlPath(a.snapshot) ?? undefined;
+  const source = a.snapshot.format?.language || a.languages[0] || 'en';
+  return buildTeaserOg({
+    languages: a.languages,
+    titleFor: (lang) => a.card.i18n?.[lang]?.title || a.card.title,
+    sourceLang: source,
+    sourceTitle: a.card.i18n?.[source]?.title || a.card.title,
+    preset: a.snapshot.cover?.titleStyle?.preset,
+    meta: a.meta ?? cardMeta(a.snapshot, a.card.pageCount || a.snapshot.pages?.length || 0),
+    ...(a.rating ? { rating: a.rating } : {}),
+    releaseAt: a.releaseAt,
+    tz: a.tz,
+    assetKey: a.assetKey,
+    ...(a.card.themeColor ? { themeColor: a.card.themeColor } : {}),
+    ...(coverPath ? { coverPath } : {}),
+    readCover: async () => (coverPath ? bufferOf(ctx, coverPath) : null),
+    ...(a.previous ? { previous: a.previous } : {}),
+    put: (path, jpeg) => ctx.assets.putObject(path, jpeg, 'image/jpeg', '31536000'),
+    render: deps().renderCard,
+    projectId: ctx.projectId
+  });
 }
 
 const HELD_MESSAGE = 'This comic is paused by DreamStream moderation, so it can’t be published right now. You can still read and edit it.';
@@ -865,7 +1092,17 @@ async function refuseIfHeldMeanwhile(ctx: StudioContext, row: PublicationRow, al
 
 /** Publish or update. Throws PublishError with an honest message on every refusal; nothing changes on a refusal. */
 export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
-  const req = parsePublishRequest(rawReq);
+  if (isSetDoc(ctx.session.doc)) return (await seriesPublisher())(ctx, rawReq);
+  const outcome = await publishComic(ctx, rawReq);
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return outcome;
+}
+
+async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise<PublishOutcome> {
+  const req = parsePublishRequest(rawReq, deps().now());
+  // Refused before the budget is taken: nothing was published, so nothing counts.
+  if (req.fromCollection && ctx.session.doc.handmade) throw new PublishError('HANDMADE', HANDMADE_FROM_COLLECTION, { status: 409, code: 'CONFLICT' });
+  if (typeof req.releaseAt === 'number') refuseSchedulingOff(ctx);
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
     const d = deps();
@@ -886,6 +1123,18 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     // A row suspended by a moderation hold (now lifted) keeps its link, but its pub/ copies may have
     // been taken down (removePublicationObjects): everything is copied again under a fresh key.
     const fresh = !live || live.status === 'suspended';
+    // PUB-5: when readers get it. A time asked for schedules it; null releases it now; none keeps a schedule that is still
+    // ahead (an Update after scheduling stays scheduled). The gate below runs now, at schedule time: nothing runs at release.
+    const keptRelease = futureReleaseOf(live?.card, d.now());
+    // A time is for a link that is not out yet (a first publish, or one still scheduled): a comic readers already have
+    // never turns back into a Coming soon page (the settings patch refuses the same move).
+    if (typeof req.releaseAt === 'number' && live && live.status !== 'suspended' && keptRelease === undefined) {
+      throw new PublishError('CONFLICT', ALREADY_OUT, { status: 409, code: 'CONFLICT' });
+    }
+    const releaseAt = typeof req.releaseAt === 'number' ? req.releaseAt : req.releaseAt === null ? undefined : keptRelease;
+    const releaseTz = releaseZoneOf(existing?.safety, req.releaseTz);
+    // The release column is written whenever a schedule is set or may need clearing (never named otherwise).
+    const hadRelease = readReleaseAt((existing?.card as ShareCard | undefined)?.releaseAt) !== undefined;
 
     // Languages: the source is always published, first (i18n.md §11.1: readers always get the original;
     // sharing.md: languages[0] is the source), then each requested edition must be publishable.
@@ -934,7 +1183,13 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     // shared publishableText(), which covers every author text the snapshot publishes (titles,
     // logline, tagline, cast names, lines, chapter titles, blurb, credits, dedication, style name
     // and the published translations), so no helper doc is needed.
-    const gate = await d.gate(ctx, doc, { pageIds: candidates.map((p) => p.id), includeCover: wantCover, languages });
+    // PUB-4: the Extras pictures are checked in the same gate (never a blocker: one that does not pass is left out).
+    const extrasAssets = doc.release?.extras?.on ? (() => {
+      const ex = extrasOf(doc);
+      return ex ? [...ex.covers, ...ex.sketches].map((c) => c.asset).filter((a) => isServerArt(a) && a.source !== 'upload') : [];
+    })() : [];
+    const gate = await d.gate(ctx, doc, { pageIds: candidates.map((p) => p.id), includeCover: wantCover, languages, ...(extrasAssets.length ? { extras: extrasAssets } : {}) });
+    const extrasCleared = new Set(Object.entries(gate.extras ?? {}).filter(([, s]) => s === 'pass').map(([p]) => p));
     const decision = interpretGate(doc, gate, candidates.map((p) => p.id), wantCover, exclude);
     // The rating the gate verified this snapshot under, frozen with the row (unknown → none).
     const rating = isContentRating(gate.rating) ? gate.rating : undefined;
@@ -947,14 +1202,16 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     // Frame and overlay pictures go out only when they pass the rating the gate verified (else the doc's own rating).
     // Readers hear the cast (TR-1): the owner's switch, with the cast Table read on (the kill switch off sends no audio).
     const castAudio = prepared.reader?.castAudio === true && tableReadOn(ctx.caps);
-    const basePlan = planSnapshot(prepared, { assetKey, pageIds: decision.pageIds, includeCover: decision.includeCover, languages, defaultLang, ...(rating ? { rating } : {}), castAudio });
+    const basePlan = planSnapshot(prepared, { assetKey, pageIds: decision.pageIds, includeCover: decision.includeCover, languages, defaultLang, ...(rating ? { rating } : {}), extrasCleared, castAudio });
     const prevSnapshotPaths = live?.snapshot ? snapshotPaths(live.snapshot) : [];
     const prevOg = live ? pubPathsOfCard(live.card) : [];
     const have = new Set(fresh ? [] : prevSnapshotPaths);
     const { plan: pagesPlan, copied } = await copyPlanned(ctx, basePlan, have);
     const { plan: croppedPlan, written: cropsWritten } = await cutCastCrops(ctx, pagesPlan, have, fresh ? new Map() : publishedCropSizes(live?.snapshot));
     copied.push(...cropsWritten);
-    const { plan: copiedPlan, copied: audioCopied } = await copyCastAudio(ctx, croppedPlan, have);
+    const { plan: extrasPlan, written: extrasWritten } = await copyExtras(ctx, croppedPlan, have);
+    copied.push(...extrasWritten);
+    const { plan: copiedPlan, copied: audioCopied } = await copyCastAudio(ctx, extrasPlan, have);
     copied.push(...audioCopied);
     const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev };
     const snapshot = buildSnapshot(prepared, plan);
@@ -965,6 +1222,12 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     const showCreator = youngCreatorOf(ctx.caps) ? false : req.showCreator ?? existing?.showCreator ?? PUBLISH_DEFAULTS.showCreator;
     const creator = showCreator ? await d.store.publicUsername(ctx.userId) : undefined;
     const card = buildShareCard({ doc: prepared, snapshot, languages, publicUrl: d.publicUrl, og, ...(themeColor ? { themeColor } : {}), ...(creator ? { creator } : {}) });
+    // PUB-5: a scheduled link previews with its teaser card until it is out.
+    const teaser = releaseAt !== undefined ? await teaserFor(ctx, { card, snapshot, languages, ...(rating ? { rating } : {}), assetKey, releaseAt, tz: releaseTz, ...(previousCard?.ogTeaser ? { previous: previousCard.ogTeaser } : {}) }) : null;
+    if (releaseAt !== undefined) {
+      card.releaseAt = releaseAt;
+      if (teaser && Object.keys(teaser.ogTeaser).length) card.ogTeaser = teaser.ogTeaser;
+    }
 
     const startPage = req.startPage !== undefined ? req.startPage : live?.startPage ?? null;
     const row: PublicationRow = {
@@ -991,12 +1254,15 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
         ...(rating ? { rating } : {}),
         checkedHash: gate.checkedHash,
         excludedPageIds: [...exclude].filter((id) => doc.pages.some((p) => p.id === id)),
-        contentHash: contentFingerprint(doc, languages)
+        contentHash: contentFingerprint(doc, languages),
+        // PUB-5: the owner's zone for the teaser's words (server-only: the RPCs expose safety.rating alone).
+        ...(releaseAt !== undefined ? { releaseTz } : {})
       },
       firstPublishedAt: existing?.firstPublishedAt ?? now,
       publishedAt: now,
       unpublishedAt: null,
-      updatedAt: now
+      updatedAt: now,
+      ...(releaseAt !== undefined ? { releaseAt } : hadRelease || ctx.caps?.releaseScheduling ? { releaseAt: null } : {})
     };
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -1010,7 +1276,7 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
       }
     } catch (err) {
       // Nothing went live: remove what this attempt copied/wrote (a brand-new key only owns them).
-      const mine = [...copied, ...written];
+      const mine = [...copied, ...written, ...(teaser?.written ?? [])];
       if (mine.length) await ctx.assets.remove(mine).catch(() => undefined);
       throw err;
     }
@@ -1021,7 +1287,7 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     await ctx.session.flush().catch(() => undefined);
     const publicCover = coverUrlPath(snapshot);
     try {
-      await d.store.mirrorProject({ projectId: ctx.projectId, userId: ctx.userId, isPublic: row.visibility === 'public', shareSlug: row.slug, publicCover, publishedAt: now, listing: listingOf(snapshot), contentRating: rating ?? null });
+      await d.store.mirrorProject({ projectId: ctx.projectId, userId: ctx.userId, isPublic: row.visibility === 'public', shareSlug: row.slug, publicCover, publishedAt: now, listing: listingOf(snapshot), contentRating: rating ?? null, releaseAt: releaseAt ?? null });
     } catch (err) {
       logger.warn('comic_publication_mirror_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
@@ -1038,7 +1304,7 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
 
     const ops = mirrorOps(ctx.session.doc, row);
     if (ops.length) ctx.session.commit(ops, { origin: 'job', label: 'Publish' });
-    logger.info('comic_published', { projectId: ctx.projectId, visibility: row.visibility, pages: snapshot.pages.length, languages: languages.length, update: !!live });
+    logger.info('comic_published', { projectId: ctx.projectId, visibility: row.visibility, pages: snapshot.pages.length, languages: languages.length, update: !!live, scheduled: releaseAt !== undefined });
     void maybeSweepOrphans(ctx.assets);
     return { view: await buildView(ctx, ctx.session.doc, row, { stats: false }), blockers: decision.blockers, firstTime: !live };
   });
@@ -1102,7 +1368,32 @@ function publishedArtDoc(doc: ComicDoc, row: PublicationRow & { assetKey: string
 }
 
 export async function updatePublication(ctx: StudioContext, rawPatch: PublicationSettingsPatch): Promise<PublicationOwnerView> {
-  const patch = parseSettingsPatch(rawPatch);
+  if (isSetDoc(ctx.session.doc)) {
+    // A series page has no snapshot pages to re-point: a settings change republishes it with the new settings.
+    const patch = parseSettingsPatch(rawPatch, deps().now());
+    const row = await deps().store.get(ctx.projectId, ctx.userId);
+    if (!row || !isLiveish(row)) throw notFound();
+    // PUB-5: a set's release moves only before it is out (a republish under the new time).
+    if (patch.releaseAt !== undefined && !futureReleaseOf(row.card, deps().now())) throw new PublishError('CONFLICT', ALREADY_OUT, { status: 409, code: 'CONFLICT' });
+    const req: PublishRequest = {
+      visibility: patch.visibility ?? row.visibility,
+      allowDownload: patch.allowDownload ?? row.allowDownload,
+      allowEmbed: patch.allowEmbed ?? row.allowEmbed,
+      showCreator: patch.showCreator ?? row.showCreator,
+      ...(patch.releaseAt !== undefined ? { releaseAt: patch.releaseAt } : {}),
+      ...(patch.releaseTz ? { releaseTz: patch.releaseTz } : {})
+    };
+    return (await (await seriesPublisher())(ctx, req)).view;
+  }
+  const view = await updateComicPublication(ctx, rawPatch);
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return view;
+}
+
+async function updateComicPublication(ctx: StudioContext, rawPatch: PublicationSettingsPatch): Promise<PublicationOwnerView> {
+  const patch = parseSettingsPatch(rawPatch, deps().now());
+  // PUB-5: a release time needs the column, refused before the budget like a publish.
+  if (patch.releaseAt !== undefined) refuseSchedulingOff(ctx);
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
     const d = deps();
@@ -1157,10 +1448,30 @@ export async function updatePublication(ctx: StudioContext, rawPatch: Publicatio
       } else delete card.creator;
       next.card = card;
     }
-    await d.store.upsert(next);
+    // PUB-5: Change moves a scheduled release (only before it is out): a new teaser card under the new time.
+    let teaserWritten: string[] = [];
+    if (patch.releaseAt !== undefined) {
+      if (!futureReleaseOf(row.card, d.now()) || !row.snapshot) throw new PublishError('CONFLICT', ALREADY_OUT, { status: 409, code: 'CONFLICT' });
+      const tz = releaseZoneOf(row.safety, patch.releaseTz);
+      const card = { ...(next.card as ShareCard), releaseAt: patch.releaseAt };
+      const rating = publicationRatingOf(row);
+      const teaser = await teaserFor(ctx, { card, snapshot: row.snapshot, languages: row.languages, ...(rating ? { rating } : {}), assetKey: row.assetKey, releaseAt: patch.releaseAt, tz, ...(card.ogTeaser ? { previous: card.ogTeaser } : {}) });
+      if (Object.keys(teaser.ogTeaser).length) card.ogTeaser = teaser.ogTeaser;
+      else delete card.ogTeaser;
+      teaserWritten = teaser.written;
+      next.card = card;
+      next.safety = { ...row.safety, releaseTz: tz };
+      next.releaseAt = patch.releaseAt;
+    }
+    try {
+      await d.store.upsert(next);
+    } catch (err) {
+      if (teaserWritten.length) await ctx.assets.remove(teaserWritten).catch(() => undefined);
+      throw err;
+    }
     // The row was read live before the (possibly slow) gate: a hold that landed meanwhile is honoured (L11).
     await refuseIfHeldMeanwhile(ctx, next);
-    if (next.visibility !== row.visibility) {
+    if (next.visibility !== row.visibility || patch.releaseAt !== undefined) {
       await ctx.session.flush().catch(() => undefined);
       await d.store.mirrorProject({
         projectId: ctx.projectId,
@@ -1171,8 +1482,15 @@ export async function updatePublication(ctx: StudioContext, rawPatch: Publicatio
         publishedAt: next.publishedAt ?? null,
         listing: listingOf(next.snapshot),
         // The snapshot did not change, so neither does its frozen rating (heals rows mirrored before ratings).
-        ...(publicationRatingOf(next) ? { contentRating: publicationRatingOf(next) } : {})
+        ...(publicationRatingOf(next) ? { contentRating: publicationRatingOf(next) } : {}),
+        releaseAt: futureReleaseOf(next.card, d.now()) ?? null
       });
+    }
+    // The teaser cards the moved release no longer names (same key).
+    if (patch.releaseAt !== undefined) {
+      const keep = new Set(pubPathsOfCard(next.card));
+      const stale = teaserPathsOf(row.card).filter((p) => !keep.has(p) && p.startsWith(`pub/${row.assetKey}/`));
+      if (stale.length) await ctx.assets.remove(stale).catch(() => undefined);
     }
     const ops = mirrorOps(ctx.session.doc, next);
     if (ops.length) ctx.session.commit(ops, { origin: 'job', label: 'Publication settings' });
@@ -1186,6 +1504,13 @@ const rekey = <T>(value: T, from: string, to: string): T => JSON.parse(JSON.stri
 
 /** New slug AND new asset prefix; the old link 404s as soon as the row commits; old objects are deleted. */
 export async function regenerateLink(ctx: StudioContext): Promise<PublicationOwnerView> {
+  const view = await regenerateLinkOf(ctx);
+  // A new link: the series page lists the issue's new slug (or, for a series, every issue points at the new one).
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return view;
+}
+
+async function regenerateLinkOf(ctx: StudioContext): Promise<PublicationOwnerView> {
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
     const d = deps();
@@ -1229,7 +1554,7 @@ export async function regenerateLink(ctx: StudioContext): Promise<PublicationOwn
     await ctx.session.flush().catch(() => undefined);
     try {
       const keptRating = publicationRatingOf(next);
-      await d.store.mirrorProject({ projectId: ctx.projectId, userId: ctx.userId, isPublic: next.visibility === 'public', shareSlug: next.slug, publicCover: next.snapshot ? coverUrlPath(next.snapshot) : null, publishedAt: next.publishedAt ?? null, listing: listingOf(next.snapshot), ...(keptRating ? { contentRating: keptRating } : {}) });
+      await d.store.mirrorProject({ projectId: ctx.projectId, userId: ctx.userId, isPublic: next.visibility === 'public', shareSlug: next.slug, publicCover: next.snapshot ? coverUrlPath(next.snapshot) : null, publishedAt: next.publishedAt ?? null, listing: listingOf(next.snapshot), ...(keptRating ? { contentRating: keptRating } : {}), releaseAt: futureReleaseOf(next.card, d.now()) ?? null });
     } catch (err) {
       logger.warn('comic_publication_mirror_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
@@ -1244,6 +1569,13 @@ export async function regenerateLink(ctx: StudioContext): Promise<PublicationOwn
 
 /** Idempotent. The slug dies, the snapshot and copies are deleted; stats are kept. Re-publishing mints a NEW slug. */
 export async function unpublish(ctx: StudioContext): Promise<PublicationOwnerView> {
+  const view = await unpublishOf(ctx);
+  // The issue leaves its series page at once (or, for a series, every issue drops its link to the page).
+  await refreshSeriesOf(ctx.projectId, ctx.userId, ctx.session.doc);
+  return view;
+}
+
+async function unpublishOf(ctx: StudioContext): Promise<PublicationOwnerView> {
   return withLock(ctx, async () => {
     const d = deps();
     const row = await d.store.get(ctx.projectId, ctx.userId);
@@ -1251,6 +1583,8 @@ export async function unpublish(ctx: StudioContext): Promise<PublicationOwnerVie
     if (row && row.status !== 'unpublished') {
       const oldKey = row.assetKey;
       next = { ...row, status: 'unpublished', slug: null, assetKey: null, snapshot: null, card: {}, unpublishedAt: d.now(), updatedAt: d.now() };
+      // PUB-5: a schedule goes with the link (a later publish never inherits a stale release time).
+      if (readReleaseAt((row.card as ShareCard | undefined)?.releaseAt) !== undefined || ctx.caps?.releaseScheduling) next.releaseAt = null;
       await d.store.upsert(next);
       await ctx.session.flush().catch(() => undefined);
       try {
@@ -1273,8 +1607,10 @@ export async function unpublish(ctx: StudioContext): Promise<PublicationOwnerVie
 // ── Public side ──────────────────────────────────────────────────────────────
 
 /** The reader payload of a live row: `urls` maps every snapshot path to its public object URL. */
-export function payloadOf(row: PublicationRow, publicUrl = deps().publicUrl): PublicComicPayload | null {
+export function payloadOf(row: PublicationRow, publicUrl = deps().publicUrl, now = deps().now()): PublicComicPayload | null {
   if (!isLiveish(row) || row.status !== 'live' || !row.snapshot) return null;
+  // PUB-5: before a scheduled release nobody gets the pages by project id (the /c/<slug> teaser is the edge's).
+  if (isUnreleased((row.card as ShareCard | undefined)?.releaseAt, now)) return null;
   const prefix = `pub/${row.assetKey}/`;
   const urls: Record<string, string> = {};
   for (const p of snapshotPaths(row.snapshot)) if (p.startsWith(prefix)) urls[p] = publicUrl(p);
@@ -1335,6 +1671,8 @@ export async function removePublicationObjects(projectId: string): Promise<void>
     }
     const removed = await (await d.assets()).removePrefix(`pub/${row.assetKey}/`);
     logger.info('comic_publication_objects_removed', { projectId, removed, status: row.status === 'live' ? 'suspended' : row.status });
+    // A held issue leaves its series page at once (its copied cover first): readers never see it there again.
+    await refreshSeriesOf(projectId, row.userId);
   } catch (err) {
     logger.warn('comic_publication_takedown_failed', { projectId, message: (err as Error)?.message });
   }
@@ -1424,3 +1762,23 @@ export const assistantNotice = (text: string, tone: 'success' | 'info' | 'warn' 
 });
 
 export { ogUrlOf, isLiveish };
+
+// ── PUB-2: what the series module (sets/refresh.ts) shares with the publish flow ──
+export { deps as publicationDeps, buildView, mirrorOps, pubPathsOfCard, withLock, listingOf, coverUrlPath, HELD_MESSAGE, refuseIfHeldMeanwhile, mapLimit, teaserFor, refuseSchedulingOff, releaseZoneOf };
+
+/**
+ * After a comic's public state changed (publish, update, new link, unpublish, a takedown): its series page and its own
+ * "Issue 2 of 4" pointer follow (sets/refresh.ts). Best effort: a failed refresh is logged and never undoes the publish;
+ * the series page simply keeps its last good copy until the next change.
+ */
+async function refreshSeriesOf(projectId: string, userId: string, doc?: ComicDoc): Promise<void> {
+  try {
+    const { refreshSetsOf } = await import('../sets/refresh.js');
+    await refreshSetsOf(projectId, userId, doc);
+  } catch (err) {
+    logger.warn('comic_series_refresh_failed', { projectId, message: (err as Error)?.message });
+  }
+}
+
+/** A series project publishes its series page (sets/refresh.ts publishSeries), never pages. */
+const seriesPublisher = async () => (await import('../sets/refresh.js')).publishSeries;

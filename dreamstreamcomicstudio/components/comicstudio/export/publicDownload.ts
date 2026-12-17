@@ -73,3 +73,31 @@ export async function downloadPublicComic(src: PublicDownloadSource, kind: Publi
   if (kind === 'zip') return exportPngZip(src.doc, urlFor, { ...common, lang, longEdge: opts.longEdge, memoryBudget: opts.memoryBudget });
   return exportLanguagesZip(src.doc, urlFor, { ...common, languages: publicExportLanguages(src), longEdge: opts.longEdge, memoryBudget: opts.memoryBudget });
 }
+
+// ── Print & keep (PUB-4; owner decision 18) ──────────────────────────────────
+
+export type PublicPrintKind = 'print' | 'booklet';
+
+export interface PublicPrintOptions extends Pick<PdfExportOptions, 'onProgress' | 'signal' | 'download'> {
+  lang?: string;
+  /** Print shop: the trim and crop marks. */
+  trim?: import('../../../shared/comic/release/print').PrintTrim;
+  marks?: boolean;
+  /** Home booklet: the paper. */
+  paper?: import('../../../shared/comic/release/print').HomePaper;
+}
+
+/**
+ * A reader's print of a published comic: the print-ready PDF or the home booklet, from the public snapshot only (pub/
+ * images, a published language, the masked cover of a handmade book). Refused when the author turned downloads off.
+ */
+export async function downloadPublicPrint(src: PublicDownloadSource, kind: PublicPrintKind, opts: PublicPrintOptions = {}) {
+  if (!publicDownloadsAllowed(src.publication)) throw new ExportError(DOWNLOADS_OFF, 'downloads_off');
+  const lang = publicExportLanguage(src, opts.lang);
+  if (!lang) throw new ExportError(NO_PUBLISHED_LANGUAGE, 'no_language');
+  const { bookPrintSource } = await import('./printSources');
+  const source = await bookPrintSource(src.doc, publicExportUrlFor(src.urls), { lang });
+  const common = { onProgress: opts.onProgress, signal: opts.signal, download: opts.download };
+  if (kind === 'booklet') return (await import('./booklet')).exportBooklet(source, { ...common, paper: opts.paper ?? 'a4' });
+  return (await import('./printEdition')).exportPrintPdf(source, { ...common, trim: opts.trim ?? 'comic', marks: opts.marks });
+}

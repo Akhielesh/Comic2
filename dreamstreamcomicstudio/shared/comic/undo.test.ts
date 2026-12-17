@@ -127,7 +127,13 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Composed pages (LAY-1): a page's composition, sentence and sizes together ---
     'page_composition',
     // --- Page designs (LAY-4): the book's paper, margins, words outside the art, type and furniture ---
-    'page_design'
+    'page_design',
+    // --- Releases (PUB-1): the link card's design ---
+    'release',
+    // --- Collections (PUB-3): a collection's design (a no-op on these comics: none is a collection) ---
+    'collection',
+    // --- Print & keep and the Extras edition (PUB-4): what the published book carries, the last print choices ---
+    'release_extras', 'release_print'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -162,7 +168,28 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     case 'style':
       return { op: 'style', patch: { name: `Style ${step}`, ...(chance(0.5) ? { spec: `spec ${step}` } : {}) } };
     case 'cover':
-      return { op: 'cover', patch: chance(0.5) ? { title: `C${step}` } : { lettering: 'overlay', tagline: `tag ${step}` } };
+      return {
+        op: 'cover',
+        patch: chance(0.4)
+          ? { title: `C${step}` }
+          : chance(0.5)
+            ? { lettering: 'overlay', tagline: `tag ${step}` }
+            : { kicker: `K${step}`, badge: { kind: 'text', text: `No. ${step % 9}` }, titleStyle: { preset: pick(['poster', 'minimal'] as const) } }
+      };
+    case 'release':
+      return chance(0.25)
+        ? { op: 'release', card: null }
+        : { op: 'release', card: { template: pick(['poster', 'panel', 'quote', 'peek'] as const), line: `L${step}`, tone: pick(['paper', 'ink'] as const) } };
+    case 'collection':
+      return { op: 'collection', patch: chance(0.5) ? { masthead: `M${step}`, wrapper: pick(['zine', 'treasury'] as const) } : { masthead: null, family: chance(0.5) } };
+    case 'release_extras':
+      return chance(0.25)
+        ? { op: 'release_extras', extras: null }
+        : { op: 'release_extras', extras: { on: chance(0.7), ...(chance(0.5) ? { notes: true } : {}), ...(chance(0.4) ? { sketches: [`art/sheet-${step % 3}.png`] } : {}) } };
+    case 'release_print':
+      return chance(0.25)
+        ? { op: 'release_print', print: null }
+        : { op: 'release_print', print: { trim: pick(['comic', 'digest', 'a5', 'square'] as const), ...(chance(0.5) ? { marks: true } : {}), ...(chance(0.5) ? { paper: pick(['a4', 'letter'] as const) } : {}) } };
     case 'plan_status':
       return { op: 'plan_status', status: pick(['none', 'draft', 'approved'] as const) };
     case 'character':
@@ -441,7 +468,8 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
 }
 
 describe('inverseOps (contract §6)', () => {
-  it('property: 1200 random patchable sequences on three fixtures undo exactly (wire equality)', () => {
+  // CPU-heavy (about 2 s alone): a generous time limit so a busy machine running many files at once never fails it on time.
+  it('property: 1200 random patchable sequences on three fixtures undo exactly (wire equality)', { timeout: 30_000 }, () => {
     // Ship 2 (K2b): each fixture carries a check finding on its first drawn page and a scene, so `finding` and `scene`
     // ops have something to change (no client op creates a finding).
     const withShip2Seed = (doc: ComicDoc): ComicDoc => {
@@ -513,7 +541,9 @@ describe('inverseOps (contract §6)', () => {
         }
       }], 1);
     // The third is a printed book (no handmade photos), so the ops a handmade book refuses (a page design, LAY-4) run too.
-    const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4())), withLookSeed(sampleV5())];
+    // The third also carries a collection's set (PUB-3), so a `collection` op changes it (and only it) and undoes exactly.
+    const asCollection = (d: ComicDoc): ComicDoc => ({ ...d, set: { v: 1, kind: 'collection', members: [{ projectId: 'story-1', n: 1 }], masthead: 'Seed' } });
+    const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4())), asCollection(withLookSeed(sampleV5()))];
     let checked = 0;
     let effective = 0;
     const kinds = new Set<string>();

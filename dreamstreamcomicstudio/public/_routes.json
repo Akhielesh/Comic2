@@ -13,6 +13,7 @@
     "/live-sw.js",
     "/theme-boot.js",
     "/stream-alerts-bridge.js",
+    "/turnstile-native.js",
     "/live.webmanifest",
     "/stream.webmanifest",
     "/models/*",

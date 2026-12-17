@@ -61,6 +61,7 @@ import {
   shouldShowIosFullscreenNote
 } from '../../../services/fullscreen';
 import { PaperTurnSurface, type PaperTurnHandle, type PaperTurnDirection } from './PaperTurnSurface';
+import { useReaderSurface } from './readerCommand';
 import { bookPageTotal, chapterStarts, clampIndex, coverAltOf, fieldLanguage, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
@@ -252,7 +253,7 @@ const ScrollPage: React.FC<{
     // resolver (a public reader's resolves only published crops). Never a cover: no loading tile, no cover title.
     return (
       <div data-testid="reader-page" data-key={item.key} data-plate={item.plate} className={cx('relative w-full overflow-hidden', PAGE_SHADOW)} style={{ aspectRatio: String(aspect) }}>
-        {item.plate === 'cast' && <PlateView doc={doc} kind="cast" urlFor={plateUrl} className="absolute inset-0 block h-full w-full" />}
+        {item.plate && <PlateView doc={doc} kind={item.plate} part={item.part} urlFor={plateUrl} className="absolute inset-0 block h-full w-full" />}
       </div>
     );
   }
@@ -833,6 +834,29 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     reportPage(settledN, pos.key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settledKey]);
+
+  // The app's fold-to-turn (`window.dsReader.next()`, reader/readerCommand.ts): the same Next as a swipe or the arrow,
+  // answered from the same settled locator `?p=` writes. The full-screen reader, once open, answers instead.
+  const commandKey = layout === 'scroll' ? `s:${items[itemIdx]?.key ?? ''}` : settledKey;
+  useReaderSurface(
+    {
+      spot: () => {
+        if (!items.length || !commandKey) return null;
+        const scroll = layout === 'scroll';
+        return {
+          key: commandKey,
+          page: scroll ? pageNOf(items[itemIdx]) : pageNOfView(views, items, viewIdx),
+          pages: totalPages,
+          lang: lang || localized.format.language || 'en',
+          atEnd: scroll ? itemIdx >= items.length - 1 : viewIdx >= views.length - 1
+        };
+      },
+      busy: () => immersiveOn || theirOpen || !!turnRef.current?.busy(),
+      next: () => go(1),
+      continuous: layout === 'scroll'
+    },
+    commandKey
+  );
 
   // Resume: "Continue from page N" (offered, never jumped to on its own; never over a deep link).
   const [resume, setResume] = useState<{ key: string; n: number } | null>(() => {

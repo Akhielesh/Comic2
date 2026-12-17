@@ -21,18 +21,27 @@ import {
   ORPHAN_SWEEP_EVERY_MS,
   OUTSIDE_IMAGE_STATUS,
   SWEEP_GRACE_MS,
+  ALREADY_OUT,
   configurePublication,
   parsePublishRequest,
+  parseSettingsPatch,
   payloadOf,
   publicationRatingOf,
   PublishError,
   publishWithOutcome,
+  SCHEDULING_OFF,
   sweepOrphanPublications
 } from './publication.js';
 import { contentFingerprint, fingerprintMatches, languagesLabel, legacyContentFingerprint, planSnapshot, snapshotPaths } from './snapshot.js';
 import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 import { tableReadStatus } from '../../../../shared/comic/tableRead.js';
 import { createMemoryPublicationStore, type MemoryPublicationStore } from './store.js';
+import { createEmptyDoc } from '../../../../shared/comic/doc.js';
+import { readPublicPointer, readPublicSeries } from '../../../../shared/comic/release/set.js';
+import { __resetSessionsForTests } from '../session.js';
+import { createMemoryDocStore } from '../store.js';
+import { configureSeriesRefresh } from '../sets/refresh.js';
+import type { PublicationRow } from './index.js';
 
 const USER = 'user-1';
 const PRIVATE = {
@@ -257,6 +266,147 @@ describe('buildPublicSnapshot (allow-list, exact key sets)', () => {
     const paths = [...json.matchAll(/"path":"([^"]+)"/g)].map((m) => m[1]);
     expect(paths.length).toBeGreaterThan(0);
     for (const p of paths) expect(p).toMatch(/^pub\/K{22}\/(cover|page)-[0-9a-f]{12}(-w(480|1080))?\.webp$/);
+  });
+});
+
+/** richDoc with the Extras on (PUB-4): its earlier cover, both drawn sheets and a note under page 1. */
+function extrasRichDoc(): ComicDoc {
+  const doc = richDoc();
+  doc.pages = doc.pages.map((p) => (p.n === 1 ? { ...p, readerNote: 'The spice market is my grandmother’s street.' } : p));
+  doc.release = { v: 1, extras: { on: true, altCovers: [asset('cover-old').path], notes: true, sketches: doc.cast.map((c) => c.sheet.asset!.path) } };
+  return doc;
+}
+
+describe('PUB-4: the Extras in the published comic (allow-list, exact key sets)', () => {
+  it('adds exactly `extras` (pub/ copies, names, the notes mark) and `readerNote` on a noted page, nothing private', () => {
+    const doc = extrasRichDoc();
+    const cleared = new Set([asset('cover-old').path, ...doc.cast.map((c) => c.sheet.asset!.path)]);
+    const plan = { ...planSnapshot(doc, { assetKey: 'K'.repeat(22), pageIds: doc.pages.map((p) => p.id), includeCover: true, languages: ['en'], extrasCleared: cleared }), publicationId: 'pub-uuid', publishedAt: 77, rev: 9 };
+    const snapshot = buildPublicSnapshot(doc, plan);
+    expect(keys(snapshot)).toEqual(
+      ['book', 'brief', 'cast', 'conversation', 'cover', 'createdAt', 'extras', 'format', 'gate', 'i18n', 'id', 'letterStyle', 'pages', 'places', 'planStatus', 'reader', 'rev', 'settings', 'source', 'spend', 'style', 'updatedAt', 'v'].sort()
+    );
+    expect(keys(snapshot.extras)).toEqual(['covers', 'notes', 'sketches', 'v']);
+    const extras = snapshot.extras as { covers: AssetRef[]; sketches: { asset: AssetRef; label: string }[] };
+    for (const c of extras.covers) expect(keys(c)).toEqual(['at', 'h', 'path', 'source', 'w']);
+    for (const sk of extras.sketches) {
+      expect(keys(sk)).toEqual(['asset', 'label']);
+      expect(keys(sk.asset)).toEqual(['at', 'h', 'path', 'source', 'w']);
+    }
+    const noted = snapshot.pages.find((p) => p.n === 1)!;
+    expect(keys(noted)).toEqual(['balloons', 'id', 'layout', 'n', 'panels', 'readerNote', 'render', 'summary']);
+    for (const p of snapshot.pages.filter((x) => x.n !== 1)) expect(keys(p)).toEqual(['balloons', 'id', 'layout', 'n', 'panels', 'render', 'summary']);
+    const json = JSON.stringify(snapshot);
+    for (const secret of [...Object.values(PRIVATE), 'PRIVATE-HISTORY']) expect(json).not.toContain(secret);
+    expect(json).not.toMatch(/u\/user-1|proj-1/);
+    for (const path of [...json.matchAll(/"path":"([^"]+)"/g)].map((m) => m[1])) expect(path).toMatch(/^pub\/K{22}\/(cover|page|x)-[0-9a-f]{12}(-w(480|1080))?\.webp$/);
+  });
+
+  it('publish hands the gate the Extras pictures and copies only those it passed; a blocked one is left out, never the publish', async () => {
+    const doc = extrasRichDoc();
+    setup(doc);
+    const [maya, arjun] = doc.cast.map((c) => c.sheet.asset!.path);
+    let handed: string[] = [];
+    restore();
+    restore = configurePublication({
+      store,
+      gate: (async (c: unknown, d: ComicDoc, o: { pageIds: string[]; includeCover: boolean; extras?: AssetRef[] }) => {
+        handed = (o.extras ?? []).map((a) => a.path);
+        const verdicts: Record<string, SafetyStatus> = { [asset('cover-old').path]: 'pass', [maya]: 'pass', [arjun]: 'blocked' };
+        return { ...(await gateFor()(c, d, o)), extras: Object.fromEntries(handed.map((p) => [p, verdicts[p] ?? 'unchecked'])) };
+      }) as never,
+      now: () => clock,
+      renderOg: fakeOg,
+      publicUrl: (p) => `https://cdn.test/${p}`
+    });
+    const view = await publish(ctx, { visibility: 'unlisted' });
+    expect(view.status).toBe('live');
+    expect(handed.sort()).toEqual([asset('cover-old').path, maya, arjun].sort());
+    const row = store.rows.get('proj-1')!;
+    const published = row.snapshot!.extras as { covers?: AssetRef[]; sketches?: { asset: AssetRef; label: string }[]; notes?: true };
+    expect(published.covers).toHaveLength(1);
+    expect(published.sketches?.map((s) => s.label)).toEqual([doc.cast[0].name]);
+    expect(published.notes).toBe(true);
+    // Only the passed pictures were copied, under the publication's own prefix.
+    const extraCopies = assets.copies.filter((c) => /\/(x|cover)-[0-9a-f]{12}\.webp$/.test(c.dst) && [asset('cover-old').path, maya, arjun].includes(c.src));
+    expect(extraCopies.map((c) => c.src).sort()).toEqual([asset('cover-old').path, maya].sort());
+    expect(extraCopies.every((c) => c.dst.startsWith(`pub/${row.assetKey}/`))).toBe(true);
+  });
+});
+
+describe('PUB-1: the release look in the published comic', () => {
+  const designed = () => {
+    const doc = richDoc();
+    doc.cover = {
+      ...doc.cover,
+      kicker: 'Book one',
+      badge: { kind: 'text', text: 'No. 2' },
+      titleStyle: { preset: 'poster' },
+      source: { kind: 'page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 0.6 }, prev: { readerAlt: 'PRIVATE-PREV-ALT' } }
+    };
+    doc.release = { v: 1, card: { template: 'poster', line: 'Maya and the market', crop: { pageId: 'pg_2', box: { x: 0, y: 0, w: 1, h: 0.5 } } } };
+    return doc;
+  };
+
+  it('the kicker and badge are published with the cover; where a cut cover came from and the card design never are', () => {
+    const doc = designed();
+    const plan = { ...planSnapshot(doc, { assetKey: 'K'.repeat(22), pageIds: doc.pages.map((p) => p.id), includeCover: true, languages: ['en'] }), publicationId: 'pub-uuid', publishedAt: 77, rev: 9 };
+    const snapshot = buildPublicSnapshot(doc, plan);
+    expect(keys(snapshot.cover)).toEqual(['badge', 'kicker', 'render', 'tagline', 'title', 'titleStyle']);
+    expect([snapshot.cover.kicker, snapshot.cover.badge]).toEqual(['Book one', { kind: 'text', text: 'No. 2' }]);
+    const json = JSON.stringify(snapshot);
+    expect(json).not.toContain('PRIVATE-PREV-ALT');
+    expect(json).not.toContain('"source":{"kind":"page"');
+    expect(snapshot).not.toHaveProperty('release');
+    expect(json).not.toContain('Maya and the market');
+  });
+
+  it('a kicker, a badge or a card change is a change since publishing; a comic without them keeps its fingerprint', () => {
+    const plain = richDoc();
+    const base = contentFingerprint(plain, ['en']);
+    expect(contentFingerprint(normalizeDoc(JSON.parse(JSON.stringify(plain))), ['en'])).toBe(base);
+    expect(contentFingerprint({ ...plain, cover: { ...plain.cover, kicker: 'Book one' } }, ['en'])).not.toBe(base);
+    expect(contentFingerprint({ ...plain, cover: { ...plain.cover, badge: { kind: 'text', text: 'No. 2' } } }, ['en'])).not.toBe(base);
+    expect(contentFingerprint({ ...plain, release: { v: 1, card: { template: 'quote' } } }, ['en'])).not.toBe(base);
+    // Where a cut cover came from is not something readers see.
+    expect(contentFingerprint({ ...plain, cover: { ...plain.cover, source: { kind: 'page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 1 } } } }, ['en'])).toBe(base);
+  });
+
+  it('a designed card is drawn by software from the published art (a real JPEG, not the Cover card), and the gate reads its words', async () => {
+    setup(designed());
+    const art = await sharp({ create: { width: 64, height: 96, channels: 3, background: '#335577' } }).png().toBuffer();
+    const dataUrl = `data:image/png;base64,${art.toString('base64')}`;
+    for (const p of ctx.session.doc.pages) assets.files.set(p.render.asset!.path, dataUrl);
+    assets.files.set(ctx.session.doc.cover.render.asset!.path, dataUrl);
+    const view = await publish(ctx, { visibility: 'unlisted' });
+    expect(view.status).toBe('live');
+    const og = assets.puts.find((p) => p.contentType === 'image/jpeg')!;
+    // fakeOg (the Cover card in this suite) writes the 9 bytes 'fake-jpeg'.
+    expect(og.bytes).toBeGreaterThan(1000);
+    const card = store.rows.get('proj-1')!.card as ShareCard;
+    expect(card.og.en.alt).toMatch(/^A picture from Spice Run/);
+    expect(publishableText(ctx.session.doc)).toContain('Book one');
+    expect(publishableText(ctx.session.doc)).toContain('Maya and the market');
+  });
+
+  it('a designed card in two languages reads each picture once for the whole publish', async () => {
+    setup(withReviewedEdition(designed(), 'hi'));
+    const art = await sharp({ create: { width: 64, height: 96, channels: 3, background: '#335577' } }).png().toBuffer();
+    const dataUrl = `data:image/png;base64,${art.toString('base64')}`;
+    for (const p of ctx.session.doc.pages) assets.files.set(p.render.asset!.path, dataUrl);
+    assets.files.set(ctx.session.doc.cover.render.asset!.path, dataUrl);
+    const reads: string[] = [];
+    const load = assets.loadDataUrl.bind(assets);
+    assets.loadDataUrl = async (path: string) => {
+      reads.push(path);
+      return load(path);
+    };
+    await publish(ctx, { visibility: 'unlisted', languages: ['en', 'hi'] });
+    const card = store.rows.get('proj-1')!.card as ShareCard;
+    expect(Object.keys(card.og).sort()).toEqual(['en', 'hi']);
+    const pagePath = ctx.session.doc.pages.find((p) => p.id === 'pg_2')!.render.asset!.path;
+    const pageReads = reads.filter((r) => r === pagePath || r.startsWith(pagePath.replace(/\.webp$/, '')));
+    expect(pageReads.length).toBeLessThanOrEqual(1);
   });
 });
 
@@ -1753,6 +1903,222 @@ describe('Meet the cast at publish (fn-premiere): crops of drawn sheets, public 
     expect((await getPublicationView(ctx)).behind).toBe(false);
     ctx.session.commit([{ op: 'character', id: lead.id, patch: { sheet: ready(`sheet-${lead.id}-v2`, { w: 1536, h: 1024 }) } }], { origin: 'user' });
     expect((await getPublicationView(ctx)).behind).toBe(true);
+  });
+});
+
+describe('PUB-2: every change to an issue’s publication rebuilds its series page (the real publish functions)', () => {
+  const SET = 'set-1';
+  const SET_SLUG = 'Ser1esPage0000001';
+  const SET_KEY = 'Ser1esKey00000000000001';
+  let undoSeries: () => void = () => undefined;
+
+  const seriesRow = (): PublicationRow => ({
+    id: 'pub-set',
+    projectId: SET,
+    userId: USER,
+    status: 'live',
+    visibility: 'public',
+    slug: SET_SLUG,
+    assetKey: SET_KEY.slice(0, 22),
+    languages: ['en'],
+    allowDownload: true,
+    allowEmbed: true,
+    showCreator: false,
+    snapshot: normalizeDoc({ ...createEmptyDoc('pub-set', 'Spice Run Saga', 1) }),
+    card: { v: 1, title: 'Spice Run Saga', kindLabel: 'Series', pageCount: 0, og: {}, i18n: {} } as never,
+    publishedRev: 1,
+    safety: {},
+    publishedAt: 1,
+    updatedAt: 1
+  });
+
+  beforeEach(async () => {
+    __resetSessionsForTests();
+    const docs = createMemoryDocStore();
+    const doc = { ...richDoc(), memberOf: [{ setId: SET, kind: 'series' as const, n: 1, title: 'Spice Run' }] };
+    await docs.create({ projectId: SET, userId: USER, doc: normalizeDoc({ ...createEmptyDoc(SET, 'Spice Run', 1), set: { v: 1, kind: 'series', members: [{ projectId: 'proj-1', n: 1 }] } }) });
+    await docs.create({ projectId: 'proj-1', userId: USER, doc });
+    setup(doc);
+    store.seedProject(SET, USER);
+    store.rows.set(SET, seriesRow());
+    restore();
+    restore = configurePublication({ store, gate: gateFor() as never, now: () => clock, renderOg: fakeOg, publicUrl: (p) => `https://cdn.test/${p}`, assets: async () => assets });
+    undoSeries = configureSeriesRefresh({ docs, assets });
+  });
+  afterEach(() => undoSeries());
+
+  const listed = () => readPublicSeries(store.rows.get(SET)!.snapshot!.series)?.members ?? [];
+  const covers = () => [...assets.files.keys()].filter((p) => p.startsWith(`pub/${SET_KEY.slice(0, 22)}/m/`));
+  const issueLink = () => readPublicPointer(store.rows.get('proj-1')?.snapshot?.issueOf);
+
+  it('publish, Update, a new link, unpublish and a takedown each change the list, its covers and the issue’s link', async () => {
+    await publishWithOutcome(ctx, { visibility: 'public' });
+    const first = store.rows.get('proj-1')!.slug;
+    expect(listed().map((m) => m.slug)).toEqual([first]);
+    expect(covers()).toHaveLength(1);
+    expect(store.rows.get(SET)!.safety.rating).toBe('PG');
+    expect(issueLink()).toMatchObject({ slug: SET_SLUG, title: 'Spice Run Saga', n: 1, count: 1 });
+
+    // Update to a link only: a public series page lists public issues only, so the issue and its cover copy leave it.
+    await updatePublication(ctx, { visibility: 'unlisted' });
+    expect(listed()).toEqual([]);
+    expect(covers()).toEqual([]);
+    await updatePublication(ctx, { visibility: 'public' });
+    expect(listed()).toHaveLength(1);
+
+    await regenerateLink(ctx);
+    const second = store.rows.get('proj-1')!.slug;
+    expect(second).not.toBe(first);
+    expect(listed().map((m) => m.slug)).toEqual([second]);
+
+    await unpublish(ctx);
+    expect(listed()).toEqual([]);
+    expect(covers()).toEqual([]);
+
+    await publishWithOutcome(ctx, { visibility: 'public' });
+    expect(listed()).toHaveLength(1);
+    expect(covers()).toHaveLength(1);
+    store.forcePrivate('proj-1');
+    await removePublicationObjects('proj-1');
+    expect(listed()).toEqual([]);
+    expect(covers()).toEqual([]);
+  });
+});
+
+describe('PUB-5: Out on Friday (a scheduled release)', () => {
+  const DAY = 86_400_000;
+  let painted = 0;
+  const fakeCard = async () => {
+    painted += 1;
+    return { jpeg: Buffer.from(`teaser-${painted}`), w: 1200 as const, h: 630 as const };
+  };
+  const scheduling = (on = true) => {
+    restore();
+    restore = configurePublication({ store, gate: gateFor() as never, now: () => clock, renderOg: fakeOg, renderCard: fakeCard, publicUrl: (p) => `https://cdn.test/${p}` });
+    // The session setup() made (the context's view of it is narrower than the fake's).
+    ctx = testContext(ctx.session as never, { assets, caps: { ...DEFAULT_CAPS, ...(on ? { releaseScheduling: true } : {}) } });
+  };
+  const row = () => store.rows.get('proj-1')!;
+  const card = () => row().card as ShareCard;
+
+  beforeEach(() => {
+    painted = 0;
+    scheduling(true);
+  });
+
+  it('checks the time asked for: five minutes to sixty days ahead, a real zone, and a patch that only names a zone changes nothing', () => {
+    const now = clock;
+    expect(parsePublishRequest({ visibility: 'public', releaseAt: now + 2 * DAY, releaseTz: 'Europe/London' }, now)).toMatchObject({ releaseAt: now + 2 * DAY, releaseTz: 'Europe/London' });
+    expect(parsePublishRequest({ visibility: 'public', releaseAt: null }, now)).toMatchObject({ releaseAt: null });
+    for (const bad of [now + 60_000, now + 61 * DAY, now - DAY, 'friday', Number.NaN]) expect(() => parsePublishRequest({ visibility: 'public', releaseAt: bad }, now), String(bad)).toThrow();
+    expect(() => parsePublishRequest({ visibility: 'public', releaseTz: 'Mars/Olympus' }, now)).toThrow();
+    expect(() => parseSettingsPatch({ releaseTz: 'Europe/London' }, now)).toThrow(/Nothing to change/);
+    expect(() => parseSettingsPatch({ releaseAt: null }, now)).toThrow();
+    expect(parseSettingsPatch({ releaseAt: now + DAY, releaseTz: 'Asia/Kolkata' }, now)).toEqual({ releaseAt: now + DAY, releaseTz: 'Asia/Kolkata' });
+  });
+
+  it('without the release column a time is refused before anything is published or counted (409)', async () => {
+    scheduling(false);
+    await expect(publish(ctx, { visibility: 'public', releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: SCHEDULING_OFF });
+    expect(store.rows.size).toBe(0);
+    expect(assets.copies).toHaveLength(0);
+    // "Now" still publishes as it always did, and never names the column.
+    await publish(ctx, { visibility: 'public', releaseAt: null });
+    expect(row().releaseAt).toBeUndefined();
+    // Moving a release is refused the same way, and nothing on the row changes.
+    const before = { ...row() };
+    await expect(updatePublication(ctx, { releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: SCHEDULING_OFF });
+    expect(row()).toEqual(before);
+  });
+
+  it('schedules: the gate runs now, the row and card carry the time, the link previews a teaser, and every list waits', async () => {
+    const at = clock + 2 * DAY;
+    const view = await publish(ctx, { visibility: 'public', releaseAt: at, releaseTz: 'America/New_York' });
+    expect(view).toMatchObject({ status: 'live', releaseAt: at, released: false });
+    expect(row().releaseAt).toBe(at);
+    expect(row().safety).toMatchObject({ rating: 'PG', releaseTz: 'America/New_York' });
+    expect(card().releaseAt).toBe(at);
+    expect(card().ogTeaser?.en?.path).toMatch(new RegExp(`^pub/${row().assetKey}/og-en-[0-9a-f]{12}\\.jpg$`));
+    expect(card().ogTeaser!.en!.alt).toMatch(/^Coming soon: Spice Run\. Out .* (EST|GMT-5)$/);
+    expect(assets.puts.map((p) => p.path)).toEqual([card().og.en.path, card().ogTeaser!.en!.path]);
+    // The listing mirror: public, with the time, so Discover and the Library leave it out until then.
+    expect(store.projects.get('proj-1')!.state).toMatchObject({ shareSlug: view.slug, releaseAt: at });
+    // Readers: the slug answers a teaser (no pages) until the time, by project id nothing; then the comic.
+    const early = store.rpcPayload(view.slug!, clock)!;
+    expect(early).toMatchObject({ teaser: true, publication: { releaseAt: at, rating: 'PG' } });
+    expect(early).not.toHaveProperty('doc');
+    expect(await loadPublicByProjectId('proj-1')).toBeNull();
+    expect(payloadOf(row(), (p) => p, clock)).toBeNull();
+    expect(store.rpcPayload(view.slug!, at + 1)?.doc?.pages).toHaveLength(3);
+    expect(payloadOf(row(), (p) => p, at + 1)?.publication.slug).toBe(view.slug);
+    expect(painted).toBe(1);
+  });
+
+  it('an Update keeps the schedule, Change moves it (a new teaser, the old one removed), and Release now clears it', async () => {
+    const at = clock + 2 * DAY;
+    await publish(ctx, { visibility: 'public', releaseAt: at, releaseTz: 'Europe/London' });
+    const first = card().ogTeaser!.en!.path;
+    clock += 1000;
+    await publish(ctx, { visibility: 'public' });
+    expect(row().releaseAt).toBe(at);
+    expect(card().releaseAt).toBe(at);
+    expect(card().ogTeaser!.en!.path).toBe(first);
+    expect(painted).toBe(1); // the unchanged teaser is reused, never painted again
+
+    const later = at + DAY;
+    const moved = await updatePublication(ctx, { releaseAt: later });
+    expect(moved.releaseAt).toBe(later);
+    expect(row().releaseAt).toBe(later);
+    expect(card().ogTeaser!.en!.path).not.toBe(first);
+    expect(assets.removed).toContain(first);
+    expect(store.projects.get('proj-1')!.state.releaseAt).toBe(later);
+
+    const now = await publish(ctx, { visibility: 'public', releaseAt: null });
+    expect(now.releaseAt).toBeUndefined();
+    expect(row().releaseAt).toBeNull();
+    expect(card()).not.toHaveProperty('releaseAt');
+    expect(card()).not.toHaveProperty('ogTeaser');
+    expect(store.projects.get('proj-1')!.state).not.toHaveProperty('releaseAt');
+    expect(store.rpcPayload(row().slug!, clock)?.doc).toBeTruthy();
+  });
+
+  it('once it is out its time can no longer move, an Update clears the column, and unpublishing takes a schedule with it', async () => {
+    const at = clock + DAY;
+    await publish(ctx, { visibility: 'unlisted', releaseAt: at });
+    clock = at + 1;
+    const view = await updatePublication(ctx, { visibility: 'unlisted', allowDownload: false });
+    expect(view.released).toBe(true);
+    await expect(updatePublication(ctx, { releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: ALREADY_OUT });
+    clock += 1000;
+    await publish(ctx, { visibility: 'unlisted' });
+    expect(row().releaseAt).toBeNull();
+    expect(card()).not.toHaveProperty('releaseAt');
+
+    // A comic readers already have never turns back into a Coming soon page: a time on an Update is refused, unchanged.
+    const before = { ...row() };
+    await expect(publish(ctx, { visibility: 'unlisted', releaseAt: clock + DAY })).rejects.toMatchObject({ status: 409, userMessage: ALREADY_OUT });
+    expect(row()).toEqual(before);
+    expect(store.rpcPayload(row().slug!, clock)?.doc).toBeTruthy();
+
+    // Taken down and published again it is a new link, which may be scheduled; unpublishing takes the schedule with it.
+    await unpublish(ctx);
+    await publish(ctx, { visibility: 'unlisted', releaseAt: clock + DAY });
+    expect(row().releaseAt).toBe(clock + DAY);
+    await unpublish(ctx);
+    expect(row()).toMatchObject({ status: 'unpublished', releaseAt: null });
+  });
+
+  it('a new link keeps the schedule and its teaser under the new key', async () => {
+    const at = clock + DAY;
+    await publish(ctx, { visibility: 'public', releaseAt: at });
+    const oldKey = row().assetKey!;
+    await regenerateLink(ctx);
+    expect(row().assetKey).not.toBe(oldKey);
+    expect(card().releaseAt).toBe(at);
+    expect(card().ogTeaser!.en!.path.startsWith(`pub/${row().assetKey}/`)).toBe(true);
+    expect(assets.copies.some((c) => c.dst === card().ogTeaser!.en!.path)).toBe(true);
+    expect(store.rpcPayload(row().slug!, clock)).toMatchObject({ teaser: true });
+    expect(store.projects.get('proj-1')!.state.releaseAt).toBe(at);
   });
 });
 

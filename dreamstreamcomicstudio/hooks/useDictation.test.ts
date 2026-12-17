@@ -454,3 +454,58 @@ describe('useDictation: "the microphone stays off" is true while it is said', ()
     expect(result.current.openingMic).toBe(false);
   });
 });
+
+// IOS-1: inside the DreamStream iOS app the app asks for the microphone first (Studio bridge `mic.request`,
+// services/appBridge.ts). A "no" there stops before the browser is asked, naming the app's own setting; a "yes" (or an
+// app that does not offer the request) goes on to the browser exactly as before.
+describe('useDictation: inside the DreamStream iOS app', () => {
+  const inApp = (micStatus: 'success' | 'denied') => {
+    const postMessage = vi.fn((m: { id: string; type: string }) =>
+      Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 1, actions: ['bridge.hello', 'mic.request'] }
+          : m.type === 'app.context'
+            ? { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb: false }
+            : { v: 1, id: m.id, status: micStatus }
+      )
+    );
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    return postMessage;
+  };
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) await flush();
+  };
+  beforeEach(async () => {
+    (await import('../services/appBridge')).resetAppBridgeForTests();
+  });
+  afterEach(async () => {
+    delete (window as unknown as { webkit?: unknown }).webkit;
+    (await import('../services/appBridge')).resetAppBridgeForTests();
+  });
+
+  it('the app saying no stops before the browser is asked, and names the app’s setting', async () => {
+    model.ready = true;
+    const postMessage = inApp('denied');
+    const { result } = setup();
+    act(() => result.current.start());
+    await settle();
+    expect(postMessage.mock.calls.map(([m]) => m.type)).toContain('mic.request');
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('error');
+    expect(result.current.errorInfo).toMatchObject({ code: 'mic-blocked-app', action: 'retry', tone: 'error' });
+    expect(result.current.errorInfo?.message).toBe('To talk, turn on the microphone for DreamStream in Settings, then try again.');
+    expect(openContexts()).toHaveLength(0);
+  });
+
+  it('the app saying yes goes on to the browser’s own request, as outside the app', async () => {
+    model.ready = true;
+    inApp('success');
+    const { result } = setup();
+    act(() => result.current.start());
+    await settle();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('recording');
+    act(() => result.current.cancel());
+    expect(liveTracks()).toHaveLength(0);
+  });
+});

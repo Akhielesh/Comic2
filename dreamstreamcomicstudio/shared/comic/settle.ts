@@ -27,6 +27,7 @@
 // stamped shapes are typed here and read through guards; normalizeCards keeps gate, plan and breakdown cards exactly as
 // stored, so the extra fields survive a load.
 
+import { normalizeReleaseLook, releaseLookWords } from './release/look.js';
 import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
 import { getRender, PAGE_DESIGN_IDS } from './doc.js';
 import { designEntry } from './composition/designs.js';
@@ -41,6 +42,7 @@ import { castPageShown } from './finish.js';
 import { hasRead, lookName } from './style/traits.js';
 import { sourceWords } from './style/sourceWords.js';
 import { styleCheckPlanEnded, styleRestWaits } from './style/check.js';
+import { nextIssueCardLabel } from './release/set.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -325,6 +327,9 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
+  release_look: { kind: 'status', settles: 'moved past (its Undo stays while the comic still has the look it made; its line names the look)' },
+  next_issue: { kind: 'status', settles: 'moved past (its one free tap starts the next issue or makes the series; its line says which)' },
+  collection: { kind: 'status', settles: 'moved past (its one free tap makes the collection and opens it; its line names the stories)' },
   change: { kind: 'status', settles: 'moved past (its Before/After, Back and Try another stay while the page still shows that take; its line names the panel)' },
   style_check: {
     kind: 'question',
@@ -605,6 +610,9 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'credit':
     case 'source_note':
     case 'layout_change':
+    case 'release_look':
+    case 'next_issue':
+    case 'collection':
     case 'change':
       return passed ? settled('passed') : LIVE;
     default: {
@@ -1230,6 +1238,17 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'source_note':
       // The reason, as the card said it (the looks it offered are not repeated).
       return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
+    case 'next_issue':
+      // PUB-2: the series card's one tap, in its own words.
+      return { text: card.mode === 'series' ? 'Series · make it a series' : `Series · ${nextIssueCardLabel(card).toLowerCase()}`, tone: 'plain' };
+    case 'collection':
+      // PUB-3: the collection card: how many stories it offered (titles stay on the card).
+      return { text: `Collection · ${card.stories.length} ${card.stories.length === 1 ? 'story' : 'stories'}`, tone: 'plain' };
+    case 'release_look': {
+      // The look it made, in catalog words (template, preset) and the person's own short lines.
+      const words = releaseLookWords(normalizeReleaseLook(card.after));
+      return { text: words ? `New release look · ${clip(words, 160)}` : 'Release look', tone: 'plain' };
+    }
     case 'layout_change': {
       // The pages it laid out (numbers only; the layouts are on the board), or the book's family when it changed.
       const ns = (Array.isArray(card.changes) ? card.changes : []).map((c) => c?.n).filter((n): n is number => typeof n === 'number');

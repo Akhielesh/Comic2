@@ -14,7 +14,9 @@ import type { HistoryActor, RestoreSet } from './types.js';
 
 /** Ops that never trigger a capture by themselves (§4.2). */
 export const CAPTURE_NEUTRAL_OPS: ReadonlySet<string> = new Set([
-  'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'asset_meta', 'publication', 'settings'
+  'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'asset_meta', 'publication', 'settings',
+  // PUB-2: series membership (forward-only, never a moment of its own); PUB-3: a collection's design lives in `set`
+  'set', 'member_of', 'collection'
 ]);
 
 const targetKey = (t: RenderTarget | undefined): string[] => {

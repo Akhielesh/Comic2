@@ -1057,6 +1057,52 @@ describe('StudioComposer — attach sheet and inbox uploads', () => {
     expect(screen.queryByRole('menu', { name: 'Add to your message' })).toBeNull();
   });
 
+  // IOS-1: inside the DreamStream iOS app the Photo library row asks the app's picker (Studio bridge `media.pick`); a
+  // photo the Studio cannot take says so in the notice line, as a refused file from the file picker does.
+  it('inside the app, a photo from its picker that the Studio refuses is named, and the others still come', async () => {
+    const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const postMessage = vi.fn((m: { id: string; type: string }) =>
+      Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 1, actions: ['media.pick'] }
+          : m.type === 'media.pick'
+            ? {
+                v: 1,
+                id: m.id,
+                status: 'success',
+                files: [
+                  { name: 'hero.png', type: 'image/png', data: PNG_1PX },
+                  { name: 'big.png', type: 'image/png', data: 'A'.repeat(Math.ceil((bridge.MAX_PICK_BYTES * 4) / 3) + 16) }
+                ]
+              }
+            : { v: 1, id: m.id, status: 'unavailable' }
+      )
+    );
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    try {
+      await bridge.startAppBridge();
+      const uploadRef = vi.fn(async () => ({ ref: { path: 'u/1/ref/inbox/hero.webp' } }));
+      const studio = makeFakeStudio({ uploadRef: uploadRef as never });
+      renderAt(PHONE, studio);
+      const library = vi.spyOn(screen.getByTestId('composer-photo-input') as HTMLInputElement, 'click');
+      fireEvent.click(screen.getByRole('button', { name: 'Add images, a script or research' }));
+      fireEvent.click(within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('menuitem', { name: /Photo library/ }));
+      expect(await screen.findByText('That photo is over 15 MB — choose a smaller one.')).toBeInTheDocument();
+      // The photo it could take still comes along.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+      expect(uploadRef).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(studio.send).toHaveBeenCalledWith('', { attachments: [], inboxPaths: ['u/1/ref/inbox/hero.webp'] });
+      expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'media.pick', source: 'library', max: MAX_IMAGES }));
+      expect(library).not.toHaveBeenCalled();
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+    }
+  });
+
   it('a mouse on a roomy composer gets the file dialog directly (no camera row)', () => {
     renderAt(DESKTOP, makeFakeStudio());
     const click = vi.spyOn(screen.getByTestId('composer-file-input') as HTMLInputElement, 'click').mockImplementation(() => undefined);

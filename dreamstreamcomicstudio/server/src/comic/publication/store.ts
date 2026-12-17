@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import { SLUG_RE } from '../../../../shared/comic/publication.js';
 import { isContentRating, type ContentRating } from '../../../../shared/comic/safety.js';
+import { readReleaseAt } from '../../../../shared/comic/release/schedule.js';
 import { logger } from '../../lib/logger.js';
 import { protectedEditionKeys } from '../originals/protectedKeys.js';
 import { getSupabaseAdmin } from '../../services/supabase.js';
@@ -56,7 +57,50 @@ export interface PublicationBackend extends PublicationStore {
    * takes their pub/ copies down if the takedown at hold time did not. Optional for test doubles.
    */
   suspendedKeys?(limit: number, olderThanMs: number): Promise<string[]>;
+  /**
+   * PUB-2: change a live row's snapshot (and card and safety, when given) only if it is still the very row that was read
+   * — same slug and asset key, and not written since (its updated_at, to the millisecond) — so a series refresh never
+   * overwrites a newer publish, a settings Update or another refresh. Every write moves updated_at on. False when the row
+   * moved on (the caller reads it again). Optional for test doubles (none: series pages are not refreshed).
+   */
+  patchIf?(projectId: string, userId: string, expect: PatchExpect, patch: { snapshot: ComicDoc; card?: PublicationRow['card']; safety?: Record<string, unknown> }): Promise<boolean>;
+  /**
+   * PUB-2: one owner's publication rows for several projects in one read (a series page's issues), leaving out projects
+   * that are gone, not theirs, or held by moderation (as get() and projectFlags() would). Optional for test doubles
+   * (none: the refresh reads each issue on its own).
+   */
+  getMany?(projectIds: readonly string[], userId: string): Promise<PublicationRow[]>;
+  /**
+   * PUB-5: whether comic_publications has its `release_at` column (server/sql/comic_release_schedule.sql applied), which
+   * is what lets the anon RPCs keep a scheduled comic a teaser. caps.releaseScheduling follows it. Optional for test
+   * doubles (none: scheduling off).
+   */
+  releaseColumnReady?(): Promise<boolean>;
 }
+
+/** What a conditional patch expects the row to still be (patchIf). */
+export interface PatchExpect {
+  slug: string;
+  assetKey: string;
+  /** The row's updated_at as read (ms). */
+  updatedAt: number;
+}
+
+/**
+ * PUB-2: the series keys a listing row carries (state.setKind/setCount on a series, state.seriesSlug/issueN on an issue).
+ * Written or deleted EXPLICITLY on every mirror, so a value a client forged on its own private row never survives a publish.
+ */
+export interface SeriesMirror {
+  setKind?: 'series' | 'collection';
+  setCount?: number;
+  /** PUB-3: the members a set page lists now, by slug and number (the Library folds issues and labels them from it). */
+  setMembers?: { s: string; n: number }[];
+  seriesSlug?: string;
+  issueN?: number;
+}
+export const SERIES_MIRROR_KEYS = ['setKind', 'setCount', 'setMembers', 'seriesSlug', 'issueN'] as const;
+/** At most this many members are mirrored onto a set's listing row (a series holds up to 100). */
+const SET_MEMBERS_MIRROR_MAX = 100;
 
 /** The published listing text (source language) a public gallery row shows. */
 export interface PublishedListing {
@@ -80,6 +124,13 @@ export interface MirrorArgs {
    * the publish gate's rating on publish, null on unpublish, undefined = leave it as it is.
    */
   contentRating?: ContentRating | null;
+  /** PUB-2: the series keys (absent: every series key is removed from the row). */
+  series?: SeriesMirror;
+  /**
+   * PUB-5: when the publication comes out (epoch ms), mirrored as state.releaseAt so every Library list leaves it out
+   * until then (services/publicListing.ts) and Coming soon lists it. Absent or null: removed from the row.
+   */
+  releaseAt?: number | null;
 }
 
 /** Thrown by upsert when the slug (or asset key) collides; the caller mints a new one and retries. */
@@ -178,7 +229,10 @@ export function rowToDb(row: PublicationRow): Record<string, unknown> {
     first_published_at: iso(row.firstPublishedAt),
     published_at: iso(row.publishedAt),
     unpublished_at: iso(row.unpublishedAt),
-    updated_at: iso(row.updatedAt ?? Date.now())
+    updated_at: iso(row.updatedAt ?? Date.now()),
+    // PUB-5: written only when the row says (a schedule, or clearing one); otherwise the column is left alone, so a
+    // server without comic_release_schedule.sql never sees the column named.
+    ...(row.releaseAt !== undefined ? { release_at: iso(row.releaseAt) } : {})
   };
 }
 
@@ -287,14 +341,14 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
       return { exists: !!row, forcedPrivate: row?.is_forced_private === true };
     },
 
-    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating }) {
+    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating, series, releaseAt }) {
       const db = admin();
       const { data, error } = await db.from('projects').select('state').eq('id', projectId).eq('user_id', userId).maybeSingle();
       if (error) throw unavailable(error, 'save');
       if (!data) throw new StudioError('NOT_FOUND', "That comic doesn't exist or you don't have access to it.", { status: 404 });
       // jsonb-safe: the published title/blurb and the stored state it is merged into (a NUL or lone
       // surrogate in either would make the mirror — and so the publish — fail).
-      const state = jsonbSafe(mirrorState(isRecord((data as { state?: unknown }).state) ? ((data as { state: Record<string, unknown> }).state) : {}, { isPublic, shareSlug, publicCover, publishedAt, listing }));
+      const state = jsonbSafe(mirrorState(isRecord((data as { state?: unknown }).state) ? ((data as { state: Record<string, unknown> }).state) : {}, { isPublic, shareSlug, publicCover, publishedAt, listing, series, releaseAt }));
       const patch: Record<string, unknown> = { is_public: isPublic, state };
       if (isPublic && listing) patch.name = jsonbSafeText(listingName(listing.name));
       const rating = ratingColumn(contentRating);
@@ -308,6 +362,52 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
         ({ error: updateError } = await db.from('projects').update(patch).eq('id', projectId).eq('user_id', userId));
       }
       if (updateError) throw unavailable(updateError, 'save');
+    },
+
+    async patchIf(projectId, userId, expect, patch) {
+      // The row is still the one read when its updated_at falls in the same millisecond (a row written by the database's
+      // own now() carries microseconds the read dropped). This write moves it past that millisecond, so a second refresh
+      // that read the same row loses the race and reads again.
+      const payload: Record<string, unknown> = { snapshot: jsonbSafe(patch.snapshot), updated_at: iso(Math.max(now(), expect.updatedAt + 1)) };
+      if (patch.card) payload.card = jsonbSafe(patch.card);
+      if (patch.safety) payload.safety = jsonbSafe(patch.safety);
+      const { data, error } = await admin()
+        .from('comic_publications')
+        .update(payload)
+        .eq('project_id', projectId)
+        .eq('user_id', userId)
+        .eq('status', 'live')
+        .eq('slug', expect.slug)
+        .eq('asset_key', expect.assetKey)
+        .gte('updated_at', iso(expect.updatedAt))
+        .lt('updated_at', iso(expect.updatedAt + 1))
+        .select('id');
+      if (error) throw unavailable(error, 'save');
+      return Array.isArray(data) && data.length > 0;
+    },
+
+    async getMany(projectIds, userId) {
+      const ids = [...new Set(projectIds)].filter((id) => typeof id === 'string' && id.length > 0);
+      if (!ids.length || !userId) return [];
+      const db = admin();
+      const [pubs, flags] = await Promise.all([
+        db.from('comic_publications').select(COLUMNS).in('project_id', ids).eq('user_id', userId),
+        db.from('projects').select('id, is_forced_private').in('id', ids).eq('user_id', userId)
+      ]);
+      if (pubs.error) {
+        if (isInvalidId(pubs.error) || isMissingTable(pubs.error)) return [];
+        throw unavailable(pubs.error, 'load');
+      }
+      // Fail closed: without the moderation flags nothing is listed.
+      if (flags.error) throw unavailable(flags.error, 'load');
+      const open = new Set(
+        (Array.isArray(flags.data) ? (flags.data as { id: unknown; is_forced_private?: boolean }[]) : []).filter((p) => p.is_forced_private !== true).map((p) => String(p.id))
+      );
+      return (Array.isArray(pubs.data) ? pubs.data : []).map((r) => rowFromDb(r as Record<string, unknown>)).filter((row) => open.has(row.projectId));
+    },
+
+    async releaseColumnReady() {
+      return releaseColumnProbe(admin, now);
     },
 
     async publicUsername(userId) {
@@ -363,15 +463,65 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
   };
 }
 
+// ── PUB-5: the release column probe ─────────────────────────────────────────
+
+/** How long a "not there" answer is kept before asking again (an apply is picked up within this). */
+export const RELEASE_PROBE_RETRY_MS = 5 * 60_000;
+let releaseProbe: { ready: boolean; at: number } | null = null;
+
+/**
+ * Whether comic_publications.release_at exists: one `select release_at limit 1` (service role). A yes is kept for the
+ * process (a column is never dropped under a running server); a no, or a failed read, is asked again after
+ * RELEASE_PROBE_RETRY_MS. Never throws: anything unexpected reads as "not ready" (scheduling stays off).
+ */
+export async function releaseColumnProbe(admin: () => SupabaseClient, now: () => number = () => Date.now()): Promise<boolean> {
+  if (releaseProbe?.ready) return true;
+  if (releaseProbe && now() - releaseProbe.at < RELEASE_PROBE_RETRY_MS) return false;
+  let ready = false;
+  try {
+    const { error } = await admin().from('comic_publications').select('release_at').limit(1);
+    ready = !error;
+    if (error && !isMissingColumn(error) && !isMissingTable(error)) logger.warn('comic_release_probe_failed', { code: pgCode(error) });
+  } catch (err) {
+    logger.warn('comic_release_probe_failed', { message: (err as Error)?.message });
+  }
+  releaseProbe = { ready, at: now() };
+  return ready;
+}
+/** Tests: forget the probe's answer. */
+export const __resetReleaseProbe = (): void => {
+  releaseProbe = null;
+};
+
 /** projects.name of a public listing: the published title, collapsed and clamped (≤ 200). */
 export const listingName = (title: string): string => (String(title || '').replace(/\s+/g, ' ').trim() || 'Untitled comic').slice(0, 200);
 
 /** The listing-state mirror for a visibility change (pure; shared by both stores). */
 export function mirrorState(
   existing: Record<string, unknown>,
-  m: { isPublic: boolean; shareSlug: string | null; publicCover: string | null; publishedAt: number | null; listing?: PublishedListing }
+  m: { isPublic: boolean; shareSlug: string | null; publicCover: string | null; publishedAt: number | null; listing?: PublishedListing; series?: SeriesMirror; releaseAt?: number | null }
 ): Record<string, unknown> {
   const state: Record<string, unknown> = { ...existing };
+  // PUB-5: the release time is the server's alone: set from this write (a live link only), or removed.
+  const releaseAt = readReleaseAt(m.releaseAt);
+  if (releaseAt !== undefined && m.shareSlug) state.releaseAt = releaseAt;
+  else delete state.releaseAt;
+  // PUB-2: the series keys are the server's alone: set from this publish, or removed (a forged one never survives).
+  for (const key of SERIES_MIRROR_KEYS) delete state[key];
+  const s = m.series;
+  if (s?.setKind === 'series' || s?.setKind === 'collection') {
+    state.setKind = s.setKind;
+    if (Number.isInteger(s.setCount) && (s.setCount as number) >= 0) state.setCount = s.setCount;
+    const members = (Array.isArray(s.setMembers) ? s.setMembers : [])
+      .filter((x) => !!x && typeof x.s === 'string' && SLUG_RE.test(x.s) && Number.isInteger(x.n) && x.n >= 1 && x.n <= 100)
+      .slice(0, SET_MEMBERS_MIRROR_MAX)
+      .map((x) => ({ s: x.s, n: x.n }));
+    if (members.length) state.setMembers = members;
+  }
+  if (s?.seriesSlug && SLUG_RE.test(s.seriesSlug) && Number.isInteger(s.issueN) && (s.issueN as number) >= 1) {
+    state.seriesSlug = s.seriesSlug;
+    state.issueN = s.issueN;
+  }
   if (m.shareSlug && SLUG_RE.test(m.shareSlug)) state.shareSlug = m.shareSlug;
   else delete state.shareSlug;
   if (m.publicCover && m.publicCover.startsWith('pub/')) state.publicCover = m.publicCover;
@@ -423,12 +573,21 @@ export interface MemoryPublicationStore extends PublicationBackend {
   readonly rows: Map<string, PublicationRow>;
   readonly projects: Map<string, MemoryProject>;
   readonly statsRows: Map<string, StatsRow[]>;
-  /** What the anon RPC comic_public_payload returns for a slug (null = the canonical 404). */
-  rpcPayload(slug: string): { publication: Record<string, unknown>; doc: ComicDoc | null } | null;
+  /**
+   * What the anon RPC comic_public_payload returns for a slug (null = the canonical 404). PUB-5: before a scheduled
+   * release (the release column still ahead of `now`), the teaser shape: no doc, `teaser: true`, the time, and the
+   * issue's series pointer.
+   */
+  rpcPayload(slug: string, now?: number): { publication: Record<string, unknown>; doc?: ComicDoc | null; teaser?: true; issueOf?: unknown } | null;
+  /** PUB-5: whether the release column is there (scheduling on); tests flip it. */
+  releaseColumn: boolean;
   /** Moderation hold (the DB trigger suspends the live publication). */
   forcePrivate(projectId: string): void;
   seedProject(projectId: string, userId: string): void;
   upserts: number;
+  /** PUB-2: conditional patches that landed (patchIf), and row reads (get and getMany calls). */
+  patches: number;
+  reads: number;
 }
 
 const cloneJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -443,6 +602,8 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
     projects,
     statsRows,
     upserts: 0,
+    patches: 0,
+    reads: 0,
     seedProject(projectId, userId) {
       if (!projects.has(projectId)) projects.set(projectId, { userId, isPublic: false, forcedPrivate: false, state: {} });
     },
@@ -456,6 +617,7 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
       if (row && row.status === 'live') rows.set(projectId, { ...row, status: 'suspended', updatedAt: Date.now() });
     },
     async get(projectId, userId) {
+      store.reads += 1;
       const row = rows.get(projectId);
       return row && row.userId === userId ? cloneJson(row) : null;
     },
@@ -469,8 +631,10 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
       if (row.status === 'live' && (!row.slug || !row.assetKey || !row.snapshot)) throw new Error('comic_publications_live_complete');
       if (row.slug && !SLUG_RE.test(row.slug)) throw new Error('comic_publications_slug_shape');
       ids += 1;
-      // Same rule as production: what is stored is jsonb-safe (tests store what production stores).
-      rows.set(row.projectId, cloneJson(jsonbSafe({ ...row, id: prev?.id || row.id || `pub-${ids}` })));
+      // Same rule as production: what is stored is jsonb-safe (tests store what production stores). The release column
+      // (PUB-5) keeps its value unless the write names it, as an UPDATE that leaves release_at out does.
+      const releaseAt = row.releaseAt !== undefined ? row.releaseAt : prev?.releaseAt;
+      rows.set(row.projectId, cloneJson(jsonbSafe({ ...row, id: prev?.id || row.id || `pub-${ids}`, ...(releaseAt !== undefined ? { releaseAt } : {}) })));
       store.upserts += 1;
     },
     async stats(id, days) {
@@ -486,17 +650,35 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
       const p = projects.get(projectId);
       return { exists: !!p && p.userId === userId, forcedPrivate: !!p?.forcedPrivate };
     },
-    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating }) {
+    async mirrorProject({ projectId, userId, isPublic, shareSlug, publicCover, publishedAt, listing, contentRating, series, releaseAt }) {
       const p = projects.get(projectId);
       if (!p || p.userId !== userId) throw new StudioError('NOT_FOUND', 'missing', { status: 404 });
       p.isPublic = isPublic && !p.forcedPrivate;
-      p.state = jsonbSafe(mirrorState(p.state, { isPublic, shareSlug, publicCover, publishedAt, listing }));
+      p.state = jsonbSafe(mirrorState(p.state, { isPublic, shareSlug, publicCover, publishedAt, listing, series, releaseAt }));
       if (isPublic && listing) p.name = jsonbSafeText(listingName(listing.name));
       const rating = ratingColumn(contentRating);
       if (rating !== undefined) p.contentRating = rating;
     },
     async publicUsername() {
       return 'maya_draws';
+    },
+    async patchIf(projectId, userId, expect, patch) {
+      const row = rows.get(projectId);
+      if (!row || row.userId !== userId || row.status !== 'live' || row.slug !== expect.slug || row.assetKey !== expect.assetKey || row.updatedAt !== expect.updatedAt) return false;
+      rows.set(
+        projectId,
+        cloneJson(jsonbSafe({ ...row, snapshot: patch.snapshot, ...(patch.card ? { card: patch.card } : {}), ...(patch.safety ? { safety: patch.safety } : {}), updatedAt: Math.max(Date.now(), (row.updatedAt ?? 0) + 1) }))
+      );
+      store.patches += 1;
+      return true;
+    },
+    async getMany(projectIds, userId) {
+      store.reads += 1;
+      return [...new Set(projectIds)].flatMap((id) => {
+        const row = rows.get(id);
+        const p = projects.get(id);
+        return row && row.userId === userId && p && p.userId === userId && !p.forcedPrivate ? [cloneJson(row)] : [];
+      });
     },
     async orphanKeys() {
       return [];
@@ -515,28 +697,35 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
         .slice(0, Math.max(1, limit))
         .map((r) => r.assetKey!);
     },
-    rpcPayload(slug) {
+    releaseColumn: false,
+    async releaseColumnReady() {
+      return store.releaseColumn;
+    },
+    rpcPayload(slug, now = Date.now()) {
       if (!SLUG_RE.test(slug)) return null;
       for (const row of rows.values()) {
         if (row.slug !== slug || row.status !== 'live' || projects.get(row.projectId)?.forcedPrivate) continue;
-        return {
-          publication: {
-            slug: row.slug,
-            visibility: row.visibility,
-            languages: row.languages,
-            defaultLang: row.defaultLang,
-            startPage: row.startPage,
-            allowDownload: row.allowDownload,
-            allowEmbed: row.allowEmbed,
-            publishedAt: row.publishedAt,
-            updatedAt: row.updatedAt,
-            assetKey: row.assetKey,
-            card: row.card,
-            // Same rule as the SQL: only a known rating, frozen in safety.rating (older rows: no key).
-            ...(isContentRating(row.safety?.rating) ? { rating: row.safety.rating } : {})
-          },
-          doc: cloneJson(row.snapshot)
+        const publication = {
+          slug: row.slug,
+          visibility: row.visibility,
+          languages: row.languages,
+          defaultLang: row.defaultLang,
+          startPage: row.startPage,
+          allowDownload: row.allowDownload,
+          allowEmbed: row.allowEmbed,
+          publishedAt: row.publishedAt,
+          updatedAt: row.updatedAt,
+          assetKey: row.assetKey,
+          card: row.card,
+          // Same rule as the SQL: only a known rating, frozen in safety.rating (older rows: no key).
+          ...(isContentRating(row.safety?.rating) ? { rating: row.safety.rating } : {})
         };
+        // PUB-5, as comic_release_schedule.sql: before the release only the card, the rating and the time.
+        if (typeof row.releaseAt === 'number' && row.releaseAt > now) {
+          const issueOf = (row.snapshot as { issueOf?: unknown } | null)?.issueOf;
+          return { publication: { ...publication, releaseAt: row.releaseAt }, teaser: true, ...(issueOf ? { issueOf: cloneJson(issueOf) } : {}) };
+        }
+        return { publication, doc: cloneJson(row.snapshot) };
       }
       return null;
     }

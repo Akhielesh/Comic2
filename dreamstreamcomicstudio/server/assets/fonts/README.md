@@ -34,4 +34,25 @@ class, one family for Latin/Greek/Cyrillic, keeps the image lean).
 | NotoSansTamil-Bold.ttf | Noto Sans Tamil | Bold | 46428 | 04a472e49fa83b387976756554fe179de631a950d79f652ebba14a39a44f5d71 |
 | NotoSansTelugu-Bold.ttf | Noto Sans Telugu | Bold | 165564 | 44393b05a863057cc2cbfe86623fc20b906b00cf19a2ae9304cdd0f3608889db |
 
-Verify: `cd server/assets/fonts && sha256sum *.ttf` must match the table. Total ≈ 2 MB.
+## Masthead and link-card faces (PUB-1)
+
+The cover mastheads and the link-card designs (`server/src/comic/publication/ogTemplates.ts`) letter with the SAME
+faces the browser draws (`shared/comic/lettering/masthead.ts`). They come from the exactly pinned @fontsource packages
+the client already ships (package.json), latin subset, unwrapped from WOFF to TrueType by
+`scripts/fonts/woffToSfnt.mjs --vendor` (node:zlib only): every table's bytes are the package's, only the WOFF wrapper
+is removed (a format change, no glyph or name edits). Licences: SIL OFL 1.1 (`OFL.txt`; copyright lines in
+`OFL-Masthead.txt`), and Apache 2.0 for Luckiest Guy (`LICENSE-Apache-2.0-LuckiestGuy.txt`). Total ≈ 255 KB.
+Characters outside the latin subset fall back to the Noto faces above (Pango's family list).
+
+| File | Source (package@version, file) | Bytes | SHA-256 |
+|---|---|---|---|
+| LuckiestGuy-Regular.ttf | @fontsource/luckiest-guy@5.3.0 luckiest-guy-latin-400-normal.woff | 40324 | 31b2ed26c265bb5984531bdb99b0d10ca1b1499f3e2597566e41977828a9a775 |
+| LilitaOne-Regular.ttf | @fontsource/lilita-one@5.3.0 lilita-one-latin-400-normal.woff | 24344 | fc38f215d3d618a9f4433bff65f10cdaac1bd87e2e0001bc8af856021095f384 |
+| Fredoka-Bold.ttf | @fontsource/fredoka@5.3.0 fredoka-latin-700-normal.woff | 36124 | 8d8228c2f2d2e217d1e6069b28f4de8e15dd4bb1f339028f49f40717eb751f3f |
+| Kalam-Bold.ttf | @fontsource/kalam@5.3.0 kalam-latin-700-normal.woff | 28884 | 3545c68c84d8bd6b229110874d7ac5a1912bb27f926d86750b9172da3d56e3fc |
+| Cinzel-Bold.ttf | @fontsource/cinzel@5.3.0 cinzel-latin-700-normal.woff | 31292 | 35f0ba52c9e263d0e1b716eedd1048698fc951ce93b8b2eb68f0c572d8b4d10c |
+| AtkinsonHyperlegible-Bold.ttf | @fontsource/atkinson-hyperlegible@5.3.0 atkinson-hyperlegible-latin-700-normal.woff | 23964 | 5d70d0251b87ec2cf5cd9d014e82ba375d2d49af28414a0978f034d85c9e5647 |
+| BowlbyOneSC-Regular.ttf | @fontsource/bowlby-one-sc@5.3.0 bowlby-one-sc-latin-400-normal.woff | 30668 | 8ff29d6b6aba34ed7741d47f67d264b2f5d082e34c73e4fff842d418efb302aa |
+| Bungee-Regular.ttf | @fontsource/bungee@5.3.0 bungee-latin-400-normal.woff | 39592 | eabbf295984a16c2198cd863ecbe05f0d2f32fe591448482394ffcf00ac72b07 |
+
+Verify: `cd server/assets/fonts && sha256sum *.ttf` must match the tables. Total ≈ 2.3 MB.

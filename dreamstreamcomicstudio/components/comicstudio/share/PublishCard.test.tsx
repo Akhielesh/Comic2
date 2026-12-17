@@ -29,8 +29,8 @@ const card = (over: Partial<PublishCardData> = {}): PublishCardData => ({ type: 
 afterEach(() => vi.clearAllMocks());
 
 describe('PublishCard', () => {
-  it('registers the publish/share cards and the header slot', () => {
-    expect(feature.cards?.map((c) => c.type)).toEqual(['publish', 'share']);
+  it('registers the publish/share cards, the release look card (PUB-1) and the header slot', () => {
+    expect(feature.cards?.map((c) => c.type)).toEqual(['publish', 'share', 'release_look']);
     expect(feature.headerSlots?.map((s) => s.id)).toEqual(['share']);
   });
 
@@ -152,6 +152,51 @@ describe('PublishCard', () => {
     rerender(<PublishCard card={card({ status: 'done', result: { url: `https://comics.dreamstreamstudio.ai/c/${SLUG}` } })} message={msg} studio={studio} />);
     expect((screen.getByLabelText('Share link') as HTMLInputElement).value).toBe(`https://comics.dreamstreamstudio.ai/c/${SLUG}`);
     expect(screen.getByRole('button', { name: 'Open Share sheet' })).toBeInTheDocument();
+  });
+});
+
+describe('PublishCard with a release time (PUB-5)', () => {
+  const NOW = Date.UTC(2026, 11, 12, 10, 0); // a Saturday morning in London
+  const SUNDAY_9 = Date.UTC(2026, 11, 13, 9, 0);
+  afterEach(() => vi.useRealTimers());
+
+  it('"release it now" reaches the server as releaseAt null, so a scheduled link really comes out', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const doc = makeSampleDoc();
+    doc.publication = { visibility: 'unlisted', status: 'live', slug: SLUG, publishedRev: 1, publishedAt: 1, languages: ['en'], releaseAt: SUNDAY_9 };
+    const studio = makeFakeStudio({ doc });
+    render(<PublishCard card={card({ mode: 'update', request: { visibility: 'unlisted', releaseAt: null } })} message={msg} studio={studio} />);
+    expect(screen.getByText(/Release “.*” now\?/)).toBeInTheDocument();
+    expect(screen.getByText(/instead of the Coming soon page/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Release now' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'publish', cardId: 'c1', request: { visibility: 'unlisted', releaseAt: null } }));
+  });
+
+  it('a time still ahead schedules it, with the time and zone the Director read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const studio = makeFakeStudio();
+    render(<PublishCard card={card({ request: { visibility: 'unlisted', releaseAt: SUNDAY_9, releaseTz: 'Europe/London' } })} message={msg} studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule · Sun 13 Dec, 9:00 am' }));
+    await waitFor(() =>
+      expect(studio.act).toHaveBeenCalledWith({ type: 'publish', cardId: 'c1', request: { visibility: 'unlisted', releaseAt: SUNDAY_9, releaseTz: 'Europe/London' } })
+    );
+  });
+
+  it('a card tapped after its time (or under five minutes before it) says so first, then publishes now; never a refused time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(SUNDAY_9 - 60 * 60_000);
+    const studio = makeFakeStudio();
+    render(<PublishCard card={card({ request: { visibility: 'unlisted', releaseAt: SUNDAY_9, releaseTz: 'Europe/London' } })} message={msg} studio={studio} />);
+    const button = screen.getByRole('button', { name: 'Schedule · Sun 13 Dec, 9:00 am' });
+    // The chat stayed open: the tap comes three minutes before the time, inside the server's five-minute limit.
+    vi.setSystemTime(SUNDAY_9 - 3 * 60_000);
+    fireEvent.click(button);
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(screen.getByText(/The time you picked has passed, so it goes out as soon as you publish/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'publish', cardId: 'c1', request: { visibility: 'unlisted', releaseAt: null } }));
   });
 });
 

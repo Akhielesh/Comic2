@@ -199,6 +199,20 @@ export const publishableText = (doc: ComicDoc, langs?: string[]): string => {
   parts.push(str(doc.book?.blurb));
   for (const c of Array.isArray(doc.book?.credits) ? doc.book!.credits : []) parts.push(str(c));
   parts.push(str(doc.reader?.credits), str(doc.reader?.dedication), str(doc.style?.name));
+  // PUB-1: the cover's kicker and badge (drawn on the published cover) and the link card's line (drawn on its preview
+  // image). Empty when absent, so a doc without them keeps its exact text (and its cached check).
+  parts.push(str(doc.cover.kicker), doc.cover.badge?.kind === 'text' ? str(doc.cover.badge.text) : '', str(doc.release?.card?.line));
+  // PUB-2: a series issue's "Previously…" plate. Pushed only when there is one, so every other doc keeps its exact text.
+  if (doc.book?.previously?.on && doc.book.previously.text) parts.push(str(doc.book.previously.text));
+  // PUB-3: a collection's own words (its masthead, issue line and editor's note), only when it has them.
+  if (doc.set?.kind === 'collection') for (const w of [doc.set.masthead, doc.set.issueLine, doc.set.note]) if (w) parts.push(str(w));
+  // PUB-4: the creator's notes under the pages, only while the Extras notes are on (they are published only then), and a
+  // picked place sheet's name (its sketch label; cast names are read above). Nothing is added for any other doc.
+  const extras = doc.release?.extras;
+  if ((extras?.on && extras.notes) || (doc.extras as { notes?: unknown } | undefined)?.notes === true) {
+    for (const p of [...doc.pages].sort((a, b) => a.n - b.n)) parts.push(str(p.readerNote));
+  }
+  if (extras?.on && extras.sketches?.length) for (const pl of doc.places ?? []) if (pl.sheet?.asset?.path && extras.sketches.includes(pl.sheet.asset.path)) parts.push(str(pl.name));
   const editions = i18nOf(doc).editions;
   for (const lang of [...(langs || [])].sort()) {
     const e = editions[lang];

@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { IDENTITY, clampState, fitState, isDoubleTap, overscrollX, panBy, pinch, softScale, zoomAt, type ZoomXY } from './gestureMath';
 import { createGestureArbiter, useGestureArbiter } from './GestureArbiter';
-import { dragSlopPx, exceedsSlop, isPalmTouch, ownsGesture } from './pointerPolicy';
+import { HAPTICS_KEY, dragSlopPx, exceedsSlop, isPalmTouch, ownsGesture } from './pointerPolicy';
+import { __resetFeel, feel } from '../feedback';
+import { resetAppBridgeForTests, startAppBridge } from '../../../../services/appBridge';
 import { useLongPress } from './useLongPress';
 import { TouchCanvas, useZoom } from './TouchCanvas';
 
@@ -78,6 +80,59 @@ describe('pointer policy', () => {
     expect(ownsGesture(wrap.querySelector('#in-btn'))).toBe(true);
     expect(ownsGesture(wrap.querySelector('#art'))).toBe(false);
     expect(ownsGesture(wrap.querySelector('#pill'))).toBe(true);
+  });
+
+  // IOS-1: iOS has no web vibration, so inside the DreamStream app the app plays the tick (Studio bridge haptics.play);
+  // elsewhere Android vibrates as before. Haptics off (or reduced motion) stays silent everywhere. The one way Comic
+  // Studio vibrates is fn-feel's feel() (components/comicstudio/mobile/feedback.ts), so these drive it.
+  describe('haptic', () => {
+    const vibrate = vi.fn(() => true);
+    beforeEach(() => {
+      resetAppBridgeForTests();
+      __resetFeel();
+      vibrate.mockClear();
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    });
+    afterEach(() => {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+      window.localStorage.removeItem(HAPTICS_KEY);
+      resetAppBridgeForTests();
+    });
+
+    it('outside the app: the browser vibrates, and Haptics off keeps it silent', () => {
+      feel('lift');
+      expect(vibrate).toHaveBeenCalledWith(8);
+      window.localStorage.setItem(HAPTICS_KEY, 'off');
+      feel('lift');
+      expect(vibrate).toHaveBeenCalledTimes(1);
+    });
+
+    it('inside the app: the app plays a selection tick and the page never vibrates; Haptics off asks nothing', async () => {
+      const sent: Array<Record<string, unknown>> = [];
+      const postMessage = vi.fn((m: Record<string, unknown> & { id: string; type: string }) => {
+        sent.push(m);
+        if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 1, actions: ['bridge.hello', 'haptics.play'] });
+        return Promise.resolve({ v: 1, id: m.id, status: 'success' });
+      });
+      (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+      await startAppBridge();
+      feel('lift');
+      await vi.waitFor(() => expect(sent.filter((m) => m.type === 'haptics.play')).toHaveLength(1));
+      feel('lift');
+      expect(sent.filter((m) => m.type === 'haptics.play')).toHaveLength(2);
+      expect(sent.find((m) => m.type === 'haptics.play')).toMatchObject({ v: 1, style: 'selection' });
+      expect(vibrate).not.toHaveBeenCalled();
+      // A page ready plays the same selection tick in the app, once per batch like the Android pattern.
+      feel('ready');
+      feel('ready');
+      expect(sent.filter((m) => m.type === 'haptics.play')).toHaveLength(3);
+      expect(sent.filter((m) => m.type === 'haptics.play').every((m) => m.style === 'selection')).toBe(true);
+      expect(vibrate).not.toHaveBeenCalled();
+      window.localStorage.setItem(HAPTICS_KEY, 'off');
+      feel('lift');
+      expect(sent.filter((m) => m.type === 'haptics.play')).toHaveLength(3);
+    });
   });
 });
 

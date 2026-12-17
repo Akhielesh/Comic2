@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { bookOf, creatorTurnOf, readAloudOf, readerOf, type AssetRef, type ComicDoc } from '../../../shared/comic/doc';
+import { issueHudLine, readPublicPointer } from '../../../shared/comic/release/set';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { unlockSpeech, useSpeechVoices, voiceFor } from '../../../services/speech';
 import { SpokenLineContext } from '../board/BalloonLayer';
@@ -35,6 +36,7 @@ import { cx, useElementSize } from '../board/ui';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
 import { bookPageTotal, chapterOf, chapterStarts, fieldLanguage, readerItems, resolvePageN, type ReaderItem } from '../reader/readerModel';
+import { useReaderSurface } from '../reader/readerCommand';
 import { averagePalette, roomBackground, themeColorFor, type Palette } from './ambient';
 import { BookStage } from './BookStage';
 import { CoverIntro } from './CoverIntro';
@@ -64,6 +66,8 @@ import {
 import { createUrlSync } from './readerUrl';
 import { PageScrubber } from './PageScrubber';
 import { ReaderHud } from './ReaderHud';
+import { readerNotesOf } from '../../../shared/comic/release/extras';
+import { CreatorNote, noteStripHeight, notesForItems } from './CreatorNote';
 import { ReaderSettingsSheet } from './ReaderSettingsSheet';
 import { ReaderShortcuts } from './ReaderShortcuts';
 import { readerEntryOnTop, useImmersive } from './useImmersive';
@@ -84,6 +88,8 @@ export interface ImmersiveReaderProps {
   initialPage?: number | 'cover';
   language?: ReaderLanguageSlot;
   endCard?: ImmersiveReaderEndCard;
+  /** PUB-3: the collection this story is read in: "Story 2 of 4 · Contents" and a segmented strip in the HUD. */
+  storyPlace?: { n: number; count: number; title: string; contentsHref: string };
   /** Play the cover intro (immersive surfaces only, once per session per comic). */
   intro: boolean;
   onExit(): void;
@@ -297,6 +303,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const storyboard = props.storyboard;
   const storyboardOn = !!storyboard;
   const items = useMemo(() => (storyboardOn ? storyboardItems(localized) : readerItems(localized)), [localized, storyboardOn]);
+  const creatorNotes = useMemo(() => readerNotesOf(doc), [doc]);
   // The reading language: the edition on screen, else the comic's own. Only the comic's own words speak it (the
   // transcript and Read to me; the title and logline say theirs, fieldLanguage); every control, label, toast and
   // announcement is in the app's language (appT: English, owner decision 24), and the root says so.
@@ -790,6 +797,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   // A turn closes it (it belonged to the page before), keeping the focus in the reader.
   useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
+  // PUB-2: an issue of a series says so under its title ("Moon Pirates · Issue 2 of 4", "2/4" under 360 px; English).
+  const seriesPointer = readPublicPointer(doc.issueOf);
+  const seriesLine = seriesPointer ? issueHudLine(seriesPointer, ff.width < 360) : undefined;
 
   // What a screen reader hears after a turn: the app's words, then a chapter's name in its own language.
   const [announce, setAnnounce] = useState<{ text: string; chapter?: string }>({ text: '' });
@@ -831,6 +841,29 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, state.motion.kind, state.phase, language?.current]);
+
+  // The app's fold-to-turn (`window.dsReader.next()`, reader/readerCommand.ts): this reader's own step, answered once the
+  // turn has landed, from the same locator the settled page reports. The cover intro, a turn in motion and this reader's
+  // own sheets hold it.
+  const commandKey = `${state.layout}:${views[view]?.key ?? ''}`;
+  useReaderSurface(
+    {
+      spot: () =>
+        items.length
+          ? {
+              key: commandKey,
+              page: pageNOfView(views, items, view),
+              pages: totalPages,
+              lang: language?.current || localized.format.language || 'en',
+              atEnd: view >= views.length - 1
+            }
+          : null,
+      busy: () => state.phase === 'intro' || state.motion.kind !== 'idle' || settingsOpen || shortcutsOpen || theirOpen,
+      next: () => onCommand({ type: 'step', delta: 1 }),
+      continuous: state.layout === 'scroll'
+    },
+    `${commandKey}|${state.motion.kind}|${state.phase}`
+  );
 
   // Resume chip: offered, never automatic.
   const [resume, setResume] = useState<{ view: number; n: number } | null>(() => {
@@ -1000,6 +1033,11 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   // ── Render ────────────────────────────────────────────────────────────────
   const title = localized.cover.title || localized.brief.title || 'Untitled comic';
   const visibleItems = current?.items ?? [];
+  // PUB-4: the creator's notes under the pages on screen, in a strip of their own below the stage (the stage gives it
+  // its height, so a note is never drawn over the art). Only when the reader switched them on. The strip is kept for the
+  // whole read while they are on (empty under a page without a note), so the page never changes size between turns.
+  const noteStrip = noteStripHeight(!!prefs.creatorNotes, creatorNotes.length);
+  const shownNotes = noteStrip ? notesForItems(creatorNotes, visibleItems.map((i) => items[i])) : [];
   const transcript = visibleItems.map((i) => ({ key: items[i]?.key ?? String(i), paras: pageTranscriptRuns(localized, items[i], doc) }));
   // A run in another language than the reading one speaks in its own voice (and direction).
   const transcriptRun = (r: TranscriptRun, i: number) =>
@@ -1095,7 +1133,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         // The book's geometry is physical (left/right pages placed by the engine, which reads right to left itself),
         // so the stage never inherits the chrome's direction.
         dir="ltr"
-        style={{ left: 'var(--sa-left)', right: 'var(--sa-right)', top: 'var(--sa-top)', bottom: 'var(--sa-bottom)' }}
+        data-part="reading-room"
+        data-note-strip={noteStrip || undefined}
+        style={{ left: 'var(--sa-left)', right: 'var(--sa-right)', top: 'var(--sa-top)', bottom: noteStrip ? `calc(var(--sa-bottom) + ${noteStrip}px)` : 'var(--sa-bottom)' }}
       >
         <SpokenLineContext.Provider value={spokenLineId}>
         <StoryboardContext.Provider value={storyboardSlot}>
@@ -1234,8 +1274,11 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           title={title}
           titleLang={titleLang}
           counter={counter}
-          chapter={chapter?.title}
-          chapterLang={chapterLang}
+          chapter={chapter?.title ?? seriesLine}
+          // The series line (PUB-2) is the app's English words around the series' name: only a chapter's own name takes the
+          // comic's language.
+          chapterLang={chapter?.title ? chapterLang : undefined}
+          story={props.storyPlace}
           note={storyboard ? storyboardViewNote(items, current?.items ?? []) : undefined}
           compact={ff.widthClass === 'compact'}
           language={language}
@@ -1306,6 +1349,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         </div>
       )}
 
+      {/* PUB-4: the creator's notes, in the strip the stage left free under the pages (empty under a page without one). */}
+      {noteStrip > 0 && shownNotes.length > 0 && <CreatorNote notes={shownNotes} height={noteStrip} lang={chapterLang} />}
+
       {/* Storyboard mode: the host's panel sheet (owner only). */}
       {storyboard?.overlay}
 
@@ -1333,6 +1379,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         onDownload={download}
         downloadBusy={downloading}
         readAloud={canReadAloud}
+        hasNotes={creatorNotes.length > 0}
       />
       <ReaderShortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 

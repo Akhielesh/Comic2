@@ -2900,6 +2900,15 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           placeholder="Row 1: one wide panel. Row 2: two equal panels."
           onCommit={(layout) => patch([{ op: 'page', id: sourcePage.id, patch: { layout } }])}
         />
+        {/* PUB-4: the creator's note for readers under this page ("Behind the pages"; published with the Extras' notes). */}
+        <InlineField
+          label="Note for readers"
+          showLabel
+          multiline
+          value={sourcePage.readerNote ?? ''}
+          placeholder="A line about how this page came to be (up to 280 letters)"
+          onCommit={(note) => patch([{ op: 'page', id: sourcePage.id, patch: { readerNote: note.trim() ? note.slice(0, 280) : '' } }])}
+        />
         <p className="px-2 text-[11px] leading-snug text-[var(--ds-muted)]">
           {overlayLettering
             ? 'Dialogue edits update the balloons instantly — no redraw needed. Layout and action edits mark the page out of date.'

@@ -8,7 +8,7 @@ import { PLATE_COLORS, PLATE_FONTS, plateLayout, type PlateKind, type PlateLayou
 import { escapeAttr } from './html';
 
 /** The plate's own layout for this (localized) doc. */
-export const plateFor = (doc: ComicDoc, kind: PlateKind): PlateLayout => plateLayout(doc, kind);
+export const plateFor = (doc: ComicDoc, kind: PlateKind, part = 0): PlateLayout => plateLayout(doc, kind, part);
 
 const ART_RADIUS = 14;
 const ART_PLACEHOLDER = '#e9e2d4';
@@ -42,7 +42,7 @@ const roundRectPath = (ctx: CanvasRenderingContext2D, x: number, y: number, w: n
  */
 export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, art?: PlateArtImage | null, figures?: ReadonlyMap<string, PlateArtImage | null>): void {
   ctx.save();
-  ctx.fillStyle = PLATE_COLORS.paper;
+  ctx.fillStyle = (layout.colors ?? PLATE_COLORS).paper;
   ctx.fillRect(0, 0, layout.width, layout.height);
   if (layout.art) {
     const a = layout.art;
@@ -72,7 +72,7 @@ export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, ar
     }
     ctx.restore();
   }
-  ctx.strokeStyle = PLATE_COLORS.accent;
+  ctx.strokeStyle = (layout.colors ?? PLATE_COLORS).accent;
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   for (const r of layout.rules) {
@@ -85,7 +85,7 @@ export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, ar
   ctx.textBaseline = 'alphabetic';
   for (const t of layout.texts) {
     ctx.font = `${t.italic ? 'italic ' : ''}${t.weight} ${t.fontSize}px ${PLATE_FONTS[t.font]}`;
-    ctx.fillStyle = PLATE_COLORS[t.tone];
+    ctx.fillStyle = (layout.colors ?? PLATE_COLORS)[t.tone];
     if ('direction' in ctx) (ctx as CanvasRenderingContext2D & { direction: CanvasDirection }).direction = t.dir;
     t.lines.forEach((line, i) => ctx.fillText(line, t.x, t.y + i * t.lineGap));
   }
@@ -95,7 +95,7 @@ export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, ar
 /** The plate as a standalone SVG (print view). Every text and URL is escaped. `figureUrl` resolves a Meet the cast sheet. */
 export function plateSvgMarkup(layout: PlateLayout, artUrl?: string, idPrefix = 'plate', figureUrl?: (path: string) => string | undefined): string {
   const id = `${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '')}-art`;
-  const parts: string[] = [`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" fill="${PLATE_COLORS.paper}"/>`];
+  const parts: string[] = [`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" fill="${(layout.colors ?? PLATE_COLORS).paper}"/>`];
   if (layout.art) {
     const a = layout.art;
     parts.push(`<clipPath id="${id}"><rect x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" rx="${ART_RADIUS}"/></clipPath>`);
@@ -118,12 +118,12 @@ export function plateSvgMarkup(layout: PlateLayout, artUrl?: string, idPrefix = 
     }
   });
   for (const r of layout.rules) {
-    parts.push(`<line x1="${r.x1}" y1="${r.y1}" x2="${r.x2}" y2="${r.y2}" stroke="${PLATE_COLORS.accent}" stroke-width="3" stroke-linecap="round"/>`);
+    parts.push(`<line x1="${r.x1}" y1="${r.y1}" x2="${r.x2}" y2="${r.y2}" stroke="${(layout.colors ?? PLATE_COLORS).accent}" stroke-width="3" stroke-linecap="round"/>`);
   }
   for (const t of layout.texts) {
     const spans = t.lines.map((line, i) => `<tspan x="${t.x}" dy="${i === 0 ? 0 : t.lineGap}">${escapeAttr(line)}</tspan>`).join('');
     parts.push(
-      `<text x="${t.x}" y="${t.y}" text-anchor="middle" lang="${escapeAttr(t.lang)}" direction="${t.dir === 'rtl' ? 'rtl' : 'ltr'}" font-family="${escapeAttr(PLATE_FONTS[t.font])}" font-size="${t.fontSize}" font-weight="${t.weight}"${t.italic ? ' font-style="italic"' : ''} fill="${PLATE_COLORS[t.tone]}">${spans}</text>`
+      `<text x="${t.x}" y="${t.y}" text-anchor="middle" lang="${escapeAttr(t.lang)}" direction="${t.dir === 'rtl' ? 'rtl' : 'ltr'}" font-family="${escapeAttr(PLATE_FONTS[t.font])}" font-size="${t.fontSize}" font-weight="${t.weight}"${t.italic ? ' font-style="italic"' : ''} fill="${(layout.colors ?? PLATE_COLORS)[t.tone]}">${spans}</text>`
     );
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeAttr(layout.alt)}">${parts.join('')}</svg>`;

@@ -93,12 +93,15 @@ drop takes the lift off; a touch drop selects the balloon) would be replaced, so
 frame. `momentClass(moment)` is the class for a surface that renders it (a held lift); `feelOnce(moment, key, el)` plays
 a moment once per key in a visit (the Change card's take). Undo and redo take the element they play on
 (`StudioController.undo(at?)` / `redo(at?)`): the page editor passes its page (`data-moment-stage`), the timeline the
-focused clip. iPhones have no web vibration, so the moment reads on screen there; when the iPhone app's bridge (IOS-1)
-ships, `feel()` is the one place to route `MOMENTS[m]` to its `haptics.play`.
+focused clip. Safari on an iPhone has no web vibration, so the moment reads on screen there. Inside the DreamStream iOS
+app, `feel()` hands every moment to the app's own haptic instead (Studio bridge `haptics.play`, IOS-1;
+`ios-app-bridge.md`): the contract's one `selection` tick for each moment, `ready` included and throttled the same way,
+and the page never vibrates. An app build that does not offer `haptics.play` falls back to the on-screen moment alone.
 
 **Off states.** The vibration needs motion allowed (no OS reduced motion, no Save-Data) and the **Haptics** preference on.
-The on-screen half follows reduced motion (the one block in ds-motion.css) and Save-Data (feedback.ts): it is how the moment
-reads on an iPhone and for anyone who turned the buzz off, so Haptics off silences only the vibration. Moments never touch
+The same off states hold for the iOS app's tick. The on-screen half follows reduced motion (the one block in ds-motion.css)
+and Save-Data (feedback.ts): it is how the moment reads in Safari on an iPhone and for anyone who turned the buzz off, so
+Haptics off silences only the vibration. Moments never touch
 a price or a control that spends, and never play in a reader (the reader renders pages with `develop={false}`).
 
 **Haptics in Preferences.** Settings › Preferences › Touch has a Haptics switch beside "Tap with two fingers to undo",

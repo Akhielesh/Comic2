@@ -111,8 +111,14 @@ import { BREADCRUMB_TRAIL_MIN_WIDTH } from './breadcrumb/breadcrumbModel';
 import type { StudioNavItem } from './mobile/shell/MobileTabBar';
 import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobile/shell/PaneSwitcher';
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
+import { inAppWebView } from '../../services/appHost';
 import { useOpenSettingsRequests } from './openSettings';
 import { useNewComicRequests } from './newComic';
+import { useOpenComicRequests } from './sets/openComic';
+import { isCollectionDoc, isSetDoc } from '../../shared/comic/release/set';
+
+const SeriesStudio = React.lazy(() => import('./sets/SeriesStudio'));
+const CollectionStudio = React.lazy(() => import('./sets/CollectionStudio'));
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
 import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/openBench';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
@@ -494,7 +500,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   }
   rows.push({ id: 'settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" />, opensSheet: true, onSelect: onOpenSettings });
   rows.push({ id: 'resync', label: 'Resync', icon: <RefreshCw className="h-4 w-4" />, hint: 'Reload the latest saved state', onSelect: () => void studio.refresh() });
-  if (install.canInstall) rows.push({ id: 'install', label: 'Install the app', icon: <Download className="h-4 w-4" />, hint: 'Open the studio from your home screen', onSelect: install.install });
+  // Never inside the DreamStream app itself (its web view is already the app).
+  if (install.canInstall && !inAppWebView()) rows.push({ id: 'install', label: 'Install the app', icon: <Download className="h-4 w-4" />, hint: 'Open the studio from your home screen', onSelect: install.install });
   // "How I talk" (simple-creation.md): this comic's own voice, one group of menuitemradio rows (free; not an undo step).
   rows.push(...voiceMenuRows({ caps: studio.caps, choice: doc.settings.voice, set: (voice) => void studio.patch([voiceChoiceOp(voice)], { undo: false }) }));
 
@@ -1122,6 +1129,8 @@ export const ComicStudioShell: React.FC<
   useOpenSettingsRequests(() => setSettingsOpen(true));
   // "Make another" (ClientAction new_comic) starts a new comic the way the side panel's New comic link does.
   useNewComicRequests(panel?.onNewComic);
+  // PUB-2: the new issue after Start issue 2, or an issue from its series page, opens through App's own opener.
+  useOpenComicRequests(panel?.onOpenStudioWork ?? panel?.onOpenProject);
   const [readerOpen, setReaderOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const composerApi = useRef<StudioComposerHandle | null>(null);
@@ -1333,6 +1342,20 @@ export const ComicStudioShell: React.FC<
       return <FatalError message={studio.loadError} onRetry={() => void studio.refresh()} onBack={onBack} retrying={studio.refreshing} />;
     }
     return <StudioSkeleton onBack={onBack} wide={!phone} chrome={phoneChromeVars(ff.layout)} />;
+  }
+
+  // PUB-2/PUB-3: a series or a collection is its own page (its issues or stories, its look and its page), never a comic
+  // to plan or draw.
+  if (isSetDoc(doc)) {
+    return (
+      <React.Suspense fallback={<StudioSkeleton onBack={onBack} wide={!phone} chrome={phoneChromeVars(ff.layout)} />}>
+        {isCollectionDoc(doc) ? (
+          <CollectionStudio studio={studio} onBack={onBack} projects={panel?.projects} stageRows={panel?.stageRows} onOpen={panel?.onOpenStudioWork ?? panel?.onOpenProject} />
+        ) : (
+          <SeriesStudio studio={studio} onBack={onBack} projects={panel?.projects} stageRows={panel?.stageRows} onOpen={panel?.onOpenStudioWork ?? panel?.onOpenProject} />
+        )}
+      </React.Suspense>
+    );
   }
 
   // The stage strip's steps and next step only navigate: a board tab, the open approval or the draft (brought into

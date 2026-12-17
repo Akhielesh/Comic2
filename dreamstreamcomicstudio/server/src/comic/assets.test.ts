@@ -514,6 +514,17 @@ describe('v5: size variants (480/1080, inline, best-effort)', () => {
     expect(fake.rows.filter((r) => r.source === 'variant').map((r) => r.path)).toEqual(ref.variants!.map((v) => v.path));
   });
 
+  it('Start issue 2: a copy into the next issue registers the copy and each size copy for the new comic', async () => {
+    const { fake, store } = v5Store();
+    const ref = await store.saveGenerated({ userId: USER, projectId: PROJECT, dataUrl: `data:image/png;base64,${(await solidPng(2000, 1000)).toString('base64')}` });
+    const next = '33333333-3333-4333-8333-333333333333';
+    const copy = await store.copyIntoComic!(ref, { userId: USER, from: PROJECT, to: next });
+    expect(copy.path.startsWith(`u/${USER}/p/${next}/img/`)).toBe(true);
+    expect(copy.variants).toHaveLength(2);
+    const mine = fake.rows.filter((r) => r.project_id === next);
+    expect(mine.map((r) => [r.path, r.source])).toEqual([[copy.path, 'generated'], ...copy.variants!.map((v) => [v.path, 'variant'])]);
+  });
+
   it('keeps fresh Director bytes, both previews and restored art private; only explicit publication creates a public copy', async () => {
     const { fake, store } = v5Store();
     const ref = await store.saveGenerated({ userId: USER, projectId: PROJECT, dataUrl: await pngDataUrl(1600, 1200) });

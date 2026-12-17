@@ -522,7 +522,7 @@ const isUndefinedColumnError = (error: unknown): boolean => isRecord(error) && S
 // ~0.7 MB, and every gallery view shipped every public comic's.
 // Cards never carry an owner id: a profile grid knows whose comics it lists (getPublicProjectsByUser), and a like
 // looks up its one owner (toggleProjectLike).
-export const GALLERY_CARD_STATE_KEYS = ['studioVersion', 'shareSlug', 'publicCover', 'publishedAt', 'coverImageId', 'coverImageUrl', 'panels', 'styleVariants'] as const;
+export const GALLERY_CARD_STATE_KEYS = ['studioVersion', 'shareSlug', 'publicCover', 'publishedAt', 'coverImageId', 'coverImageUrl', 'panels', 'styleVariants', 'setKind', 'releaseAt'] as const;
 export const GALLERY_CARD_SELECT = [
   'id,name,created_at,updated_at,cover_image_url,is_public,is_forced_private,likes_count,views_count,content_rating',
   ...GALLERY_CARD_STATE_KEYS.map((k) => `${k}:state->${k}`)

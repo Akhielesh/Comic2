@@ -202,13 +202,20 @@ const comicPublishRateLimit = [
   createRateLimit({ scope: 'comic_publish', windowMs: 60_000, maxRequests: 10 }),
   createRateLimit({ scope: 'comic_publish_day', windowMs: 24 * 60 * 60_000, maxRequests: 60 })
 ];
+// PUB-3: set edits (add, remove, reorder, leave, make a collection) are free and counted apart from publishing: a
+// 12-story magazine arranged by hand stays well inside it, a runaway client does not.
+const comicSetEditRateLimit = [
+  createRateLimit({ scope: 'comic_set_edit', windowMs: 60_000, maxRequests: 40 }),
+  createRateLimit({ scope: 'comic_set_edit_day', windowMs: 24 * 60 * 60_000, maxRequests: 600 })
+];
 const comicReportRateLimit = [createRateLimit({ scope: 'comic_report', windowMs: 60 * 60_000, maxRequests: 5 })];
 const comicTranslateQuoteRateLimit = [createRateLimit({ scope: 'comic_translate_quote', windowMs: 60_000, maxRequests: 30 })];
 const comicRateLimits: ComicRateLimits = {
   upload: comicUploadRateLimit,
   publish: comicPublishRateLimit,
   report: comicReportRateLimit,
-  translateQuote: comicTranslateQuoteRateLimit
+  translateQuote: comicTranslateQuoteRateLimit,
+  setEdit: comicSetEditRateLimit
 };
 
 app.get('/api/health', (req, res) => {

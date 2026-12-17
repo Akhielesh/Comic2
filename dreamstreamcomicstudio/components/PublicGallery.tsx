@@ -27,6 +27,8 @@ import { isOriginalSlug } from '../shared/comic/originals';
 import { filterPublicListing, isPubliclyListed } from '../services/publicListing';
 import { SAMPLE_COVER_URL, SAMPLE_LOOKS } from './comicstudio/library/sampleArt';
 import { ComicSampleReader } from './comicshost/ComicSampleReader';
+import { SetShelves } from './comicstudio/library/SetShelves';
+import { ComingSoonShelf } from './comicstudio/library/ComingSoonShelf';
 import './comicshost/comicsLanding.css';
 import './publicGallery.css';
 
@@ -198,7 +200,9 @@ function publicCards(received: Record<string, unknown>[], kidsOnly = false): Pub
     const rows = received.map((row) => ({ ...row, state: galleryCardStateOf(row) }))
         .filter((row: any) => row && typeof row.id === 'string' && typeof row.name === 'string'
             && typeof row.created_at === 'string' && typeof row.updated_at === 'string'
-            && isPubliclyListed(row) && !isOriginalSlug(row.state.shareSlug) && (!kidsOnly || isKidsFriendly(gateRatingOf(row))));
+            && isPubliclyListed(row) && !isOriginalSlug(row.state.shareSlug) && (!kidsOnly || isKidsFriendly(gateRatingOf(row)))
+            // PUB-3: a series or collection page has its own shelf (SetShelves), never a grid card of its own.
+            && !(row.state as { setKind?: unknown }).setKind);
     // No maker on a card, by name or by id: profiles are readable by their owner only, and a publication's "show my
     // name" choice is not on the listing row, so a name here would be wrong or a stand-in id. The listing does not
     // ask for an owner id at all (GALLERY_CARD_SELECT): a card has no use for one.
@@ -304,6 +308,11 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const [search, setSearch] = useState('');
     const [query, setQuery] = useState('');
     const [kidsOnly, setKidsOnly] = useState(false);
+    // PUB-3: "Issue 2 · Moon Pirates" on an issue's card, from the public series rows the shelves load.
+    const [issueLabel, setIssueLabel] = useState<Map<string, string>>(() => new Map());
+    // The set shelves ask once, after the first page of comics has arrived (a Library with no comics has no sets: a set
+    // page lists published comics), and stay: a new sort or filter never asks again.
+    const [shelvesOn, setShelvesOn] = useState(false);
     const [likeBusy, setLikeBusy] = useState<Record<string, boolean>>({});
     const [likeError, setLikeError] = useState<string | null>(null);
     // One like record per comic for the signed-in account (services/libraryLikes.ts): the listing, earlier reading and
@@ -511,6 +520,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         focusNextPage.current = true;
         void fetchPage(nextOffset, requestGeneration.current);
     };
+    useEffect(() => { if (!loading && !loadFailure && projects.length > 0) setShelvesOn(true); }, [loading, loadFailure, projects.length]);
     const clearFilters = () => { setSearch(''); setQuery(''); setKidsOnly(false); };
     const discoveryActive = filter === 'discovery' && !query && !search.trim() && !kidsOnly && !authLoading && listingOwner === owner;
     const visibleOriginals = useMemo(() => {
@@ -640,6 +650,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                                     {few
                                         ? <div className="library-wide-copy"><h3>{project.name}</h3>{why && <p className="library-discovery-reason">{why}</p>}{published}<span className="library-read-link" aria-hidden>{resume ? 'Continue reading' : 'Read comic'} <ArrowRight /></span></div>
                                         : <h3>{project.name}</h3>}
+                                    {slug && issueLabel.get(slug) && <span className="library-issue-line">{issueLabel.get(slug)}</span>}
                                 </a>
                                 {why && !few && <p className="library-discovery-reason">{why}</p>}
                                 {pick && !few && project.publicOverview && <p className="library-discovery-summary">{project.publicOverview}</p>}
@@ -724,6 +735,8 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                         <span>Reading progress stays in this tab.</span>
                         <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={() => clearLibraryReads()}>Clear reading history</button>
                     </div>}
+                    {shelvesOn && !sample && <ComingSoonShelf kidsOnly={kidsOnly} />}
+                    {shelvesOn && !sample && <SetShelves kidsOnly={kidsOnly} onIssueLabels={setIssueLabel} />}
                     {comicsSection}
                     {showSamples && (
                         <section aria-labelledby="library-samples-title" className="library-samples">

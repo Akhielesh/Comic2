@@ -12,16 +12,22 @@
 import { artModeOf, type AssetRef, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { castPageShown } from '../../../shared/comic/finish';
+import { previouslyText } from '../../../shared/comic/release/set';
+import { bookSequence, isExtrasSlot } from '../../../shared/comic/book';
 
 export type ReaderMode = 'scroll' | 'page' | 'spread';
+/** The software pages a reader shows: Previously…, Meet the cast, and the Extras after the story (PUB-4). */
+export type ReaderPlate = 'cast' | 'previously' | 'extras_covers' | 'extras_sketches' | 'extras_note';
 
 export interface ReaderItem {
   key: string;
-  /** 'plate': a page of the book drawn by software (fn-premiere's Meet the cast), never numbered. */
+  /** 'plate': a page of the book drawn by software (fn-premiere's Meet the cast, PUB-2's Previously…), never numbered. */
   kind: 'cover' | 'plate' | 'page';
   label: string;
-  /** Which software page a 'plate' item is (timeline/plates.ts). */
-  plate?: 'cast';
+  /** Which software page a 'plate' item is (timeline/plates.ts); PUB-4's Extras come after the last page. */
+  plate?: ReaderPlate;
+  /** "Behind the pages" spans several plates: which one this is (0-based). */
+  part?: number;
   /** A flattened drawing, when present. Fully composed pages render their own frame sources. */
   asset?: AssetRef;
   page?: Page;
@@ -37,6 +43,8 @@ export interface ReaderItem {
 
 /** The Meet the cast page as a reader item (no art of its own: PlateView draws it from the doc). */
 export const CAST_PLATE_ITEM: ReaderItem = { key: 'cast', kind: 'plate', plate: 'cast', label: 'Meet the cast' };
+/** An issue's Previously… page (PUB-2) as a reader item: the recap of the story so far, before Meet the cast. */
+export const PREVIOUSLY_PLATE_ITEM: ReaderItem = { key: 'previously', kind: 'plate', plate: 'previously', label: 'Previously…' };
 
 /** The placeholder a withheld item carries: no path (nothing to fetch, sign or preload) and a blocked verdict. */
 const withheldAsset = (): AssetRef => ({ path: '', source: 'generated', at: 0, safety: { quarantined: true, by: 'check', at: 0 } });
@@ -56,6 +64,7 @@ export const readerItems = (doc: ComicDoc): ReaderItem[] => {
   const cover = artOf(doc.cover.render);
   if (cover) items.push({ key: 'cover', kind: 'cover', label: 'Cover', ...cover });
   // Meet the cast (fn-premiere) opens the book, after the cover; in a public snapshot its pictures are the published crops.
+  if (previouslyText(doc)) items.push(PREVIOUSLY_PLATE_ITEM);
   if (castPageShown(doc)) items.push(CAST_PLATE_ITEM);
   [...doc.pages]
     .sort((a, b) => a.n - b.n)
@@ -64,6 +73,11 @@ export const readerItems = (doc: ComicDoc): ReaderItem[] => {
         items.push({ key: page.id, kind: 'page', label: `Page ${page.n}`, page, ...artOf(page.render) });
       }
     });
+  // PUB-4: the Extras section after the story (alternate covers, sketches, Behind the pages), before the End card.
+  for (const s of bookSequence(doc, { audience: 'public' })) {
+    if (!isExtrasSlot(s.kind)) continue;
+    items.push({ key: s.key, kind: 'plate', plate: s.kind, label: s.label, ...(s.part ? { part: s.part } : {}) });
+  }
   return items;
 };
 

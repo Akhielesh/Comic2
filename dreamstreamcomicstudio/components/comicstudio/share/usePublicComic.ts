@@ -6,8 +6,12 @@
 // "This link isn't active") | error (network; "Couldn't open — Try again").
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { parseShareParams, SHARE_PATH, SLUG_RE, type PublicComicPayload, type ShareChannel } from '../../../shared/comic/publication';
+import { parseShareParams, SHARE_PATH, SLUG_RE, type PublicComicPayload, type PublicComicTeaser, type ShareChannel } from '../../../shared/comic/publication';
+import { readReleaseAt } from '../../../shared/comic/release/schedule';
 import { loadPublicComicBySlug, trackPublicEvent, type PublicEventType } from '../studioApi';
+
+/** PUB-5: the edge answered a teaser (a link still to come), not the comic. */
+const isPublicTeaser = (v: PublicComicPayload | PublicComicTeaser | null | undefined): v is PublicComicTeaser => !!v && (v as PublicComicTeaser).teaser === true;
 
 export interface ShareBoot {
   slug: string;
@@ -18,6 +22,8 @@ export interface ShareBoot {
   languages?: string[];
   allowDownload?: boolean;
   card: { title: string; description?: string; coverUrl?: string; aspect?: string; pageCount?: number; kindLabel?: string; themeColor?: string; creator?: string };
+  /** PUB-5: a link still to come (the edge's own clock said so): the Coming soon page paints at once. */
+  releaseAt?: number;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -44,6 +50,7 @@ export function readShareBoot(slug?: string, root: Document | undefined = typeof
     ...(raw.visibility === 'public' || raw.visibility === 'unlisted' ? { visibility: raw.visibility } : {}),
     ...(Array.isArray(raw.languages) ? { languages: raw.languages.filter((l): l is string => typeof l === 'string').slice(0, 12) } : {}),
     ...(typeof raw.allowDownload === 'boolean' ? { allowDownload: raw.allowDownload } : {}),
+    ...(readReleaseAt(c.releaseAt) !== undefined ? { releaseAt: readReleaseAt(c.releaseAt) } : {}),
     card: {
       title: str(c.title, 120) || 'Comic',
       ...(str(c.description, 240) ? { description: str(c.description, 240) } : {}),
@@ -102,12 +109,15 @@ function stripViaFromAddress(): void {
   }
 }
 
-export type PublicComicStatus = 'loading' | 'ready' | 'not_found' | 'error';
+/** PUB-5: 'teaser' = a link still to come (its Coming soon page; no pages were sent). */
+export type PublicComicStatus = 'loading' | 'ready' | 'teaser' | 'not_found' | 'error';
 
 export interface UsePublicComic {
   status: PublicComicStatus;
   boot: ShareBoot | null;
   data: PublicComicPayload | null;
+  /** PUB-5: the teaser, while status is 'teaser'. */
+  teaser: PublicComicTeaser | null;
   error: string | null;
   retry(): void;
   /** view (once per mount; channel from `?via=` unless given), complete (once), share (every time). Never for the owner. */
@@ -118,7 +128,7 @@ export function usePublicComic(slug: string, opts: { isOwner?: boolean } = {}): 
   const [boot] = useState(() => readShareBoot(slug));
   const [dead] = useState(() => readShareBootNotFound(slug));
   const [via] = useState(() => readShareVia());
-  const [state, setState] = useState<{ status: PublicComicStatus; data: PublicComicPayload | null; error: string | null }>({ status: dead ? 'not_found' : 'loading', data: null, error: null });
+  const [state, setState] = useState<{ status: PublicComicStatus; data: PublicComicPayload | null; teaser: PublicComicTeaser | null; error: string | null }>({ status: dead ? 'not_found' : 'loading', data: null, teaser: null, error: null });
   const [attempt, setAttempt] = useState(0);
   const sent = useRef(new Set<string>());
 
@@ -128,17 +138,21 @@ export function usePublicComic(slug: string, opts: { isOwner?: boolean } = {}): 
   useEffect(() => {
     // A malformed slug, or the server already said the link is not active: no round-trip.
     if (!SLUG_RE.test(slug) || dead) {
-      setState({ status: 'not_found', data: null, error: null });
+      setState({ status: 'not_found', data: null, teaser: null, error: null });
       return;
     }
     const controller = new AbortController();
     setState((s) => ({ ...s, status: 'loading', error: null }));
-    loadPublicComicBySlug(slug, { signal: controller.signal })
-      .then((data) => !controller.signal.aborted && setState({ status: 'ready', data, error: null }))
+    loadPublicComicBySlug(slug, { signal: controller.signal, teasers: true })
+      .then((out) => {
+        if (controller.signal.aborted) return;
+        if (isPublicTeaser(out)) setState({ status: 'teaser', data: null, teaser: out, error: null });
+        else setState({ status: 'ready', data: out, teaser: null, error: null });
+      })
       .catch((err: { status?: number; kind?: string; message?: string; name?: string }) => {
         if (controller.signal.aborted || err?.name === 'AbortError') return;
         const gone = err?.status === 404 || err?.kind === 'not_found';
-        setState({ status: gone ? 'not_found' : 'error', data: null, error: gone ? null : err?.message || "Couldn't open this comic." });
+        setState({ status: gone ? 'not_found' : 'error', data: null, teaser: null, error: gone ? null : err?.message || "Couldn't open this comic." });
       });
     return () => controller.abort();
   }, [slug, attempt, dead]);
@@ -157,7 +171,7 @@ export function usePublicComic(slug: string, opts: { isOwner?: boolean } = {}): 
     [slug, opts.isOwner, via]
   );
 
-  return { status: state.status, boot, data: state.data, error: state.error, retry, track };
+  return { status: state.status, boot, data: state.data, teaser: state.teaser, error: state.error, retry, track };
 }
 
 export default usePublicComic;

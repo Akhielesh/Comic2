@@ -129,7 +129,7 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
 
   let body: React.ReactNode;
   if (clip.plate) {
-    body = <PlateView doc={doc} kind={clip.kind as PlateKind} urlFor={(p) => urlFor(p, { width: 240 })} decorative className="h-full w-full" />;
+    body = <PlateView doc={doc} kind={clip.kind as PlateKind} part={clip.part} urlFor={(p) => urlFor(p, { width: 240 })} decorative className="h-full w-full" />;
   } else if (clip.blocked) {
     body = <BlockedTile compact />;
   } else if (url) {

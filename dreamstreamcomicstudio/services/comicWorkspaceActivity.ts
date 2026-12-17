@@ -1,4 +1,4 @@
-import type { ComicWorkSummary, FinishedWork, WorkAttention } from '../shared/comic/workspaceActivity';
+import { readSetFacts, type ComicWorkSummary, type FinishedWork, type WorkAttention } from '../shared/comic/workspaceActivity';
 import { readStageFacts } from '../shared/comic/stage';
 import { isStoredSession, supabase } from './supabase';
 
@@ -27,9 +27,10 @@ export function comicActivityRow(row: StoredRow): ComicActivityRow {
   if (row.activity?.v === 1 && Array.isArray(row.activity.finished)) {
     // The stored stage is used only when it reads as a whole, consistent stage (stage.ts readStageFacts); a list
     // shows "Open to see" for a comic without one, never a guess.
-    const { stage, ...activity } = row.activity;
+    const { stage, set: _set, series: _series, ...activity } = row.activity;
     const facts = readStageFacts(stage);
-    return { ...activity, ...(facts ? { stage: facts } : {}), ...base };
+    // A series' facts (PUB-2) are read back whole or not at all: My comics folds issues under them.
+    return { ...activity, ...(facts ? { stage: facts } : {}), ...readSetFacts(row.activity), ...base };
   }
   const finished: FinishedWork[] = [];
   const rendered = Number(row.listing?.rendered);
@@ -59,7 +60,7 @@ export const STAGE_DOC_SELECT = [
 export const STAGE_PAGE_SIZE = 200;
 
 /** What a card reads from the summary: its validated stage (absent before stages), what waits on the person, and whether work runs. */
-export type ComicStageRow = Pick<ComicActivityRow, 'id' | 'stage' | 'attention' | 'working'>;
+export type ComicStageRow = Pick<ComicActivityRow, 'id' | 'stage' | 'attention' | 'working' | 'set' | 'series'>;
 
 interface ListingRow {
   project_id: string;
@@ -89,8 +90,8 @@ const readStages = async <T>(accountId: string, signal: AbortSignal, columns: st
     for (const raw of data as unknown as T[]) {
       const stored = raw ? toStored(raw) : null;
       if (!stored?.project_id) continue;
-      const { id, stage, attention, working } = comicActivityRow(stored);
-      out.set(id, { id, ...(stage ? { stage } : {}), attention, working });
+      const { id, stage, attention, working, set, series } = comicActivityRow(stored);
+      out.set(id, { id, ...(stage ? { stage } : {}), attention, working, ...(set ? { set } : {}), ...(series ? { series } : {}) });
     }
     if (data.length < STAGE_PAGE_SIZE) return out;
   }

@@ -119,7 +119,9 @@ once the words changed after Confirm, or none are left, its card offers nothing 
 server's "Update the published version" chip uses in `jobs.ts`): a page or the cover drawn after the last publish. In
 the studio the owner's publication view (`studio.publication.behind`, which also compares lettering, text, languages
 and rating) adds to it when it is loaded, so the strip never says "Read your comic" while the Share button says
-"changes not published". Lists have no such view and keep the render rule.
+"changes not published". Lists have no such view and keep the render rule. A release look changed after publishing (a
+kicker, a badge or the link card's design; PUB-1, `features/publishing-releases.md`) counts through that view's content
+fingerprint: the strip offers "Publish your changes", and readers see the new look after Update.
 
 **The next step only navigates.** It carries no action, so it never starts anything that spends, and it never shows a
 price. "Answer the Director" opens the message box; the question's own card, just above it, holds the choices.

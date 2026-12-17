@@ -11,10 +11,13 @@
 //
 // Off states: the vibration needs motion allowed (no OS reduced motion, no Save-Data) AND the Haptics preference on
 // (Preferences › Touch; services/comicVoicePrefs.ts `haptics`, mirrored to HAPTICS_KEY so this file reads it at once).
-// The on-screen half follows reduced motion (styles/ds-motion.css's one block) and Save-Data (here): it is how the moment
-// reads on an iPhone, which has no web vibration, and for anyone who turned the buzz off. Never on a price or a control
-// that spends, never in the reader. No timers: a class leaves on its own animationend.
+// Inside the DreamStream iOS app the app plays its selection tick instead (Studio bridge `haptics.play`, IOS-1;
+// docs/features/ios-app-bridge.md), under the same off states. The on-screen half follows reduced motion
+// (styles/ds-motion.css's one block) and Save-Data (here): it is how the moment reads in Safari on an iPhone, which has
+// no web vibration, and for anyone who turned the buzz off. Never on a price or a control that spends, never in the
+// reader. No timers: a class leaves on its own animationend.
 
+import { inAppWebView, loadAppBridge } from '../../../services/appHost';
 import { DEVELOP, LIFTED, REFUSE, SETTLE } from '../../chat/studioDesign';
 import { __resetPlayedOnce, claimPlayed } from '../../ds/playedOnce';
 import { hapticsEnabled } from './touch/pointerPolicy';
@@ -78,14 +81,42 @@ export const momentClass = (moment: Moment): string => (moment === 'lift' ? MOME
 
 let lastReadyAt = Number.NEGATIVE_INFINITY;
 
-/** The vibration alone (Android Chrome; a silent no-op where there is no vibration API, such as iOS). */
-// iPhone app (IOS-1): once its bridge ships, route MOMENTS[moment] to the bridge's haptics.play here (not imported yet).
+/** The DreamStream app's own haptic (services/appBridge.ts playHapticFromApp), once its bridge module has loaded. */
+let appHaptic: ((style?: 'selection') => boolean) | null = null;
+
+/**
+ * Inside the iOS app: its haptic engine plays the moment (Studio bridge `haptics.play`; the web sends only `selection`,
+ * the contract's one style). True when the app takes it; false outside the app, or once the app said it cannot.
+ */
+const playInApp = (): boolean => {
+  if (!inAppWebView()) return false;
+  if (appHaptic) return appHaptic('selection');
+  void loadAppBridge().then(
+    (bridge) => {
+      appHaptic = bridge.playHapticFromApp;
+      bridge.playHapticFromApp('selection');
+    },
+    () => undefined
+  );
+  return true;
+};
+
+const canVibrate = (): boolean => typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+
+/**
+ * The haptic alone: the iOS app's tick inside the app, Android Chrome's vibration elsewhere, and a silent no-op where
+ * there is neither (Safari on an iPhone, desktops).
+ */
 const vibrate = (moment: Moment, now: number): boolean => {
-  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function' || !hapticsAllowed()) return false;
+  if (!hapticsAllowed()) return false;
+  const inApp = inAppWebView();
+  if (!inApp && !canVibrate()) return false;
   if (moment === 'ready') {
     if (now - lastReadyAt < READY_GAP_MS) return false;
     lastReadyAt = now;
   }
+  if (inApp && playInApp()) return true;
+  if (!canVibrate()) return false;
   try {
     const pattern = MOMENTS[moment].vibrate;
     return navigator.vibrate(typeof pattern === 'number' ? pattern : [...pattern]);

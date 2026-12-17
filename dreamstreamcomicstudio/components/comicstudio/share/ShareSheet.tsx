@@ -23,6 +23,17 @@
 // A young creator (caps.youngCreator; KID-4, simple-creation.md § Sharing): publishDefaultsFor gives the same family link,
 // preselected on a comic never published, the creator's name kept off (no "Show my username"), and one more step before
 // the Library, on a first publish too: "Everyone can read this. Check with a grown-up first."
+//
+// The Publish sheet (PUB-1, docs/features/publishing-releases.md): a comic never published opens on "Who can read it?",
+// two picture tiles over the same visibility values ("Anyone with the link" / "Family & friends", and "Everyone",
+// checked for PG-13 before it's listed; a kid's say "Share with my family" and "Put it in the Library"), then "Make it look
+// great", which designs the cover title and the link card from this comic's own art (free; folded to one "Look · …" row;
+// a kid's sheet offers "Pick your favourite picture" instead), the readiness as ONE line with its fix, "More options"
+// (adults: every readiness row, languages, the switches) and one ink button ("Send to family" on a family link, else
+// "Publish"). A kid reaches a family link in two taps (Share, Send to family); anyone else in three. A live comic keeps
+// the three-way choice and the "Look · …" row ("Change" reopens it; readers see a change after Update). The first publish
+// ends on the published moment: the cover on a shelf in its art's colour, WhatsApp and Email beside the link card. The
+// publish folder's designers load on first use (no first-load weight).
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -44,10 +55,22 @@ import { ShareLinkCard } from './ShareLinkCard';
 import { ShareStats } from './ShareStats';
 import { ReleaseKit } from './ReleaseKit';
 import { withVia } from './shareTargets';
-import { comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageNameList, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
+import { audienceOf, comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageNameList, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
 import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { WhoTiles } from '../publish/WhoTiles';
+import { deviceZone } from './WhenPicker';
+import { normalizeRhythm } from '../../../shared/comic/release/schedule';
+import { ReleaseRow } from './ReleaseRow';
+
+const LookDesigner = React.lazy(() => import('../publish/LookDesigner'));
+const KidsPicturePick = React.lazy(() => import('../publish/KidsPicturePick'));
+const PublishedMoment = React.lazy(() => import('../publish/PublishedMoment'));
+const SeriesShareRow = React.lazy(() => import('../sets/SeriesShareRow'));
+const FamilyShelfRow = React.lazy(() => import('../sets/FamilyShelfRow'));
+const OwnerPrintKeep = React.lazy(() => import('./OwnerPrintKeep'));
+const ExtrasRow = React.lazy(() => import('../publish/ExtrasRow'));
 
 // Review my comic (dr-eye): a free look over the whole comic before it goes to the Library, its own chunk on first use.
 const ReviewScreen = React.lazy(() => import('../review/ReviewScreen'));
@@ -57,8 +80,9 @@ export interface ShareSheetProps {
   open: boolean;
   onClose(): void;
   /** 'library': open on the Library choice (the premiere End card's "Publish to the Library"), as a tap on
-   *  "Library + link" would: a young creator's grown-up check and a live comic's ask-first still come first. */
-  start?: 'library';
+   *  "Library + link" would: a young creator's grown-up check and a live comic's ask-first still come first.
+   *  'extras': open with the Extras row unfolded (PUB-4: a board's Extras clip, "Change the Extras"). */
+  start?: 'library' | 'extras';
 }
 
 type Layout = 'bottom' | 'side' | 'dialog' | 'wide';
@@ -203,6 +227,13 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const [layout, setLayout] = useState<Layout>(() => (typeof window === 'undefined' ? 'dialog' : sheetLayout()));
   const [segmentLeft, setSegmentLeft] = useState<number | null>(null);
   const [publishAs, setPublishAs] = useState<null | 'unlisted' | 'public'>(null);
+  // PUB-5: the When step's chips (and a scheduled link's Change chips) are worked out from the moment the sheet opened
+  // or the person picked who reads it: the sheet stays mounted between opens, so an old "now" never offers yesterday.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new "now" on each open and each pick of who reads it
+  const whenNow = useMemo(() => Date.now(), [publishAs, open]);
+  const whenTz = useMemo(deviceZone, []);
+  // An issue's series rhythm (the owner view carries it): its usual day comes first in the When chips.
+  const seriesRhythm = useMemo(() => normalizeRhythm(view?.seriesRhythm), [view?.seriesRhythm]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -219,6 +250,12 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const [adding, setAdding] = useState(false);
   // A handmade book: the family said "Share with the name in it" (this time the sheet is open).
   const [nameOk, setNameOk] = useState(false);
+  // PUB-1: the first publish just landed (the published moment shows until Done or the sheet closes).
+  const [moment, setMoment] = useState(false);
+  // PUB-4: Print & keep, opened from the published moment and the live sheet.
+  const [printOpen, setPrintOpen] = useState(false);
+  // PUB-1: the readiness line's "Pick a picture" opens the cover picker (a count, so every tap opens it again).
+  const [lookReveal, setLookReveal] = useState(0);
   const preselected = useRef(false);
   const ff = useFormFactor();
   const checkSeq = useRef(0);
@@ -267,6 +304,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     setConfirm(null);
     setFallbackUrl(null);
     setNameOk(false);
+    setMoment(false);
     preselected.current = false;
     checkComic();
     return () => {
@@ -359,19 +397,21 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   );
 
   const run = useCallback(
-    async (work: () => Promise<PublicationOwnerView | null>) => {
-      if (!doc) return;
+    async (work: () => Promise<PublicationOwnerView | null>): Promise<boolean> => {
+      if (!doc) return false;
       setBusy(true);
       setError(null);
       try {
         await after(await work());
         setPublishAs(null);
         setConfirm(null);
+        return true;
       } catch (err) {
         setError((err as Error)?.message || 'That didn’t work. Nothing changed — try again.');
         // A refusal can still teach us something (the safety check records which page it
         // blocked): refresh readiness so "Publish without page N" can appear right away.
         studio.refreshPublication().catch(() => undefined);
+        return false;
       } finally {
         setBusy(false);
       }
@@ -403,6 +443,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, defaults.preselectLink, handmade, handmadeKit, check]);
 
+  // PUB-2: an issue's series page follows its publish ("Also update the series page", on), at the issue's visibility or more.
+  const [alsoUpdateSeries, setAlsoUpdateSeries] = useState(true);
+  const [seriesNote, setSeriesNote] = useState<string | null>(null);
   if (!open || !doc || typeof document === 'undefined') return null;
 
   const title = comicTitle(doc);
@@ -468,7 +511,61 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   libraryStart.current = () => {
     if (current !== 'public') choose('public');
   };
-  const publish = (request: PublishRequest) => void run(() => publishComic(doc.id, request));
+  // Publishing reads the comic as the server has it: an edit still on its way (a kicker or a card line typed a moment
+  // ago, saved when its field was left) is sent first, so it goes out with this publish.
+  const publishSaved = (request: PublishRequest) =>
+    run(async () => {
+      await studio.whenSaved?.();
+      return publishComic(doc.id, request);
+    });
+  // A first publish (never live before) ends on the published moment.
+  const seriesPointer = doc?.memberOf?.find((p) => p.kind === 'series');
+  const publish = (request: PublishRequest) => {
+    const first = !published && !view?.slug;
+    void publishSaved(request).then((ok) => {
+      if (ok && first) setMoment(true);
+      if (!ok || !seriesPointer || !alsoUpdateSeries) return;
+      setSeriesNote('Updating the series page…');
+      void import('../sets/seriesApi')
+        .then(({ updateSeriesPage }) => updateSeriesPage(seriesPointer.setId, request.visibility === 'public' ? 'public' : 'unlisted'))
+        .then(() => setSeriesNote(`The ${seriesPointer.title} series page is updated.`))
+        .catch((err: unknown) => setSeriesNote(`The series page wasn’t updated: ${(err as Error)?.message || 'try again from the series.'}`));
+    });
+  };
+  const castFaces = (doc?.cast ?? [])
+    .filter((c) => c.tier !== 'extra')
+    .slice(0, 4)
+    .map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
+  const kid = audienceOf(studio.caps) === 'kid';
+  // PUB-5: the When step, once scheduling is on (never on a series page: it comes out with its issues). Its chips are
+  // worked out from when the sheet opened or the person picked who reads it; an issue's usual day comes first.
+  const when =
+    studio.caps?.releaseScheduling && doc?.set?.kind !== 'series'
+      ? { now: whenNow, tz: whenTz, kids: kid, rhythm: seriesRhythm }
+      : undefined;
+  // Never published (no link, live or paused, and no mirror saying so): the Publish sheet's first-publish form.
+  const firstPublish = !published && !suspended && !mirror && !view?.slug;
+  // A kid's sheet keeps its picture pick before and after publishing (no templates, no prices); everyone else gets the
+  // folded "Make it look great" row.
+  // PUB-4: the Extras section (grown-ups; never a set, never a handmade book: ExtrasRow says nothing then).
+  const extrasPart = () =>
+    suspended ? null : (
+      <React.Suspense fallback={null}>
+        <ExtrasRow studio={studio} doc={doc} view={view} disabled={busy} reveal={start === 'extras'} />
+      </React.Suspense>
+    );
+  const lookPart = () =>
+    suspended ? null : (
+      <React.Suspense fallback={null}>
+        {kid ? <KidsPicturePick studio={studio} doc={doc} view={view} disabled={busy} reveal={lookReveal} /> : <LookDesigner studio={studio} doc={doc} view={view} disabled={busy} reveal={lookReveal} />}
+      </React.Suspense>
+    );
+  // The readiness line's fix: the cover picker opens in the sheet; the pages are on the Pages tab (the sheet closes).
+  const onFix = (fix: 'cover' | 'pages') => {
+    if (fix === 'cover') return setLookReveal((n) => n + 1);
+    studio.setTab('pages');
+    onClose();
+  };
   // Pages the owner already left out (consented exclusions) stay out of an Update while publishing would
   // still refuse them (blocked, or listed as not publishable): the gate keeps a blocked verdict. A page
   // redrawn since (clean or not checked yet) goes back in, and the gate decides on the redraw.
@@ -491,15 +588,15 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     const request = updateRequest([], readyLangs);
     if (!request) return;
     setAdding(true);
-    void run(() => publishComic(doc.id, request)).finally(() => setAdding(false));
+    void publishSaved(request).finally(() => setAdding(false));
   };
   const updateNow = () => {
     const request = updateRequest();
-    if (request) void run(() => publishComic(doc.id, request));
+    if (request) void publishSaved(request);
   };
   const updateWithout = () => {
     const request = updateRequest(newlyBlockedIds);
-    if (request) void run(() => publishComic(doc.id, request));
+    if (request) void publishSaved(request);
   };
 
   const frame =
@@ -508,7 +605,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
       : layout === 'side'
         ? 'inset-y-0 right-0 w-[min(420px,100vw)] rounded-l-2xl pb-[max(12px,env(safe-area-inset-bottom))]'
         : layout === 'wide'
-          ? 'left-1/2 top-1/2 max-h-[85dvh] w-[min(760px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl'
+          ? publishAs && !live
+            ? 'left-1/2 top-1/2 max-h-[85dvh] w-[min(960px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl'
+            : 'left-1/2 top-1/2 max-h-[85dvh] w-[min(760px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl'
           : 'left-1/2 top-1/2 max-h-[85dvh] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl';
   const segmentStyle: React.CSSProperties | undefined =
     segmentLeft !== null && layout !== 'bottom' ? { left: segmentLeft + 16, right: 16, width: 'auto', transform: 'translateY(-50%)', top: '50%' } : undefined;
@@ -668,8 +767,32 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
 
   // Published: the link comes first (copy, QR, Share…), and a listed comic also links to its shelf in the Library.
   // The wide dialog keeps its QR in the left column; every other layout shows it here, ahead of the choices.
+  // PUB-5: a scheduled link: Release now publishes it now (checked again, with its link settings as they are), built
+  // like Update so the pages the owner already chose to leave out stay out (else the gate refuses them again).
+  const releaseNow = () => {
+    const base = updateRequest();
+    if (!view || !base) return;
+    void publishSaved({
+      ...base,
+      ...(view.defaultLang ? { defaultLang: view.defaultLang } : {}),
+      allowDownload: view.allowDownload,
+      allowEmbed: view.allowEmbed,
+      showCreator: defaults.bylineOff ? false : view.showCreator,
+      releaseAt: null
+    });
+  };
   const linkFirst = live && view && !publishAs && (
     <>
+      <ReleaseRow
+        view={view}
+        tz={whenTz}
+        now={whenNow}
+        kids={kid}
+        busy={busy}
+        onReleaseNow={releaseNow}
+        onChange={(at) => void run(() => updatePublication(doc.id, { releaseAt: at, releaseTz: whenTz }))}
+        onCancel={() => choose('private')}
+      />
       <ShareLinkCard view={view} title={publishedTitle} description={publishedDescription} onFallback={setFallbackUrl} pageCount={view.card?.pageCount} />
       {fallback}
       {layout !== 'wide' && qr}
@@ -686,13 +809,37 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
 
   const controls = (
     <div className="min-w-0 space-y-4">
+      {moment && live && view && !publishAs && (
+        <React.Suspense fallback={null}>
+          <PublishedMoment view={view} title={publishedTitle} coverUrl={view.card?.coverUrl} shelfColour={doc.style?.palette?.[0]} family={defaults.familyLink && current !== 'public'} linkButtons={false} onDone={() => setMoment(false)} {...(!doc.set ? { onPrint: () => setPrintOpen(true), kids: kid } : {})} />
+        </React.Suspense>
+      )}
+      {/* PUB-3: shared by link and the person keeps a family shelf: one tap puts it there ("Add to Maya's shelf"). */}
+      {moment && live && view && !publishAs && current !== 'public' && !doc.set && (
+        <React.Suspense fallback={null}>
+          <FamilyShelfRow studio={studio} />
+        </React.Suspense>
+      )}
       {linkFirst}
-      {visibilityControl}
-      {visibilityHints}
+      {(live || !!seriesPointer) && !publishAs && (
+        <React.Suspense fallback={null}>
+          <SeriesShareRow doc={doc} live={live} kids={kid} faces={castFaces} alsoUpdate={alsoUpdateSeries} onAlsoUpdate={setAlsoUpdateSeries} note={seriesNote} disabled={busy} />
+        </React.Suspense>
+      )}
+      {firstPublish ? (
+        <WhoTiles value={publishAs} onChange={choose} family={defaults.familyLink} kid={kid} grownUpFirst={defaults.grownUpFirst} disabled={busy} />
+      ) : (
+        <>
+          {visibilityControl}
+          {visibilityHints}
+        </>
+      )}
       {suspended && view?.suspendedReason && (
         <p className={`m-0 rounded-xl border px-3 py-2 text-[13px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>{view.suspendedReason}</p>
       )}
       {(confirm === 'unpublish' || confirm === 'public' || confirm === 'grownup') && confirmBox}
+      {(firstPublish || (publishAs && !live)) && lookPart()}
+      {(firstPublish || (publishAs && !live)) && !kid && extrasPart()}
       {publishAs ? (
         <PublishPanel
           doc={doc}
@@ -708,6 +855,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
           handmade={handmadePart(false)}
           hold={hold}
           bylineOff={defaults.bylineOff}
+          {...(when ? { when } : {})}
+          {...(firstPublish ? { first: { kid, onFix }, ...(publishAs === 'unlisted' && defaults.familyLink ? { publishLabel: 'Send to family' } : {}) } : {})}
         />
       ) : (
         <>
@@ -775,6 +924,16 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
               </button>
             </div>
           )}
+          {live && view && !moment && lookPart()}
+          {live && view && !moment && !kid && extrasPart()}
+          {live && view && !doc.set && (
+            <button type="button" onClick={() => setPrintOpen(true)} data-part="print-keep-row" className={cx('flex min-h-11 w-full items-center justify-between gap-3 text-left text-[14px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, FOCUS_RING)}>
+              <span className="min-w-0 truncate">
+                <span className={cx(OVERLINE, 'mr-1.5')}>{kid ? 'Print my book' : 'Print & keep'}</span> {handmade ? 'Booklet and QR cards' : 'Booklet, print shop PDF, keepsake cards'}
+              </span>
+              <span className="shrink-0 text-[13px] font-medium">Open</span>
+            </button>
+          )}
           {live && view && (
             // Settings the server changes in place (PATCH): the link, the snapshot and readers' places stay.
             <section aria-label="Link settings" className="min-w-0">
@@ -806,7 +965,10 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
             </section>
           )}
           {!live && !suspended && !mirror && (
-            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose {defaults.familyLink ? '“Family link”' : '“Link only”'} for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
+            <p className="m-0 text-[13px] text-[var(--ds-muted)]">
+              Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}
+              {kid ? 'Pick who gets to read it.' : 'Pick who can read it: a read-only link people can open on any device, or the Library too.'}
+            </p>
           )}
           {checking && (
             <p role="status" tabIndex={-1} data-check-status className="m-0 text-[13px] text-[var(--ds-muted)] focus:outline-none">
@@ -885,8 +1047,15 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
     setDragY(0);
   };
 
+  const printSheet = printOpen ? (
+    <React.Suspense fallback={null}>
+      <OwnerPrintKeep studio={studio} doc={doc} open onClose={() => setPrintOpen(false)} kids={kid} link={live ? url : undefined} onShareFirst={() => setPrintOpen(false)} />
+    </React.Suspense>
+  ) : null;
+
   return createPortal(
     <div className="fixed inset-0 z-[70]" data-share-layout={layout}>
+      {printSheet}
       <div className="absolute inset-0 bg-black/40 motion-safe:transition-opacity" aria-hidden onClick={onClose} />
       <div
         ref={panelRef}

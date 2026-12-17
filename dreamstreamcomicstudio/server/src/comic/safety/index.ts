@@ -519,11 +519,17 @@ export async function respondBlocked(ctx: StudioContext, _prepared: { userMsgId:
 // ── Client patches ───────────────────────────────────────────────────────────
 
 /** Ops whose text is published as the comic's own words (overlay lettering, cover, book plates). */
-const DIALOGUE_OPS: ReadonlySet<string> = new Set(['line', 'translation', 'edition_text', 'book', 'reader', 'cover']);
+const DIALOGUE_OPS: ReadonlySet<string> = new Set(['line', 'translation', 'edition_text', 'book', 'reader', 'cover', 'release', 'collection']);
 /** Keys that never hold free text (ids, paths, styles, enums the server validates). */
 const SKIP_KEYS: ReadonlySet<string> = new Set([
   'id', 'op', 'kind', 'lang', 'style', 'titleStyle', 'balloons', 'balloon', 'order', 'target', 'ref', 'refs', 'owner', 'at', 'status',
-  'sourceHash', 'model', 'register', 'presetId', 'speakers', 'variants', 'crop', 'original', 'rating', 'quality', 'aspect'
+  'sourceHash', 'model', 'register', 'presetId', 'speakers', 'variants', 'crop', 'original', 'rating', 'quality', 'aspect',
+  // PUB-1: the card's design words (enums the sanitizer checks) and a colour.
+  'template', 'tone', 'swatch',
+  // PUB-3: a collection's dress (enums the sanitizer checks) and the stories whose cover line is hidden (ids).
+  'wrapper', 'layout', 'hiddenLines',
+  // PUB-4: the Extras' picked pictures (paths the sanitizer checks) and the print choices (enums).
+  'altCovers', 'sketches', 'trim', 'paper'
 ]);
 const isSkipKey = (k: string) => SKIP_KEYS.has(k) || /(?:Id|Ids|path|Path)$/.test(k);
 /** Categories that make a dialogue line wait for a rewrite (409) when they go past the rating. */
@@ -867,7 +873,8 @@ export function isServableToOwner(asset?: AssetRef): boolean {
 export async function runPublishGate(
   ctx: StudioContext,
   doc: ComicDoc,
-  opts: { pageIds: string[]; includeCover: boolean; languages: string[] }
+  /** `extras` (PUB-4): the Extras pictures, judged in the same pool; their verdicts never block the publish. */
+  opts: { pageIds: string[]; includeCover: boolean; languages: string[]; extras?: AssetRef[] }
 ): Promise<PublishGateResult> {
   return runPublishGateImpl(ctx, doc, opts);
 }
