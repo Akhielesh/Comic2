@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import scene from './feel';
 import { __resetFeel } from '../../../components/comicstudio/mobile/feedback';
-import { __resetDevelopedOnce } from '../../../components/studio/kit/streamMotion';
 import { LIFTED, REFUSE, SETTLE } from '../../../components/chat/studioDesign';
 
 const setReduced = (reduce: boolean) => {
@@ -25,8 +24,8 @@ const setReduced = (reduce: boolean) => {
 let vibrate: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  // The ready throttle and the one played-once store (the develops' keys too).
   __resetFeel();
-  __resetDevelopedOnce();
   localStorage.clear();
   vibrate = vi.fn(() => true);
   Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });

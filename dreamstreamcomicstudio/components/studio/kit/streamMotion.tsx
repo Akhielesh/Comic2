@@ -30,6 +30,7 @@ import {
   revealTokenFallbacks,
   useImageReveal,
 } from '../../ds/useImageReveal';
+import { claimPlayed, hasPlayed } from '../../ds/playedOnce';
 
 import { ART_PLACEHOLDER, DEVELOP, SHADOW_SOFT } from '../../chat/studioDesign';
 // ---- Variants -------------------------------------------------------------------------
@@ -146,19 +147,6 @@ export interface ImageDevelopProps {
   onDevelop?: () => void;
 }
 
-/** Pictures that developed in this visit, by their `once` key (bounded: the oldest go first). */
-const developedOnce = new Set<string>();
-const DEVELOPED_MAX = 600;
-const rememberDeveloped = (key: string) => {
-  developedOnce.add(key);
-  if (developedOnce.size > DEVELOPED_MAX) {
-    const oldest = developedOnce.values().next().value;
-    if (oldest !== undefined) developedOnce.delete(oldest);
-  }
-};
-/** Tests and the QA harness only. */
-export const __resetDevelopedOnce = (): void => developedOnce.clear();
-
 /**
  * The develop's two keyframes: opacity and a 3 % settle (transform), both on the compositor, and never a
  * filter (the owner asked for transform and opacity only; a filter repaints the whole picture every frame).
@@ -212,7 +200,7 @@ export const ImageDevelop: React.FC<ImageDevelopProps> = ({
   const key = pictureKey(src);
   // Played once: a picture that already developed on this surface in this visit simply appears (read at mount, so the
   // develop this instance starts is never cut short by its own record).
-  const [already] = useState(() => !!once && developedOnce.has(once));
+  const [already] = useState(() => !!once && hasPlayed(once));
   const gated = active && !already;
   const reveal = useImageReveal(key, { enabled: gated });
   const onDevelopRef = useRef(onDevelop);
@@ -233,7 +221,7 @@ export const ImageDevelop: React.FC<ImageDevelopProps> = ({
 
   useLayoutEffect(() => {
     if (!developing) return;
-    if (once) rememberDeveloped(once);
+    if (once) claimPlayed(once);
     onDevelopRef.current?.();
     const duration = motionMs(box, '--ds-motion-enter-slow', revealTokenFallbacks['--ds-motion-enter-slow']);
     const easing = motionEase(box, '--ds-ease-enter', revealTokenFallbacks['--ds-ease-enter']);

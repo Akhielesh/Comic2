@@ -126,6 +126,30 @@ describe('Character inspection', () => {
     expect(castSwipeStep(-60, 50)).toBe(0);
   });
 
+  it('the character shown leaves the comic: the nearest one still in the cast takes its place, and it says why', () => {
+    const without = (ids: string[]) => makeStudio(makeSampleDoc((d) => { d.cast = d.cast.filter((c) => !ids.includes(c.id)); }));
+    const { rerender } = render(<CharacterDetail studio={makeStudio()} characterId="ch_arjun" onClose={() => {}} />);
+    expect(screen.getByRole('dialog', { name: 'Arjun' })).toBeInTheDocument();
+    // Arjun is removed (a Director edit, his add undone, another tab): the one after him slides in.
+    rerender(<CharacterDetail studio={without(['ch_arjun'])} characterId="ch_arjun" onClose={() => {}} />);
+    expect(screen.getByRole('dialog', { name: 'Vendor' })).toBeInTheDocument();
+    expect(screen.getByTestId('cast-left')).toHaveTextContent('Arjun is no longer in the comic.');
+    expect(screen.getByTestId('cast-position')).toHaveTextContent('Arjun is no longer in the comic. Vendor, character 2 of 2');
+    expect(within(screen.getByRole('group', { name: 'Characters' })).getByRole('button', { name: 'Vendor' })).toHaveAttribute('aria-current', 'true');
+    // Browsing goes on; the note goes once you move.
+    fireEvent.click(screen.getByRole('button', { name: 'Previous character' }));
+    expect(screen.getByRole('dialog', { name: 'Maya' })).toBeInTheDocument();
+    expect(screen.queryByTestId('cast-left')).toBeNull();
+    // The last one shown leaves: the new last takes its place.
+    fireEvent.click(screen.getByRole('button', { name: 'Next character' }));
+    rerender(<CharacterDetail studio={without(['ch_arjun', 'ch_vendor'])} characterId="ch_arjun" onClose={() => {}} />);
+    expect(screen.getByRole('dialog', { name: 'Maya' })).toBeInTheDocument();
+    expect(screen.getByTestId('cast-left')).toHaveTextContent('Vendor is no longer in the comic.');
+    // Only an empty cast has nothing to show.
+    rerender(<CharacterDetail studio={without(['ch_arjun', 'ch_vendor', 'ch_maya'])} characterId="ch_arjun" onClose={() => {}} />);
+    expect(screen.getByText('This character is no longer in the comic.')).toBeInTheDocument();
+  });
+
   it('a cast of one: no browsing controls', () => {
     const doc = makeSampleDoc((d) => { d.cast = d.cast.slice(0, 1); });
     const studio = makeStudio(doc);

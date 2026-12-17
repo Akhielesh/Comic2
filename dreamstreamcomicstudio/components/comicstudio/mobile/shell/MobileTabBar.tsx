@@ -7,7 +7,6 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FOCUS_RING_FLUSH, RADIUS_PILL, STATUS_DOT } from '../../../chat/studioDesign';
 import { navItemName } from '../../../ds/TabBar';
-import { momentClass } from '../feedback';
 
 
 import { cn } from '../../../../lib/utils';
@@ -24,6 +23,8 @@ export interface StudioNavItem {
   badgeNode?: React.ReactNode;
   /** Spoken badge ("3 of 6 pages ready"). */
   badgeLabel?: string;
+  /** The dot's element, for a moment the host plays on it (the Chat tab's needs-you pop when an approval opens; fn-feel). */
+  dotRef?: React.Ref<HTMLSpanElement>;
   /** A status dot: accent (new reply), amber (spend waiting), pulse (rendering). */
   dot?: 'accent' | 'amber' | 'pulse';
   disabled?: boolean;
@@ -117,10 +118,9 @@ export const NavItemButton: React.FC<{ item: StudioNavItem; orientation: 'bar' |
         )}
       >
         {item.icon}
-        {/* An approval waiting: its dot pops in as it appears (fn-feel's needs-you; no motion under reduced motion or Save-Data). */}
-        {item.dot && (
-          <span className={cn('absolute right-3 top-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface-strong)]', DOT_CLS[item.dot], item.dot === 'amber' && momentClass('needs-you'))} />
-        )}
+        {/* The host pops the dot through `dotRef` when an approval opens while you work (fn-feel's needs-you), never on a
+            mount: a comic that opens with one waiting, or the bar turning into the rail, shows it still. */}
+        {item.dot && <span ref={item.dotRef} data-nav-dot={item.dot} className={cn('absolute right-3 top-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface-strong)]', DOT_CLS[item.dot])} />}
       </span>
       {/* The rail is 56 px wide: the badge goes under the label there instead of squeezing it to "B…".
           The space between label and badge keeps them two words for the accessible-name check. */}

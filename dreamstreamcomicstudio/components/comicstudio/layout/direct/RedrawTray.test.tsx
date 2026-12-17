@@ -21,6 +21,8 @@ import { __resetKeptTakes } from './ChangeCard';
 import { studioReducer, initialStudioState, type StudioReducerAction, type StudioState } from '../../studioReducer';
 import { explicitUndoEntry } from '../../useUndo';
 import { makeSampleDoc } from '../../conversation/testing/fixtures';
+import { __resetFeel } from '../../mobile/feedback';
+import { DEVELOP } from '../../../chat/studioDesign';
 
 const OK: StudioActOutcome = { ok: true, aborted: false, retryable: false, gated: false };
 
@@ -44,6 +46,7 @@ const mount = (doc: ComicDoc, overrides: Partial<StudioController> = {}) => {
 beforeEach(() => {
   __resetPanelFixRuns();
   __resetKeptTakes();
+  __resetFeel();
 });
 afterEach(() => {
   cleanup();
@@ -317,6 +320,36 @@ describe('ChangeCard', () => {
     fireEvent.click(screen.getByTestId('change-keep'));
     expect(screen.queryByTestId('change-card')).toBeNull();
   });
+
+  it('fn-feel ready: the new take glows once its picture has loaded, never the earlier take, and only once in the visit', async () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });
+    try {
+      const doc = redrawDemoDoc('take');
+      mount(doc, landed);
+      const after = screen.getByAltText('Panel 2 after') as HTMLImageElement;
+      const crop = after.parentElement!;
+      // At mount the picture is still on its way: no ring over the empty well, no buzz.
+      expect(crop.classList.contains(DEVELOP)).toBe(false);
+      expect(vibrate).not.toHaveBeenCalled();
+      fireEvent.load(after);
+      await waitFor(() => expect(crop.classList.contains(DEVELOP)).toBe(true));
+      expect(vibrate).toHaveBeenCalledWith([10, 30, 10]);
+      expect(screen.getByAltText('Panel 2 before').parentElement!.classList.contains(DEVELOP)).toBe(false);
+      // The card shown again (a remount, the chat scrolled back): the take has had its moment.
+      cleanup();
+      mount(doc, landed);
+      const again = screen.getByAltText('Panel 2 after') as HTMLImageElement;
+      fireEvent.load(again);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(again.parentElement!.classList.contains(DEVELOP)).toBe(false);
+      expect(vibrate).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+    }
+  });
 });
 
 describe('BeforeAfter', () => {
@@ -334,6 +367,24 @@ describe('BeforeAfter', () => {
     expect(screen.getByTestId('before-after-before')).toBeTruthy();
     fireEvent.click(screen.getByTestId('before-after-blink'));
     expect(screen.getByTestId('before-after-after')).toBeTruthy();
+  });
+
+  it('the new take is shown once its picture loads: the after crop wide, the whole slider frame on a phone', async () => {
+    const wide = vi.fn();
+    render(<BeforeAfter beforeUrl="a" afterUrl="b" imgAspect={2 / 3} label="Panel 2" phone={false} onAfterShown={wide} />);
+    expect(wide).not.toHaveBeenCalled();
+    const after = screen.getByAltText('Panel 2 after');
+    fireEvent.load(after);
+    await waitFor(() => expect(wide).toHaveBeenCalledWith(after.parentElement));
+    // The earlier take loading says nothing.
+    fireEvent.load(screen.getByAltText('Panel 2 before'));
+    expect(wide).toHaveBeenCalledTimes(1);
+    cleanup();
+    const phone = vi.fn();
+    render(<BeforeAfter beforeUrl="a" afterUrl="b" imgAspect={2 / 3} label="Panel 2" phone onAfterShown={phone} />);
+    fireEvent.load(screen.getByAltText('Panel 2 after'));
+    // On a phone the earlier take covers the after's left half: the ring goes on the frame that holds both.
+    await waitFor(() => expect(phone).toHaveBeenCalledWith(screen.getByTestId('before-after-frame')));
   });
 
   it('wide screens show both side by side, and holding \\ shows the earlier take', () => {

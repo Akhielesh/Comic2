@@ -16,7 +16,7 @@
 //
 // Ink only: no colour on or beside a price or a control that spends. No timers, no requests of its own.
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import type { AssetRef, ComicDoc, Page } from '../../../../shared/comic/doc';
@@ -38,7 +38,7 @@ import { GhostButton, useClickGuard } from '../../board/ui';
 import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
 import { SafetyVeil } from '../../safety/SafetyVeil';
 import { BeforeAfter } from './BeforeAfter';
-import { useMomentOnce } from '../../mobile/feedback';
+import { feelOnce } from '../../mobile/feedback';
 
 // ── Which take the card speaks for ───────────────────────────────────────────
 
@@ -107,9 +107,12 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const directed = sanitizePicks(r.change?.picks).length > 0;
   const usd = useMemo(() => panelJobUsd(doc, { byok, ...(prices ? { prices } : {}) }, directed), [doc, byok, prices, directed]);
   const followed = followedLine(followedItemsOf(r.change));
-  // The take landed (fn-feel's `ready`): once per take in this visit, the new take's picture gets the one glow pass (never
-  // the card, which holds a price and Try another) and, on Android, 10-30-10.
-  const ready = useMomentOnce('ready', r.asset?.path ? `${doc.id}:${r.asset.path}` : null);
+  // The take landed (fn-feel's `ready`): once per take in this visit, as soon as the new take's picture has loaded and
+  // decoded, it gets the one glow pass (never the card, which holds a price and Try another) and, on Android, 10-30-10.
+  const readyKey = r.asset?.path ? `${doc.id}:${r.asset.path}` : null;
+  const onAfterShown = useCallback((el: HTMLElement) => {
+    if (readyKey) feelOnce('ready', readyKey, el);
+  }, [readyKey]);
   if (!panel || !r.asset?.path || !r.parentPath) return null;
   const after = r.asset.path;
   const before = r.parentPath;
@@ -180,7 +183,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
           label={label}
           phone={phone}
           kid={kid}
-          {...(ready ? { afterClassName: ready } : {})}
+          onAfterShown={onAfterShown}
         />
       </SafetyVeil>
       {followed && (

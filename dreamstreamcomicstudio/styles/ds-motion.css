@@ -155,10 +155,11 @@
 }
 
 /* Studio feel: `scale` and `translate` (the individual properties) so an element's own inline transform (a timeline
-   clip's drag shift, a balloon's turn) composes with the moment instead of being replaced by it. */
+   clip's drag shift, a balloon's turn) composes with the moment instead of being replaced by it. The settle has no `to`:
+   it lands on the element's own scale, so a thing still held (LIFTED, 4 % up) clicks into place instead of dropping to
+   its resting size and jumping back. */
 @keyframes ds-settle {
   from { scale: 1.03; }
-  to { scale: none; }
 }
 
 @keyframes ds-develop-glow {

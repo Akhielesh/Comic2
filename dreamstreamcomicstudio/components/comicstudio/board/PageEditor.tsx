@@ -904,12 +904,19 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const fingerUndo = useFingerUndoOn();
   const studioUndoRef = useRef(studio);
   studioUndoRef.current = studio;
-  const onFingerTap = useCallback((fingers: 2 | 3) => {
-    const s = studioUndoRef.current;
-    if (fingers === 2) {
-      if (s.canUndo) s.undo?.();
-    } else if (s.canRedo) s.redo?.();
-  }, []);
+  // Undo and redo from this editor (the pill, the toolbars, two or three fingers) settle the page they change, or nudge it
+  // when nothing can be taken back (fn-feel's undo / commit / refuse moments, so an iPhone shows what a tick says).
+  const undoHere = useCallback(() => studioUndoRef.current.undo?.(pageBoxRef.current), []);
+  const redoHere = useCallback(() => studioUndoRef.current.redo?.(pageBoxRef.current), []);
+  const onFingerTap = useCallback(
+    (fingers: 2 | 3) => {
+      const s = studioUndoRef.current;
+      if (fingers === 2) {
+        if (s.canUndo) undoHere();
+      } else if (s.canRedo) redoHere();
+    },
+    [undoHere, redoHere]
+  );
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
@@ -1781,10 +1788,10 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // ── Pieces ──
   const undoPill = (
     <span className="inline-flex items-center gap-0.5" role="group" aria-label="Undo and redo">
-      <IconButton size="sm" className="tap-target" label={studio.undoLabel ? `Undo ${studio.undoLabel}` : 'Undo'} disabled={!studio.canUndo} onClick={() => studio.undo?.()}>
+      <IconButton size="sm" className="tap-target" label={studio.undoLabel ? `Undo ${studio.undoLabel}` : 'Undo'} disabled={!studio.canUndo} onClick={undoHere}>
         <Undo2 className="h-3.5 w-3.5" aria-hidden />
       </IconButton>
-      <IconButton size="sm" className="tap-target" label="Redo" disabled={!studio.canRedo} onClick={() => studio.redo?.()}>
+      <IconButton size="sm" className="tap-target" label="Redo" disabled={!studio.canRedo} onClick={redoHere}>
         <Redo2 className="h-3.5 w-3.5" aria-hidden />
       </IconButton>
     </span>
@@ -2043,8 +2050,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           canUndo={!!studio.canUndo}
           canRedo={!!studio.canRedo}
           undoLabel={studio.undoLabel}
-          onUndo={() => studio.undo?.()}
-          onRedo={() => studio.redo?.()}
+          onUndo={undoHere}
+          onRedo={redoHere}
           onTidy={tidy.length ? () => apply(tidy, { label: 'Tidy balloons' }) : null}
           outsideCount={outsideCount}
           onFixEdges={fixEdges}
@@ -2171,6 +2178,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           <div className="absolute inset-3 flex min-w-0 items-center justify-center coarse:inset-6 sm:inset-6">
             <div
               ref={pageBoxRef}
+              // Undo and redo settle (or nudge) this page: fn-feel's moments read on screen where there is no vibration.
+              data-moment-stage
               data-trying={letterLive ? (letterTry ?? undefined) : undefined}
               style={{ width: pageWidth ? `${pageWidth}px` : '100%', maxWidth: '100%' }}
               className={pro.on ? 'shadow-[shadow:var(--ds-shadow-overlay)]' : 'shadow-[0_10px_40px_rgba(0,0,0,0.25)]'}
@@ -2782,8 +2791,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       canUndo={!!studio.canUndo}
       canRedo={!!studio.canRedo}
       undoLabel={studio.undoLabel}
-      onUndo={() => studio.undo?.()}
-      onRedo={() => studio.redo?.()}
+      onUndo={undoHere}
+      onRedo={redoHere}
       lettering={
         overlayLettering && artOk
           ? {
@@ -3089,6 +3098,8 @@ export const PageEditor: React.FC<{ studio: StudioController; doc: ComicDoc; pag
   // sides with it (the header swipe already mirrors through swipeTurn).
   const rtl = doc.format.readingDirection === 'rtl';
   const rootRef = useRef<HTMLDivElement>(null);
+  /** The page on the stage: where undo and redo from the keys and the Pro top bar play their moment (fn-feel). */
+  const momentStage = () => rootRef.current?.querySelector('[data-moment-stage]') ?? null;
   const close = useCallback(() => studio.openPage(null), [studio]);
   const ff = useFormFactor();
   const layout = useMemo(() => editorLayoutFor(ff), [ff]);
@@ -3141,13 +3152,13 @@ export const PageEditor: React.FC<{ studio: StudioController; doc: ComicDoc; pag
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
         e.preventDefault();
-        if (e.shiftKey) studio.redo?.();
-        else studio.undo?.();
+        if (e.shiftKey) studio.redo?.(momentStage());
+        else studio.undo?.(momentStage());
         return;
       }
       if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {
         e.preventDefault();
-        studio.redo?.();
+        studio.redo?.(momentStage());
         return;
       }
       // The Pro shell's keys (flag on): Shift+P, ?, and in Pro the tool keys.
@@ -3325,8 +3336,8 @@ export const PageEditor: React.FC<{ studio: StudioController; doc: ComicDoc; pag
                     canUndo={!!studio.canUndo}
                     canRedo={!!studio.canRedo}
                     undoLabel={studio.undoLabel}
-                    onUndo={() => studio.undo?.()}
-                    onRedo={() => studio.redo?.()}
+                    onUndo={() => studio.undo?.(momentStage())}
+                    onRedo={() => studio.redo?.(momentStage())}
                     zoom={stageZoom}
                     helpOpen={pro.help.open}
                     onHelp={pro.help.toggle}

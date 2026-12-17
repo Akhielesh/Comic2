@@ -426,8 +426,9 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     edit.commit([{ op: 'book', patch: item.ghost.patch }], `${item.ghost.label} added — made by software`, { label: 'Change book pages' });
     focusItem(item.ghost.kind);
   };
-  const undo = () => {
-    if (studio.canUndo) studio.undo();
+  /** `at`: the clip the key was pressed on, which settles as the edit comes back (fn-feel's undo moment). */
+  const undo = (at?: Element | null) => {
+    if (studio.canUndo) studio.undo(at);
     else if (!edit.undoLast()) say('Nothing to undo here.');
   };
 
@@ -455,7 +456,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && k.toLowerCase() === 'z' && !e.shiftKey) {
       e.preventDefault();
-      return undo();
+      return undo(e.currentTarget);
     }
     if (item.kind !== 'clip') return;
     const clip = item.clip;
@@ -540,8 +541,9 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     const content = dx + ((scroller?.scrollLeft ?? 0) - s.startScroll);
     s.moved = s.moved || Math.abs(dx) > 4;
     const over = dropIndex(s.slots, s.fromIdx, content);
-    // The gap moved to another slot (fn-feel's snap): one tick per slot, not per pointer move.
-    if (over !== s.overIdx) feel('snap');
+    // The gap moved to another slot (fn-feel's snap): the carried clip settles in the hand with one tick, once per slot,
+    // not per pointer move.
+    if (over !== s.overIdx) feel('snap', itemEls.current.get(s.key));
     s.overIdx = over;
     setDrag({ key: s.key, dx: content, fromIdx: s.fromIdx, overIdx: s.overIdx, width: s.slots[s.fromIdx]?.width ?? 0 });
   }

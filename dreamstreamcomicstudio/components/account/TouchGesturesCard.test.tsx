@@ -5,7 +5,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { TouchGesturesCard } from './TouchGesturesCard';
+import { hapticsHeldBy, TouchGesturesCard } from './TouchGesturesCard';
 import { HAPTICS_KEY, loadComicVoicePrefs, normalizeComicVoicePrefs, replaceComicVoicePrefs, setComicVoicePrefs } from '../../services/comicVoicePrefs';
 import { hapticsEnabled } from '../comicstudio/mobile/touch/pointerPolicy';
 
@@ -46,6 +46,27 @@ describe('Preferences › Touch', () => {
     setComicVoicePrefs(A, { haptics: false });
     setComicVoicePrefs(A, { voice: 'simple' });
     expect(hapticsEnabled()).toBe(false);
+  });
+
+  it('says why Haptics does nothing on this device while Reduce motion or Data Saver is on', () => {
+    expect(hapticsHeldBy(false, false)).toBeNull();
+    expect(hapticsHeldBy(true, false)).toBe('Off on this device while Reduce motion is on.');
+    expect(hapticsHeldBy(false, true)).toBe('Off on this device while Data Saver is on.');
+    expect(hapticsHeldBy(true, true)).toBe('Off on this device while Reduce motion and Data Saver are on.');
+    render(<TouchGesturesCard userId={A} />);
+    expect(screen.queryByTestId('haptics-held')).toBeNull();
+    cleanup();
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...realMatchMedia(query), matches: query.includes('prefers-reduced-motion') })) as typeof window.matchMedia;
+    try {
+      render(<TouchGesturesCard userId={A} />);
+      expect(screen.getByTestId('haptics-held')).toHaveTextContent('Off on this device while Reduce motion is on.');
+      // Turned off by the person: the switch says it all, no second reason.
+      fireEvent.click(screen.getByRole('switch', { name: /Haptics/ }));
+      expect(screen.queryByTestId('haptics-held')).toBeNull();
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
   });
 
   it('only a real boolean is kept', () => {

@@ -138,6 +138,10 @@ describe('styles/ds-motion.css', () => {
       const frames = rules.filter((r) => r.parents.includes(`@keyframes ${k}`)).map((r) => r.body).join(' ');
       expect(frames, k).not.toMatch(/transform\s*:/);
     }
+    // The settle has only its start: it lands on the element's own scale, so a held (LIFTED) thing clicks into place
+    // instead of dropping to resting size and jumping back when the animation ends.
+    const settleFrames = rules.filter((r) => r.parents.includes('@keyframes ds-settle'));
+    expect(settleFrames.map((r) => r.selector)).toEqual(['from']);
     expect(body('.ds-lifted')).toMatch(/scale: 1\.04;[\s\S]*box-shadow: var\(--ds-shadow-lift\)/);
     // The glow is a static ring on its own layer: only its opacity moves, once, over the develop's own time.
     const glowFrames = rules.filter((r) => r.parents.includes('@keyframes ds-develop-glow')).map((r) => r.body);

@@ -50,22 +50,44 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
   const doc = studio.doc;
   const cast = doc?.cast ?? [];
   const [activeId, setActiveId] = useState(characterId);
-  useEffect(() => setActiveId(characterId), [characterId]);
+  /** The one shown left the comic while the inspector was open: its name, for the note that says why another is shown. */
+  const [left, setLeft] = useState<string | null>(null);
+  useEffect(() => {
+    setActiveId(characterId);
+    setLeft(null);
+  }, [characterId]);
   const [views, setViews] = useState<Record<string, CharacterView>>({});
   const strip = useRef<HTMLDivElement>(null);
   const portrait = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; pointer: number } | null>(null);
-  const index = cast.findIndex((entry) => entry.id === activeId);
+  /** The last character shown, and where it stood in the cast. */
+  const lastShown = useRef<{ id: string; name: string; index: number } | null>(null);
+  const found = cast.findIndex((entry) => entry.id === activeId);
+  // Removed while the inspector is open (a Director edit, its add undone, another tab): the nearest one still in the cast
+  // takes its place (the one after it, or the new last), so Previous, Next and the strip stay. Only an empty cast is a
+  // dead end.
+  const index = found >= 0 ? found : cast.length ? Math.min(lastShown.current?.index ?? 0, cast.length - 1) : -1;
   const character = index >= 0 ? cast[index] : undefined;
-  const selectedPath = views[activeId]?.path;
-  const tab = views[activeId]?.tab ?? 'portrait';
-  const remember = (patch: CharacterView) => setViews((previous) => ({ ...previous, [activeId]: { ...previous[activeId], ...patch } }));
+  const shownId = character?.id ?? activeId;
+  useEffect(() => {
+    if (found >= 0) {
+      lastShown.current = { id: cast[found].id, name: cast[found].name, index: found };
+      return;
+    }
+    if (!character) return;
+    setLeft(lastShown.current?.id === activeId && lastShown.current.name ? lastShown.current.name : 'That character');
+    setActiveId(character.id);
+  }, [found, character, activeId, cast]);
+  const selectedPath = views[shownId]?.path;
+  const tab = views[shownId]?.tab ?? 'portrait';
+  const remember = (patch: CharacterView) => setViews((previous) => ({ ...previous, [shownId]: { ...previous[shownId], ...patch } }));
   const setSelectedPath = (path: string) => remember({ path });
   const setTab = (value: string) => remember({ tab: value });
   /** Show the character at `next` (clamped by the caller); `focus` moves keyboard focus along the strip with it. */
   const browse = (next: number, focus = false) => {
     const entry = cast[next];
     if (!entry) return;
+    setLeft(null);
     setActiveId(entry.id);
     const chip = strip.current?.querySelectorAll<HTMLButtonElement>('button')[next];
     chip?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -100,7 +122,7 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
   const versions = doc && character ? versionList(doc, { kind: 'sheet', id: character.id }).length : 0;
   const rating = doc ? effectiveRating(doc, studio.caps?.ratingCeiling).rating : 'PG';
   const edit = () => {
-    const id = activeId;
+    const id = shownId;
     onClose();
     studio.setTab('cast');
     requestAnimationFrame(() => document.getElementById(characterCardId(id))?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.focus());
@@ -117,7 +139,10 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
               </IconButton>
               <span role="status" aria-live="polite" className="text-[12px] tabular-nums text-[var(--ds-muted)]" data-testid="cast-position">
                 <span aria-hidden>{index + 1} / {cast.length}</span>
-                <span className="sr-only">{character.name}, character {index + 1} of {cast.length}</span>
+                <span className="sr-only">
+                  {left ? `${left} is no longer in the comic. ` : ''}
+                  {character.name}, character {index + 1} of {cast.length}
+                </span>
               </span>
               <IconButton ref={nextButton} label="Next character" variant="outline" disabled={index >= cast.length - 1} onClick={() => step(1)}>
                 <ChevronRight />
@@ -129,6 +154,12 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
       )}>
       {!character ? <p className="text-sm text-[var(--ds-muted)]">This character is no longer in the comic.</p> : (
         <>
+        {left && (
+          // Why another character is shown (the status above speaks it with the new position; a cast of one has no status).
+          <p className="mb-3 text-[12px] text-[var(--ds-muted)]" data-testid="cast-left" {...(browsing ? {} : { role: 'status' })}>
+            {left} is no longer in the comic.
+          </p>
+        )}
         {browsing && (
           <div
             ref={strip}
@@ -143,7 +174,7 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
             }}
           >
             {cast.map((entry, at) => {
-              const current = entry.id === activeId;
+              const current = entry.id === shownId;
               return (
                 <button
                   key={entry.id}

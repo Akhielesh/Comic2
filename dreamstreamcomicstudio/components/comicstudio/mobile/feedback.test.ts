@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 // Studio feel (fn-feel; components/comicstudio/mobile/feedback.ts): one grammar for the moments, and every off state.
 // Synthetic only: the vibration API and the media queries are stubbed per test.
-import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetFeel,
-  claimOnce,
   feel,
+  feelOnce,
   hapticsAllowed,
   MOMENTS,
   momentClass,
@@ -15,11 +14,11 @@ import {
   READY_PATTERN,
   saveDataOn,
   TICK_MS,
-  useMomentOnce,
   type Moment
 } from './feedback';
 import { HAPTICS_KEY } from './touch/pointerPolicy';
 import { DEVELOP, LIFTED, REFUSE, SETTLE } from '../../chat/studioDesign';
+import { claimPlayed, hasPlayed, PLAYED_ONCE_MAX } from '../../ds/playedOnce';
 
 const realConnection = Object.getOwnPropertyDescriptor(navigator, 'connection');
 let vibrate: ReturnType<typeof vi.fn>;
@@ -156,19 +155,28 @@ describe('ready, played once', () => {
     expect(vibrate).toHaveBeenCalledTimes(2);
   });
 
-  it('claimOnce: a key plays once in a visit', () => {
-    expect(claimOnce('ready:take-1')).toBe(true);
-    expect(claimOnce('ready:take-1')).toBe(false);
-    expect(claimOnce('ready:take-2')).toBe(true);
+  it('feelOnce: a take plays its moment once in a visit; a remount or a second surface stays still', () => {
+    const card = document.createElement('div');
+    expect(feelOnce('ready', 'comic-1:u/proj/pages/p1-v2.png', card)).toBe(true);
+    expect(card.classList.contains(DEVELOP)).toBe(true);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    const again = document.createElement('div');
+    expect(feelOnce('ready', 'comic-1:u/proj/pages/p1-v2.png', again)).toBe(false);
+    expect(again.className).toBe('');
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    // Another take is its own moment.
+    expect(feelOnce('ready', 'comic-1:u/proj/pages/p1-v3.png', again)).toBe(true);
   });
 
-  it('useMomentOnce: the first mount gets the class and the vibration; a remount stays still', () => {
-    const first = renderHook(() => useMomentOnce('ready', 'u/proj/pages/p1-v2.png'));
-    expect(first.result.current).toBe(DEVELOP);
-    expect(vibrate).toHaveBeenCalledTimes(1);
-    first.unmount();
-    const again = renderHook(() => useMomentOnce('ready', 'u/proj/pages/p1-v2.png'));
-    expect(again.result.current).toBeUndefined();
-    expect(renderHook(() => useMomentOnce('ready', null)).result.current).toBeUndefined();
+  it('one played-once store for the grammar and the develops, bounded, and one reset clears both', () => {
+    feelOnce('ready', 'take-a');
+    expect(claimPlayed('page:u/proj/pages/p1.png')).toBe(true);
+    expect(hasPlayed('ready:take-a')).toBe(true);
+    for (let i = 0; i < PLAYED_ONCE_MAX; i += 1) claimPlayed(`thumb:${i}`);
+    // The oldest go first.
+    expect(hasPlayed('ready:take-a')).toBe(false);
+    expect(hasPlayed(`thumb:${PLAYED_ONCE_MAX - 1}`)).toBe(true);
+    __resetFeel();
+    expect(hasPlayed(`thumb:${PLAYED_ONCE_MAX - 1}`)).toBe(false);
   });
 });

@@ -15,8 +15,8 @@
 // reads on an iPhone, which has no web vibration, and for anyone who turned the buzz off. Never on a price or a control
 // that spends, never in the reader. No timers: a class leaves on its own animationend.
 
-import { useLayoutEffect, useState } from 'react';
 import { DEVELOP, LIFTED, REFUSE, SETTLE } from '../../chat/studioDesign';
+import { __resetPlayedOnce, claimPlayed } from '../../ds/playedOnce';
 import { hapticsEnabled } from './touch/pointerPolicy';
 
 export type Moment = 'lift' | 'snap' | 'commit' | 'undo' | 'ready' | 'needs-you' | 'refuse';
@@ -126,38 +126,19 @@ export function feel(moment: Moment, el?: Element | null): { vibrated: boolean; 
   return { vibrated, moved };
 }
 
-/** Keys whose moment already played in this visit (bounded: the oldest go first). */
-const playedOnce = new Set<string>();
-const PLAYED_MAX = 400;
-
-/** Marks `id` played; false when it already was. */
-export const claimOnce = (id: string): boolean => {
-  if (playedOnce.has(id)) return false;
-  playedOnce.add(id);
-  if (playedOnce.size > PLAYED_MAX) {
-    const oldest = playedOnce.values().next().value;
-    if (oldest !== undefined) playedOnce.delete(oldest);
-  }
-  return true;
-};
-
 /**
- * A moment that plays once per `key` in this visit (a take that landed, a page drawn): the first mount that sees a new
- * key vibrates and gets the moment's class; a remount, a re-render or a second surface with the same key stays still.
+ * A moment that plays once per `key` in this visit (a take that landed): the first call for a new key plays it on `el`; a
+ * remount, a re-render or a second surface with the same key stays still. The keys live in the one played-once store
+ * (components/ds/playedOnce.ts) that ImageDevelop's `once` uses too. Returns whether it played.
  */
-export function useMomentOnce(moment: Moment, key: string | null | undefined): string | undefined {
-  const id = key ? `${moment}:${key}` : null;
-  const [mine, setMine] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    if (!id || !claimOnce(id)) return;
-    setMine(id);
-    vibrate(moment, Date.now());
-  }, [id, moment]);
-  return id && mine === id ? momentClass(moment) || undefined : undefined;
+export function feelOnce(moment: Moment, key: string, el?: Element | null): boolean {
+  if (!claimPlayed(`${moment}:${key}`)) return false;
+  feel(moment, el);
+  return true;
 }
 
-/** Tests and the QA harness only. */
+/** Tests and the QA harness only: the ready throttle and the played-once store (the develops' keys too). */
 export const __resetFeel = (): void => {
   lastReadyAt = Number.NEGATIVE_INFINITY;
-  playedOnce.clear();
+  __resetPlayedOnce();
 };

@@ -16,7 +16,8 @@ import { formatUsd } from '../../../shared/comic/models';
 import { quoteRenderPages } from '../../../shared/comic/plan';
 import { OPEN_HISTORY_EVENT, type OpenHistoryRequest } from '../history/openHistory';
 import { BOOK_SIZE_KEY, bookThumbMax } from './useBookPanelSize';
-import { TONE_CHIP_ON_ART } from '../../chat/studioDesign';
+import { LIFTED, REFUSE, SETTLE, TONE_CHIP_ON_ART } from '../../chat/studioDesign';
+import { __resetFeel, TICK_MS } from '../mobile/feedback';
 
 const setWidth = (w: number) => Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true });
 
@@ -566,6 +567,86 @@ describe('BookTimeline', () => {
     expect(lastPatch(studio)[0]).toEqual([{ op: 'pages_reorder', order: ['pg_2', 'pg_3', 'pg_1'] }]);
     fireEvent.click(p1);
     expect(studio.openPage).not.toHaveBeenCalled();
+  });
+});
+
+describe('fn-feel moments on the strip (docs/features/comic-studio-motion.md § Studio feel)', () => {
+  let vibrate: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    __resetFeel();
+    vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });
+  });
+  afterEach(() => {
+    delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+  });
+  const nextFrame = () =>
+    act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    });
+
+  it('Alt+arrow past the first or the last page nudges that clip (refuse) and moves nothing', () => {
+    const { studio } = setup();
+    const first = optionNamed(/^Page 1,/);
+    fireEvent.keyDown(first, { key: 'ArrowLeft', altKey: true });
+    expect(first.classList.contains(REFUSE)).toBe(true);
+    expect(vibrate).toHaveBeenLastCalledWith(TICK_MS);
+    const last = optionNamed(/^Page 3,/);
+    fireEvent.keyDown(last, { key: 'ArrowRight', altKey: true });
+    expect(last.classList.contains(REFUSE)).toBe(true);
+    expect(vibrate).toHaveBeenCalledTimes(2);
+    expect(studio.patch).not.toHaveBeenCalled();
+  });
+
+  it('a page moved with Alt+arrow settles where it landed (commit), once the strip has drawn it there', async () => {
+    const { studio } = setup();
+    const first = optionNamed(/^Page 1,/);
+    fireEvent.keyDown(first, { key: 'ArrowRight', altKey: true });
+    expect(studio.patch).toHaveBeenCalledTimes(1);
+    await nextFrame();
+    expect(first.classList.contains(SETTLE)).toBe(true);
+    expect(vibrate).toHaveBeenCalledWith(TICK_MS);
+  });
+
+  it('a drag lifts the clip, ticks once per slot its gap moves to (the carried clip settles in the hand), then settles on drop', async () => {
+    const { studio } = setup();
+    const p1 = optionNamed(/^Page 1,/);
+    options()
+      .filter((o) => /^Page \d/.test(nameOf(o)))
+      .forEach((el, i) => {
+        Object.defineProperty(el, 'offsetLeft', { value: i * 64, configurable: true });
+        Object.defineProperty(el, 'offsetWidth', { value: 60, configurable: true });
+      });
+    // jsdom has no layout, so every pointer reads as near the strip's edge: hold the strip still (no edge scroll).
+    const scroller = screen.getByRole('listbox', { name: 'Book timeline' }).parentElement!;
+    Object.defineProperty(scroller, 'scrollLeft', { get: () => 0, set: () => undefined, configurable: true });
+    const move = (x: number) =>
+      act(() => {
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: x, clientY: 10 }));
+      });
+    fireEvent.pointerDown(p1, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 30, clientY: 10 });
+    move(40);
+    // Lifted: the one LIFTED state and the lift tick, no slot change yet.
+    expect(p1.classList.contains(LIFTED)).toBe(true);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(p1.classList.contains(SETTLE)).toBe(false);
+    move(42);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    move(100);
+    expect(vibrate).toHaveBeenCalledTimes(2);
+    expect(p1.classList.contains(SETTLE)).toBe(true);
+    move(104);
+    expect(vibrate).toHaveBeenCalledTimes(2);
+    move(175);
+    expect(vibrate).toHaveBeenCalledTimes(3);
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 175, clientY: 10 }));
+    });
+    expect(lastPatch(studio)[0]).toEqual([{ op: 'pages_reorder', order: ['pg_2', 'pg_3', 'pg_1'] }]);
+    await nextFrame();
+    expect(p1.classList.contains(LIFTED)).toBe(false);
+    expect(p1.classList.contains(SETTLE)).toBe(true);
+    expect(vibrate).toHaveBeenCalledTimes(4);
   });
 });
 

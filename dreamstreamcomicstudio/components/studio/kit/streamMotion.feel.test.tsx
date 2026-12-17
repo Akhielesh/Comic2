@@ -6,7 +6,8 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { __resetDevelopedOnce, ImageDevelop } from './streamMotion';
+import { ImageDevelop } from './streamMotion';
+import { __resetPlayedOnce } from '../../ds/playedOnce';
 import { ART_PLACEHOLDER, DEVELOP } from '../../chat/studioDesign';
 
 const realAnimate = (Element.prototype as unknown as { animate?: unknown }).animate;
@@ -29,7 +30,7 @@ const setReduced = (reduce: boolean) => {
 };
 
 beforeEach(() => {
-  __resetDevelopedOnce();
+  __resetPlayedOnce();
   finishes.length = 0;
   setReduced(false);
   (Element.prototype as unknown as { animate?: unknown }).animate = function () {

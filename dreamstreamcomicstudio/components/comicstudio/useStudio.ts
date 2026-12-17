@@ -1240,22 +1240,25 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   /**
    * Re-apply an entry's inverse (undo) or forward ops (redo) as a free patch. Entries whose target is
    * gone or that would change nothing are skipped. A failed save puts the entry back when trying again
-   * could work, else drops it. `announce` (typed "undo", chat chips) leaves a calm notice either way.
+   * could work, else drops it. `announce` (typed "undo", chat chips) leaves a calm notice either way. `opts.at` is where
+   * the step's moment plays on screen (fn-feel: the page being edited, the timeline clip); none plays only the vibration.
    */
   const historyStep = useCallback(
-    (dir: 'undo' | 'redo', announce: boolean, opts?: { onNothing?: () => boolean }): boolean => {
+    (dir: 'undo' | 'redo', announce: boolean, opts?: { onNothing?: () => boolean; at?: Element | null }): boolean => {
       const doc = viewRef.current;
       if (!doc || !stateRef.current.base) return false;
       const api = undoRef.current;
       const opsOf = (e: UndoEntry) => (dir === 'undo' ? e.inverse : e.forward);
+      // Only an element: a handler passed straight to onClick hands its event here instead.
+      const at = opts?.at instanceof Element ? opts.at : null;
       // An entry whose image is still drawing is not "gone": skipping it would silently drop it and
       // undo an OLDER edit instead. Keep the stack as it is and say why nothing happened.
       const pending = dir === 'undo' ? api.stacks().undo : api.stacks().redo;
       for (let i = pending.length - 1; i >= 0; i -= 1) {
         const ops = opsOf(pending[i]);
         if (waitsOnDrawing(doc, ops)) {
-          // Can't go back yet (fn-feel's refuse): one tick with the words.
-          feel('refuse');
+          // Can't go back yet (fn-feel's refuse): a nudge and a tick with the words.
+          feel('refuse', at);
           say({ kind: 'info', text: `That image is still drawing — ${dir === 'undo' ? 'undo' : 'redo'} it once the drawing finishes.` });
           return false;
         }
@@ -1275,13 +1278,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (!entry) {
         // Comic History: nothing to undo locally, but an earlier saved moment may bring it back (free).
         if (opts?.onNothing?.()) return false;
-        // Nothing to take back (fn-feel's refuse): a tick, so a two-finger tap that did nothing is felt.
-        feel('refuse');
+        // Nothing to take back (fn-feel's refuse): a nudge and a tick, so a step that did nothing is felt.
+        feel('refuse', at);
         if (announce) say({ kind: 'info', text: dir === 'undo' ? 'Nothing to undo yet — free edits from this session can be undone here.' : 'Nothing to redo.' });
         return false;
       }
-      // fn-feel: undo has its own moment; a redo puts an edit back, which is a save.
-      feel(dir === 'undo' ? 'undo' : 'commit');
+      // fn-feel: undo has its own moment; a redo puts an edit back, which is a save. Either settles where it was asked.
+      feel(dir === 'undo' ? 'undo' : 'commit', at);
       let noticeId: string | null = null;
       void enqueuePatch(opsOf(entry), {
         record: null,
@@ -1308,13 +1311,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     [enqueuePatch, say]
   );
 
-  const undo = useCallback(() => void historyStep('undo', false), [historyStep]);
+  const undo = useCallback((at?: Element | null) => void historyStep('undo', false, { at }), [historyStep]);
   /** VIS-2: this visit's undo entries, oldest first (the Redraw tray's Keep the old drawing reads their inverses). */
   const undoEntries = useCallback(() => undoRef.current.stacks().undo, []);
   /** VIS-2: the directed takes that landed while this studio was open (the Change card speaks only for those). */
   const takesLanded = state.takesLanded;
   const takeLanded = useCallback((path: string) => !!takesLanded?.includes(path), [takesLanded]);
-  const redo = useCallback(() => void historyStep('redo', false), [historyStep]);
+  const redo = useCallback((at?: Element | null) => void historyStep('redo', false, { at }), [historyStep]);
 
   // ── Comic History seams (versions plan §8, §6.4) ───────────────────────────
   // Only while caps.history is on (COMIC_HISTORY): typed intents are handled locally (free, never sent to the

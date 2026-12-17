@@ -1314,16 +1314,18 @@ export const ComicStudioShell: React.FC<
     composerApi.current?.focus();
   };
 
-  // An approval opened while you were here (fn-feel's needs-you): one tick; on a phone the Chat tab's amber dot pops in.
-  // Not when a comic opens with one already waiting, and never on the approval card itself (it holds the price).
+  // An approval opened while you were here (fn-feel's needs-you): one tick and, where the studio nav shows (the phone bar or
+  // the rail), the Chat tab's amber dot pops in (the dot is on screen by now: it rendered with the gate). Not when a comic
+  // opens with one already waiting, not on a comic switch, and never on the approval card itself (it holds the price).
   const comicId = doc?.id ?? null;
   const approvalWaiting = doc?.gate?.status === 'open';
   const approvalSeen = useRef<{ id: string; open: boolean } | null>(null);
+  const chatDot = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!comicId) return;
     const before = approvalSeen.current;
     approvalSeen.current = { id: comicId, open: approvalWaiting };
-    if (before && before.id === comicId && !before.open && approvalWaiting) feel('needs-you');
+    if (before && before.id === comicId && !before.open && approvalWaiting) feel('needs-you', chatDot.current);
   }, [comicId, approvalWaiting]);
 
   if (!doc) {
@@ -1470,6 +1472,7 @@ export const ComicStudioShell: React.FC<
       label: 'Chat',
       icon: <MessageSquare className="h-5 w-5" aria-hidden />,
       dot: gateOpen ? 'amber' : unread ? 'accent' : undefined,
+      dotRef: chatDot,
       current: view === 'chat' && !readerOpen,
       onSelect: () => setView('chat')
     },
