@@ -258,7 +258,8 @@ export const ImageDevelop: React.FC<ImageDevelopProps> = ({
   return (
     <div
       ref={reveal.ref}
-      className={`relative overflow-hidden ${rounded} ${developing && glow ? DEVELOP : ''} ${className ?? ''}`}
+      // The class is today's exactly while nothing develops; the glow pass joins it only for the develop.
+      className={`relative overflow-hidden ${rounded} ${className ?? ''}${developing && glow ? ` ${DEVELOP}` : ''}`}
       data-develop={gated ? reveal.phase : undefined}
     >
       {(waiting || developing) && <div aria-hidden data-develop-placeholder="" className={`absolute inset-0 ${ART_PLACEHOLDER}`} />}

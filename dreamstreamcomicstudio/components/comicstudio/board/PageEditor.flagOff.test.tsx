@@ -37,6 +37,10 @@
 // VIS-5 (deliberate, flag-independent, refreshed): the Lettering gallery's tiles letter this page's own lines over its
 // art (PresetGallery `sample`) instead of the built-in sample. Pinned by layout/direct/vis5.test.tsx and
 // board/PageEditor.letteringStyle.test.tsx.
+//
+// fn-feel (deliberate, flag-independent, refreshed): the editor's page box carries `data-moment-stage`, where undo, redo
+// and "nothing to undo" from the keys and the Pro top bar play their on-screen moment. Pinned by useStudio.undo.test.tsx
+// and docs/features/comic-studio-motion.md § Studio feel.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
