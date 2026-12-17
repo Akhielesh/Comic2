@@ -1129,3 +1129,57 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
     expect(within(card).getByRole('heading', { level: 1, name: 'The Saffron Thief' })).toHaveAttribute('dir', 'ltr');
   });
 });
+
+// IOS-1: inside the DreamStream app (its `dsBridge` handler present) the share page answers the app's fold-to-turn,
+// `window.dsReader.next()` (reader/readerCommand.ts): "loading" before the comic arrives, and on the cover card Next
+// opens the reader here on its cover. Outside the app, and in embeds, nothing is defined.
+describe('PublicComicReader — fold to turn inside the DreamStream app', () => {
+  type Command = { next: () => Promise<unknown> };
+  const command = () => (window as unknown as { dsReader?: Command }).dsReader;
+  const inApp = () => {
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage: vi.fn(() => new Promise(() => undefined)) } } };
+  };
+  afterEach(() => {
+    delete (window as unknown as { webkit?: unknown }).webkit;
+  });
+
+  it('defines nothing on window outside the app', async () => {
+    api.loadPublicComicBySlug.mockResolvedValue(payload());
+    render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
+    await screen.findByRole('button', { name: /Start reading/ });
+    expect(command()).toBeUndefined();
+  });
+
+  it('inside the app: loading until the comic arrives, then Next from the cover card opens the reader here on its cover', async () => {
+    inApp();
+    const d = deferred<PublicComicPayload>();
+    api.loadPublicComicBySlug.mockReturnValue(d.promise);
+    const { unmount } = render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
+    expect(typeof command()?.next).toBe('function');
+    await expect(command()!.next()).resolves.toEqual({ status: 'unavailable', reason: 'loading' });
+    d.resolve(payload());
+    await screen.findByRole('button', { name: /Start reading/ });
+    let result!: Promise<unknown>;
+    await act(async () => {
+      result = command()!.next();
+    });
+    await expect(result).resolves.toEqual({ status: 'success', page: 0, pages: 6, lang: 'en', atEnd: false });
+    // The inline reader, on its cover: the same place the card's Read here opens, never the full-screen reader.
+    expect(await screen.findByTestId('comic-reader')).toBeInTheDocument();
+    expect(screen.queryByTestId('immersive-reader')).toBeNull();
+    await act(async () => {
+      result = command()!.next();
+    });
+    await expect(result).resolves.toMatchObject({ status: 'success', page: 1, pages: 6 });
+    unmount();
+    expect(command()).toBeUndefined();
+  });
+
+  it('inside the app, an embed defines nothing', async () => {
+    inApp();
+    api.loadPublicComicBySlug.mockResolvedValue(payload());
+    render(<PublicComicReader source={{ kind: 'slug', slug: SLUG, embed: true }} />);
+    expect(await screen.findByTestId('comic-reader')).toBeInTheDocument();
+    expect(command()).toBeUndefined();
+  });
+});

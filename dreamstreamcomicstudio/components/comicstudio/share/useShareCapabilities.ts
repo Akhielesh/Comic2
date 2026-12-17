@@ -1,10 +1,12 @@
 // Web Share / clipboard capabilities (sharing.md §7.3): URL share first (richest previews in
 // chat apps), an optional image-file share, and an honest fallback (copy + QR + intents) for
 // in-app browsers that lack navigator.share. AbortError (the user closed the share sheet) is
-// silent; anything else falls back to the copy popover.
+// silent; anything else falls back to the copy popover. Inside the DreamStream iOS app's Studio the
+// app's own share sheet comes first (Studio bridge `share.open`, services/appBridge.ts).
 
 import { useCallback, useMemo } from 'react';
 import { fileNameFor, isInAppBrowser } from './shareModel';
+import { bridgeOffers, shareFromApp, useAppBridge } from '../../../services/appBridge';
 
 export type ShareResult = 'shared' | 'cancelled' | 'fallback';
 
@@ -45,10 +47,16 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 export function useShareCapabilities(): ShareCapabilities {
-  const canShare = typeof nav()?.share === 'function';
+  // Inside the DreamStream iOS app, its own share sheet when it offers one (Studio bridge `share.open`).
+  const bridge = useAppBridge();
+  const canShare = typeof nav()?.share === 'function' || bridge.actions.has('share.open');
   const inApp = useMemo(() => isInAppBrowser(), []);
 
   const share = useCallback(async (data: { title: string; text?: string; url: string }): Promise<ShareResult> => {
+    if (bridgeOffers('share.open')) {
+      const fromApp = await shareFromApp(data);
+      if (fromApp !== 'fallback') return fromApp;
+    }
     const n = nav();
     if (!n || typeof n.share !== 'function') return 'fallback';
     try {

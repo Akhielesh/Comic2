@@ -1,0 +1,98 @@
+<!doctype html>
+<!--
+  The iOS app's sign-in check (docs/ios/README.md § 3.2; services/turnstileNative.ts).
+  https://comics.dreamstreamstudio.ai/turnstile-native.html?action=native_signin, opened by the app in a throwaway
+  WebKit view for each email sign-in. It renders the web sign-in's own Turnstile widget with the same public site key
+  (written into the meta tag below at build time) and posts each outcome to the app's `dsTurnstile` handler
+  (public/turnstile-native.js). Any other action shows a plain line and posts nothing. No inline script, no storage,
+  no analytics; the Pages middleware serves it with its own enforced Content-Security-Policy.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="ds-turnstile-site-key" content="%VITE_TURNSTILE_SITE_KEY%" />
+    <title>One quick check — DreamStream</title>
+    <style>
+      :root {
+        --paper: #ffffff;
+        --ink: #0a0a0a;
+        --muted: #5c5c5c;
+        --hairline: #e5e5e5;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #0a0a0a;
+          --ink: #fafafa;
+          --muted: #a3a3a3;
+          --hairline: #262626;
+        }
+      }
+      html {
+        font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      }
+      @supports (font: -apple-system-body) {
+        html {
+          font: -apple-system-body;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        background: var(--paper);
+        color: var(--ink);
+        padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
+          max(16px, env(safe-area-inset-left));
+        -webkit-text-size-adjust: 100%;
+      }
+      main {
+        width: 100%;
+        max-width: 26rem;
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.25em;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+      #ds-turnstile {
+        display: flex;
+        justify-content: center;
+        min-height: 65px;
+        margin: 1.5rem 0 1rem;
+      }
+      #ds-status {
+        min-height: 1.5em;
+        color: var(--ink);
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+    <script src="/turnstile-native.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1 id="ds-title">One quick check</h1>
+      <p id="ds-lead">This keeps DreamStream safe for everyone. It only takes a moment.</p>
+      <div id="ds-turnstile"></div>
+      <p id="ds-status" role="status" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

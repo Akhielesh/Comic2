@@ -53,6 +53,7 @@ import { cx, FOCUS_RING, TimelineDialog, useReducedMotion, useStoredFlag } from 
 import { TimelineHistoryLink } from '../history/EntryLinks';
 import { BOOK_THUMB_MIN, useBookPanelSize } from './useBookPanelSize';
 import { useTimelineScroll } from './useTimelineScroll';
+import { haptic } from '../mobile/touch/pointerPolicy';
 
 /**
  * The summary row's small actions: 28 px on fine pointers, so nothing is clipped by the 36 px row, and a 44 px
@@ -514,13 +515,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
       return { key, left: el?.offsetLeft ?? 0, width: el?.offsetWidth ?? 0 };
     });
     s.active = true;
-    if (!reduceMotion) {
-      try {
-        navigator.vibrate?.(8);
-      } catch {
-        /* no haptics */
-      }
-    }
+    if (!reduceMotion) haptic(8);
     setDrag({ key: s.key, dx: 0, fromIdx: s.fromIdx, overIdx: s.fromIdx, width: s.slots[s.fromIdx]?.width ?? 0 });
   };
   function onMove(ev: PointerEvent) {

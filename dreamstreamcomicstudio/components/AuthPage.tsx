@@ -4,6 +4,7 @@ import { signInWithUsername } from '../services/usernames';
 import { userFacingErrorMessage } from '../services/apiErrors';
 import React, { useEffect, useRef, useState } from 'react';
 import { cancelGoogleSignIn, completeGoogleSignIn, googleSignInAvailable, pendingGoogleSignIn, startGoogleSignIn, type GoogleProfile } from '../services/googleSignIn';
+import { inAppWebView } from '../services/appHost';
 import type { AppleProfile, AppleProfilePrompt } from '../services/appleSignIn';
 import { appleSignInMayBeReturning, type appleSignInAvailable } from '../services/appleSignInStatus';
 import { getSignupReferralCode } from '../services/memberReferrals';
@@ -92,6 +93,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
     const googleCallbackHandled = useRef(false);
     const [googleLoading, setGoogleLoading] = useState(false);
     useEffect(() => {
+        // Inside the DreamStream iOS app's web view Google refuses to sign in (it blocks embedded browsers), so the
+        // button is never offered there and its status is never asked; email and password stay (services/appHost.ts).
+        if (inAppWebView()) return;
         const request = new AbortController();
         void checkGoogleAvailability(request.signal).then(enabled => {
             if (!request.signal.aborted) setGoogleEnabled(enabled);

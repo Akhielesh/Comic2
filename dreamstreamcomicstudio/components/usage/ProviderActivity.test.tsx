@@ -73,6 +73,34 @@ describe('provider account activity and limits', () => {
     expect(check).not.toHaveBeenCalled();
   });
 
+  it('inside the iOS app the dashboard link is a billing page only where the storefront allows buying on the web', async () => {
+    const bridge = await import('../../services/appBridge');
+    const installApp = (buyOnWeb: boolean) => {
+      bridge.resetAppBridgeForTests();
+      const postMessage = (m: { id: string; type: string }) =>
+        Promise.resolve(m.type === 'bridge.hello' ? { v: 1, id: m.id, status: 'success', version: 1, actions: ['app.context'] } : { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb });
+      (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    };
+    try {
+      installApp(false);
+      await act(async () => {
+        await bridge.startAppBridge();
+      });
+      const first = render(<PersonalProviderBalance {...props} provider="openai" />);
+      expect(screen.getByRole('link', { name: 'Open provider dashboard' })).toHaveAttribute('href', 'https://platform.openai.com/api-keys');
+      first.unmount();
+      installApp(true);
+      await act(async () => {
+        await bridge.startAppBridge();
+      });
+      render(<PersonalProviderBalance {...props} provider="openai" />);
+      expect(screen.getByRole('link', { name: 'Open provider dashboard' })).toHaveAttribute('href', 'https://platform.openai.com/settings/organization/billing/overview');
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+    }
+  });
+
   it('ignores a late live response after rotating credentials; new readings show if persistence is down', async () => {
     let finish!: (result: { report: ProviderBalanceReport; saved: boolean }) => void;
     check.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));

@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import { defineConfig, loadEnv, searchForWorkspaceRoot, type Plugin, type Rollup } from 'vite';
 import react from '@vitejs/plugin-react';
 import { browserModulesReport } from './scripts/licence-check.mjs';
+import { TURNSTILE_NATIVE_FILE, TURNSTILE_NATIVE_PATH, renderTurnstileNativePage } from './services/turnstileNative';
 import { webNotices } from './scripts/notices.mjs';
 import {
   ORT_CACHE_CONTROL,
@@ -503,6 +504,41 @@ export function pyodideRuntime(options: { root?: string } = {}): Plugin {
   };
 }
 
+/**
+ * The iOS app's sign-in check (public/turnstile-native.html; services/turnstileNative.ts; docs/ios/README.md § 3.2): a
+ * static page copied as it is, except that the build writes the public Turnstile site key (VITE_TURNSTILE_SITE_KEY, the
+ * key the web sign-in already ships) into its meta tag, once the public folder has been copied. The dev and preview
+ * servers answer the page the same way, so it can be tried locally.
+ */
+export function turnstileNativePage(siteKey: string | undefined): Plugin {
+  const source = path.resolve(__dirname, 'public', TURNSTILE_NATIVE_FILE);
+  let outDir = path.resolve(__dirname, 'dist');
+  const serve = (file: () => string) => (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    const pathname = (req.url || '').split('?')[0];
+    if (pathname !== TURNSTILE_NATIVE_PATH || !fs.existsSync(file())) return next();
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.end(renderTurnstileNativePage(fs.readFileSync(file(), 'utf8'), siteKey));
+  };
+  return {
+    name: 'turnstile-native-page',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    writeBundle() {
+      const built = path.join(outDir, TURNSTILE_NATIVE_FILE);
+      if (!fs.existsSync(built)) return;
+      fs.writeFileSync(built, renderTurnstileNativePage(fs.readFileSync(built, 'utf8'), siteKey));
+    },
+    configureServer(server) {
+      server.middlewares.use(serve(() => source));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(serve(() => path.join(outDir, TURNSTILE_NATIVE_FILE)));
+    }
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   const licence = licenceModules();
@@ -526,7 +562,7 @@ export default defineConfig(({ mode }) => {
         }
       }
     },
-    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime()],
+    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime(), turnstileNativePage(env.VITE_TURNSTILE_SITE_KEY ?? process.env.VITE_TURNSTILE_SITE_KEY)],
     // Module workers (the baby monitor's sound-model worker imports ONNX Runtime). Their packages
     // count as browser code for the licence gate too.
     worker: { format: 'es', plugins: () => [licence.worker()] },

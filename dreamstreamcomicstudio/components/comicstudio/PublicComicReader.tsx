@@ -54,7 +54,9 @@ import { useFormFactor } from './mobile/useFormFactor';
 import { ComicReaderView, ReaderMenu, type ReaderMenuItem } from './reader/ComicReaderView';
 import { ReaderCoverCard } from './reader/ReaderCoverCard';
 import { legacyShareHref, readerStartFromSearch, type PublicReaderStart } from './reader/publicComicRoute';
-import { coverAltOf, fieldLanguage, readerItems, resolvePageN } from './reader/readerModel';
+import { bookPageTotal, coverAltOf, fieldLanguage, readerItems, resolvePageN } from './reader/readerModel';
+import { installReaderCommand, useReaderSurface } from './reader/readerCommand';
+import { inAppWebView } from '../../services/appHost';
 import { RatingBadge } from './safety/RatingBadge';
 import { ReportDialog } from './safety/ReportDialog';
 import { ShareButton } from './share/ShareButton';
@@ -509,6 +511,28 @@ const ReaderShell: React.FC<ShellProps> = ({
       ...(start.page !== undefined ? { page: start.page === 0 ? 'cover' : start.page } : {})
     });
   };
+  // Inside the DreamStream iOS app, the `/c/<slug>` page answers the app's fold-to-turn (`window.dsReader.next()`,
+  // reader/readerCommand.ts). Before the reader is on screen this page answers for it: still loading, or on the cover
+  // card, where Next opens the reader here on its cover (the card's own Read here) unless the language question is up.
+  // Outside the app, and in embeds, nothing is defined.
+  const commandOn = mode === 'slug' && !embed && inAppWebView();
+  useEffect(() => (commandOn ? installReaderCommand() : undefined), [commandOn]);
+  useReaderSurface(
+    {
+      spot: () => {
+        if (status !== 'ready' || !doc || view !== 'card') return null;
+        return { key: 'card', page: 0, pages: bookPageTotal(localized ?? doc), lang: lang || doc.format.language || 'en', atEnd: false };
+      },
+      busy: () => chooseBeforeReading || reportOpen,
+      next: () => {
+        confirmReadingLanguage();
+        setView('inline');
+      }
+    },
+    `${status}|${view}`,
+    status !== 'ready' || view === 'card'
+  );
+
   // Embeds have no header: the reader's own Share (Web Share, else copy the link).
   const shareNow = useCallback(async () => {
     if (!shareUrl) return;

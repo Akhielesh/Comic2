@@ -8,6 +8,7 @@ import {
   type WhisperLoadProgress
 } from '../services/dictation/whisperEngine';
 import { dictationError, fromMediaError, fromSpeechError, type DictationErrorInfo } from '../services/dictation/errors';
+import { inAppWebView, loadAppBridge } from '../services/appHost';
 
 // Voice dictation state machine. Two engines:
 //
@@ -274,6 +275,16 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
       }
       if (!isLive(take)) return; // cancelled during the download: the mic never opens
       setDownload(null);
+      // Inside the iOS app, the app asks for the microphone first (Studio bridge `mic.request`): a "no" there stops here
+      // with the app's own settings named; anything else goes on to the browser's request as before.
+      if (inAppWebView()) {
+        const access = await loadAppBridge().then((bridge) => bridge.requestMicFromApp(), () => 'unknown' as const);
+        if (!isLive(take)) return;
+        if (access === 'denied') {
+          fail(take, dictationError('mic-blocked-app'));
+          return;
+        }
+      }
       setOpeningMic(true); // from here the bar no longer says the mic stays off: the browser is opening it
 
       let recorder: PcmRecorder;

@@ -17,6 +17,7 @@ import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, RADIUS_ROUND, SHADOW_SOFT, TRAN
 import { Button } from '../../ds/Button';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { PREPARE_COPY, PrepareError, RASTER_ACCEPT_ATTR, prepareImageFile, quickReject, type PreparedImage } from '../refs/downscale';
+import { bridgeOffers, pickImagesFromApp, pickRefusedLine } from '../../../services/appBridge';
 
 /** At most this many drawings come along with the Simple start's first message (the tray's default). */
 export const MAX_DRAWINGS = 6;
@@ -62,7 +63,8 @@ export interface DrawingTrayApi {
   max: number;
   /** One line about the last thing that did not go as asked (too many, already here, not a picture). */
   notice: string | null;
-  add(files: readonly DrawingFile[]): void;
+  /** `refused`: the line for pictures that could not even reach the tray (the iOS app's picker sent ones it can't take). */
+  add(files: readonly DrawingFile[], opts?: { refused?: string | null }): void;
   remove(id: string): void;
   retry(id: string): void;
 }
@@ -160,9 +162,9 @@ export function useDrawingTray(deps: DrawingTrayDeps = {}): DrawingTrayApi {
   );
 
   const add = useCallback(
-    (incoming: readonly DrawingFile[]) => {
+    (incoming: readonly DrawingFile[], opts?: { refused?: string | null }) => {
       const pictures = incoming.filter(looksLikeImage);
-      let line: string | null = pictures.length < incoming.length ? NOT_A_PICTURE_COPY : null;
+      let line: string | null = opts?.refused || (pictures.length < incoming.length ? NOT_A_PICTURE_COPY : null);
       const cap = Math.max(1, Math.floor(depsRef.current.max ?? MAX_DRAWINGS));
       const room = Math.max(0, cap - list.current.length);
       const taken = pictures.slice(0, room);
@@ -255,6 +257,20 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
     if (input) input.value = '';
     if (chosen.length) tray.add(chosen);
   };
+  // Inside the iOS app: its own photo picker or camera when it offers one (Studio bridge `media.pick`), else the file
+  // picker as before. Cancelling there adds nothing; a picture the tray cannot take is named in its notice line; an app
+  // that cannot hands over to the file picker.
+  const choose = (source: 'library' | 'camera') => {
+    const input = source === 'camera' ? camera : pick;
+    if (!bridgeOffers('media.pick')) {
+      input.current?.click();
+      return;
+    }
+    void pickImagesFromApp({ source, max: Math.max(1, tray.max - tray.drawings.length) }).then((picked) => {
+      if (picked.status === 'picked') tray.add(picked.files, { refused: pickRefusedLine(picked.refused) });
+      else if (picked.status === 'fallback') input.current?.click();
+    });
+  };
   const removeAndRefocus = (drawingId: string) => {
     tray.remove(drawingId);
     // The tile (and its button) goes: the focus lands on Add my drawings, never on the page.
@@ -287,13 +303,13 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
           variant="outline"
           disabled={disabled || tray.full}
           aria-describedby={`${id}-what`}
-          onClick={() => pick.current?.click()}
+          onClick={() => choose('library')}
         >
           <ImagePlus aria-hidden />
           Add my drawings
         </Button>
         {canCapture && (
-          <Button type="button" variant="ghost" disabled={disabled || tray.full} onClick={() => camera.current?.click()}>
+          <Button type="button" variant="ghost" disabled={disabled || tray.full} onClick={() => choose('camera')}>
             <Camera aria-hidden />
             Take a photo
           </Button>

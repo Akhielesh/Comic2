@@ -234,3 +234,44 @@ describe('API Configuration key validation', () => {
     expect(screen.getByText('OpenRouter rejected this key.')).toBeInTheDocument();
   });
 });
+
+// IOS-1 (owner decision 27): every top-up link follows one rule. On the web Add funds always shows; inside the DreamStream
+// iOS app it shows only where the app says its storefront allows buying on the web (services/appBridge buyLinksAllowed).
+describe('Add funds inside the DreamStream iOS app', () => {
+  const installApp = (buyOnWeb: boolean) => {
+    const postMessage = (m: { id: string; type: string }) =>
+      Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 1, actions: ['app.context'] }
+          : { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb }
+      );
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+  };
+  afterEach(async () => {
+    delete (window as unknown as { webkit?: unknown }).webkit;
+    (await import('../services/appBridge')).resetAppBridgeForTests();
+  });
+
+  it('shows on the web, hides in the app without buyOnWeb, and shows in the app with it', async () => {
+    const bridge = await import('../services/appBridge');
+    const fundsHrefs = () => screen.queryAllByRole('link', { name: /Add funds/ }).map((a) => a.getAttribute('href'));
+    const show = async () => {
+      const view = render(<ApiConfiguration />);
+      if (!screen.queryByLabelText('OpenRouter API key')) await act(async () => { openProvider('openrouter'); });
+      return view;
+    };
+    let view = await show();
+    expect(fundsHrefs()).toEqual(['https://openrouter.ai/settings/credits']);
+    view.unmount();
+    for (const buyOnWeb of [false, true]) {
+      bridge.resetAppBridgeForTests();
+      installApp(buyOnWeb);
+      await act(async () => { await bridge.startAppBridge(); });
+      view = await show();
+      expect(fundsHrefs(), `buyOnWeb ${buyOnWeb}`).toEqual(buyOnWeb ? ['https://openrouter.ai/settings/credits'] : []);
+      // The way to a key stays either way.
+      expect(screen.getAllByRole('link', { name: /Get a key/ }).length).toBeGreaterThan(0);
+      view.unmount();
+    }
+  });
+});

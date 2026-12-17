@@ -15,9 +15,11 @@
 // never taken from the request. Every other link (recovery, magic link, main-app sign-up) stays on
 // the main app's origin even when the request came from the Stream Studio host: that's where the
 // new-password screen lives. So the full set of origins a link can name is APP_PUBLIC_URL's,
-// AUTH_LINK_ORIGINS, and STREAM_ORIGIN for Stream Studio links only.
+// AUTH_LINK_ORIGINS, STREAM_ORIGIN for Stream Studio links only, and COMICS_ORIGIN (a constant) for the
+// iOS app's handoff into its web Studio (`to: 'comics'`).
 
 import { COMICS_ORIGIN, MAIN_ORIGIN } from '../../../services/productHost.js';
+import { COMICS_HANDOFF_HOME, parseComicsHandoffPath } from '../../../shared/comicsHandoff.js';
 import { APP_PUBLIC_URL, AUTH_LINK_ORIGINS } from '../config.js';
 import {
   STREAM_HOST_ON,
@@ -193,15 +195,22 @@ export const parseStreamHandoffPath = (value: unknown): StreamReturnScreen | '' 
   return parseStreamScreen(m[1]) ?? null;
 };
 
+/**
+ * Strict allowlist for the handoff into Comic Studio on its own host (`to: 'comics'`, the iOS app's web Studio): `/`,
+ * `/?view=dashboard|gallery|settings` or `/?view=studio&id=<project id>` (shared/comicsHandoff.ts, which the Studio
+ * uses to say where it is). Anything else → null.
+ */
+export { parseComicsHandoffPath };
+
 export interface HandoffLinkInput {
-  to: 'live' | 'main';
+  to: 'live' | 'main' | 'comics';
   /** The main app's origin (pickLinkOrigin) — used for `to: 'main'`. */
   mainOrigin: string;
   hashedToken: string;
   verificationType: string;
   /** to 'live': the screen (parseStreamHandoffPath). */
   after?: StreamReturnScreen | '';
-  /** to 'main': the path (parseMainHandoffPath). */
+  /** to 'main': the path (parseMainHandoffPath); to 'comics': the Studio path (parseComicsHandoffPath). */
   next?: string;
   /** The receiving app's sign-in nonce, when it started the crossing (parseSignInNonce). */
   signInNonce?: string;
@@ -209,13 +218,20 @@ export interface HandoffLinkInput {
 
 /**
  * The one-time sign-in link that carries a signed-in person from one app to the other.
- *   to 'live':  https://stream.dreamstreamstudio.ai/?token_hash=…&type=magiclink[&after=…]
- *   to 'main':  {main}/auth/callback?token_hash=…&type=magiclink&next=</ or /?view=…>
- * Both origins are fixed (never the request's), so this can't be turned into an open redirect.
+ *   to 'live':    https://stream.dreamstreamstudio.ai/?token_hash=…&type=magiclink[&after=…]
+ *   to 'main':    {main}/auth/callback?token_hash=…&type=magiclink&next=</ or /?view=…>
+ *   to 'comics':  https://comics.dreamstreamstudio.ai/auth/callback?token_hash=…&type=magiclink&next=<Studio path>[&sn=…]
+ * The live and comics origins are constants and the main one comes from the strict allowlist (never the request's
+ * raw Origin), so this can't be turned into an open redirect.
  */
 export const buildHandoffLink = ({ to, mainOrigin, hashedToken, verificationType, after, next, signInNonce }: HandoffLinkInput): string => {
   if (!isAuthLinkType(verificationType)) throw new Error(`unsupported verification type "${verificationType}"`);
   if (!hashedToken) throw new Error('missing hashed token');
+  if (to === 'comics') {
+    // The Studio's own nonce rides last: only the web view that recorded it signs in without a confirm step.
+    const path = parseComicsHandoffPath(next) ?? COMICS_HANDOFF_HOME;
+    return `${COMICS_ORIGIN}/auth/callback?token_hash=${encodeURIComponent(hashedToken)}&type=${verificationType}&next=${encodeURIComponent(path)}${nonceParam(signInNonce)}`;
+  }
   const token = `token_hash=${encodeURIComponent(hashedToken)}&type=${verificationType}${nonceParam(signInNonce)}`;
   if (to === 'live') {
     const screen = parseStreamScreen(after);

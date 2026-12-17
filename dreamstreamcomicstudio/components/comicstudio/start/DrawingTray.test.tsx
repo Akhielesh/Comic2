@@ -175,3 +175,86 @@ describe('DrawingTray', () => {
     expect(d.revoked.sort()).toEqual(['blob:drawing-1', 'blob:drawing-2']);
   });
 });
+
+// IOS-1: inside the DreamStream iOS app, Add my drawings opens the app's own photo picker when it offers one (Studio
+// bridge `media.pick`, services/appBridge.ts) and the photos it returns join the tray like picked files; cancelling
+// there adds nothing and never opens the file picker. Outside the app (or an app without it) the file picker opens.
+describe('DrawingTray inside the DreamStream app', () => {
+  const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const install = (pickReply: Record<string, unknown>) => {
+    const sent: Array<Record<string, unknown>> = [];
+    const postMessage = vi.fn((m: Record<string, unknown> & { id: string; type: string }) => {
+      sent.push(m);
+      if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 1, actions: ['bridge.hello', 'media.pick'] });
+      if (m.type === 'media.pick') return Promise.resolve({ v: 1, id: m.id, ...pickReply });
+      return Promise.resolve({ v: 1, id: m.id, status: 'unavailable' });
+    });
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    return sent;
+  };
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    delete (window as unknown as { webkit?: unknown }).webkit;
+    (await import('../../../services/appBridge')).resetAppBridgeForTests();
+  });
+
+  it('asks the app for photos (no more than the room left) and adds what it returns', async () => {
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const sent = install({ status: 'success', files: [{ name: 'sketch.png', type: 'image/png', data: PNG_1PX }] });
+    await bridge.startAppBridge();
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click');
+    render(<Harness d={deps()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('sketch.png'));
+    expect(sent.find((m) => m.type === 'media.pick')).toMatchObject({ source: 'library', max: MAX_DRAWINGS });
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('cancelling in the app adds nothing and opens no file picker', async () => {
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const sent = install({ status: 'cancelled' });
+    await bridge.startAppBridge();
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click');
+    render(<Harness d={deps()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(sent.some((m) => m.type === 'media.pick')).toBe(true));
+    await act(async () => undefined);
+    expect(screen.getByTestId('ready').textContent).toBe('');
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('a picture the app sends that the tray cannot take is named in the notice line, never dropped in silence', async () => {
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    install({
+      status: 'success',
+      files: [
+        { name: 'sketch.png', type: 'image/png', data: PNG_1PX },
+        { name: 'scan.heic', type: 'image/heic', data: PNG_1PX }
+      ]
+    });
+    await bridge.startAppBridge();
+    render(<Harness d={deps()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('sketch.png'));
+    expect(screen.getByRole('status')).toHaveTextContent('That photo couldn’t be opened — choose a JPG, PNG or WebP.');
+    cleanup();
+    // None it can take: the line alone, and no tile.
+    bridge.resetAppBridgeForTests();
+    install({ status: 'success', files: [{ name: 'scan.heic', type: 'image/heic', data: PNG_1PX }] });
+    await bridge.startAppBridge();
+    render(<Harness d={deps()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('That photo couldn’t be opened — choose a JPG, PNG or WebP.'));
+    expect(screen.queryByRole('list', { name: 'Your drawings' })).toBeNull();
+  });
+
+  it('outside the app the file picker opens in the same tap', () => {
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    render(<Harness d={deps()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+});

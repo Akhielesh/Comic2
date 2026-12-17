@@ -8,6 +8,7 @@ import {
   maskEmail,
   parseAfter,
   parseApp,
+  parseComicsHandoffPath,
   parseMainHandoffPath,
   parseSignInNonce,
   parseStreamHandoffPath,
@@ -167,6 +168,61 @@ describe('sign-in handoff links', () => {
     expect(parseMainHandoffPath('/?view=how-it-works')).toBe('/?home=1');
     for (const bad of ['//evil.example', 'https://evil.example', '/?view=chat&x=1', '/?view=nope', '/share/abc', '/\\evil.example', 42]) {
       expect(parseMainHandoffPath(bad)).toBeNull();
+    }
+  });
+});
+
+describe('sign-in handoff into Comic Studio (the iOS app’s web Studio)', () => {
+  const COMICS = 'https://comics.dreamstreamstudio.ai';
+  const PROJECT = '0f8e1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
+  const SN = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+
+  it('lands on the comics host’s own /auth/callback, whatever main origin the request had', () => {
+    expect(buildHandoffLink({ to: 'comics', mainOrigin: 'https://evil.example', hashedToken: 'h+/', verificationType: 'magiclink', next: '/', signInNonce: SN })).toBe(
+      `${COMICS}/auth/callback?token_hash=h%2B%2F&type=magiclink&next=%2F&sn=${SN}`
+    );
+    expect(buildHandoffLink({ to: 'comics', mainOrigin: APP, hashedToken: 'h', verificationType: 'magiclink', next: `/?view=studio&id=${PROJECT}` })).toBe(
+      `${COMICS}/auth/callback?token_hash=h&type=magiclink&next=${encodeURIComponent(`/?view=studio&id=${PROJECT}`)}`
+    );
+    // A path that is not on the list falls back to the Studio's home; a malformed nonce is dropped.
+    expect(buildHandoffLink({ to: 'comics', mainOrigin: APP, hashedToken: 'h', verificationType: 'magiclink', next: '//evil.example', signInNonce: 'x&next=//evil' })).toBe(
+      `${COMICS}/auth/callback?token_hash=h&type=magiclink&next=%2F`
+    );
+    expect(() => buildHandoffLink({ to: 'comics', mainOrigin: APP, hashedToken: '', verificationType: 'magiclink' })).toThrow();
+    expect(() => buildHandoffLink({ to: 'comics', mainOrigin: APP, hashedToken: 'h', verificationType: 'email_change' })).toThrow();
+  });
+
+  it('accepts only the Studio pages on its list, exactly as written', () => {
+    for (const ok of ['/', '/?view=dashboard', '/?view=gallery', '/?view=settings', `/?view=studio&id=${PROJECT}`, `/?view=studio&id=${PROJECT.toUpperCase()}`]) {
+      expect(parseComicsHandoffPath(ok)).toBe(ok);
+    }
+    for (const empty of [undefined, null, '']) expect(parseComicsHandoffPath(empty)).toBe('/');
+    for (const bad of [
+      '//evil.example',
+      'https://evil.example/',
+      `${COMICS}/?view=dashboard`,
+      '/\\evil.example',
+      '/?view=chat',
+      '/?view=ventures',
+      '/?view=auth',
+      '/?view=dashboard&x=1',
+      '/?view=dashboard#top',
+      '/?view=studio',
+      '/?view=studio&id=not-a-project',
+      `/?view=studio&id=${PROJECT}&next=//evil.example`,
+      `/?id=${PROJECT}&view=studio`,
+      '/?view=%64ashboard',
+      '/c/Ab3dEf6hIj9kLm2nP',
+      '/auth/callback',
+      '/models',
+      '/share/abc',
+      'javascript:alert(1)',
+      ' /',
+      `/?view=studio&id=${PROJECT}${'0'.repeat(80)}`,
+      42,
+      {}
+    ]) {
+      expect(parseComicsHandoffPath(bad), String(bad)).toBeNull();
     }
   });
 });
