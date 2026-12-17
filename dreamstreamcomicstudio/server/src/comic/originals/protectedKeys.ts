@@ -2,11 +2,14 @@
 // copies, but an edition has no comic_publications row: nothing that reasons from that table can tell its folder
 // from an orphan. Every deletion under pub/ asks this module first (assets.ts removeObjects and removePrefix, the
 // publication orphan sweep through its store, the account purge), and it fails closed: when the editions can't be
-// read, nothing under pub/ is deleted.
+// read, nothing under pub/ is deleted. Every edition row is protected, whatever its status: a withdrawn edition's
+// snapshot and card still name its folder, and the database guard (sql/studio_original_orphan_guard.sql) spares
+// every row too.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '../../lib/logger.js';
 import { getSupabaseAdmin } from '../../services/supabase.js';
+import { STORAGE_OP_TIMEOUT_MS, withTimeout } from '../storageTimeout.js';
 
 /** How long one read of the protected keys is reused. */
 export const EDITION_KEYS_TTL_MS = 60_000;
@@ -26,12 +29,17 @@ interface Cache {
 let caches = new WeakMap<Admin, Cache>();
 let clock: () => number = () => Date.now();
 
-const codeOf = (err: unknown): string => String((err as { code?: unknown } | null)?.code ?? '').slice(0, 16);
+const codeOf = (err: unknown): string =>
+  (err as { timeout?: unknown } | null)?.timeout === true ? 'timeout' : String((err as { code?: unknown } | null)?.code ?? '').slice(0, 16);
 
-/** Keys of every edition that is not withdrawn (an unknown status counts as protected). null on any failure. */
+/** The asset key of every edition, whatever its status. null on any failure, a read that outlasts its time included. */
 async function readKeys(admin: Admin): Promise<EditionKeys | null> {
   try {
-    const { data, error } = await admin().from('studio_original_editions').select('asset_key,status');
+    const { data, error } = await withTimeout(
+      admin().from('studio_original_editions').select('asset_key'),
+      STORAGE_OP_TIMEOUT_MS,
+      'Studio Original keys read'
+    );
     if (error || !Array.isArray(data)) {
       // A missing table is a failure too: on a server that can't see the editions, nothing under pub/ is deleted.
       logger.warn('studio_original_keys_unreadable', { code: codeOf(error) });
@@ -40,7 +48,7 @@ async function readKeys(admin: Admin): Promise<EditionKeys | null> {
     const keys = new Set<string>();
     for (const row of data as Array<Record<string, unknown> | null>) {
       const key = row?.asset_key;
-      if (typeof key === 'string' && KEY_RE.test(key) && row?.status !== 'withdrawn') keys.add(key);
+      if (typeof key === 'string' && KEY_RE.test(key)) keys.add(key);
     }
     return keys;
   } catch (err) {
@@ -50,8 +58,9 @@ async function readKeys(admin: Admin): Promise<EditionKeys | null> {
 }
 
 /**
- * The asset keys whose pub/ folders must never be deleted: every Studio Original edition except a withdrawn one.
- * Reused for EDITION_KEYS_TTL_MS, one read in flight; a failed read is never reused. null when they can't be read.
+ * The asset keys whose pub/ folders must never be deleted: every Studio Original edition, withdrawn ones included.
+ * Reused for EDITION_KEYS_TTL_MS, one read in flight (at most STORAGE_OP_TIMEOUT_MS); a failed or timed-out read is
+ * never reused. null when they can't be read.
  */
 export function protectedEditionKeys(admin: Admin = getSupabaseAdmin): Promise<EditionKeys | null> {
   let cache = caches.get(admin);

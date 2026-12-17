@@ -332,7 +332,8 @@ const accountFolders = (row: DeletionRow, d: DeletionDeps, keys: string[]): { bu
 
 /**
  * The account's publication keys whose pub/ folders may go. A Studio Original's folder is never the account's and is
- * left out; when the editions can't be read, every pub/ folder waits for a later pass (`waiting`).
+ * left out; when the editions can't be read, every pub/ folder waits for a later pass (`waiting`, which fails the
+ * pass once the other folders are drained).
  */
 async function drainablePublicationKeys(row: DeletionRow, d: DeletionDeps): Promise<{ keys: string[]; waiting: boolean }> {
   const keys = (await d.store.publicationKeys(row.user_id)).filter((key) => ASSET_KEY_RE.test(key));
@@ -347,14 +348,19 @@ async function drainablePublicationKeys(row: DeletionRow, d: DeletionDeps): Prom
   return { keys: own, waiting: false };
 }
 
-/** Storage: every folder of the account (accountFolders), within one pass's budget. True when nothing is left. */
+/**
+ * Storage: every folder of the account (accountFolders), within one pass's budget. True when nothing is left, false
+ * when the budget ran out. When everything else is drained but the publication folders are held back because the
+ * Studio Originals couldn't be read, it throws: the pass fails, records the error and backs off like any failed pass.
+ */
 async function purgeStorage(row: DeletionRow, d: DeletionDeps): Promise<boolean> {
   const budget: Budget = { objects: PURGE_OBJECTS_PER_PASS, lists: PURGE_LISTS_PER_PASS };
   const publications = await drainablePublicationKeys(row, d);
   for (const { bucket, folder } of accountFolders(row, d, publications.keys)) {
     if (!(await drainFolder(d.storage, bucket, folder, budget))) return false;
   }
-  return !publications.waiting;
+  if (publications.waiting) throw new Error('Publication folders wait: the Studio Originals could not be read');
+  return true;
 }
 
 export type PurgeOutcome = 'purged' | 'paused' | 'failed';

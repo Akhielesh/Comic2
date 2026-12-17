@@ -39,7 +39,7 @@ export interface PublicationBackend extends PublicationStore {
   /** pub/<key>/ prefixes older than a day with no live/suspended row (weekly sweep). */
   orphanKeys(limit: number): Promise<string[]>;
   /**
-   * Asset keys of every Studio Original edition that is not withdrawn (originals/protectedKeys.ts, the one guard
+   * Asset keys of every Studio Original edition, whatever its status (originals/protectedKeys.ts, the one guard
    * every pub/ deletion asks). Editorial editions keep their artwork under pub/<asset_key>/ too, with no
    * comic_publications row, so the sweep must never treat their folders as orphans. null when the lookup failed,
    * a missing table included: the sweep then deletes nothing rather than guess. Optional for test doubles (none

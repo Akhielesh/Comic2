@@ -1115,16 +1115,18 @@ describe('Studio Originals: no deletion removes an edition folder', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('removePrefix keeps an edition folder in every status but withdrawn, and still sweeps the rest', async () => {
-    for (const status of ['live', 'staging', 'checked', 'blocked', 'some-new-status']) {
+  it('removePrefix keeps an edition folder in every status, withdrawn included, and still sweeps the rest', async () => {
+    for (const status of ['live', 'staging', 'checked', 'blocked', 'withdrawn', 'some-new-status']) {
       const { fake, store } = seeded(status);
       expect(await store.removePrefix(`pub/${EDITION}/`)).toBe(0);
       expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
       expect(await store.removePrefix(`pub/${KEY22}/`)).toBe(3);
-      expect(await store.removePrefix(`pub/${WITHDRAWN}/`)).toBe(3);
-      expect(fake.calls.remove.flatMap((c) => c.paths).some((p) => p.startsWith(`pub/${EDITION}/`))).toBe(false);
+      // A withdrawn edition's snapshot and card still name its folder (the database guard spares it too).
+      expect(await store.removePrefix(`pub/${WITHDRAWN}/`)).toBe(0);
+      expect(left(fake, WITHDRAWN)).toEqual(filesOf(WITHDRAWN));
+      expect(fake.calls.remove.flatMap((c) => c.paths).some((p) => p.startsWith(`pub/${EDITION}/`) || p.startsWith(`pub/${WITHDRAWN}/`))).toBe(false);
       // One read of the editions serves the calls that follow it.
-      expect(fake.editionReads).toEqual(['asset_key,status']);
+      expect(fake.editionReads).toEqual(['asset_key']);
     }
   });
 
@@ -1191,12 +1193,13 @@ describe('Studio Originals: no deletion removes an edition folder', () => {
     const { fake, store } = seeded();
     const publications = createMemoryPublicationStore();
     // A sweep list that names the edition (the SQL guard re-applied away) and a sweep that does not know the editions.
-    publications.orphanKeys = async () => [EDITION, KEY22];
+    publications.orphanKeys = async () => [EDITION, WITHDRAWN, KEY22];
     publications.editorialKeys = async () => [];
     const restore = configurePublication({ store: publications, assets: async () => store, now: () => 10 * 86_400_000 });
     try {
       await sweepOrphanPublications(store);
       expect(left(fake, EDITION)).toEqual(filesOf(EDITION));
+      expect(left(fake, WITHDRAWN)).toEqual(filesOf(WITHDRAWN));
       expect(left(fake, KEY22)).toEqual([]);
       // A takedown of a row that names the edition's key (a collision the claim refuses) keeps the files too.
       publications.rows.set(PROJECT, row(EDITION, 'suspended'));

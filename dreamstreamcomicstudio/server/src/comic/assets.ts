@@ -42,6 +42,7 @@ import { MAX_INPUT_PIXELS, MAX_REGION_PASTE_PIXELS, MAX_SOURCE_EDGE, SHARP_INPUT
 import { sniffImageType } from '../services/sharpGuard.js';
 import { fitToAspect as deriveFitToAspect } from './derive.js';
 import { editionFolder, spareEditionArtwork } from './originals/protectedKeys.js';
+import { STORAGE_OP_TIMEOUT_MS, withTimeout } from './storageTimeout.js';
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
@@ -65,7 +66,6 @@ const SIGNED_URL_MIN_REMAINING_MS = 10 * 60_000;
 const SIGNED_URL_CACHE_MAX = 4000;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 45_000;
-const STORAGE_OP_TIMEOUT_MS = 30_000;
 export const DATA_URL_CACHE_MAX_ENTRIES = 48;
 export const DATA_URL_CACHE_MAX_BYTES = 96 * 1024 * 1024;
 const PREVIEW_CACHE_MAX_ENTRIES = 96;
@@ -257,20 +257,6 @@ const mimeFromPath = (path: string): string => {
   if (ext === 'gif') return 'image/gif';
   if (ext === 'avif') return 'image/avif';
   return 'image/webp';
-};
-
-const withTimeout = async <T>(work: PromiseLike<T>, ms: number, label: string): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      Promise.resolve(work),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Object.assign(new Error(`${label} timed out after ${ms}ms`), { timeout: true })), ms);
-      })
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
 };
 
 const errStatus = (err: unknown): number =>
