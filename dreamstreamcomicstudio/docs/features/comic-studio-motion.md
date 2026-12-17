@@ -67,3 +67,66 @@ OS setting or the matchMedia mock used in `streamMotion.test.tsx`.
 
 Motion **foundation** shipped (tokens + primitives + showcase + tests). Wiring these into the
 real v3 stream cards happens with the stream UI build (Phase A of the v3 plan).
+
+## Studio feel (fn-feel): one grammar for motion and haptics
+
+Every lift, snap, save and arrival in Comic Studio plays the same way, from one file:
+`components/comicstudio/mobile/feedback.ts`. A surface names a **moment**; the grammar decides how it reads on screen and,
+on Android, in the hand.
+
+| Moment | When | On screen (styles/ds-motion.css, studioDesign recipe) | Vibration |
+|---|---|---|---|
+| `lift` | a balloon held to drag, a timeline clip held to reorder, a page card or clip held for its menu, a handmade page picked up, a swipe through the cast | `.ds-lifted` (`LIFTED`), a held state: 4 % larger by `scale` on `--ds-shadow-lift`; the shadow alone under reduced motion | 8 ms |
+| `snap` | a balloon catches a guide; a dragged clip's gap moves to another slot | `.ds-settle` (`SETTLE`) | 8 ms, once per catch / slot |
+| `commit` | a free edit saved: a balloon put down, a page moved in the timeline, a redo | `.ds-settle` on what landed (the moved clip) | 8 ms |
+| `undo` | an edit taken back (the pill, Ctrl/Cmd+Z, two fingers, a typed "undo") | `.ds-settle` | 8 ms |
+| `ready` | a page (or a sheet, a cover, a run's thumbnail, a chat tile, a redraw's take) just drawn | `.ds-develop` (`DEVELOP`): one glow pass, an inset ring in ART_GLOW's mix of `--ds-art` on its own layer, opacity only, over the develop's own time | 10-30-10, at most once per 1.5 s (a batch landing together buzzes once) |
+| `needs-you` | an approval opens while you work | `ds-pop` on the phone Chat tab's amber dot (never on the approval card: it holds the price) | 8 ms |
+| `refuse` | nothing to undo, a drawing still in progress, Alt+arrow past the first or last page, a swipe past the end of the cast | `.ds-refuse` (`REFUSE`): a 3 px `translate` nudge and back | 8 ms |
+
+The one-shot classes move `scale` and `translate` (the individual properties), never `transform`, so a clip's drag shift
+or a balloon's turn composes with the moment instead of being replaced. `feel(moment, el?)` plays the vibration and, given
+an element, replays the class on it (taken off on its own `animationend`: no timers); `momentClass(moment)` is the class
+for a surface that renders it (a held lift); `useMomentOnce(moment, key)` plays a moment once per key in a visit (the
+Change card's take). iPhones have no web vibration, so the moment reads on screen there; when the iPhone app's bridge
+(IOS-1) ships, `feel()` is the one place to route `MOMENTS[m]` to its `haptics.play`.
+
+**Off states.** The vibration needs motion allowed (no OS reduced motion, no Save-Data) and the **Haptics** preference on.
+The on-screen half follows reduced motion (the one block in ds-motion.css) and Save-Data (feedback.ts): it is how the moment
+reads on an iPhone and for anyone who turned the buzz off, so Haptics off silences only the vibration. Moments never touch
+a price or a control that spends, and never play in a reader (the reader renders pages with `develop={false}`).
+
+**Haptics in Preferences.** Settings › Preferences › Touch has a Haptics switch beside "Tap with two fingers to undo",
+on by default, applying at once with no Save. It is kept with the account (`services/comicVoicePrefs.ts` `haptics`, synced
+through cloudSync as `studios.comic`) and every write mirrors it to this device's `HAPTICS_KEY` (`cs.haptics`), which the
+gesture handlers read synchronously (`pointerPolicy.ts hapticsEnabled`).
+
+**A page develops in, once.** `ImageDevelop` keeps its opacity-and-transform develop (above); fn-feel adds: the box waits on
+the comic's own placeholder (`ART_PLACEHOLDER`, the neutral well until an ART_SCOPE sets `--ds-art`), the glow pass while it
+develops (not on a Save-Data or clearly low-end device), `onDevelop` when a develop starts (the `ready` vibration), and
+`once`: a key per picture per surface (`page:`, `frame:`, `thumb:`, `tile:` + the stored path) so a picture that developed
+in this visit only appears on a remount or a tab switch back. Wired in ComicPageView (the board's pages, PagesTab), ImageFrame
+(sheets, style boards, covers), the run's progress strip (RendersCard: KID-4's pages developing in), chat tiles
+(renderTile) and the Change card's new take (VIS-2; the glow on the take's picture only).
+
+**The Board's page count.** The phone tab bar's Board badge and the board's Pages tab badge count up through `CountUp
+mode="change"` (components/ds/CountUp.tsx): the value at once, then a count from the number on screen when pages land
+(180 ms a step, at most 1.1 s), a jump when it falls, and plain under reduced motion or Save-Data. The badge's spoken words
+are unchanged.
+
+**QA.** Scene `?surface=app&scene=feel` (qa/app/scenes/feel.tsx): a page developing in, a tile to play each moment on,
+the count landing, and Preferences › Touch; the layout smoke records it with motion on (the `motion-on` project) and off
+(every other project). Tests: `mobile/feedback.test.ts` (the grammar and every off state), `account/TouchGesturesCard.test.tsx`,
+`studio/kit/streamMotion.feel.test.tsx`, `ds/motion.test.tsx` (CountUp change mode), `tests/config/dsMotion.test.ts`,
+`board/CharacterDetail.test.tsx`, `qa/app/scenes/feel.test.tsx`.
+
+## Browse the cast in the character inspector (fn-feel)
+
+The character inspector (`board/CharacterDetail.tsx`, opened from a cast card's portrait or "View character") pages through
+the whole cast without closing (codex-asks-17; the hand port of #295): Previous and Next (ds IconButtons) with "2 / 5" and a
+polite "Arjun, character 2 of 5" for screen readers, a strip of the cast's names (the CHIP recipe; the current one on the
+accent-soft tint with the accent edge, as the portrait-source chips; arrow keys, Home and End move along it with focus), and
+a sideways swipe on the portrait (48 px, mostly horizontal; the lift tick, or the refuse nudge past either end). Each
+character keeps the tab and the portrait source it was left on while the inspector is open; its saved sheets are its own
+VersionStack (keyed by the character); Edit character opens the one shown. A cast of one shows none of it. Nothing here
+edits or spends.

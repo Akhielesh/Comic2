@@ -261,8 +261,8 @@ reducer queues it like a Director batch and the studio's one undo stack records 
 **Finger taps** (Preferences › Touch, "Tap with two fingers to undo", on by default; `services/comicVoicePrefs.ts`
 `fingerUndo`, synced with the account like the other preferences). On the page editor's canvas a quick two-finger tap
 undoes and a three-finger tap redoes (`TouchCanvas onFingerTap`: every finger down within 350 ms, none moving past the
-touch slop, nothing preempted; the zoom stays where it was). The switch has its own row, so Haptics (fn-feel) sits
-beside it later.
+touch slop, nothing preempted; the zoom stays where it was). The switch has its own row; Haptics (fn-feel,
+docs/features/comic-studio-motion.md § Studio feel) sits beside it, and an undo plays the studio's `undo` moment.
 
 **Gallery and QA:** "Redraw your changes" (`layout/direct/RedrawGallery.tsx`: one, many, drawing, a landed take, big
 pictures); QA scene `redraw-tray` (`&state=one|many|drawing|take`, `&who=key|allowance|kids`). Tests:
