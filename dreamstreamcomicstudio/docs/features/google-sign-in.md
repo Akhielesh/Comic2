@@ -118,7 +118,8 @@ return URL is never registered with Google, because Google only ever returns to 
 `server/src/routes/googleLogin.test.ts` (the web routes, unchanged), `server/src/routes/googleLogin.native.test.ts` (the
 app's flow through the real routes and state store: status, start without an Origin, the verification rule, the
 authorize request matching the web's, the fixed return URL, a grant that needs its own secret, works once and expires,
-the account rules, profile answers identical to the web's, web and app grants never crossing),
+the account rules and their 409s, profile answers identical to the web's, web and app grants never crossing, and the
+`google-login` limit's mount and 429 on the app's routes),
 `server/src/services/googleLoginFlow.test.ts` (the ID-token checks), `server/src/services/googleLoginAccounts.test.ts`.
 
 ## Left out
