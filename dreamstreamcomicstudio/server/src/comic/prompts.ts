@@ -161,13 +161,13 @@ export const REGION_REFERENCE_PATH = '__region__';
 export const SPOTS_REFERENCE_PATH = '__spots__';
 /** VIS-3: the most of the person's doodles one fix sends (they are dropped first when the model runs out of slots). */
 export const GUIDES_PER_JOB = 2;
-/** A doodle's legend (the label names its spot). */
 /** VIS-4: the placeholder the runner renders a pose figure for (`__pose__:<panelId>:<castId>`; never stored). */
 export const POSE_REFERENCE_PREFIX = '__pose__:';
 export const poseReferencePath = (panelId: string, castId: string): string => `${POSE_REFERENCE_PREFIX}${panelId}:${castId}`;
 /** The legend's words for a pose figure and for the author's own pose drawing (NAME filled in). */
 export const POSE_FIGURE_INSTRUCTION = (name: string) => `A stick figure showing only how ${name} stands and faces. Copy the pose and the camera's viewpoint; never draw its lines.`;
 export const POSE_DRAWING_INSTRUCTION = (name: string) => `The author's drawing of how ${name} stands. Copy only where bodies are and how they are posed; never its lines, style, faces or clothes.`;
+/** A doodle's legend (the label names its spot). */
 export const SKETCH_GUIDE_INSTRUCTION = "The author's rough drawing of what to add there and roughly its shape. Draw it properly in this page's style; never copy the scribble or its lines.";
 /** A bounded panel and its nearby context; generated locally before any image reservation. */
 export const PANEL_EDIT_REFERENCE_PATH = '__panel_edit__';

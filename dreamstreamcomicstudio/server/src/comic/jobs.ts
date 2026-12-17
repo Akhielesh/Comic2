@@ -5320,7 +5320,8 @@ class RenderRun {
         }
         if (ref.path.startsWith(POSE_REFERENCE_PREFIX)) {
           // VIS-4: the person's pose figure, drawn black on white at their panel's place (the page, or the crop).
-          const made = await this.poseGuideImage(job, ref.path, docAtCompile, compiled.aspect, cells).catch((err: unknown) => {
+          // The doc the prompt was compiled from (a page drawn from its rows reads its row boxes, as its Who lines do).
+          const made = await this.poseGuideImage(job, ref.path, sourceDoc(), compiled.aspect, cells).catch((err: unknown) => {
             logger.warn('comic_pose_guide_failed', { projectId: this.ctx.projectId, message: String((err as Error)?.message || err) });
             return null;
           });

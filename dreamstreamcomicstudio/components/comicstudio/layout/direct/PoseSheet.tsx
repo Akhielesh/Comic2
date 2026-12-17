@@ -157,7 +157,7 @@ export const PoseSheet: React.FC<PoseSheetProps> = ({ name, panelN, start, art, 
                     aria-pressed={preset === id}
                     onClick={() => pick(id)}
                     data-preset={id}
-                    className={cn('min-w-0 justify-start aria-pressed:border-[var(--ds-ink)] aria-pressed:ring-1 aria-pressed:ring-[var(--ds-ink)]', kids && 'min-h-[56px] flex-col justify-center gap-0.5 text-[13px]')}
+                    className={cn('min-w-0 justify-start coarse:min-h-11 aria-pressed:border-[var(--ds-ink)] aria-pressed:ring-1 aria-pressed:ring-[var(--ds-ink)]', kids && 'min-h-[56px] flex-col justify-center gap-0.5 text-[13px]')}
                   >
                     <span className="grid h-6 w-6 shrink-0 place-items-center" aria-hidden>
                       <PoseGlyph pose={id} size={kids ? 28 : 22} />
