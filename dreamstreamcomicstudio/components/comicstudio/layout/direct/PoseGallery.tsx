@@ -4,6 +4,7 @@
 // synthetic page. Everything lands on a local copy of the comic: nothing is drawn, uploaded or charged here.
 
 import React, { useMemo, useState } from 'react';
+import { PenLine } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { MUTED, OVERLINE } from '../../../chat/studioDesign';
 import type { ComicDoc } from '../../../../shared/comic/doc';
@@ -18,6 +19,7 @@ import { PoseFigure } from './PoseFigure';
 import { PeopleTab } from './PeopleTab';
 import { LayoutSketch } from './LayoutSketch';
 import { Segmented } from '../../../ds/Segmented';
+import { GhostButton } from '../../board/ui';
 
 const Figure: React.FC<{ title: string; note: string; testId: string; children: React.ReactNode }> = ({ title, note, testId, children }) => (
   <figure className="m-0 flex min-w-0 flex-col gap-2" data-testid={testId}>
@@ -85,10 +87,14 @@ const PeopleDemo: React.FC<{ guides: boolean }> = ({ guides }) => {
   );
 };
 
-/** Draw it: a synthetic page in Layout mode's place, drawn over by hand. */
+/**
+ * Draw it: a synthetic page in Layout mode's place, drawn over by hand. Behind "Try Draw it" (and gone again on Done or
+ * Esc), as in Layout mode, so its Esc and Undo keys never reach the gallery's other demos.
+ */
 const SketchDemo: React.FC = () => {
   const initial = useMemo(() => directDemoDoc('planned'), []);
   const studio = useDirectDemoStudio(initial);
+  const [on, setOn] = useState(false);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [said, setSaid] = useState('');
   const doc = studio.doc!;
@@ -104,7 +110,30 @@ const SketchDemo: React.FC = () => {
   return (
     <div className="flex min-w-0 flex-wrap items-start gap-3">
       <div className="relative w-full max-w-[16rem] overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface)]" style={{ aspectRatio: '2 / 3' }}>
-        <LayoutSketch key={page.panels.length} doc={doc} page={page} compose presentation="dock" barHost={host} onCommit={commit} onDone={() => setSaid('Left the sketch.')} />
+        {on ? (
+          <LayoutSketch
+            key={page.panels.length}
+            doc={doc}
+            page={page}
+            compose
+            presentation="dock"
+            barHost={host}
+            onCommit={commit}
+            onDone={() => {
+              setOn(false);
+              setSaid((s) => s || 'Left the sketch.');
+            }}
+          />
+        ) : (
+          <div className="grid h-full place-items-center p-3">
+            <GhostButton size="sm" className="coarse:min-h-11" onClick={() => {
+              setSaid('');
+              setOn(true);
+            }} data-testid="pose-demo-sketch-start">
+              <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden /> Try Draw it
+            </GhostButton>
+          </div>
+        )}
       </div>
       <div className="flex min-w-0 max-w-[20rem] flex-1 flex-col gap-2">
         <div ref={setHost} className="relative min-w-0" />

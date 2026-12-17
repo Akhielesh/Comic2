@@ -456,20 +456,31 @@ frames read in the page's order (right to left on a right-to-left book; `reading
 Start over starts from a blank page; Esc or × leaves the sketch with the layout as it was. One finger, a pen or the
 mouse draws; once a pen is seen fingers don't; a second finger cancels the stroke.
 
+**Every panel keeps its own frame.** `framesFromSketch` says which of the page's frames each sketch frame keeps
+(`SketchFrame.from`): a frame left alone, a box drawn over a frame (over several, the first), and the first half of a
+split in reading order keep their panel; a scribbled-out frame's panel goes; a box in free space, an inset and the
+other half of a split are new. Each frame wears the number of the panel that stays in it (a new one says New), so the
+Use button's words read true. Start over (or every frame scribbled out) draws a new layout for the same panels: panel 1
+takes the first frame.
+
 **Use this layout · free** puts the frames on the page as one hand edit (`direct/sketch/layout.ts` `sketchLayoutEdit`
-through `handEdit`): LAY's own `page_frames`, and the person's `page_composition` (keep, `{id: 'custom', by: 'person'}`)
-where composed pages are on. VIS adds no layout op. When the drawing has more frames than the page has panels the
-button says **Add a panel** (empty panels join at the end: "Panel 4 is new and empty: say what happens in it"); with
-fewer it says **Remove panel 4** (its lines move to the panel before; refused in words when that would pass the
-lines cap). "Same as page 2" (`signature.differs`) shows softly; the person always wins. On a drawn page the new frames
-re-crop the drawing for free and the fit words and "Redraw page N to fit" follow as for any hand edit. The strokes stay
-on the device. The big-picture variant gets **Pick a look** instead (the Layout sheet's three big cards). Button
-alternative: the bar's Split and the panel's numbers.
+through `handEdit`): LAY's own `page_frames` (each panel into the frame that kept it), `panel_remove` for the panels
+whose frames went, `panel_add` for new frames at their place in reading order (and `panels_order` when the drawing
+reads in another order), and the person's `page_composition` (keep, `{id: 'custom', by: 'person'}`) where composed pages
+are on. VIS adds no layout op. The button says what changes: **Add a panel** ("Panel 2 is new and empty: say what
+happens in it" on a drawn page), **Remove panel 2** (its lines move to the panel before it, or after it for the first;
+refused in words when that would pass the lines cap), or both ("Remove panel 2, add a panel"). "Same as page 2"
+(`signature.differs`) shows softly; the person always wins. On a drawn page the frames re-crop the drawing for free, each
+panel's lettering staying over its own art, and the fit words and "Redraw page N to fit" follow as for any hand edit.
+Esc and Ctrl/Cmd+Z belong to the sketch while it is open (a text field keeps its own undo); the Gallery's demo opens it
+behind "Try Draw it". The strokes stay on the device. The big-picture variant gets **Pick a look** instead (the Layout
+sheet's three big cards). Button alternative: the bar's Split and the panel's numbers.
 
 Tests: `shared/comic/direct/sketch/sketch.test.ts` (at least 95% of synthetic boxes, lines, scribbles and noise read
 right; a 2 × 2 grid snapped to margins and gutters; split, delete, frameMin, the cap, right to left; 95% of 200 synthetic
-rough layouts drawn as meant; the edit's exact Undo, the count rule, "Same as page 2") and the Draw it case in
-`layout/direct/PoseFigure.test.tsx`.
+rough layouts drawn as meant; the edit's exact Undo, the count rule, "Same as page 2"; a scribble over panel 2 of 4
+removes it and panels 3 and 4 stay in their own frames, a split puts the new panel right after its panel, a redrawn
+frame keeps its panel, taking out and adding at once) and the Draw it case in `layout/direct/PoseFigure.test.tsx`.
 
 ## 13. Gallery and QA
 

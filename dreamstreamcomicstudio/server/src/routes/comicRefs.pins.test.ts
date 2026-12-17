@@ -147,6 +147,25 @@ describe('a pin’s doodle (to=page:<id>&pin=<pinId>)', () => {
     expect((await res.json()).error.message).toMatch(/A panel holds 2 drawings/);
   });
 
+  it('409 when pose drawings hold the panel’s two slots: the words say to remove a pose drawing, not a pin', async () => {
+    const doc = plannedDoc();
+    const page = doc.pages[0];
+    const panel = page.panels[0];
+    const [a, b] = ['u/user-1/p/proj-1/ref/pose-a.webp', 'u/user-1/p/proj-1/ref/pose-b.webp'];
+    const castA = panel.castIds[0];
+    const poses: GuideRef[] = [
+      { path: a, source: 'upload', at: 1, panelId: panel.id, castId: castA, guide: 'pose', photo: false, safety: { assessed: 'G', at: 1 } },
+      { path: b, source: 'upload', at: 1, panelId: panel.id, castId: 'c_arjun', guide: 'pose', photo: false, safety: { assessed: 'G', at: 1 } }
+    ];
+    // Both pose drawings are pointed at (never orphans), so neither is tidied away for the doodle.
+    doc.pages[0] = { ...page, pins: [pin('pin_a', panel.id)], guides: poses, panels: [{ ...panel, direction: { cast: { [castA]: { poseGuide: { v: 1, guide: a } }, c_arjun: { poseGuide: { v: 1, guide: b } } } } }, ...page.panels.slice(1)] };
+    const h = await harness(doc);
+    const res = await upload(h, `to=page:${doc.pages[0].id}&pin=pin_a`);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe('A panel holds 2 drawings: remove a pin’s drawing or a pose drawing in it first.');
+    expect(refFiles(h)).toEqual([]);
+  });
+
   it('a fix that lands while the doodle is stored is never undone: its pin stays gone (409, nothing kept) and other pins stay as they are', async () => {
     const panel = doc0PanelId();
     const doc = pinnedDoc([pin('pin_a', panel), pin('pin_b', panel, { text: 'add a dog' })]);

@@ -9,10 +9,10 @@
 // has been seen fingers don't (palm rejection); a second finger cancels the stroke in progress.
 //
 // "Use this layout" puts the frames on the page as one Layout mode edit (direct/sketch/layout.ts: LAY's page_frames and
-// its page_composition {id: 'custom', by: 'person'}; VIS adds no layout op), with the editor's one Undo. When the count
-// differs from the page's panels the same button says what it will do ("Add a panel", "Remove panel 4"). "Same as page
-// 2" shows softly; the person always wins. The strokes stay on this device. Prefer buttons? Layout mode's Split and the
-// panel's numbers do the same.
+// its page_composition {id: 'custom', by: 'person'}; VIS adds no layout op), with the editor's one Undo. Every panel
+// stays in its own frame: each frame shows the number of the panel it keeps (a new one says New). When panels come or
+// go the same button says what it will do ("Add a panel", "Remove panel 2"). "Same as page 2" shows softly; the person
+// always wins. The strokes stay on this device. Prefer buttons? Layout mode's Split and the panel's numbers do the same.
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -21,7 +21,7 @@ import { cn } from '../../../../lib/utils';
 import type { ComicDoc, Page } from '../../../../shared/comic/doc';
 import type { EditResult } from '../../../../shared/comic/editor/scene';
 import { framesFromSketch, tidyStroke, type Stroke, type StrokePoint } from '../../../../shared/comic/direct/sketch/strokes';
-import { sameAsPage, sketchBaseOf, sketchFitOf, sketchLayoutEdit, sketchPageOf } from '../../../../shared/comic/direct/sketch/layout';
+import { sameAsPage, sketchBaseOf, sketchFitOf, sketchLayoutEdit, sketchPageOf, sketchPlanOf } from '../../../../shared/comic/direct/sketch/layout';
 import { pageArtAspect } from '../../../../shared/comic/direct/pins';
 import { MUTED, OVERLAY, OVERLINE, RADIUS_PANEL } from '../../../chat/studioDesign';
 import { announce } from '../../../ds/announce';
@@ -44,6 +44,8 @@ export interface LayoutSketchProps {
 }
 
 const pct = (n: number) => `${n * 100}%`;
+/** A text field keeps its own Ctrl/Cmd+Z (typing is undone there, never a stroke). */
+const typingIn = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, presentation, barHost, onCommit, onDone, waiting }) => {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -71,7 +73,14 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
   const base = useMemo(() => (blank ? [] : sketchBaseOf(doc, page)), [blank, doc, page]);
   const sketchPage = useMemo(() => sketchPageOf(doc, page, aspect), [doc, page, aspect]);
   const result = useMemo(() => framesFromSketch(strokes, sketchPage, base), [strokes, sketchPage, base]);
-  const fit = sketchFitOf(page, result.frames.length);
+  const fit = sketchFitOf(page, result.frames);
+  // Each frame wears the number of the panel that stays in it (a new frame says New), so "Remove panel 2" reads true.
+  const plan = useMemo(() => sketchPlanOf(page, result.frames), [page, result.frames]);
+  const tagOf = (i: number): string => {
+    const id = plan.ids[i];
+    const n = id ? page.panels.find((p) => p.id === id)?.n : undefined;
+    return n ? String(n) : 'New';
+  };
   const same = useMemo(() => sameAsPage(doc, page, result.frames), [doc, page, result.frames]);
   const changed = strokes.length > 0 || blank;
 
@@ -84,7 +93,7 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
         e.preventDefault();
         e.stopPropagation();
         doneRef.current();
-      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typingIn(e.target)) {
         e.preventDefault();
         e.stopPropagation();
         setStrokes((s) => s.slice(0, -1));
@@ -175,7 +184,7 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
       <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>Draw rough boxes for panels. A line across a panel splits it; a scribble removes it.</p>
       <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)]" data-testid="layout-sketch-count">
         {n} {n === 1 ? 'panel' : 'panels'}
-        {n && fit.kind !== 'same' ? ` · page ${page.n} has ${page.panels.length}` : ''}
+        {n && fit.kind !== 'same' && n !== page.panels.length ? ` · page ${page.n} has ${page.panels.length}` : ''}
         {same !== null && changed ? ` · Same as page ${same}` : ''}
       </p>
       {(result.notes.length > 0 || waiting || refused) && (
@@ -233,7 +242,7 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
             style={{ left: pct(f.x), top: pct(f.y), width: pct(f.w), height: pct(f.h), opacity: 0.85 }}
             data-testid="layout-sketch-frame"
           >
-            <span className="absolute left-1 top-1 text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">{i + 1}</span>
+            <span className="absolute left-1 top-1 text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">{tagOf(i)}</span>
           </div>
         ))}
         <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full text-[var(--ds-ink)]" viewBox="0 0 1 1" preserveAspectRatio="none">

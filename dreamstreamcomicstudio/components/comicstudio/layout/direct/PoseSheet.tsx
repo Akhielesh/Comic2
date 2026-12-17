@@ -17,7 +17,6 @@ import { POSES, type PoseId } from '../../../../shared/comic/direct/vocab';
 import { DIALOG_TITLE, MUTED, OVERLAY, OVERLINE, RADIUS_PANEL, SCRIM, Z } from '../../../chat/studioDesign';
 import { ModalPortal } from '../../../modals/ModalPortal';
 import { Segmented } from '../../../ds/Segmented';
-import { announce } from '../../../ds/announce';
 import { PoseGlyph } from '../../library/procedural/DirectGlyphs';
 import { feel } from '../../mobile/feedback';
 import { GhostButton, PrimaryButton, useFocusTrap } from '../../board/ui';
@@ -89,10 +88,8 @@ export const PoseSheet: React.FC<PoseSheetProps> = ({ name, panelN, start, art, 
     };
   }, []);
 
-  const tell = (text: string) => {
-    setSaid(text);
-    announce(text);
-  };
+  // Said once: the words line under the figure is the sheet's own polite live region.
+  const tell = (text: string) => setSaid(text);
   const pick = (id: PoseId) => {
     setFigure(presetFigure(id));
     tell(`${POSES.find((p) => p.id === id)?.label ?? 'Pose'}: ${poseWords(presetFigure(id))}.`);

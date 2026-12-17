@@ -143,7 +143,7 @@ import {
   type AnchorRunOptions
 } from '../../../shared/comic/plan.js';
 import { ANCHORS_ENV, ANCHOR_SHEET_RES, anchorKindsFromFlag, planAnchors } from '../../../shared/comic/anchors.js';
-import { partsOf } from '../../../shared/comic/parts.js';
+import { partsOf, stancesAsDrawn } from '../../../shared/comic/parts.js';
 import { PLATFORM_CEILING, canServeToOwner, effectiveRating, safetyStatusOf, type ContentRating, type SafetyVerdict } from '../../../shared/comic/safety.js';
 import { comicImageCapacity, comicTextCapacity } from './generationCapacity.js';
 import { blockedPaths, nearestReadyBefore, withoutAssets } from '../../../shared/comic/sendable.js';
@@ -227,7 +227,7 @@ import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
 import { scopePanelCheck } from '../../../shared/comic/panelFix.js';
 import { changeCardOf } from '../../../shared/comic/direct/pictures.js';
 import { panelizeAfterLetter } from './panelize/server.js';
-import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, pageLayoutBoxes, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH, POSE_REFERENCE_PREFIX, SPOTS_REFERENCE_PATH } from './prompts.js';
+import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, pageLayoutBoxes, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH, POSE_REFERENCE_PREFIX, posesWanted as posesWantedOf, SPOTS_REFERENCE_PATH } from './prompts.js';
 import { boxOnCrop, renderPoseGuide } from './direct/poseGuide.js';
 import { InflightJobs, findJobHashAsset, findSpecHashVersion, jobHashOf, reusedLabel } from './reuse.js';
 import { checkRenderSafety, mergeRenderVerdicts, onRenderVerdict, screenUploadPreview, takePageCheckSlot, takeRenderSafetyFollowups } from './safety/index.js';
@@ -1241,6 +1241,24 @@ const spottedPanels = (doc: ComicDoc, job: ImageJob): string[] => {
   const page = job.target.kind === 'page' ? findPage(doc, job.target.id) : undefined;
   if (!page || !job.pins) return [];
   return [...new Set(pinsOf(page).filter((p) => job.pins!.ids.includes(p.id) && !!p.panelId).map((p) => p.panelId!))];
+};
+
+/**
+ * VIS-4: `<panelId>:<castId>` of every POSE GUIDE a job really sent: a figure rendered from `__pose__:<panelId>:<castId>`
+ * (attached as that path plus its key), or the person's own pose drawing (attached as its path).
+ */
+const posesSentOf = (page: Page, attached: readonly string[]): Set<string> => {
+  const out = new Set<string>();
+  for (const a of attached) {
+    if (!a.startsWith(POSE_REFERENCE_PREFIX)) continue;
+    const [panelId, castId] = a.slice(POSE_REFERENCE_PREFIX.length).split(':');
+    if (panelId && castId) out.add(`${panelId}:${castId}`);
+  }
+  const paths = new Set(attached);
+  for (const panel of page.panels) {
+    for (const [castId, one] of Object.entries(panel.direction?.cast ?? {})) if (one.poseGuide?.guide && paths.has(one.poseGuide.guide)) out.add(`${panel.id}:${castId}`);
+  }
+  return out;
 };
 
 /**
@@ -5404,14 +5422,18 @@ class RenderRun {
       if (samplesLost > 0) samplesNote = drawingsLostLine(job.label, samplesLost, sent);
     }
     const jobHash = jobHashOf({ specId: compiled.spec.id, resolution: compiled.resolution, aspect: compiled.aspect, prompt: compiled.prompt, referencePaths: attached });
-    // VIS-4: what went of the pose guides (counts only); a take that carried the person's picks says it on its card.
+    // VIS-4: what went of the pose guides (counts only in the log); a take that carried the person's picks names on its
+    // card whose pose picture was left out (VersionChange.posesDropped, apart from the pins' doodles).
     const posesSent = references.filter((r) => /^POSE GUIDE\b/.test(r.label)).length;
     if (posesSent) this.posedJobs.add(job);
     if (posesWanted > 0) logger.info('comic_pose_guides', { projectId: this.ctx.projectId, kind: job.kind, wanted: posesWanted, sent: posesSent });
     const meta = this.versionMeta(job, compiled, docAtCompile, attached, jobHash);
-    if (posesWanted > 0 && meta.change) {
-      const dropped = Math.max(0, posesWanted - posesSent);
-      meta.change = { ...meta.change, guidesSent: (meta.change.guidesSent ?? 0) + posesSent, ...(dropped || meta.change.guidesDropped ? { guidesDropped: (meta.change.guidesDropped ?? 0) + dropped } : {}) };
+    const posedPage = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+    const posedPanel = posedPage && job.panelId ? posedPage.panels.find((x) => x.id === job.panelId) : undefined;
+    if (posesWanted > 0 && meta.change && posedPage && posedPanel) {
+      const sent = posesSentOf(posedPage, attached);
+      const dropped = [...new Set(posesWantedOf(docAtCompile, posedPage, [posedPanel]).filter((w) => !sent.has(`${w.panel.id}:${w.castId}`)).map((w) => w.castId))];
+      meta.change = { ...meta.change, posesSent, ...(dropped.length ? { posesDropped: dropped } : {}) };
     }
     return {
       compiled,
@@ -5530,7 +5552,7 @@ class RenderRun {
     const extra = job.extraMeta ? job.extraMeta(docAtCompile) : {};
     // VIS-3: a fix of pinned spots says so on its version (the Change card reads it), with its doodles sent and dropped.
     const pinChange = job.pins ? pinChangeOf(job.pins, compiled, extra.change, job.panelId ? [job.panelId] : spottedPanels(docAtCompile, job)) : undefined;
-    return {
+    const meta: VersionMeta = {
       ...(specHash ? { specHash } : {}),
       resolution: compiled.resolution,
       aspect: compiled.aspect,
@@ -5544,6 +5566,19 @@ class RenderRun {
       ...extra,
       ...(pinChange ? { change: pinChange } : {})
     };
+    // VIS-4: each posed person's stance is recorded as this drawing had it: with their POSE GUIDE, or from their words
+    // alone (guide pictures off, or no slot left), so moving the figure without new words is no change for a drawing
+    // that never saw it (shared/comic/parts.ts stancesAsDrawn). Only the panels this job drew from today's plan: the
+    // whole page for a page or a whole-page edit, the one panel for a directed redraw.
+    const drew = !pageNow
+      ? []
+      : job.kind === 'page' || (job.kind === 'edit' && !job.panelCrop)
+        ? pageNow.panels.map((x) => x.id)
+        : job.kind === 'panel' && job.panelId && meta.change?.kind === 'direct'
+          ? [job.panelId]
+          : [];
+    if (meta.parts && pageNow && drew.length) meta.parts = stancesAsDrawn(meta.parts, pageNow, drew, posesSentOf(pageNow, attached));
+    return meta;
   }
 
   /**

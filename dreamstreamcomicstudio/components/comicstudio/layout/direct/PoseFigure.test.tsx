@@ -22,6 +22,10 @@ import { PeopleTab } from './PeopleTab';
 import { LayoutSketch } from './LayoutSketch';
 import { PoseGallery, poseDemoDoc } from './PoseGallery';
 import { directDemoDoc } from './DirectGallery';
+import { ChangeCard, posesDroppedLine } from './ChangeCard';
+import { poseRefusalWords, refusalWords } from './sketchRefusals';
+import { POSE_REFUSALS } from '../../../../shared/comic/direct/pose/refusals';
+import { resetAnnouncer } from '../../../ds/announce';
 import scene from '../../../../qa/app/scenes/pose';
 
 const SQUARE = { left: 0, top: 0, right: 400, bottom: 400, width: 400, height: 400, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
@@ -127,6 +131,7 @@ describe('the pose figure', () => {
 
 describe('the pose sheet', () => {
   it('presets, Flip, Facing and the limb buttons change the figure and say so; Use this pose sends it with its words', () => {
+    resetAnnouncer();
     const onUse = vi.fn();
     render(<PoseSheet name="Maya" panelN={2} start={presetFigure('stand')} onUse={onUse} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'How Maya stands · panel 2' });
@@ -139,6 +144,9 @@ describe('the pose sheet', () => {
     fireEvent.click(screen.getByTestId('pose-flip'));
     fireEvent.click(screen.getByTestId('pose-use'));
     expect(onUse).toHaveBeenCalledTimes(1);
+    // Said once: by the words line's own live region, never a second announcer.
+    expect(screen.getByTestId('pose-words').getAttribute('aria-live')).toBe('polite');
+    expect(document.querySelector('[data-ds-announcer]')).toBeNull();
     const [figure, words] = onUse.mock.calls[0];
     expect(figure.facing).toBe('left');
     expect(words).toMatch(/facing left$/);
@@ -216,6 +224,49 @@ describe('the People tab’s pose ways', () => {
   });
 });
 
+describe('what a refused pose picture or doodle says', () => {
+  it('each refusal by its own code: a person, a photo that is no figurine, a picture too small, a full panel', () => {
+    expect(poseRefusalWords(new RefUploadError(422, 'x', 'PHOTO_OF_PERSON'))).toBe(POSE_REFUSALS.person);
+    expect(poseRefusalWords(new RefUploadError(422, 'x', 'PHOTO_NOT_FIGURINE'))).toBe(POSE_REFUSALS.photo);
+    // The upload's own size check is never read as "That's a photo".
+    expect(poseRefusalWords(new RefUploadError(422, 'That image is too small to be useful (under 128 px).', 'BAD_REQUEST'))).toBe(POSE_REFUSALS.small);
+    expect(poseRefusalWords(new RefUploadError(409, 'x', 'LIMIT'))).toMatch(/another pose drawing/);
+    // A pin's doodle in a panel whose slots pose drawings hold: the way out is a pose drawing, not a pin.
+    expect(refusalWords(new RefUploadError(409, 'x', 'LIMIT'))).toMatch(/send or remove one of them first/);
+    expect(refusalWords(new RefUploadError(409, 'x', 'LIMIT'), { posesInPanel: true })).toBe('This panel already holds two drawings: remove a pin’s drawing or a pose drawing in it first.');
+  });
+});
+
+describe('the Change card names a pose picture that could not go', () => {
+  it('by name, as the figure’s words (never the pins’ spot wording)', () => {
+    const doc = poseDemoDoc();
+    const page = doc.pages[0];
+    const taken: typeof doc = {
+      ...doc,
+      pages: [
+        {
+          ...page,
+          render: {
+            ...page.render,
+            status: 'ready',
+            asset: { path: 'gallery/direct-page-after.svg', source: 'generated', at: 2, w: 600, h: 900 },
+            parentPath: 'gallery/direct-page.svg',
+            origin: 'edit',
+            change: { kind: 'direct', panelIds: ['pn_direct_2'], picks: ['pose:figure'], posesSent: 1, posesDropped: ['c_maya'] },
+            history: [{ path: 'gallery/direct-page.svg', source: 'generated', at: 1, w: 600, h: 900 }]
+          }
+        }
+      ]
+    };
+    render(<ChangeCard studio={makeStudio(taken)} doc={taken} page={taken.pages[0]} byok phone={false} rating="PG-13" />);
+    expect(screen.getByTestId('change-poses-dropped').textContent).toBe('Maya’s pose figure couldn’t go with it (no room beside the page’s other pictures), so Maya’s pose was drawn from its words.');
+    expect(screen.queryByTestId('change-guides-dropped')).toBeNull();
+    const two = posesDroppedLine(taken, taken.pages[0].panels[1], ['c_maya', 'c_leo']);
+    expect(two).toBe('The pose pictures of Maya and Leo couldn’t go with it (no room beside the page’s other pictures), so their poses were drawn from their words.');
+    expect(posesDroppedLine(taken, taken.pages[0].panels[1], [])).toBeNull();
+  });
+});
+
 describe('Draw it (Layout mode)', () => {
   const drawBox = (layer: HTMLElement, x0: number, y0: number, x1: number, y1: number, id: number) => {
     const pts = [
@@ -243,6 +294,8 @@ describe('Draw it (Layout mode)', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     render(<LayoutSketch doc={doc} page={page} compose presentation="dock" barHost={host} onCommit={(r) => commits.push(r)} onDone={done} />);
+    // Each frame wears the number of the panel that stays in it.
+    expect(screen.getAllByTestId('layout-sketch-frame').map((f) => f.textContent)).toEqual(['1', '2', '3']);
     // Start over: a blank page, then two rough panels.
     fireEvent.click(within(host).getByTestId('layout-sketch-clear'));
     const layer = screen.getByTestId('layout-sketch');
@@ -271,6 +324,12 @@ describe('the gallery demo and the QA scene', () => {
     for (const id of ['pose-demo-figure', 'pose-demo-kids', 'pose-demo-people', 'pose-demo-sketch']) expect(screen.getByTestId(id)).toBeTruthy();
     expect(screen.getAllByTestId('pose-figure')).toHaveLength(2);
     expect(screen.getByTestId('direct-pose-sketch')).toBeTruthy();
+    // Draw it waits behind its button (its Esc and Undo keys never reach the other demos) and goes on Esc.
+    expect(screen.queryByTestId('layout-sketch')).toBeNull();
+    fireEvent.click(screen.getByTestId('pose-demo-sketch-start'));
+    expect(screen.getByTestId('layout-sketch')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('layout-sketch')).toBeNull();
   });
 
   it('the QA scene opens on the pose sheet over the People tab', async () => {

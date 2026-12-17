@@ -101,7 +101,18 @@ const withoutGuides = (doc: ComicDoc, pageId: string, drop: readonly GuideRef[])
 /** A panel holds PIN_LIMITS.guidesPerPanel doodles (after the ones this replaces). */
 const panelFull = (page: Page, pin: PagePin, drop: readonly GuideRef[]): boolean =>
   !!pin.panelId && (page.guides ?? []).filter((g) => g.panelId === pin.panelId && !drop.some((d) => d.path === g.path)).length >= PIN_LIMITS.guidesPerPanel;
-const PANEL_GUIDES_FULL = `A panel holds ${PIN_LIMITS.guidesPerPanel} drawings for its pins: send or remove one of its pins first.`;
+/** Why the panel has no room for this doodle: its pins' drawings, or (VIS-4) a pose drawing holding a slot too. */
+const panelGuidesFull = (page: Page, pin: PagePin): StudioError => {
+  const drop = guidesReplaced(page, pin);
+  const posed = (page.guides ?? []).some((g) => g.panelId === pin.panelId && g.guide === 'pose' && !drop.some((d) => d.path === g.path));
+  return new StudioError(
+    'LIMIT',
+    posed
+      ? `A panel holds ${PIN_LIMITS.guidesPerPanel} drawings: remove a pin’s drawing or a pose drawing in it first.`
+      : `A panel holds ${PIN_LIMITS.guidesPerPanel} drawings for its pins: send or remove one of its pins first.`,
+    { status: 409 }
+  );
+};
 const GUIDES_OFF = 'Drawing on a pin isn’t on for your account yet. Say what to change instead; it goes with the pin.';
 
 // ── A pose drawing or picture for one person in a panel (VIS-4; docs/features/direct.md § Show it with a drawing) ──
@@ -335,7 +346,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           if (poseFull(page, panelId, posesReplaced(page, panelId, castId))) throw new StudioError('LIMIT', POSE_PANEL_FULL, { status: 409 });
         } else {
           const { page, pin } = pinFor(session.doc, owner.id, req.query.pin);
-          if (panelFull(page, pin, guidesReplaced(page, pin))) throw new StudioError('LIMIT', PANEL_GUIDES_FULL, { status: 409 });
+          if (panelFull(page, pin, guidesReplaced(page, pin))) throw panelGuidesFull(page, pin);
         }
       }
       // A handmade book: the photo starts the book on a comic with no pages, keeps 3072 px and carries its recipe.
@@ -428,7 +439,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           const photo = 'photo' in screened ? screened.photo : undefined;
           const subject = 'describe' in screened ? screened.describe?.subject : undefined;
           if (photo === true && (subject === 'person' || !subject)) throw new StudioError('PHOTO_OF_PERSON', POSE_PHOTO_OF_PERSON, { status: 422 });
-          if (photo === true && !FIGURINE_SUBJECTS.has(subject)) throw new StudioError('BAD_REQUEST', POSE_PHOTO_OTHER, { status: 422 });
+          if (photo === true && !FIGURINE_SUBJECTS.has(subject)) throw new StudioError('PHOTO_NOT_FIGURINE', POSE_PHOTO_OTHER, { status: 422 });
           if (photo !== true && photo !== false) throw new StudioError('NOT_AVAILABLE', POSE_UNCHECKED, { status: 503, retryable: true });
         }
 
@@ -452,7 +463,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         if (fullNow) throw fullNow;
         // The pin (or the person in the panel) must still be there, with room, now the picture is ready.
         const doodle = owner.kind === 'page' && !posing ? pinFor(session.doc, owner.id, req.query.pin) : undefined;
-        if (doodle && panelFull(doodle.page, doodle.pin, guidesReplaced(doodle.page, doodle.pin))) throw new StudioError('LIMIT', PANEL_GUIDES_FULL, { status: 409 });
+        if (doodle && panelFull(doodle.page, doodle.pin, guidesReplaced(doodle.page, doodle.pin))) throw panelGuidesFull(doodle.page, doodle.pin);
         const poser = owner.kind === 'page' && posing ? poseFor(session.doc, owner.id, req.query.pose, req.query.cast) : undefined;
         if (poser && poseFull(poser.page, poser.panelId, posesReplaced(poser.page, poser.panelId, poser.castId))) throw new StudioError('LIMIT', POSE_PANEL_FULL, { status: 409 });
         if (hash && current.some((r) => r.hash === hash)) {
@@ -487,7 +498,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           // A doodle: its page and pin read again now the picture is stored (a fix may have landed and drawn the pin, or
           // the person removed it, while it was stored): the commit is built from the comic as it is, never the snapshot.
           const pinNow = doodle && owner.kind === 'page' ? pinFor(session.doc, owner.id, req.query.pin) : undefined;
-          if (pinNow && panelFull(pinNow.page, pinNow.pin, guidesReplaced(pinNow.page, pinNow.pin))) throw new StudioError('LIMIT', PANEL_GUIDES_FULL, { status: 409 });
+          if (pinNow && panelFull(pinNow.page, pinNow.pin, guidesReplaced(pinNow.page, pinNow.pin))) throw panelGuidesFull(pinNow.page, pinNow.pin);
           const poseNow = poser && owner.kind === 'page' ? poseFor(session.doc, owner.id, req.query.pose, req.query.cast) : undefined;
           if (poseNow && poseFull(poseNow.page, poseNow.panelId, posesReplaced(poseNow.page, poseNow.panelId, poseNow.castId))) throw new StudioError('LIMIT', POSE_PANEL_FULL, { status: 409 });
           const fullAfter = pinNow || poseNow ? capacityError(freed(withoutReplaced(asBook(session.doc, owner), replaced)), owner, session.projectId, 1) : null;

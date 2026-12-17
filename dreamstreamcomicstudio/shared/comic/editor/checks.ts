@@ -14,7 +14,7 @@ import { pointInCell } from '../composition/cells.js';
 import type { DocOp } from '../ops.js';
 import { OFF_PANEL_SHOTS } from '../panelRules.js';
 import { frameAffine, pageSpaceQc, upscaleOf } from '../panelize/space.js';
-import { partsOf } from '../parts.js';
+import { changedStances, partsOf } from '../parts.js';
 import { closeGapEdit, deleteFrameEdit, makeBiggestEdit } from './frames.js';
 import { lineOrderIssues, panelOrderIssue } from './readingOrder.js';
 import { buildScene, cap1, editOf, framesEditable, framesShown, intersectBox, isUndrawn, planOutlineBox, refuse, type EditResult, type PageScene, type SceneRef } from './scene.js';
@@ -427,7 +427,7 @@ function freshCheck(doc: ComicDoc, page: Page): PageCheck {
       }
       const keys = (Object.keys(PART_WORDS) as (keyof typeof PART_WORDS)[]).filter((k) => (was[k] ?? '') !== (is[k] ?? ''));
       // VIS-4: a posed person's stance is its own part (parts.ts `o`).
-      const stance = JSON.stringify(was.o ?? {}) !== JSON.stringify(is.o ?? {}) ? ['how someone stands'] : [];
+      const stance = changedStances(p, was, is).length ? ['how someone stands'] : [];
       if (keys.length || stance.length) changed.push({ panel: p, what: [...keys.map((k) => PART_WORDS[k]), ...stance].join(', ') });
     }
   }

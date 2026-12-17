@@ -184,9 +184,18 @@ export interface SketchPage {
   maxFrames: number;
 }
 
+/**
+ * One frame the sketch drew. `from` is the index in `base` of the page frame it keeps (the panel stays with it): a frame
+ * left as it was, redrawn over by a box, or the first half of a split (in reading order). Absent: a new frame (a box in
+ * free space, an inset, the second half of a split), so a new, empty panel.
+ */
+export interface SketchFrame extends PageBox {
+  from?: number;
+}
+
 export interface SketchFrames {
   /** The frames, in reading order (right to left on a right-to-left page), page fractions. */
-  frames: PageBox[];
+  frames: SketchFrame[];
   /** Strokes that made, split or removed a frame, in order (the rest were read as noise). */
   used: StrokeKind[];
   /** What could not be done, in plain words (a frame too small, the panel cap). */
@@ -330,10 +339,12 @@ const alignEdges = (frames: PageBox[], page: SketchPage): PageBox[] => {
  *   a scribble  removes the frame under it;
  *   noise       nothing.
  * Then nearly-level edges become one edge and neighbours meet across one gutter. Never more than `maxFrames`, never a
- * side under `frameMin`; the frames come back in reading order (rtl: right to left). Pure; same strokes, same frames.
+ * side under `frameMin`; the frames come back in reading order (rtl: right to left). Each says which base frame it
+ * keeps (SketchFrame.from), so the page's panels stay in their own frames: a box drawn over a frame keeps it (over
+ * several, the first), a split keeps it on its first half, a scribbled-out frame is gone. Pure; same strokes, same frames.
  */
 export function framesFromSketch(strokes: readonly Stroke[], page: SketchPage, base: readonly PageBox[] = []): SketchFrames {
-  let frames: PageBox[] = base.map((b) => ({ ...b }));
+  let frames: SketchFrame[] = base.map((b, i) => ({ ...b, from: i }));
   const used: StrokeKind[] = [];
   const notes = new Set<string>();
   for (const stroke of strokes) {
@@ -341,21 +352,23 @@ export function framesFromSketch(strokes: readonly Stroke[], page: SketchPage, b
     if (kind === 'noise') continue;
     const sb = strokesBox([stroke])!;
     if (kind === 'box') {
-      let b = intoLiveArea({ x: sb.x, y: sb.y, w: sb.w, h: sb.h }, page);
+      let b: SketchFrame = intoLiveArea({ x: sb.x, y: sb.y, w: sb.w, h: sb.h }, page);
       b = snapToFrames(b, frames, page);
       if (b.w < page.frameMin || b.h < page.frameMin) {
         notes.add('A panel that small can’t be drawn. Draw it bigger.');
         continue;
       }
-      // An inset: drawn fully inside one frame (at least a gutter in from its edges).
+      // An inset: drawn fully inside one frame (at least a gutter in from its edges). It is a new panel.
       const host = frames.find((f) => inside(f, b) && area(b) < area(f) * 0.7);
       if (!host) {
-        // The frames this box mostly covers are replaced; the rest give way.
-        frames = frames.filter((f) => {
+        // The frames this box mostly covers are replaced (it keeps the first one's panel); the rest give way.
+        const covered = (f: PageBox) => {
           const o = overlapOf(f, b);
-          return !o || area(o) < area(f) * 0.6;
-        });
-        let clear: PageBox | null = b;
+          return !!o && area(o) >= area(f) * 0.6;
+        };
+        const kept = frames.filter((f) => covered(f) && f.from !== undefined).map((f) => f.from!);
+        frames = frames.filter((f) => !covered(f));
+        let clear: SketchFrame | null = kept.length ? { ...b, from: Math.min(...kept) } : b;
         for (const f of frames) {
           if (!clear) break;
           if (inside(clear, f)) continue;
@@ -381,7 +394,7 @@ export function framesFromSketch(strokes: readonly Stroke[], page: SketchPage, b
       const across = Math.abs(z.x - a.x) * page.aspect >= Math.abs(z.y - a.y);
       const span = across ? { lo: Math.min(a.x, z.x), hi: Math.max(a.x, z.x) } : { lo: Math.min(a.y, z.y), hi: Math.max(a.y, z.y) };
       const at = across ? (a.y + z.y) / 2 : (a.x + z.x) / 2;
-      const next: PageBox[] = [];
+      const next: SketchFrame[] = [];
       let split = false;
       for (const f of frames) {
         const fLo = across ? f.x : f.y;
@@ -396,7 +409,12 @@ export function framesFromSketch(strokes: readonly Stroke[], page: SketchPage, b
           }
           const halves = splitAt(f, across ? 'across' : 'down', at, page);
           if (halves) {
-            next.push(...halves);
+            // The half read first keeps the panel (the top one; across a right-to-left page's frame, the right one); the
+            // other half is a new panel.
+            const [a, b] = halves.map(({ x, y, w, h }) => ({ x, y, w, h }));
+            const firstIsB = !across && !!page.rtl;
+            const keep = f.from === undefined ? {} : { from: f.from };
+            next.push(firstIsB ? a : { ...a, ...keep }, firstIsB ? { ...b, ...keep } : b);
             split = true;
             continue;
           }
@@ -421,7 +439,9 @@ export function framesFromSketch(strokes: readonly Stroke[], page: SketchPage, b
       used.push('scribble');
     }
   }
-  const aligned = alignEdges(frames, page).filter((f) => f.w >= page.frameMin - 1e-6 && f.h >= page.frameMin - 1e-6);
-  const rounded = aligned.map((f) => ({ x: r4(f.x), y: r4(f.y), w: r4(f.w), h: r4(f.h) }));
+  const aligned = alignEdges(frames, page)
+    .map((f, i): SketchFrame => (frames[i].from === undefined ? f : { ...f, from: frames[i].from }))
+    .filter((f) => f.w >= page.frameMin - 1e-6 && f.h >= page.frameMin - 1e-6);
+  const rounded = aligned.map((f): SketchFrame => ({ x: r4(f.x), y: r4(f.y), w: r4(f.w), h: r4(f.h), ...(f.from === undefined ? {} : { from: f.from }) }));
   return { frames: readingOrderOf(rounded, !!page.rtl).map((i) => rounded[i]), used, notes: [...notes] };
 }

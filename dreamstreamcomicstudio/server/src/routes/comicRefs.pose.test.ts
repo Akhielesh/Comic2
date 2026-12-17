@@ -153,7 +153,10 @@ describe('a pose drawing (to=page:<id>&pose=<panelId>&cast=<castId>)', () => {
     const h2 = await harness(plannedDoc(), { screen: verdict(true, 'place') });
     const r2 = await upload(h2, posedQuery(plannedDoc()).q);
     expect(r2.status).toBe(422);
-    expect((await r2.json()).error.message).toBe(POSE_PHOTO_OTHER);
+    const other = (await r2.json()).error;
+    expect(other.message).toBe(POSE_PHOTO_OTHER);
+    // Its own code: the studio never reads another 422 (a picture too small) as "That's a photo".
+    expect(other.code).toBe('PHOTO_NOT_FIGURINE');
     __resetSessionsForTests();
     const h3 = await harness(plannedDoc(), { screen: verdict(undefined) });
     const r3 = await upload(h3, posedQuery(plannedDoc()).q);

@@ -29,7 +29,7 @@ import { castKindOf, consistencyOf, type AssetRef, type Character, type ComicDoc
 import { CONSISTENCY_LIMITS } from './limits.js';
 import { lockOf } from './modelLock.js';
 import { getImageModel, resolveImageJob, type ImageModelSpec } from './models.js';
-import { directionPartWithPose, partsOf } from './parts.js';
+import { changedStances, directionPartWithPose, partsOf } from './parts.js';
 import { POSES } from './direct/vocab.js';
 import { isPhotoLikeness, pickRefs, type RefContext } from './refRanking.js';
 import { pickSamples, SAMPLE_LABEL, sampleSet, sampleSlots, samplesLed, SOURCE_LABEL } from './style/sampleSet.js';
@@ -709,16 +709,16 @@ export const staleReasons = (doc: ComicDoc, page: Page, version: Pick<VersionMet
 };
 
 /**
- * VIS-4: which posed people's stance changed in a panel, and whether anything else in its direction did. A person posed
- * now and not when it was drawn may have had a Pose tile's words then: those words (or none) are tried, so a figure
- * that replaced them reads only as the stance. More than one newly posed person, or words of the writer's own, read as
- * the direction too (never claimed unchanged without proof).
+ * VIS-4: which posed people's stance changed in a panel (parts.ts changedStances: as the drawing had it, so a figure
+ * moved without new words is no change for a drawing made from the words alone), and whether anything else in its
+ * direction did. A person posed now and not when it was drawn may have had a Pose tile's words then: those words (or
+ * none) are tried, so a figure that replaced them reads only as the stance. More than one newly posed person, or words
+ * of the writer's own, read as the direction too (never claimed unchanged without proof).
  */
 const poseReasons = (doc: ComicDoc, panel: Page['panels'][number], a: PanelParts, b: PanelParts): { posed: string[]; direction: boolean } => {
   const was = a.o ?? {};
   const now = b.o ?? {};
-  const ids = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => panel.castIds.includes(id) || id in was);
-  const posed = ids.filter((id) => was[id] !== now[id]);
+  const posed = changedStances(panel, a, b);
   if (a.d === b.d) return { posed, direction: false };
   const fresh = Object.keys(now).filter((id) => !(id in was));
   const left = Object.keys(was).filter((id) => !(id in now));

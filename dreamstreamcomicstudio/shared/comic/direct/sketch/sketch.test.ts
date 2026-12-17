@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { CUSTOM_COMPOSITION, type ComicDoc } from '../../doc';
 import { DOC_LIMITS, EDITOR_LIMITS } from '../../limits';
-import { apply, baseDoc, drawnPage, pageOf, panel, withPages } from '../../editor/__fixtures__/editorDoc';
+import { apply, baseDoc, drawnPage, line, pageOf, panel, withPages } from '../../editor/__fixtures__/editorDoc';
 import { straightFramesOf } from '../../editor/handLayout';
 import { classifyStroke, framesFromSketch, type PageBox, type SketchPage, type Stroke, type StrokeKind } from './strokes';
 import { sameAsPage, sketchBaseOf, sketchFitOf, sketchLayoutEdit, sketchPageOf } from './layout';
@@ -197,7 +197,7 @@ describe('sketchLayoutEdit (LAY’s own hand edit)', () => {
       { x: 0.03, y: 0.35, w: 0.94, h: 0.3 },
       { x: 0.03, y: 0.67, w: 0.94, h: 0.3 }
     ];
-    expect(sketchFitOf(page, 3)).toEqual({ kind: 'add', n: 1, label: 'Add a panel' });
+    expect(sketchFitOf(page, three)).toEqual({ kind: 'add', n: 1, label: 'Add a panel' });
     const refused = sketchLayoutEdit(doc, page, three);
     expect(refused.ok === false && refused.reason).toMatch(/3 panels and page 1 has 2\. Add a panel, or draw it again\./);
     const added = sketchLayoutEdit(doc, page, three, { fit: true, compose: true });
@@ -208,9 +208,88 @@ describe('sketchLayoutEdit (LAY’s own hand edit)', () => {
     expect(added.notes?.join(' ')).toMatch(/Panel 3 is new and empty/);
     expect(strip(apply(after, added.undo))).toEqual(strip(doc));
     const grid = pageOf(doc, 'pg_b');
-    expect(sketchFitOf(grid, 2)).toEqual({ kind: 'remove', panels: [3, 4], label: 'Remove panels 3 and 4' });
+    expect(sketchFitOf(grid, three.slice(0, 2))).toEqual({ kind: 'remove', panels: [3, 4], label: 'Remove panels 3 and 4' });
     const removed = sketchLayoutEdit(doc, grid, three.slice(0, 2), { fit: true });
     expect(removed.ok && apply(doc, removed.ops).pages[1].panels.map((p) => p.id)).toEqual(['q1', 'q2']);
+  });
+
+  // The page's panels stay in their own frames (framesFromSketch says which frame each one keeps).
+  const gridDoc = (): ComicDoc =>
+    withPages(baseDoc(), [drawnPage('pg_b', 1, 'four-grid', [panel('q1', 1), panel('q2', 2, [line('l_q2', 'Over here!')]), panel('q3', 3), panel('q4', 4)])]);
+  const near = (a: PageBox, b: PageBox) => close(a, b, 0.02);
+
+  it('a scribble over panel 2 of 4 removes panel 2; panels 3 and 4 stay in their own frames and its lines go to panel 1', () => {
+    const doc = gridDoc();
+    const grid = pageOf(doc, 'pg_b');
+    const base = sketchBaseOf(doc, grid);
+    const sp = sketchPageOf(doc, grid, 2 / 3);
+    const f2 = base[1];
+    const out = framesFromSketch([scribbleStroke(f2.x + f2.w / 2, f2.y + f2.h / 2, rng(31))], sp, base);
+    expect(out.used).toEqual(['scribble']);
+    expect(out.frames.map((f) => f.from)).toEqual([0, 2, 3]);
+    expect(sketchFitOf(grid, out.frames)).toEqual({ kind: 'remove', panels: [2], label: 'Remove panel 2' });
+    const r = sketchLayoutEdit(doc, grid, out.frames, { fit: true, compose: true });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const after = apply(doc, r.ops);
+    const pg = pageOf(after, 'pg_b');
+    expect(pg.panels.map((p) => p.id)).toEqual(['q1', 'q3', 'q4']);
+    expect(pg.panels[0].lines.map((l) => l.id)).toEqual(['l_q2']);
+    const shown = straightFramesOf(after, pg);
+    expect(near(shown[1], base[2]) && near(shown[2], base[3]) && near(shown[0], base[0])).toBe(true);
+    expect(r.notes?.join(' ')).toMatch(/The lines of panel 2 moved to the panel before it\./);
+    expect(strip(apply(after, r.undo))).toEqual(strip(doc));
+  });
+
+  it('a line splitting panel 1 puts the new panel right after it; a split read right to left keeps the right half', () => {
+    const doc = gridDoc();
+    const grid = pageOf(doc, 'pg_b');
+    const base = sketchBaseOf(doc, grid);
+    const sp = sketchPageOf(doc, grid, 2 / 3);
+    const f1 = base[0];
+    const x = f1.x + f1.w / 2;
+    const cut = lineStroke(x, f1.y + 0.02, x, f1.y + f1.h - 0.02, rng(37));
+    const out = framesFromSketch([cut], sp, base);
+    expect(out.used).toEqual(['line']);
+    expect(out.frames.map((f) => f.from)).toEqual([0, undefined, 1, 2, 3]);
+    expect(sketchFitOf(grid, out.frames)).toEqual({ kind: 'add', n: 1, label: 'Add a panel' });
+    const r = sketchLayoutEdit(doc, grid, out.frames, { fit: true, compose: true, ids: (_k, taken) => (taken.has('q_new') ? 'q_new2' : 'q_new') });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const after = apply(doc, r.ops);
+    const pg = pageOf(after, 'pg_b');
+    expect(pg.panels.map((p) => p.id)).toEqual(['q1', 'q_new', 'q2', 'q3', 'q4']);
+    const shown = straightFramesOf(after, pg);
+    expect(shown[0].x + shown[0].w).toBeLessThan(shown[1].x);
+    expect(near(shown[2], base[1]) && near(shown[3], base[2]) && near(shown[4], base[3])).toBe(true);
+    expect(pg.panels[2].lines.map((l) => l.id)).toEqual(['l_q2']);
+    expect(r.notes?.join(' ')).toMatch(/Panel 2 is new and empty/);
+    expect(strip(apply(after, r.undo))).toEqual(strip(doc));
+    // Right to left: the right half is read first, so it keeps panel 1.
+    const halves = framesFromSketch([cut], { ...sp, rtl: true }, base).frames.filter((f) => f.x < f1.x + f1.w && f.y < f1.y + f1.h);
+    expect(halves).toHaveLength(2);
+    const [right, left] = [...halves].sort((a, b) => b.x - a.x);
+    expect(right.from).toBe(0);
+    expect(left.from).toBeUndefined();
+  });
+
+  it('panels taken out and new ones drawn say both; without fit the change is refused in words', () => {
+    const doc = gridDoc();
+    const grid = pageOf(doc, 'pg_b');
+    const base = sketchBaseOf(doc, grid);
+    const sp = sketchPageOf(doc, grid, 2 / 3);
+    const [f1, f2] = base;
+    const x = f1.x + f1.w / 2;
+    const out = framesFromSketch([scribbleStroke(f2.x + f2.w / 2, f2.y + f2.h / 2, rng(31)), lineStroke(x, f1.y + 0.02, x, f1.y + f1.h - 0.02, rng(37))], sp, base);
+    expect(out.frames).toHaveLength(4);
+    expect(sketchFitOf(grid, out.frames)).toEqual({ kind: 'change', n: 1, panels: [2], label: 'Remove panel 2, add a panel' });
+    const refused = sketchLayoutEdit(doc, grid, out.frames);
+    expect(refused.ok === false && refused.reason).toBe('Your drawing takes out panel 2 and draws a new one. Remove panel 2, add a panel, or draw it again.');
+    // A box drawn over a frame keeps that frame's panel.
+    const f3 = base[2];
+    const redrawn = framesFromSketch([boxStroke({ x: f3.x + 0.005, y: f3.y + 0.005, w: f3.w - 0.01, h: f3.h - 0.01 }, rng(41), 0.002)], sp, base);
+    expect(redrawn.frames.map((f) => f.from)).toEqual([0, 1, 2, 3]);
+    expect(sketchFitOf(grid, redrawn.frames)).toEqual({ kind: 'same' });
   });
 
   it('says softly when the drawing is the same as another page’s layout', () => {

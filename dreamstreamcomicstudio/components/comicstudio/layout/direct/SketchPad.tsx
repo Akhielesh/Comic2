@@ -16,13 +16,13 @@ import { Eraser, Undo2, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import type { Page, PagePin } from '../../../../shared/comic/doc';
 import { pageArtAspect, pinBox, pinNumber } from '../../../../shared/comic/direct/pins';
-import { POSE_REFUSALS } from '../../../../shared/comic/direct/pose/refusals';
 import { hasDrawing, STROKE_LIMITS, strokeWidth, tidyStroke, type Stroke, type StrokePoint } from '../../../../shared/comic/direct/sketch/strokes';
 import { DIALOG_TITLE, MUTED, OVERLAY, RADIUS_PANEL, SCRIM, Z } from '../../../chat/studioDesign';
 import { ModalPortal } from '../../../modals/ModalPortal';
 import { announce } from '../../../ds/announce';
 import { GhostButton, PrimaryButton, useFocusTrap } from '../../board/ui';
-import { BLOCKED_COPY, RefUploadError, scheduleRefresh, xhrTransport, type UploadResponse, type UploadTransport } from '../../refs/useRefUpload';
+import { scheduleRefresh, xhrTransport, type UploadResponse, type UploadTransport } from '../../refs/useRefUpload';
+import { poseRefusalWords, refusalWords } from './sketchRefusals';
 import type { StudioController } from '../../types';
 
 /** The uploaded picture's size (a square, black strokes on white). */
@@ -92,34 +92,12 @@ export const rasterizeSketch = (strokes: readonly Stroke[], doc: Document = docu
     canvas.toBlob((b) => resolve(b), 'image/png');
   });
 
-/** What a refused or failed doodle says (calm words by the route's answer; never raw error text). */
-export const refusalWords = (err: unknown): string => {
-  if (!(err instanceof RefUploadError)) return 'Couldn’t send the drawing. Check your connection and try again.';
-  if (err.status === 422 || err.code === 'CONTENT_POLICY') return BLOCKED_COPY;
-  if (err.status === 403) return 'Drawing on a pin isn’t on for your account yet. Say what to change instead; it goes with the pin.';
-  if (err.status === 409 && err.code === 'LIMIT') return 'This panel already has two drawings for its pins: send or remove one of them first.';
-  if (err.status === 409) return 'That pin is no longer on the page. Pin the spot again, then draw it.';
-  if (err.status === 413 || err.status === 415 || err.status === 400) return 'That drawing couldn’t be read. Try drawing it again.';
-  return 'Couldn’t send the drawing. Check your connection and try again.';
-};
-
 /** VIS-4: the square a pose sketch traces (page fractions): the panel's figure square (its shorter side, centred). */
 export const poseTraceBox = (box: { x: number; y: number; w: number; h: number }, aspect: number): { x: number; y: number; w: number; h: number } => {
   const wPx = box.w * aspect;
   const side = Math.min(wPx, box.h);
   const w = side / aspect;
   return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - side) / 2, w, h: side };
-};
-
-/** What a refused pose drawing says, by the route's answer (never raw error text). */
-export const poseRefusalWords = (err: unknown): string => {
-  if (err instanceof RefUploadError && err.status === 422 && err.code === 'PHOTO_OF_PERSON') return POSE_REFUSALS.person;
-  if (err instanceof RefUploadError && err.status === 422 && err.code === 'BAD_REQUEST') return POSE_REFUSALS.photo;
-  if (err instanceof RefUploadError && err.status === 503) return POSE_REFUSALS.unchecked;
-  if (err instanceof RefUploadError && err.status === 403) return 'Pose drawings aren’t on for your account yet. Pose the figure instead; its words always go.';
-  if (err instanceof RefUploadError && err.status === 409 && err.code === 'LIMIT') return 'This panel already holds two drawings: remove a pin’s drawing or another pose drawing first.';
-  if (err instanceof RefUploadError && err.status === 409) return 'That person is no longer in this panel. Add them again, then show their pose.';
-  return refusalWords(err);
 };
 
 export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, pose, imageUrl, phone = false, onClose, transport = xhrTransport, rasterize = rasterizeSketch }) => {
@@ -273,7 +251,8 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, pose, i
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       setBusy(false);
-      setError(pose ? poseRefusalWords(err) : refusalWords(err));
+      const posesInPanel = !!pin?.panelId && (page.guides ?? []).some((g) => g.guide === 'pose' && g.panelId === pin.panelId);
+      setError(pose ? poseRefusalWords(err) : refusalWords(err, { posesInPanel }));
       return;
     }
     if (res?.ops?.length) scheduleRefresh(studio);

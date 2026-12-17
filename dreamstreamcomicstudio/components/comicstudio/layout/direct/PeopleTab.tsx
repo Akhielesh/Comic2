@@ -23,7 +23,7 @@ import { announce } from '../../../ds/announce';
 import { useFormFactor } from '../../mobile/useFormFactor';
 import { scheduleRefresh, xhrTransport, type UploadTransport } from '../../refs/useRefUpload';
 import type { StudioController } from '../../types';
-import { poseRefusalWords } from './SketchPad';
+import { poseRefusalWords } from './sketchRefusals';
 
 const PoseSheetLazy = React.lazy(() => import('./PoseSheet'));
 const SketchPadLazy = React.lazy(() => import('./SketchPad'));
@@ -117,9 +117,8 @@ export const PeopleTab: React.FC<TabProps & { studio?: StudioController; transpo
       announce(`${person.name}’s pose picture added. It replaces the figure.`);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
-      const words = poseRefusalWords(err);
-      setPoseNote(words);
-      announce(words);
+      // Said once, by the note's own alert role.
+      setPoseNote(poseRefusalWords(err));
     } finally {
       if (uploadAbort.current === ac) setPictureBusy(false);
     }

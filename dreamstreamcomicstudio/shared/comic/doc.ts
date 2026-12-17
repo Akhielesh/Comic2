@@ -332,6 +332,12 @@ export interface VersionChange {
   guidesSent?: number;
   guidesDropped?: number;
   /**
+   * VIS-4: the POSE GUIDEs a directed redraw sent, and the people (cast ids) whose pose figure or drawing was left out
+   * (no slot, or it could not be drawn): those poses went in words alone (said on the Change card by name).
+   */
+  posesSent?: number;
+  posesDropped?: string[];
+  /**
    * What the drawing followed, per checkable pick (owner decision 15): written by the take's own page check (the v2
    * check a directed redraw always runs), absent until it lands or when it could not read the panel.
    */

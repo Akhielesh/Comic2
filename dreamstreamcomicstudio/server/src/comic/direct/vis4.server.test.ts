@@ -8,9 +8,13 @@
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
-import { findPage, type AssetRef, type ComicDoc, type GuideRef, type PanelCuts, type QcReport } from '../../../../shared/comic/doc.js';
+import { findPage, type AssetRef, type Character, type ComicDoc, type GuideRef, type PanelCuts, type QcReport } from '../../../../shared/comic/doc.js';
 import { getImageModel, TIER_PRESETS } from '../../../../shared/comic/models.js';
-import { faceFigure, flipFigure, packFigure, poseWords, presetFigure } from '../../../../shared/comic/direct/pose/skeleton.js';
+import { faceFigure, flipFigure, J, moveJoint, packFigure, poseWords, presetFigure, unpackFigure } from '../../../../shared/comic/direct/pose/skeleton.js';
+import { directEdit } from '../../../../shared/comic/direct/ops.js';
+import { applyOps } from '../../../../shared/comic/ops.js';
+import { partsOf, poseSaidHashOf } from '../../../../shared/comic/parts.js';
+import { staleReasons } from '../../../../shared/comic/anchors.js';
 import { JOB_TIMINGS, startAction } from '../jobs.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { compilePage, compilePanelFix, planPageReferences, poseReferencePath } from '../prompts.js';
@@ -195,10 +199,71 @@ describe('a pose end to end', () => {
     const guide = call.references.find((r) => r.label === 'POSE GUIDE for panel 2')!;
     expect(guide.dataUrl).toMatch(/^data:image\/png;base64,/);
     const change = findPage(session.doc, 'pg_1')!.render.change;
-    expect(change?.guidesSent).toBe(1);
+    expect(change?.posesSent).toBe(1);
+    expect(change?.posesDropped).toBeUndefined();
+    // The pins' doodles are counted apart (the Change card's spot wording is for them only).
+    expect(change?.guidesSent).toBeUndefined();
     expect(change?.guidesDropped).toBeUndefined();
     expect(analyzePageRender).toHaveBeenCalledWith(expect.objectContaining({ guided: true }));
     expect(GUIDE_MARKS_RUBRIC).toMatch(/a stick figure/);
+  });
+
+  it('a posed person past the two-guide cap is named on the take: their pose went in words', async () => {
+    const doc = posedDoc({ drawnPage: true });
+    const page = doc.pages[0];
+    const panel = page.panels[1];
+    // Three posed people in panel 2: two guides go, the third is named.
+    const extra: Character[] = [
+      { ...doc.cast[0], id: 'c_ana', name: 'Ana' },
+      { ...doc.cast[0], id: 'c_lee', name: 'Lee' }
+    ];
+    doc.cast = [...doc.cast, ...extra];
+    const posed = { c_ana: { pose: 'running, facing right', poseGuide: packFigure(presetFigure('run')) }, c_lee: { pose: 'sitting, facing us', poseGuide: packFigure(presetFigure('sit')) } };
+    page.panels[1] = { ...panel, castIds: [...new Set([...panel.castIds, 'c_ana', 'c_lee'])], direction: { ...panel.direction!, cast: { ...panel.direction!.cast, ...posed } } };
+    const session = newSession(doc);
+    const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, admin: true, drawGuides: true } });
+    ctx.assetsFake.generatedSize = { w: W, h: H };
+    ctx.assetsFake.files.set(own('p1'), await solid(W, H, [20, 80, 140]));
+    ctx.imagesFake.behave = async () => ({ dataUrl: await solid(200, 300, [210, 110, 40]) });
+    const started = await startAction(ctx, redraw, { confirmed: true });
+    await started.done;
+    expect(ctx.imagesFake.calls[0].references.filter((r) => r.label.startsWith('POSE GUIDE'))).toHaveLength(2);
+    const change = findPage(session.doc, 'pg_1')!.render.change;
+    expect(change?.posesSent).toBe(2);
+    expect(change?.posesDropped).toEqual(['c_lee']);
+    expect(change?.guidesDropped).toBeUndefined();
+  });
+
+  it('the take records each stance as it drew it: a figure moved without new words is a change only where its POSE GUIDE went', async () => {
+    for (const guides of [true, false]) {
+      const doc = posedDoc({ drawnPage: true });
+      const page = doc.pages[0];
+      page.render = { ...page.render, parts: partsOf(doc, page) };
+      const session = newSession(doc);
+      const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, admin: guides, drawGuides: guides } });
+      ctx.assetsFake.generatedSize = { w: W, h: H };
+      ctx.assetsFake.files.set(own('p1'), await solid(W, H, [20, 80, 140]));
+      ctx.imagesFake.behave = async () => ({ dataUrl: await solid(200, 300, [210, 110, 40]) });
+      const started = await startAction(ctx, { ...redraw, instruction: 'In the panel: MAYA waving, facing left.' }, { confirmed: true });
+      await started.done;
+      const drawnDoc = session.doc;
+      const drawnPage = findPage(drawnDoc, 'pg_1')!;
+      const castId = drawnPage.panels[1].castIds[0];
+      const one = drawnPage.panels[1].direction!.cast![castId];
+      const stamped = drawnPage.render.parts!.panels!.pn_1_2.o![castId];
+      expect(stamped === poseSaidHashOf(one.pose, one.poseGuide), guides ? 'with the guide: the full stance' : 'without: the words').toBe(!guides);
+      expect(staleReasons(drawnDoc, drawnPage)).toEqual([]);
+      // Drag the hips: the joints move, the words stay the same.
+      const was = unpackFigure(one.poseGuide!)!;
+      const moved = moveJoint(was, J.hips, { x: was.pts[J.hips].x + 0.06, y: was.pts[J.hips].y });
+      expect(poseWords(moved)).toBe(one.pose);
+      const r = directEdit(drawnDoc, { pageId: 'pg_1', panelId: 'pn_1_2' }, { kind: 'figure', castId, guide: packFigure(moved) });
+      expect(r.ok).toBe(true);
+      const after = applyOps(drawnDoc, r.ok ? r.ops : []);
+      expect(after.pages[0].panels[1].direction!.cast![castId].poseGuide!.j).not.toEqual(one.poseGuide!.j);
+      const reasons = staleReasons(after, findPage(after, 'pg_1')!).map((x) => x.part);
+      expect(reasons, guides ? 'its POSE GUIDE showed the old figure' : 'its prompt had the same words').toEqual(guides ? ['pose'] : []);
+    }
   });
 
   it('without COMIC_DRAW_GUIDES the words go and no guide image does', async () => {

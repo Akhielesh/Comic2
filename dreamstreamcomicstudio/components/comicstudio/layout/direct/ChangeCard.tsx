@@ -19,7 +19,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import type { AssetRef, ComicDoc, Page } from '../../../../shared/comic/doc';
+import type { AssetRef, ComicDoc, Page, Panel } from '../../../../shared/comic/doc';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { panelEditBounds } from '../../../../shared/comic/panelEdit';
 import { canServeToOwner, safetyStatusOf, type ContentRating } from '../../../../shared/comic/safety';
@@ -96,6 +96,25 @@ export interface ChangeCardProps {
   onKeep?: () => void;
 }
 
+/**
+ * VIS-4: whose pose picture (the figure, or their own pose drawing) couldn't go with a directed redraw, by name: those
+ * poses were drawn from their words. Null when every POSE GUIDE went (or none was meant to).
+ */
+export const posesDroppedLine = (doc: Pick<ComicDoc, 'cast'>, panel: Pick<Panel, 'direction'>, ids: readonly string[] | undefined): string | null => {
+  const people = (ids ?? []).map((id) => ({ id, name: doc.cast.find((c) => c.id === id)?.name?.trim() })).filter((p): p is { id: string; name: string } => !!p.name);
+  if (!people.length) return null;
+  const room = 'couldn’t go with it (no room beside the page’s other pictures)';
+  if (people.length > 1) {
+    const names = `${people.slice(0, -1).map((p) => p.name).join(', ')} and ${people[people.length - 1].name}`;
+    return `The pose pictures of ${names} ${room}, so their poses were drawn from their words.`;
+  }
+  const [one] = people;
+  const drawing = !!panel.direction?.cast?.[one.id]?.poseGuide?.guide;
+  return drawing
+    ? `${one.name}’s pose drawing ${room}, so ${one.name}’s pose was drawn from the panel’s words.`
+    : `${one.name}’s pose figure ${room}, so ${one.name}’s pose was drawn from its words.`;
+};
+
 export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok, prices, phone, kid, rating, onKeep }) => {
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
@@ -122,6 +141,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const spots = r.change?.kind === 'pins' ? (r.change.spots ?? 0) : 0;
   const acrossPanels = spots > 0 && (r.change?.panelIds?.length ?? 0) > 1;
   const dropped = r.change?.guidesDropped ?? 0;
+  const posesLeft = posesDroppedLine(doc, panel, r.change?.posesDropped);
   const box = acrossPanels ? null : (panelBoxOf(doc, page, panel.id) ?? null);
   const label = acrossPanels ? `Page ${page.n}` : `Panel ${panel.n}`;
   const spent = typeof r.costUsd === 'number' && r.costUsd > 0 ? cost.quote(r.costUsd) : null;
@@ -208,6 +228,11 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
         <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-guides-dropped">
           {dropped === 1 ? 'Your drawing for a spot' : `${dropped} of your drawings`} couldn’t go with it (no room beside the page’s other
           pictures), so {dropped === 1 ? 'that spot was' : 'those spots were'} drawn from your words.
+        </p>
+      )}
+      {posesLeft && (
+        <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-poses-dropped">
+          {posesLeft}
         </p>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">

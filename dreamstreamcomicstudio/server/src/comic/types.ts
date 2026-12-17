@@ -70,7 +70,9 @@ export type StudioErrorCode =
   /** 409: STEER_LIMITS.inbox notes already wait or are being screened; the note stays in Up next. */
   | 'BUSY'
   /** VIS-4, 422: a pose picture is a photo of a real person (likeness): a drawing, a figurine or the figure instead. */
-  | 'PHOTO_OF_PERSON';
+  | 'PHOTO_OF_PERSON'
+  /** VIS-4, 422: a pose picture is a photo of something other than a figurine or another made thing. */
+  | 'PHOTO_NOT_FIGURINE';
 
 export class StudioError extends Error {
   readonly code: StudioErrorCode;
