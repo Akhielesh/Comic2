@@ -2,7 +2,8 @@
 // Google sign-in for the iOS app (docs/features/google-sign-in.md#the-ios-app): the real routes and the real flow store
 // (googleLoginFlow.ts: state rows, challenge binding, expiry, the authorize request) over an in-memory
 // google_login_flows table with a pass-through cipher. Google's token exchange, the readiness probe, the account
-// service and Turnstile are stood in for. The web's own route tests (googleLogin.test.ts) are unchanged.
+// service and Turnstile are stood in for; the real limiter runs on its in-memory store. The web's own route tests
+// (googleLogin.test.ts) are unchanged.
 import express from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
@@ -59,6 +60,15 @@ vi.mock('../services/googleLoginAccounts.js', async original => ({
   ...await original<typeof import('../services/googleLoginAccounts.js')>(), resolveGoogleAccount: f.resolve, issueGoogleSession: f.issue,
 }));
 vi.mock('../services/turnstile.js', () => ({ turnstileConfigured: () => f.captchaOn(), verifyTurnstile: (token: string) => f.captcha(token) }));
+// The limiter's own in-memory store, whatever REDIS_URL says where the suite runs.
+vi.mock('../middleware/rateLimitStore.js', async original => {
+  const actual = await original<typeof import('../middleware/rateLimitStore.js')>();
+  const store = new actual.InMemoryRateLimitStore();
+  return { ...actual, getRateLimitStore: () => store };
+});
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createRateLimit } from '../middleware/rateLimit.js';
 import { finishGoogleAuthorization, googleLoginRouter } from './googleLogin.js';
 import { browserChallenge } from '../services/googleLoginFlow.js';
 import { GoogleLoginAccountError } from '../services/googleLoginAccounts.js';
@@ -291,6 +301,25 @@ describe('the app finishes', () => {
     expect(await refused.json()).toEqual({ message: 'Please use email signup so we can verify this address directly.' });
     expect(f.issue).not.toHaveBeenCalled();
   });
+  it("answers the web's 409 identity-mismatch, and a grant spent on it cannot be used again", async () => {
+    const mismatch = new GoogleLoginAccountError('identity-mismatch', 'Use your existing two-step sign-in to access this account.');
+    const appSecret = secret();
+    const grant = await grantFor(appSecret);
+    f.resolve.mockRejectedValueOnce(mismatch);
+    const beforeSession = await post('native/complete', { grant, appSecret });
+    expect(beforeSession.status).toBe(409);
+    expect(await beforeSession.json()).toEqual({ code: 'identity-mismatch', message: mismatch.message });
+    // Refused before the session step: the grant is still this attempt's until it expires, as on the web.
+    f.resolve.mockResolvedValue('bound');
+    f.issue.mockRejectedValueOnce(mismatch);
+    const atSession = await post('native/complete', { grant, appSecret });
+    expect(atSession.status).toBe(409);
+    expect(await atSession.json()).toEqual({ code: 'identity-mismatch', message: mismatch.message });
+    // Refused at the session step: the grant was already spent.
+    expect((await post('native/complete', { grant, appSecret })).status).toBe(410);
+    expect(f.issue).toHaveBeenCalledOnce();
+    expect(f.rows).toEqual([]);
+  });
   it('lets a rejected profile be corrected with a fresh grant bound to the same secret', async () => {
     const appSecret = secret();
     const grant = await grantFor(appSecret);
@@ -334,5 +363,42 @@ describe('the app finishes', () => {
     expect(await (await post('native/complete', { grant: appGrant, appSecret: key, profile })).json()).toEqual({ tokenHash: 'hash' });
     expect(await (await post('complete', { grant: webGrant, browserSecret: key, profile }, webOrigin)).json()).toEqual({ tokenHash: 'hash' });
     expect(f.issue).toHaveBeenLastCalledWith(identity, { ...profile, signupSource: 'comic_studio' });
+  });
+});
+
+describe('the limit', () => {
+  const mount = "app.use('/api/auth/google', createRateLimit({ scope: 'google-login', windowMs: 600_000, maxRequests: 60 }), googleLoginRouter);";
+  it('mounts every Google sign-in route, the app\'s included, once behind the google-login limit', () => {
+    const src = readFileSync(fileURLToPath(new URL('../index.ts', import.meta.url)), 'utf8');
+    expect([...src.matchAll(/^.*'\/api\/auth\/google[/'].*$/gm)].map(line => line[0])).toEqual([mount]);
+  });
+  it("answers 429 on the app's start and finish once an address has used the web's allowance, which both share", async () => {
+    const limited = express();
+    limited.use(express.json());
+    limited.use('/api/auth/google', createRateLimit({ scope: 'google-login', windowMs: 600_000, maxRequests: 60 }), googleLoginRouter);
+    const limitedServer = await new Promise<Server>(done => { const s = limited.listen(0, '127.0.0.1', () => done(s)); });
+    try {
+      const at = 'http://127.0.0.1:' + (limitedServer.address() as { port: number }).port + '/api/auth/google/';
+      const send = (route: string, body: unknown, origin?: string) => fetch(at + route, {
+        method: 'POST', headers: { ...(origin ? { origin } : {}), 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const appChallenge = browserChallenge(secret());
+      expect((await send('start', { browserChallenge: appChallenge, captchaToken: 'solved' }, webOrigin)).status).toBe(200);
+      for (let i = 0; i < 58; i += 1) expect((await send('native/complete', { grant: 'short', appSecret: 'short' })).status).toBe(400);
+      expect((await send('native/start', { appChallenge, captchaToken: 'solved' })).status).toBe(200);
+      const rows = f.rows.length;
+      f.captcha.mockClear();
+      const over = await send('native/start', { appChallenge, captchaToken: 'solved' });
+      expect(over.status).toBe(429);
+      expect(over.headers.get('retry-after')).toMatch(/^\d+$/);
+      expect((await over.json()).error).toMatchObject({ code: 'RATE_LIMITED' });
+      expect(f.captcha).not.toHaveBeenCalled();
+      expect((await send('native/complete', { grant: 'x'.repeat(43), appSecret: 'x'.repeat(43) })).status).toBe(429);
+      expect((await send('start', { browserChallenge: appChallenge, captchaToken: 'solved' }, webOrigin)).status).toBe(429);
+      expect((await fetch(at + 'status')).status).toBe(429);
+      expect(f.rows).toHaveLength(rows);
+    } finally {
+      await new Promise<void>(done => limitedServer.close(() => done()));
+    }
   });
 });
