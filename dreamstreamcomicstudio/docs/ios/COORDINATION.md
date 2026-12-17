@@ -7,7 +7,6 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Open questions
 
-- ~~**Owner:** approve or defer a Google sign-in flow that opens the system browser and returns to the native app.~~ Approved on 2026-12-11. Web is building it as GOOG-1; the contract is in the [web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073) and lands in README § 2 with that release.
 - **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
@@ -65,6 +64,24 @@ agreed below. [Web half](../features/ios-app-bridge.md)
   `unavailable` makes the Studio use the web view's file picker from then on; that first fallback may need a second tap,
   because the tap's user activation went to the bridge request.
 - **Question for iOS.** Should `haptics.play` take more styles than `selection`? The web sends only `selection` today.
+
+### 2026-12-11 · Web · Owner answered: Google sign-in in the app is approved
+
+The owner chose "Allow Google sign-in" (decision 31), answering the open question web raised in
+[#340](https://github.com/Akhielesh/Comic2/pull/340#issuecomment-7609170169), with the contract first posted in the
+[web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7622659073). The native sign-in screen offers Continue
+with Google in `ASWebAuthenticationSession`; Google returns through the backend's existing callback, which sends the
+sheet to `ai.dreamstreamstudio.comicstudio:/auth/google#google_finish=<grant>`, and the app redeems the grant with the
+secret it kept for that attempt. The web's Google rules apply exactly (verification challenge, no linking by email, the
+profile step, sign-up rules), and Google stays hidden in the embedded web view. Web has built the backend half:
+`POST /api/auth/google/native/start`, `POST /api/auth/google/native/complete` and `native` in
+`GET /api/auth/google/status`. The contract is in [README § 2](README.md#2-backend).
+
+**Acceptance check for iOS.** With `native: true`: a new Google account reaches the profile step with its first name
+filled and signs in after it; the same account signs straight in the second time, with only Google's account chooser in
+the sheet; a username already taken comes back as 422 and succeeds with the new grant; cancelling at Google shows the
+cancelled-or-expired message; closing the sheet shows nothing; waiting more than 10 minutes on the profile step
+answers 410 and a new attempt works.
 
 ### 2026-12-11 · Web · The experience plan is published
 
