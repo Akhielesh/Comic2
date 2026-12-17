@@ -22,6 +22,7 @@ import { isPhoneLayout } from '../mobile/formFactor';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import type { StudioController } from '../types';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { feel } from '../mobile/feedback';
 import { pageDrawUsd, studioByok } from '../board/boardModel';
 import {
   bookClips,
@@ -319,12 +320,20 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     if (!clip.page) return;
     const from = pageIndex(clip.key);
     const target = Math.max(0, Math.min(pages.length - 1, to));
-    if (from < 0 || target === from) return;
+    if (from < 0) return;
+    if (target === from) {
+      // Already the first (or last) page: the clip nudges where it is (fn-feel's refuse), nothing changes.
+      feel('refuse', itemEls.current.get(clip.key));
+      return;
+    }
     const ops = moveOps(doc, clip.key, target);
     if (!ops.length) return;
     edit.commit(ops, `Moved page ${clip.page.n} → ${target + 1}`, { label: 'Move page' });
     say(`Page ${clip.page.n} moved to position ${target + 1}.`);
     focusItem(clip.key);
+    // A free edit saved (fn-feel's commit): the clip settles where it landed, once the strip has re-rendered there.
+    const key = clip.key;
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => feel('commit', itemEls.current.get(key)));
   };
   const insertAfter = (n: number) => {
     if (!canAddPage(doc, maxPages)) return say(`This comic is at its ${maxPages}-page limit.`);
@@ -505,13 +514,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
       return { key, left: el?.offsetLeft ?? 0, width: el?.offsetWidth ?? 0 };
     });
     s.active = true;
-    if (!reduceMotion) {
-      try {
-        navigator.vibrate?.(8);
-      } catch {
-        /* no haptics */
-      }
-    }
+    // The lift (fn-feel): the shared tick; the clip shows it as LIFTED while it is carried.
+    feel('lift');
     setDrag({ key: s.key, dx: 0, fromIdx: s.fromIdx, overIdx: s.fromIdx, width: s.slots[s.fromIdx]?.width ?? 0 });
   };
   function onMove(ev: PointerEvent) {
@@ -535,7 +539,10 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     }
     const content = dx + ((scroller?.scrollLeft ?? 0) - s.startScroll);
     s.moved = s.moved || Math.abs(dx) > 4;
-    s.overIdx = dropIndex(s.slots, s.fromIdx, content);
+    const over = dropIndex(s.slots, s.fromIdx, content);
+    // The gap moved to another slot (fn-feel's snap): one tick per slot, not per pointer move.
+    if (over !== s.overIdx) feel('snap');
+    s.overIdx = over;
     setDrag({ key: s.key, dx: content, fromIdx: s.fromIdx, overIdx: s.overIdx, width: s.slots[s.fromIdx]?.width ?? 0 });
   }
   function onUp(ev: PointerEvent) {

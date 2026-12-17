@@ -1,6 +1,8 @@
 // Pointer policy (mobile.md §5.3, §5.7): one place for every touch/pen/mouse threshold, so balloons,
 // mark-up, the filmstrip and the canvas agree on what a tap, a drag and a long-press are.
 
+import { HAPTICS_KEY } from '../../../../services/comicVoicePrefs';
+
 /** Movement before a press becomes a drag: fingers wobble, pens are precise, mice in between. */
 export const dragSlopPx = (pointerType: string): number => (pointerType === 'touch' ? 10 : pointerType === 'pen' ? 2 : 3);
 
@@ -39,36 +41,20 @@ export const releasePointer = (el: Element | null | undefined, pointerId: number
   }
 };
 
-const prefersReducedMotion = (): boolean => {
-  try {
-    return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-};
+/**
+ * This device's copy of the Haptics preference (Preferences › Touch; fn-feel). The account's choice lives in
+ * services/comicVoicePrefs.ts (`haptics`, synced with the account) and every write of it is mirrored to HAPTICS_KEY as
+ * `'off'` (or removed when on), so a gesture handler can read it at once. The vibration itself is components/comicstudio/
+ * mobile/feedback.ts `feel()`, the one way Comic Studio vibrates.
+ */
+export { HAPTICS_KEY };
 
-export const HAPTICS_KEY = 'cs.haptics';
-
-/** The user's Haptics setting (default on). */
+/** The Haptics preference on this device (default on). */
 export const hapticsEnabled = (): boolean => {
   try {
     return window.localStorage.getItem(HAPTICS_KEY) !== 'off';
   } catch {
     return true;
-  }
-};
-
-/**
- * A short haptic tick (long-press fired, lift, snap). Android Chrome only — iOS has no web vibration
- * API, so this is a silent no-op there. Never under reduced motion or with Haptics off.
- */
-export const haptic = (ms = 8): void => {
-  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
-  if (prefersReducedMotion() || !hapticsEnabled()) return;
-  try {
-    navigator.vibrate(ms);
-  } catch {
-    /* blocked by the browser (no user activation yet) */
   }
 };
 

@@ -33,6 +33,12 @@
  *   Interaction
  *     .ds-lift               hover-capable pointers: rises 2 px with the lift shadow (studioDesign LIFT)
  *     .ds-link               the underline draws in on hover or focus
+ *   Studio feel (fn-feel; components/comicstudio/mobile/feedback.ts names the moments)
+ *     .ds-lifted             held while picked up: 4 % larger (`scale`) on the lift shadow (studioDesign LIFTED)
+ *     .ds-settle             landed (a snap, a saved edit, an undo): settles from 3 % large (`scale`; SETTLE)
+ *     .ds-develop            a fresh drawing's one glow pass: an inset ring in ART_GLOW's mix of --ds-art on its own
+ *                            ::after layer, opacity only, once (on a positioned art box; DEVELOP)
+ *     .ds-refuse             can't go further: a 3 px nudge and back (`translate`; REFUSE)
  *   Loading and live state (the only infinite animations allowed on screen)
  *     .ds-skeleton           a shimmering placeholder block (the skeleton tokens)
  *     .ds-shimmer-text       a glint sweeps across a loading label (muted ink, the glint is the ink)
@@ -146,6 +152,25 @@
 
 @keyframes ds-making-sweep {
   to { transform: translateX(100%); }
+}
+
+/* Studio feel: `scale` and `translate` (the individual properties) so an element's own inline transform (a timeline
+   clip's drag shift, a balloon's turn) composes with the moment instead of being replaced by it. */
+@keyframes ds-settle {
+  from { scale: 1.03; }
+  to { scale: none; }
+}
+
+@keyframes ds-develop-glow {
+  0% { opacity: 0; }
+  45% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes ds-refuse {
+  0%, 100% { translate: none; }
+  30% { translate: -3px 0; }
+  70% { translate: 3px 0; }
 }
 
 @keyframes ds-progress-indeterminate {
@@ -275,6 +300,40 @@
 .ds-link:hover,
 .ds-link:focus-visible {
   background-size: 100% 1px;
+}
+
+/* ---- Studio feel (fn-feel) ---- */
+/* Held: the lift is a state the surface renders while a finger or pointer carries something. */
+.ds-lifted {
+  scale: 1.04;
+  box-shadow: var(--ds-shadow-lift);
+  transition:
+    scale var(--ds-motion-fast) var(--ds-ease),
+    box-shadow var(--ds-motion-fast) var(--ds-ease);
+}
+
+.ds-settle {
+  animation: ds-settle var(--ds-motion-enter-quick) var(--ds-ease-enter) backwards;
+}
+
+/* The ring is a static inset shadow (ART_GLOW's mix: the comic's own colour inside an ART_SCOPE, the neutral well
+   outside one) on its own layer; only its opacity moves, once, over the develop's own time, so it ends with the picture.
+   The host is positioned (ImageDevelop's box, the Change card's art); the ring follows its corners. */
+.ds-develop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--ds-art) 55%, transparent),
+    inset 0 0 28px -6px color-mix(in srgb, var(--ds-art) 55%, transparent);
+  opacity: 0;
+  animation: ds-develop-glow var(--ds-motion-enter-slow) var(--ds-ease) both;
+}
+
+.ds-refuse {
+  animation: ds-refuse var(--ds-motion-medium) var(--ds-ease) both;
 }
 
 /* ---- Loading and live state ---- */
@@ -523,6 +582,9 @@
   .ds-stagger > *,
   .ds-reveal,
   .ds-disclosure[open] > :not(summary),
+  .ds-settle,
+  .ds-develop::after,
+  .ds-refuse,
   .ds-skeleton,
   .ds-live-dot::after,
   .ds-caret,
@@ -551,6 +613,12 @@
   .ds-lift,
   .ds-link,
   .ds-disclosure::details-content {
+    transition: none;
+  }
+
+  /* A lifted thing keeps its shadow (it still reads as held) and does not grow. */
+  .ds-lifted {
+    scale: none;
     transition: none;
   }
 

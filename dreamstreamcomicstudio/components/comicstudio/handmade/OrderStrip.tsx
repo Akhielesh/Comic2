@@ -10,6 +10,7 @@ import { IconButton } from '../../ds/IconButton';
 import { FOCUS_RING, MUTED, RADIUS_CONTROL } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import type { OrderItem } from './readModel';
+import { feel } from '../mobile/feedback';
 
 export interface OrderStripProps {
   items: OrderItem[];
@@ -82,7 +83,8 @@ export function OrderStrip({ items, keys, thumbOf, onMove, noPhotos }: OrderStri
     }
     dragging.current = true;
     setDrag({ key, before: indexOf(key) });
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(8);
+    // The lift (fn-feel): the shared tick, off under reduced motion, Save-Data or Haptics off.
+    feel('lift');
   };
   const clearPress = () => {
     if (press.current?.timer) clearTimeout(press.current.timer);

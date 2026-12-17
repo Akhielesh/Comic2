@@ -1,6 +1,7 @@
 // How the Director talks to this account (docs/features/simple-creation.md § Preferences): the account's voice
 // preference (Automatic, Simple, Balanced or Detailed), "Start new comics the simple way" (KID-4's SimpleStart reads
-// it; this package only stores it), typing help (KID-5's) and the finger taps that undo on the page canvas (VIS-2's). Per account: kept in this browser under the account's id (every read and write in
+// it; this package only stores it), typing help (KID-5's), the finger taps that undo on the page canvas (VIS-2's) and Haptics
+// (fn-feel's; every write mirrors it to this device's HAPTICS_KEY, which the gesture handlers read at once). Per account: kept in this browser under the account's id (every read and write in
 // try/catch: a private window or blocked storage keeps the choice for this page only) and synced to the account through
 // services/cloudSync.ts as `studios.comic`, so every device the account signs in on talks the same way.
 //
@@ -26,6 +27,11 @@ export interface ComicVoicePrefs {
    * everywhere). Absent reads as on.
    */
   fingerUndo?: boolean;
+  /**
+   * fn-feel: a light vibration for Comic Studio's moments (lift, snap, save, a page drawn) on phones that have one
+   * (components/comicstudio/mobile/feedback.ts). Absent reads as on.
+   */
+  haptics?: boolean;
 }
 
 /** Fired on window when a preference changes on this page (cloudSync pushes it; open studios re-read it). */
@@ -43,6 +49,7 @@ export const normalizeComicVoicePrefs = (raw: unknown): ComicVoicePrefs => {
   if (typeof v.startSimple === 'boolean') out.startSimple = v.startSimple;
   if (typeof v.typingHelp === 'boolean') out.typingHelp = v.typingHelp;
   if (typeof v.fingerUndo === 'boolean') out.fingerUndo = v.fingerUndo;
+  if (typeof v.haptics === 'boolean') out.haptics = v.haptics;
   return out;
 };
 
@@ -87,6 +94,22 @@ const notify = (): void => {
   }
 };
 
+/**
+ * This device's copy of Haptics, read at once by the gesture handlers (components/comicstudio/mobile/touch/
+ * pointerPolicy.ts hapticsEnabled, re-exported there): 'off', or nothing when on.
+ */
+export const HAPTICS_KEY = 'cs.haptics';
+
+const mirrorHaptics = (prefs: ComicVoicePrefs): void => {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (prefs.haptics === false) localStorage.setItem(HAPTICS_KEY, 'off');
+    else localStorage.removeItem(HAPTICS_KEY);
+  } catch {
+    /* blocked storage: the vibration keeps its default */
+  }
+};
+
 const write = (userId: string | null | undefined, prefs: ComicVoicePrefs): void => {
   const key = keyFor(userId);
   const clean = normalizeComicVoicePrefs(prefs);
@@ -100,6 +123,7 @@ const write = (userId: string | null | undefined, prefs: ComicVoicePrefs): void 
   } catch {
     /* storage full or blocked: this page still holds the choice */
   }
+  mirrorHaptics(clean);
   // Not stored: remember it against what storage still holds, so the next read keeps this page's choice.
   memory.set(key, { raw: stored ? raw : readRaw(key).raw, prefs: Object.keys(clean).length ? clean : EMPTY });
   notify();

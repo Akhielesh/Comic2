@@ -66,7 +66,8 @@ import { planText } from '../lettering/svgMarkup';
 import { deleteLinesOps, duplicateLineOps, findLineRef, keepDrawnSizeOps, keptSizes, lockOps, outlineFractions, textEditOps, zOrderOps } from '../lettering/styleOps';
 import { useZoom } from '../mobile/touch/TouchCanvas';
 import { useGestureArbiter } from '../mobile/touch/GestureArbiter';
-import { haptic, longPressMs } from '../mobile/touch/pointerPolicy';
+import { longPressMs } from '../mobile/touch/pointerPolicy';
+import { feel, momentClass } from '../mobile/feedback';
 import { LETTERING, pageAspectOf } from './balloonGeometry';
 import { LINE_KIND_LABEL, castName } from './boardModel';
 import { cx } from './ui';
@@ -210,6 +211,8 @@ interface DragState {
   /** Height drags: the minimum height the release commits, and the text's own height (the least the drag goes to). */
   minH?: number;
   natural?: number;
+  /** Move drags: the outline is on a snap guide now (the snap tick plays once as it catches). */
+  snapped?: boolean;
 }
 
 /**
@@ -664,7 +667,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         // gesture: a heavy re-render that held the finger's first moves past the long-press time (the menu
         // opened instead of the drag) and a sheet rising under the finger that was dragging.
         setLifted(id);
-        haptic(10);
+        feel('lift');
       }, LIFT_MS);
     }
     // Long-press (still finger) on a balloon: its action menu. Never edits.
@@ -681,7 +684,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
           const at = { x: st.origin.x, y: st.origin.y };
           finish(false);
           select(id);
-          haptic(8);
+          feel('lift');
           menuAt.current = Date.now();
           // The finger is still down: the click its release makes must not land on the menu's scrim.
           swallowNextClick();
@@ -725,8 +728,15 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
           const s = computeSnap({ ...o, x: o.x + dx, y: o.y + dy }, targets, { x: SNAP_PX / st.rect.w, y: SNAP_PX / st.rect.h });
           dx += s.dx;
           dy += s.dy;
+          // The snap moment (fn-feel): one tick as the outline catches a guide, not one per move while it holds.
+          const caught = s.guides.length > 0;
+          if (caught && !st.snapped) feel('snap');
+          st.snapped = caught;
           setGuides(s.guides);
-        } else setGuides([]);
+        } else {
+          st.snapped = false;
+          setGuides([]);
+        }
         let lox = -Infinity;
         let hix = Infinity;
         let loy = -Infinity;
@@ -812,6 +822,8 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         else changes.push({ id: lineId, patch: { w: b.w, pinned: true } });
       }
       commitMany(changes, mode === 'move' ? (changes.length > 1 ? 'Move balloons' : 'Move balloon') : mode === 'tail' ? 'Aim tail' : 'Resize balloon', mode === 'width' ? 'resize' : mode);
+      // A free edit saved (fn-feel's commit): the tick as the balloon is put down.
+      if (changes.length) feel('commit');
       // A lifted (unselected) balloon becomes the selection once it is put down.
       if (touch && mode === 'move' && !wasSelected) select(id);
     };
@@ -1157,7 +1169,8 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
                 // selection sits on the art, so it is the spark (SPARK_RING_ON_ART), dashed; keyboard focus stays the ink.
                 sel && 'touch-none outline-dashed outline-2 outline-offset-2 outline-[color:var(--ds-spark)]',
                 'focus-visible:outline-dashed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-accent)]',
-                lifted === id && 'scale-[1.04] shadow-[0_10px_30px_rgba(0,0,0,0.35)] motion-reduce:scale-100'
+                // Held (fn-feel's lift): the one LIFTED state every picked-up thing shares (shadow only under reduced motion).
+                lifted === id && momentClass('lift')
               )}
               style={{
                 left: `${o.x * 100}%`,
