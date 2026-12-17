@@ -590,11 +590,11 @@ export const visionSystemPrompt = (doc: ComicDoc, tag: string, v2 = false): stri
 };
 
 /**
- * VIS-3, item 2, only for a fix of pinned spots: the guide marks it was given (red circles with numbers, the person's
- * rough doodles) must never show in the drawing.
+ * VIS-3, item 2, only for a fix of pinned spots (and, VIS-4, a drawing made from a POSE GUIDE): the guide marks it was
+ * given (red circles with numbers, the person's rough doodles, a stick figure) must never show in the drawing.
  */
 export const GUIDE_MARKS_RUBRIC =
-  'This page was fixed from guide pictures: also report stray guide lines or scribbles visible, a rough sketch copied into the art, or red circles or numbers left in it (e.g. "Panel 2: stray guide lines").';
+  'This page was drawn from guide pictures: also report stray guide lines or scribbles visible, a stick figure or a rough sketch copied into the art, or red circles or numbers left in it (e.g. "Panel 2: stray guide lines").';
 
 /** The check's system prompt with GUIDE_MARKS_RUBRIC at the end of item 2 (issues). */
 export const withGuideMarks = (system: string): string => system.replace('\n3. extraOrMissingCharacters', ` ${GUIDE_MARKS_RUBRIC}\n3. extraOrMissingCharacters`);

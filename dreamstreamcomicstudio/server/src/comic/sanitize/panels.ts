@@ -524,7 +524,7 @@ const panelOf = (doc: ComicDoc, page: Page, raw: unknown, ctx: SanitizeCtx): Pan
   }
   if (raw.frame !== undefined && raw.frame !== null) panel.frame = frameOf(doc, page, raw.frame, ctx);
   if (raw.direction !== undefined && raw.direction !== null) {
-    const direction = sanitizeDirection(raw.direction, doc, ctx);
+    const direction = sanitizeDirection(raw.direction, doc, ctx, page);
     if (direction) panel.direction = direction;
   }
   return panel;

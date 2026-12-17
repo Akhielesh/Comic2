@@ -227,7 +227,8 @@ import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
 import { scopePanelCheck } from '../../../shared/comic/panelFix.js';
 import { changeCardOf } from '../../../shared/comic/direct/pictures.js';
 import { panelizeAfterLetter } from './panelize/server.js';
-import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH, SPOTS_REFERENCE_PATH } from './prompts.js';
+import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, pageLayoutBoxes, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH, POSE_REFERENCE_PREFIX, SPOTS_REFERENCE_PATH } from './prompts.js';
+import { boxOnCrop, renderPoseGuide } from './direct/poseGuide.js';
 import { InflightJobs, findJobHashAsset, findSpecHashVersion, jobHashOf, reusedLabel } from './reuse.js';
 import { checkRenderSafety, mergeRenderVerdicts, onRenderVerdict, screenUploadPreview, takePageCheckSlot, takeRenderSafetyFollowups } from './safety/index.js';
 import { estimateTextCostUsd, resolveTextRoute } from './textModels.js';
@@ -2854,6 +2855,9 @@ interface CompileOpts {
   styleSamples?: boolean;
   /** A route's reference cap that would have cut a drawing: compile again within it (imageClient ReferenceCapError). */
   refCap?: number;
+  /** VIS-4: POSE GUIDE images go (compileOpts, COMIC_DRAW_GUIDES); false compiles without them (a figure could not be
+   *  drawn; prepare() recompiles once). */
+  poseGuides?: boolean;
 }
 
 // ── Generated references (pro plan §4.4; prepare() makes them, never stored) ──
@@ -3189,9 +3193,14 @@ class RenderRun {
       ...(opts.board === false ? { board: false as const } : {}),
       ...(this.p5.storyFixes ? { storyFixes: true } : {}),
       ...(styleSamplesOn(this.ctx.caps) ? { styleSamples: true } : {}),
-      ...(opts.refCap !== undefined ? { refCap: opts.refCap } : {})
+      ...(opts.refCap !== undefined ? { refCap: opts.refCap } : {}),
+      // VIS-4: pose figures and drawings go as POSE GUIDE images only where COMIC_DRAW_GUIDES is on for this person.
+      ...(drawGuidesOn(this.ctx.caps) && opts.poseGuides !== false ? { poseGuides: true } : {})
     };
   }
+
+  /** VIS-4: jobs that sent a POSE GUIDE (their page check also looks for the figure's lines left in the art). */
+  private readonly posedJobs = new WeakSet<ImageJob>();
 
   /** Waiters for a serial turn give up on cancel (removed when the run ends: no listener build-up per session). */
   private readonly onAbort = () => this.wakeTurns();
@@ -3651,7 +3660,8 @@ class RenderRun {
       ...(region ? { region } : {}),
       ...(region && action.regionShape === 'ellipse' ? { regionShape: 'ellipse' as const } : {}),
       ...(panelCrop ? {
-        panelCrop, singleRequest: true, assertCurrent,
+        // VIS-4: the panel's box rides along so its POSE GUIDE is drawn where the panel sits on the crop.
+        panelCrop, ...(panelBox ? { panelBox } : {}), singleRequest: true, assertCurrent,
         extraMeta: (doc: ComicDoc): Partial<VersionMeta> => {
           const current = findPage(doc, p.id)!;
           const qc = current.render.qc;
@@ -5054,7 +5064,7 @@ class RenderRun {
             // Same hand (STY-3): the stored art measured against the drawings ($0) before the check that reads it.
             const styleFit = job.handmadeFit ? undefined : await measurePageFit(ctx, ctx.session.doc, dataUrl);
             const fits = job.handmadeFit ? { handmadeFit: job.handmadeFit } : styleFit ? { styleFit } : {};
-            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: { ...job.panelCheck, path: asset.path } } : {}), ...(job.pins ? { guided: true } : {}) });
+            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: { ...job.panelCheck, path: asset.path } } : {}), ...(job.pins ? { guided: true } : {}), ...(this.posedJobs.has(job) ? { posed: true } : {}) });
           })().finally(() => (qcMs = Date.now() - startedAt)),
           capped ? undefined : imageCheck()
         ]);
@@ -5216,18 +5226,23 @@ class RenderRun {
     let guide: LayoutGuideImage | null = null;
     // Ship 2: a `__board__` reference that could not be made is compiled out (never worth failing a paid job).
     let boardOff = false;
+    // VIS-4: a POSE GUIDE that could not be drawn compiles every pose guide out (the pose words still go).
+    let posesOff = false;
     // The compilers apply the safe take (SAFE TAKE line + softened actions) and the rating ceiling themselves.
     const compileWith = (doc: ComicDoc) =>
-      this.onLockedModel(job, job.compile(doc, { ...opts, ...(guideOn ? { layoutGuide: true } : {}), ...(guideOn && cells ? { cells } : {}), ...(boardOff ? { board: false as const } : {}) }));
+      this.onLockedModel(job, job.compile(doc, { ...opts, ...(guideOn ? { layoutGuide: true } : {}), ...(guideOn && cells ? { cells } : {}), ...(boardOff ? { board: false as const } : {}), ...(posesOff ? { poseGuides: false } : {}) }));
     let regionDataUrl: string | undefined;
     let result: { compiled: CompiledImageJob; references: ImageReference[]; attached: string[] } | null = null;
     let lazyChecked = false;
     // Your drawings lead: how many of the person's drawings this job meant to send, and how many could not be loaded.
     let samplesWanted = -1;
     let samplesLost = 0;
+    // VIS-4: how many POSE GUIDEs this job meant to send (the first compile's count; drops are stated on the take).
+    let posesWanted = -1;
     for (let pass = 0; pass < 4 && !result; pass += 1) {
       let compiled = compileWith(missing.size ? withoutAssets(sourceDoc(), missing) : sourceDoc());
       if (samplesWanted < 0) samplesWanted = compiled.references.filter((r) => r.sample).length;
+      if (posesWanted < 0) posesWanted = (compiled as { posesWanted?: number }).posesWanted ?? 0;
       if (cells && !compiled.references.some((r) => r.path === LAYOUT_REFERENCE_PATH)) {
         // No slot left for the guide (a route's reference cap): the page is drawn from its row sentence instead.
         cells = null;
@@ -5303,6 +5318,21 @@ class RenderRun {
           }
           throw new StudioError('NOT_FOUND', `Couldn't prepare ${job.label.toLowerCase()} to draw — nothing was charged. Try again in a moment.`, { status: 404 });
         }
+        if (ref.path.startsWith(POSE_REFERENCE_PREFIX)) {
+          // VIS-4: the person's pose figure, drawn black on white at their panel's place (the page, or the crop).
+          const made = await this.poseGuideImage(job, ref.path, docAtCompile, compiled.aspect, cells).catch((err: unknown) => {
+            logger.warn('comic_pose_guide_failed', { projectId: this.ctx.projectId, message: String((err as Error)?.message || err) });
+            return null;
+          });
+          if (made) {
+            references.push({ label: ref.label, dataUrl: made.dataUrl });
+            attached.push(`${ref.path}:${made.key}`);
+            continue;
+          }
+          posesOff = true;
+          dropped = true;
+          break;
+        }
         if (ref.path === SPOTS_REFERENCE_PATH) {
           if (!job.pins?.spots.length || !this.ctx.assets.outlineSpots) continue;
           // Pinned spots are in page coordinates, numbered on the whole page like `__region__`: Image 1 for an edit, the
@@ -5371,12 +5401,21 @@ class RenderRun {
       if (samplesLost > 0) samplesNote = drawingsLostLine(job.label, samplesLost, sent);
     }
     const jobHash = jobHashOf({ specId: compiled.spec.id, resolution: compiled.resolution, aspect: compiled.aspect, prompt: compiled.prompt, referencePaths: attached });
+    // VIS-4: what went of the pose guides (counts only); a take that carried the person's picks says it on its card.
+    const posesSent = references.filter((r) => /^POSE GUIDE\b/.test(r.label)).length;
+    if (posesSent) this.posedJobs.add(job);
+    if (posesWanted > 0) logger.info('comic_pose_guides', { projectId: this.ctx.projectId, kind: job.kind, wanted: posesWanted, sent: posesSent });
+    const meta = this.versionMeta(job, compiled, docAtCompile, attached, jobHash);
+    if (posesWanted > 0 && meta.change) {
+      const dropped = Math.max(0, posesWanted - posesSent);
+      meta.change = { ...meta.change, guidesSent: (meta.change.guidesSent ?? 0) + posesSent, ...(dropped || meta.change.guidesDropped ? { guidesDropped: (meta.change.guidesDropped ?? 0) + dropped } : {}) };
+    }
     return {
       compiled,
       references,
       docAtCompile,
       jobHash,
-      meta: this.versionMeta(job, compiled, docAtCompile, attached, jobHash),
+      meta,
       ...(samplesNote ? { samplesNote } : {}),
       ...(cells && guide ? { cells } : {})
     };
@@ -5400,6 +5439,29 @@ class RenderRun {
       }
     }
     return this.ctx.assets.loadDataUrl(path);
+  }
+
+  /**
+   * VIS-4: the POSE GUIDE for `__pose__:<panelId>:<castId>`: the person's figure at their panel's place on a canvas the
+   * shape of the job's picture — the panel's box on the page (the cells on a cells page) for a page job, the panel on
+   * its crop for a panel redraw. Null when the figure or the panel is gone (the job recompiles without pose guides).
+   */
+  private async poseGuideImage(job: ImageJob, path: string, doc: ComicDoc, aspect: AspectRatio, cells: readonly Cell[] | null): Promise<{ dataUrl: string; key: string } | null> {
+    const [panelId, castId] = path.slice(POSE_REFERENCE_PREFIX.length).split(':');
+    const page = job.target.kind === 'page' ? findPage(doc, job.target.id) : undefined;
+    const at = page ? page.panels.findIndex((p) => p.id === panelId) : -1;
+    const guide = at >= 0 ? page!.panels[at].direction?.cast?.[castId]?.poseGuide : undefined;
+    if (!page || !guide?.j) return null;
+    let box: Box | undefined;
+    if (job.kind === 'panel' || job.panelCrop) {
+      if (!job.panelBox || !job.panelCrop) return null;
+      box = boxOnCrop(job.panelBox, job.panelCrop);
+    } else {
+      box = cells && cells.length === page.panels.length ? cells[at]?.box : pageLayoutBoxes(doc, page)[at];
+    }
+    if (!box) return null;
+    const dataUrl = await renderPoseGuide(guide, aspect, box);
+    return dataUrl ? { dataUrl, key: hashString(JSON.stringify([guide.j, guide.facing, box, aspect])) } : null;
   }
 
   /**
@@ -5782,7 +5844,9 @@ export async function letterPage(
    */
   /** guided (VIS-3): the drawing was a fix of pinned spots (numbered circles, maybe doodles): a directed check that also
    *  looks for stray guide lines, circles or numbers left in the art (owner decision 15: its quote carried it). */
-  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string; picks?: string[] }; undoLabel?: string; guided?: boolean } = {}
+  /** posed (VIS-4): the drawing was made from a POSE GUIDE (a stick figure or the person's pose drawing): the same check
+   *  also looks for the figure's lines left in the art (a few prompt words; it never switches to the longer check). */
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string; picks?: string[] }; undoLabel?: string; guided?: boolean; posed?: boolean } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
@@ -5832,7 +5896,7 @@ export async function letterPage(
         llm: billedLlm(ctx, { stage: 'qc', operation: 'comic.text.vision', tracker }),
         signal,
         ...qcV2,
-        ...(guided ? { guided: true } : {}),
+        ...(guided || opts.posed === true ? { guided: true } : {}),
         ...(handmadeCheck ? { handmade: handmadeCheck } : {}),
         ...(styleCheck ? { style: styleCheck } : {})
       });
@@ -6963,7 +7027,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             // Ship 2 (pro plan §5.3): the panel's direction (lens, staging, off-panel voices), normalized; text through
             // safeText (softened in safe mode); null — or nothing valid left — clears it (null travels on the wire, so
             // client and server clear it alike). A frame never moves through `panel` (page_frames carries its lettering).
-            direction: (v) => (v === null ? null : sanitizeDirection(v, { cast: [...castIds].map((cid) => ({ id: cid }) as Character) }, sanitizeCtx ?? defaultSanitizeCtx(doc)) ?? null),
+            direction: (v) => (v === null ? null : sanitizeDirection(v, { cast: [...castIds].map((cid) => ({ id: cid }) as Character) }, sanitizeCtx ?? defaultSanitizeCtx(doc), p) ?? null),
             // VIS-1: what the person set by hand in the Panel sheet (only camera / mood / people, only true); null or an
             // empty set clears it. Never hashed, never published (docs/features/direct.md).
             userSet: clearable((v) => panelUserSetOf(v) ?? CLEAR)
