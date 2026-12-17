@@ -2,7 +2,7 @@
 // chat forward, closes its host and keeps a message the studio could not take in the message box; the device frames are
 // previews (no Full screen, and paging one never moves the owner's own place). Synthetic comic and notes only.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { StudioController } from '../types';
 import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus';
@@ -14,6 +14,12 @@ import { DEMO_NOTES } from './reviewDemo';
 import { REVIEW_FAILED } from './reviewModel';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-review-test' } }) }));
+
+// Fix panel N opens the Panel sheet, a lazy chunk: load it first, so the wait below is for the sheet opening, not for a
+// cold module transform on a loaded machine.
+beforeAll(async () => {
+  await import('../layout/direct/DirectPanel');
+});
 
 const realMatchMedia = window.matchMedia;
 beforeEach(() => {
