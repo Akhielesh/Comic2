@@ -49,7 +49,13 @@ import { formatElapsed, jobModel } from '../../board/boardModel';
 import { isStuck, SLOW_FACTOR, studioRefresh } from '../../board/ui';
 import type { StudioController } from '../../types';
 import { cx } from '../ui';
+import { feel } from '../../mobile/feedback';
 import { failureCaption, failureFacts, failureReason, formatFailedAt } from './failure';
+
+/** fn-feel's `ready` when a fresh picture develops in a chat tile (throttled: a batch buzzes once). */
+const tileReady = (): void => {
+  feel('ready');
+};
 
 /** Renders that finished this recently "develop" in; older ones show statically. */
 const DEVELOP_WINDOW_MS = 15_000;
@@ -436,7 +442,14 @@ export const RenderThumb: React.FC<RenderThumbProps> = ({
     // a redraw landing in this same tile (the old picture stays up while it draws) mounts a fresh gate and develops,
     // while a re-signed url for the same file (path unchanged) keeps the picture on screen (MO-1 #4, risk h).
     body = (
-      <ImageDevelop key={render?.asset?.path || url.split(/[?#]/)[0]} active={isFreshRender(render)} className="h-full w-full" rounded="rounded-none">
+      <ImageDevelop
+        key={render?.asset?.path || url.split(/[?#]/)[0]}
+        active={isFreshRender(render)}
+        once={render?.asset?.path ? `tile:${render.asset.path}` : undefined}
+        onDevelop={tileReady}
+        className="h-full w-full"
+        rounded="rounded-none"
+      >
         <img
           src={url}
           srcSet={srcSet}

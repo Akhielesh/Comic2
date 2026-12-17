@@ -38,6 +38,7 @@ import { GhostButton, useClickGuard } from '../../board/ui';
 import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
 import { SafetyVeil } from '../../safety/SafetyVeil';
 import { BeforeAfter } from './BeforeAfter';
+import { useMomentOnce } from '../../mobile/feedback';
 
 // ── Which take the card speaks for ───────────────────────────────────────────
 
@@ -106,6 +107,9 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const directed = sanitizePicks(r.change?.picks).length > 0;
   const usd = useMemo(() => panelJobUsd(doc, { byok, ...(prices ? { prices } : {}) }, directed), [doc, byok, prices, directed]);
   const followed = followedLine(followedItemsOf(r.change));
+  // The take landed (fn-feel's `ready`): once per take in this visit, the new take's picture gets the one glow pass (never
+  // the card, which holds a price and Try another) and, on Android, 10-30-10.
+  const ready = useMomentOnce('ready', r.asset?.path ? `${doc.id}:${r.asset.path}` : null);
   if (!panel || !r.asset?.path || !r.parentPath) return null;
   const after = r.asset.path;
   const before = r.parentPath;
@@ -168,7 +172,16 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
         {spent && <span className={cn('font-normal tabular-nums', MUTED)}> · {spent}</span>}
       </p>
       <SafetyVeil asset={veilAsset} rating={rating}>
-        <BeforeAfter beforeUrl={studio.urlFor(before, { width: 640 })} afterUrl={studio.urlFor(after, { width: 640 })} box={box} imgAspect={imgAspect} label={label} phone={phone} kid={kid} />
+        <BeforeAfter
+          beforeUrl={studio.urlFor(before, { width: 640 })}
+          afterUrl={studio.urlFor(after, { width: 640 })}
+          box={box}
+          imgAspect={imgAspect}
+          label={label}
+          phone={phone}
+          kid={kid}
+          {...(ready ? { afterClassName: ready } : {})}
+        />
       </SafetyVeil>
       {followed && (
         <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-followed">

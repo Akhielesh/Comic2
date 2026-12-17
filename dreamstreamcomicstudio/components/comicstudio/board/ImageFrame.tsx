@@ -27,6 +27,7 @@ import { TimelineDialog } from '../timeline/ui';
 import { isFreshRender } from './boardModel';
 import { FOCUS_RING, OVERLINE, TONE_CHIP_ON_ART } from '../../chat/studioDesign';
 import { GhostButton, cx } from './ui';
+import { feel } from '../mobile/feedback';
 
 // ── Variant sources (contract §13.4) ─────────────────────────────────────────
 
@@ -73,6 +74,11 @@ export const frameSources = (urlFor: UrlFor, asset: AssetRef | null | undefined,
     ...(variantUrl && pick.w ? { srcSet: `${variantUrl} ${pick.w}w`, sizes: opts.sizes ?? `${cssW}px` } : {}),
     heavy
   };
+};
+
+/** fn-feel's `ready` when a sheet, style board or cover just drawn develops in (throttled with every other arrival). */
+const frameReady = (): void => {
+  feel('ready');
 };
 
 // ── Frame ────────────────────────────────────────────────────────────────────
@@ -160,7 +166,14 @@ export const ImageFrame: React.FC<ImageFrameProps> = ({
   ) : null;
   let body: React.ReactNode = showImage ? (
     <div className="absolute inset-0">
-      <ImageDevelop key={asset?.path || url} active={isFreshRender(render)} className="h-full w-full" rounded="rounded-none">
+      <ImageDevelop
+        key={asset?.path || url}
+        active={isFreshRender(render)}
+        once={asset?.path ? `frame:${asset.path}` : undefined}
+        onDevelop={frameReady}
+        className="h-full w-full"
+        rounded="rounded-none"
+      >
         {img}
       </ImageDevelop>
       {onArt}

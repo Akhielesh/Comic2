@@ -70,9 +70,11 @@ export interface BeforeAfterProps {
   /** One frame with a slider (phones) instead of side by side. */
   phone: boolean;
   kid?: boolean;
+  /** On the new take's picture only (the Change card's `ready` glow, fn-feel). */
+  afterClassName?: string;
 }
 
-export const BeforeAfter: React.FC<BeforeAfterProps> = ({ beforeUrl, afterUrl, box, imgAspect, label, phone, kid }) => {
+export const BeforeAfter: React.FC<BeforeAfterProps> = ({ beforeUrl, afterUrl, box, imgAspect, label, phone, kid, afterClassName }) => {
   const sliderId = useId();
   const [pct, setPct] = useState(50);
   const [blink, setBlink] = useState(false);
@@ -100,7 +102,7 @@ export const BeforeAfter: React.FC<BeforeAfterProps> = ({ beforeUrl, afterUrl, b
   }, []);
 
   const before = <PanelCrop url={beforeUrl} box={box} imgAspect={imgAspect} alt={`${label} before`} />;
-  const after = <PanelCrop url={afterUrl} box={box} imgAspect={imgAspect} alt={`${label} after`} />;
+  const after = <PanelCrop url={afterUrl} box={box} imgAspect={imgAspect} alt={`${label} after`} className={afterClassName} />;
   const single = (which: 'before' | 'after') => (
     <figure className="m-0 flex min-w-0 flex-col gap-1" data-testid={`before-after-${which}`}>
       {which === 'before' ? before : after}
