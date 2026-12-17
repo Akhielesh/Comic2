@@ -14,6 +14,9 @@
 //  - `will-change: transform` only while a gesture is live (removed 150 ms after), so vector
 //    lettering re-rasterises crisply at the zoomed scale.
 //  - Palm rejection: while a pen is down (or just lifted), single touches are ignored.
+//  - Finger taps (VIS-2, `onFingerTap`): two fingers tapped together (down and up within 350 ms, no finger moving past
+//    the touch slop, nothing preempted) report 2, three report 3; the page editor undoes and redoes with them when
+//    "Tap with two fingers to undo" is on in Preferences. The zoom stays exactly where it was.
 // Children read `useZoom().scale` to keep handles a constant size on screen; pans do not re-render them.
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -56,12 +59,16 @@ export interface TouchCanvasProps {
   className?: string;
   /** Accessible name of the canvas (default "Zoomable page"). */
   label?: string;
+  /** VIS-2: a quick tap of two or three fingers together (the editor's undo and redo). Absent: no finger taps. */
+  onFingerTap?(fingers: 2 | 3): void;
 }
 
 const UNZOOMED: ZoomState = { scale: 1 };
 const EDGE_TURN_PX = 56;
 const WILL_CHANGE_LINGER_MS = 150;
 const SETTLE_MS = 220;
+/** A finger tap: every finger lands within this of the first and all lift within it of the first landing. */
+export const FINGER_TAP_MS = 350;
 
 
 export const TouchCanvas: React.FC<TouchCanvasProps> = ({
@@ -78,7 +85,8 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
   controls = false,
   suspendOneFinger = false,
   className,
-  label = 'Zoomable page'
+  label = 'Zoomable page',
+  onFingerTap
 }) => {
   const ff = useFormFactor();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -89,8 +97,8 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
   const limits = useMemo(() => ({ min: Math.max(0.25, minScale), max: Math.max(minScale, maxScale) }), [minScale, maxScale]);
 
   // Latest props for the native listeners.
-  const opts = useRef({ oneFingerPan, onZoomChange, onEdgeOverscroll, doubleTapScale, wheel, suspendOneFinger, limits, reducedMotion: ff.reducedMotion, disabled });
-  opts.current = { oneFingerPan, onZoomChange, onEdgeOverscroll, doubleTapScale, wheel, suspendOneFinger, limits, reducedMotion: ff.reducedMotion, disabled };
+  const opts = useRef({ oneFingerPan, onZoomChange, onEdgeOverscroll, doubleTapScale, wheel, suspendOneFinger, limits, reducedMotion: ff.reducedMotion, disabled, onFingerTap });
+  opts.current = { oneFingerPan, onZoomChange, onEdgeOverscroll, doubleTapScale, wheel, suspendOneFinger, limits, reducedMotion: ff.reducedMotion, disabled, onFingerTap };
 
   const lingerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -159,6 +167,9 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
     let panning: { token: number } | null = null;
     let lastTap: Tap | null = null;
     let windowBound = false;
+    // A finger tap in the making: when the first finger landed, where each finger landed, how many, and the zoom to
+    // keep. `off` once anything rules it out (a finger moved, one landed late, a drag was preempted, too slow).
+    let fingers: { firstAt: number; starts: Map<number, Pt>; count: number; state: ZoomXY; off: boolean } | null = null;
 
     const local = (e: PointerEvent): Pt => {
       const r = root.getBoundingClientRect();
@@ -183,9 +194,16 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
       }
       pointers.set(e.pointerId, local(e));
       bindWindow();
+      const now = Date.now();
+      if (pointers.size === 1) fingers = { firstAt: now, starts: new Map([[e.pointerId, local(e)]]), count: 1, state: { ...z.current }, off: e.pointerType !== 'touch' };
+      else if (fingers) {
+        fingers.starts.set(e.pointerId, local(e));
+        fingers.count = Math.max(fingers.count, pointers.size);
+        if (e.pointerType !== 'touch' || now - fingers.firstAt > FINGER_TAP_MS || pointers.size > 3) fingers.off = true;
+      }
       if (pointers.size === 2) {
         // Second finger: whoever owns the gesture (balloon drag, mark-up) is cancelled; pinch takes over.
-        arbiter.preempt('pinch');
+        if (arbiter.preempt('pinch') && fingers) fingers.off = true;
         stopPan();
         candidate = null;
         const pair = two();
@@ -199,6 +217,11 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
     const onMove = (e: PointerEvent) => {
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, local(e));
+      const from = fingers?.starts.get(e.pointerId);
+      if (fingers && from) {
+        const p = local(e);
+        if (exceedsSlop(p.x - from.x, p.y - from.y, 'touch')) fingers.off = true;
+      }
       if (pinchStart) {
         const pair = two();
         if (!pair) return;
@@ -258,7 +281,17 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
         } else lastTap = tap;
       }
       if (candidate?.id === e.pointerId) candidate = null;
-      if (!pointers.size) unbindWindow();
+      if (!pointers.size) {
+        unbindWindow();
+        // Every finger is up: two or three that landed and lifted together, without moving, are a finger tap.
+        const f = fingers;
+        fingers = null;
+        const tap = opts.current.onFingerTap;
+        if (tap && f && !f.off && !cancelled && (f.count === 2 || f.count === 3) && Date.now() - f.firstAt <= FINGER_TAP_MS) {
+          commit(f.state, false);
+          tap(f.count);
+        }
+      }
     };
 
     const bindWindow = () => {

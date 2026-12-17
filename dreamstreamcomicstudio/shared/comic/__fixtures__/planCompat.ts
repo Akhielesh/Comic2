@@ -55,9 +55,9 @@ const plannedDoc = (): ComicDoc => {
   return doc;
 };
 
-/** This fixture represents a stored Ship 2 render from before prompt-context tracking existed. */
+/** This fixture represents a stored Ship 2 render from before prompt-context tracking (and VIS-1's page-wide record) existed. */
 const legacyPartsOf = (doc: ComicDoc, page: Page) => {
-  const { context: _context, ...parts } = partsOf(doc, page);
+  const { context: _context, page: _page, sheets: _sheets, ...parts } = partsOf(doc, page);
   return parts;
 };
 

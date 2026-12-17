@@ -41,6 +41,8 @@ import {
 import { MAX_INPUT_PIXELS, MAX_REGION_PASTE_PIXELS, MAX_SOURCE_EDGE, SHARP_INPUT, withSharpSlot } from './imageMeasure.js';
 import { sniffImageType } from '../services/sharpGuard.js';
 import { fitToAspect as deriveFitToAspect } from './derive.js';
+import { editionFolder, spareEditionArtwork } from './originals/protectedKeys.js';
+import { STORAGE_OP_TIMEOUT_MS, withTimeout } from './storageTimeout.js';
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
@@ -64,7 +66,6 @@ const SIGNED_URL_MIN_REMAINING_MS = 10 * 60_000;
 const SIGNED_URL_CACHE_MAX = 4000;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 45_000;
-const STORAGE_OP_TIMEOUT_MS = 30_000;
 export const DATA_URL_CACHE_MAX_ENTRIES = 48;
 export const DATA_URL_CACHE_MAX_BYTES = 96 * 1024 * 1024;
 const PREVIEW_CACHE_MAX_ENTRIES = 96;
@@ -272,20 +273,6 @@ const mimeFromPath = (path: string): string => {
   if (ext === 'gif') return 'image/gif';
   if (ext === 'avif') return 'image/avif';
   return 'image/webp';
-};
-
-const withTimeout = async <T>(work: PromiseLike<T>, ms: number, label: string): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      Promise.resolve(work),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Object.assign(new Error(`${label} timed out after ${ms}ms`), { timeout: true })), ms);
-      })
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
 };
 
 const errStatus = (err: unknown): number =>
@@ -1043,10 +1030,12 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
   };
 
   const removeObjects: StorageOps['removeObjects'] = async (paths) => {
+    // A Studio Original's artwork (pub/<edition key>/) is never removed, and nothing under pub/ is while the editions
+    // can't be read (originals/protectedKeys.ts). Everything else still goes.
+    const spared = await spareEditionArtwork(Array.from(new Set(paths || [])).filter(isSafeStoragePath), 'remove', admin);
     const byBucket = new Map<string, string[]>();
-    const migrated = await migratedArtPaths(admin, paths);
-    for (const path of Array.from(new Set(paths || []))) {
-      if (!isSafeStoragePath(path)) continue;
+    const migrated = await migratedArtPaths(admin, spared.allowed);
+    for (const path of spared.allowed) {
       const bucket = physicalBucket(path, migrated);
       byBucket.set(bucket, [...(byBucket.get(bucket) || []), path]);
     }
@@ -1062,6 +1051,9 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
         chunk.forEach((p) => forget(bucket, p));
         await markDeleted(chunk);
       }
+    }
+    if (spared.unchecked) {
+      throw new StudioError('NOT_AVAILABLE', "Published copies couldn't be removed right now. Please try again.", { status: 503, retryable: true });
     }
     return count;
   };
@@ -1596,6 +1588,16 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     // Only a whole publication folder (pub/<22-char key>/) may be swept — never a user lane.
     if (typeof prefix !== 'string' || !/^pub\/[A-Za-z0-9]{22}\/$/.test(prefix)) {
       throw new StudioError('BAD_REQUEST', 'Only a publication folder can be removed.', { status: 400 });
+    }
+    // A Studio Original's folder has no publication row, so a caller reasoning from comic_publications can name it:
+    // it is never swept, and no folder is while the editions can't be read (originals/protectedKeys.ts).
+    const edition = await editionFolder(prefix.slice('pub/'.length, -1), admin);
+    if (edition === 'protected') {
+      logger.warn('comic_pub_delete_kept', { where: 'folder', editions: 1, unchecked: 0 });
+      return 0;
+    }
+    if (edition === 'unknown') {
+      throw new StudioError('NOT_AVAILABLE', "The published copies couldn't be removed right now.", { status: 503, retryable: true });
     }
     const bucket = publicBucket;
     const folder = prefix.slice(0, -1);

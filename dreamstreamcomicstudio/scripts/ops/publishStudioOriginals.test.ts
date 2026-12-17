@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ORIGINAL_KEYS, ORIGINAL_SLUGS, PUBLISHABLE_ORIGINAL_KEYS, isOriginalSlug } from '../../shared/comic/originals';
-import { publish } from './publishStudioOriginals.mjs';
+import { publish, restoredLine } from './publishStudioOriginals.mjs';
 
 const env = {
   ACTIONS_ID_TOKEN_REQUEST_URL: 'https://run-actions-1.actions.githubusercontent.com/idtoken',
@@ -36,14 +36,32 @@ describe('Studio Originals release', () => {
       const fetcher = vi
         .fn()
         .mockResolvedValueOnce(Response.json({ value: 'test-workflow-token' }))
-        .mockResolvedValueOnce(Response.json({ state: 'published', slug: ORIGINAL_SLUGS[key] }));
-      await expect(publish(key, env, fetcher)).resolves.toBe('https://comics.dreamstreamstudio.ai/c/' + ORIGINAL_SLUGS[key]);
+        .mockResolvedValueOnce(Response.json({ state: 'published', slug: ORIGINAL_SLUGS[key], restored: 0 }));
+      await expect(publish(key, env, fetcher)).resolves.toEqual({ url: 'https://comics.dreamstreamstudio.ai/c/' + ORIGINAL_SLUGS[key], restored: 0 });
     }
     const wrong = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ value: 'test-token' }))
-      .mockResolvedValueOnce(Response.json({ state: 'published', slug: ORIGINAL_SLUGS.tide }));
+      .mockResolvedValueOnce(Response.json({ state: 'published', slug: ORIGINAL_SLUGS.tide, restored: 0 }));
     await expect(publish('harbor', env, wrong)).rejects.toThrow('incomplete result');
+    for (const restored of [undefined, -1, 1.5, '3']) {
+      const odd = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ value: 'test-token' }))
+        .mockResolvedValueOnce(Response.json({ state: 'published', slug: ORIGINAL_SLUGS.harbor, restored }));
+      await expect(publish('harbor', env, odd)).rejects.toThrow('incomplete result');
+    }
+  });
+
+  it('prints how many missing public files each book got back', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ value: 'test-workflow-token' }))
+      .mockResolvedValueOnce(Response.json({ state: 'published', slug: ORIGINAL_SLUGS.harbor, restored: 33 }));
+    const result = await publish('harbor', env, fetcher);
+    expect(restoredLine(result)).toBe('https://comics.dreamstreamstudio.ai/c/' + ORIGINAL_SLUGS.harbor + ' (restored 33 missing files)');
+    expect(restoredLine({ url: 'https://example.test/c/x', restored: 1 })).toBe('https://example.test/c/x (restored 1 missing file)');
+    expect(restoredLine({ url: 'https://example.test/c/x', restored: 0 })).toBe('https://example.test/c/x (no files missing)');
   });
 
   it('rejects unregistered books before requesting a workflow credential', async () => {

@@ -6,7 +6,7 @@
 // six-hex fingerprint of a stable serialisation (key order never matters). Renders without parts never become stale
 // from consistency features (I8), and nothing here enters a spec hash (I1).
 
-import { findPlace, hashString, scenesOf, stableStringify, type ComicDoc, type Page, type Panel, type PanelParts, type VersionParts } from './doc.js';
+import { findPlace, hashString, pageFrameOf, scenesOf, stableStringify, type ComicDoc, type Page, type Panel, type PanelParts, type VersionParts } from './doc.js';
 import { CONSISTENCY_LIMITS } from './limits.js';
 import { pageContextHash } from './continuity.js';
 
@@ -37,11 +37,25 @@ export const panelPartsOf = (doc: Pick<ComicDoc, 'cast' | 'places'>, panel: Pane
   return out;
 };
 
+/** VersionParts.page: the page's spec inputs beyond its panels' parts (doc.ts pageFrameOf), fingerprinted. */
+export const pagePartOf = (doc: ComicDoc, page: Page): string => partHash(pageFrameOf(doc, page).rest);
+
+/** VersionParts.sheets: per cast member on the page, the sheet it is drawn from, fingerprinted (uncapped). */
+export const sheetPartsOf = (doc: ComicDoc, page: Page): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const [id, path] of Object.entries(pageFrameOf(doc, page).sheets).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) out[id] = partHash(path);
+  return out;
+};
+
 /**
  * What `page` would be drawn from now: per panel (by id), the page's continuity (with its scene), the places its panels
- * use (by id) and the props its continuity names. Capped at CONSISTENCY_LIMITS.partsKeys keys (panels first). Pure.
+ * use (by id) and the props its continuity names; for a whole doc also the page's inputs beyond its panels (`page`) and
+ * the cast's sheets (`sheets`, VIS-1). Capped at CONSISTENCY_LIMITS.partsKeys keys (panels, sheets, places, props). Pure.
  */
-export const partsOf = (doc: Pick<ComicDoc, 'cast' | 'places' | 'scenes'> & Partial<Pick<ComicDoc, 'pages'>>, page: Pick<Page, 'panels' | 'continuity'> & Partial<Pick<Page, 'id' | 'n'>>): VersionParts => {
+export const partsOf = (
+  doc: Pick<ComicDoc, 'cast' | 'places' | 'scenes'> & Partial<Pick<ComicDoc, 'pages' | 'style' | 'format'>>,
+  page: Pick<Page, 'panels' | 'continuity'> & Partial<Pick<Page, 'id' | 'n' | 'layout'>>
+): VersionParts => {
   let budget: number = CONSISTENCY_LIMITS.partsKeys;
   const out: VersionParts = {};
   if (doc.pages && page.id && page.n !== undefined) {
@@ -58,6 +72,18 @@ export const partsOf = (doc: Pick<ComicDoc, 'cast' | 'places' | 'scenes'> & Part
     budget -= 1;
   }
   if (Object.keys(panels).length) out.panels = panels;
+  // VIS-1: what the page's spec hash reads beyond the panels (a one-panel redraw makes the page current only when none
+  // of it moved: direct/redrawMeta.ts). Only for a whole doc (its style and format), which every caller that stamps has.
+  if (doc.style && doc.format) {
+    out.page = pagePartOf(doc as ComicDoc, page as Page);
+    const sheets: Record<string, string> = {};
+    for (const [id, hash] of Object.entries(sheetPartsOf(doc as ComicDoc, page as Page))) {
+      if (budget <= 0) break;
+      sheets[id] = hash;
+      budget -= 1;
+    }
+    if (Object.keys(sheets).length) out.sheets = sheets;
+  }
   const continuity = page.continuity;
   if (continuity) {
     const { by: _by, ...content } = continuity;

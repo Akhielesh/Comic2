@@ -150,6 +150,7 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
         return 'revoked' as const;
       })
     },
+    editionKeys: vi.fn(async (): Promise<ReadonlySet<string> | null> => new Set<string>()),
     now: () => Date.parse('2026-12-10T12:00:00.000Z'),
     ...over
   };
@@ -319,6 +320,53 @@ describe('purge', () => {
     // The avatar photo and the browser's uploads go too; nothing of Ada's is left at any public URL.
     expect([...buckets.get('comic-assets')!].sort()).toEqual([`${OTHER}/avatar-y.png`, 'pub/OtherKeyOtherKeyOther1/a.webp', `u/${OTHER}/p/x/img/a.webp`]);
     expect([...buckets.get('comic-private')!]).toEqual([`q/${OTHER}/proj/held.webp`]);
+  });
+
+  it('never drains a Studio Original’s folder, even if the account’s publication keys name it', async () => {
+    const EDITION = 'StudioOriginalKey00001';
+    const { deps, buckets } = makeDeps({}, { ...seed(), 'comic-assets': [...seed()['comic-assets'], `pub/${EDITION}/cover.webp`, `pub/${EDITION}/p01_w480.webp`] });
+    vi.mocked(deps.store.publicationKeys).mockResolvedValue([KEY, EDITION]);
+    vi.mocked(deps.editionKeys).mockResolvedValue(new Set([EDITION]));
+    expect(await purgeAccount(row(), deps)).toBe('purged');
+    const left = [...buckets.get('comic-assets')!];
+    expect(left).toContain(`pub/${EDITION}/cover.webp`);
+    expect(left).toContain(`pub/${EDITION}/p01_w480.webp`);
+    expect(left.some((p) => p.startsWith(`pub/${KEY}/`))).toBe(false);
+  });
+
+  it('while the Studio Originals can’t be read, drains the rest, then fails and backs off with every pub/ folder left; finishes once they can', async () => {
+    const { deps, log, buckets } = makeDeps({}, seed());
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(deps.editionKeys).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('database down'));
+    expect(await purgeAccount(row(), deps)).toBe('failed');
+    // Ada's own lanes went; her publication folder waits; nothing moved past storage.
+    expect([...buckets.get('comic-assets')!].sort()).toEqual([`${OTHER}/avatar-y.png`, `pub/${KEY}/og.png`, `pub/${KEY}/p1.webp`, 'pub/OtherKeyOtherKeyOther1/a.webp', `u/${OTHER}/p/x/img/a.webp`]);
+    // The normal failed path: the error is recorded and the account waits out a longer lease (an hour after the first
+    // failure); the lease is never just handed back for the next pass.
+    expect(log.at(-1)).toBe(
+      'progress {"last_error":"Publication folders wait: the Studio Originals could not be read","lease_until":"2026-12-10T13:00:00.000Z"}'
+    );
+    expect(log).not.toContain('progress {"lease_until":null,"last_error":null}');
+    // The sixth failure raises the stuck alert, as any failed pass does.
+    expect(await purgeAccount(row({ purge_step: 'billing', attempts: PURGE_STUCK_ATTEMPTS }), deps)).toBe('failed');
+    expect(log.at(-1)).toContain('"lease_until":"2026-12-11T12:00:00.000Z"');
+    expect(errors.mock.calls.filter(([line]) => String(line).includes('"event":"account_purge_stuck"'))).toHaveLength(1);
+    expect(log.some((l) => l.includes('"purge_step":"storage"'))).toBe(false);
+    expect(deps.auth.deleteUser).not.toHaveBeenCalled();
+    expect(await purgeAccount(row({ purge_step: 'billing', attempts: PURGE_STUCK_ATTEMPTS + 1 }), deps)).toBe('purged');
+    expect([...buckets.get('comic-assets')!].some((p) => p.startsWith(`pub/${KEY}/`))).toBe(false);
+    errors.mockRestore();
+  });
+
+  it('a pass whose budget runs out before the folders are drained only pauses, even while the Studio Originals can’t be read', async () => {
+    const many = Array.from({ length: PURGE_OBJECTS_PER_PASS + 40 }, (_, i) => `u/${ADA}/p/proj/img/p${String(i).padStart(4, '0')}.webp`);
+    const { deps, log } = makeDeps({}, { 'comic-assets': [...many, `pub/${KEY}/p1.webp`], 'comic-private': [] });
+    vi.mocked(deps.editionKeys).mockResolvedValue(null);
+    expect(await purgeAccount(row(), deps)).toBe('paused');
+    expect(log.at(-1)).toBe('progress {"lease_until":null,"last_error":null}');
+    // The next pass drains the rest, then fails on the held-back publication folder.
+    expect(await purgeAccount(row({ purge_step: 'billing', attempts: 2 }), deps)).toBe('failed');
+    expect(log.at(-1)).toContain('"last_error":"Publication folders wait: the Studio Originals could not be read"');
   });
 
   it('ends a subscription the request could not stop, before the rows that link it go; a failure is retried, never skipped', async () => {

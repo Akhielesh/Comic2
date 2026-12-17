@@ -41,6 +41,8 @@ interface PresetGridBase<T extends string> {
   scroll?: boolean;
   tileWidthPx?: number;
   aspect?: string;
+  /** Every tile's label wraps instead of cutting (PresetTile `wrapLabel`). */
+  wrapLabels?: boolean;
   className?: string;
 }
 
@@ -59,7 +61,7 @@ export interface PresetGridPressedProps<T extends string> extends PresetGridBase
 export type PresetGridProps<T extends string> = PresetGridRadioProps<T> | PresetGridPressedProps<T>;
 
 export function PresetGrid<T extends string>(props: PresetGridProps<T>) {
-  const { options, label, columns = 3, scroll = false, tileWidthPx = 128, aspect, className } = props;
+  const { options, label, columns = 3, scroll = false, tileWidthPx = 128, aspect, wrapLabels = false, className } = props;
   const semantics: PresetSemantics = props.semantics === 'pressed' ? 'pressed' : 'radio';
   const group = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
@@ -119,6 +121,7 @@ export function PresetGrid<T extends string>(props: PresetGridProps<T>) {
             aspect={aspect}
             badge={o.badge}
             checkSide={o.checkSide}
+            wrapLabel={wrapLabels}
             disabled={o.disabled}
             selected={isOn(o.value)}
             semantics={semantics}

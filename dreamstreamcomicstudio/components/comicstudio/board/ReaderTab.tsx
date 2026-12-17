@@ -29,7 +29,7 @@
 // duplicate homes (docs/design/clean-and-smooth.md, C2).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, PartyPopper, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, ListChecks, PartyPopper, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
@@ -79,6 +79,8 @@ import { GhostButton, InlineField, PrimaryButton, Segmented, Surface, SwitchRow,
 // Approve page are nobody else's download).
 const StoryboardReader = React.lazy(() => import('../confidence/StoryboardReader'));
 const OwnerPrintKeep = React.lazy(() => import('../share/OwnerPrintKeep'));
+// Review my comic (dr-eye): the free whole-comic review, its own chunk on first use.
+const ReviewScreen = React.lazy(() => import('../review/ReviewScreen'));
 // "Replay premiere" (fn-premiere): "Your comic is ready" again, loaded only when asked for.
 const PremiereLayer = React.lazy(() => import('../premiere/PremiereLayer'));
 
@@ -273,6 +275,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const voice = useVoice(studio);
   // "Read the plan": the owner's Storyboard reader (every planned page, drawn or not, in the real reader).
   const [storyboard, setStoryboard] = useState(false);
+  // "Review my comic" (dr-eye): the free review screen over the studio.
+  const [reviewing, setReviewing] = useState(false);
   // The cast Table read's sheet (TR-1): the cast, the cost and Approve; Listen opens the reader playing the recording.
   const [tableReadOpen, setTableReadOpen] = useState(false);
   /** Listen while a planned page is still to draw: the plan reader opens reading aloud, with the recording and flags. */
@@ -649,6 +653,11 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <Expand className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read full screen</span>
       </PrimaryButton>
       {planOffered && readPlanButton(dense ? 'dense' : 'wide')}
+      {drawn && (
+        <GhostButton size="sm" onClick={() => setReviewing(true)} aria-label="Review my comic" title="The studio's notes on the whole comic and how it reads on a phone, a tablet and a desktop. Free." data-action="review-comic">
+          <ListChecks className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Review</span>
+        </GhostButton>
+      )}
       {canTableRead && tableReadButton(dense ? 'dense' : 'wide')}
       {premiered && (
         <GhostButton size="sm" onClick={() => setReplay(true)} aria-label="Replay premiere" title="See “Your comic is ready” again" data-action="replay-premiere">
@@ -1017,6 +1026,11 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           <PremiereLayer doc={doc} urlFor={studio.urlFor} onRead={readPremiere} onClose={() => setReplay(false)} />
         </React.Suspense>
       )}
+      {reviewing && (
+        <React.Suspense fallback={null}>
+          <ReviewScreen studio={studio} doc={doc} onClose={() => setReviewing(false)} />
+        </React.Suspense>
+      )}
       {castTableRead && (
         <TableReadSheet
           studio={studio}
@@ -1035,6 +1049,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <React.Suspense fallback={null}>
           <StoryboardReader
             studio={studio}
+            directStudio={studio}
             doc={doc}
             language={L.slot}
             // Opened to listen (the Table read's Listen): the cast's recording plays and Flag this line is there. Plain "Read

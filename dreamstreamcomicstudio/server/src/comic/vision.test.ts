@@ -1761,3 +1761,16 @@ describe('analyzePageRender: a comic its drawings lead', () => {
     expect((long?.drift[0] ?? '').length).toBeLessThanOrEqual(160);
   });
 });
+
+describe('the framing item (a directed redraw, owner decision 15)', () => {
+  it('reads each panel\'s shot once, for panels that exist and shots it knows; the schema carries it only when asked', async () => {
+    const { readFraming, withFramingItem, framingVisionRubric, VISION_SCHEMA_V2 } = await import('./vision.js');
+    const page = { panels: [{ n: 1 }, { n: 2 }] } as never;
+    expect(readFraming({ framing: [{ panel: 2, shot: 'close_up' }, { panel: 2, shot: 'wide' }, { panel: 9, shot: 'wide' }, { panel: 1, shot: 'portrait' }] }, page)).toEqual([{ panel: 2, shot: 'close_up' }]);
+    expect(readFraming({}, page)).toEqual([]);
+    const props = (s: unknown) => Object.keys((s as { properties: Record<string, unknown> }).properties);
+    expect(props(VISION_SCHEMA_V2)).not.toContain('framing');
+    expect(props(withFramingItem(VISION_SCHEMA_V2))).toContain('framing');
+    expect(framingVisionRubric(11)).toMatch(/^11\. framing: for each panel/);
+  });
+});

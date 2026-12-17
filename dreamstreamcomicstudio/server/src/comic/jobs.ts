@@ -58,6 +58,7 @@ import {
   specHashFor,
   trashOf,
   versionsOf,
+  panelUserSetOf,
   type AspectRatio,
   type AssetRef,
   type Balloon,
@@ -138,6 +139,7 @@ import {
   coverNeedsDraw,
   foldExtraRefs,
   styleQcExtraUsd,
+  directedQcExtraUsd,
   missingSheetsFor as planMissingSheets,
   pageTargets as planPageTargets,
   quoteRenderPages,
@@ -151,6 +153,7 @@ import { comicImageCapacity, comicTextCapacity } from './generationCapacity.js';
 import { blockedPaths, nearestReadyBefore, withoutAssets } from '../../../shared/comic/sendable.js';
 import {
   HANDMADE_QC_EXTRA_USD,
+  DIRECTED_CHECK_EXTRA_USD,
   IMAGE_MODELS,
   PLATFORM_MARKUP,
   QC_USD_PER_PAGE,
@@ -210,7 +213,12 @@ import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
-import { compileFixPanel, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
+import { followedOf, type FollowedItem } from '../../../shared/comic/direct/followed.js';
+import { compileFixPanel, coversPlan, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
+import { lightLandedOps } from '../../../shared/comic/direct/light.js';
+import { inverseOps as inverseOpsOf, PAID_TAKE_UNDO_NOTE } from '../../../shared/comic/undo.js';
+import { sanitizePicks } from '../../../shared/comic/direct/vocab.js';
+import { targetedPanelIds } from './direct/userSet.js';
 import { enrichPagesQuote } from './actions/consistency.js';
 import { boardForCheck, boardImage } from './consistency/contactSheet.js';
 import { withFindings } from './consistency/findings.js';
@@ -220,6 +228,7 @@ import { pilotFirst, previousPageFor, runDrawsAnchors, scheduleRun, type RunSche
 import { cropForPanel, cropPanelContext, panelContextBox, PANEL_CROP_CONTEXT, pasteRegion, REGION_FEATHER } from './panelize/raster.js';
 import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
 import { scopePanelCheck } from '../../../shared/comic/panelFix.js';
+import { changeCardOf } from '../../../shared/comic/direct/pictures.js';
 import { panelizeAfterLetter } from './panelize/server.js';
 import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH } from './prompts.js';
 import { InflightJobs, findJobHashAsset, findSpecHashVersion, jobHashOf, reusedLabel } from './reuse.js';
@@ -249,6 +258,7 @@ import { sanitizeDirection } from './sanitize/consistency.js';
 import { sayLine, youngCreatorFor } from './voice.js';
 import { finishingCardsOf, offerFinishingFor } from './finishing.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
+import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
 import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
@@ -1152,7 +1162,9 @@ export const priceImageJobs = (
   jobs: { kind: ImageJobKind; count: number; label?: string }[],
   byok: boolean,
   prices?: PriceBook,
-  pin: RunPin = runPinOf(doc)
+  pin: RunPin = runPinOf(doc),
+  /** A directed redraw (a panel redraw that draws the person's picks): its check is the longer one (owner decision 15). */
+  directed = false
 ): SpendEstimate =>
   estimateJobs(jobs, pin.quality, {
     override: pin.imageModelOverride,
@@ -1160,8 +1172,9 @@ export const priceImageJobs = (
     ...(pin.lock ? { lock: pin.lock } : {}),
     ...(prices ? { prices } : {}),
     // A handmade book's page check reads the child's cover too, and a samples-led comic's reads the best drawing (one
-    // more image either way): every checked image says so (plan.ts styleQcExtraUsd).
-    ...(styleQcExtraUsd(doc) ? { qcExtraUsd: styleQcExtraUsd(doc) } : {})
+    // more image either way): every checked image says so (plan.ts styleQcExtraUsd). A directed redraw's check also
+    // reads the framing and acting (plan.ts directedQcExtraUsd: the client's panelJobUsd prices the same part).
+    ...(directedQcExtraUsd(doc, directed) ? { qcExtraUsd: directedQcExtraUsd(doc, directed) } : {})
   });
 
 /**
@@ -1226,7 +1239,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
   const pin = runPinOf(doc);
   // Ship 2 seams (pro plan §5.3): a panel fix prices its 'panel' jobs (actions/panelFix.ts: the locked model one tier
   // down + one check run); adding detail prices its writer pass (actions/consistency.ts). Same functions as their gates.
-  if (action.type === 'fix_panel') return priceImageJobs(doc, fixPanelJobs(doc, action), byok, prices, pin);
+  if (action.type === 'fix_panel') return priceImageJobs(doc, fixPanelJobs(doc, action), byok, prices, pin, coversPlan(action));
   if (action.type === 'enrich_pages') return enrichPagesQuote(doc, action, byok);
   if (action.type === 'render_pages') {
     const q = renderPagesQuote(doc, action, byok, pin);
@@ -2948,7 +2961,7 @@ interface ImageJob {
   /** fix_panel: the panel's verified rectangle the `__panel__` crop is made from (panelEditBounds at the start). */
   panelBox?: Box;
   /** fix_panel: the page check after the save is scoped to this panel (`parent`: the report of the drawing it replaced). */
-  panelCheck?: { n: number; parent?: QcReport };
+  panelCheck?: { n: number; parent?: QcReport; picks?: string[] };
   /** Turn the model's image into what is stored (fix_panel: paste into a copy of the page; edit_page: region paste-back). */
   finish?: (input: { drawn: string; base: () => Promise<string>; doc: ComicDoc; aspect: string }) => Promise<string | null>;
   /** The model's image can't be stored as it came: no finished image = the job fails honestly (paid, nothing changed). */
@@ -2957,6 +2970,10 @@ interface ImageJob {
   losslessSave?: boolean;
   /** Extra VersionMeta for the new version (fix_panel: the copied cuts, parts, parentPath). */
   extraMeta?: (doc: ComicDoc) => Partial<VersionMeta>;
+  /** VIS-2: the panels whose light filters this job's landing replaces (a redraw that drew their mood). */
+  lightPanelIds?: string[];
+  /** VIS-2: a directed take: its landing carries its own free Undo under this label (back to the earlier take). */
+  takeUndo?: string;
   /** Page jobs: "Redraw with my layout" — with COMIC_LAYOUT_GUIDE on, the guide is drawn from the page's frames (render_pages.followFrames). */
   followFrames?: boolean;
   /** Called once the image is stored (a scheduled run's `after` dependency with settle 'stored'). */
@@ -3207,6 +3224,37 @@ class RenderRun {
 
   private commit(ops: DocOp[], label?: string) {
     return commitAs(this.ctx, ops, 'job', label);
+  }
+
+  /**
+   * VIS-2 (docs/features/direct.md § Light filters): a fresh drawing of a page drew every panel's light, and a panel
+   * redraw that carried a mood pick drew that panel's, so their free light filters go in the same commit.
+   */
+  private lightLandedOpsFor(job: ImageJob): DocOp[] {
+    if (job.target.kind !== 'page') return [];
+    const page = findPage(this.session.doc, job.target.id);
+    if (!page) return [];
+    if (job.kind === 'page') return lightLandedOps(page);
+    return job.lightPanelIds?.length ? lightLandedOps(page, job.lightPanelIds) : [];
+  }
+
+  /**
+   * VIS-2: a directed take's own Undo: back to the earlier take for free (render_use of the drawing it was made from,
+   * with the light filters it replaced), and Redo brings the new take back. What was spent stays spent; the new take
+   * stays in Versions. Null for any other job, or without a drawing to go back to.
+   */
+  private takeUndoFor(job: ImageJob, newPath: string, parentPath: string | undefined, lightOps: DocOp[]): { label: string; undo: { forward: DocOp[]; inverse: DocOp[]; note: string } } | null {
+    if (!job.takeUndo || job.target.kind !== 'page' || !parentPath || parentPath === newPath) return null;
+    const target = job.target;
+    const at = Date.now();
+    return {
+      label: job.takeUndo,
+      undo: {
+        forward: [{ op: 'render_use', target, path: newPath, at }, ...lightOps],
+        inverse: [...inverseOpsOf(this.session.doc, lightOps), { op: 'render_use', target, path: parentPath, at }],
+        note: PAID_TAKE_UNDO_NOTE
+      }
+    };
   }
 
   /** A spend chip always carries its quote (a tap is the confirmation; a stale quote re-gates instead of overspending). */
@@ -3602,6 +3650,9 @@ class RenderRun {
     };
     const region = sanitizeBox(action.region);
     const instruction = clean(action.instruction, 2000);
+    // VIS-1: a redraw from the Panel sheet names its picks (vocabulary ids only; counts, no words).
+    const picks = sanitizePicks(action.picks);
+    if (picks.length) logger.info('comic_direct_redraw', { projectId: this.ctx.projectId, picks: picks.join(','), n: picks.length, mode: action.mode });
     const job: ImageJob = {
       target: { kind: 'page', id: page.id },
       kind: 'panel',
@@ -3622,7 +3673,8 @@ class RenderRun {
       panelId: panel.id,
       panelBox,
       panelCrop,
-      panelCheck: { n: panel.n, ...(page.render.qc ? { parent: page.render.qc } : {}) },
+      // A directed redraw's check is the longer one (owner decision 15): it reads what the picks asked for.
+      panelCheck: { n: panel.n, ...(page.render.qc ? { parent: page.render.qc } : {}), ...(coversPlan(action) ? { picks } : {}) },
       singleRequest: true,
       losslessSave: true,
       assertCurrent,
@@ -3631,7 +3683,11 @@ class RenderRun {
         return finishFixPanel({ doc, action, drawn, base, box: panelBox, context: PANEL_CROP_CONTEXT, aspect });
       },
       finishRequired: true,
-      extraMeta: (doc) => fixPanelMeta(doc, action, panelBox)
+      extraMeta: (doc) => fixPanelMeta(doc, action, panelBox),
+      // VIS-2: a redraw that drew the person's picks is a directed take: its own free Undo, and a mood pick's light
+      // filter goes when it lands.
+      ...(coversPlan(action) ? { takeUndo: `redraw of panel ${panel.n} on page ${page.n}` } : {}),
+      ...(coversPlan(action) && picks.some((p) => p.startsWith('mood:')) ? { lightPanelIds: [panel.id] } : {})
     };
     await this.run([job], action.mode === 'redraw' ? `Drawing ${where} again` : action.mode === 'extend' ? `Redrawing ${where} to fit` : `Fixing ${where}`, async () => {
       await this.runJob(job);
@@ -3894,6 +3950,14 @@ class RenderRun {
    * append it (the reply above carries the live card); UI runs rewrite their progress message
    * in place while it is still the last message, else point to a new message below.
    */
+  /** The chat's Change card for a directed take this Director run drew (shared/comic/direct/pictures.ts changeCardOf). */
+  private directedTakeCard(): Card | undefined {
+    const action = this.action;
+    if (action?.type !== 'fix_panel' || originOf(this.opts) !== 'director' || !coversPlan(action)) return undefined;
+    if (!this.results.some((r) => r.ok && !r.reuse && !r.blocked)) return undefined;
+    return changeCardOf(this.session.doc, action.pageId, action.panelId, newId('card'));
+  }
+
   private async finishProgress(jobs: ImageJob[]) {
     if (!this.progressCard) return;
     const ok = this.results.filter((r) => r.ok);
@@ -3909,6 +3973,10 @@ class RenderRun {
     // over-the-rating notice ride on THIS summary, so the run stays one message.
     const safety = takeRenderSafetyFollowups(this.session);
     if (safety.notices.length) this.notices.push(...safety.notices);
+    // VIS-5: a panel redraw the Director started from the person's words lands with its Change card (Before/After, Keep,
+    // Back to the earlier take · Free, Try another) leading the run's message.
+    const change = this.directedTakeCard();
+    if (change) this.notices.unshift(change);
     const outage = await this.midRunOutage(failed.filter(isUpstreamResult));
     if (outage) this.notices.push(outage.card);
     const unavailable = this.modelUnavailableNotice(failed);
@@ -4757,6 +4825,8 @@ class RenderRun {
     const aspect = job.panelCrop ? null : this.checkAspect(job, compiled, saved, result.route);
     // The safety verdict is pending until the check lands (the owner sees "Checking…").
     const asset: AssetRef = { ...saved, safety: { pending: true, at: Date.now() } };
+    const lightOps = this.lightLandedOpsFor(job);
+    const take = this.takeUndoFor(job, asset.path, prepared.meta.parentPath ?? getRender(prepared.docAtCompile, job.target)?.asset?.path, lightOps);
     session.commit(
       [
         {
@@ -4777,10 +4847,11 @@ class RenderRun {
           }
         },
         ...(job.landedOps ? job.landedOps() : []),
+        ...lightOps,
         ...this.cellsLandedOps(job, cellsCut, asset.path),
         ...this.lockOps(job, compiled.spec, picked.model, result.modelVersion)
       ],
-      { origin: 'job' }
+      { origin: 'job', ...(take ? { label: take.label, undo: take.undo } : {}) }
     );
     // A scheduled run's next page may start now (settle 'stored'; B7).
     job.onStored?.();
@@ -5300,7 +5371,14 @@ class RenderRun {
     // Ship 2 (pro plan §5.2, I3): what this drawing was made from (parts: per-panel fingerprints), which anchors it
     // really attached, and the job's own extra meta (a panel fix copies its parent's cuts). Never hashed.
     const pageNow = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
-    const parts = pageNow && (job.kind === 'page' || derived) ? partsOf(docAtCompile, pageNow) : undefined;
+    let parts = pageNow && (job.kind === 'page' || derived) ? partsOf(docAtCompile, pageNow) : undefined;
+    // An edit draws on its base drawing: what the page's hash reads beyond its panels (style, layout, in-art lines, the
+    // cast's sheets) is still the base's, so a later one-panel redraw never reads it as drawn (VIS-1 direct/redrawMeta).
+    if (parts && derived) {
+      const { page: _page, sheets: _sheets, ...own } = parts;
+      const was = base?.parts;
+      parts = { ...own, ...(was?.page ? { page: was.page } : {}), ...(was?.sheets ? { sheets: was.sheets } : {}) };
+    }
     const anchorKeys = page ? this.anchorKeysOf(docAtCompile, page, compiled, attachedSet, previousPage) : undefined;
     const extra = job.extraMeta ? job.extraMeta(docAtCompile) : {};
     return {
@@ -5617,7 +5695,7 @@ export async function letterPage(
    * is still the page's drawing, the lettering is left exactly as it is and the frames are not detected again (only
    * that panel's pixels changed).
    */
-  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string } } = {}
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string; picks?: string[] }; undoLabel?: string } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
@@ -5634,6 +5712,9 @@ export async function letterPage(
   let safety: SafetyVerdict | undefined;
   let visionRan = false;
   let visionError: StudioError | undefined;
+  // A directed redraw (owner decision 15): the panel's redraw drew the person's picks.
+  const directed = !!opts.panel?.picks?.length;
+  let followed: FollowedItem[] | undefined;
   if (dataUrl && !signal.aborted && (!stored || opts.forceVision)) {
     const end = activity(ctx, `Checking page ${page.n}`, 'text');
     const tracker = newTextSpendTracker();
@@ -5643,8 +5724,11 @@ export async function letterPage(
       // Ship 2 (B3): the software reference board rides the same check call ({ board } once contactSheet.ts builds it).
       // Only `board` is taken, and before the fixed keys: a helper can never swap the billed LLM, the image or the signal.
       const extras = await checkExtras(ctx, doc, page, signal);
-      // P5-QC (COMIC_QC_V2): acting, gaze, sides, inscriptions; an edit with collapsed heads keeps its parent's marks.
-      const qcV2 = p5FlagOn('qcV2', ctx.caps?.admin === true) ? { qcV2: { previousMarks: lastTrustedMarks(page) } } : {};
+      // P5-QC (COMIC_QC_V2): acting, gaze, sides, inscriptions; an edit with collapsed heads keeps its parent's marks. A
+      // directed redraw runs it whatever the flag says, with the panels' framing too (owner decision 15: its quote
+      // carried DIRECTED_CHECK_EXTRA_USD), so the Change card can say what was followed.
+      const qcV2 =
+        p5FlagOn('qcV2', ctx.caps?.admin === true) || directed ? { qcV2: { previousMarks: lastTrustedMarks(page), ...(directed ? { framing: true } : {}) } } : {};
       // Handmade Books: the child's cover (the style board) rides the same call as THE ARTIST'S OWN DRAWING — by the rule
       // the quote used (handmadeCheckReadsCover), and only when the style meter's fit is there to merge its answer with.
       const handmadeCheck = handmadeFit && handmadeCheckReadsCover(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
@@ -5663,6 +5747,18 @@ export async function letterPage(
         ...(styleCheck ? { style: styleCheck } : {})
       });
       visionRan = true;
+      // A directed redraw: what the redrawn panel followed, from the reading of that panel only (followed.ts).
+      if (directed && analysis.read && opts.panel) {
+        const n = opts.panel.n;
+        const panel = page.panels.find((p) => p.n === n);
+        const shot = analysis.read.framing.find((f) => f.panel === n)?.shot;
+        if (panel) {
+          followed = followedOf(doc, panel, opts.panel.picks ?? [], {
+            ...(shot ? { shot } : {}),
+            acting: analysis.read.acting.filter((a) => a.panel === n).map(({ panel: _p, ...a }) => a)
+          });
+        }
+      }
       // Ship 2 (B3): readings → findings with fix offers and score caps ($0, pure; the stub keeps the report as it is).
       qc = findingsFor(ctx, analysis.qc, doc, page);
       if (handmadeFit) qc = { ...qc, handmade: { fit: handmadeFit, ...(analysis.handmade?.sameHand !== undefined ? { sameHand: analysis.handmade.sameHand } : {}), ...(analysis.handmade?.drift.length ? { drift: analysis.handmade.drift } : {}), ...(analysis.handmade?.cast.length ? { cast: analysis.handmade.cast } : {}) } };
@@ -5679,7 +5775,7 @@ export async function letterPage(
         logger.warn('comic_page_qc_failed', { projectId: ctx.projectId, pageId, code: error.code, message: error.message });
       }
     } finally {
-      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0), tracker.byok);
+      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0) + (directed ? DIRECTED_CHECK_EXTRA_USD : 0), tracker.byok);
       recordTextSpend(ctx, tracker, 'qc', `Check page ${page.n}`);
       // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
       if (tracker.calls) {
@@ -5728,8 +5824,20 @@ export async function letterPage(
   if (!balloons) balloons = overlay ? placeStoredBalloons(ctx.session.doc, current, qc ?? (current.render.asset ? current.render.qc : undefined)) : [];
   // A panel fix leaves the lettering exactly as it is (the frames did not move).
   const ops: DocOp[] = opts.panel ? [] : [{ op: 'balloons', pageId, balloons: mergeBalloons(current, balloons, overlay) }];
-  if (qc) ops.unshift({ op: 'render', target: { kind: 'page', id: pageId }, patch: { qc } });
-  if (ops.length) commitAs(ctx, ops, 'job');
+  // A directed take's check says what it followed (the Change card's line), on the take it read only.
+  const change = qc && followed && opts.panel && current.render.change?.panelIds?.length ? { ...current.render.change, followed } : undefined;
+  if (qc) ops.unshift({ op: 'render', target: { kind: 'page', id: pageId }, patch: { qc, ...(change ? { change } : {}) } });
+  if (ops.length) {
+    if (opts.undoLabel) {
+      // VIS-2: a free relayout the person started is theirs to undo (the balloons back where they were). A check that
+      // ran with it is the server's own report (never client-patchable), so it lands on its own and the balloons keep
+      // their exact Undo.
+      const report = ops.filter((op) => op.op === 'render');
+      const letters = ops.filter((op) => op.op !== 'render');
+      if (report.length) commitAs(ctx, report, 'job');
+      if (letters.length) ctx.session.commit(letters, { origin: 'user', label: opts.undoLabel, undo: true });
+    } else commitAs(ctx, ops, 'job');
+  }
   // Ship 2 (B2): a fresh drawing is panelized for free (shadow mode stamps cuts; COMIC_AUTO_PANELIZE may show frames).
   // Never awaited: the page job (and the next page of its chain) never waits on it; tracked so the stream stays open
   // until it lands. It commits only while the page still shows this drawing, and never throws.
@@ -6083,6 +6191,9 @@ export async function planPages(
       ...(layoutAudienceOf(ctx.session.doc, ctx.caps) ? { layoutKids: true } : {}),
       // Drawn to the layout (LAY-2): the menu offers layouts drawn into cells where this book can take the guide.
       ...(cellsOn(ctx.session.doc, ctx.caps) ? { layoutCells: true } : {}),
+      // USER-SET (VIS-1): a Director rewrite keeps the person's picks except on the panels its turn names; a plan the
+      // person starts themselves keeps every pick.
+      userSetTargets: originOf(opts) === 'director' ? [...targetedPanelIds(ctx.session.doc, ctx.session.directing)] : [],
       // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
       ...(opts.draft?.written ? { title: true } : {}),
       signal
@@ -6248,7 +6359,7 @@ async function relayoutBalloons(ctx: StudioContext, pageId: string, opts: RunAct
   const end = activity(ctx, `Placing page ${page.n}'s balloons`, 'free');
   try {
     // A low score is already visible on the page's QC report; no extra message.
-    await letterPage(ctx, page.id, null, ctx.session.abort.signal, () => undefined);
+    await letterPage(ctx, page.id, null, ctx.session.abort.signal, () => undefined, opts?.origin === 'director' ? {} : { undoLabel: `place page ${page.n}'s balloons` });
     end(true);
   } catch (err) {
     end(false);
@@ -6450,7 +6561,9 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
         v === null || v === '' ? null : typeof v === 'string' && IMAGE_MODELS.some((m) => m.id === v && m.lifecycle !== 'deprecated') ? v : undefined,
       reviewFirstRender: (v) => (typeof v === 'boolean' ? v : undefined),
       // How the Director talks in this comic (simple-creation.md); null = Automatic again.
-      voice: (v) => (v === null ? null : oneOf(v, VOICE_CHOICES))
+      voice: (v) => (v === null ? null : oneOf(v, VOICE_CHOICES)),
+      // The Director's notes (dr-eye): dismissed, snoozed and muted notes; null (an Undo of the first) clears it.
+      notes: (v) => (v === null ? null : normalizeNoteQuiet(v) ?? null)
     },
     'settings'
   );
@@ -6458,6 +6571,7 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
   if (out.budgetUsd === null || out.budgetUsd === 0) out.budgetUsd = undefined;
   if (out.imageModelOverride === null) out.imageModelOverride = undefined;
   if (out.voice === null) out.voice = undefined;
+  if (out.notes === null) out.notes = undefined;
   return out as Partial<Settings>;
 };
 
@@ -6816,7 +6930,10 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             // Ship 2 (pro plan §5.3): the panel's direction (lens, staging, off-panel voices), normalized; text through
             // safeText (softened in safe mode); null — or nothing valid left — clears it (null travels on the wire, so
             // client and server clear it alike). A frame never moves through `panel` (page_frames carries its lettering).
-            direction: (v) => (v === null ? null : sanitizeDirection(v, { cast: [...castIds].map((cid) => ({ id: cid }) as Character) }, sanitizeCtx ?? defaultSanitizeCtx(doc)) ?? null)
+            direction: (v) => (v === null ? null : sanitizeDirection(v, { cast: [...castIds].map((cid) => ({ id: cid }) as Character) }, sanitizeCtx ?? defaultSanitizeCtx(doc)) ?? null),
+            // VIS-1: what the person set by hand in the Panel sheet (only camera / mood / people, only true); null or an
+            // empty set clears it. Never hashed, never published (docs/features/direct.md).
+            userSet: clearable((v) => panelUserSetOf(v) ?? CLEAR)
           },
           'panel'
         );

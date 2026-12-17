@@ -13,6 +13,7 @@
 // on a finished book returns `nothing` for $0 with next steps. Every description carries its
 // cost class ("FREE — …", "TEXT ≈$0.01 — …", "PAID (quoted) — …").
 
+import { isLookTurn } from '../../../shared/comic/lookGate.js';
 import {
   CAST_KINDS,
   POS9,
@@ -120,6 +121,9 @@ import { LINE_TARGET_SCHEMA, balloonAtPosition, blockedLineIds, commitGuarded, l
 import { MODEL_ASK_RE } from './tools/models.js';
 import { PANEL_FIX_HINT_RE } from '../../../shared/comic/panelFix.js';
 import { DESIGN_HINT_RE, LAYOUT_HINT_RE } from '../../../shared/comic/composition/hint.js';
+import { EFFECT_HINT_RE } from '../../../shared/comic/assets/effects.js';
+import { DIRECT_HINT_RE } from '../../../shared/comic/direct/hint.js';
+import { pictureVisualOf } from '../../../shared/comic/direct/pictures.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, layoutAskRefusal, materialGaps, nothingNextSteps } from './replies.js';
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
@@ -172,6 +176,9 @@ export interface DirectorTurn {
   sourceSaved: boolean;
   /** USD of image spends this turn has already started without approval (per-turn 'big' gate). */
   spentUsd: number;
+  /** VIS-5 (tools/direct.ts startAsked): paid steps this turn started as the person's direct ask. Only the first one may
+   *  start without Approve; a second waits for it. */
+  directAsks?: number;
   /** A spend this turn is waiting on the user's approval — stop starting more. */
   gated: boolean;
   /** Paid writer calls (plan/revise/source analysis) made this turn. */
@@ -217,6 +224,9 @@ export interface DirectorTurn {
   /** find_images (STY-4, tools/style.ts): the person's own pictures found this turn, numbered from 1. ask_user's
    *  `image` visual and use_image name them by that number; nothing here is ever another member's. */
   foundImages?: FoundImage[];
+  /** look_at_pages (dr-eye, tools/look.ts): the drawn pages' previews the Director asked to see; director.ts sends them
+   *  as one message right after the round's tool results, then clears them. */
+  lookImages?: import('../ai/providers/types.js').MessagePart[];
 }
 
 /** One picture find_images found: its library item id (shared/comic/style/sourceRules.ts), where it lives, its words. */
@@ -607,7 +617,15 @@ export const planCarries = (doc: ComicDoc, action: { type: string; pageIds?: str
     : null;
 };
 
-async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction | HandmadeDrawAction | FixPanelAction, forceGate?: Gate['reason']): Promise<string> {
+async function spend(
+  ctx: StudioContext,
+  turn: DirectorTurn,
+  action: SpendAction | HandmadeDrawAction | FixPanelAction,
+  forceGate?: Gate['reason'],
+  /** VIS-5 (tools/direct.ts): the person asked for this one small step in their own words (the server read it from the
+   *  turn); it starts at once with its quote, and the balance check, budget and a fresher price still stop it. */
+  asked = false
+): Promise<string> {
   // One approval per turn: once a spend is waiting on the user, stop starting more so a turn
   // can't slip many individually-small spends past the 'big' threshold while one is unapproved.
   if (turn.gated) {
@@ -619,7 +637,7 @@ async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction
   // priorUsd lets the 'big' gate weigh this spend against what the turn has already started,
   // not just this one call — so N small edits in a turn still gate once their total is "big".
   const started = await startAction(ctx, action, {
-    confirmed: false,
+    confirmed: asked && !forceGate,
     priorUsd: turn.spentUsd,
     // One "While it draws" card per turn: the run's own folds into one offer_finishing already put up (collectTurnCard).
     collectCard: (card) => collectTurnCard(turn, card),
@@ -2282,9 +2300,11 @@ const visualSchemaFor = (d: ComicDoc, pictures = false) => {
   const schema = d.pages.length
     ? {
         type: 'object',
-        description: 'A picture.',
         properties: {
-          kind: { type: 'string', enum: ['balloon', 'spot', 'cast'] },
+          // VIS-5: shot|mood|pose|face {id} (a Panel sheet tile's id; a shot may also send `angle`, read by
+          // optionVisualOf): "Closer or wider?". No new property (and no description: the kinds say it): the core
+          // prompt's size is capped (golden/scenarios.test.ts), and the direct group's rule names the shape.
+          kind: { type: 'string', enum: ['balloon', 'spot', 'cast', 'shot', 'mood', 'pose', 'face'] },
           id: { type: 'string' },
           lineId: { type: 'string' },
           page: { type: 'integer' },
@@ -2307,7 +2327,7 @@ const visualSchemaFor = (d: ComicDoc, pictures = false) => {
   const kind = schema.properties.kind as { type: string; enum: string[] };
   return {
     ...schema,
-    description: `${schema.description} image {n: find_images no., use: look|character|place, id: who/where}; original {key}.`,
+    description: `${'description' in schema ? `${schema.description} ` : ''}image {n: find_images no., use: look|character|place, id: who/where}; original {key}.`,
     properties: {
       ...schema.properties,
       kind: { ...kind, enum: [...kind.enum, 'image', 'original'] },
@@ -2531,6 +2551,12 @@ export function optionVisualOf(d: ComicDoc, raw: unknown, images: readonly RefAs
   if (!isObject(raw)) return undefined;
   const id = typeof raw.id === 'string' ? raw.id : '';
   switch (raw.kind) {
+    // VIS-5: a direction drawn by the Panel sheet's glyphs, checked against the one vocabulary (direct/pictures.ts).
+    case 'shot':
+    case 'mood':
+    case 'pose':
+    case 'face':
+      return pictureVisualOf(raw);
     case 'preset': {
       const presetId = id || (typeof raw.presetId === 'string' ? raw.presetId : '');
       return presetId && presetId !== HANDMADE_PRESET_ID && getStylePreset(presetId) ? { kind: 'preset', presetId } : undefined;
@@ -2948,6 +2974,11 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   // "make the pages more cinematic") or the page design ("laid out like Hat Shop", LAY-5): the layout group's own lists,
   // joined (a Studio Original's title alone is read by the group's `when`, originalStyles kitTitleIn).
   layout: new RegExp(`${PANEL_FIX_HINT_RE.source}|${LAYOUT_HINT_RE.source}|${DESIGN_HINT_RE.source}`, 'i'),
+  // Effects and sound words ("make it rain on page 3", "speed lines in panel 2", "a BOOM there"): the effects group's own
+  // list (shared/comic/assets/effects.ts), which its `when` reads too.
+  effects: EFFECT_HINT_RE,
+  // VIS-5: a panel's camera, light, pose or face, or "redraw what I changed" (shared/comic/direct/hint.ts).
+  direct: DIRECT_HINT_RE,
   // `left` only as "what's left / pages left / left to draw": a bare `left` ("top left") made breakdown hot on balloon moves.
   breakdown: new RegExp(String.raw`\b(?:${BREAKDOWN_WORDS})\b|^(?![\s\S]*${PAGE_ACTION})[\s\S]*\b(?:pages?|panels?)\b`, 'i'),
   // models.md §3.8: a model ask ("just switch it to GPT") also wakes the timeline ("switch"); the models group must stay
@@ -3016,6 +3047,8 @@ export const styleTurnRelevant = (turn: Pick<DirectorTurn, 'userText'>, doc: Pic
 const groupRelevant = (g: ToolGroup, turn: DirectorTurn, doc: ComicDoc): boolean => {
   const hint = GROUP_HINTS[g.id];
   if (g.id === 'style') return styleTurnRelevant(turn, doc);
+  // dr-eye: a turn asking how a named (or open) page looks seats the look group first, like any group its words name.
+  if (g.id === 'look') return isLookTurn(turn.userText || '', { focusPage: !!turn.focus?.pageId });
   if (g.id === 'refs' && (turn.attachments.length || turn.images.length)) return true;
   // Selected balloons: "swap these two", "move it up a bit" are about them even with no lettering word, but not when a
   // page is the object ("delete page 4" with a balloon still selected is a timeline ask; lettering would trim it).

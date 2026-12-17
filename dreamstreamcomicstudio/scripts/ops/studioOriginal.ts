@@ -27,8 +27,8 @@ async function main() {
     );
   } else {
     const { publishBundledOriginal } = await import('../../server/src/comic/originals/import.js');
-    const { slug } = await publishBundledOriginal(key as OriginalKey, root);
-    console.log(JSON.stringify({ book: key, path: '/c/' + slug }));
+    const { slug, restored } = await publishBundledOriginal(key as OriginalKey, root);
+    console.log(JSON.stringify({ book: key, path: '/c/' + slug, restored }));
   }
 }
 void main().catch((error) => {

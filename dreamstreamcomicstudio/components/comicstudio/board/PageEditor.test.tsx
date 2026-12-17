@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DocOp } from '../../../shared/comic/ops';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
@@ -66,6 +66,12 @@ describe('pure helpers', () => {
     const toSpeech = lineKindOps(page, panel, sfx, 'speech')[0] as Extract<DocOp, { op: 'line' }>;
     expect(toSpeech.patch).toEqual({ kind: 'speech', speakerId: 'ch_maya' });
   });
+});
+
+// The editor's lazy chunks load before any test waits on one of them (the Redraw tray's and the quick fixes' share the
+// module loader; a cold load must never eat a findBy timeout).
+beforeAll(async () => {
+  await Promise.all([import('../layout/direct/RedrawTray'), import('../layout/PanelFixes'), import('../layout/direct/PanelSheet')]);
 });
 
 describe('PageEditor', () => {
@@ -181,18 +187,22 @@ describe('PageEditor', () => {
     expect(screen.queryByTestId('region-chip')).toBeNull();
   });
 
-  it('picking a panel offers its quick fixes under the edit (docs/features/pro-edit.md § Fix one panel); a tap redraws only that panel', async () => {
+  it('picking a panel offers Fix panel N, which opens the Panel sheet on its Fix tab (the one way into a panel); a tap redraws only that panel', async () => {
     const { studio } = open('pg_1', withPanelBounds());
-    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    expect(screen.queryByTestId('pe-fix-panel')).toBeNull();
     fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '3' } });
-    const fixes = await screen.findByTestId('panel-fixes');
+    // No quick fixes inline under the edit: the button opens the Panel sheet, whose Fix tab holds them.
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    fireEvent.click(screen.getByTestId('pe-fix-panel'));
+    const sheet = await screen.findByTestId('panel-sheet', {}, { timeout: 5000 });
+    const fixes = await within(sheet).findByTestId('panel-fixes', {}, { timeout: 5000 });
     expect(within(fixes).getByRole('heading', { name: 'Quick fixes · panel 3' })).toBeInTheDocument();
     fireEvent.click(within(fixes).getByRole('button', { name: 'Fix the hands' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
     expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', pageId: 'pg_1', panelId: 'pg_1_p3', mode: 'fix', quotedUsd: expect.any(Number) }));
     // A marked area is a local edit, not a panel fix.
     fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '' } });
-    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    expect(screen.queryByTestId('pe-fix-panel')).toBeNull();
   });
 
   it('a panel without checked edges says why once (the scope line), with no quick fixes repeating it', async () => {
@@ -290,14 +300,24 @@ describe('PageEditor', () => {
     expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'edit_page', regionShape: 'ellipse', region: expect.any(Object) }));
   });
 
-  it('edits the panel shot and camera angle without calling the image model', () => {
+  it('edits the panel shot and camera angle from the Panel sheet without calling the image model (VIS-1)', async () => {
+    // The sheet is a lazy chunk: load it first, so the wait below is for the sheet, not the module transform.
+    await import('../layout/direct/PanelSheet');
     const { studio } = open();
     const panel = within(screen.getByRole('region', { name: 'Panel 1' }));
-    fireEvent.click(panel.getByText('Camera'));
-    fireEvent.change(panel.getByLabelText('Shot size'), { target: { value: 'close_up' } });
-    fireEvent.change(panel.getByLabelText('Camera angle'), { target: { value: 'low angle' } });
-    expect(studio.patch).toHaveBeenCalledWith([{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: { shot: 'close_up' } }]);
-    expect(studio.patch).toHaveBeenCalledWith([{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: { angle: 'low angle' } }]);
+    fireEvent.click(panel.getByRole('button', { name: /Camera, mood and people/ }));
+    const sheet = await screen.findByTestId('panel-sheet', {}, { timeout: 5000 });
+    fireEvent.click(within(sheet).getByTestId('direct-tab-camera'));
+    fireEvent.click(within(sheet).getByRole('radio', { name: /^Close-up/ }));
+    expect(studio.patch).toHaveBeenCalledWith(
+      [{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: { shot: 'close_up', userSet: { camera: true } } }],
+      expect.objectContaining({ undo: true, label: 'Close-up on panel 1' })
+    );
+    fireEvent.click(within(sheet).getByRole('radio', { name: /^From below/ }));
+    expect(studio.patch).toHaveBeenCalledWith(
+      [{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p1', patch: expect.objectContaining({ angle: 'low angle' }) }],
+      expect.objectContaining({ undo: true })
+    );
     expect(studio.act).not.toHaveBeenCalled();
   });
 

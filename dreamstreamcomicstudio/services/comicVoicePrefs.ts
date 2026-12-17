@@ -1,6 +1,6 @@
 // How the Director talks to this account (docs/features/simple-creation.md § Preferences): the account's voice
 // preference (Automatic, Simple, Balanced or Detailed), "Start new comics the simple way" (KID-4's SimpleStart reads
-// it; this package only stores it) and typing help (KID-5's). Per account: kept in this browser under the account's id (every read and write in
+// it; this package only stores it), typing help (KID-5's) and the finger taps that undo on the page canvas (VIS-2's). Per account: kept in this browser under the account's id (every read and write in
 // try/catch: a private window or blocked storage keeps the choice for this page only) and synced to the account through
 // services/cloudSync.ts as `studios.comic`, so every device the account signs in on talks the same way.
 //
@@ -21,6 +21,11 @@ export interface ComicVoicePrefs {
   startSimple?: boolean;
   /** Typing help (KID-5 owns it; kept here so the account's copy round-trips through every build). */
   typingHelp?: boolean;
+  /**
+   * VIS-2: a two-finger tap on the page canvas undoes and a three-finger tap redoes (docs/features/direct.md § Undo
+   * everywhere). Absent reads as on.
+   */
+  fingerUndo?: boolean;
 }
 
 /** Fired on window when a preference changes on this page (cloudSync pushes it; open studios re-read it). */
@@ -37,6 +42,7 @@ export const normalizeComicVoicePrefs = (raw: unknown): ComicVoicePrefs => {
   if (v.voice === 'auto' || isVoiceChoice(v.voice)) out.voice = v.voice;
   if (typeof v.startSimple === 'boolean') out.startSimple = v.startSimple;
   if (typeof v.typingHelp === 'boolean') out.typingHelp = v.typingHelp;
+  if (typeof v.fingerUndo === 'boolean') out.fingerUndo = v.fingerUndo;
   return out;
 };
 

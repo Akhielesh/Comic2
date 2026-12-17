@@ -7,6 +7,7 @@
 // shot variety, visible action, tight lettering budgets, faithful adaptation of the
 // author's script. Its output is the page plan the user reviews BEFORE any image spend.
 
+import { carryUserSet } from './direct/userSet.js';
 import {
   CAST_KINDS,
   emptyRender,
@@ -1254,6 +1255,11 @@ interface PlanNormalizeContext {
   layoutKids?: boolean;
   /** LAY-2: composed pages are drawn into cells for this person (cells.ts cellsOn): cells layouts are on the MENU. */
   layoutCells?: boolean;
+  /**
+   * VIS-1 USER-SET: panels the turn names (their picks may change). Every other panel the person directed keeps its
+   * camera, light and people on the same-numbered panel of the rewritten page (direct/userSet.ts carryUserSet).
+   */
+  userSetTargets?: ReadonlySet<string>;
 }
 
 const safePrefilter = (text: string, rating: ContentRating) => {
@@ -1522,7 +1528,13 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
     const blueprintFits =
       !!parsed && layoutPanelCount(parsed) === panels.length && (doc.format.kind !== 'webtoon' || parsed.mode === 'stack');
     const sized = blueprintFits ? harmonizePanelSizes(panels, parsed!, doc.format.readingDirection === 'rtl') : panels;
-    const finalPanels = reuseIds(target, sized);
+    // USER-SET (VIS-1): the person's picks ride to the same-numbered panel of the page this one rewrites (the revision
+    // target, or in a whole new plan the page with this number), unless this turn named that panel.
+    const before = target ?? (targets ? undefined : doc.pages.find((p) => p.n === pages.length + 1));
+    const finalPanels = reuseIds(target, sized).map((panel, i) => {
+      const old = before?.panels[i];
+      return old?.userSet && !ctx.userSetTargets?.has(old.id) ? carryUserSet(old, panel) : panel;
+    });
     const page: Page = {
       id: target?.id || newId('pg'),
       n: target?.n || pages.length + 1,
@@ -1777,6 +1789,8 @@ export async function writePagePlan(args: {
   layoutKids?: boolean;
   /** LAY-2: composed pages are drawn into cells for this person (cells.ts cellsOn): cells layouts are on the MENU. */
   layoutCells?: boolean;
+  /** VIS-1 USER-SET: panel ids the turn names; the person's picks on every other panel are kept (normalizePlan). */
+  userSetTargets?: readonly string[];
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1799,6 +1813,7 @@ export async function writePagePlan(args: {
   const pageCount = clamp(Math.round(doc.format.pageCount || 1), 1, MAX_PAGES);
   const layoutKids = args.layoutKids === true;
   const layoutCells = args.layoutCells === true;
+  const userSetTargets: ReadonlySet<string> = new Set(args.userSetTargets ?? []);
   const composed = isComposed(doc);
   const system = writerSystemPrompt(doc, rating, { ...(layoutKids ? { layoutKids } : {}), ...(layoutCells ? { layoutCells } : {}) });
   const failure = "The writer couldn't produce a usable page plan this time. Please try again.";
@@ -1829,7 +1844,7 @@ export async function writePagePlan(args: {
       schemaName: 'comic_page_plan',
       schema: planSchemaFor(doc, titled),
       validate: (json) => {
-        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes, layoutKids, layoutCells });
+        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes, layoutKids, layoutCells, userSetTargets });
         if (titled && check.value) keepTitle(json);
         return check;
       },
@@ -1854,7 +1869,7 @@ export async function writePagePlan(args: {
         schemaName: 'comic_page_plan',
         schema: planSchemaFor(doc),
         validate: (json) => {
-          const check = normalizePlan(json, { doc, targets: group, pageCount, rating, storyFixes, layoutKids, layoutCells });
+          const check = normalizePlan(json, { doc, targets: group, pageCount, rating, storyFixes, layoutKids, layoutCells, userSetTargets });
           if (!check.value || !isObject(json)) return { problems: check.problems };
           return { value: { pages: alignToTargets(orderedRawPages(json), group), newCast: asArray(json.newCast).filter(isObject) }, problems: check.problems };
         },

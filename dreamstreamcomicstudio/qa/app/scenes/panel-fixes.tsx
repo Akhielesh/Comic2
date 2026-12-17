@@ -1,8 +1,9 @@
 // QA scene `panel-fixes` (dr-panelfix; the scene contract is in qa/app/index.tsx): Fix one panel
 // (docs/features/pro-edit.md § Fix one panel). A drawn page of a synthetic comic with its panels' edges checked, in
-// "Fix a panel" mode: one target per panel over the art, and panel 2's quick fixes open beside it (a popover on a tablet
-// or a desktop, a bottom sheet on a phone): hands, match the sheet, closer, brighter, an expression, say what's wrong,
-// with the one price line in ink. A tap records fix_panel with its quote; nothing is drawn.
+// "Change a panel" mode (VIS-1): one target per panel over the art, and panel 2's Panel sheet opens beside it on its Fix
+// tab (a popover on a tablet or a desktop, a bottom sheet on a phone): hands, match the sheet, closer, brighter, an
+// expression, say what's wrong, with the one price line in ink. A tap records fix_panel with its quote; nothing is
+// drawn.
 //
 //   ?surface=app&scene=panel-fixes               open on panel 2, on DreamStream's allowance (a share of the usage, no $)
 //                                 &who=key        on an own key (dollars)
@@ -107,7 +108,7 @@ function PanelFixesScene() {
           Fix one panel
         </h1>
         <p className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED)}>
-          Tap a panel, then a fix: only that panel is drawn again, in the same hand, and the lettering stays.{' '}
+          Tap a panel, then Fix and a fix: only that panel is drawn again, in the same hand, and the lettering stays.{' '}
           {who === 'allowance' ? 'On DreamStream’s allowance: a share of the usage, never dollars.' : 'On an own key: dollars.'}
         </p>
         {doc && page && (
@@ -128,14 +129,14 @@ function PanelFixesScene() {
                   page={page}
                   byok={byok}
                   onClose={() => setPicking(false)}
-                  {...(openFirst && panelId ? { initialPanelId: panelId } : {})}
+                  {...(openFirst && panelId ? { initialPanelId: panelId, initialTab: 'fix' as const } : {})}
                 />
               )}
             </ComicPageView>
             <figcaption className="flex min-w-0 items-center justify-between gap-2">
               <span className={cn('text-[12px]', MUTED)}>Page {page.n}</span>
-              <GhostButton size="xs" aria-pressed={picking} data-testid="fix-a-panel" onClick={() => setPicking((on) => !on)}>
-                {picking ? 'Done' : 'Fix a panel'}
+              <GhostButton size="xs" aria-pressed={picking} data-testid="change-a-panel" onClick={() => setPicking((on) => !on)}>
+                {picking ? 'Done' : 'Change a panel'}
               </GhostButton>
             </figcaption>
           </figure>

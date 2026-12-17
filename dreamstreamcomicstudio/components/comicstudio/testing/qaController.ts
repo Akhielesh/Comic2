@@ -8,6 +8,7 @@
 // It never touches the network, never spends, and only ever sees the synthetic fixtures.
 
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { inverseOps as qaInverseOps } from '../../../shared/comic/undo';
 import { mapAssetRefs, variantFor, type AssetRef, type ClientAction, type ComicDoc, type NextStep, type RenderTarget, type StudioTab } from '../../../shared/comic/doc';
 import { applyOps, type DocOp, type StudioAction } from '../../../shared/comic/ops';
 import { DEFAULT_CAPS, steerOn, type StudioCaps, type StudioMode } from '../../../shared/comic/capabilities';
@@ -361,7 +362,7 @@ export const useQaController = (init: QaSceneInit): ComicStudioController => {
   const [notice, setNotice] = useState<StudioNotice | null>(null);
   const [readerRequest, setReaderRequest] = useState<ReaderRequest | null>(null);
   const [pendingFailed, setPendingFailed] = useState(init.state === 'failed-send');
-  const undoStack = useRef<{ doc: ComicDoc; label?: string }[]>([]);
+  const undoStack = useRef<{ doc: ComicDoc; label?: string; forward?: DocOp[]; inverse?: DocOp[] }[]>([]);
   const redoStack = useRef<{ doc: ComicDoc; label?: string }[]>([]);
   const [, bump] = useState(0);
   const caps = useMemo<StudioCaps>(() => ({ ...DEFAULT_CAPS, ...(init.caps || {}) }), [init.caps]);
@@ -384,7 +385,7 @@ export const useQaController = (init: QaSceneInit): ComicStudioController => {
     if (!before) return;
     const next = applyOps(before, ops, QA_NOW);
     if (opts?.undo !== false) {
-      undoStack.current.push({ doc: before, label: opts?.label });
+      undoStack.current.push({ doc: before, label: opts?.label, forward: ops, inverse: qaInverseOps(before, ops) });
       redoStack.current = [];
     }
     docRef.current = next;
@@ -581,6 +582,8 @@ export const useQaController = (init: QaSceneInit): ComicStudioController => {
     undo,
     redo,
     canUndo: undoStack.current.length > 0,
+    // VIS-2: the Redraw tray's Keep the old drawing reads the inverses of this visit's edits.
+    undoEntries: () => undoStack.current.filter((e) => e.forward && e.inverse).map((e) => ({ forward: e.forward!, inverse: e.inverse!, label: e.label ?? '' })),
     canRedo: redoStack.current.length > 0,
     undoLabel: undoStack.current[undoStack.current.length - 1]?.label,
     redoLabel: redoStack.current[redoStack.current.length - 1]?.label,

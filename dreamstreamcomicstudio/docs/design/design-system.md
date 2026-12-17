@@ -667,6 +667,9 @@ The rules:
 - CardGrid: an explicit-column list (`role="list"`) with arrow keys only in selection mode, where only the first 12
   items of a first page rise in (`CARD_GRID_STAGGER_MAX`). `.ds-stagger` likewise animates only its first 12 children.
 - Shelf: hidden when empty, arrows on fine pointers, a polite error row.
+- PresetTile: the label is one line and truncates. `wrapLabel` (PresetGrid `wrapLabels`) wraps it instead (hyphenated,
+  a long word broken only as a last resort) and the tile fills its grid row, for small tiles whose words must stay
+  whole (the Panel sheet's shots and angles, five to a row).
 - `layoutFor` is the single source for chrome, nav, the Director (tabletop: the place gets the top segment), columns and
   the inspector.
 - SplitPane: per-pane ranges, saved when a drag ends.

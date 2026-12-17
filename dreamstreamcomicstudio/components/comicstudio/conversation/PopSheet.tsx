@@ -304,7 +304,12 @@ export const PopSheet: React.FC<PopSheetProps> = ({
                 ...(pos.width ? { width: pos.width } : {}),
                 maxWidth: pos.maxWidth !== undefined ? pos.maxWidth : `calc(100vw - ${SHEET_GUTTER * 2}px)`
               }
-            : { left: SHEET_GUTTER, top: -9999, visibility: 'hidden', maxWidth: `calc(100vw - ${SHEET_GUTTER * 2}px)` }
+            : // Measured off screen before its first paint (it is placed in the layout effect above, so this is never
+              // painted). Hidden by opacity, never `visibility`: visibility is inherited, so flipping it would start a
+              // transition on every control inside that animates `all` (an IconButton), even under reduced motion.
+              // Opacity is not inherited and the sheet has no transition. Not `inert` either: content that focuses
+              // itself as it mounts (the Panel sheet's selected tab) runs before the placement re-render lands.
+              { left: SHEET_GUTTER, top: -9999, opacity: 0, pointerEvents: 'none', maxWidth: `calc(100vw - ${SHEET_GUTTER * 2}px)` }
         }
       >
         {children}

@@ -3,7 +3,7 @@
 // pages, a comic with none; Change opens the sheet, loaded on demand. Synthetic comics only.
 
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import type { ComicDoc } from '../../../shared/comic/doc';
@@ -14,6 +14,11 @@ import { crowdedNote, PageDesignButton, PageDesignRow, pageDesignOffered, pageDe
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-page-design-entry' } }) }));
 
 afterEach(() => cleanup());
+
+// The sheet is a lazy chunk: load it first, so the waits below are for the sheet opening, not for a cold module transform.
+beforeAll(async () => {
+  await import('../layout/PageDesignSheet');
+});
 
 const COMPOSED: StudioCaps = { ...DEFAULT_CAPS, composedPages: true };
 const handmade = (doc: ComicDoc): ComicDoc => ({ ...doc, handmade: { status: 'ready' } as unknown as ComicDoc['handmade'] });

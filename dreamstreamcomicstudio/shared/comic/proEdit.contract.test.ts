@@ -735,7 +735,7 @@ describe('Pro Edit contract (PE-0): flags and seams', () => {
     for (const key of ['proMotion', 'proStickers', 'readerMotion']) expect(key in DEFAULT_CAPS, key).toBe(false);
   });
 
-  it('the seams carry their final names; registered seams draw nothing on their own; only compose, inspector, kit and layers are ready', () => {
+  it('the seams carry their final names; registered seams draw nothing on their own; only assets, compose, inspector, kit and layers are ready', () => {
     // PE-FX filled the registry (14 generators); nothing draws until fx/generators.ts is loaded, which this file never imports.
     expect(FX_GENERATORS.map((g) => `${g.gen}@${g.v}`)).toHaveLength(14);
     expect(renderFx(FX, { aspect: 1 })).toEqual([]);
@@ -744,9 +744,9 @@ describe('Pro Edit contract (PE-0): flags and seams', () => {
     expect(CAMERA_MOVE_IDS).toHaveLength(6);
     const parts = [composePart, renderPart, kitPart, inspectorPart, layersPart, assetsPart, animatePart, stagePart];
     expect(parts.map((p) => p.id).sort()).toEqual([...PRO_EDIT_PARTS].sort());
-    // The parts the merged S2 packages made ready (PE-COMPOSE: compose; PE-SHELL: kit; PE-INSPECT: inspector, layers);
-    // the rest stay stubs.
-    expect(parts.filter((p) => p.ready).map((p) => p.id).sort()).toEqual(['compose', 'inspector', 'kit', 'layers']);
+    // The parts the merged packages made ready (PE-COMPOSE: compose; PE-SHELL: kit; PE-INSPECT: inspector, layers;
+    // fn-effects: assets, the Effects picker); the rest stay stubs.
+    expect(parts.filter((p) => p.ready).map((p) => p.id).sort()).toEqual(['assets', 'compose', 'inspector', 'kit', 'layers']);
     // The barrel reaches the contracts under their namespaces.
     expect(comic.fx.renderFx).toBe(renderFx);
     expect(comic.motion.MOTION_PRESET_IDS).toBe(MOTION_PRESET_IDS);

@@ -39,6 +39,10 @@
 //   - a library sticker is refused with a calm reason: there is no catalogue the server knows until PE-ASSETS (S3), and
 //     stickers resolve only against one (collisions C-10);
 //   - `blend` is one of LAYER_BLENDS; a border look one of PANEL_BORDER_STYLES with an int32 seed.
+// Effects for everyone (fn-effects): FX_LAYERS_PATCHABLE (shared/comic/ops.ts) opens the effect overlay (kind 'effect' +
+// `fx`, checked exactly as above) and any known overlay's `blend` without the Pro switch, so the Effects drawer, the
+// Director's free effects tools and VIS-2's light filters write them for everyone; `opacity` was writable already. A new
+// effect overlay past FX_LIMITS.effectsPerPage is refused (LIMIT). Library stickers stay behind PRO_EDIT_OPS_PATCHABLE.
 // A layer of a kind this build does not know (opaque; written by a newer build) is never client-writable: a patch to one
 // is refused (its delete is accepted and the op leaves it as written: PE-0).
 
@@ -72,7 +76,7 @@ import { FX_GEN_RE, FX_PARAM_KEY_RE, fxGeneratorFor, fxParamsOf, fxWithinBudget,
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
 import { sanitizeLetterStylePatch } from '../../../../shared/comic/lettering/style.js';
 import { COMPOSE_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, PRO_PAGE_LIMITS } from '../../../../shared/comic/limits.js';
-import { PRO_EDIT_OPS_PATCHABLE, SAFE_ID_RE, type DocOp, type LayerPatch, type PanelLineHome } from '../../../../shared/comic/ops.js';
+import { FX_LAYERS_PATCHABLE, PRO_EDIT_OPS_PATCHABLE, SAFE_ID_RE, type DocOp, type LayerPatch, type PanelLineHome } from '../../../../shared/comic/ops.js';
 import type { OpSanitizer, SanitizeCtx } from '../extensions.js';
 import { isServerArt } from '../publication/snapshot.js';
 import { compositionById, drawableFor } from '../../../../shared/comic/composition/catalog.js';
@@ -662,6 +666,8 @@ export const fxOf = (raw: unknown): LayerFx => {
 const layerPatchOf = (doc: ComicDoc, page: Page, raw: Record<string, unknown>, ctx: SanitizeCtx, existing?: PageLayer): LayerPatch => {
   const L = PRO_PAGE_LIMITS;
   const pro = PRO_EDIT_OPS_PATCHABLE;
+  // Effects and blend (fn-effects): writable for everyone while FX_LAYERS_PATCHABLE is on, or with the Pro switch.
+  const fxOn = pro || FX_LAYERS_PATCHABLE;
   const out: Record<string, unknown> = {};
   const set = (key: string, fn: (v: unknown) => unknown, clearable = true) => {
     if (!hasOwn(raw, key) || raw[key] === undefined) return;
@@ -676,7 +682,7 @@ const layerPatchOf = (doc: ComicDoc, page: Page, raw: Record<string, unknown>, c
     // Never an unknown kind (opaque layers are a newer build's, never a client's); an effect needs the switch, unless the
     // overlay already is one.
     if (!isKnownLayerKind(v)) throw bad('Invalid overlay kind.');
-    if (v === 'effect' && !pro && existing?.kind !== 'effect') throw bad('Invalid overlay kind.');
+    if (v === 'effect' && !fxOn && existing?.kind !== 'effect') throw bad('Invalid overlay kind.');
     return v;
   }, false);
   set('name', (v) => {
@@ -731,13 +737,14 @@ const layerPatchOf = (doc: ComicDoc, page: Page, raw: Record<string, unknown>, c
     if (v.radius !== undefined && v.radius !== null) shape.radius = numberIn(v.radius, 0, L.layerRadiusMax, 'corner radius');
     return shape;
   });
-  // ── Pro Edit: effect and blend. Off, a value is kept only when it re-asserts the stored one, and anything else is
-  //    dropped as before PE-SERVER; on, a new value is checked (null clears). ──
+  // ── Effect and blend (Pro Edit, opened for everyone by FX_LAYERS_PATCHABLE). Off, a value is kept only when it
+  //    re-asserts the stored one, and anything else is dropped as before PE-SERVER; on, a new value is checked (null
+  //    clears). ──
   const proKey = (key: 'fx' | 'blend', fn: (v: unknown) => unknown) => {
     if (!hasOwn(raw, key) || raw[key] === undefined) return;
     const v = raw[key];
     if (v !== null && existing && existing[key] !== undefined && sameJson(v, existing[key])) out[key] = existing[key];
-    else if (!pro) return;
+    else if (!fxOn) return;
     else out[key] = v === null ? null : fn(v);
   };
   proKey('fx', fxOf);
@@ -770,6 +777,12 @@ const layer: OpSanitizer<Op<'layer'>> = {
     merged.id = op.id;
     // Effect settings belong to an effect overlay (a shape or picture would silently lose them).
     if (patch.fx && merged.kind !== 'effect') throw bad('Only an effect overlay takes effect settings.');
+    // A new effect overlay (or another overlay turned into one) past the page's effects limit (fn-effects). A page that
+    // already holds more (a newer build's limit) keeps them, and its effects can still be moved, changed or removed.
+    if (merged.kind === 'effect' && existing?.kind !== 'effect') {
+      const effects = layers.filter((l) => l.kind === 'effect' && l.id !== op.id).length;
+      if (effects >= FX_LIMITS.effectsPerPage) throw limit(`A page holds up to ${FX_LIMITS.effectsPerPage} effects — remove one first.`);
+    }
     const normal: PageLayer | undefined = normalizePageLayer(merged);
     if (!normal) throw bad(existing ? 'Invalid overlay.' : 'A new overlay needs a kind, a box and its picture, shape or effect.');
     const out: Op<'layer'> = { op: 'layer', pageId: page.id, id: op.id, patch };

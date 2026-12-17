@@ -107,11 +107,14 @@ their exact inverses (`INVERTIBLE_OPS`).
 
 ## 5. Parts (`shared/comic/parts.ts`)
 
-`partsOf(doc, page)` → `{panels: {[panelId]: {c, a, p, s, m, d?}}, cont?, places?, props?}`: six-hex fingerprints of
-cast (ids, looks), action, place, shot, mood and direction per panel, the page's continuity with its scene, the places
-used and the props named. Key order never matters; provenance (`by`) never counts; ≤ 80 keys. The server stamps it on a
-new page version (K2b); B4's `partsStale`/`staleReasons` compare it with the live doc. Renders without parts are never
-stale from consistency features (I8).
+`partsOf(doc, page)` → `{panels: {[panelId]: {c, a, p, s, m, d?}}, cont?, places?, props?, page?, sheets?}`: six-hex
+fingerprints of cast (ids, looks), action, place, shot, mood and direction per panel, the page's continuity with its
+scene, the places used and the props named. Key order never matters; provenance (`by`) never counts; ≤ 80 keys (panels,
+sheets, places, props). The server stamps it on a new page version (K2b); B4's `partsStale`/`staleReasons` compare it
+with the live doc. Renders without parts are never stale from consistency features (I8). VIS-1 adds `page` (what the
+page's spec hash reads beyond its panels: panel order, layout, in-art lines, style, format, drawn look) and `sheets` (each
+cast member's sheet), which no reason reads: they only decide whether a one-panel redraw may make the page current
+([direct.md § 5](direct.md#5-up-to-date-after-a-redraw)).
 
 ## 6. Limits (`shared/comic/limits.ts`)
 

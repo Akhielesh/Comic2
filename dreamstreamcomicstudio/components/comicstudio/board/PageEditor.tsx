@@ -29,9 +29,12 @@
 // overwritten from another language. Safety: the art sits in a SafetyVeil at the comic's rating.
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { trayMayShow } from '../../../shared/comic/direct/trayGate';
+import type { DirectTab } from '../../../shared/comic/direct/profile';
 import { loadProExtras } from '../lettering/pro/proExtras';
 import { useViewHidden } from '../editor/layers/viewHidden';
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -57,21 +60,23 @@ import {
   Undo2,
   Unlock,
   WandSparkles,
+  Wrench,
   X
 } from 'lucide-react';
-import { artModeOf, findPage, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
+import { artModeOf, findPage, knownLayersOf, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
 import { dockMaxHeight, layoutWords, presentationFor, RAIL_PX } from './layoutPresentation';
-import type { DocOp, StudioAction } from '../../../shared/comic/ops';
+import { applyOps, type DocOp, type StudioAction } from '../../../shared/comic/ops';
+import { announce } from '../../ds/announce';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
 import { i18nOf } from '../../../shared/comic/i18n';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { ACCENT_SOFT_BG, OVERLAY, RADIUS_CONTROL, RADIUS_PANEL, RADIUS_PILL, SCRIM, STATUS_SURFACE, TONE_CHIP, TONE_FILL, TONE_TEXT, TRANSITION, Z } from '../../chat/studioDesign';
 import { IN_ART_LETTERING_NOTE, MADE_IN_PRO_CHIP, PRO_FREE_FOOTER } from '../../../shared/comic/pro/types';
-import { PRO_BUBBLE_SHAPES, PRO_SFX_EFFECTS, PRO_STYLE_KEYS } from '../../../shared/comic/lettering/style';
+import { LETTERING_PRESETS, PRO_BUBBLE_SHAPES, PRO_SFX_EFFECTS, PRO_STYLE_KEYS, type LetteringPresetId } from '../../../shared/comic/lettering/style';
 import { BalloonEditorExtrasContext, NO_BALLOON_EXTRAS, type BalloonEditorExtras } from './BalloonLayer';
 import { useProEditor, type ProEditorState, type ProPanelProps } from '../editor/useProEditor';
 // The Easy path loads the switch, the key table, the shell's state and the lazy doors only; the Pro view's modules
@@ -92,7 +97,7 @@ import {
   useBalloonTransformKit
 } from '../editor/proLazy';
 import type { DockTabId, ProDrawerId } from '../editor/ProWorkspace';
-import { TOOL_LINE_KIND, isEditableTarget, isLetteringTool, selectionHoldsArrows, shellShortcut, type ProTool } from '../editor/keys';
+import { TOOL_LINE_KIND, fromOtherDialog, isEditableTarget, isLetteringTool, selectionHoldsArrows, shellShortcut, type ProTool } from '../editor/keys';
 import type { StudioSelection } from '../types';
 import { dirOf } from '../../../shared/comic/languages';
 import { languageName } from '../../../shared/appLanguage';
@@ -130,7 +135,7 @@ import { LetteringInspector, PlacementFixChip, TooMuchTextChip, densePanels, rec
 import { BUSY_GRID_SIDE, hasFaceData, loadBusyGrid, reletterAroundArtOps } from '../lettering/busyGrid';
 import { FixEdgesButton, LetteringToolbar } from '../lettering/LetteringToolbar';
 import { LINE_TEXT_MAX } from '../lettering/BalloonTextEditor';
-import { EDITION_LETTERING_NOTE, LETTERING_STYLE_UNDO, PresetGallery } from '../lettering/PresetGallery';
+import { EDITION_LETTERING_NOTE, LETTERING_STYLE_UNDO, PresetGallery, pageSampleOf } from '../lettering/PresetGallery';
 import { useLetterPlans } from '../lettering/useLetterPlans';
 import { holdsOverlaysOn, useLetteringSelection } from '../lettering/useLetteringSelection';
 import { addLineAtOps, deleteLinesOps, duplicateLineOps, fixSafeAreaOps, lockOps, outlineFractions, pinKeepingSizeOps, presetOps, resetPositionOps, tidyOps, zOrderOps } from '../lettering/styleOps';
@@ -138,6 +143,7 @@ import { duplicateCopyOptions } from '../editor/inspector/proSwitch';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { TouchCanvas, useZoom } from '../mobile/touch/TouchCanvas';
 import { useGestureArbiter } from '../mobile/touch/GestureArbiter';
+import { useFingerUndoOn } from '../mobile/touch/useFingerUndoOn';
 import { ContextMenuSheet, type ContextMenuItem } from '../mobile/touch/ContextMenuSheet';
 import { LanguageSwitch, languageSwitchOptions } from '../i18n/LanguageSwitch';
 import { cssFontFamily } from '../i18n/scriptFonts';
@@ -174,15 +180,21 @@ import {
   type ToolsDetent
 } from '../mobile/editor/editorModel';
 import { PageDesignButton } from './PageDesignEntry';
+import { EffectsButton } from './EffectsEntry';
 
 /** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
-const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
+// VIS-2: the Redraw tray for this page (lazy, in the layout folder).
+const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
+// VIS-1: the Panel sheet (camera, mood, people and the quick fixes as pictures), loaded on first use.
+const PanelSheet = React.lazy(() => import('../layout/direct/PanelSheet'));
 /** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 /** Drawn to the layout (LAY-2): the page's notice after a drawing into cells, loaded when the page has one. */
 const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
 /** Layout mode (LAY-3; docs/features/pro-edit.md § Layout mode): the page's frames by hand, loaded when the mode opens. */
 const LayoutModeLazy = React.lazy(() => import('../layout/LayoutMode'));
+// fn-effects: the selected overlay's handles (the transform engine loads with them, never in the first load).
+const OverlayHandlesLazy = React.lazy(() => import('../editor/stage/OverlayHandles'));
 
 type Mode = EditorMode;
 
@@ -376,10 +388,6 @@ const CORNERS: { id: Corner; label: string; x: 0 | 1; y: 0 | 1 }[] = [
 ];
 const MARK_NUDGE = 0.01;
 type MarkShape = 'box' | 'circle';
-const CAMERA_ANGLES = [
-  ['', 'Auto'], ['eye level', 'Eye level'], ['low angle', 'Low angle'], ['high angle', 'High angle'],
-  ["bird's-eye view", 'Bird’s-eye view'], ["worm's-eye view", 'Worm’s-eye view'], ['dutch tilt', 'Dutch tilt']
-] as const;
 
 /**
  * Mark-up: drag a box on the art (one finger on touch; a second finger cancels it and pinches instead).
@@ -712,7 +720,9 @@ const PanelEditor: React.FC<{
   onSelectLine: (id: string | null) => void;
   patch: (ops: DocOp[]) => void;
   edition?: { lang: string; texts: Record<string, string | undefined>; onCommit(lineId: string, text: string): void };
-}> = ({ doc, page, panel, selectedLine, onSelectLine, patch, edition }) => {
+  /** Open the Panel sheet on this panel (VIS-1), beside the button that asked. */
+  onDirect?: (panelId: string, anchor: HTMLElement) => void;
+}> = ({ doc, page, panel, selectedLine, onSelectLine, patch, edition, onDirect }) => {
   const [added, setAdded] = useState<string | null>(null);
   const addLine = () => {
     const id = newId('ln');
@@ -740,34 +750,23 @@ const PanelEditor: React.FC<{
           {panel.castIds.length ? ` · ${panel.castIds.map((id) => castName(doc, id)).join(', ')}` : ' · no one'}
         </p>
       </header>
-      {!edition && (
-        <details className="mb-1.5 min-w-0 text-[12px]">
-          <summary className="w-fit cursor-pointer py-1.5 text-[var(--ds-ink)] coarse:min-h-[44px] coarse:py-3">Camera</summary>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex min-w-0 flex-col gap-1 text-[var(--ds-muted)]">
-              Shot size
-              <select
-                className={cx(SELECT_CLS, 'min-w-0')}
-                value={panel.shot}
-                onChange={(event) => patch([{ op: 'panel', pageId: page.id, id: panel.id, patch: { shot: event.target.value as Panel['shot'] } }])}
-              >
-                {Object.entries(SHOT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <label className="flex min-w-0 flex-col gap-1 text-[var(--ds-muted)]">
-              Camera angle
-              <select
-                className={cx(SELECT_CLS, 'min-w-0')}
-                value={panel.angle ?? ''}
-                onChange={(event) => patch([{ op: 'panel', pageId: page.id, id: panel.id, patch: { angle: event.target.value || null } as Partial<Panel> }])}
-              >
-                {CAMERA_ANGLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                {panel.angle && !CAMERA_ANGLES.some(([value]) => value === panel.angle) && <option value={panel.angle}>{panel.angle}</option>}
-              </select>
-            </label>
-          </div>
-          <p className="mt-1 text-[var(--ds-muted)]">Saved to the panel plan and used the next time the page is drawn.</p>
-        </details>
+      {!edition && onDirect && (
+        // VIS-1: the panel's camera, light and people as pictures (the Panel sheet), one free edit per tap.
+        <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+          <GhostButton
+            size="xs"
+            aria-haspopup="dialog"
+            data-testid={`direct-open-${panel.n}`}
+            onClick={(e) => onDirect(panel.id, e.currentTarget)}
+          >
+            <Camera className="h-3 w-3 shrink-0" aria-hidden /> Camera, mood and people
+          </GhostButton>
+          <span className="min-w-0 truncate text-[var(--ds-muted)]">
+            {SHOT_LABEL[panel.shot] || panel.shot}
+            {panel.angle ? ` · ${panel.angle}` : ''}
+            {panel.mood ? ` · ${panel.mood}` : ''}
+          </span>
+        </div>
       )}
       <InlineField
         label={`Panel ${panel.n} action`}
@@ -844,6 +843,20 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const [editIntent, setEditIntent] = useState<'describe' | 'add' | 'replace' | 'remove'>('describe');
   const [panelN, setPanelN] = useState<number | undefined>(undefined);
   const [lettering, setLettering] = useState(true);
+  // VIS-1: the Panel sheet, opened from a panel's "Camera, mood and people" (focus goes back to that button on close).
+  const [directPanelId, setDirectPanelId] = useState<string | null>(null);
+  // The tab the Panel sheet opens on: the one used last, or Fix from the "Where" pick's "Fix panel N".
+  const [directTab, setDirectTab] = useState<DirectTab | undefined>(undefined);
+  const directAnchor = useRef<HTMLElement | null>(null);
+  const openDirect = useCallback((panelId: string, anchor: HTMLElement, tab?: DirectTab) => {
+    directAnchor.current = anchor;
+    setDirectTab(tab);
+    setDirectPanelId(panelId);
+  }, []);
+  const closeDirect = useCallback(() => {
+    setDirectPanelId(null);
+    directAnchor.current?.focus({ preventScroll: true });
+  }, []);
   const [stageRef, stage] = useElementSize<HTMLDivElement>();
   /** The stage's fit box with no sheet over it (the image variant is chosen from this, never the shrunk stage). */
   const [restingStageRef, restingStage] = useElementSize<HTMLDivElement>();
@@ -881,6 +894,22 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const byok = studio.caps ? !!studio.caps.byok : byokFromDoc(doc);
   const cost = useEditorCost(byok);
   const prices = useStudioPrices(studio);
+  // VIS-2: the Redraw tray's chunk loads only once this page's drawing is out of date or a directed take landed this visit.
+  const takeLanded = studio.takeLanded;
+  const trayWork = useMemo(() => trayMayShow(doc, sourcePage, takeLanded), [doc, sourcePage, takeLanded]);
+  const trayPageIds = useMemo(() => [sourcePage.id], [sourcePage.id]);
+  // VIS-5: the Lettering gallery letters this page's own lines over its art (memoized: each tile plans once per change).
+  const letterSample = useMemo(() => pageSampleOf(studio, doc, sourcePage), [studio.urlFor, studio.caps, doc, sourcePage]);
+  // VIS-2: a two-finger tap on the page undoes, three redo (Preferences › Touch, on by default).
+  const fingerUndo = useFingerUndoOn();
+  const studioUndoRef = useRef(studio);
+  studioUndoRef.current = studio;
+  const onFingerTap = useCallback((fingers: 2 | 3) => {
+    const s = studioUndoRef.current;
+    if (fingers === 2) {
+      if (s.canUndo) s.undo?.();
+    } else if (s.canRedo) s.redo?.();
+  }, []);
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
@@ -895,6 +924,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const layoutView = useMemo(() => layoutModeOf(doc, sourcePage, studio.caps), [doc, sourcePage, studio.caps]);
   /** The doc as a Layout gesture leaves it (the page re-crops under the finger); null between gestures. */
   const [layoutPreview, setLayoutPreview] = useState<ComicDoc | null>(null);
+  /** The doc as an overlay drag leaves it (fn-effects: the effect follows the finger); null between gestures. */
+  const [overlayPreview, setOverlayPreview] = useState<ComicDoc | null>(null);
+  /** VIS-5: the lettering style being tried on the page (hold, rest 300 ms or Space on a Lettering tile); no op is sent,
+   *  letting go reverts. null between gestures. */
+  const [letterTry, setLetterTry] = useState<LetteringPresetId | null>(null);
   /** Where Layout mode's panel bar goes (a dock, a rail or the popover's layer, in the stage, outside the zoom). */
   const [layoutBarHost, setLayoutBarHost] = useState<HTMLDivElement | null>(null);
   const [layoutDockRef, layoutDock] = useElementSize<HTMLDivElement>();
@@ -936,8 +970,18 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     () => (mode === 'layout' && layoutPreview ? (lang ? editionViewDoc(layoutPreview, lang) : layoutPreview) : null),
     [mode, layoutPreview, lang]
   );
-  const stageDoc = layoutLive ?? vDoc;
-  const stagePage = layoutLive?.pages.find((p) => p.id === sourcePage.id) ?? page;
+  const overlayLive = useMemo(
+    () => (!layoutLive && overlayPreview ? (lang ? editionViewDoc(overlayPreview, lang) : overlayPreview) : null),
+    [layoutLive, overlayPreview, lang]
+  );
+  // The Lettering gallery's try-on: the page lettered in the style being tried, exactly as a tap would set it (presetOps).
+  // Never in an edition (the gallery is disabled there: the style belongs to the original language).
+  const letterLive = useMemo(
+    () => (!layoutLive && !overlayLive && letterTry && !lang ? applyOps(doc, presetOps(letterTry)) : null),
+    [layoutLive, overlayLive, letterTry, lang, doc]
+  );
+  const stageDoc = layoutLive ?? overlayLive ?? letterLive ?? vDoc;
+  const stagePage = (layoutLive ?? overlayLive ?? letterLive)?.pages.find((p) => p.id === sourcePage.id) ?? page;
   const sourceName = languageLabel(doc.format.language);
   const switchOptions = useMemo(() => languageSwitchOptions(doc), [doc]);
   const editionTexts = useMemo(() => {
@@ -1082,6 +1126,16 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const selectLayers = (ids: readonly string[]) => {
     selection.clear();
     studio.setSelection?.(ids.length ? { pageId: sourcePage.id, lineIds: [], layerIds: [...new Set(ids)], surface: 'page_editor' } : null);
+  };
+  // fn-effects: the selected overlay whose handles show on the page (the first one this build draws), and its removal
+  // (overlays are the same in every language, so it goes to the stored page even while an edition is shown).
+  const handleLayerId =
+    studio.selection?.pageId === sourcePage.id ? studio.selection.layerIds?.find((id) => knownLayersOf(sourcePage).some((l) => l.id === id)) : undefined;
+  /** The Effects drawer opens on the editor's "Where" panel. */
+  const effectsPanelId = panelN ? sourcePage.panels.find((p) => p.n === panelN)?.id : undefined;
+  const removeOverlay = (id: string, name: string) => {
+    void studio.patch([{ op: 'layer', pageId: sourcePage.id, id, patch: null }], { undo: true, label: `Remove ${name.toLowerCase()}` });
+    selectLayers([]);
   };
   const requestedKey = requestedLineIds?.join('|') ?? '';
   const lastRequestedRef = useRef(requestedKey);
@@ -1465,11 +1519,23 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         e.preventDefault();
         e.stopPropagation();
         selection.clear();
+      } else if (
+        holdsOverlaysOn(studioSelRef.current, sourcePage.id) &&
+        !isEditableTarget(e.target) &&
+        !inspectorPanelRef.current?.contains(e.target as Node | null) &&
+        !fromOtherDialog(e.target, canvasAreaRef.current)
+      ) {
+        // An overlay or panel picked (the Effects drawer, Layers, the handles): Esc lets go of it first. A sheet or
+        // popover over the editor (the Effects drawer, Layers) takes its own Esc first.
+        e.preventDefault();
+        e.stopPropagation();
+        selection.clear();
+        studio.setSelection?.(null);
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [addKind, editingLineId, selection, trayOpen, menu, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [addKind, editingLineId, selection, trayOpen, menu, mode, sourcePage.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // F6 moves between the selected balloon (or anywhere in the editor) and the open lettering panel, both ways.
   useEffect(() => {
@@ -1699,6 +1765,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // 40 % of the stage and scrolls inside, so the page keeps the rest), takes a 300 px right rail on a landscape phone wide
   // enough to keep ≥ 60 % for the page, and floats beside the panel elsewhere.
   const layoutOn = mode === 'layout' && layoutView.on;
+  /** fn-effects: the selected overlay's handles show on the page (not while marking up, in Layout mode or placing a shape). */
+  const overlayHandlesOn = !!handleLayerId && mode !== 'markup' && !layoutOn && !(pro.pro && tool === 'shapes');
   const layoutPresentation = presentationFor({ phone: layout.kind === 'phone' || layout.kind === 'phone-landscape', landscape: layout.kind === 'phone-landscape', width: body.width || undefined });
   const layoutDockH = !layoutOn ? 0 : layoutPresentation === 'dock' ? Math.round(layoutDock.height) : layoutPresentation === 'popover' ? layoutPopDockH : 0;
   const canvasBottom: number | string = !layoutDockH ? canvasFoot : typeof canvasFoot === 'number' ? canvasFoot + layoutDockH : `calc(${canvasFoot} + ${layoutDockH}px)`;
@@ -2098,10 +2166,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           oneFingerPan={pro.pro && tool === 'hand' ? 'always' : undefined}
           wheel={pro.pro && tool === 'zoom' ? 'always' : undefined}
           label={`Page ${sourcePage.n} — pinch or use + and − to zoom`}
+          {...(fingerUndo ? { onFingerTap } : {})}
         >
           <div className="absolute inset-3 flex min-w-0 items-center justify-center coarse:inset-6 sm:inset-6">
             <div
               ref={pageBoxRef}
+              data-trying={letterLive ? (letterTry ?? undefined) : undefined}
               style={{ width: pageWidth ? `${pageWidth}px` : '100%', maxWidth: '100%' }}
               className={pro.on ? 'shadow-[shadow:var(--ds-shadow-overlay)]' : 'shadow-[0_10px_40px_rgba(0,0,0,0.25)]'}
               // A balloon taken on the page (after picking its line in the tools) opens its panel as usual.
@@ -2114,8 +2184,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                 page={stagePage}
                 imageUrl={imageUrl}
                 // The editor's hit layer reaches past the art (44 px halos and handles on edge balloons; Layout mode's
-                // grab pills on the page's edge); the stage (TouchCanvas) clips, the page box must not.
-                className={letteringEditable || layoutOn ? 'overflow-visible' : undefined}
+                // grab pills on the page's edge; a selected overlay's corner handles and bar, in_art comics too); the
+                // stage (TouchCanvas) clips, the page box must not.
+                className={letteringEditable || layoutOn || overlayHandlesOn ? 'overflow-visible' : undefined}
                 editable={letteringEditable}
                 onBalloonChange={onBalloonChange}
                 onLetteringOps={apply}
@@ -2166,6 +2237,20 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                 {pro.pro && tool === 'shapes' && pro.parts.compose && (
                   <Suspense fallback={null}>
                     <ShapePlaceLayerLazy doc={doc} page={sourcePage} onPlace={placeShape} onRefused={setNotice} />
+                  </Suspense>
+                )}
+                {overlayHandlesOn && handleLayerId && (
+                  <Suspense fallback={null}>
+                    <OverlayHandlesLazy
+                      doc={doc}
+                      page={sourcePage}
+                      layerId={handleLayerId}
+                      onPreview={setOverlayPreview}
+                      onCommit={(ops, label) => void studio.patch(ops, { undo: true, label })}
+                      onRemove={removeOverlay}
+                      onDone={() => selectLayers([])}
+                      onNotice={setNotice}
+                    />
                   </Suspense>
                 )}
                 {layoutOn && layoutView.on && (
@@ -2236,6 +2321,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // ── Tools ── (one section each, so the Pro dock can place them; today's tools sheet and aside keep this order)
   const aiSection = (
     <>
+      {trayWork && (
+        <Suspense fallback={null}>
+          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} pageIds={trayPageIds} className="mb-3" />
+        </Suspense>
+      )}
       {/* Edit with AI (peek) */}
       <section aria-labelledby="pe-ai">
         <SectionTitle id="pe-ai" icon={<WandSparkles className="h-3.5 w-3.5" />}>
@@ -2351,9 +2441,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           Mark an area for a local edit. The previous version is kept below.
         </p>
         {fixPanel && (
-          <Suspense fallback={null}>
-            <PanelFixes key={fixPanel.id} studio={studio} pageId={sourcePage.id} panelId={fixPanel.id} byok={byok} {...(prices ? { prices } : {})} className="mt-3 border-t border-[var(--ds-hairline)] pt-3" />
-          </Suspense>
+          // The Panel sheet is the one way into a panel (VIS-1): its Fix tab holds the quick fixes, beside the panel's
+          // "Changed since drawn" bar and its Redraw panel N, as on the board.
+          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 border-t border-[var(--ds-hairline)] pt-3">
+            <GhostButton size="xs" disabled={busy} aria-haspopup="dialog" onClick={(e) => openDirect(fixPanel.id, e.currentTarget, 'fix')} data-testid="pe-fix-panel">
+              <Wrench className="h-3 w-3" aria-hidden /> Fix panel {fixPanel.n}
+            </GhostButton>
+            <span className="min-w-0 text-[11px] leading-snug text-[var(--ds-muted)]">Quick fixes in the Panel sheet, each with its price.</span>
+          </div>
         )}
       </section>
       <PageObjects doc={doc} page={sourcePage} studio={studio} region={region} onMark={() => changeMode('markup')} />
@@ -2393,6 +2488,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             </Suspense>
           )}
           <PageDesignButton studio={studio} doc={doc} pageId={sourcePage.id} />
+          <EffectsButton
+            studio={studio}
+            page={sourcePage}
+            disabled={busy || artBlocked}
+            {...(effectsPanelId ? { panelId: effectsPanelId } : {})}
+            {...(lang ? { editionLang: lang, sourceName } : {})}
+            onSelectLayer={(id) => selectLayers([id])}
+          />
           {editable && (
             <GhostButton
               size="sm"
@@ -2507,7 +2610,19 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             Lettering
           </SectionTitle>
           {/* A translated edition shows the styles but leaves them to the original language (one line says so). */}
-          <PresetGallery value={doc.letterStyle?.presetId ?? 'classic'} onChange={(id) => apply(presetOps(id), LETTERING_STYLE_UNDO)} lang={lang ?? doc.format.language} disabled={!!lang} />
+          {/* VIS-5: the styles drawn on this page's own lines over its art; hold, rest on one (300 ms) or hold Space to try
+              it on the page itself (no op; letting go reverts), tap to choose it. */}
+          <PresetGallery
+            value={doc.letterStyle?.presetId ?? 'classic'}
+            onChange={(id) => apply(presetOps(id), LETTERING_STYLE_UNDO)}
+            lang={lang ?? doc.format.language}
+            disabled={!!lang}
+            sample={letterSample}
+            onPreview={(id) => {
+              setLetterTry(id);
+              if (id) announce(`Trying ${LETTERING_PRESETS[id as keyof typeof LETTERING_PRESETS]?.name ?? 'a style'} on page ${sourcePage.n}. Let go to go back.`);
+            }}
+          />
           {lang && <p className="px-1 text-[12px] leading-snug text-[var(--ds-muted)]">{EDITION_LETTERING_NOTE}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <GhostButton
@@ -2581,9 +2696,15 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               onSelectLine={selectFromTools}
               patch={patch}
               edition={lang ? { lang, texts: editionTexts, onCommit: onEditionText } : undefined}
+              onDirect={openDirect}
             />
           ))}
         </div>
+        {directPanelId && (
+          <Suspense fallback={null}>
+            <PanelSheet open onClose={closeDirect} studio={studio} pageId={sourcePage.id} panelId={directPanelId} anchorRef={directAnchor} edition={!!lang} {...(directTab ? { initialTab: directTab } : {})} />
+          </Suspense>
+        )}
       </section>
     </>
   );
@@ -3058,6 +3179,9 @@ export const PageEditor: React.FC<{ studio: StudioController; doc: ComicDoc; pag
         return;
       }
       if (e.altKey || mod) return;
+      // An arrow pressed in a sheet or popover over the editor (the Panel sheet's radiogroups) is that dialog's: it never
+      // nudges a selection or turns the page from under it.
+      if (fromOtherDialog(e.target, rootRef.current)) return;
       // Never turn the page while anything on it is selected (graft 4): balloons, overlays or panels. A selected
       // overlay is nudged instead (one engine move per press; a run of presses is one undo entry).
       const sel = studio.selection;

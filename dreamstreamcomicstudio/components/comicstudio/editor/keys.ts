@@ -29,6 +29,15 @@ export const isEditableTarget = (el: EventTarget | null): boolean => {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || node.isContentEditable === true;
 };
 
+/**
+ * The key press came from inside a dialog other than the one holding `home` (a sheet, drawer or popover over the
+ * editor): Escape and Delete there are that dialog's, never the page's. False when `home` is unknown.
+ */
+export const fromOtherDialog = (target: EventTarget | null, home: Element | null | undefined): boolean => {
+  const host = (target as Element | null)?.closest?.('[role="dialog"],[role="alertdialog"]');
+  return !!host && !!home && !host.contains(home);
+};
+
 /** What a key press asks the Pro shell for (null: not a shell shortcut, let it through). */
 export type ShellShortcut =
   | { kind: 'tool'; tool: ProTool }

@@ -155,7 +155,7 @@ import { useStudioMode } from './useStudioMode';
 import { requestOpenSettings, settingsSectionOf } from './openSettings';
 import { requestNewComic } from './newComic';
 import { API_KEYS_HREF } from '../usage/links';
-import { isNoopOn, makeUndoEntry, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
+import { explicitUndoEntry, isNoopOn, makeUndoEntry, renderPairCurrent, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
 // --- history (versions plan §8, §6.1; H0 seams — the intents are stubs until H5) ---
 import { handleHistoryIntent, historyUndoFallback, matchHistoryIntent, type HistoryIntentHost } from './history/intents';
 import { requestOpenHistory } from './history/index';
@@ -1278,7 +1278,16 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           say({ kind: 'info', text: `That image is still drawing — ${dir === 'undo' ? 'undo' : 'redo'} it once the drawing finishes.` });
           return false;
         }
-        if (!isNoopOn(doc, ops)) break;
+        if (!isNoopOn(doc, ops)) {
+          // VIS-2: a server-named pair (a paid take, a fit) switches drawings only while its own drawing is on screen;
+          // after a later drawing landed it would throw that one off the page, so it goes, and says why.
+          if (pending[i].pair && !renderPairCurrent(doc, pending[i], dir)) {
+            api.discard(pending[i].id);
+            say({ kind: 'info', text: 'The drawing changed since then, so that step can’t switch it back. Every take is still in Versions.' });
+            return false;
+          }
+          break;
+        }
       }
       const usable = (e: UndoEntry) => !isNoopOn(doc, opsOf(e));
       const entry = dir === 'undo' ? api.takeUndo(usable) : api.takeRedo(usable);
@@ -1301,10 +1310,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           }
         }
       });
-      if (announce) {
+      // A paid take's Undo always says what it did (the pill and Ctrl+Z too): the new take stays, the spend stays spent.
+      if (announce || (dir === 'undo' && entry.note)) {
         noticeId = say(
           dir === 'undo'
-            ? { kind: 'undo', text: `Undid: ${entry.label}.`, action: 'redo' }
+            ? { kind: 'undo', text: `Undid: ${entry.label}.${entry.note ? ` ${entry.note}` : ''}`, action: 'redo' }
             : { kind: 'redo', text: `Redid: ${entry.label}.`, action: 'undo' }
         );
       }
@@ -1314,6 +1324,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   );
 
   const undo = useCallback(() => void historyStep('undo', false), [historyStep]);
+  /** VIS-2: this visit's undo entries, oldest first (the Redraw tray's Keep the old drawing reads their inverses). */
+  const undoEntries = useCallback(() => undoRef.current.stacks().undo, []);
+  /** VIS-2: the directed takes that landed while this studio was open (the Change card speaks only for those). */
+  const takesLanded = state.takesLanded;
+  const takeLanded = useCallback((path: string) => !!takesLanded?.includes(path), [takesLanded]);
   const redo = useCallback(() => void historyStep('redo', false), [historyStep]);
 
   // ── Comic History seams (versions plan §8, §6.4) ───────────────────────────
@@ -1365,7 +1380,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     for (const b of undoInbox) {
       const reply = b.streamId ? `reply:${b.streamId}` : undefined;
       const group = reply && !brokenRepliesRef.current.has(reply) ? reply : undefined;
-      const entry = makeUndoEntry(b.before, b.ops, { origin: 'director', label: b.label, rev: b.rev, at: b.at, ...(group ? { group } : {}) });
+      // VIS-2: a batch the server named as the person's (a free action they started, a directed take) is its own entry.
+      const base = { origin: b.origin ?? ('director' as const), label: b.label, rev: b.rev, at: b.at, ...(b.note ? { note: b.note } : {}) };
+      const entry = b.explicit
+        ? explicitUndoEntry(b.explicit.forward, b.explicit.inverse, base)
+        : makeUndoEntry(b.before, b.ops, { ...base, ...(group && !b.origin ? { group } : {}) });
       if (entry) undoRef.current.record(entry);
       else if (reply && b.ops.some((op) => CLIENT_PATCHABLE_OPS.has(op?.op))) {
         if (brokenRepliesRef.current.size > 200) brokenRepliesRef.current.clear();
@@ -2400,6 +2419,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       undo,
       redo,
       canUndo,
+      undoEntries,
+      takeLanded,
       canRedo,
       ...(undoLabel ? { undoLabel } : {}),
       ...(redoLabel ? { redoLabel } : {}),
@@ -2478,6 +2499,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       undo,
       redo,
       canUndo,
+      undoEntries,
+      takeLanded,
       canRedo,
       undoLabel,
       redoLabel,
