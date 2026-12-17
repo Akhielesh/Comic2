@@ -101,7 +101,8 @@ sign-in page, never the landing. Access and refresh tokens never cross the bridg
 
 **Signing out stays signed out.** Only a page that started signed out asks. Once someone is signed in on a page, a
 signed-out Studio there is their own doing (Sign out, Delete my account, a session that ended), and the page never asks
-the app to sign it straight back in. Sign out in the web Studio (`handleSignedOut`) also leaves a hold in this web
+the app to sign it straight back in. Sign out and Delete my account in the web Studio (`handleSignedOut`), and Continue
+deleting on the welcome-back screen during an account's 30 days (`AccountDeletionGate`), also leave a hold in this web
 view's storage (`ds.appSignedOut`, `services/appHost.ts`) and shows the sign-in page: later pages in the web view do not
 ask either, until someone signs in there again (which lifts it). The app's own sign-out or account switch clears the
 web view's data (README § 3.1), and with it the hold, so the next account is signed in by a fresh hand-off.
