@@ -1,11 +1,16 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { CharacterDetail } from './CharacterDetail';
+import { castSwipeStep, CharacterDetail } from './CharacterDetail';
+import { __resetFeel } from '../mobile/feedback';
 import { CastTab } from './CastTab';
 import { asset, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+  __resetFeel();
+});
 
 describe('Character inspection', () => {
   it('opens the full sheet from the cast, switches references without editing, and restores opener focus', async () => {
@@ -24,6 +29,94 @@ describe('Character inspection', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(opener).toHaveFocus();
+  });
+
+  it('browses the whole cast with buttons and the strip, keeps each character’s portrait choice, and restores the opener', async () => {
+    const studio = makeStudio();
+    render(<CastTab studio={studio} doc={studio.doc!} />);
+    const opener = screen.getByRole('button', { name: 'Open Maya portrait and details' });
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('button', { name: 'Reference photo 1' }));
+    expect(screen.getByRole('button', { name: 'Previous character' })).toBeDisabled();
+    expect(screen.getByTestId('cast-position')).toHaveTextContent('Maya, character 1 of 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Next character' }));
+    const arjun = screen.getByRole('dialog', { name: 'Arjun' });
+    expect(within(arjun).getByText(/No portrait yet/)).toBeInTheDocument();
+    expect(within(arjun).queryByRole('img', { name: /Maya/ })).toBeNull();
+    expect(screen.getByTestId('cast-position')).toHaveTextContent('Arjun, character 2 of 3');
+    // The strip: the current character is marked, arrows, Home and End move along it with focus.
+    const strip = within(arjun).getByRole('group', { name: 'Characters' });
+    expect(within(strip).getByRole('button', { name: 'Arjun' })).toHaveAttribute('aria-current', 'true');
+    fireEvent.keyDown(within(strip).getByRole('button', { name: 'Arjun' }), { key: 'Home' });
+    expect(screen.getByRole('dialog', { name: 'Maya' })).toBeInTheDocument();
+    // Maya kept the reference photo chosen before browsing away.
+    expect(screen.getByRole('img', { name: 'Maya — reference photo 1' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Characters' })).getByRole('button', { name: 'Maya' })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole('group', { name: 'Characters' }), { key: 'End' });
+    expect(screen.getByRole('dialog', { name: 'Vendor' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next character' })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole('group', { name: 'Characters' }), { key: 'ArrowLeft' });
+    expect(screen.getByRole('dialog', { name: 'Arjun' })).toBeInTheDocument();
+    expect(studio.patch).not.toHaveBeenCalled();
+    expect(studio.act).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('each character keeps its own tab; saved sheets are that character’s own VersionStack; Edit opens the one shown', async () => {
+    const doc = makeSampleDoc((d) => { d.pages = []; });
+    const studio = makeStudio(doc);
+    render(<CharacterDetail studio={studio} characterId="ch_maya" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Saved sheets (2)' }));
+    expect(screen.getByRole('button', { name: 'Older version' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next character' }));
+    // Arjun opens on his own (default) tab, with his own sheets.
+    expect(screen.getByRole('tab', { name: 'Portrait & details' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Saved sheets (0)' }));
+    expect(screen.queryByRole('button', { name: 'Older version' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous character' }));
+    // Back on Maya: her tab is the one she was left on.
+    expect(screen.getByRole('tab', { name: 'Saved sheets (2)' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Next character' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit character' }));
+    expect(studio.setTab).toHaveBeenCalledWith('cast');
+  });
+
+  it('a sideways swipe on the portrait browses with the lift tick; past the end it nudges instead', () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });
+    const studio = makeStudio();
+    render(<CharacterDetail studio={studio} characterId="ch_maya" onClose={() => {}} />);
+    const portrait = screen.getByRole('img', { name: 'Maya — model sheet' }).closest('[class*="pan-y"]') as HTMLElement;
+    const swipe = (from: number, to: number) => {
+      fireEvent.pointerDown(portrait, { isPrimary: true, button: 0, pointerId: 1, clientX: from, clientY: 100 });
+      fireEvent.pointerUp(portrait, { pointerId: 1, clientX: to, clientY: 104 });
+    };
+    swipe(300, 200);
+    expect(screen.getByRole('dialog', { name: 'Arjun' })).toBeInTheDocument();
+    expect(vibrate).toHaveBeenLastCalledWith(8);
+    swipe(200, 300);
+    expect(screen.getByRole('dialog', { name: 'Maya' })).toBeInTheDocument();
+    // Past the first character: nothing changes, the portrait nudges (refuse).
+    swipe(200, 300);
+    expect(screen.getByRole('dialog', { name: 'Maya' })).toBeInTheDocument();
+    expect(portrait.className).toContain('ds-refuse');
+  });
+
+  it('only a long, mostly sideways move is a swipe', () => {
+    expect(castSwipeStep(-60, 5)).toBe(1);
+    expect(castSwipeStep(60, 5)).toBe(-1);
+    expect(castSwipeStep(-30, 0)).toBe(0);
+    expect(castSwipeStep(-60, 50)).toBe(0);
+  });
+
+  it('a cast of one: no browsing controls', () => {
+    const doc = makeSampleDoc((d) => { d.cast = d.cast.slice(0, 1); });
+    const studio = makeStudio(doc);
+    render(<CharacterDetail studio={studio} characterId="ch_maya" onClose={() => {}} />);
+    expect(screen.queryByRole('group', { name: 'Characters' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next character' })).toBeNull();
   });
 
   it('inspects a character without art and returns to the existing name editor', async () => {

@@ -1,10 +1,16 @@
-import React, { useState } from 'react';
-import { Pencil } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import type { AssetRef, CharacterLook } from '../../../shared/comic/doc';
 import { versionList } from '../../../shared/comic/book';
 import { effectiveRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ds/Tabs';
+import { IconButton } from '../../ds/IconButton';
+import { prefersReducedMotion } from '../../ds/useReducedMotion';
+import { CHIP, CHIP_VARIANT, FOCUS_RING } from '../../chat/studioDesign';
+import { cn } from '../../../lib/utils';
+import { feel } from '../mobile/feedback';
+import { capturePointer } from '../mobile/touch/pointerPolicy';
 import { castRoleLabel, KIND_NAME, kindOf } from '../conversation/cards/castVisual';
 import { VersionStack } from '../timeline/VersionStack';
 import { TimelineDialog } from '../timeline/ui';
@@ -18,12 +24,59 @@ const LOOK_LABELS: Partial<Record<keyof CharacterLook, string>> = {
 
 export const characterCardId = (id: string) => `cast-character-${id}`;
 
-/** Read a character at portrait size; changing a saved sheet still uses the existing version/undo flow. */
+/** A horizontal swipe on the portrait that browses the cast: this far, and mostly sideways. */
+export const CAST_SWIPE_PX = 48;
+
+/** Which way a finished pointer gesture browses the cast: +1 next, -1 previous, 0 none (a tap, a scroll, a short drag). */
+export const castSwipeStep = (dx: number, dy: number): -1 | 0 | 1 => (Math.abs(dx) >= CAST_SWIPE_PX && Math.abs(dx) > Math.abs(dy) * 1.5 ? (dx < 0 ? 1 : -1) : 0);
+
+/** What the inspector remembers for each character while it stays open: the tab and the portrait shown. */
+interface CharacterView {
+  tab?: string;
+  path?: string;
+}
+
+/**
+ * Read a character at portrait size, and page through the cast without closing it (codex-asks-17; the hand port of #295):
+ * previous and next buttons with a count, a strip of the cast's names (arrow keys, Home and End move along it), and a
+ * swipe on the portrait. Each character keeps the tab and portrait source you left it on; its saved sheets are its own
+ * VersionStack. Nothing here edits or spends: changing a saved sheet still uses the existing version/undo flow.
+ */
 export function CharacterDetail({ studio, characterId, onClose }: { studio: StudioController; characterId: string; onClose: () => void }) {
   const doc = studio.doc;
-  const character = doc?.cast.find((entry) => entry.id === characterId);
-  const [selectedPath, setSelectedPath] = useState<string>();
-  const [tab, setTab] = useState('portrait');
+  const cast = doc?.cast ?? [];
+  const [activeId, setActiveId] = useState(characterId);
+  useEffect(() => setActiveId(characterId), [characterId]);
+  const [views, setViews] = useState<Record<string, CharacterView>>({});
+  const strip = useRef<HTMLDivElement>(null);
+  const portrait = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{ x: number; y: number; pointer: number } | null>(null);
+  const index = cast.findIndex((entry) => entry.id === activeId);
+  const character = index >= 0 ? cast[index] : undefined;
+  const selectedPath = views[activeId]?.path;
+  const tab = views[activeId]?.tab ?? 'portrait';
+  const remember = (patch: CharacterView) => setViews((previous) => ({ ...previous, [activeId]: { ...previous[activeId], ...patch } }));
+  const setSelectedPath = (path: string) => remember({ path });
+  const setTab = (value: string) => remember({ tab: value });
+  /** Show the character at `next` (clamped by the caller); `focus` moves keyboard focus along the strip with it. */
+  const browse = (next: number, focus = false) => {
+    const entry = cast[next];
+    if (!entry) return;
+    setActiveId(entry.id);
+    const chip = strip.current?.querySelectorAll<HTMLButtonElement>('button')[next];
+    chip?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    if (focus) chip?.focus({ preventScroll: true });
+  };
+  /** A swipe (fn-feel): the next character with the lift tick, or a nudge where the cast ends. */
+  const swipe = (step: -1 | 1) => {
+    const next = index + step;
+    if (next < 0 || next >= cast.length) {
+      feel('refuse', portrait.current);
+      return;
+    }
+    feel('lift');
+    browse(next);
+  };
   const choices: { label: string; asset: AssetRef }[] = character ? [
     ...(character.sheet.asset ? [{ label: 'Model sheet', asset: character.sheet.asset }] : []),
     ...character.refs.map((asset, index) => ({ label: `Reference photo ${index + 1}`, asset }))
@@ -33,14 +86,70 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
   const versions = doc && character ? versionList(doc, { kind: 'sheet', id: character.id }).length : 0;
   const rating = doc ? effectiveRating(doc, studio.caps?.ratingCeiling).rating : 'PG';
   const edit = () => {
+    const id = activeId;
     onClose();
     studio.setTab('cast');
-    requestAnimationFrame(() => document.getElementById(characterCardId(characterId))?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.focus());
+    requestAnimationFrame(() => document.getElementById(characterCardId(id))?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.focus());
   };
+  const browsing = cast.length > 1;
   return (
     <TimelineDialog open onClose={onClose} title={character?.name || 'Character'} wide
-      footer={character && <GhostButton size="sm" onClick={edit}><Pencil className="h-3.5 w-3.5" aria-hidden /> Edit character</GhostButton>}>
+      footer={character && (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          {browsing && (
+            <div role="group" aria-label="Browse the cast" className="flex items-center gap-2">
+              <IconButton label="Previous character" variant="outline" disabled={index <= 0} onClick={() => browse(index - 1)}>
+                <ChevronLeft />
+              </IconButton>
+              <span role="status" aria-live="polite" className="text-[12px] tabular-nums text-[var(--ds-muted)]" data-testid="cast-position">
+                <span aria-hidden>{index + 1} / {cast.length}</span>
+                <span className="sr-only">{character.name}, character {index + 1} of {cast.length}</span>
+              </span>
+              <IconButton label="Next character" variant="outline" disabled={index >= cast.length - 1} onClick={() => browse(index + 1)}>
+                <ChevronRight />
+              </IconButton>
+            </div>
+          )}
+          <GhostButton size="sm" onClick={edit}><Pencil className="h-3.5 w-3.5" aria-hidden /> Edit character</GhostButton>
+        </div>
+      )}>
       {!character ? <p className="text-sm text-[var(--ds-muted)]">This character is no longer in the comic.</p> : (
+        <>
+        {browsing && (
+          <div
+            ref={strip}
+            role="group"
+            aria-label="Characters"
+            className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto overscroll-x-contain px-1 pb-2"
+            onKeyDown={(event) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? cast.length - 1 : Math.max(0, Math.min(cast.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)));
+              browse(next, true);
+            }}
+          >
+            {cast.map((entry, at) => {
+              const current = entry.id === activeId;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  aria-current={current ? 'true' : undefined}
+                  onClick={() => browse(at)}
+                  className={cn(
+                    CHIP,
+                    CHIP_VARIANT.outline,
+                    'max-w-[12rem] shrink-0 cursor-pointer coarse:min-h-11 coarse:px-3',
+                    FOCUS_RING,
+                    current ? 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]' : 'hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'
+                  )}
+                >
+                  <span className="min-w-0 truncate">{entry.name || 'Unnamed'}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList label="Character view" fullWidth>
             <TabsTrigger value="portrait" className="min-w-0 flex-1 px-2 text-[12px]">Portrait & details</TabsTrigger>
@@ -48,7 +157,27 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
           </TabsList>
           <TabsContent value="portrait" className="pt-3">
             <div className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-              <div className="min-w-0 space-y-3">
+              <div
+                ref={portrait}
+                // Browsing: a sideways swipe is ours, vertical scrolling and pinch stay the browser's.
+                className={cn('min-w-0 space-y-3', browsing && '[touch-action:pan-y_pinch-zoom]')}
+                onPointerDown={(event) => {
+                  if (!browsing || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button')) return;
+                  gesture.current = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
+                  capturePointer(event.currentTarget, event.pointerId);
+                }}
+                onPointerUp={(event) => {
+                  const start = gesture.current;
+                  gesture.current = null;
+                  if (!start || start.pointer !== event.pointerId) return;
+                  const step = castSwipeStep(event.clientX - start.x, event.clientY - start.y);
+                  if (step) swipe(step);
+                }}
+                onPointerCancel={() => {
+                  gesture.current = null;
+                }}
+              >
+                {browsing && <p className="sr-only">Swipe sideways on the portrait, or use the previous and next character buttons, to browse the cast.</p>}
                 {selected ? <ImageFrame {...sources} asset={selected.asset} aspect={selected.asset.w && selected.asset.h ? selected.asset.w / selected.asset.h : '3 / 2'}
                   alt={`${character.name} — ${selected.label.toLowerCase()}`} tone="paper" className="max-h-[60dvh] overflow-hidden"
                   placeholder={<div className="grid h-full place-items-center p-4 text-sm text-[var(--ds-muted)]">Portrait unavailable. Your character details are still here.</div>}
@@ -75,8 +204,9 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
               </div>
             </div>
           </TabsContent>
-          <TabsContent value="versions" className="pt-3"><VersionStack studio={studio} target={{ kind: 'sheet', id: character.id }} /></TabsContent>
+          <TabsContent value="versions" className="pt-3"><VersionStack key={character.id} studio={studio} target={{ kind: 'sheet', id: character.id }} /></TabsContent>
         </Tabs>
+        </>
       )}
     </TimelineDialog>
   );
