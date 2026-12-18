@@ -45,6 +45,8 @@ let screen: (input: { text: string; attachments: RefAsset[]; rating: ContentRati
 let screenCalls: string[];
 /** The COMIC_STEER stage the caps read (unset = the D2 default, off). */
 let steerStage: string | undefined;
+/** The other live-agent stages (unset = their code defaults, `admins`, so off for this file's creator). */
+let liveStages: Record<string, string>;
 let realHealth: ModelHealthPort;
 
 const ALLOW: ScreenResult = { decision: 'allow', categories: [], strike: 0, blockedAttachmentPaths: [] };
@@ -67,7 +69,7 @@ app.use('/api/comic', (req, res, next) =>
       planFor: async () => 'free',
       isAdminFor: async () => false,
       accountCeilingFor: async () => 'PG-13',
-      env: { COMIC_STEER: steerStage }
+      env: { COMIC_STEER: steerStage, ...liveStages }
     },
     requireActive: (_req, res, next) => {
       if (moderation === 'suspended') {
@@ -115,6 +117,7 @@ beforeEach(() => {
   screen = async () => ALLOW;
   screenCalls = [];
   steerStage = 'all';
+  liveStages = {};
   __resetAccessCacheForTests();
   realHealth = __setModelHealthForTests(fakeModelHealth());
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -458,7 +461,9 @@ describe('POST /projects/:id/steer', () => {
 });
 
 describe('a note that arrives while a paid step runs never cancels it (ag-queue; a creator who is not an admin)', () => {
-  // The router above asks isAdminFor → false: these are the production stages (`all`) for everyone.
+  // The router above asks isAdminFor → false: a creator who is not an admin, on production's live-agent stages
+  // (api-proxy/wrangler.jsonc since ag-queue, held by tests/config/envMatrix.test.ts): the queue, steering and the
+  // conflict guard are `all`.
   const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
   const live = (id: string) => peekStudioSession(id)!.doc;
   const statuses = (doc: ComicDoc) => doc.pages.map((p) => p.render.status);
@@ -484,6 +489,8 @@ describe('a note that arrives while a paid step runs never cancels it (ag-queue;
 
   beforeEach(() => {
     steerStage = 'all';
+    liveStages = { COMIC_LIVE_QUEUE: 'all', COMIC_CONFLICT_GUARD: 'all' };
+    __resetAccessCacheForTests();
   });
 
   it('a note steered while the director’s drawings run is screened and read; every page it started still draws', async () => {
