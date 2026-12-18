@@ -8,7 +8,7 @@ import type { ConflictCard as ConflictCardData, ConflictItem, Msg } from '../../
 import { AssistantMessage } from '../MessageItem';
 import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
 import { CardRenderer } from './CardRenderer';
-import { BUSY_NOTE, ConflictCard, OFF_NOTE, TOO_BIG_NOTE, TOO_BIG_NO_PAGE_NOTE, conflictDiff, conflictHeading, moreText } from './ConflictCard';
+import { BUSY_NOTE, ConflictCard, OFF_NOTE, TOO_BIG_NOTE, TOO_BIG_NO_PAGE_NOTE, conflictDiff, conflictHeading, diffTrims, moreText } from './ConflictCard';
 
 const ON: StudioCaps = { ...DEFAULT_CAPS, liveAgent: { queue: false, steer: false, conflicts: true } };
 
@@ -38,8 +38,9 @@ describe('ConflictCard', () => {
     expect(screen.getByText('We both changed page 2 · panel 2 · line 1.')).toBeTruthy();
     // KID-2's text options: the label, then the version it keeps as the muted line (words, never a colour).
     expect(keepMine()).toHaveAttribute('data-option-text', 'mine:cf_1');
-    expect(keepMine()).toHaveTextContent('Keep mineYours: We have to go');
-    expect(useTheirs()).toHaveTextContent('Use the Director’sThe Director’s: Run!');
+    // The label says whose it is, so the line under it is the version alone.
+    expect(keepMine()).toHaveTextContent(/^Keep mineWe have to go$/);
+    expect(useTheirs()).toHaveTextContent(/^Use the Director’sRun!$/);
     for (const b of [keepMine(), useTheirs()]) {
       expect(b.className).toContain('min-h-11');
       expect(b.className).toContain('text-start');
@@ -64,6 +65,31 @@ describe('ConflictCard', () => {
     expect(conflictDiff('x', 'y '.repeat(60), 20)!.theirs.length).toBeLessThanOrEqual(20);
   });
 
+  // Review (ag-queue): for two versions that share no words the diff trimmed nothing, so the card showed each version
+  // twice (the diff, then the line under each answer). It shows only when it leaves shared words out.
+  it('the diff line shows only when it leaves out shared words: never the same words twice', () => {
+    setup(card([item('cf_1')]));
+    expect(document.querySelector('[data-conflict-diff]')).toBeNull();
+    expect(screen.getAllByText('We have to go')).toHaveLength(1);
+    expect(screen.getAllByText('Run!')).toHaveLength(1);
+    expect(diffTrims('We have to go', 'Run!')).toBe(false);
+    expect(diffTrims('Run', 'Run now')).toBe(true);
+    expect(diffTrims('a b c', 'x b y')).toBe(false);
+    expect(diffTrims('same', 'same')).toBe(false);
+  });
+
+  it('a descriptive version reads as itself under its answer, with no "Yours:" in front', () => {
+    setup(card([item('cf_pages', { where: { label: 'the page plan' }, mine: 'Your changes to the pages.', theirs: 'Four pages, not three.' })]));
+    expect(keepMine()).toHaveTextContent(/^Keep mineYour changes to the pages\.$/);
+    expect(screen.queryByText(/Yours:/)).toBeNull();
+  });
+
+  it('where only one answer is offered (too big), the diff still says what the Director’s version was', () => {
+    setup(card([item('cf_1', { proposed: [], tooBig: true })]));
+    const diff = document.querySelector('[data-conflict-diff]')!;
+    expect(diff.textContent).toBe('What differs: Yours “We have to go” · Director’s “Run!”');
+  });
+
   it('options sit one per row in a narrow card and two across from 24rem of the card’s own width (never the window)', () => {
     setup(card([item('cf_1')]));
     const grid = document.querySelector('[data-conflict-options]')!;
@@ -78,16 +104,22 @@ describe('ConflictCard', () => {
     const studio = makeFakeStudio({ caps: ON });
     render(
       <div dir="rtl" style={{ width: 320 }}>
-        <ConflictCard card={card([item('cf_ar', { mine: 'علينا أن نذهب الآن', theirs: 'اركض!' })])} studio={studio} />
+        <ConflictCard card={card([item('cf_ar', { mine: 'علينا أن نذهب الآن', theirs: 'علينا أن نركض!' })])} studio={studio} />
       </div>
     );
     const diff = document.querySelector('[data-conflict-diff]')!;
     expect(diff.className).toContain('text-start');
     expect(diff.className).not.toMatch(/text-(left|right)\b/);
     const isolated = [...diff.querySelectorAll('bdi')].map((b) => b.textContent);
-    expect(isolated).toEqual(['علينا أن نذهب الآن', 'اركض!']);
+    expect(isolated).toEqual(['…أن نذهب الآن', '…أن نركض!']);
     // The quote marks stay outside the isolates: the English chrome keeps its order.
-    expect(diff.textContent).toContain('“علينا أن نذهب الآن”');
+    expect(diff.textContent).toContain('“…أن نذهب الآن”');
+    // Review (ag-queue): the whole version under each answer was plain text, so a version ending in punctuation ("!")
+    // had it drawn at the wrong end. Each one is isolated too.
+    const lines = [...document.querySelectorAll('[data-option-text] [data-consequence]')];
+    expect(lines).toHaveLength(2);
+    expect(lines.map((l) => l.querySelector('bdi')?.textContent)).toEqual(['علينا أن نذهب الآن', 'علينا أن نركض!']);
+    for (const l of lines) expect(l.childNodes).toHaveLength(1);
     // The options read in DOM order (Keep mine first), with start-aligned text and no left/right placement.
     const options = [...document.querySelectorAll('[data-option-text]')];
     expect(options.map((o) => o.getAttribute('data-option-text'))).toEqual(['mine:cf_ar', 'theirs:cf_ar']);

@@ -1,7 +1,8 @@
 // "conflict" card (agent-editor plan §3 A3.1, owner decision D3; ag-queue's pass): the creator and the Director changed
 // the same thing while the Director was working. The creator's edit already won; the card asks once, in KID-2's
-// options recipe (TextOption, the OptionsCard v2 look): per item a one-line diff of what differs, then **Keep mine** and
-// **Use the Director’s**, each with its whole version as the line under it, and Show me. Free; "Use the Director’s" is
+// options recipe (TextOption, the OptionsCard v2 look): per item a one-line diff of what differs (only when it leaves
+// out words the two share; otherwise the versions under the answers already say it), then **Keep mine** and **Use the
+// Director’s**, each with its whole version as the line under it (the label says whose it is), and Show me. Free; "Use the Director’s" is
 // undoable (resolve_conflict commits it with origin 'director'). Never silent: an item that can't be applied from here
 // says so, items past the card's cap are counted ("…and 3 more I left alone"), and a switched-off guard or a busy
 // Director say why the answers are gone or waiting. The options sit one per row in a narrow card and two across from
@@ -47,14 +48,29 @@ const clip = (text: string, max: number): string => (text.length <= max ? text :
  * where words they share were left out. Null when they read the same (nothing to show). Pure; each side at most `max`
  * characters.
  */
-export const conflictDiff = (mine: string, theirs: string, max = 48): { mine: string; theirs: string } | null => {
-  const a = wordsOf(mine);
-  const b = wordsOf(theirs);
-  if (a.join(' ') === b.join(' ')) return null;
+/** How many words the two versions share at the start (head) and at the end (tail). */
+const sharedEnds = (a: readonly string[], b: readonly string[]): { head: number; tail: number } => {
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
   let tail = 0;
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  return { head, tail };
+};
+
+/** The one-line diff leaves out words the two versions share (so it says something the whole versions do not). */
+export const diffTrims = (mine: string, theirs: string): boolean => {
+  const a = wordsOf(mine);
+  const b = wordsOf(theirs);
+  if (a.join(' ') === b.join(' ')) return false;
+  const { head, tail } = sharedEnds(a, b);
+  return head > 0 || tail > 0;
+};
+
+export const conflictDiff = (mine: string, theirs: string, max = 48): { mine: string; theirs: string } | null => {
+  const a = wordsOf(mine);
+  const b = wordsOf(theirs);
+  if (a.join(' ') === b.join(' ')) return null;
+  const { head, tail } = sharedEnds(a, b);
   const side = (w: string[]): string => {
     if (!w.length) return '';
     const start = Math.max(0, head - 1);
@@ -65,10 +81,13 @@ export const conflictDiff = (mine: string, theirs: string, max = 48): { mine: st
   return { mine: side(a), theirs: side(b) };
 };
 
-/** "Yours “…at dawn.” · Director’s “…at midnight.”": one line, the whole versions in its title. */
-const DiffLine: React.FC<{ item: ConflictItem }> = ({ item }) => {
+/**
+ * "Yours “…at dawn.” · Director’s “…at midnight.”": one line, the whole versions in its title. `onlyIfTrimmed`: both
+ * whole versions show right below it, so it shows only when it leaves out shared words (never the same words twice).
+ */
+const DiffLine: React.FC<{ item: ConflictItem; onlyIfTrimmed?: boolean }> = ({ item, onlyIfTrimmed }) => {
   const diff = conflictDiff(item.mine, item.theirs);
-  if (!diff) return null;
+  if (!diff || (onlyIfTrimmed && !diffTrims(item.mine, item.theirs))) return null;
   return (
     <p data-conflict-diff className={cn('min-w-0 truncate text-start text-[12px] leading-5', MUTED)} title={`Yours: ${item.mine || '—'} · The Director’s: ${item.theirs || '—'}`}>
       <span className="sr-only">What differs: </span>
@@ -95,11 +114,14 @@ const ResolvedChip: React.FC<{ how: 'mine' | 'theirs' }> = ({ how }) => (
   </span>
 );
 
-/** The two answers as options: the label, then the whole version it keeps. */
+/** The two answers as options: the label (it says whose), then the whole version it keeps. */
 const choicesOf = (it: ConflictItem): { mine: OptionChoice; theirs: OptionChoice } => ({
-  mine: { id: `mine:${it.id}`, label: KEEP_MINE, consequence: `Yours: ${it.mine || '—'}` },
-  theirs: { id: `theirs:${it.id}`, label: USE_THEIRS, consequence: `The Director’s: ${it.theirs || '—'}` }
+  mine: { id: `mine:${it.id}`, label: KEEP_MINE, consequence: it.mine || '—' },
+  theirs: { id: `theirs:${it.id}`, label: USE_THEIRS, consequence: it.theirs || '—' }
 });
+
+/** A version under its answer: user text in the comic's lettering language, isolated inside the English chrome. */
+const versionLine = (text: string): React.ReactNode => <bdi>{text || '—'}</bdi>;
 
 export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio }> = ({ card, studio }) => {
   const { run, isPending } = useAction(studio.act);
@@ -133,7 +155,8 @@ export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio }> 
           return (
             <li key={it.id} className="min-w-0 space-y-2" aria-label={it.where.label}>
               {items.length > 1 && <p className={cn(OVERLINE, 'text-start [overflow-wrap:anywhere]')}>{it.where.label}</p>}
-              <DiffLine item={it} />
+              {/* Both whole versions show below (the two answers, or the read-only tiles): the diff only if it trims. */}
+              <DiffLine item={it} onlyIfTrimmed={!it.resolved && (!on || !it.tooBig)} />
               {it.resolved ? (
                 <ResolvedChip how={it.resolved} />
               ) : on ? (
@@ -142,6 +165,7 @@ export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio }> 
                   <div className="grid min-w-0 grid-cols-1 gap-2 [@container(min-width:24rem)]:grid-cols-2" data-conflict-options>
                     <TextOption
                       choice={choice.mine}
+                      line={versionLine(it.mine)}
                       on={false}
                       disabled={!canAnswer || isPending(mineKey)}
                       aria-busy={isPending(mineKey) || undefined}
@@ -150,6 +174,7 @@ export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio }> 
                     {!it.tooBig && (
                       <TextOption
                         choice={choice.theirs}
+                        line={versionLine(it.theirs)}
                         on={false}
                         disabled={!canAnswer || isPending(theirsKey)}
                         aria-busy={isPending(theirsKey) || undefined}

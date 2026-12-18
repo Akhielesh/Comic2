@@ -359,7 +359,7 @@ const RecommendedWord: React.FC = () => (
 );
 
 /** What picking it means (a paid option's price is in these words): muted ink, nothing coloured beside it. */
-const ConsequenceLine: React.FC<{ text: string; clamp?: boolean }> = ({ text, clamp = true }) => (
+const ConsequenceLine: React.FC<{ text: React.ReactNode; clamp?: boolean }> = ({ text, clamp = true }) => (
   <span data-consequence className={cn('text-[11.5px] leading-snug [overflow-wrap:anywhere]', MUTED, clamp && 'line-clamp-2')}>
     {text}
   </span>
@@ -437,9 +437,17 @@ const tileRowOf = (layout: OptionLayout, count: number): { row: string; fit: boo
 // ── A text option ────────────────────────────────────────────────────────────
 
 /** One text option (KID-2's recipe): its label, what picking it means in muted ink, and "Recommended" as a word. Also the
- *  conflict card's Keep mine / Use the Director's (ag-queue), each with its whole version as the line under it. */
-export const TextOption: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { choice: OptionChoice; on: boolean; faded?: boolean }> = ({ choice: c, on, faded, className, ...rest }) => {
-  const line = lineOf(c);
+ *  conflict card's Keep mine / Use the Director's (ag-queue), each with its whole version as the line under it: `line`
+ *  replaces the choice's own words there, so the card can isolate a version written right to left (`bdi`). */
+export const TextOption: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { choice: OptionChoice; on: boolean; faded?: boolean; line?: React.ReactNode }> = ({
+  choice: c,
+  on,
+  faded,
+  line: lineNode,
+  className,
+  ...rest
+}) => {
+  const line = lineNode ?? lineOf(c);
   return (
     <button
       type="button"
