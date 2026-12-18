@@ -3,8 +3,8 @@
 Owner decision 25: a person who puts the phone down, switches apps or tabs, loses the network for a minute or comes
 back the next morning finds the studio as they left it, catches up quietly, and never sees an error for something they
 did not do. This page is the contract; `docs/features/live-agent.md` §11 (live work without polling) and §18 (tabs in
-step) cover the streams it builds on. Outages, a backend that stays down for minutes, are release 8 (dr-resume item 3)
-and are not covered here.
+step) cover the streams it builds on. Outages (an image model that stays down for minutes or hours: Check now and a
+"Wait and retry" that survives a closed page, dr-resume) are §6.
 
 ## 1. What the person sees
 
@@ -60,8 +60,8 @@ OS had not reconnected), each failure its own error.
 - **Converted listeners.** Those six used their own `visibilitychange` / `focus` / `online` listeners and now take a
   lane. Their own rules stay: the panel reads on a return only when the network came back or `FOCUS_REFRESH_MS` passed,
   the dashboards only when stale, and the bell's own poll (not the backend) is unchanged.
-- **Sleepable.** Nothing in it repeats on a clock (`tests/config/sleepabilityGuard.test.ts` unchanged); every timer is
-  local and cleared; no request is made in it.
+- **Sleepable.** Nothing in it repeats on a clock (`tests/config/sleepabilityGuard.test.ts`, whose allowlist is empty
+  since dr-resume); every timer is local and cleared; no request is made in it.
 - **In every page's first load, paid for.** `services/apiClient.ts` and the status bar import it, so the coordinator
   rides in the entry (about 1.3 kB gzip). The release that brought it took the same and more back out of the entry: the
   publish text check (`shared/comic/safety.ts`, loaded on every page) reads a comic's editions through
@@ -133,7 +133,48 @@ OS had not reconnected), each failure its own error.
 - **A client disconnect is not a Stop** (unchanged; `comic.routes.test.ts`): the turn finishes, commits and persists,
   and the person's return reads it.
 
-## 6. Tests
+## 6. Outages: Check now, and a wait that survives a closed page (dr-resume)
+
+An image model that stays down (a provider outage, a breaker that opened) never makes the studio poll. Before, an open
+tab re-read the model status every 60 s for up to 30 minutes, and "Wait and retry" lived in that page's memory only, so
+a closed tab ran nothing later. Now:
+
+- **The status** (`reliability/useModelStatus.ts`) is read once when trouble is first shown, again once per return while a
+  watched model is unsteady or paused (the coordinator's `later` lane, after the studio's own catch-up; no listener of its
+  own), and on **Check now**. Never on a clock. A model that is fine is never asked about again on a return.
+- **Check now** sits on the outage card's status line and in the banner. It reads the status at once. On a card with a
+  wait armed, when the fresh status is no longer unsteady or paused, it also reads the comic once (`studio.refresh()`):
+  that read is the request that lets the server start the wait.
+- **Wait and retry** (`outage_wait`, free) asks the server to keep the wait on the outage card itself
+  (`Card model_outage.wait`, `shared/comic/doc.ts` `OutageWait`): `waiting` with the moment asked (`runAt`) and the price
+  bound then (`quotedUsd`: the blocked action's own quote, else the price now, `jobs.ts quoteSpendNow`). Every tab, device
+  and reload read the same state, and a waiting card stays live in the chat (`settle.ts`) with **Don't retry**
+  (`outage_wait` with `stop`). A restricted account cannot arm one.
+- **The next natural request starts it** (`server/src/comic/outageWait.ts` `tryOutageWaits`): opening the comic
+  (`GET /projects/:id`, the catch-up `since` read included: a started wait is a newer revision, so the answer is the whole
+  comic with its run in `live`, and the tab attaches), a message, a paid or approving action, or arming the wait itself.
+  A quick free edit never tries one (its stream would be held open by a run). Per waiting card, oldest first: past a day
+  (`OUTAGE_WAIT_MAX_MS`) it expires; a comic that now draws that work on another model refuses it; otherwise **one health
+  read** per model. `ok` or `unknown` (nothing says it is still in trouble; the preflight lets both through too) claims it
+  on the card (`started`) and runs the blocked action through `startAction` as the person's own confirmed tap, with the
+  bound quote and `runAt`: the stale-quote re-gate (an Approve card when the price went up), the budget, the big-spend
+  Approve, the balance check (credit-safety.md §2) and the money-safe preflight all apply, and its messages never pass a
+  card asked since. `degraded` (a half-open probe that usually fails) and `down` leave it waiting. One try at a time per
+  comic; a request that asks for the same work itself stops the wait instead (never twice). The account must be able to
+  spend (not restricted, not in a safety cooldown).
+- **What the card says**, by the wait: waiting ("Waiting for {Model}. {What} will start once, by itself, the next time
+  you open or use this comic after it's back. You can close this page." and "waits up to a day"), started ("{Model}
+  answered again, so {what} started once at 14:02."), refused ("{What} didn't start by itself." with one short reason:
+  it waits for your OK in the chat, the comic draws with another model now, everything was already drawn), expired
+  ("Stopped waiting after a day…"). While a wait is armed, nothing that would re-send the same work is offered (Try again
+  now, the other route). The Director's history line names the wait, so it never offers it again or claims a start.
+- **No page polls the backend any more.** With the outage loop gone, the last timers to `/api` went too: telemetry flushes
+  only what a capture queued (no interval), the admin and ventures consoles read on open, after actions, on Refresh and on a
+  return, and the last one-shot follow-ups (the studio's resync, the OAuth popup grace, the export size refresh) depend on
+  the one fact that schedules them. `tests/config/sleepabilityGuard.test.ts` has an empty allowlist: any new timer chain
+  to `/api` fails.
+
+## 7. Tests
 
 - `services/resume.test.ts`: one return per burst, lanes and their order, hiding cancels, the quiet window (and a quick
   double app switch that still catches up and lets it end), `quietRetry`, `isWakeError`, `shareRead`.
@@ -153,8 +194,17 @@ OS had not reconnected), each failure its own error.
   RESUME after DOC SUMMARY and outside VOICE, nothing done twice, Stop and crash).
 - `server/src/routes/comic.routes.test.ts`: the conditional read, `resume` parsing, Try again past free answers, and the
   disconnect test (the turn is `running` and `live` while the person is away, cleared after).
+- dr-resume: `server/src/comic/outageWait.test.ts` (arming binds the price and changes nothing else; refusals; nothing
+  starts without a try; down and half-open keep waiting; back starts it once, its messages carrying `runAt`; two tries at
+  once start it once; unknown starts; a price that went up waits for Approve; expiry and a moved model; a restricted
+  account; the same work asked now stops it), `server/src/routes/comic.routes.test.ts` § a waiting "Wait and retry"
+  (nothing tries it between requests; opening the comic starts it once and answers with `live`; the `since` read; a
+  restricted or cooling-down account; expiry), `reliability/useModelStatus.test.tsx` (no timer in a day of fake time, a
+  re-read per return only in trouble, Check now), `reliability/OutageCard.test.tsx`, `ModelStatusBanner.test.tsx`,
+  `conversation/ConversationPane.live.test.tsx` (the waiting card stays live from the doc), the shared settle and
+  normalize tests, `services/telemetry.test.ts` and the sleepability guard.
 
-## 7. The reproduction
+## 8. The reproduction
 
 In a real browser: the QA scene `coming-back` (`/qa/comic-qa.html?surface=app&scene=coming-back`,
 `qa/app/scenes/coming-back.tsx`) runs the real studio over a fake server with three buttons (Send the sample message,
