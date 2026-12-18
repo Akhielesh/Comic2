@@ -107,6 +107,8 @@ import { StudioError, type CompiledImageJob } from './types.js';
  */
 export interface CompiledRenderJob extends CompiledImageJob {
   refPaths: string[];
+  /** VIS-4: the POSE GUIDEs this job meant to send (a figure or a drawing per posed person), when any. */
+  posesWanted?: number;
 }
 
 /** Shared compile options. `safe` = the one-notch-gentler "safe take" (PG-13 → PG → G). */
@@ -136,6 +138,12 @@ export interface CompileOptions {
    * Absent = the model's own caps.
    */
   refCap?: number;
+  /**
+   * VIS-4: COMIC_DRAW_GUIDES for this person (caps.drawGuides): a posed person's POSE GUIDE goes as an image (the figure
+   * rendered by the runner from `__pose__:<panelId>:<castId>`, or their own pose drawing). Absent: the pose words only,
+   * and a doc without a pose figure compiles byte for byte as before either way.
+   */
+  poseGuides?: boolean;
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -149,6 +157,18 @@ export const DEFAULT_STYLE_SPEC =
 
 /** Path placeholder for the red-outlined copy of the page; the job runner substitutes the real image. */
 export const REGION_REFERENCE_PATH = '__region__';
+/** VIS-3 (Point and say): the page with the pinned spots as numbered red circles; the job runner substitutes it. */
+export const SPOTS_REFERENCE_PATH = '__spots__';
+/** VIS-3: the most of the person's doodles one fix sends (they are dropped first when the model runs out of slots). */
+export const GUIDES_PER_JOB = 2;
+/** VIS-4: the placeholder the runner renders a pose figure for (`__pose__:<panelId>:<castId>`; never stored). */
+export const POSE_REFERENCE_PREFIX = '__pose__:';
+export const poseReferencePath = (panelId: string, castId: string): string => `${POSE_REFERENCE_PREFIX}${panelId}:${castId}`;
+/** The legend's words for a pose figure and for the author's own pose drawing (NAME filled in). */
+export const POSE_FIGURE_INSTRUCTION = (name: string) => `A stick figure showing only how ${name} stands and faces. Copy the pose and the camera's viewpoint; never draw its lines.`;
+export const POSE_DRAWING_INSTRUCTION = (name: string) => `The author's drawing of how ${name} stands. Copy only where bodies are and how they are posed; never its lines, style, faces or clothes.`;
+/** A doodle's legend (the label names its spot). */
+export const SKETCH_GUIDE_INSTRUCTION = "The author's rough drawing of what to add there and roughly its shape. Draw it properly in this page's style; never copy the scribble or its lines.";
 /** A bounded panel and its nearby context; generated locally before any image reservation. */
 export const PANEL_EDIT_REFERENCE_PATH = '__panel_edit__';
 /** A panel fix's Image 1: the panel's crop of the page's current drawing (the runner makes it: raster.cropForPanel). */
@@ -941,7 +961,7 @@ export { effectiveLayout, harmonizePanelSizes, layoutConflicts };
 
 // ── References ───────────────────────────────────────────────────────────────
 
-export type ReferenceKind = 'earlier_page' | 'character' | 'place' | 'style' | 'previous_page' | 'current_page' | 'region' | 'author' | 'page_art' | 'layout';
+export type ReferenceKind = 'earlier_page' | 'character' | 'place' | 'style' | 'previous_page' | 'current_page' | 'region' | 'author' | 'page_art' | 'layout' | 'spots' | 'guide';
 
 export interface PlannedReference {
   evidencePageId?: string;
@@ -958,6 +978,8 @@ export interface PlannedReference {
   userRef?: boolean;
   /** One of the person's own drawings sent as a style sample (style-from-drawings.md). */
   sample?: true;
+  /** VIS-4: the posed person this POSE GUIDE is for (`<panelId>:<castId>`). */
+  poseOf?: string;
 }
 
 const STYLE_BOARD_INSTRUCTION = 'Match its rendering style, line quality and color treatment (not its content).';
@@ -1431,9 +1453,58 @@ export const planPageReferences = (
     // Live jobs use canonical sheets and script when no matching art qualifies.
     addPrevious();
   }
-  // Your drawings lead: guide → characters → drawings → places → previous page → earlier art.
-  if (drawings) return [...guide, ...characters, ...style, ...places, ...previous];
-  return [...guide, ...characters, ...places, ...style, ...previous];
+  // VIS-4: POSE GUIDEs take what is left (the first to go under slot pressure), at most GUIDES_PER_JOB, and ride right
+  // after the characters. None without COMIC_DRAW_GUIDES or a posed person: the order is today's, byte for byte.
+  const poses = opts.poseGuides ? poseReferences(doc, page, page.panels, budget) : [];
+  // Your drawings lead: guide → characters → (poses) → drawings → places → previous page → earlier art.
+  if (drawings) return [...guide, ...characters, ...poses, ...style, ...places, ...previous];
+  return [...guide, ...characters, ...poses, ...places, ...style, ...previous];
+};
+
+/** One posed person a POSE GUIDE could go for, in panel order (VIS-4). */
+export interface PoseWant {
+  panel: Panel;
+  castId: string;
+  name: string;
+  /** The figure (rendered by the runner) or the path of the person's own pose drawing on this page. */
+  path: string;
+  figure: boolean;
+}
+
+/**
+ * The posed people on these panels whose POSE GUIDE can go: a figure always; a drawing while its pose guide is on the
+ * page and its upload check passed. Panel order, then the panel's cast order.
+ */
+export const posesWanted = (doc: Pick<ComicDoc, 'cast'>, page: Pick<Page, 'guides'>, panels: readonly Panel[]): PoseWant[] =>
+  panels.flatMap((panel) =>
+    Object.entries(panel.direction?.cast ?? {}).flatMap(([castId, one]): PoseWant[] => {
+      const g = one.poseGuide;
+      const c = doc.cast.find((x) => x.id === castId);
+      if (!g || !c || !panel.castIds.includes(castId)) return [];
+      if (g.j) return [{ panel, castId, name: upperName(c.name), path: poseReferencePath(panel.id, castId), figure: true }];
+      const ref = g.guide ? page.guides?.find((x) => x.path === g.guide && x.guide === 'pose') : undefined;
+      return ref && servable(ref) ? [{ panel, castId, name: upperName(c.name), path: ref.path, figure: false }] : [];
+    })
+  );
+
+/** The POSE GUIDE references within `budget` (spent), at most GUIDES_PER_JOB. */
+const poseReferences = (doc: Pick<ComicDoc, 'cast'>, page: Pick<Page, 'guides'>, panels: readonly Panel[], budget: { total: number; objects: number }, cap = GUIDES_PER_JOB): PlannedReference[] => {
+  const out: PlannedReference[] = [];
+  for (const w of posesWanted(doc, page, panels)) {
+    if (out.length >= cap || budget.total <= 0 || budget.objects <= 0) break;
+    out.push({
+      kind: 'guide',
+      slot: 'object',
+      label: `POSE GUIDE for panel ${w.panel.n}`,
+      path: w.path,
+      instruction: w.figure ? POSE_FIGURE_INSTRUCTION(w.name) : POSE_DRAWING_INSTRUCTION(w.name),
+      poseOf: `${w.panel.id}:${w.castId}`,
+      ...(w.figure ? {} : { userRef: true })
+    });
+    budget.total -= 1;
+    budget.objects -= 1;
+  }
+  return out;
 };
 
 const toJobReferences = (refs: PlannedReference[]) => refs.map((r) => (r.sample ? { label: r.label, path: r.path, sample: true as const } : { label: r.label, path: r.path }));
@@ -1777,7 +1848,9 @@ const panelBlock = (doc: ComicDoc, page: Page, panel: Panel, i: number, ctx: Pan
   const directed = new Map(direction.who.map((who) => [who.castId, who]));
   const placed = (id: string, fallback = '') => {
     const who = directed.get(id);
-    return [describe(id), who?.place ? safeText(who.place, opts) : fallback, who?.state && safeText(who.state, opts)].filter(Boolean).join(', ');
+    // VIS-4: a posed person whose POSE GUIDE went is pointed at it (their pose words are in `state` either way).
+    const guided = ctx.index.get(`g:${panel.id}:${id}`)?.[0];
+    return [describe(id), who?.place ? safeText(who.place, opts) : fallback, who?.state && safeText(who.state, opts), guided ? `pose as in POSE GUIDE (Image ${guided})` : ''].filter(Boolean).join(', ');
   };
   const peopleText = people.map((s) => placed(s.id, s.word && !solo ? positionPhrase(s.word) : '')).join('; ');
   const viewerText = viewer
@@ -1977,6 +2050,7 @@ const indexReferences = (refs: PlannedReference[]): Map<string, number[]> => {
   refs.forEach((r, i) => {
     if (r.characterId) add(`c:${r.characterId}`, i + 1);
     if (r.placeId) add(`p:${r.placeId}`, i + 1);
+    if (r.poseOf) add(`g:${r.poseOf}`, i + 1);
   });
   return index;
 };
@@ -2206,7 +2280,8 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
     }
   }
 
-  return finishJob(resolved, aspect, prompt, refs);
+  const wanted = opts.poseGuides ? posesWanted(doc, page, page.panels).length : 0;
+  return { ...finishJob(resolved, aspect, prompt, refs), ...(wanted ? { posesWanted: wanted } : {}) };
 };
 
 // ── Character sheet (§6.3) ───────────────────────────────────────────────────
@@ -2494,7 +2569,10 @@ export const compileEdit = (
   doc: ComicDoc,
   page: Page,
   /** `fix`: a panel fix (compilePanelFix) — the 'panel' job, its crop and page made by the runner (`__panel__`, `__page__`). */
-  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' | 'extend' } & CompileOptions
+  /** VIS-3: `spots` — pinned spots are outlined and numbered on the page (`__spots__`, the instruction says what changes
+   *  at each); `guides` — the person's doodles for those spots, after the characters and before the style sample, at
+   *  most GUIDES_PER_JOB and the first to go when the model runs out of slots. A job without either is unchanged. */
+  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' | 'extend'; spots?: boolean; guides?: { path: string; spot: number }[] } & CompileOptions
 ): CompiledRenderJob => {
   // Handmade Books: an edit starts from the drawing without the notebook paper (it is laid under the result again),
   // so the lines never double.
@@ -2528,6 +2606,15 @@ export const compileEdit = (
       instruction: 'Shows only where to make the change.'
     });
   }
+  if (args.spots) {
+    refs.push({
+      kind: 'spots',
+      slot: 'object',
+      label: 'SAME PAGE — SPOTS TO CHANGE, NUMBERED',
+      path: SPOTS_REFERENCE_PATH,
+      instruction: 'Each red circle marks one spot, numbered as in the instruction. Shows only where each change goes.'
+    });
+  }
   // A route's reference cap (refCap) clamps the budget as on every other job, so the recompile it asks for fits.
   let total = Math.max(0, Math.min(spec.refs.total, args.refCap ?? spec.refs.total)) - refs.length;
   // Your drawings lead: the best drawing rides with every edit (its slot is held back from the characters).
@@ -2557,12 +2644,40 @@ export const compileEdit = (
     characterSlots -= 1;
     total -= 1;
   }
+  // VIS-3: the person's doodles take what is left after the characters (the sample's slot was held back first), so under
+  // slot pressure they are the first to go (the job records how many went; the Change card says so).
+  for (const g of (args.guides ?? []).slice(0, GUIDES_PER_JOB)) {
+    if (total <= 0) break;
+    refs.push({ kind: 'guide', slot: 'object', label: `SKETCH GUIDE for spot ${g.spot}`, path: g.path, instruction: SKETCH_GUIDE_INSTRUCTION, userRef: true });
+    total -= 1;
+  }
+  // VIS-4: a redraw of one panel takes its posed people's POSE GUIDEs (the figure drawn on the crop), in what the doodles
+  // left of GUIDES_PER_JOB and of the slots. A job without a posed person is unchanged.
+  const doodles = refs.filter((r) => r.kind === 'guide').length;
+  const posed = args.poseGuides && panel && args.panelCrop ? posesWanted(doc, page, [panel]) : [];
+  if (posed.length) {
+    const budget = { total, objects: total };
+    const poses = poseReferences(doc, page, [panel!], budget, Math.max(0, GUIDES_PER_JOB - doodles));
+    refs.push(...poses);
+    total = budget.total;
+  }
   if (sampleHold) refs.push(...labelSamples(pickSamples(sampleSet(doc), 1), spec.refs.style > 0 ? 'style' : 'object', { total: 1, objects: 1 }));
 
   const regionImage = refs.findIndex((r) => r.path === REGION_REFERENCE_PATH) + 1;
+  const spotsImage = refs.findIndex((r) => r.path === SPOTS_REFERENCE_PATH) + 1;
+  const poseLines = refs.flatMap((r, i) => {
+    const w = r.poseOf ? posed.find((x) => `${x.panel.id}:${x.castId}` === r.poseOf) : undefined;
+    return w ? [`${w.name} stands as in the POSE GUIDE (Image ${i + 1}): copy the pose${w.figure ? ' and which way they face' : ''}, never its lines.`] : [];
+  });
+  // A panel's redraw that also takes pins draws the panel again; anything else changes only the spots.
+  const spotsWhere = spotsImage
+    ? `The numbered red circles in Image ${spotsImage} mark where each numbered spot is${fix === 'redraw' ? '; each spot must show its change in the new take' : '; change only those spots'}.`
+    : '';
   const where = args.hasRegion
-    ? `The area to change is outlined in red in Image ${regionImage || 2}${panel ? ` (in panel ${panel.n})` : ''}.`
-    : panel
+    ? `The area to change is outlined in red in Image ${regionImage || 2}${panel ? ` (in panel ${panel.n})` : ''}.${spotsWhere ? ` ${spotsWhere}` : ''}`
+    : spotsWhere
+      ? spotsWhere
+      : panel
       ? `The change is in panel ${panel.n}, which shows: ${sentence(clip(safeText(panel.action, args), 180))}`
       : '';
   const keepLettering =
@@ -2585,9 +2700,10 @@ export const compileEdit = (
       : args.panelCrop ? `Edit Image 1, a bounded comic panel crop. Change only this: ${instruction}` : `Edit Image 1, a finished comic page. Change only this: ${instruction}`,
     bounded,
     where,
+    ...poseLines,
     ...(args.panelCrop && panel ? page.panels.filter((other) => Math.abs(other.n - panel.n) === 1).slice(0, 2).map((other) => `Continuity context only — ${other.n < panel.n ? 'previous' : 'next'} panel ${other.n}: ${sentence(clip(safeText(other.action, args), 160))} Do not redraw this neighboring panel.`) : []),
     `Keep everything else exactly as it is: page layout, panel borders, every other panel, ${keepAppearance}, ${keepLettering}, ${keepColor}.` +
-      `${args.hasRegion ? ' Do not add a red outline to the result.' : ''} ${args.panelCrop ? 'Output only the complete Image 1 crop at the same framing; never output the full page or add panels.' : 'Output the full page at the same framing.'}`,
+      `${args.hasRegion ? ' Do not add a red outline to the result.' : ''}${spotsImage ? ' Do not add red circles or numbers to the result.' : ''} ${args.panelCrop ? 'Output only the complete Image 1 crop at the same framing; never output the full page or add panels.' : 'Output the full page at the same framing.'}`,
     frameSentence(aspect, args.panelCrop ? 'panel crop' : 'page'),
     appearances.size > 0 && [...appearances.values()].map(c =>
       `Identity and current look for ${castLabel(c)} wherever redrawn, subject to the requested edit: ${describeLook(c, { colors: doc.format.colorMode !== 'bw', storyFixes: args.storyFixes })}`
@@ -2601,7 +2717,7 @@ export const compileEdit = (
     .filter(Boolean)
     .join('\n');
 
-  return finishJob(resolved, aspect, prompt, refs);
+  return { ...finishJob(resolved, aspect, prompt, refs), ...(posed.length ? { posesWanted: Math.min(posed.length, GUIDES_PER_JOB) } : {}) };
 };
 
 /**
@@ -2615,13 +2731,13 @@ export const compileEdit = (
 export const compilePanelFix = (
   doc: ComicDoc,
   page: Page,
-  args: { panelN: number; mode: 'fix' | 'redraw' | 'extend'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean } & CompileOptions
+  args: { panelN: number; mode: 'fix' | 'redraw' | 'extend'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean; spots?: boolean; guides?: { path: string; spot: number }[] } & CompileOptions
 ): CompiledRenderJob => {
-  const { panelN, mode, panelBox, panelCrop, hasRegion, instruction: asked, ...opts } = args;
+  const { panelN, mode, panelBox, panelCrop, hasRegion, spots, guides, instruction: asked, ...opts } = args;
   const said = sentence(asked ?? '');
   if (mode === 'fix' && !said) throw new StudioError('BAD_REQUEST', `Say what to fix in panel ${panelN}.`, { status: 400 });
   const instruction = said || (mode === 'extend' ? 'the same characters, place and action, composed to fill the new shape.' : 'the same characters, place and action, drawn better and true to their sheets.');
-  return compileEdit(doc, page, { ...opts, instruction, panelN, hasRegion: !!hasRegion, panelCrop, panelBox, fix: mode });
+  return compileEdit(doc, page, { ...opts, instruction, panelN, hasRegion: !!hasRegion, panelCrop, panelBox, fix: mode, ...(spots ? { spots } : {}), ...(guides?.length ? { guides } : {}) });
 };
 
 // ── Cover (§6.6) ─────────────────────────────────────────────────────────────

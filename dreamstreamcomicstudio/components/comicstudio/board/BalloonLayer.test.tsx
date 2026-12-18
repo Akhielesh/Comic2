@@ -10,6 +10,8 @@ import { applyOps } from '../../../shared/comic/ops';
 import { inverseOps } from '../../../shared/comic/undo';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { SNAP_PANEL_PAD } from '../lettering/SnapGuides';
+import { __resetFeel, TICK_MS } from '../mobile/feedback';
+import { SETTLE } from '../../chat/studioDesign';
 
 const setup = (props: Partial<React.ComponentProps<typeof BalloonLayer>> = {}, doc: ComicDoc = makeSampleDoc()) => {
   const page = doc.pages[0];
@@ -220,6 +222,44 @@ describe('BalloonLayer — editing', () => {
     expect(container.querySelector('[data-testid="snap-guides"]')).toBeTruthy();
     fireEvent.pointerUp(window, { clientX: 6, clientY: 10 });
     expect(onBalloonChange.mock.calls[0][1].x).toBeCloseTo(innerEdge, 4);
+  });
+
+  it('fn-feel: the balloon settles with one tick as it catches a guide (not per move), and again when it is put down', async () => {
+    const frame = () =>
+      act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      });
+    // Earlier tests' drops queued their settle for a frame that never came: let it pass before counting.
+    await frame();
+    __resetFeel();
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });
+    try {
+      const { hit, onBalloonChange } = setup({ editable: true });
+      const el = hit('pg_1_l1');
+      fireEvent.pointerDown(el, { clientX: 10, clientY: 10, button: 0, pointerType: 'mouse' });
+      fireEvent.pointerMove(window, { clientX: 6, clientY: 10 });
+      expect(hit('pg_1_l1').classList.contains(SETTLE)).toBe(true);
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      expect(vibrate).toHaveBeenLastCalledWith(TICK_MS);
+      // Still on the guide: no second tick.
+      fireEvent.pointerMove(window, { clientX: 7, clientY: 10 });
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      // Off it (Alt drags free) and back on: one more.
+      fireEvent.pointerMove(window, { clientX: 60, clientY: 60, altKey: true });
+      fireEvent.pointerMove(window, { clientX: 6, clientY: 10 });
+      expect(vibrate).toHaveBeenCalledTimes(2);
+      hit('pg_1_l1').dispatchEvent(new Event('animationend'));
+      expect(hit('pg_1_l1').classList.contains(SETTLE)).toBe(false);
+      fireEvent.pointerUp(window, { clientX: 6, clientY: 10 });
+      expect(onBalloonChange).toHaveBeenCalledTimes(1);
+      // Put down: it settles where it landed on the next frame (once React has re-rendered it), with the commit tick.
+      await frame();
+      expect(hit('pg_1_l1').classList.contains(SETTLE)).toBe(true);
+      expect(vibrate).toHaveBeenCalledTimes(3);
+    } finally {
+      delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+    }
   });
 
   it('aims the tail with its handle', () => {

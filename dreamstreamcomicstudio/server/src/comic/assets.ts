@@ -376,6 +376,69 @@ export const buildOutlineSvg = (width: number, height: number, box: { x: number;
   );
 };
 
+/** One numbered spot (VIS-3 pins): centre on the page 0..1, radius a fraction of the page's longer side. */
+export interface SpotMark {
+  n: number;
+  x: number;
+  y: number;
+  r: number;
+}
+
+/**
+ * Point and say (VIS-3): the pinned spots as numbered circles over the page — a thick pure-red ring per spot (about the
+ * Mark-up outline's weight), its number in a white disc with a red edge just outside the ring's top-left, so the words
+ * "Spot 2: …" find their place. Circles stay round on any page shape (the radius follows the longer side); everything
+ * is kept inside the image. Pure SVG text; RTL pages read the same numbers (they belong to the pins, not the reading
+ * order).
+ */
+export const buildSpotsSvg = (width: number, height: number, spots: readonly SpotMark[]): string => {
+  const clamp01 = (n: number) => Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
+  const long = Math.max(width, height);
+  const stroke = Math.max(3, Math.round(long * 0.006));
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const marks = spots
+    .filter((s) => Number.isInteger(s.n) && s.n > 0 && s.n < 100)
+    .map((s) => {
+      const cx = clamp01(s.x) * width;
+      const cy = clamp01(s.y) * height;
+      const r = Math.max(stroke * 2, Math.min(0.3, Math.max(0.01, Number.isFinite(s.r) ? s.r : 0.06)) * long);
+      const badge = Math.max(10, Math.round(long * 0.022));
+      // The number's disc sits on the ring at its upper left, clamped inside the image.
+      const bx = Math.min(width - badge - stroke, Math.max(badge + stroke, cx - r * 0.7071));
+      const by = Math.min(height - badge - stroke, Math.max(badge + stroke, cy - r * 0.7071));
+      const font = Math.round(badge * 1.2);
+      return (
+        `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r)}" fill="none" stroke="#FF0000" stroke-width="${stroke}"/>` +
+        `<circle cx="${r1(bx)}" cy="${r1(by)}" r="${badge}" fill="#FFFFFF" stroke="#FF0000" stroke-width="${Math.max(2, Math.round(stroke * 0.6))}"/>` +
+        `<text x="${r1(bx)}" y="${r1(by)}" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${font}" fill="#FF0000" text-anchor="middle" dominant-baseline="central">${s.n}</text>`
+      );
+    });
+  if (!marks.length) throw new StudioError('BAD_REQUEST', 'There is no pinned spot to mark.', { status: 400 });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${marks.join('')}</svg>`;
+};
+
+/** Composite the numbered spots onto a copy of the image; returns a WebP data URL at the same size. */
+export const outlineSpotsDataUrl = async (dataUrl: string, spots: readonly SpotMark[]): Promise<string> => {
+  const { buffer } = decodeImageDataUrl(dataUrl);
+  return withSharpSlot(async () => {
+    let meta: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
+    try {
+      meta = await sharp(buffer, SHARP_INPUT).metadata();
+    } catch (err) {
+      throw new StudioError('BAD_REQUEST', 'The page image could not be read to mark the spots.', { status: 400, cause: err });
+    }
+    const width = meta.width || 0;
+    const height = meta.height || 0;
+    if (!width || !height) throw new StudioError('BAD_REQUEST', 'The page image could not be read to mark the spots.', { status: 400 });
+    const svg = buildSpotsSvg(width, height, spots);
+    const out = await sharp(buffer, SHARP_INPUT)
+      .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
+      .webp({ quality: WEBP_QUALITY, effort: WEBP_EFFORT })
+      .toBuffer();
+    return toDataUrl('image/webp', out);
+  });
+};
+
 /** Composite the outline onto a copy of the image; returns a WebP data URL at the same size. */
 export const outlineRegionDataUrl = async (dataUrl: string, box: { x: number; y: number; w: number; h: number }, shape?: 'ellipse'): Promise<string> => {
   const { buffer } = decodeImageDataUrl(dataUrl);
@@ -1629,6 +1692,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     locate,
     signUrls,
     outlineRegion: outlineRegionDataUrl,
+    outlineSpots: outlineSpotsDataUrl,
     encodeUploadBuffer,
     saveRef,
     previewDataUrl,
@@ -1696,6 +1760,8 @@ export interface MemoryAssetStore extends AssetStore {
   readonly files: Map<string, string>;
   /** Every outlineRegion call, in order. */
   readonly outlines: { dataUrl: string; box: { x: number; y: number; w: number; h: number } }[];
+  /** Every outlineSpots call, in order (VIS-3). */
+  readonly spotted: { dataUrl: string; spots: SpotMark[] }[];
   /** Every quarantine call, in order. */
   readonly quarantined: { path: string; reason: string; quarantinePath: string }[];
   /** Every restoreQuarantined call that moved an object back, in order. */
@@ -1709,6 +1775,7 @@ export interface MemoryAssetStore extends AssetStore {
 export function createMemoryAssetStore(): MemoryAssetStore {
   const files = new Map<string, string>();
   const outlines: MemoryAssetStore['outlines'] = [];
+  const spotted: MemoryAssetStore['spotted'] = [];
   const quarantined: MemoryAssetStore['quarantined'] = [];
   const restored: MemoryAssetStore['restored'] = [];
   const signedTtl: Record<string, number> = {};
@@ -1744,6 +1811,7 @@ export function createMemoryAssetStore(): MemoryAssetStore {
   const store: MemoryAssetStore = {
     files,
     outlines,
+    spotted,
     quarantined,
     restored,
     signedTtl,
@@ -1785,6 +1853,10 @@ export function createMemoryAssetStore(): MemoryAssetStore {
     },
     async outlineRegion(dataUrl, box) {
       outlines.push({ dataUrl, box });
+      return dataUrl;
+    },
+    async outlineSpots(dataUrl, spots) {
+      spotted.push({ dataUrl, spots: [...spots] });
       return dataUrl;
     },
     encodeUploadBuffer,

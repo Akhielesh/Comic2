@@ -28,6 +28,25 @@ describe('BoardPane', () => {
     expect(screen.getByRole('tab', { name: /Pages/ })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('the Pages badge counts pages drawn through CountUp (change mode); under Save-Data it is the plain number (fn-feel)', () => {
+    const { unmount } = render(<BoardPane studio={makeStudio()} />);
+    const count = screen.getByRole('tab', { name: /Pages/ }).querySelector('[data-slot="count-up"]');
+    expect(count).not.toBeNull();
+    expect(count).toHaveTextContent('1');
+    unmount();
+    const real = Object.getOwnPropertyDescriptor(navigator, 'connection');
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
+    try {
+      render(<BoardPane studio={makeStudio()} />);
+      const pages = screen.getByRole('tab', { name: /Pages/ });
+      expect(pages.querySelector('[data-slot="count-up"]')).toBeNull();
+      expect(pages).toHaveTextContent('1/6');
+    } finally {
+      if (real) Object.defineProperty(navigator, 'connection', real);
+      else delete (navigator as unknown as { connection?: unknown }).connection;
+    }
+  });
+
   it('switches tabs by click and with the arrow keys (wrapping, Home/End)', () => {
     const studio = makeStudio(makeSampleDoc(), { tab: 'pages' });
     render(<BoardPane studio={studio} />);

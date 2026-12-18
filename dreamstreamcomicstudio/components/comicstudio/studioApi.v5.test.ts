@@ -101,6 +101,15 @@ describe('caps', () => {
     }
   });
 
+  it('asCaps keeps guide pictures (drawGuides, Draw it on a pin) only as a literal true', () => {
+    expect(asCaps({ drawGuides: true })?.drawGuides).toBe(true);
+    for (const junk of [false, 'true', 1, null]) {
+      const caps = asCaps({ drawGuides: junk });
+      expect(caps).toEqual(DEFAULT_CAPS);
+      expect('drawGuides' in (caps ?? {})).toBe(false);
+    }
+  });
+
   it('loadStudioProject returns caps only when the server sends them', async () => {
     api.get.mockResolvedValueOnce({ doc: sampleDoc, urls: {} });
     expect(await loadStudioProject('proj_1')).not.toHaveProperty('caps');

@@ -222,6 +222,9 @@ export const PICK_IDS: ReadonlySet<string> = new Set([
   ...MOODS.map((m) => `mood:${m.id}`),
   ...FACES.map((f) => `face:${f.id}`),
   ...POSES.map((p) => `pose:${p.id}`),
+  // VIS-4: the pose figure and the person's own pose drawing.
+  'pose:figure',
+  'pose:drawing',
   ...GAZES.map((g) => `gaze:${g.id}`),
   'gaze:cast',
   ...STAGE_COLS.flatMap((c) => STAGE_ROWS.map((r) => `where:${c.pos}-${r.depth}`)),

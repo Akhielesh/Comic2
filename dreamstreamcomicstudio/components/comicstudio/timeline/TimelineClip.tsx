@@ -20,7 +20,7 @@ import { PlateView } from './PlateView';
 import type { PlateKind } from './plates';
 import { BlockedTile, cx, FOCUS_RING_FLUSH } from './ui';
 
-import { TONE_CHIP_ON_ART } from '../../chat/studioDesign';
+import { LIFTED, TONE_CHIP_ON_ART } from '../../chat/studioDesign';
 /** Thumbnail box height (px) per mode; widths follow the art's aspect within bounds. */
 export const CLIP_THUMB_H = { full: 64, compact: 52 } as const;
 const CLIP_W = { full: [44, 116], compact: [34, 76] } as const;
@@ -170,10 +170,11 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
         // Flush: the track above the tiles has a 2 px top padding, which clips an outline set 2 px off.
         FOCUS_RING_FLUSH,
         selected ? 'bg-[var(--ds-accent-soft)]' : 'hover:bg-[var(--ds-hover)]',
-        lifted && 'z-10 bg-[var(--ds-surface-strong)] shadow-[0_8px_24px_rgba(0,0,0,0.22)]',
+        // Held (fn-feel's lift): the one LIFTED state (its `scale` composes with the drag's translateX below).
+        lifted && `z-10 bg-[var(--ds-surface-strong)] ${LIFTED}`,
         animate && !lifted && 'transition-transform duration-150'
       )}
-      style={{ transform: shift ? `translateX(${shift}px)${lifted ? ' scale(1.04)' : ''}` : lifted ? 'scale(1.04)' : undefined, minWidth: 44 }}
+      style={{ transform: shift ? `translateX(${shift}px)` : undefined, minWidth: 44 }}
     >
       <span className="sr-only">{clipAriaLabel(clip, money)}</span>
       <div data-timeline-thumb className={cx('relative overflow-hidden rounded-lg bg-[var(--ds-well)]', ringFor(clip))} style={{ width: w, height: h }} aria-hidden>

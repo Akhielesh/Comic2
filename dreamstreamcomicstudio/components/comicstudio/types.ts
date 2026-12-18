@@ -290,8 +290,10 @@ export interface StudioController {
   /** Easy/Pro VIEW: localStorage 'comicstudio.mode' ?? caps.defaultMode (Pro needs caps.proEditor). */
   mode: StudioMode;
   setMode(mode: StudioMode): void;
-  undo(): void;
-  redo(): void;
+  /** `at`: where the step's moment plays on screen (fn-feel's undo / commit settle, or the refuse nudge when nothing can
+   *  be taken back): the page being edited, the clip it came from. Without one only the vibration plays. */
+  undo(at?: Element | null): void;
+  redo(at?: Element | null): void;
   canUndo: boolean;
   canRedo: boolean;
   undoLabel?: string;

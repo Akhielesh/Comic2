@@ -9,6 +9,7 @@
 import { isPageStale, type ComicDoc, type Page } from '../doc.js';
 import { partsStale } from '../anchors.js';
 import { safetyStatusOf, type ContentRating } from '../safety.js';
+import { pinOnDrawing } from './pins.js';
 
 /** Whether a take landed while this studio was open (the studio's own record; absent: none did). */
 export type TakeLanded = (path: string) => boolean;
@@ -31,4 +32,9 @@ export const showableTake = (page: Pick<Page, 'render'>, landed: TakeLanded | un
 
 /** The Redraw tray has something to say about this page (cheap: the chunk loads only then). */
 export const trayMayShow = (doc: ComicDoc, page: Page, landed?: TakeLanded): boolean =>
-  !!page.render.asset?.path && (partsStale(doc, page) || isPageStale(doc, page) || (isDirectedTake(page) && !!landed?.(page.render.asset.path)));
+  !!page.render.asset?.path &&
+  (partsStale(doc, page) ||
+    isPageStale(doc, page) ||
+    (isDirectedTake(page) && !!landed?.(page.render.asset.path)) ||
+    // VIS-3: pinned spots with words wait in the tray (a pin left on an earlier drawing waits on the page instead).
+    (page.pins ?? []).some((p) => !!p.text && pinOnDrawing(page, p)));

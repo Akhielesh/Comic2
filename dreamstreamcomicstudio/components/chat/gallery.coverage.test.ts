@@ -44,3 +44,27 @@ describe('gallery shows the Panel sheet showcase', () => {
     expect(src).toMatch(/<DirectShowcase \/>/);
   });
 });
+
+// VIS-3: the Point and say showcase (pins, the composer's routes, kids, the tray, the sketch pad) is a lazy section too;
+// its own test (components/comicstudio/layout/direct/PinComposer.test.tsx, "the gallery demo") holds what it shows.
+describe('gallery shows the Point and say showcase', () => {
+  it('lazy-loads the Pins showcase', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = readFileSync(join(__dirname, 'ComponentGallery.tsx'), 'utf8');
+    expect(src).toMatch(/React\.lazy\(\(\) => import\('\.\.\/comicstudio\/layout\/direct\/PinGallery'\)\)/);
+    expect(src).toMatch(/<PinsShowcase \/>/);
+  });
+});
+
+// VIS-4: the Show it with a drawing showcase (the pose figure, its big-picture variant, the People tab's pose ways, Draw it
+// in Layout mode) is a lazy section too; components/comicstudio/layout/direct/PoseFigure.test.tsx holds what it shows.
+describe('gallery shows the Show it with a drawing showcase', () => {
+  it('lazy-loads the Pose showcase', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = readFileSync(join(__dirname, 'ComponentGallery.tsx'), 'utf8');
+    expect(src).toMatch(/React\.lazy\(\(\) => import\('\.\.\/comicstudio\/layout\/direct\/PoseGallery'\)\)/);
+    expect(src).toMatch(/<PoseShowcase \/>/);
+  });
+});

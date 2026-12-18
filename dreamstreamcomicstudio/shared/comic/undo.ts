@@ -417,12 +417,14 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       return [{ op: 'version_star', path: op.path, starred: !!prev?.starred }];
     }
     case 'ref_add': {
+      // VIS-3: a page's doodles come and go only through the refs route and their pin (never a client ref op).
+      if (op.owner?.kind === 'page') return null;
       return [{ op: 'ref_remove', owner: op.owner, path: op.ref.path }];
     }
     case 'ref_remove': {
       // A photo of a handmade book carries its cleanup and flat, which a client cannot write back: removing one is
-      // not undoable (the bench asks first).
-      if (op.owner?.kind === 'handmade') return null;
+      // not undoable (the bench asks first). A page's doodle likewise (VIS-3).
+      if (op.owner?.kind === 'handmade' || op.owner?.kind === 'page') return null;
       const refs = refsOf(doc, op.owner) || [];
       const index = refs.findIndex((r) => r.path === op.path);
       // A Library look's picture in Style (a Studio Original's crop, a preset's preview; style/mix.ts isLibraryLook):

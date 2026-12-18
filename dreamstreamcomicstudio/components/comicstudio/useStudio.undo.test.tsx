@@ -12,6 +12,8 @@ import { normalizeDoc, type ComicDoc } from '../../shared/comic/doc';
 import { DEFAULT_CAPS, resolveStudioCaps } from '../../shared/comic/capabilities';
 import { makeSampleDoc } from './board/__fixtures__/sampleDoc';
 import { comparable, mulberry32, randomLetteringOp } from './useUndo.testkit';
+import { __resetFeel, TICK_MS } from './mobile/feedback';
+import { REFUSE, SETTLE } from '../chat/studioDesign';
 
 const api = vi.hoisted(() => ({
   loadStudioProject: vi.fn(),
@@ -342,6 +344,52 @@ describe('user edits', () => {
     expect(result.current.doc!.pages[1].summary).toBe('Beat'); // rolled back to what the server has
     expect(result.current.canUndo).toBe(false); // not retryable: dropped, never replayed out of order
     expect(result.current.canRedo).toBe(false);
+  });
+});
+
+describe('fn-feel: undo and redo play their moment where they were asked', () => {
+  let vibrate: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    __resetFeel();
+    vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });
+  });
+  afterEach(() => {
+    delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+  });
+
+  it('nothing to undo nudges the page (refuse); an undo settles it (undo), a redo settles it as a save (commit)', async () => {
+    const { result } = await setup();
+    const page = document.createElement('div');
+    act(() => result.current.undo(page));
+    expect(page.classList.contains(REFUSE)).toBe(true);
+    expect(vibrate).toHaveBeenLastCalledWith(TICK_MS);
+    page.dispatchEvent(new Event('animationend'));
+    await act(async () => {
+      await result.current.patch([{ op: 'line', pageId: 'pg_1', panelId: 'pg_1_p3', id: 'pg_1_l4', patch: { text: 'Talk. Now.' } }], { label: 'Edit dialogue' });
+    });
+    vibrate.mockClear();
+    act(() => result.current.undo(page));
+    expect(page.classList.contains(SETTLE)).toBe(true);
+    expect(page.classList.contains(REFUSE)).toBe(false);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    await settle(result);
+    page.dispatchEvent(new Event('animationend'));
+    act(() => result.current.redo(page));
+    expect(page.classList.contains(SETTLE)).toBe(true);
+    expect(vibrate).toHaveBeenCalledTimes(2);
+    await settle(result);
+  });
+
+  it('a handler passed straight to onClick (an event, not an element) still undoes, with the tick only', async () => {
+    const { result } = await setup();
+    await act(async () => {
+      await result.current.patch([{ op: 'page', id: 'pg_2', patch: { summary: 'A quieter beat' } }], { label: 'Edit page' });
+    });
+    act(() => (result.current.undo as unknown as (e: unknown) => void)({ type: 'click' }));
+    expect(result.current.canUndo).toBe(false);
+    expect(vibrate).toHaveBeenCalledWith(TICK_MS);
+    await settle(result);
   });
 });
 

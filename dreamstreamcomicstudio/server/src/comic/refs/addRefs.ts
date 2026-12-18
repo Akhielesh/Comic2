@@ -55,6 +55,10 @@ export const ownerName = (doc: ComicDoc, owner: RefOwner): string | undefined =>
       return 'your unassigned images';
     case 'handmade':
       return doc.handmade ? 'the handmade book' : undefined;
+    case 'page': {
+      const page = doc.pages.find((p) => p.id === owner.id);
+      return page ? `page ${page.n}` : undefined;
+    }
     default:
       return undefined;
   }
@@ -99,6 +103,8 @@ export const limitMessage = (doc: ComicDoc, owner: RefOwner, which: 'owner' | 'p
       return `The style already has ${cap} reference images (the limit) — remove one to add another.`;
     case 'handmade':
       return `That's ${cap} photos, the most one book can hold.`;
+    case 'page':
+      return `A page holds ${cap} drawings for its pins — remove a pin with a drawing first.`;
     default:
       return `${ownerName(doc, owner) || 'That character'} already has ${cap} photos (the limit) — remove one to add another.`;
   }

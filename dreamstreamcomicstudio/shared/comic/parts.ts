@@ -32,9 +32,108 @@ export const panelPartsOf = (doc: Pick<ComicDoc, 'cast' | 'places'>, panel: Pane
   };
   if (panel.direction) {
     const { by: _by, ...direction } = panel.direction;
-    out.d = partHash(direction);
+    // VIS-4: a person shown with a pose figure or drawing has their stance in `o` (staleReasons: "how Maya stands");
+    // `d` keeps the rest. A panel without one hashes exactly as before.
+    const posed = Object.entries(direction.cast ?? {}).filter(([, one]) => !!one.poseGuide);
+    if (posed.length) {
+      const cast: Record<string, unknown> = { ...direction.cast };
+      const o: Record<string, string> = {};
+      for (const [id, one] of posed) {
+        const { pose, poseGuide, ...rest } = one;
+        o[id] = poseHashOf(pose, poseGuide);
+        if (Object.keys(rest).length) cast[id] = rest;
+        else delete cast[id];
+      }
+      const without = { ...direction, cast };
+      if (!Object.keys(cast).length) delete (without as { cast?: unknown }).cast;
+      // Nothing but stances: no `d`, as for a panel with no direction at all.
+      if (Object.keys(without).length) out.d = partHash(without);
+      out.o = o;
+    } else {
+      out.d = partHash(direction);
+    }
   }
   return out;
+};
+
+/** One posed person's stance, fingerprinted: their pose words and their figure or drawing. */
+export const poseHashOf = (pose: string | undefined, poseGuide: unknown): string => partHash([pose ?? '', poseGuide ?? null]);
+
+/**
+ * One posed person's stance as a drawing made WITHOUT their POSE GUIDE had it (VIS-4): only what its prompt carried, the
+ * pose words (they say the facing too) and which drawing of theirs it was; never the figure's joints, which only the
+ * POSE GUIDE image shows (COMIC_DRAW_GUIDES, admins first).
+ */
+export const poseSaidHashOf = (pose: string | undefined, poseGuide: { guide?: string } | undefined): string => partHash(['said', pose ?? '', poseGuide?.guide ?? null]);
+
+/**
+ * VIS-4: the posed people in `panel` whose stance a redraw would now draw differently from version `a` (the panel's
+ * parts as drawn) to `b` (as it is). A version stamps each stance as it was sent (stancesAsDrawn): with its POSE GUIDE
+ * (the full fingerprint) or from its words alone (poseSaidHashOf), so moving the figure without changing its words never
+ * reads as out of date for a drawing that never saw the figure, and always does for one that did.
+ */
+export const changedStances = (panel: Pick<Panel, 'castIds' | 'direction'>, a: Pick<PanelParts, 'o'>, b: Pick<PanelParts, 'o'>): string[] => {
+  const was = a.o ?? {};
+  const now = b.o ?? {};
+  const ids = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => panel.castIds.includes(id) || id in was);
+  return ids.filter((id) => {
+    if (was[id] === now[id]) return false;
+    if (was[id] === undefined || now[id] === undefined) return true;
+    const one = panel.direction?.cast?.[id];
+    return was[id] !== poseSaidHashOf(one?.pose, one?.poseGuide);
+  });
+};
+
+/**
+ * VIS-4: `parts` with the stances of `panelIds` as the drawing really had them: a posed person whose POSE GUIDE did not
+ * go with it (guide pictures off for the account, or no slot left for it) was drawn from their words alone, so their
+ * entry becomes poseSaidHashOf. `guided` holds `<panelId>:<castId>` for every POSE GUIDE the job sent. Entries the job
+ * did not draw (other panels) are left as they are. Pure.
+ */
+export const stancesAsDrawn = (parts: VersionParts, page: Pick<Page, 'panels'>, panelIds: readonly string[], guided: ReadonlySet<string>): VersionParts => {
+  if (!parts.panels) return parts;
+  let panels: Record<string, PanelParts> | undefined;
+  for (const panel of page.panels) {
+    const own = parts.panels[panel.id];
+    if (!own?.o || !panelIds.includes(panel.id)) continue;
+    const o = { ...own.o };
+    let changed = false;
+    for (const id of Object.keys(o)) {
+      if (guided.has(`${panel.id}:${id}`)) continue;
+      const one = panel.direction?.cast?.[id];
+      if (!one?.poseGuide) continue;
+      const said = poseSaidHashOf(one.pose, one.poseGuide);
+      if (o[id] !== said) {
+        o[id] = said;
+        changed = true;
+      }
+    }
+    if (changed) (panels ??= { ...parts.panels })[panel.id] = { ...own, o };
+  }
+  return panels ? { ...parts, panels } : parts;
+};
+
+/**
+ * The `d` a panel would have had with `castId` posed by `pose` words and no figure (VIS-4): how staleReasons tells "a
+ * figure replaced the Pose tile's words" (only the stance changed) from a change to the rest of the direction.
+ */
+export const directionPartWithPose = (panel: Panel, castId: string, pose: string | undefined): string | undefined => {
+  if (!panel.direction) return undefined;
+  const { by: _by, ...direction } = panel.direction;
+  const cast: Record<string, unknown> = {};
+  for (const [id, one] of Object.entries(direction.cast ?? {})) {
+    if (id === castId) {
+      const { pose: _p, poseGuide: _g, ...rest } = one;
+      const next = pose ? { ...rest, pose } : rest;
+      if (Object.keys(next).length) cast[id] = next;
+    } else if (one.poseGuide) {
+      const { pose: _p, poseGuide: _g, ...rest } = one;
+      if (Object.keys(rest).length) cast[id] = rest;
+    } else cast[id] = one;
+  }
+  const without = { ...direction, cast };
+  if (!Object.keys(cast).length) delete (without as { cast?: unknown }).cast;
+  return Object.keys(without).length ? partHash(without) : undefined;
 };
 
 /** VersionParts.page: the page's spec inputs beyond its panels' parts (doc.ts pageFrameOf), fingerprinted. */

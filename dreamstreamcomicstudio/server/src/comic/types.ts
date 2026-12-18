@@ -68,7 +68,11 @@ export type StudioErrorCode =
   /** 409: no director turn is reading the steer inbox; the client sends the note as a message when the turn ends. */
   | 'NOT_RUNNING'
   /** 409: STEER_LIMITS.inbox notes already wait or are being screened; the note stays in Up next. */
-  | 'BUSY';
+  | 'BUSY'
+  /** VIS-4, 422: a pose picture is a photo of a real person (likeness): a drawing, a figurine or the figure instead. */
+  | 'PHOTO_OF_PERSON'
+  /** VIS-4, 422: a pose picture is a photo of something other than a figurine or another made thing. */
+  | 'PHOTO_NOT_FIGURINE';
 
 export class StudioError extends Error {
   readonly code: StudioErrorCode;
@@ -255,6 +259,8 @@ export interface AssetStore {
   signUrls(paths: string[], opts?: { ttlSec?: number; scope?: { userId: string; projectId: string } }): Promise<Record<string, string>>;
   /** Draw a red outline on a copy of the image (Mark-up edits); box is normalized. */
   outlineRegion(dataUrl: string, box: { x: number; y: number; w: number; h: number }, shape?: 'ellipse'): Promise<string>;
+  /** VIS-3 (Point and say): numbered circles for the pinned spots on a copy of the image (spots normalized). */
+  outlineSpots?(dataUrl: string, spots: readonly { n: number; x: number; y: number; r: number }[]): Promise<string>;
 
   // ── v5 (contract §12.5) ──
   /** Magic-byte sniff + pixel limits + AVIF + min edge 128 → WebP (long edge 2048, or 3072 for a handmade book). */

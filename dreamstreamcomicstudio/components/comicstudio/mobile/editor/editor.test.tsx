@@ -24,12 +24,12 @@ const toolbar = (props: Partial<EditorToolbarProps> = {}) => {
 };
 
 describe('EditorToolbar (mobile.md §5.6 bottom toolbar)', () => {
-  it('Move | Mark up is one radio group; Undo / Redo / Lettering / Tools are 44 px labelled buttons', () => {
+  it('Move | Point & say is one radio group; Undo / Redo / Lettering / Tools are 44 px labelled buttons', () => {
     const p = toolbar();
     const bar = screen.getByRole('toolbar', { name: 'Page editor' });
     const modes = within(bar).getByRole('radiogroup', { name: 'Editing mode' });
     expect(within(modes).getByRole('radio', { name: 'Move' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(within(modes).getByRole('radio', { name: 'Mark up' }));
+    fireEvent.click(within(modes).getByRole('radio', { name: 'Point & say' }));
     expect(p.onModeChange).toHaveBeenCalledWith('markup');
     fireEvent.click(within(bar).getByRole('button', { name: 'Undo move a balloon' }));
     expect(p.onUndo).toHaveBeenCalled();
@@ -43,15 +43,15 @@ describe('EditorToolbar (mobile.md §5.6 bottom toolbar)', () => {
     expect(p.tools.onToggle).toHaveBeenCalled();
     for (const b of within(bar).getAllByRole('button')) expect(b.className).toMatch(/\bh-12\b/);
     // Visible labels in portrait (thumbs need words, not just icons).
-    expect(bar).toHaveTextContent('Mark up');
+    expect(bar).toHaveTextContent('Point & say');
     expect(bar).toHaveTextContent('Tools');
     // Safe area under the bar.
     expect(bar.getAttribute('style')).toContain('--sa-bottom-eff');
   });
 
-  it('mark up is disabled without a drawing; in-art comics have no Lettering button', () => {
+  it('Point & say is disabled without a drawing; in-art comics have no Lettering button', () => {
     toolbar({ markupDisabled: true, lettering: null });
-    expect(screen.getByRole('radio', { name: 'Mark up' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Point & say' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Lettering' })).toBeNull();
   });
 

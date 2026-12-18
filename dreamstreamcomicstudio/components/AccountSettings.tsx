@@ -805,7 +805,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             </div>
             {/* How Comic Studio's Director talks (simple-creation.md): applies at once and follows the account, like Appearance. */}
             <DirectorVoiceCard userId={user?.id} className={CARD} />
-            {/* Touch gestures on Comic Studio's page canvas (VIS-2): its own row; applies at once and follows the account. */}
+            {/* Touch in Comic Studio: two-finger undo (VIS-2) and Haptics (fn-feel), each its own row; at once, following the account. */}
             <TouchGesturesCard userId={user?.id} className={CARD} />
             {privateProfileWarning && (
                 <div className={cn(NOTE, 'font-medium', STATUS_SURFACE.attention, TONE_TEXT.warning)}>

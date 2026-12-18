@@ -91,6 +91,9 @@ const refKey = (owner: RefOwner | undefined): [string, ReceiptKind] | null => {
       return ['inbox', 'photos'];
     case 'handmade':
       return ['handmade', 'book'];
+    // VIS-3: a doodle on a page is the page's.
+    case 'page':
+      return [`page:${owner.id}`, 'page'];
     default:
       return null;
   }

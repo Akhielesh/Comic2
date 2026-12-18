@@ -6,7 +6,8 @@
 
 import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
-import { haptic, longPressMs, longPressTolerancePx } from './pointerPolicy';
+import { longPressMs, longPressTolerancePx } from './pointerPolicy';
+import { feel } from '../feedback';
 
 export interface LongPressInfo {
   x: number;
@@ -67,7 +68,8 @@ export function useLongPress({ onLongPress, delay = longPressMs, tolerance = lon
   const fire = (info: LongPressInfo) => {
     firedAt.current = Date.now();
     swallowClick.current = true;
-    haptic(8);
+    // A held press is a lift (fn-feel): the one tick every pick-up shares.
+    feel('lift');
     cb.current(info);
   };
 

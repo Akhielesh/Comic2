@@ -216,6 +216,16 @@ export const SCALE_IN = 'ds-scale-in';
 /** A plain fade over --ds-motion-enter-quick (DS-2: the tab hint); still under reduced motion. */
 export const FADE_IN = 'ds-fade-in';
 
+// Studio feel (fn-feel; components/comicstudio/mobile/feedback.ts names the moments that use these).
+/** Held while something is picked up (a balloon, a timeline clip): 4 % larger on the lift shadow; the shadow alone under reduced motion. */
+export const LIFTED = 'ds-lifted';
+/** Something landed (a snap, a saved edit, an undo): a quick settle from 3 % large, by `scale`, so inline transforms compose. */
+export const SETTLE = 'ds-settle';
+/** A fresh drawing's one glow pass (ART_GLOW's mix of --ds-art, an inset ring on its own layer): on a positioned art box only. */
+export const DEVELOP = 'ds-develop';
+/** A gesture that can't go further (past the last character): a 3 px nudge and back, by `translate`. */
+export const REFUSE = 'ds-refuse';
+
 /** Press feedback: dips while pressed and springs back (index.css; motion-safe, skin only). */
 export const PRESS = 'ds-press';
 

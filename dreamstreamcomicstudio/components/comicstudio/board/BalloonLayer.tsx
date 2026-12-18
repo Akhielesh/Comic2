@@ -66,7 +66,8 @@ import { planText } from '../lettering/svgMarkup';
 import { deleteLinesOps, duplicateLineOps, findLineRef, keepDrawnSizeOps, keptSizes, lockOps, outlineFractions, textEditOps, zOrderOps } from '../lettering/styleOps';
 import { useZoom } from '../mobile/touch/TouchCanvas';
 import { useGestureArbiter } from '../mobile/touch/GestureArbiter';
-import { haptic, longPressMs } from '../mobile/touch/pointerPolicy';
+import { longPressMs } from '../mobile/touch/pointerPolicy';
+import { feel, momentClass } from '../mobile/feedback';
 import { LETTERING, pageAspectOf } from './balloonGeometry';
 import { LINE_KIND_LABEL, castName } from './boardModel';
 import { cx } from './ui';
@@ -210,6 +211,8 @@ interface DragState {
   /** Height drags: the minimum height the release commits, and the text's own height (the least the drag goes to). */
   minH?: number;
   natural?: number;
+  /** Move drags: the outline is on a snap guide now (the snap tick plays once as it catches). */
+  snapped?: boolean;
 }
 
 /**
@@ -581,6 +584,13 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
     return { lox: Math.min(lox, 0, hix), hix: Math.max(hix, 0, lox), loy: Math.min(loy, 0, hiy), hiy: Math.max(hiy, 0, loy) };
   };
 
+  /** A balloon's hit box on this page: what keyboard focus moves to, and where its moments play (fn-feel's snap, commit). */
+  const hitEl = (lineId: string): HTMLElement | null =>
+    Array.from(layerRef.current?.querySelectorAll<HTMLElement>('[data-testid="balloon-hit"]') ?? []).find((el) => el.getAttribute('data-line-id') === lineId) ?? null;
+  /** A free edit saved (fn-feel's commit): the balloon settles where it was put down, with the tick. On the next frame, once
+   *  React has taken the lift off it and selected it (a class added before that render would be replaced). */
+  const settleBalloon = (lineId: string) => nextFrame(() => feel('commit', hitEl(lineId)));
+
   /** The balloon whose outline is nearest a client point (within `nearPx` screen px), or null. */
   const nearestBalloon = (clientX: number, clientY: number, nearPx: number): string | null => {
     const rect = layerRef.current?.getBoundingClientRect();
@@ -664,7 +674,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         // gesture: a heavy re-render that held the finger's first moves past the long-press time (the menu
         // opened instead of the drag) and a sheet rising under the finger that was dragging.
         setLifted(id);
-        haptic(10);
+        feel('lift');
       }, LIFT_MS);
     }
     // Long-press (still finger) on a balloon: its action menu. Never edits.
@@ -681,7 +691,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
           const at = { x: st.origin.x, y: st.origin.y };
           finish(false);
           select(id);
-          haptic(8);
+          feel('lift');
           menuAt.current = Date.now();
           // The finger is still down: the click its release makes must not land on the menu's scrim.
           swallowNextClick();
@@ -725,8 +735,16 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
           const s = computeSnap({ ...o, x: o.x + dx, y: o.y + dy }, targets, { x: SNAP_PX / st.rect.w, y: SNAP_PX / st.rect.h });
           dx += s.dx;
           dy += s.dy;
+          // The snap moment (fn-feel): the balloon settles in the hand with one tick as its outline catches a guide, not
+          // once per move while it holds.
+          const caught = s.guides.length > 0;
+          if (caught && !st.snapped) feel('snap', hitEl(id));
+          st.snapped = caught;
           setGuides(s.guides);
-        } else setGuides([]);
+        } else {
+          st.snapped = false;
+          setGuides([]);
+        }
         let lox = -Infinity;
         let hix = Infinity;
         let loy = -Infinity;
@@ -794,12 +812,19 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         if (mode === 'move' && (touch || selectionRef.current.length > 1)) select(id);
         return;
       }
+      // Every free edit saved here is fn-feel's commit: the balloon settles with the tick as the drag lets go.
       if (mode === 'rotate') {
-        if (typeof st.rot === 'number' && st.rot !== rotOf(id)) commitRotate(id, st.rot);
+        if (typeof st.rot === 'number' && st.rot !== rotOf(id)) {
+          commitRotate(id, st.rot);
+          settleBalloon(id);
+        }
         return;
       }
       if (mode === 'height') {
-        if (typeof st.minH === 'number') commitHeight(id, st.minH);
+        if (typeof st.minH === 'number') {
+          commitHeight(id, st.minH);
+          settleBalloon(id);
+        }
         return;
       }
       if (!result) return;
@@ -812,6 +837,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         else changes.push({ id: lineId, patch: { w: b.w, pinned: true } });
       }
       commitMany(changes, mode === 'move' ? (changes.length > 1 ? 'Move balloons' : 'Move balloon') : mode === 'tail' ? 'Aim tail' : 'Resize balloon', mode === 'width' ? 'resize' : mode);
+      if (changes.length) settleBalloon(id);
       // A lifted (unselected) balloon becomes the selection once it is put down.
       if (touch && mode === 'move' && !wasSelected) select(id);
     };
@@ -873,9 +899,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
       if (!next || next === id) return;
       handled();
       select(next);
-      Array.from(layerRef.current?.querySelectorAll<HTMLElement>('[data-testid="balloon-hit"]') ?? [])
-        .find((el) => el.getAttribute('data-line-id') === next)
-        ?.focus();
+      hitEl(next)?.focus();
       return;
     }
     if (extras.keyboard && mod && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A')) {
@@ -1157,7 +1181,8 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
                 // selection sits on the art, so it is the spark (SPARK_RING_ON_ART), dashed; keyboard focus stays the ink.
                 sel && 'touch-none outline-dashed outline-2 outline-offset-2 outline-[color:var(--ds-spark)]',
                 'focus-visible:outline-dashed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-accent)]',
-                lifted === id && 'scale-[1.04] shadow-[0_10px_30px_rgba(0,0,0,0.35)] motion-reduce:scale-100'
+                // Held (fn-feel's lift): the one LIFTED state every picked-up thing shares (shadow only under reduced motion).
+                lifted === id && momentClass('lift')
               )}
               style={{
                 left: `${o.x * 100}%`,

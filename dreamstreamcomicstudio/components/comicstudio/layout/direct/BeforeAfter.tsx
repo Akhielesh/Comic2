@@ -10,7 +10,7 @@
 //
 // Pictures only: no colour on the chrome, ink words beside every image, the comic's art is content.
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { cn } from '../../../../lib/utils';
 import type { Box } from '../../../../shared/comic/doc';
 import { MUTED, OVERLINE, RADIUS_CONTROL } from '../../../chat/studioDesign';
@@ -27,23 +27,38 @@ export const cropAspect = (box: Box | null | undefined, imgAspect: number): numb
 };
 
 /** One image, shown whole or cropped to a normalized box (the page's panel). */
-export const PanelCrop: React.FC<{ url?: string; box?: Box | null; imgAspect: number; alt: string; className?: string; style?: React.CSSProperties }> = ({
-  url,
-  box,
-  imgAspect,
-  alt,
-  className,
-  style
-}) => {
+export const PanelCrop: React.FC<{
+  url?: string;
+  box?: Box | null;
+  imgAspect: number;
+  alt: string;
+  className?: string;
+  style?: React.CSSProperties;
+  /** The picture has loaded and decoded, with the crop's box (the Change card's `ready` moment plays from here, fn-feel). */
+  onShown?: (box: HTMLDivElement) => void;
+}> = ({ url, box, imgAspect, alt, className, style, onShown }) => {
   const ratio = cropAspect(box, imgAspect);
   const crop = box && box.w > 0 && box.h > 0 ? box : null;
+  const boxRef = useRef<HTMLDivElement>(null);
+  const onShownRef = useRef(onShown);
+  onShownRef.current = onShown;
+  // Only once the picture is really there (decoded), and only while this crop is still on the page.
+  const loaded = (img: HTMLImageElement) => {
+    const done = () => {
+      const el = boxRef.current;
+      if (el?.isConnected) onShownRef.current?.(el);
+    };
+    if (typeof img.decode === 'function') img.decode().then(done, done);
+    else done();
+  };
   return (
-    <div className={cn('relative w-full min-w-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, className)} style={{ aspectRatio: String(ratio), ...style }}>
+    <div ref={boxRef} className={cn('relative w-full min-w-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, className)} style={{ aspectRatio: String(ratio), ...style }}>
       {url ? (
         <img
           src={url}
           alt={alt}
           draggable={false}
+          onLoad={onShown ? (e) => loaded(e.currentTarget) : undefined}
           className="absolute block select-none"
           style={
             crop
@@ -70,14 +85,20 @@ export interface BeforeAfterProps {
   /** One frame with a slider (phones) instead of side by side. */
   phone: boolean;
   kid?: boolean;
+  /**
+   * The new take's picture has loaded and decoded (the Change card's `ready` glow plays then, fn-feel), with the surface
+   * that shows it whole: the after crop, or on a phone the slider's frame (its left half is the earlier take).
+   */
+  onAfterShown?: (el: HTMLElement) => void;
 }
 
-export const BeforeAfter: React.FC<BeforeAfterProps> = ({ beforeUrl, afterUrl, box, imgAspect, label, phone, kid }) => {
+export const BeforeAfter: React.FC<BeforeAfterProps> = ({ beforeUrl, afterUrl, box, imgAspect, label, phone, kid, onAfterShown }) => {
   const sliderId = useId();
   const [pct, setPct] = useState(50);
   const [blink, setBlink] = useState(false);
   const [blinkBefore, setBlinkBefore] = useState(false);
   const [holding, setHolding] = useState(false);
+  const sliderFrame = useRef<HTMLDivElement>(null);
 
   // Hold `\` to see the earlier take (desktop keyboards; never while typing, never on a repeat).
   useEffect(() => {
@@ -100,7 +121,15 @@ export const BeforeAfter: React.FC<BeforeAfterProps> = ({ beforeUrl, afterUrl, b
   }, []);
 
   const before = <PanelCrop url={beforeUrl} box={box} imgAspect={imgAspect} alt={`${label} before`} />;
-  const after = <PanelCrop url={afterUrl} box={box} imgAspect={imgAspect} alt={`${label} after`} />;
+  const after = (
+    <PanelCrop
+      url={afterUrl}
+      box={box}
+      imgAspect={imgAspect}
+      alt={`${label} after`}
+      onShown={onAfterShown ? (crop) => onAfterShown(sliderFrame.current ?? crop) : undefined}
+    />
+  );
   const single = (which: 'before' | 'after') => (
     <figure className="m-0 flex min-w-0 flex-col gap-1" data-testid={`before-after-${which}`}>
       {which === 'before' ? before : after}
@@ -114,7 +143,7 @@ export const BeforeAfter: React.FC<BeforeAfterProps> = ({ beforeUrl, afterUrl, b
   else if (phone) {
     body = (
       <div className="flex min-w-0 flex-col gap-1.5" data-testid="before-after-slider">
-        <div className="relative min-w-0">
+        <div ref={sliderFrame} className={cn('relative min-w-0', RADIUS_CONTROL)} data-testid="before-after-frame">
           {after}
           <div className="pointer-events-none absolute inset-0" style={{ clipPath: `inset(0 ${100 - pct}% 0 0)` }} aria-hidden>
             <PanelCrop url={beforeUrl} box={box} imgAspect={imgAspect} alt="" />

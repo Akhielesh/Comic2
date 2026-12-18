@@ -483,9 +483,9 @@ describe('in the page editor', () => {
     vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
   });
 
-  it('a drawn page shown in frames offers Layout beside Mark up; it opens the handles and the bar', async () => {
+  it('a drawn page shown in frames offers Layout beside Point & say; it opens the handles and the bar', async () => {
     open(framedDoc(), 'pg_1', ON);
-    expect(screen.getByRole('radio', { name: /Mark up/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: /Layout/ }));
     expect(await screen.findByTestId('layout-mode')).toBeTruthy();
     expect(await screen.findByTestId('layout-bar')).toBeTruthy();
@@ -494,7 +494,7 @@ describe('in the page editor', () => {
 
   it('no Layout on a page not drawn yet without cells, and none with composed pages off (no dead control)', () => {
     open(framedDoc(), 'pg_2', ON);
-    expect(screen.getByRole('radio', { name: /Mark up/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeTruthy();
     expect(screen.queryByRole('radio', { name: /Layout/ })).toBeNull();
     cleanup();
     open(framedDoc(), 'pg_1', { ...DEFAULT_CAPS });

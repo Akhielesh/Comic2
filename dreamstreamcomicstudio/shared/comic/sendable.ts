@@ -42,7 +42,8 @@ export const withoutAssets = (doc: ComicDoc, missing: ReadonlySet<string>): Comi
     style: { ...doc.style, board: keep(doc.style.board), refs: doc.style.refs.filter((a) => !missing.has(a.path)) },
     cast: doc.cast.map((c) => ({ ...c, refs: c.refs.filter((a) => !missing.has(a.path)), sheet: render(c.sheet) })),
     places: doc.places.map((p) => ({ ...p, refs: p.refs.filter((a) => !missing.has(a.path)), sheet: render(p.sheet) })),
-    pages: doc.pages.map((p) => ({ ...p, render: render(p.render) }))
+    // VIS-3: a doodle that can't be loaded is left out like any other picture (the fix says so on its Change card).
+    pages: doc.pages.map((p) => ({ ...p, render: render(p.render), ...(p.guides ? { guides: p.guides.filter((g) => !missing.has(g.path)) } : {}) }))
   };
 };
 

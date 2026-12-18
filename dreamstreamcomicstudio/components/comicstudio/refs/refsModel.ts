@@ -52,7 +52,7 @@ export const ownerExists = (doc: ComicDoc | null | undefined, owner: RefOwner): 
 
 /** Labels this owner can carry. */
 export const labelsFor = (owner: RefOwner): RefLabel[] =>
-  owner.kind === 'handmade' ? [] : owner.kind === 'inbox' ? REF_LABELS_FOR.character : REF_LABELS_FOR[owner.kind];
+  owner.kind === 'handmade' || owner.kind === 'page' ? [] : owner.kind === 'inbox' ? REF_LABELS_FOR.character : REF_LABELS_FOR[owner.kind];
 export const labelText = (l?: RefLabel): string => (l ? REF_LABEL_TEXT[l] : 'Add a label');
 
 /** Where a photo can be moved to (every other owner with room, cast leads first). */

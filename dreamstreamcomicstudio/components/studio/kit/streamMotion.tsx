@@ -23,14 +23,16 @@ import { AnimatePresence, motion, type Variants } from 'framer-motion';
 import { springSnappy, springSoft, STAGGER_STEP, usePrefersReducedMotion } from './motion';
 import {
   canPlayEntrances,
+  isLowPowerDevice,
   motionEase,
   motionMs,
   playEntrance,
   revealTokenFallbacks,
   useImageReveal,
 } from '../../ds/useImageReveal';
+import { claimPlayed, hasPlayed } from '../../ds/playedOnce';
 
-import { SHADOW_SOFT } from '../../chat/studioDesign';
+import { ART_PLACEHOLDER, DEVELOP, SHADOW_SOFT } from '../../chat/studioDesign';
 // ---- Variants -------------------------------------------------------------------------
 
 /** A stream card: blur-up + rise + faint scale, settling on the soft spring. */
@@ -136,6 +138,13 @@ export interface ImageDevelopProps {
   srcSet?: string;
   /** `<img sizes>` for `src`, read with `srcSet`. */
   sizes?: string;
+  /**
+   * Played once (fn-feel): a key for this picture on this surface (the stored file's path). Once it has developed in
+   * this visit it never develops again here (a remount, a tab switch back within the fresh window), only appears.
+   */
+  once?: string;
+  /** The develop starts (fn-feel's `ready` moment: the board plays its vibration here). Never called when it doesn't. */
+  onDevelop?: () => void;
 }
 
 /**
@@ -185,22 +194,35 @@ export const ImageDevelop: React.FC<ImageDevelopProps> = ({
   decoding = 'async',
   srcSet,
   sizes,
+  once,
+  onDevelop,
 }) => {
   const key = pictureKey(src);
-  const reveal = useImageReveal(key, { enabled: active });
+  // Played once: a picture that already developed on this surface in this visit simply appears (read at mount, so the
+  // develop this instance starts is never cut short by its own record).
+  const [already] = useState(() => !!once && hasPlayed(once));
+  const gated = active && !already;
+  const reveal = useImageReveal(key, { enabled: gated });
+  const onDevelopRef = useRef(onDevelop);
+  onDevelopRef.current = onDevelop;
   const layerRef = useRef<HTMLDivElement>(null);
   const lightRef = useRef<HTMLDivElement>(null);
   const sheenRef = useRef<HTMLDivElement>(null);
   const [canAnimate] = useState(canPlayEntrances);
   const [developedKey, setDevelopedKey] = useState<string | null>(null);
-  const waiting = active && !reveal.shown;
+  const waiting = gated && !reveal.shown;
   // Only art that has just arrived develops: not a picture already in memory, not a box with no picture.
   const developing =
-    active && !reveal.reduced && !reveal.fromCache && !reveal.empty && canAnimate && reveal.phase === 'revealed' && developedKey !== key;
+    gated && !reveal.reduced && !reveal.fromCache && !reveal.empty && canAnimate && reveal.phase === 'revealed' && developedKey !== key;
   const box = reveal.element;
+  // The one glow pass (fn-feel's DEVELOP: the comic's own colour where an ART_SCOPE sets it), not on a device that asks
+  // to save data or is clearly low-end; the develop itself stays (opacity and transform only).
+  const [glow] = useState(() => !isLowPowerDevice());
 
   useLayoutEffect(() => {
     if (!developing) return;
+    if (once) claimPlayed(once);
+    onDevelopRef.current?.();
     const duration = motionMs(box, '--ds-motion-enter-slow', revealTokenFallbacks['--ds-motion-enter-slow']);
     const easing = motionEase(box, '--ds-ease-enter', revealTokenFallbacks['--ds-ease-enter']);
     // The sheen starts one fast step in (never later than the develop's end) and runs for the slow step, cut to
@@ -231,11 +253,16 @@ export const ImageDevelop: React.FC<ImageDevelopProps> = ({
       live = false;
       for (const a of animations) a.cancel();
     };
-  }, [developing, key, box]);
+  }, [developing, key, box, once]);
 
   return (
-    <div ref={reveal.ref} className={`relative overflow-hidden ${rounded} ${className ?? ''}`} data-develop={active ? reveal.phase : undefined}>
-      {(waiting || developing) && <div aria-hidden data-develop-placeholder="" className="absolute inset-0 bg-[var(--ds-skeleton)]" />}
+    <div
+      ref={reveal.ref}
+      // The class is today's exactly while nothing develops; the glow pass joins it only for the develop.
+      className={`relative overflow-hidden ${rounded} ${className ?? ''}${developing && glow ? ` ${DEVELOP}` : ''}`}
+      data-develop={gated ? reveal.phase : undefined}
+    >
+      {(waiting || developing) && <div aria-hidden data-develop-placeholder="" className={`absolute inset-0 ${ART_PLACEHOLDER}`} />}
       <div ref={layerRef} className="relative h-full w-full" style={waiting ? HIDDEN : undefined}>
         {src ? (
           <img

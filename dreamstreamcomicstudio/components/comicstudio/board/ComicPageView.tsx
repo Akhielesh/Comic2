@@ -48,6 +48,7 @@ import { pageAspectOf } from './balloonGeometry';
 import { SHOT_LABEL, isFreshRender } from './boardModel';
 import { panelBoxesFor } from './pageLayout';
 import { cx, useElementSize } from './ui';
+import { feel } from '../mobile/feedback';
 
 export interface ComicPageViewProps {
   doc: ComicDoc;
@@ -272,6 +273,11 @@ export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> 
   );
 };
 
+/** fn-feel's `ready` for a page that just developed in (the vibration is throttled, so a batch buzzes once). */
+const pageReady = (): void => {
+  feel('ready');
+};
+
 export const ComicPageView: React.FC<ComicPageViewProps> = ({
   doc,
   page,
@@ -472,12 +478,15 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
     );
   }
 
+  // A page just drawn develops in once on this surface (fn-feel's `ready`: one glow pass and, on Android, 10-30-10). The
+  // reader passes develop={false}, so a moment never plays there.
+  const once = assetPath ? `page:${assetPath}` : undefined;
   const art = (
     <>
       {showImage && framed && scene ? (
         // The page in its frames: one SVG (paper, frames, borders, overlays), the page image itself.
         <div className="absolute inset-0">
-          <ImageDevelop key={assetPath || src || page.id} active={develop && isFreshRender(page.render)} className="h-full w-full" rounded="rounded-none">
+          <ImageDevelop key={assetPath || src || page.id} active={develop && isFreshRender(page.render)} once={once} onDevelop={pageReady} className="h-full w-full" rounded="rounded-none">
             <ComposedArt scene={scene} label={pageLabel} onImageError={(url) => url === src ? onDrawingError() : onSourceError?.()} />
           </ImageDevelop>
         </div>
@@ -485,7 +494,7 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
         // Keyed by asset: a new render remounts (and develops in when it just landed); the
         // wrapper never changes shape as time passes, so the image is never re-created.
         <div className="absolute inset-0">
-          <ImageDevelop key={assetPath || src} active={develop && isFreshRender(page.render)} className="h-full w-full" rounded="rounded-none">
+          <ImageDevelop key={assetPath || src} active={develop && isFreshRender(page.render)} once={once} onDevelop={pageReady} className="h-full w-full" rounded="rounded-none">
             {img}
           </ImageDevelop>
         </div>

@@ -61,6 +61,7 @@ import {
 } from './renderProgress';
 import { isFreshRender, tileProgress, tileSources, unsignableOf, useTileClockLead, type TileSources } from './renderTile';
 import { useAction, useStudioSequenceGuard } from './useAction';
+import { feel } from '../../mobile/feedback';
 
 type RendersCardData = Extract<Card, { type: 'renders' }>;
 
@@ -201,6 +202,11 @@ const viewFor = (studio: ComicStudioController, p: RunProgress): { run: () => vo
   }
 };
 
+/** fn-feel's `ready` as a page of the run lands in the strip (throttled: pages landing together buzz once). */
+const thumbReady = (): void => {
+  feel('ready');
+};
+
 /** A thumbnail's `sizes`: it is 56 px tall in the chat, so the ≤ 480w variant is always enough. */
 const THUMB_SIZES = '64px';
 const THUMB = cn('relative h-14 min-w-11 shrink-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE);
@@ -217,7 +223,14 @@ const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: (
   if (drawn && !blocked && src.url) {
     // Keyed by the stored file, like the board's frames: a redraw landing here develops in; a re-signed URL does not.
     body = (
-      <ImageDevelop key={render?.asset?.path} active={isFreshRender(render)} className="h-full w-full" rounded="rounded-none">
+      <ImageDevelop
+        key={render?.asset?.path}
+        active={isFreshRender(render)}
+        once={render?.asset?.path ? `thumb:${render.asset.path}` : undefined}
+        onDevelop={thumbReady}
+        className="h-full w-full"
+        rounded="rounded-none"
+      >
         <img
           src={src.url}
           srcSet={src.srcSet}

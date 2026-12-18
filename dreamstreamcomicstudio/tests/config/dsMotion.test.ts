@@ -22,7 +22,9 @@ const CLASSES = [
   ...ENTRANCES, 'ds-stagger', 'ds-reveal', 'ds-disclosure', 'ds-lift', 'ds-link', 'ds-skeleton', 'ds-shimmer-text', 'ds-progress-indeterminate',
   'ds-live-dot', 'ds-caret', 'ds-marquee', 'ds-fade-edge-x', 'ds-fade-edge-y', 'ds-grid-backdrop', 'ds-overline', 'ds-overline-display', 'ds-display',
   // The colour layer's two hand-written classes (CL-0 #3).
-  'ds-making-sweep', 'ds-benday'
+  'ds-making-sweep', 'ds-benday',
+  // Studio feel (fn-feel): the lift, the settle, the develop's glow pass and the refuse nudge.
+  'ds-lifted', 'ds-settle', 'ds-develop', 'ds-refuse'
 ];
 /** Every class name a selector in the file defines. */
 const defined = new Set([...CODE.matchAll(/\.(ds-[\w-]+)/g)].map((m) => m[1]));
@@ -127,6 +129,29 @@ describe('styles/ds-motion.css', () => {
       .flatMap((r) => topLevelSplit(r.selector).map((s) => s.trim()));
     const covered = new Set(reduced.flatMap((r) => topLevelSplit(r.selector).map((s) => s.trim())));
     expect(moving.filter((s) => !covered.has(s) && !covered.has(s.replace(/:hover$/, '')))).toEqual([]);
+  });
+
+  it('studio feel (fn-feel): one-shot moments by `scale` / `translate` and an opacity-only glow, all still under reduced motion', () => {
+    const body = (selector: string) => rules.filter((r) => r.selector === selector && !r.parents.includes(REDUCE)).map((r) => r.body).join(' ');
+    // `scale` and `translate`, never `transform`, so a clip's drag shift or a balloon's turn composes with the moment.
+    for (const k of ['ds-settle', 'ds-refuse']) {
+      const frames = rules.filter((r) => r.parents.includes(`@keyframes ${k}`)).map((r) => r.body).join(' ');
+      expect(frames, k).not.toMatch(/transform\s*:/);
+    }
+    // The settle has only its start: it lands on the element's own scale, so a held (LIFTED) thing clicks into place
+    // instead of dropping to resting size and jumping back when the animation ends.
+    const settleFrames = rules.filter((r) => r.parents.includes('@keyframes ds-settle'));
+    expect(settleFrames.map((r) => r.selector)).toEqual(['from']);
+    expect(body('.ds-lifted')).toMatch(/scale: 1\.04;[\s\S]*box-shadow: var\(--ds-shadow-lift\)/);
+    // The glow is a static ring on its own layer: only its opacity moves, once, over the develop's own time.
+    const glowFrames = rules.filter((r) => r.parents.includes('@keyframes ds-develop-glow')).map((r) => r.body);
+    for (const f of glowFrames) expect(f).toMatch(/^opacity: [\d.]+;$/);
+    expect(body('.ds-develop::after')).toContain('animation: ds-develop-glow var(--ds-motion-enter-slow) var(--ds-ease) both');
+    expect(body('.ds-develop::after')).toContain('color-mix(in srgb, var(--ds-art) 55%, transparent)');
+    for (const s of ['.ds-settle', '.ds-develop::after', '.ds-refuse']) expect(reducedBody(s), s).toContain('animation: none');
+    // Held under reduced motion: the shadow stays (it still reads as picked up), the growth goes.
+    expect(reducedBody('.ds-lifted')).toContain('scale: none');
+    expect(reducedBody('.ds-lifted')).toContain('transition: none');
   });
 
   it('the lift answers only a pointer that really hovers', () => {

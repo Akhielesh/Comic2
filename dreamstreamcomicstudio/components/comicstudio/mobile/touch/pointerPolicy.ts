@@ -1,7 +1,7 @@
 // Pointer policy (mobile.md §5.3, §5.7): one place for every touch/pen/mouse threshold, so balloons,
 // mark-up, the filmstrip and the canvas agree on what a tap, a drag and a long-press are.
 
-import { inAppWebView, loadAppBridge } from '../../../../services/appHost';
+import { HAPTICS_KEY } from '../../../../services/comicVoicePrefs';
 
 /** Movement before a press becomes a drag: fingers wobble, pens are precise, mice in between. */
 export const dragSlopPx = (pointerType: string): number => (pointerType === 'touch' ? 10 : pointerType === 'pen' ? 2 : 3);
@@ -41,55 +41,20 @@ export const releasePointer = (el: Element | null | undefined, pointerId: number
   }
 };
 
-const prefersReducedMotion = (): boolean => {
-  try {
-    return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-};
+/**
+ * This device's copy of the Haptics preference (Preferences › Touch; fn-feel). The account's choice lives in
+ * services/comicVoicePrefs.ts (`haptics`, synced with the account) and every write of it is mirrored to HAPTICS_KEY as
+ * `'off'` (or removed when on), so a gesture handler can read it at once. The vibration itself is components/comicstudio/
+ * mobile/feedback.ts `feel()`, the one way Comic Studio vibrates.
+ */
+export { HAPTICS_KEY };
 
-export const HAPTICS_KEY = 'cs.haptics';
-
-/** The user's Haptics setting (default on). */
+/** The Haptics preference on this device (default on). */
 export const hapticsEnabled = (): boolean => {
   try {
     return window.localStorage.getItem(HAPTICS_KEY) !== 'off';
   } catch {
     return true;
-  }
-};
-
-/** The DreamStream app's own haptic (services/appBridge.ts playHapticFromApp), once its bridge module has loaded. */
-let appHaptic: ((style?: 'selection') => boolean) | null = null;
-
-/** Inside the iOS app: its haptic engine (Studio bridge `haptics.play`); true when the app plays it. */
-const playInApp = (): boolean => {
-  if (!inAppWebView()) return false;
-  if (appHaptic) return appHaptic('selection');
-  void loadAppBridge().then(
-    (bridge) => {
-      appHaptic = bridge.playHapticFromApp;
-      bridge.playHapticFromApp('selection');
-    },
-    () => undefined
-  );
-  return true;
-};
-
-/**
- * A short haptic tick (long-press fired, lift, snap). Inside the DreamStream iOS app the app plays it (iOS has no web
- * vibration); elsewhere Android Chrome vibrates and every other browser stays silent. Never under reduced motion or
- * with Haptics off.
- */
-export const haptic = (ms = 8): void => {
-  if (prefersReducedMotion() || !hapticsEnabled()) return;
-  if (playInApp()) return;
-  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
-  try {
-    navigator.vibrate(ms);
-  } catch {
-    /* blocked by the browser (no user activation yet) */
   }
 };
 

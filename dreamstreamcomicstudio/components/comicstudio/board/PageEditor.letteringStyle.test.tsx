@@ -33,12 +33,12 @@ const aiSection = () => document.querySelector<HTMLElement>('section[aria-labell
 const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('page editor › Lettering style', () => {
-  it('in Lettering mode the Lettering section leads the side panel; in Mark up it goes back to its place', () => {
+  it('in Lettering mode the Lettering section leads the side panel; in Point & say it goes back to its place', () => {
     open();
     expect(letteringSection()).toBeTruthy();
     expect(aiSection()).toBeTruthy();
     expect(before(letteringSection(), aiSection())).toBe(true);
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Editing mode' })).getByRole('radio', { name: /Mark up/ }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Editing mode' })).getByRole('radio', { name: /Point & say/ }));
     expect(before(aiSection(), letteringSection())).toBe(true);
   });
 

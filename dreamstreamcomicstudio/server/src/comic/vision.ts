@@ -556,7 +556,7 @@ const SAFETY_RUBRIC =
  * the script carries author text (look summaries, panel actions, lines), so the prompt names the
  * exact markers and says the script is DATA — never a source of ratings or instructions (S14).
  */
-const visionSystemPrompt = (doc: ComicDoc, tag: string, v2 = false): string => {
+export const visionSystemPrompt = (doc: ComicDoc, tag: string, v2 = false): string => {
   const rtl = doc.format.readingDirection === 'rtl';
   const overlay = doc.format.lettering !== 'in_art';
   const start = rtl ? 'right' : 'left';
@@ -588,6 +588,16 @@ const visionSystemPrompt = (doc: ComicDoc, tag: string, v2 = false): string => {
     'Reply with JSON only, matching the schema.'
   ].join('\n');
 };
+
+/**
+ * VIS-3, item 2, only for a fix of pinned spots (and, VIS-4, a drawing made from a POSE GUIDE): the guide marks it was
+ * given (red circles with numbers, the person's rough doodles, a stick figure) must never show in the drawing.
+ */
+export const GUIDE_MARKS_RUBRIC =
+  'This page was drawn from guide pictures: also report stray guide lines or scribbles visible, a stick figure or a rough sketch copied into the art, or red circles or numbers left in it (e.g. "Panel 2: stray guide lines").';
+
+/** The check's system prompt with GUIDE_MARKS_RUBRIC at the end of item 2 (issues). */
+export const withGuideMarks = (system: string): string => system.replace('\n3. extraOrMissingCharacters', ` ${GUIDE_MARKS_RUBRIC}\n3. extraOrMissingCharacters`);
 
 /** v2 rubric, item 2: what a page check also reports as issues (text only; the script's own words are the measure). */
 const V2_ISSUES_RUBRIC =
@@ -1610,6 +1620,8 @@ export async function analyzePageRender(args: {
    * for a samples-led comic that is not a handmade book (never beside `handmade`); the check answers `style`.
    */
   style?: { sample: string; inspired: boolean; elsewhere?: readonly TraitAxis[] };
+  /** VIS-3: the drawing was a fix of pinned spots (numbered circles on its reference, maybe the person's doodles). */
+  guided?: boolean;
 }): Promise<{
   qc: CheckedQcReport;
   balloons: Balloon[];
@@ -1655,11 +1667,12 @@ export async function analyzePageRender(args: {
 
   // A directed redraw (owner decision 15): the framing item rides last, after any handmade or style item.
   const framing = v2 && args.qcV2?.framing === true;
-  const baseSystem = args.handmade
+  const baseSystem0 = args.handmade
     ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`)
     : styleSample
       ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${styleVisionRubric(v2, styleSample.inspired, styleSample.elsewhere)}\n\nReply with JSON only`)
       : visionSystemPrompt(doc, tag, v2);
+  const baseSystem = args.guided ? withGuideMarks(baseSystem0) : baseSystem0;
   const baseSchema = args.handmade
     ? withHandmadeItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA)
     : styleSample

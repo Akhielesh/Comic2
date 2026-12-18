@@ -67,9 +67,10 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
 - **The microphone.** On-device (Whisper) dictation asks the app after the model is ready and before the browser opens
   the microphone (`requestMicFromApp`). `granted`, or an app that cannot ask, goes on to the browser's own request as
   before. Browser dictation (Web Speech) must start inside the tap and is not gated.
-- **Haptics.** `haptic()` in `components/comicstudio/mobile/touch/pointerPolicy.ts` (long-press, lift, snap; the book
-  timeline and the handmade order strip now use it too) plays the app's selection tick inside the app and vibrates on
-  Android elsewhere. Reduced motion or Haptics off stays silent everywhere.
+- **Haptics.** `feel()` in `components/comicstudio/mobile/feedback.ts` (fn-feel's one grammar of moments: lift, snap,
+  commit, undo, ready, needs-you and refuse, on balloons, the book timeline, long-press, the handmade order strip, undo
+  and approvals; `comic-studio-motion.md`) plays the app's selection tick inside the app and vibrates on Android
+  elsewhere. Reduced motion, Save-Data or Haptics off stays silent everywhere.
 - **Share.** `useShareCapabilities().share` opens the app's share sheet first in the Studio, then Web Share, then copy.
 - **Top-up links.** One rule, `buyLinksAllowed(useAppBridge())`, for every top-up link: on the web they show as
   before; inside the app only when `app.context` says `buyOnWeb: true` (until it answers, none show). That covers a

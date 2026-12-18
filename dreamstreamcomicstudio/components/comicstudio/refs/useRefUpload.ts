@@ -64,6 +64,10 @@ export interface UploadParams {
   name?: string;
   hash?: string;
   index?: number;
+  /** VIS-3: a page's doodle is for this pin (to = { kind: 'page' }). */
+  pin?: string;
+  /** VIS-4: a page's pose drawing is for this person (`cast`) in this panel (`pose`) (to = { kind: 'page' }). */
+  pose?: { panelId: string; castId: string };
 }
 
 export interface UploadResponse {
@@ -120,6 +124,11 @@ export const refsQuery = (params: UploadParams): string => {
   if (params.name) q.set('name', params.name.slice(0, REF_LIMITS.nameChars));
   if (params.hash && /^[0-9a-f]{16}$/.test(params.hash)) q.set('hash', params.hash);
   if (typeof params.index === 'number' && Number.isInteger(params.index) && params.index >= 0) q.set('index', String(params.index));
+  if (params.to.kind === 'page' && params.pin && /^[A-Za-z0-9_-]{1,64}$/.test(params.pin)) q.set('pin', params.pin);
+  if (params.to.kind === 'page' && params.pose && [params.pose.panelId, params.pose.castId].every((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id))) {
+    q.set('pose', params.pose.panelId);
+    q.set('cast', params.pose.castId);
+  }
   return q.toString();
 };
 

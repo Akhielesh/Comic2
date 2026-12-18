@@ -17,10 +17,12 @@ import {
   normalizeConsistencySettings,
   normalizePageContinuity,
   normalizePanelDirection,
+  normalizePoseGuide,
   normalizeScene,
   type ComicDoc,
   type Page,
   type PanelDirection,
+  type PoseGuide,
   type Scene
 } from '../../../../shared/comic/doc.js';
 import { currentDrawingCheck, sameDrawingCheck, savedReviewNotes } from '../../../../shared/comic/reviewNotes.js';
@@ -107,12 +109,25 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[], what: string): 
 };
 
 /**
+ * A pose guide a client may set (VIS-4): a well-formed figure, or the path of one of this page's pose guides (uploaded
+ * through the refs route for this person) whose upload check did not read it as a photo of a person. Undefined: dropped.
+ */
+export const posedGuideOf = (raw: unknown, castId: string, page: Pick<Page, 'guides'> | undefined): PoseGuide | undefined => {
+  const g = normalizePoseGuide(raw);
+  if (!g?.guide) return g;
+  const ref = page?.guides?.find((x) => x.path === g.guide);
+  if (!ref || ref.guide !== 'pose' || (ref.castId && ref.castId !== castId)) return undefined;
+  if (ref.photo === true && (ref.subject === 'person' || ref.subject === undefined)) return undefined;
+  return g;
+};
+
+/**
  * A panel's direction from a client (pro plan §5.2 PanelDirection): every text through safeText; `cast` keys and
  * `offPanel` ids must be characters of the comic (unknown ids are dropped, never stored — a character removed since
  * the editor loaded is not an error); then the shared normalizer (caps, rounding). Undefined when nothing valid is
  * left (the caller clears the direction). Throws 400 on a malformed shape.
  */
-export const sanitizeDirection = (raw: unknown, doc: Pick<ComicDoc, 'cast'>, ctx: SanitizeCtx): PanelDirection | undefined => {
+export const sanitizeDirection = (raw: unknown, doc: Pick<ComicDoc, 'cast'>, ctx: SanitizeCtx, page?: Pick<Page, 'guides'>): PanelDirection | undefined => {
   if (!isObject(raw)) throw bad('Invalid panel direction.');
   const L = PRO_PAGE_LIMITS;
   const cast = new Set(doc.cast.map((c) => c.id));
@@ -141,6 +156,12 @@ export const sanitizeDirection = (raw: unknown, doc: Pick<ComicDoc, 'cast'>, ctx
       if (value.holding !== undefined && value.holding !== null) one.holding = textListOf(value.holding, L.directionListItems, L.directionCastTextChars, 'what they hold', ctx);
       if (value.pos !== undefined && value.pos !== null) one.pos = oneOf(value.pos, POSITIONS, 'position');
       if (value.depth !== undefined && value.depth !== null) one.depth = oneOf(value.depth, DEPTHS, 'depth');
+      // VIS-4: the pose figure (13 joint pairs, ints 0..1000, a known facing) or the person's pose drawing — a pose
+      // guide of THIS page, never a photo of a real person. Anything else is dropped (the rest of the direction stays).
+      if (value.poseGuide !== undefined && value.poseGuide !== null) {
+        const poseGuide = posedGuideOf(value.poseGuide, id, page);
+        if (poseGuide) one.poseGuide = poseGuide;
+      }
       if (Object.keys(one).length) staged[id] = one;
       if (Object.keys(staged).length >= CONSISTENCY_LIMITS.castChanges) break;
     }

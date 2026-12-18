@@ -1,6 +1,6 @@
 // Reference images — owners, caps and labels (contract §9.2). Pure.
 
-import { refInboxOf, type ComicDoc, type RefAsset, type RefLabel, type RefOwner } from './doc.js';
+import { PIN_LIMITS, refInboxOf, type ComicDoc, type RefAsset, type RefLabel, type RefOwner } from './doc.js';
 import { DOC_LIMITS } from './limits.js';
 
 export const REF_LIMITS = {
@@ -10,6 +10,8 @@ export const REF_LIMITS = {
   inbox: DOC_LIMITS.refInbox,
   /** Photos of one handmade book (cover and pages); they count toward `project` and never expire. */
   handmade: DOC_LIMITS.handmadePhotos,
+  /** VIS-3: the person's doodles on one page (Page.guides); they count toward `project`. */
+  pageGuides: PIN_LIMITS.guidesPerPage,
   project: DOC_LIMITS.refsProject,
   perMessageImages: DOC_LIMITS.imagesPerMessage,
   noteChars: DOC_LIMITS.refNoteChars,
@@ -59,7 +61,7 @@ export const UPLOAD_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'
 
 export const isRefLabel = (v: unknown): v is RefLabel => typeof v === 'string' && (REF_LABELS as readonly string[]).includes(v);
 
-/** 'style' | 'inbox' | 'handmade' | 'character:<id>' | 'place:<id>' */
+/** 'style' | 'inbox' | 'handmade' | 'character:<id>' | 'place:<id>' | 'page:<id>' */
 export const refOwnerKey = (o: RefOwner): string =>
   o.kind === 'style' || o.kind === 'inbox' || o.kind === 'handmade' ? o.kind : `${o.kind}:${o.id}`;
 
@@ -67,8 +69,8 @@ export const parseRefOwnerKey = (key: string): RefOwner | null => {
   if (key === 'style') return { kind: 'style' };
   if (key === 'inbox') return { kind: 'inbox' };
   if (key === 'handmade') return { kind: 'handmade' };
-  const m = /^(character|place):(.+)$/.exec(typeof key === 'string' ? key : '');
-  return m ? { kind: m[1] as 'character' | 'place', id: m[2] } : null;
+  const m = /^(character|place|page):(.+)$/.exec(typeof key === 'string' ? key : '');
+  return m ? { kind: m[1] as 'character' | 'place' | 'page', id: m[2] } : null;
 };
 
 /** The ref list of an owner; undefined = owner missing. */
@@ -86,6 +88,10 @@ export const refsOf = (doc: ComicDoc, o: RefOwner): RefAsset[] | undefined => {
       // A read view: writes map back onto the photos (ops.ts setRefs). Missing until the book is started. A photo whose
       // original was removed has no ref (it stays in the book for its words).
       return doc.handmade ? doc.handmade.photos.flatMap((p) => (p.ref ? [p.ref] : [])) : undefined;
+    case 'page': {
+      const page = doc.pages.find((p) => p.id === o.id);
+      return page ? (page.guides ?? []) : undefined;
+    }
     default:
       return undefined;
   }
@@ -103,18 +109,21 @@ export const capFor = (o: RefOwner): number => {
       return REF_LIMITS.inbox;
     case 'handmade':
       return REF_LIMITS.handmade;
+    case 'page':
+      return REF_LIMITS.pageGuides;
     default:
       return 0;
   }
 };
 
-/** style + cast + places + inbox + handmade photos (conversation attachments excluded). */
+/** style + cast + places + inbox + handmade photos + page guides (conversation attachments excluded). */
 export const totalRefs = (doc: ComicDoc): number =>
   doc.style.refs.length +
   doc.cast.reduce((n, c) => n + c.refs.length, 0) +
   doc.places.reduce((n, p) => n + p.refs.length, 0) +
   refInboxOf(doc).length +
-  (doc.handmade?.photos.filter((p) => !!p.ref).length ?? 0);
+  (doc.handmade?.photos.filter((p) => !!p.ref).length ?? 0) +
+  doc.pages.reduce((n, p) => n + (p.guides?.length ?? 0), 0);
 
 export const findRefOwners = (doc: ComicDoc, path: string): RefOwner[] => {
   const out: RefOwner[] = [];
@@ -123,6 +132,7 @@ export const findRefOwners = (doc: ComicDoc, path: string): RefOwner[] => {
   for (const p of doc.places) if (p.refs.some((r) => r.path === path)) out.push({ kind: 'place', id: p.id });
   if (refInboxOf(doc).some((r) => r.path === path)) out.push({ kind: 'inbox' });
   if (doc.handmade?.photos.some((p) => p.ref?.path === path)) out.push({ kind: 'handmade' });
+  for (const p of doc.pages) if (p.guides?.some((r) => r.path === path)) out.push({ kind: 'page', id: p.id });
   return out;
 };
 

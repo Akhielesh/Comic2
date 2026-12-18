@@ -18,6 +18,7 @@
 
 import { currentDrawingCheck, sameDrawingCheck, legacyIssueId, legacyIssueDismissed, type DrawingCheck } from './reviewNotes.js';
 import {
+  type GuideRef,
   MAX_ARCHIVE,
   MAX_CONVERSATION,
   MAX_RENDER_HISTORY,
@@ -385,7 +386,8 @@ export type FixPanelMode = 'fix' | 'redraw' | 'draw' | 'extend';
 /** SPEND: one panel drawn again on the comic's locked model (one tier down) and put back into a copy of the page. */
 /** `safe`: draw it as the safer take (set by the server's screen on an adapt verdict, or the Director's tool). */
 /** `picks` (VIS-1): the Panel sheet's vocabulary pick ids for a redraw of the panel's plan changes (shared/comic/direct). */
-export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean; picks?: string[] } & Quoted;
+/** `pins` (VIS-3): the ids of the page's pins this fix draws (numbered spots on the page reference; cleared when it lands). */
+export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean; picks?: string[]; pins?: string[] } & Quoted;
 /** SPEND (text): directions, continuity and scenes for these pages (never story text). */
 export type EnrichPagesAction = { type: 'enrich_pages'; pageIds: string[] } & Quoted;
 /** Free: "Make panels editable". */
@@ -434,7 +436,7 @@ export type SpendAction =
     } & Quoted)
   /** pasteBack (Ship 2): with a region marked, only the region is put back into the page ('region', the default) or the
    *  whole edited image is kept ('page'). */
-  | ({ type: 'edit_page'; pageId: string; instruction: string; region?: Box; regionShape?: 'ellipse'; panelN?: number; safe?: boolean; pasteBack?: 'region' | 'page' } & Quoted)
+  | ({ type: 'edit_page'; pageId: string; instruction: string; region?: Box; regionShape?: 'ellipse'; panelN?: number; safe?: boolean; pasteBack?: 'region' | 'page'; pins?: string[] } & Quoted)
   /** textless: one-time "textless cover + overlay title" re-render (sets cover.lettering='overlay' when it lands). */
   | ({ type: 'render_cover'; safe?: boolean; textless?: boolean } & Quoted)
   /** Translation (writer-class translator + automated linguist review, always). lineIds (≤ DOC_LIMITS.translateLineIds):
@@ -1051,13 +1053,24 @@ const setRefs = (doc: ComicDoc, owner: RefOwner, refs: RefAsset[]): ComicDoc => 
       return { ...doc, refInbox: refs };
     case 'handmade':
       return setHandmadeRefs(doc, refs);
+    case 'page':
+      // VIS-3: a page's guides (an empty list leaves no key, so a page without doodles stays as it was).
+      return {
+        ...doc,
+        pages: doc.pages.map((p) => {
+          if (p.id !== owner.id) return p;
+          const next: Page = { ...p, guides: refs as GuideRef[] };
+          if (!refs.length) delete next.guides;
+          return next;
+        })
+      };
     default:
       return doc;
   }
 };
 
 const isValidOwner = (o: unknown): o is RefOwner =>
-  isObject(o) && (o.kind === 'style' || o.kind === 'inbox' || o.kind === 'handmade' || ((o.kind === 'character' || o.kind === 'place') && typeof o.id === 'string'));
+  isObject(o) && (o.kind === 'style' || o.kind === 'inbox' || o.kind === 'handmade' || ((o.kind === 'character' || o.kind === 'place' || o.kind === 'page') && typeof o.id === 'string'));
 
 /** First AssetRef anywhere in the doc with this path (for adoption). */
 const findAssetByPath = (doc: ComicDoc, path: string): AssetRef | undefined => {
@@ -1198,6 +1211,9 @@ const applyPageDuplicate = (doc: ComicDoc, op: Extract<DocOp, { op: 'page_duplic
     ),
     new Map(src.panels.map((p, i) => [p.id, panels[i].id]))
   );
+  // VIS-3: pins and their doodles are working notes on THAT drawing: a copy starts without them.
+  delete copy.pins;
+  delete copy.guides;
   const idx = clampInt(op.after ?? src.n, 0, doc.pages.length, src.n);
   const pages = doc.pages.slice();
   pages.splice(idx, 0, copy);
@@ -2194,6 +2210,14 @@ const withRelease = (doc: ComicDoc, release: ComicDoc['release']): ComicDoc => {
   return next;
 };
 
+/** VIS-3: `pins` null or empty leaves no key (a page without pins is exactly as it was before them). */
+const withPinsPatched = (page: Page): Page => {
+  if (!('pins' in page) || (Array.isArray(page.pins) && page.pins.length)) return page;
+  const next = { ...page };
+  delete next.pins;
+  return next;
+};
+
 /** A `page` patch without the keys their own ops own (frames, overlays, continuity). Same object when it has none. */
 const pagePatchOf = (patch: Partial<Omit<Page, 'panels' | 'render' | 'balloons'>>): Partial<Omit<Page, 'panels' | 'render' | 'balloons'>> => {
   if (!isObject(patch) || !PAGE_OBJECT_KEYS.some((k) => k in patch)) return patch;
@@ -2417,7 +2441,8 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
             if (note) next.readerNote = note;
             else delete next.readerNote;
           }
-          return next;
+          // VIS-3: pins null or empty clear to ABSENT too.
+          return withPinsPatched(next);
         })
       };
     }

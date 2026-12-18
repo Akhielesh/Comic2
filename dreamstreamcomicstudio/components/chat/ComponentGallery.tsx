@@ -1752,6 +1752,10 @@ const EffectsShowcase = React.lazy(() => import('../comicstudio/editor/assets/Ef
 const DirectShowcase = React.lazy(() => import('../comicstudio/layout/direct/DirectGallery'));
 /** Redraw your changes (VIS-2): the Redraw tray (one, many, drawing, kids) and the Change card's Before/After (synthetic comic only). */
 const RedrawShowcase = React.lazy(() => import('../comicstudio/layout/direct/RedrawGallery'));
+/** Point and say (VIS-3): pins on the art, a pin's words with each route Send takes, the big-picture chips, pins in the Redraw tray and the sketch pad (synthetic comic only). */
+const PinsShowcase = React.lazy(() => import('../comicstudio/layout/direct/PinGallery'));
+/** Show it with a drawing (VIS-4): the pose figure and its big-picture variant, the People tab's three pose ways, and Draw it in Layout mode (synthetic comic only). */
+const PoseShowcase = React.lazy(() => import('../comicstudio/layout/direct/PoseGallery'));
 /** Review my comic (dr-eye): the Director's notes card, wide and at 320 px (synthetic notes only). */
 const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
 
@@ -1985,6 +1989,26 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the Redraw tray demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Redraw tray showcase" />}>
           <RedrawShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Point and say: hold on the art (or turn on Point &amp; say) to drop a numbered pin, then say or type what should change there. Send shows where the words go: a free change, one small redraw at its price, or the Director. Pins wait in the Redraw tray; Draw it sends a rough doodle with the pin.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the Point and say demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Point and say showcase" />}>
+          <PinsShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Show it with a drawing: pose a stick figure for anyone in a panel (its plain words always go with the panel, for free), sketch the pose or use a figurine photo where guide pictures are on, and draw your own layout in Layout mode.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the pose figure and layout sketch demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the pose figure showcase" />}>
+          <PoseShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

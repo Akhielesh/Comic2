@@ -1,4 +1,4 @@
-# Direct any panel with pictures (VIS-1, VIS-2)
+# Direct any panel with pictures (VIS-1, VIS-2, VIS-3, VIS-4, VIS-5)
 
 **What the person gets.** Any panel can be directed by tapping pictures instead of writing prompts: how close the
 camera is, where it looks from, the light, and each person's face, pose, gaze, spot and what they hold. Every pick is
@@ -261,8 +261,8 @@ reducer queues it like a Director batch and the studio's one undo stack records 
 **Finger taps** (Preferences › Touch, "Tap with two fingers to undo", on by default; `services/comicVoicePrefs.ts`
 `fingerUndo`, synced with the account like the other preferences). On the page editor's canvas a quick two-finger tap
 undoes and a three-finger tap redoes (`TouchCanvas onFingerTap`: every finger down within 350 ms, none moving past the
-touch slop, nothing preempted; the zoom stays where it was). The switch has its own row, so Haptics (fn-feel) sits
-beside it later.
+touch slop, nothing preempted; the zoom stays where it was). The switch has its own row; Haptics (fn-feel,
+docs/features/comic-studio-motion.md § Studio feel) sits beside it, and an undo plays the studio's `undo` moment.
 
 **Gallery and QA:** "Redraw your changes" (`layout/direct/RedrawGallery.tsx`: one, many, drawing, a landed take, big
 pictures); QA scene `redraw-tray` (`&state=one|many|drawing|take`, `&who=key|allowance|kids`). Tests:
@@ -364,3 +364,284 @@ try-on on the page), `settle.turns.test.ts`, `tools.schema.test.ts`.
   opens on Words.
 - `composeTurnReply`'s "Done —" clause: a Director take always lands after the reply, on its run's own message (which
   carries the card); a started redraw's reply already says "Redrawing … · cost", never "Done —".
+
+
+## 12. Point and say: pins, voice and doodles on the art (VIS-3)
+
+**What the person gets.** On a drawn page they point at a spot and say what should change there. A numbered pin drops
+where they point; its words (typed, or spoken and read back) go to the drawing with the spot numbered on the page, and
+Send says, before anything is spent, where the words go: a free change, one small redraw at its price, or the Director.
+Pins wait in the Redraw tray until they are drawn; where guide pictures are on, a rough doodle goes with the pin.
+
+**Dropping a pin** (`layout/direct/PinLayer.tsx`, lazy; owner-only, never in a reader):
+- "Point & say" replaces "Mark up" in the editor's mode row and on the phone toolbar (P toggles it on desktop; Esc leaves
+  it). A tap on the art drops a numbered pin; dragging outward from the tap widens its circle. One finger draws it; a
+  second finger cancels it and pinches (the gesture arbiter's `pin` claim, preempted like Mark up's). A tap on a
+  balloon (the lettering's own drawn outline, the one on top) drops no pin: the editor goes back to the lettering with
+  that balloon picked and its editor open, since its words, size and place change there for free.
+- Anywhere else on the art, a 500 ms hold that neither moves nor loses the gesture to a pan or a pinch drops one with
+  fn-feel's lift (`feel('lift')`: the tick where vibration is allowed, the app's own tick inside the iOS app). A hold
+  that starts on a balloon is the balloon's own (its menu). So is a press on anything that keeps its own gesture: a
+  selected effect's body or handles (fn-effects), the Pro rail's Hand and Shapes tools (no pins while either is the
+  tool), and whatever carries `data-no-canvas-gesture`. A hold stops, dropping nothing, when the page is hidden (the
+  phone locks, another app: `services/resume.ts` `onPageHidden`) or the window loses focus, so it never lands later.
+  Right-click on the art offers "Pin a change here".
+- "Pin a spot" in the tools drops one in the middle of the page and focuses it, for the keyboard: the arrow keys move a
+  pin (Shift: further), + and − resize it, Delete removes it, Enter opens its words. Each pin is a button a screen
+  reader hears as "Pin 1, panel 2: make the hat red".
+- At most three pins a page (`PIN_LIMITS.perPage`); the fourth says so ("A page holds 3 pins: send or remove one
+  first.") in Point & say's hint, under the greyed "Pin a spot", and when a tap, hold or right-click tries one. Every
+  change to the pins is one `page` op with the whole list (`shared/comic/direct/pins.ts`), so each has its ordinary
+  Undo; an Undo or Redo touches only the pins that edit changed, as the page holds them by then (`rebasePinOps` in the
+  studio's undo): a fix that landed since keeps its drawn pins gone.
+- A pin remembers the drawing it was placed on (`PagePin.on`). A panel fix or a page edit of that drawing keeps it
+  pointing there (the version names the drawing it was made from); a fresh drawing of the page, another take or an
+  earlier version leaves it "on an earlier drawing": dashed on the art, read so to a screen reader, counted in the
+  tools ("1 on an earlier drawing"), out of the tray and refused by the server until the person keeps it where it is
+  ("Keep it here · free" on its card) or moves it (moving or resizing a pin places it on the drawing on the page now,
+  and names the panel it is over).
+- Edit with AI's "Mark an area" and "Circle an object" keep the box and ellipse marks (the same mode, the area marker);
+  the Pro rail's Mark up tool is the area marker too.
+
+**A pin's words** (`layout/direct/PinComposer.tsx`): a card beside its pin (phones: at the foot of the screen, above the
+keyboard, `useKeyboardInset`, and never taller than what is visible above it: the card scrolls inside, title and words
+first; a view under 480 px, a landscape phone with the keyboard up, lays the suggestions in one sideways row). It holds the mic (the one dictation control, private on-device Whisper by default; a take
+fills the line and reads back "Heard: …"; voice never sends), one line (≤ 140), and three or four suggestions at $0
+from what is under the pin (`pinSuggestions`: a drawn head inside the circle means a person — New face, New clothes,
+Take away; else Add something, Change colour, Take away). Kids (`kidsControlsOf`) get the mic first and four big chips:
+Bigger, New colour, Take away, Add a… While the person types, Send shows the route (`shared/comic/direct/route.ts`
+`routeChange`, pure and free, from `grammar.ts` `parseChange`):
+- **Free** — an effect (fn-effects' tiles: "add rain", "sparkles"), a lettering sentence the dialogue grammar
+  understands, or camera, light, face and pose words on a panel not drawn yet (VIS-1's `directEdit`). "Apply · free"
+  makes it one undoable step and the pin goes.
+- **A redraw** — on drawn art the person's words travel as they said them. The button names and prices exactly the job
+  the Redraw tray would send for this pin: "Fix 2 spots" (every pinned spot in that panel, `fix_panel` mode 'fix' with
+  a region around them inside the panel's verified box), the panel's own "Redraw panel 2" when its plan changed too
+  (the pins ride that one job), or "Fix 3 spots on page 1" (one `edit_page` across panels). Tapping it is the person's
+  direct ask: it starts at once and states its cost; the server's balance check and a fresher price still stop it at
+  Approve. Out of credit, the card says so in the Redraw tray's words: only a young creator (caps.youngCreator) is told
+  to ask a grown-up, never an adult working on a kids book. "Add to Redraw · panel 2" keeps the pin waiting in the tray,
+  for free.
+- **Camera and light words on drawn art** ("zoom in", "from below", "make it night") are the whole panel's, which a fix
+  of one spot can't change: the route stages them (`staged`). Either button first saves them to the panel's plan
+  exactly as the Panel sheet would (`directEdit`; free, one Undo; a light shows at once as its filter), and the price
+  is the panel's own redraw that draws them ("Redraw panel 2", or "Redraw in this light for real": `fix_panel` mode
+  'redraw' with its picks). The pin goes with them; when other words still need its spot ("zoom in and add a kite"),
+  it stays and rides that same redraw. A gutter pin has no panel to stage them on, so the Director takes those. Face
+  and pose words stay spot fixes: the pin says who.
+- **Ask the Director** — a question, words about the story or the book, or words the grammar can't place: an ordinary
+  chat turn with the page and panel as its focus; the pin goes. Nothing is ever spent from here without a priced tap.
+A pin dropped on a balloon never opens the card: the balloon's own editor opens instead (above). Closing the card (Esc,
+×), moving to another pin, another page or closing the editor keeps the words on the pin as they now read, cleared
+words included (never for a pin that went meanwhile); Enter never spends (a redraw route saves the words for the tray).
+A panel's own redraw that also takes pins asks for each spot's change in the new take; a pins-only fix changes only the
+spots. When the page is redrawn whole first (below), the card says the pin waits for the new drawing.
+
+**Draw it** (`layout/direct/SketchPad.tsx`; only with caps.drawGuides, `COMIC_DRAW_GUIDES`, admins first; the client
+keeps the server's literal `true` in `studioApi.ts` `asCaps`): a sketch pad over the pin's part of the page (shown at
+30%), full screen on phones. It is a modal dialog: the focus moves into it, Tab stays inside it, and closing gives the
+focus back to Draw it. A finger, a pen or the mouse draws; once a
+pen has drawn, fingers stop drawing (palm rejection), and two fingers never draw. Undo takes back a stroke; Clear starts
+again. Done rasterizes the strokes on the device — black on white, 1024 px, one PNG — and uploads only that picture
+through the refs route (`POST …/refs?to=page:<id>&pin=<pinId>`). The content screen applies; a refused doodle says why
+in calm words and nothing is kept; a drawing kept plays fn-feel's commit tick. Strokes
+(`shared/comic/direct/sketch/strokes.ts`: simplify, quantize; VIS-4 reads the same) never leave the device or enter the
+doc. Where guide pictures are off for the account (a doodle drawn while they were on), the pin's card says the drawing
+waits ("Your drawing waits: drawings aren’t on for your account yet. Your words go with this pin.",
+`shared/comic/direct/pins.ts` `DRAWINGS_OFF`), and the take's Change card says that spot was drawn from the words.
+
+**Data** (`shared/comic/doc.ts`; all optional, never hashed, never published, exported or shown in a reader):
+- `Page.pins?: PagePin[]` (`{id, x, y, r?, text ≤ 140, panelId?, guide?, heard?, on?, at}`, ≤ 3; `on` is the drawing
+  it was placed on). Normalized when present
+  (`normalizePagePins`); a page without pins is exactly as before. A duplicated page starts without them.
+- `Page.guides?: GuideRef[]` (`RefAsset & {panelId?, guide: 'pose' | 'object'}`; ≤ 4 a page, ≤ 2 a panel). The page
+  is a reference owner (`{kind: 'page', id}`, `page:<id>` in `refs.ts`): guides count toward the comic's photo cap, are
+  added only by the refs route (one commit: the guide, the pin pointing at it, the pin's earlier doodle and any doodle
+  no pin points at removed) and leave with their pin's redraw. Client ref ops on a page owner are refused.
+- `VersionChange.kind: 'pins'` with `spots`, `guidesSent`, `guidesDropped` and `guidesHeld` (doodles that waited:
+  guide pictures off) on the version a pinned fix makes.
+- `fix_panel.pins?` and `edit_page.pins?`: the pin ids a fix draws.
+
+**On the server:**
+- The `page` op sanitizer accepts `pins` (`server/src/comic/sanitize/pins.ts`): ≤ 3, safe ids, the centre clamped onto
+  the page, the radius bounded, the words on one line ≤ 140 (the safety patch screen then reads them with every other
+  op's text), a panel only when it is on the page, a doodle only when it is one of the page's guides. `[]` clears them.
+- A fix with `pins` (`jobs.ts` `pinWorkOf`): the page reference gets the pinned spots as numbered red circles
+  (`assets.ts` `outlineSpots`, like `__region__`; `__spots__`, labelled "SAME PAGE — SPOTS TO CHANGE, NUMBERED"), the
+  instruction carries one line per pin (`spotLines`), the doodles ride as "SKETCH GUIDE for spot N" references after
+  the characters and before the style sample (`compileEdit`; at most two, `GUIDES_PER_JOB`, and the first to go when
+  the model runs out of slots), the version records the spots and the doodles sent, dropped and held, and the landing
+  commit removes the pins it drew (`pinsLandedOps`). Their doodles stay on the page (only an older doodle no pin points
+  at goes; the next doodle upload sweeps those too), so the take's free Undo (`takeUndoFor`: the new drawing and the
+  pins' `page` op, both ways) puts the earlier drawing back with the pins, their words and their doodles, waiting in the
+  tray again; Redo takes them away again. The Change card's "Back to the earlier take" is that Undo while the take is
+  the newest edit (`takeUndoLabels`: "spot fix in panel N on page M", "spot fix on page M", or the panel's redraw).
+- A pinned page edit (`edit_page` with pins) pastes back only its spots (`regionOnly`): the version keeps each panel's
+  record of what was drawn (`panelRedrawMeta`), so a panel whose plan changed and was not redrawn still reads as a
+  pending change afterwards and its tray item stays.
+- A pinned fix is a directed one (owner decision 15): its quote carries the longer page check (`estimateSpendAction`
+  `pinsAsked`; the tray and the card quote the same), the check runs v2, and its issues item also looks for stray guide
+  lines, scribbles or red circles left in the art (`vision.ts` `GUIDE_MARKS_RUBRIC`, only for these jobs).
+- The doodle upload (`routes/comicRefs.ts`): `to=page:<id>&pin=<pinId>` needs caps.drawGuides (403 says to type
+  instead), a pin on that page (409), room on the page (4) and in the panel (2, 409); then the normal upload pipeline
+  (magic bytes, content screen, private storage). Once the picture is stored, the pin, its page and their room are read
+  again, so the commit is built from the comic as it is then: a fix that landed meanwhile keeps its pins gone (a pin
+  that went is a 409, and the stored picture is removed).
+- Only pins that can be sent go to a fix (`pinIdsOn`, `sayingPins`): with words, and on the drawing on the page now.
+- `COMIC_DRAW_GUIDES` (off | admins | all; `capabilities.ts` `drawGuidesCapsFromEnv`, `access.ts`), production
+  `admins` (api-proxy/wrangler.jsonc; `docs/infrastructure/ENV_MATRIX.md`). Off, pins, their words and the numbered
+  spots keep working for everyone; only Draw it and the guide pictures wait, and a doodle already on a pin says so (its
+  card, the take's `guidesHeld`) rather than go unmentioned.
+
+**The Redraw tray** (§10) lists pinned spots with words: all in one checkable panel, that panel's fix; in two or more
+panels (or a gutter, or an unchecked panel), one page edit; in a panel whose plan changed, inside that panel's redraw.
+Each pin item has "Remove the pins · free". A pin with no words, or on an earlier drawing, waits on the page, not in the
+tray. A page that is redrawn whole (a legacy drawing, a change beyond its panels, an unchecked panel, or three panels
+where the page is cheaper) lists no fix of its pins, which the new drawing would draw over: its item says its pins wait
+for the new drawing (`pinsWait`), and after it each pin is on an earlier drawing until it is kept or moved.
+
+**Gallery, QA, tests.** Gallery: "Point and say" (`layout/direct/PinGallery.tsx`: pins on the art, each route, kids, the
+tray, the sketch pad). QA: `?surface=app&scene=pins` (`&state=empty|one|two|guide`, `&who=allowance|kids`,
+`&guides=on`). Tests: `shared/comic/direct/pins.test.ts` (data caps and Undo, spots and lines, regions, landing, the
+grammar, the router's golden of 300+ synthetic phrases × targets — free words never take a paid route, unclear words go
+to the Director — and the tray's pinned items), `server/src/comic/direct/vis3.server.test.ts` (the sanitizer, a pinned
+fix end to end with its spots, guide, record and landing, with guides off, without pins unchanged, the directed quote,
+the spots SVG golden and RTL numbering, the guide rule, never in a publication snapshot),
+`server/src/routes/comicRefs.pins.test.ts` (the doodle upload's flag, pin, caps, replacement, content screen, and a fix
+landing while the picture is stored), `layout/direct/PinComposer.test.tsx` (tap, drag, hold, right-click, keys, a
+second finger, a balloon's tap, a full page, every route with camera and light staged on the plan, a pin on an earlier
+drawing, unsent words kept, voice read-back, no dollars for governed people, kids, an adult on a kids book out of
+credit, a doodle that waits, Draw it, the sketch pad's focus, palm rejection and refusals, the tray, the Gallery, the
+QA scene, and the Change card's waiting doodle and Back as the fix's own Undo), `layout/direct/PinLayer.test.tsx` (a
+hold drops a pin; a hidden page or a lost window stops it; a press inside a gesture of its own never pins),
+`layout/direct/PinComposer.phone.test.tsx` (the phone card capped above the keyboard, one row of suggestions when
+short), `board/PageEditor.pins.test.tsx` (the editor: a tap on a balloon opens it, the fourth pin's words, Draw it
+through the client's caps, a still press on a selected effect is the effect's), `studioApi.v5.test.ts` (`asCaps` keeps
+`drawGuides`), `layout/direct/directOwnerOnly.test.ts` (no reader imports pins), `tests/config/envMatrix.test.ts`.
+
+**Left out on purpose (VIS-3):**
+- Pins and doodles on a whole-page redraw (`render_pages`, `planPageReferences`): a fresh page doesn't start from the
+  drawing the pins point at. Pins wait for their fix; VIS-4 adds the pose guide to page renders.
+- Telling who is under a pin from the drawing: the page check returns head marks, not people's outlines, so "on a
+  person" means a drawn head inside the circle.
+- Bringing pins back once a pinned fix's take is no longer the newest edit: "Back to the earlier take" is then a free
+  switch of versions, which keeps the page's pins as they are; the earlier take is in History.
+
+## 13. Show it with a drawing: the pose figure and pose drawings (VIS-4)
+
+**What the person gets.** Anyone in a panel can be posed by hand instead of described: a stick figure over the panel's
+own picture, dragged into shape, saved for free with plain words the drawing always follows. Where guide pictures are on
+(`COMIC_DRAW_GUIDES`, admins first) the figure also goes to the drawing as a picture, and a quick sketch of the pose or a
+photo of a figurine can stand in for it. A photo of a real person never can.
+
+**The ways in** (the Panel sheet's People tab, `layout/direct/PeopleTab.tsx`; owner-only, never in a reader):
+- Under the Pose tiles (and, in the big-picture variant, under the faces): **Pose the figure** for everyone; with
+  guides on, **Sketch a pose** and **Pose from a picture** too. A saved figure shows small with its words ("The figure:
+  right arm raised high, facing right") with Change the figure and Clear the pose; a pose drawing shows "From Maya's
+  pose drawing", or, while drawings aren't on for the account, "Maya's pose drawing waits: drawings aren’t on for your
+  account yet. Pose the figure and its words go with the redraw." A pose tile picked later replaces the figure (one pose source per person per panel).
+- **Pose the figure** (`layout/direct/PoseSheet.tsx`, lazy): a dialog, full screen on phones, with the panel's drawn
+  crop at 45% under the figure (plain paper on a page not drawn yet). It starts from the saved figure, else the pose tile
+  picked, else Stand. Drag a hand or foot (two-bone IK keeps the limb's length), an elbow or knee (turns the limb), the
+  neck (leans), the head, or the hips (moves the figure); two fingers twist it; a pen drags joints and, once seen,
+  fingers don't (palm rejection). A press takes the joint nearest the finger: on a small stage joints sit closer than a
+  44 px finger, so their hit circles overlap, and the circle painted last never wins over a nearer joint (the smoke's
+  hit-target probe allowlists that overlap as `pose-fp-joint-nearest-press`). The 16 presets (the vocabulary's poses), Flip, Facing (Front, Left, Right, Back) and,
+  per arm and leg, Raise / Lower / Bend buttons that say what they did ("Right arm, raised high"; said once, by the
+  words line's own polite live region). Every joint is a keyboard stop (Tab cycles them, hands and feet first); the
+  arrow keys nudge it 1% (Shift 5%); hover shows the joint. fn-feel: a joint or a twist picked up is a lift (a tick
+  where vibration is allowed), and the figure put down settles (commit; never a drag the system cancelled). A preset's name wraps to a second line rather than cut off
+  ("Ready to fight" in a narrow column), and Facing keeps its four words whole on a row of its own when Flip leaves no room. "Use this pose · free" is one undoable `panel` edit. Cancel
+  and Esc change nothing.
+- **Big pictures** (`kidsControlsOf`): the six presets Run, Jump, Wave, Hug, Sit and Fly as big tiles, 56 px handles,
+  Flip; no twist, no facing, no limb buttons, no sketch or picture.
+- **Sketch a pose** reuses the sketch pad (`SketchPad.tsx`, pose mode): the panel's figure square at 30% under the
+  strokes, rasterized on the device and uploaded with `to=page:<id>&pose=<panelId>&cast=<castId>`. **Pose from a
+  picture** sends a chosen image the same way. The content screen applies, and so does its photo verdict: a photo of a
+  person is refused in one line ("That's a photo of a person, so use a drawing or the figure.", 422
+  `PHOTO_OF_PERSON`), a photo of anything but a figurine or another made thing likewise (422 `PHOTO_NOT_FIGURINE`, its
+  own code, so a picture too small to use, the upload's own 422 `BAD_REQUEST`, says just that), and a picture the check
+  could not read is not kept (503; fail closed: likeness). The words are one source,
+  `shared/comic/direct/pose/refusals.ts`; the studio picks them by status and code in `layout/direct/sketchRefusals.ts`
+  (a small module of its own, so the People tab never loads the sketch pad to say them). A refusal is said once, by the
+  note's own alert role.
+
+**The figure** (`shared/comic/direct/pose/skeleton.ts`, pure): 13 joints in the figure's own square (centred in the
+panel at its shorter side, so a wide or tall panel never stretches it), "right" the character's own; bone lengths from
+one table, presets built by forward kinematics, `moveJoint` (two-bone IK for hands and feet, rigid turns otherwise),
+`flipFigure` (an involution), `faceFigure`, `twistFigure`, `liftLimb` / `bendLimb`, `poseWords` (deterministic, at most
+12 words: "running, facing right" for a preset, else the body, each limb not at rest, a lean and the facing) and
+`poseShapes` / `poseSvg` (black strokes on white, no text; eyes when facing us, a nose when turned): one source for the
+figure on screen and the server's POSE GUIDE image. Stored as `PoseGuide {v: 1, j: 26 ints 0..1000, facing}`;
+`unpackFigure` restores canonical bone lengths so rounding never lets a limb drift.
+
+**Data** (`shared/comic/doc.ts`; optional): `PanelCastDirection.poseGuide?: PoseGuide` — the figure (`j`, `facing`) or
+the person's own drawing (`guide`, a pose `GuideRef` of the same page; the drawing wins). Inside `direction`, so it is
+in parts 'd'; `parts.ts` keeps a posed person's stance apart (`PanelParts.o`), so on a drawn panel the change reads
+"Panel 2: how Maya stands" (`StalePart` 'pose'; a figure replacing a Pose tile's words reads only as the stance). A
+version records each stance as the drawing had it (`stancesAsDrawn`, stamped by the job): with its POSE GUIDE (the full
+fingerprint, joints included) or from its words alone (`poseSaidHashOf`: the pose words, which carry the facing, and
+the drawing's path). So moving the figure without changing its words is no change for a drawing that never saw the
+figure (guide pictures off, or its guide left out) and offers no paid redraw that could not show it, while a drawing
+made from the POSE GUIDE reads it as "how Maya stands" (`changedStances`; the page check's "up to date" row reads the
+same). A panel without a figure fingerprints byte for byte as before. `GuideRef.castId` names a pose drawing's person. `pose:figure`
+and `pose:drawing` are pick ids; `orphanGuides` and `pinsLandedOps` never take a pose drawing a person's pose points at.
+
+**On the server:**
+- `sanitizeDirection` (`sanitize/consistency.ts` `posedGuideOf`) keeps a well-formed figure (26 ints in range, a known
+  facing) and a pose guide only when it is one of this page's pose guides for that person and its upload check did not
+  read it as a photo of a person; anything else is dropped, the rest of the direction kept.
+- The refs route's pose form (`routes/comicRefs.ts`): COMIC_DRAW_GUIDES; someone in that panel; at most two drawings a
+  panel (shared with pins' doodles, so a pin's doodle refused for a panel full of pose drawings says to remove a pose
+  drawing, not a pin); one commit: the person's earlier pose drawing and any guide nothing points at go,
+  the new `GuideRef {guide: 'pose', panelId, castId}` comes, and the panel's direction points at it.
+- Prompts (`prompts.ts`): the pose words always ride the panel's Who line (`directionPhrases`). With
+  `CompileOptions.poseGuides` (the runner sets it from caps.drawGuides) a posed person's POSE GUIDE goes too: the figure
+  as `__pose__:<panelId>:<castId>`, rendered at prepare time (`server/src/comic/direct/poseGuide.ts`: poseSvg →
+  sharp inside withSharpSlot, never stored) at the panel's place on the page canvas (the cells on a cells page) or on the
+  crop for a panel redraw; a drawing as itself (an author reference). Labels: "POSE GUIDE for panel N. A stick figure
+  showing only how NAME stands and faces. Copy the pose and the camera's viewpoint; never draw its lines." / "… The
+  author's drawing of how NAME stands. Copy only where bodies are and how they are posed; never its lines, style, faces
+  or clothes." At most two a job (doodles first on a fix), attached right after the characters but given only the slots
+  left once everything else has its own, so they are the first to go. The Who line says "pose as in POSE GUIDE (Image
+  n)"; a panel fix says "NAME stands as in the POSE GUIDE (Image n): copy the pose and which way they face, never its
+  lines." A figure that can't be drawn recompiles every pose guide out (the words still go). A doc without a pose figure
+  compiles byte for byte the same with the flag on or off.
+- What went: logged as counts (`comic_pose_guides`); a directed redraw's take records `VersionChange.posesSent` and
+  `posesDropped` (the people whose pose picture was left out, past the two-guide cap or for want of a slot), apart from
+  the pins' doodles; the Change card names them ("Maya's pose figure couldn't go with it (no room beside the page's
+  other pictures), so Maya's pose was drawn from its words."), never in the spot wording. With guide pictures off, a
+  person shown only by their own pose drawing (no figure, so no pose words either) is recorded as `posesHeld`, and the
+  Change card says that drawing waited and that posing the figure sends its words. A job that sent one gets the page check's guide-marks rule
+  (vision.ts, now naming "a stick figure") without switching to the longer check; a directed redraw already runs it.
+- Followed (`direct/followed.ts`): `pose:figure` reads the check's facing for that person ("Maya facing right ✓"; a
+  quarter turn off is close, a half turn missed); a pose drawing's facing is not known, so it is never claimed.
+- **directEval** (`server/scripts/directEval.ts`, dev only): `--spend`, the owner's own key (`DIRECT_EVAL_OPENROUTER_KEY`
+  or `DIRECT_EVAL_GEMINI_KEY`), never in CI, never by an agent. It draws synthetic one-panel pages of an invented fox
+  directed with a shot, an angle, a light, the figure and a doodle, reads them with the real page check and reports
+  the followed rate per pick, the pose-match rate, stray guide lines, refusals and cost; `--write` records the rates
+  beside the bars (pose match ≥ 70%, stray ≤ 2%) in `server/scripts/__fixtures__/directEval.thresholds.json`. The guard
+  and the thresholds are tested (`directEval.test.ts`, no call).
+
+**Gallery and QA.** The Gallery's "Show it with a drawing" showcase (`layout/direct/PoseGallery.tsx`): the figure, its
+big-picture variant, the People tab's three ways with a saved figure, and Draw it behind "Try Draw it"
+(page-compositions.md § Draw it; it goes on Done or Esc, so its keys never reach the other demos).
+QA scene `?scene=pose` (`&state=tab|sketch`, `&who=kids`, `&guides=on`).
+
+**Tests.** `shared/comic/direct/pose/skeleton.test.ts` (IK keeps bones within 1% over 400 drags, flip is an involution,
+presets round-trip, poseWords golden per preset and ≤ 12 words, the SVG's colours and bounds, the figure's edit, stale
+reasons and followed), `server/src/comic/direct/vis4.server.test.ts` (words always, the guide only with the flag and
+after the characters, byte identity, the cap and trim, the crop, the PNG at three aspects and mirrored, a directed
+redraw end to end, the third posed person named on the take, each stance stamped as drawn so a hips drag with the same
+words is a change only where the POSE GUIDE went), `server/src/routes/comicRefs.pose.test.ts` (the route, the
+person-photo and not-a-figurine refusals by code, the sanitizer), `comicRefs.pins.test.ts` (a panel full of pose
+drawings), `layout/direct/PoseFigure.test.tsx` (one finger drags, a press on overlapping circles takes the nearest joint, two twist and
+never drag, pen-first palm rejection, fn-feel's lift and commit, the keyboard, the sheet said once, the big-picture variant, the People tab's ways and a
+drawing that waits, each refusal's words, the Change card's dropped and waiting poses, Draw it and its moments, the gallery and the scene) and the touch run `tests/e2e/editor.pose.spec.ts` (real CDP
+touch and pen on Chromium over `?scene=pose`: the figure keeps its stage on a 360 px phone (the stage never shrinks in the
+sheet's scrolling column), a one-finger hand drag keeps the arm's length and never scrolls the sheet,
+two fingers twist with the second on the paper or on a joint, a finger after a pen never drags).
+
+**Left out, and why.** The sheet does not force the Panel sheet's full detent: the pose sheet is its own full-screen dialog on phones.
+A 3D mannequin, and photos of real people as pose guides (likeness).
+

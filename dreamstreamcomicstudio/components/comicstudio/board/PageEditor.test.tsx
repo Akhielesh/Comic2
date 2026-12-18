@@ -130,7 +130,7 @@ describe('PageEditor', () => {
 
   it('marks a region in normalized page coordinates and names its panel', () => {
     open();
-    fireEvent.click(screen.getByRole('radio', { name: /Mark up/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Mark an area/ })[0]);
     markRegion([40, 300], [200, 480]);
     const region = screen.getByTestId('markup-region');
     expect(region.style.left).toBe('10%');
@@ -143,7 +143,7 @@ describe('PageEditor', () => {
 
   it('a marked area keeps four corner handles that adjust it (drag or arrow keys) without redrawing', () => {
     open();
-    fireEvent.click(screen.getByRole('radio', { name: /Mark up/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Mark an area/ })[0]);
     markRegion([40, 300], [200, 480]);
     const corner = screen.getByTestId('markup-corner-se');
     expect(corner).toHaveAttribute('aria-label', 'Resize the marked area from its bottom-right corner (arrow keys move it)');
@@ -163,14 +163,14 @@ describe('PageEditor', () => {
 
   it('ignores a click in mark-up mode (not a drag)', () => {
     open();
-    fireEvent.click(screen.getByRole('radio', { name: /Mark up/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Mark an area/ })[0]);
     markRegion([40, 300], [42, 301]);
     expect(screen.queryByTestId('markup-region')).toBeNull();
   });
 
   it('sends a scoped edit with the marked region and panel', () => {
     const { studio } = open();
-    fireEvent.click(screen.getByRole('radio', { name: /Mark up/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Mark an area/ })[0]);
     markRegion([200, 480], [40, 300]);
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'Make it night, lanterns lit' } });
     fireEvent.click(screen.getByRole('button', { name: /Apply edit/ }));
@@ -480,7 +480,7 @@ describe('PageEditor', () => {
     const doc = makeSampleDoc();
     const studio = makeStudio(doc, { focusedPageId: 'pg_1', canUndo: true, canRedo: false, undoLabel: 'Edit line' });
     render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
-    fireEvent.click(screen.getByRole('radio', { name: /Mark up/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
     expect(screen.queryByTestId('lettering-toolbar')).toBeNull();
     const group = screen.getByRole('group', { name: 'Undo and redo' });
     fireEvent.click(within(group).getByRole('button', { name: 'Undo Edit line' }));
@@ -651,7 +651,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
       d.pages[0].render.asset = { ...d.pages[0].render.asset!, w: 1024, h: 1024, safety: { assessed: 'X', at: 1 } };
     });
     const { studio } = openAt(null, doc);
-    expect(screen.getByRole('radio', { name: /Mark up/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeDisabled();
     const field = screen.getByLabelText('What should change?');
     expect(field).toBeDisabled();
     expect(field.getAttribute('placeholder')).toMatch(/didn’t fit the content rules.*redraw it safer.*earlier version/);
@@ -767,7 +767,7 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
     }
   });
 
-  it('phone portrait: the page in a TouchCanvas, the bottom toolbar, the tools in a non-modal sheet', () => {
+  it('phone portrait: the page in a TouchCanvas, the bottom toolbar, the tools in a non-modal sheet', async () => {
     openAt(PHONE);
     expect(document.querySelector('[data-editor-layout="phone"]')).toBeTruthy();
     // Full-bleed: no backdrop to tap; safe areas padded by the dialog.
@@ -780,8 +780,10 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
     expect(within(sheet).getByRole('complementary', { name: 'Page tools' })).toBeInTheDocument();
     // The mode row moved to the thumb zone: no desktop mode row.
     expect(screen.queryByTestId('editor-mode-row')).toBeNull();
-    fireEvent.click(within(bar).getByRole('radio', { name: 'Mark up' }));
-    expect(screen.getByTestId('markup-layer').className).toContain('cursor-crosshair');
+    fireEvent.click(within(bar).getByRole('radio', { name: 'Point & say' }));
+    // VIS-3: Point & say drops pins (a tap on the art); the area marker waits for Edit with AI's "Mark an area".
+    expect((await screen.findByTestId('pin-layer')).className).toContain('cursor-crosshair');
+    expect(screen.getByTestId('markup-layer').className).not.toContain('cursor-crosshair');
     // Tools closes the sheet (remembered on this device) and opens it again.
     fireEvent.click(within(bar).getByRole('button', { name: 'Hide page tools' }));
     expect(screen.queryByRole('region', { name: 'Page tools sheet' })).toBeNull();
