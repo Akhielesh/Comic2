@@ -51,12 +51,9 @@ import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voic
 import { chipPolicy, isReadToMeStep, voiceChips } from '../../../shared/comic/chipPolicy';
 import { useHasVoice } from '../../../services/speech';
 import { useVoice } from '../voice/useVoice';
-
-/**
- * Where these rows render, for the DOM ids they build from a message id: '' in the chat pane, 'sheet-' in the phone's
- * ask sheet (dr-dock), which shows the same messages while the chat pane stays mounted behind it.
- */
-export const MessageIdScope = React.createContext('');
+// Where these rows render, for the DOM ids they build from a message id: '' in the chat pane, 'sheet-' in the phone's ask
+// sheet (dr-dock).
+import { MessageIdScope } from './messageIdScope';
 
 const CLAMP_CHARS = 700;
 const CLAMP_LINES = 12;

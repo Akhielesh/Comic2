@@ -28,6 +28,7 @@ import type { CardProps } from '../../extensions';
 import type { ComicStudioController } from '../../useStudio';
 import { DOLLAR_CONTEXT } from '../../../../services/costDisplay';
 import { costFormat, useCostFormat, usageSafeSpendText, type CostFormat } from '../cost';
+import { MessageIdScope } from '../messageIdScope';
 import { FOCUS_RING, TONE_CHIP, TONE_TEXT } from '../../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../ui';
 import { useAction } from './useAction';
@@ -202,7 +203,8 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
   const { run, isPending } = useAction(studio.act);
   const cost = useCostFormat(studio);
   const openNow = !!doc?.gate && doc.gate.id === card.gateId && doc.gate.status === 'open';
-  const approveId = `gate-approve-${card.id}`;
+  // Scoped per surface (messageIdScope.ts): the chat pane and the phone's ask sheet can both show this card at once.
+  const approveId = `${React.useContext(MessageIdScope)}gate-approve-${card.id}`;
   React.useEffect(() => {
     if (host?.focusApprove && openNow && typeof document !== 'undefined') document.getElementById(approveId)?.focus({ preventScroll: true });
   }, [host?.focusApprove, openNow, approveId]);
