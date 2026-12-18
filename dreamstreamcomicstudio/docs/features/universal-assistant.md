@@ -216,3 +216,41 @@ opens on its latest bubble at once, a new bubble glides, and nothing glides unde
 `services/assistantThread.test.ts`, `services/assistantErrors.test.ts`, `services/assistantStory.test.ts`,
 `services/assistantChrome.test.ts`, `components/comicstudio/conversation/StudioComposer.test.tsx` (a keep-until-sent seed
 and its hint) and `components/comicstudio/ComicStudio.test.tsx` (the notes open in the box and wait for Send).
+
+## Chat and Comic Studio as one (dr-chatlink)
+
+Chat and Comic Studio share one truthful picture of a person's comics, and Chat can start one. Chat never spends,
+publishes or shares a comic: everything that costs, publishes or shares happens in Comic Studio behind its Approve.
+
+**Where a comic stands.** Every private save mirrors a small status onto the comic's `projects` row (`state.studioStatus`,
+`shared/comic/chatLink.ts` via `server/src/comic/store.ts buildLegacyProjectState`): the SH-A stage facts (counts and
+keys, `stage.ts`) and what waits on the person (`attention.ts needsYouOf`, its `why` key). No script, conversation,
+prices or asset paths. A public row never carries it (anyone can read a public row's state): the merge drops it and
+publishing removes it (`publication/store.ts mirrorState`). An older row without one keeps its page counts and never a
+guessed stage. Chat's DreamStream rows (`services/assistantRows.ts`) add `stage`, `status` (the studio's own line, "Drawing ·
+6 of 12 pages drawn · Next: draw the rest") and `needs`; the server allowlist (`assistantPolicy.ts`) keeps exactly those.
+
+**Two Chat cards** (free tools in `server/src/ai/tools/comicLink.ts`, catalogued in `toolCatalog.ts`, Gallery demos):
+- `comic_idea` ("Make this a comic", `start_comic_idea`): title, logline, format and look chips, the cast, and *Open in
+  Comic Studio*. The tap fills in New comic through `comicIdeaDraft`'s sessionStorage (`seedComicIdeaDraft`, never the URL)
+  and opens it; Simple start reads the same idea. The text starts "Idea from a chat:" and the Director treats it as the
+  source (save_source). Nothing is created, planned or drawn until the person sends it.
+- `comic_status` ("How's my comic going?"): one of the person's own comics with its cover, stage marks and words, pages
+  drawn, what it waits on, and *Open*. It reads only while the chat's DreamStream switch is on (otherwise it reads nothing
+  and asks the person to turn it on), only the person's rows, and only a few JSON-path columns. The card prefers the
+  chat's own project list for the same comic (fresher status, the cover).
+- Both are ink and paper: no colour, no spark, no price. Open is full width on phones; from 640 px the cover sits beside
+  the words. App answers the cards' requests (`services/chatComicLink.ts`).
+
+**From a chat.** The studio composer's + menu gains *From a chat*: the person's recent chats on this device; picking one
+adds its words as a `.txt` script attachment through the composer's own file path. Answers that read connected accounts
+(`connectorData`) stay in Chat.
+
+**Creator preferences.** Comic settings gains *For my next comics* with *Remember for my next comics* (never offered to a
+young creator, by account or by an age said in the comic: owner decision 6). The server builds the rows from the comic's
+look and format only (`shared/comic/creatorPrefs.ts`; never a voice, an age, an audience, a rating or the story) and
+stores them as memory rows (product `comic_studio`, kinds `style`/`preference`, no embedding call), replacing the earlier
+set. The Director reads them once per turn, time-boxed (300 ms) and fail-open, as a CREATOR PREFERENCES block of at most
+600 characters (never on a young turn), starts a new comic on them with free tools and says so. New comic shows "Starts
+with your saved defaults". Chat Settings → Memory lists what is saved in the account (All | Comic Studio) with Remove on
+every row.
