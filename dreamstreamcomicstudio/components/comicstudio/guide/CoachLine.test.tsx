@@ -43,10 +43,27 @@ describe('CoachLine', () => {
     read.getBoundingClientRect = () => rect(4, 300, 44, 44);
     document.body.appendChild(read);
     render(<CoachLine step="publish" sentence="Read it through." tip="first_read" voice="balanced" phone onSkip={() => undefined} onDismissTip={() => undefined} />);
-    const tip = screen.getByRole('status', { name: 'Tip' });
+    const tip = screen.getByRole('group', { name: 'Tip' });
     expect(tip).toHaveAttribute('data-coach-placement', 'inline');
     expect(screen.getByRole('region', { name: 'First-comic coach' })).toContainElement(tip);
     expect(tip).toHaveTextContent('Read shows your comic the way readers will see it.');
+    // The row's own live region says it (a live region added with its words is not read out).
+    const live = screen.getByRole('region', { name: 'First-comic coach' }).querySelector('[aria-live="polite"]');
+    expect(live).toHaveTextContent('Tip: Read shows your comic the way readers will see it.');
+  });
+
+  it('moves back into the row when its control goes (the board shown again hides the header’s Read)', () => {
+    const read = document.createElement('button');
+    read.setAttribute('data-action', 'read');
+    read.setAttribute('data-test-anchor', '');
+    read.getBoundingClientRect = () => rect(12, 900, 64, 32);
+    document.body.appendChild(read);
+    const props = { step: 'publish' as const, sentence: 'Read it through.', tip: 'first_read' as const, voice: 'balanced' as const, phone: false, onSkip: () => undefined, onDismissTip: () => undefined };
+    const { rerender } = render(<CoachLine {...props} />);
+    expect(screen.getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-placement', 'anchored');
+    read.remove();
+    rerender(<CoachLine {...props} />);
+    expect(screen.getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-placement', 'inline');
   });
 
   it('points at its control at 1024: fixed below the Read button, end edges aligned, outside the coach row', () => {
@@ -56,7 +73,7 @@ describe('CoachLine', () => {
     read.getBoundingClientRect = () => rect(12, 900, 64, 32);
     document.body.appendChild(read);
     render(<CoachLine step="publish" sentence="Read it through." tip="first_read" voice="balanced" phone={false} reducedMotion onSkip={() => undefined} onDismissTip={() => undefined} />);
-    const tip = screen.getByRole('status', { name: 'Tip' });
+    const tip = screen.getByRole('group', { name: 'Tip' });
     expect(tip).toHaveAttribute('data-coach-placement', 'anchored');
     expect(tip.style.top).toBe('52px');
     expect(tip.style.left).toBe('644px');
@@ -68,7 +85,7 @@ describe('CoachLine', () => {
 
   it('docks a tip with no control (the first page) at 1024 too', () => {
     render(<CoachLine step="fix" sentence="Tap a panel to fix just that part." tip="first_page" voice="balanced" phone={false} onSkip={() => undefined} onDismissTip={() => undefined} />);
-    expect(screen.getByRole('status', { name: 'Tip' })).toHaveAttribute('data-coach-placement', 'inline');
+    expect(screen.getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-placement', 'inline');
   });
 
   it('Got it, the close mark and Esc each dismiss it for good; focus that was in it goes to Skip', () => {
@@ -104,6 +121,6 @@ describe('CoachLine', () => {
 
   it('words a young creator’s tip in everyday words', () => {
     render(<CoachLine step="fix" sentence="Tap a picture to fix just that part." tip="first_page" voice="young" phone onSkip={() => undefined} onDismissTip={() => undefined} />);
-    expect(screen.getByRole('status', { name: 'Tip' })).toHaveTextContent('Tap a picture to fix just that part. The rest of the page stays.');
+    expect(screen.getByRole('group', { name: 'Tip' })).toHaveTextContent('Tap a picture to fix just that part. The rest of the page stays.');
   });
 });

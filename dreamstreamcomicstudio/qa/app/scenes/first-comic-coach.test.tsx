@@ -27,11 +27,11 @@ describe('first-comic-coach QA scene', () => {
     for (const sentence of Object.values(COACH_SENTENCES)) expect(within(steps).getByText(sentence)).toBeInTheDocument();
     expect(within(steps).getAllByRole('button', { name: 'Skip the first-comic coach' })).toHaveLength(Object.keys(COACH_SENTENCES).length);
     const phone = frame('phone');
-    const tip = within(phone).getByRole('status', { name: 'Tip' });
+    const tip = within(phone).getByRole('group', { name: 'Tip' });
     expect(tip).toHaveAttribute('data-coach-placement', 'inline');
     expect(tip).toHaveAttribute('data-coach-tip', 'first_page');
     fireEvent.click(within(phone).getByRole('button', { name: 'Got it' }));
-    expect(within(phone).getByRole('status', { name: 'Tip' })).toHaveAttribute('data-coach-tip', 'first_balloon');
+    expect(within(phone).getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-tip', 'first_balloon');
     expect(within(frame('guide')).getAllByRole('button').filter((b) => b.hasAttribute('data-guide-stage'))).toHaveLength(5);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();

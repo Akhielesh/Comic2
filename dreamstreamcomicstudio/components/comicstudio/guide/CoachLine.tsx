@@ -9,7 +9,8 @@
 // A tip is an Atlas popover (OVERLAY): on tablet and desktop it points at its control (Read, Share) when that control is
 // on screen; on a phone, and for a tip with no control (the first page, the first balloon), it docks in this row, in
 // flow, so it covers nothing: never the composer, never the board's Draw or Redraw. It never takes focus and never
-// blocks input; Got it, its close mark or Esc dismisses it for good (seen on every device). Reduced motion: no rise.
+// blocks input (the row's live region says it); Got it, its close mark or Esc dismisses it for good (seen on every
+// device). Reduced motion: no rise.
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -51,10 +52,12 @@ function useTipPlacement(tip: CoachTipId | null, phone: boolean, card: React.Ref
     });
     setPlacement((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
   }, [anchor, phone, card]);
+  // Every render (the studio re-renders whenever its layout changes: a pane shown or hidden, the header refitting), so a
+  // tip never points at a control that has gone, and moves out of the row once its control appears. Cheap: one query and
+  // a state change only when the placement does.
   useLayoutEffect(() => {
-    if (!tip) return;
-    measure();
-  }, [tip, measure]);
+    if (tip) measure();
+  });
   // Follow the control as the window changes or the page scrolls (events only: nothing runs on a timer).
   useEffect(() => {
     if (!tip || phone || !anchor || typeof window === 'undefined') return;
@@ -81,8 +84,8 @@ const TipCard = React.forwardRef<HTMLDivElement, TipCardProps>(function TipCard(
   return (
     <div
       ref={ref}
-      // A polite status: a screen reader hears the tip when it comes, and nothing takes focus from the person's work.
-      role="status"
+      // The coach row's live region says the tip when it comes; nothing takes focus from the person's work.
+      role="group"
       aria-label="Tip"
       data-coach-tip={id}
       data-coach-placement={placement.mode}
@@ -176,6 +179,11 @@ export function CoachLine({ step, sentence, tip, voice, phone, reducedMotion, on
           Skip
         </button>
       </div>
+      {/* Always in the row, so a screen reader hears a tip the moment it comes (a live region added with its words is not
+          read out). */}
+      <span className="sr-only" aria-live="polite">
+        {shownTip ? `Tip: ${tipText(shownTip, voice)}` : ''}
+      </span>
       {tipCard && placement.mode === 'inline' && <div className="pb-2">{tipCard}</div>}
       {tipCard && placement.mode === 'anchored' && typeof document !== 'undefined' && createPortal(tipCard, document.body)}
     </section>

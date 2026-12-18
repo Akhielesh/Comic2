@@ -2,7 +2,7 @@
 // the first-comic coach on synthetic comics, in frames every width can measure:
 //
 //   steps     the trail line at each step (story, style, planning, plan, approve, drawing, fix, publish), one sentence and
-//             Skip each, read from the QA comics' own stage facts where a fixture has that stage
+//             Skip each
 //   phone     a 390 px frame: a tip docked in the coach's row (Got it moves to the next tip; Skip turns the coach off)
 //   anchored  a tablet header stand-in with Read: the Read tip points at it (`?tip=first_read|first_publish` picks the
 //             tip; on a phone-width page it docks in the row instead)
@@ -78,11 +78,7 @@ const AnchoredFrame: React.FC = () => {
 };
 
 function FirstComicCoachScene() {
-  // Real stage facts where a QA comic has that stage (the empty comic's story, the lake comic all drawn).
-  const fromFixtures = useMemo(
-    () => ({ story: stageFacts(makeQaDoc('empty')).stage, publish: stageFacts(makeQaDoc('lake-1p')).stage }),
-    []
-  );
+  // The guide on a plan waiting for its read-through (the empty QA comic's facts, moved on to a planned book).
   const planFacts = useMemo(() => ({ ...stageFacts(makeQaDoc('empty')), stage: 'plan' as const, done: ['story' as const, 'style' as const], pages: 4, planned: 4, next: 'review_plan' as const }), []);
   return (
     <main aria-labelledby="first-comic-coach-title" className={cn('flex min-h-[100dvh] min-w-0 flex-col', CANVAS_BG, INK)}>
@@ -92,7 +88,7 @@ function FirstComicCoachScene() {
           The first-comic coach
         </h1>
         <p className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED)}>
-          One sentence per step under the header, one-time tips, and the Studio guide inside the comic. The QA comics read “{fromFixtures.story}” and “{fromFixtures.publish}”.
+          One sentence per step under the header, one-time tips, and the Studio guide inside the comic.
         </p>
       </header>
       <div className="mx-auto grid w-full min-w-0 max-w-3xl grid-cols-1 gap-5 px-4 pb-10 sm:px-6">
