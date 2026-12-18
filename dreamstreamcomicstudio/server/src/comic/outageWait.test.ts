@@ -196,7 +196,7 @@ describe('trying a waiting wait (the next request for the comic)', () => {
     const msg = session.doc.conversation.find((m) => m.cards?.some((c) => c.id === card.id))!;
     session.commit([{ op: 'message_patch', id: msg.id, patch: { cards: [{ ...card, wait: { state: 'waiting', runAt: Date.now(), quotedUsd: 0.0001 } }] } }]);
     health.forceRoute('openrouter', ROUTE_MODEL, 'ok');
-    await tryOutageWaits(ctx, { caps: PAID_CAPS });
+    expect(await tryOutageWaits(ctx, { caps: PAID_CAPS })).toBe(0);
     await ctx.settled();
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(session.doc.gate?.status).toBe('open');

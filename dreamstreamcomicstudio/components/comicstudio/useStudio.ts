@@ -1705,7 +1705,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (needsRefresh(s) && !s.refreshing) void catchUp();
     }, resyncDelay);
     return () => clearTimeout(timer);
-  }, [resyncDue, resyncDelay, catchUp]);
+  }, [resyncDue, resyncDelay, streamCount, catchUp]);
 
   const rendering = renderingCount(state.doc);
   // Coming back (RES-1): the resume coordinator (services/resume.ts) hears the page wake once, however many events the

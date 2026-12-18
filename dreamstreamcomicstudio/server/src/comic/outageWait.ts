@@ -28,13 +28,14 @@ export interface OutageTryOptions {
   health?: (spec: ImageModelSpec, opts: { keys?: StudioKeys }) => Promise<ModelHealth>;
 }
 
-/** A spend without its quote, keys sorted: two asks for the same work compare equal whatever price they carried. */
+/** A value with every object's keys sorted (a stable JSON form). */
 const stable = (v: unknown): unknown =>
   Array.isArray(v)
     ? v.map(stable)
     : v && typeof v === 'object'
       ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable((v as Record<string, unknown>)[k])]))
       : v;
+/** A spend without its quote: two asks for the same work compare equal whatever price they carried. */
 const workKey = (action: StudioAction): string => {
   const { quotedUsd: _q, ...rest } = action as StudioAction & { quotedUsd?: number };
   return JSON.stringify(stable(rest));
@@ -44,7 +45,8 @@ const workKey = (action: StudioAction): string => {
 const trying = new WeakMap<object, Promise<number>>();
 
 /**
- * Try every waiting wait on this comic (see the header). Never throws. Resolves with how many started. The started run is
+ * Try every waiting wait on this comic (see the header). Never throws. Resolves with how many really started (a claimed
+ * wait the spend path then refused, by a stale price or a balance, is not counted). The started run is
  * tracked by `ctx` (a `live` job: a tab that opens the comic attaches to it; a stream request waits for it like any run it
  * starts).
  */
@@ -115,7 +117,6 @@ async function runTries(ctx: StudioContext, opts: OutageTryOptions): Promise<num
     const claimed = claim?.card.wait;
     if (!claim || claimed?.state !== 'waiting') continue;
     stampWait(ctx, claim, { ...claimed, state: 'started', at: now() });
-    started += 1;
     const refuse = (note: string) => {
       const after = findOutage(ctx.session.doc, id);
       if (after?.card.wait) stampWait(ctx, after, { ...after.card.wait, state: 'refused', at: now(), note });
@@ -134,6 +135,7 @@ async function runTries(ctx: StudioContext, opts: OutageTryOptions): Promise<num
     if (outcome.status === 'gated') refuse('It waits for your OK in the chat.');
     else if (outcome.status === 'blocked') refuse("It didn't start. The newest message says why.");
     else if (outcome.status === 'nothing') refuse('Everything it would draw is already drawn.');
+    else started += 1;
     logger.info('comic_wait_tried', { projectId: ctx.projectId, action: action.type, modelId: spec.id, outcome: outcome.status });
   }
   return started;

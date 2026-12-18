@@ -1879,8 +1879,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
             // "Wait and retry" just armed: this request is the next natural one, so a model already back starts it now.
+            // Never during a safety cooldown (arming is free, so it was not refused for one; the spend would be).
             if (runnable.type === 'outage_wait' && runnable.stop !== true && !triesWaits && hasWaitingOutage(session.doc)) {
-              await tryOutageWaits(turnCtx, turnCtx.caps ? { caps: turnCtx.caps } : {});
+              const cooling = await safety.cooldownFor(userId).catch(() => null);
+              if (!cooling || cooling.until <= Date.now()) await tryOutageWaits(turnCtx, turnCtx.caps ? { caps: turnCtx.caps } : {});
             }
             // A free change (a Look, Length or Friends pick, an Undo) re-quotes an offered Book card under the same plan,
             // so its total and Make it!'s quote follow the pick (KID-4). Nothing when no book is offered.

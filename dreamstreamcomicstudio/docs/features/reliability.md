@@ -149,7 +149,8 @@ a closed tab ran nothing later. Now:
   (`Card model_outage.wait`, `shared/comic/doc.ts` `OutageWait`): `waiting` with the moment asked (`runAt`) and the price
   bound then (`quotedUsd`: the blocked action's own quote, else the price now, `jobs.ts quoteSpendNow`). Every tab, device
   and reload read the same state, and a waiting card stays live in the chat (`settle.ts`) with **Don't retry**
-  (`outage_wait` with `stop`). A restricted account cannot arm one.
+  (`outage_wait` with `stop`), without counting as "needs you" (`attention.ts`: it waits on the model, not the person).
+  A restricted account cannot arm one.
 - **The next natural request starts it** (`server/src/comic/outageWait.ts` `tryOutageWaits`): opening the comic
   (`GET /projects/:id`, the catch-up `since` read included: a started wait is a newer revision, so the answer is the whole
   comic with its run in `live`, and the tab attaches), a message, a paid or approving action, or arming the wait itself.
@@ -161,7 +162,7 @@ a closed tab ran nothing later. Now:
   Approve, the balance check (credit-safety.md §2) and the money-safe preflight all apply, and its messages never pass a
   card asked since. `degraded` (a half-open probe that usually fails) and `down` leave it waiting. One try at a time per
   comic; a request that asks for the same work itself stops the wait instead (never twice). The account must be able to
-  spend (not restricted, not in a safety cooldown).
+  spend (not restricted, not in a safety cooldown, checked on open and right after arming too).
 - **What the card says**, by the wait: waiting ("Waiting for {Model}. {What} will start once, by itself, the next time
   you open or use this comic after it's back. You can close this page." and "waits up to a day"), started ("{Model}
   answered again, so {what} started once at 14:02."), refused ("{What} didn't start by itself." with one short reason:
