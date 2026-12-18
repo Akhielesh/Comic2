@@ -4,7 +4,8 @@
 // project, written only by the server (service role), owner-readable under RLS. The
 // existing public.projects row stays the listing record the dashboard reads, so every
 // save mirrors the title, updated_at and a minimal legacy-compatible `state`
-// (studioVersion: 4, empty legacy arrays, cover path, logline) onto it. The legacy
+// (studioVersion: 4, empty legacy arrays, cover path, logline, and on a private row Chat's status: stage counts and keys,
+// shared/comic/chatLink.ts) onto it. The legacy
 // client can then list, open (→ redirect to v4), publish and GC-scan v4 projects
 // without understanding the new document.
 //

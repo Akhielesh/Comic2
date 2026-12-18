@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CHAT_IDEA_LEAD } from '../../services/chatComicLink';
 
 const PREFIX = 'comicstudio.new-idea.';
 let activeAccount: string | null | undefined;
@@ -23,6 +24,14 @@ export function clearOtherComicIdeaDrafts(accountId: string | null) {
   } catch { /* Storage can be disabled. The in-memory draft still works. */ }
 }
 
+/** The person's own words in a New comic idea, without an earlier chat idea (its lead line and its labelled lines). */
+const withoutChatIdea = (text: string): string => {
+  const parts = text.trim().split(/\n\n+/);
+  if (!parts[0]?.startsWith(CHAT_IDEA_LEAD)) return text.trim();
+  const labelled = (block: string | undefined) => !!block && block.split('\n').every((line) => /^(Format|Look|Cast): /.test(line));
+  return parts.slice(labelled(parts[1]) ? 2 : 1).join('\n\n').trim();
+};
+
 /**
  * dr-chatlink: Chat's "Open in Comic Studio" fills in this identity's New comic (the title and the idea) before the form
  * opens, in sessionStorage like every draft here, never the URL. A fresh draft: no creation id, so nothing is created
@@ -30,7 +39,11 @@ export function clearOtherComicIdeaDrafts(accountId: string | null) {
  */
 export function seedComicIdeaDraft(accountId: string, seed: { name: string; idea: string }): boolean {
   if (!accountId || (activeAccount !== undefined && activeAccount !== accountId)) return false;
-  const draft: Draft = { name: seed.name.slice(0, 200), idea: seed.idea.slice(0, 200000) };
+  // Words the person already typed in New comic are never lost: they stay under the new idea (an earlier chat idea is
+  // replaced, not stacked).
+  const before = withoutChatIdea(read(accountId).idea);
+  const kept = before && !before.includes(seed.idea.trim()) ? `\n\n${before}` : '';
+  const draft: Draft = { name: seed.name.slice(0, 200), idea: `${seed.idea}${kept}`.slice(0, 200000) };
   try {
     sessionStorage.setItem(PREFIX + accountId, JSON.stringify(draft));
     return true;

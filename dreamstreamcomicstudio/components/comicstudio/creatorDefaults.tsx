@@ -46,7 +46,7 @@ export function SavedDefaultsLine({ accountId, young }: { accountId?: string; yo
   }, [accountId, young]);
   if (young || !items.length) return null;
   return (
-    <p className={cn('mx-auto m-0 w-full max-w-[1080px] px-4 pt-3 text-[12.5px] medium:px-8', MUTED)} data-saved-defaults>
+    <p className={cn('mx-auto my-0 w-full max-w-[1080px] px-4 pt-3 text-[12.5px] medium:px-8', MUTED)} data-saved-defaults>
       Starts with your saved defaults: <span className="text-[var(--ds-ink)]">{defaultsWords(items)}</span>. Say otherwise and the Director follows you.
     </p>
   );

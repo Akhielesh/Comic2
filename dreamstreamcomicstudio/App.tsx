@@ -1045,6 +1045,10 @@ const App: React.FC = () => {
   // URL) and opens it, as the comic workspace on either host; "Open" opens the person's own comic. Nothing is created,
   // spent, published or shared here: the comic is made only when they send it from New comic.
   const [chatIdeaPick, setChatIdeaPick] = useState(false);
+  // The chat idea makes the dashboard the comic workspace only for that New comic trip (as a Library pick does).
+  useEffect(() => {
+    if (chatIdeaPick && currentView !== 'dashboard' && currentView !== 'chat') setChatIdeaPick(false);
+  }, [chatIdeaPick, currentView]);
   useChatComicRequests((request) => {
     if (!user) return false;
     if (request.kind === 'idea') {

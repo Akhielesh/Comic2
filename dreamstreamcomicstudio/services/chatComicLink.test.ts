@@ -30,6 +30,15 @@ describe('seeding New comic', () => {
     expect(window.location.search).toBe('');
   });
 
+  it('never loses words the person already typed, and replaces an earlier chat idea', () => {
+    clearOtherComicIdeaDrafts('acct-c');
+    sessionStorage.setItem('comicstudio.new-idea.acct-c', JSON.stringify({ name: 'Mine', idea: 'My own half-typed idea' }));
+    seedComicIdeaDraft('acct-c', { name: 'Fox', idea: `${CHAT_IDEA_LEAD} A fox.` });
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-c')!).idea).toBe(`${CHAT_IDEA_LEAD} A fox.\n\nMy own half-typed idea`);
+    seedComicIdeaDraft('acct-c', { name: 'Owl', idea: `${CHAT_IDEA_LEAD} An owl.` });
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-c')!)).toEqual({ name: 'Owl', idea: `${CHAT_IDEA_LEAD} An owl.\n\nMy own half-typed idea` });
+  });
+
   it('refuses while another account is active in this tab', () => {
     clearOtherComicIdeaDrafts('acct-b');
     expect(seedComicIdeaDraft('acct-a', { name: 'x', idea: 'y' })).toBe(false);
