@@ -234,8 +234,10 @@ slice, the logic in `useStudio.ts`, and the UI in `conversation/QueuedMessages.t
 - Three board call sites hand a refused text back to the message box with `keepRefusedInComposer`
   (`conversation/composerBus.ts`): the page editor's Ask AI, and "Write page N" in Pages and in the timeline. Before
   S1 those words were dropped without a word; on a phone the studio now switches to the chat, and the notice says
-  why. Since ag-queue the composer's own Send never locks while the director works (`canSend` reads no lock), so with
-  the queue switched off it reaches the same refusal and keeps the draft.
+  why. The composer's own box is different: with the queue switched off (the kill switch), Stop takes Send's place
+  while the director works and Enter does nothing, so the draft simply stays in the box until the turn ends (no
+  notice). With the queue on (production since ag-queue), the box never locks and a send while the director works
+  queues.
 
 **The drain (D1).** When the reply lands, the notes go as ONE message: `(Sent while you were working:) 1. … 2. …`.
 - A batch is split only by differing focus, or where it would pass a cap:
@@ -306,9 +308,12 @@ without the queue. While a run holds the turn with nothing sent (`plan_pages`), 
 the row reads "You chose: … · Up next"; an action chip waits for the turn lock.
 
 **Controller members:** `queue`, `editQueued`, `moveQueued`, `removeQueued`, `restoreQueued` (an Undo of a removal,
-ag-queue), `sendNow` and `queueSteers`.
+ag-queue), `sendNow`, `queueSteers` and `queueOffline` (ag-queue: the device says it is offline).
 - `queueSteers` is true when the queue is on, `caps.liveAgent.steer` is on and a steer call exists. `useStudio`
   defaults that call to `studioApi.steerStudio`.
+- What Send now does is one rule, `messageQueue.sendNowAction(note, { offline, locked, busy, steer })`: `wait_online`,
+  `send`, `steer`, `next` (too long for a step), `stop_then_send` (D2) or `after_plan`. `useStudio.sendNow` acts on it
+  and `QueuedMessages` reads it for the pill's words and tooltip ("Add to this" exactly for `steer`).
 - The QA harness has a `queued` state (`testing/qaController.ts`) for screenshots of Up next, and a `conflict` state:
   a two-item conflict card (a balloon both sides changed, and a panel description too big to keep, "…and 2 more") on
   the last reply, with the conflict guard on (`qaConflictCard`). S1 measured it, with `share=live` and
@@ -339,9 +344,12 @@ conflict card per turn.
   v2 `TextOption` recipe): **Keep mine** and **Use the Director’s**, each with that version as the line under it,
   side by side when the card is wide enough (a container query, never the window), stacked when not; then one line
   that says what differs (`conflictDiff`: the words both sides share are trimmed, "Yours “…at dawn.” · Director’s
-  “…at midnight.”", the whole versions in its title), and Show me. Here `mine` is the creator's current version and
-  `theirs` the director's held-back version. Every version sits in a `bdi`, so right-to-left lettering reads in its
-  own direction; the choices are a grid in reading order.
+  “…at midnight.”", the whole versions in its title), and Show me. The diff line shows only when it leaves shared words
+  out (`diffTrims`) or when a whole version is not shown below it (a too-big item offers Keep mine only); the line under
+  each answer is the version alone, since the label already says whose it is. Here `mine` is the creator's current
+  version and `theirs` the director's held-back version. Every version sits in a `bdi` (in the diff, under each answer,
+  and in the read-only tiles), so right-to-left lettering reads in its own direction inside the English chrome; the
+  choices are a grid in reading order.
 - An entity held twice in one turn is ONE item. Its Yours / The director's describe all its held ops, so the card
   shows everything "Use the director's" applies.
 - Lettering items are labelled from what the creator changed ("the shout lettering … which drops your look for
@@ -1082,28 +1090,36 @@ step still waits for its own Approve.
 |---|---|
 | Idle | Send sends. Nothing waits. |
 | Busy, queue on | The box never locks (`StudioComposer` `canSend` reads no lock). Send, Enter or Queue puts the note in Up next; it goes as the next message when the reply lands (D1). |
-| Busy, steering on | The first note's pill reads **Add to this** (`addsToStep`: a director turn running, steering on and wired, no photos, online). It adds the note to the step the Director is on (§3); nothing stops. Otherwise the pill reads Send now (D2, or a plain send on a free turn). |
+| Busy, steering on | The first note's pill reads **Add to this** exactly when pressing it adds the note to the step the Director is on (§3): a director turn running, steering on and wired, a text note (no photos) of at most 6,000 characters (`STEER_LIMITS.noteChars`), and the device online. One rule decides both the words and what the press does (`messageQueue.sendNowAction`, read by `QueuedMessages` and `useStudio.sendNow`), so they never drift. Otherwise the pill reads Send now: D2 (the Director stops, then it goes), a plain send on a free turn, a note too long for a step (it goes first, as its own message, when the step ends; nothing stops), or offline (it goes first once back). |
 | Conflict | The card asks like any other question: Keep mine / Use the Director’s, one-line diff, Show me (§5). Answers wait while the Director works ("You can answer once the Director finishes this step."). |
 | Paid step running | A note never cancels it. A steered note joins the running turn and the drawing it started goes on; a note sent as the next message during an approved plan of work is its own turn, and its Stop leaves the plan running (§13: every plan step runs under the plan's own Stop). |
-| Offline | Notes wait with the line "You’re offline. These go when you’re back online." and go by themselves once the browser is back online (`holdReason` `offline`, from `useConnectivity`). A note typed offline waits too. Send now while offline puts the note first ("You’re offline — it goes first when you’re back online."); it never steers or stops anything. |
+| Offline | Notes wait with the line "You’re offline. These go when you’re back online." and go by themselves once the browser is back online (`holdReason` `offline`, from `useConnectivity`; the controller's `queueOffline`). A note typed offline waits too; one typed on a free turn with nothing waiting (it would have gone at once online) goes by itself and exactly as typed, never under "(Sent while you were working:)" (`QueuedNote.asTyped`). A message that continues a stopped reply (`resume`, Try again) or opens a Simple start (`start`) is never turned into a note: it goes, and its failure bubble's Try again keeps every option. Send now while offline puts the note first ("You’re offline — it goes first when you’re back online."); it never steers or stops anything, and a Stop or reload hold stays on the other notes (`queue_express` `keepHold`), so once back online only that note goes. |
 | Governed and own key | The same. Up next shows no price, money word or colour; a note never spends on its own. |
 
-**Phones (`single`, `single-rail`):** Up next is a compact stack docked above the message box, never a sheet: the first
-note with its pill, the notes behind it drawn as hairline edges, and "Show all N" (`aria-expanded`) for the rest with
-their edit and move controls. On a touch pointer each note can be swiped sideways to remove it (`swipeRemoves`: at
-least 80 px or a third of the row, whichever is more, and well more sideways than down, so vertical scrolling stays the
-browser's; a mouse, or a press that starts on a control, is never a swipe). Remove stays as a button for keyboards and screen readers. Every removal shows
-"Removed from Up next" with **Undo** in the app toast, which puts the note back where it was
-(`StudioController.restoreQueued`; after a Stop the Undo keeps the Stop hold, so it never sends what the person held).
-Targets are 44 px on touch; a swipe's removal and the Undo are felt through `feel()` (`commit`, `undo`). The phone ask sheet keeps the plain list
-(`variant="inline"`).
+**Phones (`single`, `single-rail`):** Up next is a compact stack docked above the message box, never a sheet. Folded it
+is ONE row, the height the old "Up next · 2" chip was (44 px on touch; its frame is a ring, which takes no room), so the
+message list keeps its share of a 360 × 740 phone (the layout smoke's 45 % floor, `@composer`): "Up next · N", one
+truncated line (what holds the queue when something does, such as "Stopped. 3 notes are waiting.", otherwise the note
+that goes next) and the first note's **Add to this** / Send now pill. A tap on the row (`aria-expanded`; its tooltip
+"Show all N") opens the full line with the hold's one tap out and every note with its edit, move and Remove controls;
+the pill stays on the row, once. While the on-screen keyboard is up (`html.kb-open`) and the person is typing elsewhere,
+the open part folds away, leaving the one row (`[html.kb-open_&:not(:focus-within)]:hidden`; editing a note inside it
+keeps it open). The line is the stack's one live region. On a touch pointer the folded row (its first note) and each
+open row can be swiped sideways to remove that note (`swipeRemoves`: at least 80 px or a third of the row, whichever is
+more, and well more sideways than down, so vertical scrolling stays the browser's; a mouse, or a press that starts on a
+control other than the row itself, is never a swipe, and a swipe never also counts as a tap). Remove stays as a button
+for keyboards and screen readers. Every removal shows "Removed from Up next" with **Undo** in the app toast, which puts
+the note back where it was (`StudioController.restoreQueued`; after a Stop the Undo keeps the Stop hold, so it never
+sends what the person held). Targets are 44 px on touch; a swipe's removal and the Undo are felt through `feel()`
+(`commit`, `undo`). The phone ask sheet keeps the plain list (`variant="inline"`).
 
 **Tablets and split views:** Up next sits under the activity line as the full list (`data-up-next`), so the line that
 says what the Director is doing stays the first thing in view.
 
 **The way back:** set `admins` (or `off`) on the `api-proxy/wrangler.jsonc` line and redeploy the API Worker
-(`docs/infrastructure/ENV_MATRIX.md`). With the queue off the box still never locks; a send while the Director works
-keeps its words in the box and says why (`BUSY_REFUSED_COPY`).
+(`docs/infrastructure/ENV_MATRIX.md`). With the queue off, Stop takes Send's place in the composer while the Director
+works and Enter does nothing there, so the draft stays in the box until the turn ends; a send from the board, the
+timeline or the lettering inspector is refused and says why (`BUSY_REFUSED_COPY`, §4).
 
 **Left as it was, on purpose:**
 - The code defaults (`LIVE_FLAG_DEFAULTS`) stay `admins` / `off`, so a local server or a new environment starts dark.
@@ -1122,12 +1138,19 @@ this"; `&step=queued` and `&step=added` open on each state.
 - `components/comicstudio/conversation/StudioComposer.queue.test.tsx` ("every creator keeps talking while it works"):
   the real `useStudio` with a non-admin's production caps; Queue and Stop while the Director works, Enter queues, Add to
   this steers once and starts no second turn.
-- `components/comicstudio/messageQueue.test.ts` and `useStudio.queue.test.tsx` (offline: the drain waits, a typed note
-  joins, the notes go once back online; Send now offline; Undo of a removal).
-- `conversation/QueuedMessages.test.tsx`: the phone stack, swipe and Undo, a press on a control is no swipe, Add to
-  this vs Send now, the offline line, the tablet placement.
-- `conversation/cards/ConflictCard.test.tsx`: the options recipe, the one-line diff, the container query, right to
-  left (Arabic versions in `bdi`, option order, no left/right classes), busy.
+- `components/comicstudio/messageQueue.test.ts` (`sendNowAction`, an `asTyped` note) and `useStudio.queue.test.tsx`
+  (offline: the drain waits, a typed note joins, the notes go once back online; a message typed offline on a free turn
+  goes as typed; `resume` / `start` are never queued offline; Send now offline after a Stop or a reload sends only that
+  note; Undo of a removal); `studioReducer.queue.test.ts` (`queue_express` `keepHold`).
+- `conversation/QueuedMessages.test.tsx`: the phone stack folded to one row (no header, list or second row of controls;
+  a ring, no border or vertical padding), a hold's words on the row, opening it, the `html.kb-open` fold, swipe on the
+  folded and the open rows with Undo, a press on a control is no swipe, Add to this vs Send now (a note too long for a
+  step and offline under a Stop read Send now), the offline line, the tablet placement.
+- `conversation/cards/ConflictCard.test.tsx`: the options recipe, the one-line diff (only when it trims), the version
+  alone under each answer, the container query, right to left (Arabic versions in `bdi` in the diff and under each
+  answer, option order, no left/right classes), busy.
+- Layout smoke `@composer` (`tests/e2e/layout.smoke.spec.ts`, "composer fits", queued) on smoke-360x740,
+  smoke-360x740-atlas, smoke-320x568 and smoke-852x393, with no new allowlist entry.
 - `server/src/routes/comic.steer.test.ts` ("a note that arrives while a paid step runs never cancels it"): a steered
   note during the Director's drawings is screened and read and every page draws; a note turn and its Stop during an
   approved plan of work leave the plan running to done.

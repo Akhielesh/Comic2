@@ -80,7 +80,7 @@
     "RATE_LIMIT_VISION_MAX_REQUESTS": "120",
     "RATE_LIMIT_SYSTEM_MAX_REQUESTS": "240",
     // Comic Studio rollout stages (off | admins | all; docs/infrastructure/ENV_MATRIX.md). Keep talking while it works,
-    // for every creator (the admin week is done): Up next while the Director works (COMIC_LIVE_QUEUE), "Add to this"
+    // for every creator (the admins stage has been live): Up next while the Director works (COMIC_LIVE_QUEUE), "Add to this"
     // into the running turn (COMIC_STEER, the capped safety screen per note, about half a cent) and the conflict card
     // (COMIC_CONFLICT_GUARD). Back to "admins" (or "off") = these lines + deploy.
     "COMIC_LIVE_QUEUE": "all",
