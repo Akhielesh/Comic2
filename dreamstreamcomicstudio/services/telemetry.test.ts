@@ -1,6 +1,6 @@
 // services/telemetry.ts (AV-0 #10): the client telemetry buffer. Best-effort and quiet by design: routine events
 // wait for ONE 8 s one-shot flush, errors go at once, events inside the window share a POST, the queue keeps the
-// newest 100, a failed POST is dropped (never retried), an empty queue never POSTs (the 8 s interval included), and
+// newest 100, a failed POST is dropped (never retried), an empty queue never POSTs and nothing runs on an interval, and
 // page hide sends one sendBeacon only when something is queued. Fake timers; a fresh module (fresh queue) per test.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -73,14 +73,15 @@ describe('services/telemetry', () => {
     const t = await load();
     for (let i = 1; i <= 105; i += 1) t.captureEvent({ eventType: 'log', severity: 'info', message: `m${i}` });
     await vi.advanceTimersByTimeAsync(8000);
-    expect(mocks.post).toHaveBeenCalledTimes(1);
+    // One flush drains the whole (capped) queue in POSTs of 50, back to back: no timer re-arms itself to send the rest.
+    expect(mocks.post).toHaveBeenCalledTimes(2);
     expect(posted(0)).toHaveLength(50);
     expect(posted(0)[0].message).toBe('m6');
-    // The rest drains on the next one-shot.
-    await vi.advanceTimersByTimeAsync(8000);
-    expect(mocks.post).toHaveBeenCalledTimes(2);
     expect(posted(1)).toHaveLength(50);
     expect(posted(1)[49].message).toBe('m105');
+    // Then nothing: an idle page sends nothing however long it stays open.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(mocks.post).toHaveBeenCalledTimes(2);
   });
 
   it('a failed POST drops its batch and never retries it', async () => {
@@ -97,9 +98,11 @@ describe('services/telemetry', () => {
     expect(posted(1).map((e) => e.message)).toEqual(['next']);
   });
 
-  it("with an empty queue, initTelemetry's 8 s interval never calls post", async () => {
+  it('initTelemetry arms no interval: an idle page never calls post and holds no timer (sleepable)', async () => {
     const t = await load();
+    const timers = vi.getTimerCount();
     t.initTelemetry();
+    expect(vi.getTimerCount()).toBe(timers);
     await vi.advanceTimersByTimeAsync(80_000);
     expect(mocks.post).not.toHaveBeenCalled();
   });

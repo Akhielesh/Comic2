@@ -70,6 +70,7 @@ import { getEmailUsage, listEmailTemplates, type EmailUsage } from '../../servic
 import { getAnalyticsOverview } from '../../services/adminAnalytics';
 import { patchUrlParams, persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { registeredAdminSections, type AdminSectionRegistration } from '../comicstudio/features';
+import { onReturn } from '../../services/resume';
 
 type AdminSection =
     | 'overview'
@@ -275,15 +276,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ isAdmin, isModerator
         };
 
         void tick();
-        const timer = window.setInterval(() => void tick(), 20_000);
-        const onVisible = () => {
-            if (!document.hidden) void tick();
-        };
-        document.addEventListener('visibilitychange', onVisible);
+        // Read again when the admin comes back to the tab (the resume coordinator hears the return once), on Refresh and
+        // after each action; never on a clock, so an open console never keeps the backend awake (CLAUDE.md "Keep it
+        // sleepable").
+        const off = onReturn(() => void tick());
         return () => {
             alive = false;
-            window.clearInterval(timer);
-            document.removeEventListener('visibilitychange', onVisible);
+            off();
         };
     }, [section, isAdmin, isModerator, loadGovernance, loadHealth]);
 
