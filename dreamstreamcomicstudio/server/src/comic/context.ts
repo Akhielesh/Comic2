@@ -26,6 +26,8 @@ import { createImageGenerator } from './imageClient.js';
 import { studioKeysFromRequest } from './keys.js';
 import { createLlmClient } from './llm.js';
 import { createPriceBook } from './models/index.js';
+import { creatorPreferencesForTurn } from '../services/userMemory.js';
+import { creatorPreferencesBlock } from '../../../shared/comic/creatorPrefs.js';
 import { SIGNED_TTL_SEC, isPrivatePath, isQuarantinePath, isPrivateDraftPath } from './storagePaths.js';
 import type {
   AssetStore,
@@ -64,6 +66,8 @@ export interface StudioContextDeps {
   prices?: () => Promise<PriceBook>;
   /** The owner's own-key balance for the check before spending; default: the saved reading, refreshed when stale. */
   credit?: CreditPort;
+  /** dr-chatlink: the Director's CREATOR PREFERENCES block; default: this user's saved comic defaults (fail-open). */
+  creatorPrefs?: () => Promise<string | null>;
 }
 
 /**
@@ -152,6 +156,7 @@ export function createStudioContext(args: {
     signal: args.signalFrom || session.abort.signal,
     prices,
     credit: deps.credit || defaultCreditPort,
+    creatorPrefs: deps.creatorPrefs || (async () => creatorPreferencesBlock(await creatorPreferencesForTurn(session.userId))),
     ...(args.qualityDenied ? { qualityDenied: args.qualityDenied } : {}),
     ...(args.spendBlocked ? { spendBlocked: args.spendBlocked } : {}),
     ...(args.caps ? { caps: args.caps } : {}),
