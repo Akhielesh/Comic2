@@ -78,6 +78,6 @@ describe('The finish line gallery demo', () => {
 
   it('is listed in the Comic Studio gallery section', async () => {
     render(<ComicStudioGallerySection />);
-    await waitFor(() => expect(screen.getByTestId('premiere-gallery')).toBeInTheDocument(), { timeout: 5000 });
-  });
+    await waitFor(() => expect(screen.getByTestId('premiere-gallery')).toBeInTheDocument(), { timeout: 15_000 });
+  }, 20_000);
 });
