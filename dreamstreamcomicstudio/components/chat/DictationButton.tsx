@@ -79,8 +79,11 @@ interface DictationButtonProps {
 
 /** What `controlRef` gives the caller. */
 export interface DictationControl {
-  /** Start a take, as a tap on the mic does, and move the focus to the mic (ignored while one runs). */
-  start: () => void;
+  /**
+   * Start a take, as a tap on the mic does, and move the focus to the mic. Ignored while one runs or while the mic is
+   * disabled (the caller's box cannot take words then); says whether a take started.
+   */
+  start: () => boolean;
 }
 
 const ENGINE_OPTIONS: { id: DictationEngine; label: string; hint: (mb: number) => string; icon: React.ReactNode; available: () => boolean }[] = [
@@ -339,15 +342,21 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   startTakeRef.current = startTake;
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  useEffect(() => {
+  const disabledRef = useRef(!!disabled);
+  disabledRef.current = !!disabled;
+  // A layout effect: the control is there as soon as the mic is on the page, also inside a flushSync that mounts it in
+  // the same gesture that wants to start a take (the phone's Director Dock opens its sheet and starts the mic in one go).
+  useLayoutEffect(() => {
     if (!controlRef) return;
     controlRef.current = {
       start: () => {
-        if (busyRef.current) return;
+        if (busyRef.current || disabledRef.current || !voiceInputSupported()) return false;
         startTakeRef.current();
         // Keyboard and screen-reader focus lands on the take's own control (it reads "Finish dictation" while
-        // listening), never on the page body when the control that asked (the "Tap to talk" sheet) closes.
+        // listening), never on the page body when the control that asked (the "Tap to talk" sheet, the phone's
+        // Director Dock) goes.
         micRef.current?.focus();
+        return true;
       }
     };
     return () => {

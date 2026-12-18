@@ -84,7 +84,7 @@ import { SourceSheet } from '../style/SourceSheet';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { BLOCKED_COPY, type UploadItem } from '../refs/useRefUpload';
 import { AssignMenu, targetLabel } from './AssignMenu';
-import { DictationButton } from '../../chat/DictationButton';
+import { DictationButton, type DictationControl } from '../../chat/DictationButton';
 import { loadDictationSettings, voiceInputSupported, webSpeechSupported, type DictationEngine, type FinalInfo } from '../../../hooks/useDictation';
 import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
 import { stopSpeaking } from '../../../services/speech';
@@ -246,6 +246,12 @@ export interface StudioComposerHandle {
   openPanel(panel: ComposerPanel | null): void;
   /** Put a message back in the box, after any draft already there (never over it). */
   restore?(message: ComposerRestore): void;
+  /**
+   * Start a take in this box's own mic, as a tap on the mic does (the phone's Director Dock: press, hold, let go). Call
+   * it inside the person's gesture. False when it cannot: no voice input here, no comic yet, or the box takes no words
+   * right now. The words land in the box; only Send, or Done with "Send when I tap Done" on, sends them.
+   */
+  dictate?(): boolean;
 }
 
 /** A text attachment's length in characters (for its chip), from its data: URL. */
@@ -594,6 +600,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /** The composer box (text area and toolbar): the mic's boxes open above it, never over the words. */
   const composerBoxRef = useRef<HTMLDivElement>(null);
+  /** The box's own mic, so the phone's Director Dock can start a take inside its own gesture (handle.dictate). */
+  const dictationRef = useRef<DictationControl | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -1575,9 +1583,12 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       readDraft: () => textareaRef.current?.value ?? '',
       addFiles: (files) => void addFiles(files),
       openPanel: (p) => setPanel(p),
-      restore: restoreMessage
+      restore: restoreMessage,
+      // The mic is disabled exactly when this is false (the DictationButton below): no comic, or a locked turn with the
+      // queue off. Its own start() refuses then too.
+      dictate: () => (voiceOk && ready && (!locked || queueMode) ? !!dictationRef.current?.start() : false)
     }),
-    [addFiles, focusEnd, restoreMessage]
+    [addFiles, focusEnd, restoreMessage, voiceOk, ready, locked, queueMode]
   );
 
   useEffect(() => {
@@ -1771,6 +1782,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           onTypeInstead={focusEnd}
           stackAboveRef={composerBoxRef}
           onEngineChange={setVoiceEngine}
+          controlRef={dictationRef}
           // Done reads Send exactly when a Done take will send (the mic also checks it is browser dictation).
           sendsOnDone={autoSend && voiceSendOk && ready && (!locked || queueMode)}
         />

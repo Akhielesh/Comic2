@@ -23,7 +23,7 @@
 //     controller kept by identity while only the streaming drafts change (useRowStudio), so a token delta re-renders
 //     only the row it streams into.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Feather, FileText, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
 import { newId, refInboxOf, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
 import { isHiddenSettle, settleOf, type CardSettle, type SettleIndex } from '../../../shared/comic/settle';
@@ -51,6 +51,12 @@ import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voic
 import { chipPolicy, isReadToMeStep, voiceChips } from '../../../shared/comic/chipPolicy';
 import { useHasVoice } from '../../../services/speech';
 import { useVoice } from '../voice/useVoice';
+
+/**
+ * Where these rows render, for the DOM ids they build from a message id: '' in the chat pane, 'sheet-' in the phone's
+ * ask sheet (dr-dock), which shows the same messages while the chat pane stays mounted behind it.
+ */
+export const MessageIdScope = React.createContext('');
 
 const CLAMP_CHARS = 700;
 const CLAMP_LINES = 12;
@@ -580,6 +586,7 @@ const REPLY_QUIET =
 
 export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating }) => {
   const sv = useVoice(studio);
+  const idScope = useContext(MessageIdScope);
   const full = stripMarkdownImages(draft ?? msg.text ?? '');
   const folded = foldReply(full, msg.more ? stripMarkdownImages(msg.more) : undefined, { streaming: streaming || draft !== undefined, shown: sv.profile.shown });
   const text = folded.text;
@@ -666,7 +673,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
           </div>
         )}
         {listenFirst}
-        {folded.more && <ReplyMore id={`reply-more-${msg.id}`} text={folded.more} phone={sv.surface === 'phone'} />}
+        {folded.more && <ReplyMore id={`reply-more-${idScope}${msg.id}`} text={folded.more} phone={sv.surface === 'phone'} />}
         {silent && <p className="text-[13.5px] leading-relaxed text-[var(--ds-muted)]">Done — the board shows the latest.</p>}
         {cards.map((card) => {
           if (!card) return null;
