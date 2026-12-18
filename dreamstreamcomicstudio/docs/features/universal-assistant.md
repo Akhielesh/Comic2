@@ -189,7 +189,7 @@ closes so it never sits over the form.
   <comic>. Open it and send that first." A single reply longer than that on its own (a long outline) says "This reply is
   too long to keep for the Director. Copy the part you need into the comic's message box." instead.
 - The studio and the assistant are never on screen together (`assistantChrome`), so a note always waits for the next
-  open; nothing goes through `composeInStudio` or the Up next queue (staged to admins by `COMIC_LIVE_QUEUE`).
+  open; nothing goes through `composeInStudio` or the Up next queue (`COMIC_LIVE_QUEUE`, on for everyone since ag-queue).
 - The saved mark ("Saved to story" / "Saved for the Director") is kept on the reply, so it survives a remount.
 - **A different comic opens:** when the thread's last question was about comic A and comic B is open now, a line above the
   box says **"This chat is about A."** with **Start fresh**. A's replies keep saving to A, and their action names it

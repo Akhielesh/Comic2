@@ -161,7 +161,8 @@ const defaultIsAdminFor = async (req: Request): Promise<boolean> => {
  * And the agent-editor flags (plan §5, owner decision D9): each env var is a stage, off | admins | all, and the admin
  * lookup above decides 'admins' (it fails closed, so a lookup hiccup never opens an admins-only feature). Unset =
  * LIVE_FLAG_DEFAULTS: the queue, the conflict guard and the Pro editor v2 for admins; steering and the dialogue fast
- * path off. The client reads these caps only, never env.
+ * path off. Production sets the queue, steering and the conflict guard to `all` in api-proxy/wrangler.jsonc (ag-queue):
+ * every creator, admin or not, gets them, and going back is that env line. The client reads these caps only, never env.
  *
  * And the Pro Edit flags (master plan §2.10): COMIC_PRO_MOTION and COMIC_PRO_STICKERS are stages like the above;
  * COMIC_READER_MOTION is off | all. Unset = PRO_FLAG_DEFAULTS, every one off, so nothing a user sees changes.
