@@ -1,5 +1,5 @@
--- Scheduled releases (PUB-5; docs/features/publishing-releases.md § Out on Friday). ASK-FIRST: written and tested
--- (server/sql/tests/comic_release_schedule.test.sql), never applied by an agent (owner decision 20: the owner applies it).
+-- Scheduled releases (PUB-5; docs/features/publishing-releases.md § Out on Friday). Written and tested
+-- (server/sql/tests/comic_release_schedule.test.sql); applied to production on 2026-12-18 at the owner's request.
 --
 -- Apply with the Supabase MCP `apply_migration`, name `comic_release_schedule`, on the "Comic" project, AFTER
 -- comic_publications.sql, comic_discovery.sql (and studio_original_collection.sql, which edits the same Discover function)
@@ -19,6 +19,9 @@
 -- The Library's own listing (projects rows, services/publicListing.ts) leaves them out through the server-mirrored
 -- state.releaseAt instead; Coming soon is that rule's inverse. The share card RPC is unchanged: before release the card
 -- itself (title, logline, cover, rating, time) is the teaser, public on purpose (owner decision 20).
+--
+-- comic_discover_list is matched in two known forms: the one comic_discovery.sql writes, and the one live on production
+-- (where the slug list also re-checks the rating and unrated comics are listed). Both get the same two release checks.
 --
 -- Anchored replacements (the studio_original_collection.sql precedent): each function is read back with
 -- pg_get_functiondef, the exact expressions this file expects are replaced, and the result is executed. Re-applying is a
@@ -120,6 +123,14 @@ declare
   prev_rows text := $o$     and c.safety ->> 'rating' in ('G', 'PG', 'PG-13'));$o$;
   next_rows text := $n$     and c.safety ->> 'rating' in ('G', 'PG', 'PG-13')
      and (c.release_at is null or c.release_at <= now()));$n$;
+  -- The definition live on production since then: the slug list re-checks the rating, and an unrated comic is listed
+  -- (its rows clause takes unrated too). The same two inserts go in the same places.
+  live_rank text := $o$       and (p_slugs is null or (c.slug = any(p_slugs) and c.safety ->> 'rating' in ('G','PG','PG-13')))$o$;
+  live_next_rank text := $n$       and (c.release_at is null or c.release_at <= now())
+       and (p_slugs is null or (c.slug = any(p_slugs) and c.safety ->> 'rating' in ('G','PG','PG-13')))$n$;
+  live_rows text := $o$     and (c.safety ->> 'rating' is null or c.safety ->> 'rating' in ('G', 'PG', 'PG-13')));$o$;
+  live_next_rows text := $n$     and (c.safety ->> 'rating' is null or c.safety ->> 'rating' in ('G', 'PG', 'PG-13'))
+     and (c.release_at is null or c.release_at <= now()));$n$;
   prev_new text := $o$when 'new' then (extract(epoch from coalesce(c.first_published_at, c.published_at, c.updated_at)) * 1000000)::bigint$o$;
   next_new text := $n$when 'new' then (extract(epoch from greatest(coalesce(c.first_published_at, c.published_at, c.updated_at), c.release_at)) * 1000000)::bigint$n$;
   prev_week text := $o$(p_sort = 'new' and coalesce(c.first_published_at, c.published_at, c.updated_at) >= now() - interval '7 days')$o$;
@@ -129,6 +140,13 @@ declare
   prev_first text := $o$'firstPublishedAt', (extract(epoch from coalesce(c.first_published_at, c.published_at, c.updated_at)) * 1000)::bigint,$o$;
   next_first text := $n$'firstPublishedAt', (extract(epoch from greatest(coalesce(c.first_published_at, c.published_at, c.updated_at), c.release_at)) * 1000)::bigint,$n$;
 begin
+  -- Each of the two clauses is matched in whichever known form the function has; anything else still aborts below.
+  if cardinality(string_to_array(def, live_rank)) = 2 or strpos(def, live_next_rank) > 0 then
+    prev_rank := live_rank; next_rank := live_next_rank;
+  end if;
+  if cardinality(string_to_array(def, live_rows)) = 2 or strpos(def, live_next_rows) > 0 then
+    prev_rows := live_rows; next_rows := live_next_rows;
+  end if;
   if strpos(def, next_rank) > 0 and strpos(def, next_rows) > 0 and strpos(def, next_new) > 0 and strpos(def, next_week) > 0
      and strpos(def, next_pub) > 0 and strpos(def, next_first) > 0 then
     return;
