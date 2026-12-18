@@ -668,7 +668,7 @@ describe('ComicStudio on phones (single)', () => {
     expect(screen.queryByRole('dialog', { name: 'Full-screen reader' })).toBeNull();
   });
 
-  it('on a phone’s board the Director Dock opens the ask sheet (no Ask in the header); a typed message closes it', () => {
+  it('on a phone’s board the Director Dock opens the ask sheet (no Ask in the header); a typed message closes it', async () => {
     const studio = makeFakeStudio();
     mountAt(PHONE, studio);
     // Chat view: the composer is right there, so no dock.
@@ -688,8 +688,10 @@ describe('ComicStudio on phones (single)', () => {
     const sheet = screen.getByRole('dialog', { name: 'Ask the Director' });
     expect(sheet).toHaveAttribute('data-detent', 'half');
     expect(open).toHaveAttribute('aria-expanded', 'true');
-    // The last messages, drawn as the chat draws them.
-    expect(within(sheet).getByRole('log', { name: 'Messages' })).toBeInTheDocument();
+    // The last messages, drawn as the chat draws them, take the focus (not the box: the keyboard would cover them).
+    const log = within(sheet).getByRole('log', { name: 'Messages' });
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.activeElement).toBe(log);
     const box = within(sheet).getByLabelText('Message the Comic Director');
     fireEvent.change(box, { target: { value: 'Make page 2 moodier' } });
     // Touch: Enter is a newline; the Send button sends.
