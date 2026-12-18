@@ -103,4 +103,29 @@ describe('cloud sync: the first-comic coach (fn-coach)', () => {
     setComicCoachPrefs(A, undefined);
     expect(loadComicVoicePrefs(A)).toEqual({ voice: 'detailed', haptics: false });
   });
+
+  it('a reset on one device wins when another device signs in with its older seen tips or Skip', async () => {
+    // Device A (this browser, signing in): its copy predates the reset (two tips seen, the coach skipped).
+    setComicCoachPrefs(A, { seen: ['first_page', 'first_read'], off: true });
+    // Device B reset it in the guide ("Show the tips again") and pushed that to the account.
+    net.cloud = cloudWith({ comic: { coach: { resetAt: 1_700_000_000_000 } } });
+    expect(await reconcileOnLogin(A)).toBe('synced');
+    expect(loadComicVoicePrefs(A).coach).toEqual({ resetAt: 1_700_000_000_000 });
+    expect(lastPushedComic()).toEqual({ coach: { resetAt: 1_700_000_000_000 } });
+  });
+
+  it('tips seen after the reset, on either device, still join; an older reset never brings old tips back', () => {
+    const R = 1_700_000_000_000;
+    // Both copies heard of the reset: their seen tips are the union as always, and Skip follows the account's copy.
+    expect(mergeComicVoicePrefs({ coach: { seen: ['first_page'], resetAt: R } }, { coach: { seen: ['first_read'], off: true, resetAt: R } })).toEqual({
+      coach: { seen: ['first_page', 'first_read'], off: true, resetAt: R }
+    });
+    // "Show the coach again" here (newer) over the account's older Skip: the coach stays on.
+    expect(mergeComicVoicePrefs({ coach: { seen: ['first_page'], resetAt: R + 5 } }, { coach: { off: true, seen: ['first_read'], resetAt: R } })).toEqual({
+      coach: { seen: ['first_page'], resetAt: R + 5 }
+    });
+    // A stamp that is not a positive whole number is dropped.
+    expect(normalizeComicVoicePrefs({ coach: { resetAt: -4 } })).toEqual({});
+    expect(normalizeComicVoicePrefs({ coach: { resetAt: 1.5 } })).toEqual({});
+  });
 });

@@ -31,7 +31,8 @@ describe('first-comic-coach QA scene', () => {
     expect(tip).toHaveAttribute('data-coach-placement', 'inline');
     expect(tip).toHaveAttribute('data-coach-tip', 'first_page');
     fireEvent.click(within(phone).getByRole('button', { name: 'Got it' }));
-    expect(within(phone).getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-tip', 'first_balloon');
+    // The balloon tip is the page editor's (it shows in the editor's own hint slot), so the row moves on to Read.
+    expect(within(phone).getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-tip', 'first_read');
     expect(within(frame('guide')).getAllByRole('button').filter((b) => b.hasAttribute('data-guide-stage'))).toHaveLength(5);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();

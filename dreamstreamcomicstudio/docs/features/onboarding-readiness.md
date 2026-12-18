@@ -40,8 +40,8 @@ Add a check by pushing a `CheckItem` in `buildItems()` with `status` (`done|todo
 ## Inside a first comic
 
 The checklist makes setup blockers explicit; once a member is making their first comic, the first-comic coach takes
-over (`docs/features/first-comic-coach.md`): `caps.firstComic` (at most one comic, read with the caps the studio already
-fetches) shows one sentence per stage under the header, a few one-time tips, and the Studio guide inside the comic, and
+over (`docs/features/first-comic-coach.md`): `caps.firstComic` (no comic but this one, read with the caps the studio
+already fetches) shows one sentence per stage under the header, a few one-time tips, and the Studio guide inside the comic, and
 the Director suggests a short book and the free looks with their sample art. Nothing about it blocks: Skip is always
 there.
 

@@ -45,8 +45,19 @@ const planCache = new TtlCache<string>(60_000, 2000);
 /** userId → admin role, briefly cached (roles change rarely; admin routes re-check). */
 const adminCache = new TtlCache<boolean>(60_000, 2000);
 
-/** userId → "has at most one comic" (the first-comic coach), briefly cached: every turn reads the caps. */
-const firstComicCache = new TtlCache<boolean>(60_000, 2000);
+/**
+ * userId → the ids of up to FIRST_COMIC_MAX + 1 of their comics (the first-comic coach), briefly cached: every turn reads
+ * the caps. The ids, not a yes/no: whether a comic is someone's first depends on which comic is asking.
+ */
+const firstComicCache = new TtlCache<readonly string[] | null>(60_000, 2000);
+
+/**
+ * Forget a person's cached comic ids (the create route calls it before and after it makes a comic), so the next caps
+ * read counts the comic just made: a second comic is never read as a first from a count taken before it existed.
+ */
+export const forgetFirstComic = (userId: string | null | undefined): void => {
+  if (userId) firstComicCache.delete(userId);
+};
 
 /** Test hook. */
 export const __resetAccessCacheForTests = (): void => {
@@ -142,10 +153,10 @@ export interface StudioCapsDeps extends QualityAccessDeps {
    */
   releaseColumnReady?: () => Promise<boolean>;
   /**
-   * fn-coach: how many comics this person has, counted up to 2 (default: one small read of their own `projects` rows,
-   * limit 2; no service key = unknown). caps.firstComic is set only when it answers 0 or 1.
+   * fn-coach: the ids of this person's comics, up to 2 (default: one small read of their own `projects` rows, limit 2;
+   * no service key = unknown, null). caps.firstComic is set only when none of them is another comic than the one asking.
    */
-  comicCountFor?: (userId: string) => Promise<number>;
+  comicIdsFor?: (userId: string) => Promise<readonly string[] | null>;
   /** Server env (default process.env): COMIC_CONSISTENCY_ANCHORS sets caps.anchorKinds; COMIC_LIVE_QUEUE, COMIC_STEER,
    *  COMIC_CONFLICT_GUARD, COMIC_DIALOGUE_FAST and COMIC_PRO_EDITOR_V2 set the live-agent / dialogue / Pro editor v2 caps;
    *  COMIC_PRO_MOTION, COMIC_PRO_STICKERS and COMIC_READER_MOTION set the Pro Edit caps (all off when unset). */
@@ -180,9 +191,9 @@ const defaultIsAdminFor = async (req: Request): Promise<boolean> => {
  * `youngCreator` is set only when the account-age lookup succeeded and said PG (an under-13 account). A failed lookup
  * (PG by default) never sets it, nor does a missing birth date (PG-13).
  */
-export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps: StudioCapsDeps = {}): Promise<StudioCaps> {
+export async function studioCapsFor(req: Request, opts: { byok: boolean; projectId?: string }, deps: StudioCapsDeps = {}): Promise<StudioCaps> {
   const env = deps.env ?? process.env;
-  const [caps, releaseReady, firstComic] = await Promise.all([accessCapsFor(req, opts, deps), releaseSchedulingReady(deps), firstComicFor(req, deps, env)]);
+  const [caps, releaseReady, firstComic] = await Promise.all([accessCapsFor(req, opts, deps), releaseSchedulingReady(deps), firstComicFor(req, deps, env, opts.projectId)]);
   return {
     ...caps,
     anchorKinds: anchorKindsFromFlag(env[ANCHORS_ENV]),
@@ -208,21 +219,25 @@ export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps:
   };
 }
 
-/** At most this many comics is a first comic: the one being made (or none yet, before New comic creates it). */
+/** A first comic is the person's only one: at most this many comics, the one being made among them. */
 export const FIRST_COMIC_MAX = 1;
 
 /**
- * fn-coach: whether this person has at most one comic (classic and studio comics alike: every comic has its `projects`
- * row). Read once a minute per person at most (the caps are read on every turn). Never throws: an unknown answer (no
- * service key, a lookup error) is "not a first comic", so nothing new shows. The kill switch skips the read entirely,
- * and so does a request without a signed-in user.
+ * fn-coach: whether the comic asking (`projectId`: the one open, or the one being created) is this person's first: they
+ * have no comic but it (classic and studio comics alike: every comic has its `projects` row). Without a comic (GET /caps,
+ * before New comic) it means they have none yet. Counting the others, never "at most one", keeps a second comic's caps
+ * right however the read and the new row race, and whatever the cache holds from before it existed. Read once a minute
+ * per person at most (the caps are read on every turn; the create route forgets it, forgetFirstComic). Never throws: an
+ * unknown answer (no service key, a lookup error) is "not a first comic", so nothing new shows. The kill switch skips the
+ * read entirely, and so does a request without a signed-in user.
  */
-async function firstComicFor(req: Request, deps: StudioCapsDeps, env: Readonly<Record<string, string | undefined>>): Promise<boolean> {
+async function firstComicFor(req: Request, deps: StudioCapsDeps, env: Readonly<Record<string, string | undefined>>, projectId?: string): Promise<boolean> {
   const userId = req?.user?.id;
   // 'all' or 'admins': the read can only matter when the stage admits someone (admins are re-checked by the caller).
   if (!userId || parseFlagOff(env)) return false;
   try {
-    return await firstComicCache.getOrSet(userId, async () => (await (deps.comicCountFor ?? defaultComicCountFor)(userId)) <= FIRST_COMIC_MAX);
+    const ids = await firstComicCache.getOrSet(userId, () => (deps.comicIdsFor ?? defaultComicIdsFor)(userId));
+    return !!ids && ids.every((id) => id === projectId);
   } catch (err) {
     logger.warn('comic_caps_first_comic_lookup_failed', { userId, message: (err as Error)?.message });
     return false;
@@ -233,14 +248,15 @@ async function firstComicFor(req: Request, deps: StudioCapsDeps, env: Readonly<R
 const parseFlagOff = (env: Readonly<Record<string, string | undefined>>): boolean => !coachAllowedFromEnv(env, true);
 
 /**
- * The owner's own comics, counted up to 2 (one indexed read; the rows are never read beyond their ids). Without a comic
- * store (no service key: local and test runs) the count is unknown, which reads as "not a first comic", quietly.
+ * The ids of the owner's own comics, up to 2 (one indexed read; the rows are never read beyond their ids). Without a
+ * comic store (no service key: local and test runs) the answer is unknown (null), which reads as "not a first comic",
+ * quietly.
  */
-const defaultComicCountFor = async (userId: string): Promise<number> => {
-  if (!getSupabaseCapabilityStatus().storagePersistenceEnabled) return Number.POSITIVE_INFINITY;
+const defaultComicIdsFor = async (userId: string): Promise<readonly string[] | null> => {
+  if (!getSupabaseCapabilityStatus().storagePersistenceEnabled) return null;
   const { data, error } = await getSupabaseAdmin().from('projects').select('id').eq('user_id', userId).limit(FIRST_COMIC_MAX + 1);
   if (error) throw new Error(error.message || 'projects read failed');
-  return Array.isArray(data) ? data.length : 0;
+  return Array.isArray(data) ? data.map((row: { id?: unknown }) => String(row?.id ?? '')).filter(Boolean) : [];
 };
 
 /**

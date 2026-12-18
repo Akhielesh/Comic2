@@ -74,7 +74,7 @@ import { refreshOfferedBook } from '../comic/workPlan.js';
 import { bookChangeAbout, logPickedChange, pickedWhileBookOffered } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
 import { consumeAllowanceNotices } from '../services/usageEnforcer.js';
-import { checkQualityAccess, studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
+import { checkQualityAccess, forgetFirstComic, studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
 import { searchComicResearch } from '../comic/research.js';
 import { translateComicLineWithSarvam } from '../comic/i18n/sarvam.js';
 import { createSupabaseAssetStore, isOwnedAssetPath } from '../comic/assets.js';
@@ -1245,11 +1245,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   };
 
   const usageFor = deps.usageFor ?? (deps.capsDeps ? undefined : defaultUsageFor);
-  /** Plan, key, role, ceiling and the server flags: everything but the usage read. */
-  const baseCapsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => {
+  /**
+   * Plan, key, role, ceiling and the server flags: everything but the usage read. `projectId` is the comic asking (by
+   * default the route's own :id, every studio route's comic; the create route names the one it makes): the first-comic
+   * coach's cap is about that comic (access.ts firstComicFor).
+   */
+  const baseCapsFor = async (req: Request, byok: boolean, projectId?: string): Promise<StudioCaps> => {
     let caps: StudioCaps;
+    const comic = projectId ?? (typeof req.params?.id === 'string' && req.params.id ? req.params.id : undefined);
     try {
-      caps = await studioCapsFor(req, { byok }, deps.capsDeps);
+      caps = await studioCapsFor(req, { byok, ...(comic ? { projectId: comic } : {}) }, deps.capsDeps);
     } catch (err) {
       // studioCapsFor never throws by design; this is the belt to its braces.
       logger.warn('comic_caps_failed', { userId: req.user?.id, message: (err as Error)?.message });
@@ -1353,9 +1358,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         doc = applyOps(doc, kindOps);
       }
       const { byok, contextDeps, keys } = keysFor(req);
+      // A comic is being made: the person's cached comic ids (the first-comic coach) are out of date from here on, so
+      // this read and the next count again (and this comic is the one asking, so a second comic never reads as a first).
+      forgetFirstComic(userId);
       /** This person's caps, read once for the whole request: the doc's start waits only for the base caps, and the
        *  usage read runs beside the store write. */
-      const baseP = baseCapsFor(req, byok);
+      const baseP = baseCapsFor(req, byok, projectId);
       const capsP = baseP.then((base) => withUsage(req, base, keys));
       // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
@@ -1404,6 +1412,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           throw err;
         });
       const [caps] = await Promise.all([capsP, created]);
+      // The new row exists now: the next read (the studio's load right after) counts it.
+      forgetFirstComic(userId);
       // The comic exists: its look is adopted now, free and with Undo, before the first message. A refusal (a comic
       // whose limit is below the book's) or a failure never blocks creation; the answer says what happened.
       let lookOutcome: { ok: true; title: string } | { ok: false; words: string } | undefined;

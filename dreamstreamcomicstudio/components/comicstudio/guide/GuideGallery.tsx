@@ -7,7 +7,10 @@ import React, { useState } from 'react';
 import { Button } from '../../ds/Button';
 import type { StageFacts } from '../../../shared/comic/stage';
 import { CoachLine } from './CoachLine';
-import { COACH_TIP_IDS, coachSentence, type CoachStep, type CoachTipId } from './guideModel';
+import { COACH_TIP_IDS, coachSentence, tipInEditor, type CoachStep, type CoachTipId } from './guideModel';
+
+/** The tips the coach row shows (the balloon tip shows inside the page editor, in its own hint slot). */
+const ROW_TIPS = COACH_TIP_IDS.filter((id) => !tipInEditor(id));
 import { StudioGuideBody } from './StudioGuideSheet';
 
 const STEPS: readonly CoachStep[] = ['story', 'plan', 'approve', 'fix'];
@@ -31,7 +34,7 @@ const Frame: React.FC<{ children: React.ReactNode; width?: number }> = ({ childr
 const TipsDemo: React.FC = () => {
   const [seen, setSeen] = useState<CoachTipId[]>([]);
   const [off, setOff] = useState(false);
-  const tip = COACH_TIP_IDS.find((id) => !seen.includes(id)) ?? null;
+  const tip = ROW_TIPS.find((id) => !seen.includes(id)) ?? null;
   return (
     <>
       <Frame width={390}>
@@ -76,6 +79,12 @@ export function GuideGallery() {
       <figure className="m-0 flex min-w-0 flex-col gap-1.5">
         <Caption>One-time tips on a phone: docked in the coach’s row, never over the composer or a Draw button</Caption>
         <TipsDemo />
+      </figure>
+      <figure className="m-0 flex min-w-0 flex-col gap-1.5">
+        <Caption>A phone on its side: the tip takes the row’s one line, so the conversation keeps its height</Caption>
+        <Frame width={568}>
+          <CoachLine step="fix" sentence={coachSentence('fix', 'balanced')} tip="first_page" voice="balanced" phone short onSkip={() => undefined} onDismissTip={() => undefined} />
+        </Frame>
       </figure>
       <figure className="m-0 flex min-w-0 flex-col gap-1.5">
         <Caption>A young creator’s words (Simple start shows the sentence only, no tips)</Caption>

@@ -13,6 +13,7 @@ import { PageEditor, ZOOM_CONTROLS_CLEAR_PX, canvasHintBottom, toolsSheetOpenAtS
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { COACH_KEY, TOOLS_HANDLE_CSS } from '../mobile/editor/editorModel';
+import { EditorCoachTipContext, type EditorCoachTip } from '../guide/editorTip';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { lineSourceHash } from '../../../shared/comic/i18n';
 
@@ -616,6 +617,50 @@ describe('the hint inside the canvas, remembered per account', () => {
 
   it('a mouse never shows it', () => {
     openAt(formFactorFor({ w: 1440, h: 900 }));
+    expect(screen.queryByTestId('editor-coach')).toBeNull();
+  });
+});
+
+describe('the first-comic coach’s balloon tip, inside the editor (fn-coach)', () => {
+  /** The studio's side of it: the tip goes once it is seen (useCoach's editorTip turns null). */
+  const WithTip: React.FC<{ ff: FF; tip: EditorCoachTip }> = ({ ff, tip }) => {
+    const [shown, setShown] = React.useState(true);
+    const doc = React.useMemo(() => makeSampleDoc(), []);
+    const studio = React.useMemo(() => makeStudio(doc, { focusedPageId: 'pg_1' }), [doc]);
+    const value = React.useMemo<EditorCoachTip | null>(() => (shown ? { ...tip, dismiss: () => { tip.dismiss(); setShown(false); } } : null), [shown, tip]);
+    return (
+      <EditorCoachTipContext.Provider value={value}>
+        <FormFactorProvider value={ff}>
+          <PageEditor studio={studio} doc={doc} pageId="pg_1" />
+        </FormFactorProvider>
+      </EditorCoachTipContext.Provider>
+    );
+  };
+  const openWithTip = (ff: FF, tip: EditorCoachTip) => render(<WithTip ff={ff} tip={tip} />);
+  const tip = (dismiss = vi.fn()): EditorCoachTip => ({ id: 'first_balloon', text: 'Tap a balloon to change its words, or drag it to move it.', dismiss });
+
+  it('shows in the editor’s own hint slot on a desktop, inside the editor dialog, said as it comes; Got it marks it seen', () => {
+    const dismiss = vi.fn();
+    openWithTip(formFactorFor({ w: 1440, h: 900 }), tip(dismiss));
+    const pill = screen.getByTestId('editor-coach');
+    expect(pill).toHaveAttribute('data-coach-tip', 'first_balloon');
+    // Inside the editor's own modal dialog: at its layer, where the studio's coach row (under it) never is.
+    expect(pill.closest('[role="dialog"][aria-modal="true"]')).not.toBeNull();
+    expect(within(pill).getByRole('status')).toHaveTextContent('Tap a balloon to change its words, or drag it to move it.');
+    fireEvent.click(within(pill).getByRole('button', { name: 'Got it' }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('editor-coach')).toBeNull();
+  });
+
+  it('on touch, where the editor’s own hint already says how balloons move, shows that one and its Got it settles both', () => {
+    const dismiss = vi.fn();
+    auth.user = { id: 'acc-c' };
+    openWithTip(formFactorFor({ w: 768, h: 1024, coarse: true }), tip(dismiss));
+    const pill = screen.getByTestId('editor-coach');
+    expect(pill).toHaveTextContent('Tap a balloon to select, drag to move, pinch to zoom, long-press for more.');
+    fireEvent.click(within(pill).getByRole('button', { name: 'Got it' }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(`${COACH_KEY}:acc-c`)).toBe('1');
     expect(screen.queryByTestId('editor-coach')).toBeNull();
   });
 });

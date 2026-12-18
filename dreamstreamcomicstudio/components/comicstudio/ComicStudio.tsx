@@ -107,6 +107,7 @@ import { ComicSidePanel, PANEL_ID, PANEL_LABEL, type ComicPanelLinks } from './p
 import { CoachLine } from './guide/CoachLine';
 import { StudioGuideSheet } from './guide/StudioGuideSheet';
 import { useCoach } from './guide/useCoach';
+import { EditorCoachTipContext } from './guide/editorTip';
 import { useVoice } from './voice/useVoice';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
@@ -1334,6 +1335,8 @@ export const ComicStudioShell: React.FC<
     doc,
     facts,
     voice: coachVoice,
+    // A young creator's coach reads everyday words and shows no tips, whatever voice they picked (the strip's `young`).
+    young: youngReader,
     editorPageId: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
     readerOpen
   });
@@ -1566,6 +1569,9 @@ export const ComicStudioShell: React.FC<
   );
 
   return (
+    // The coach's page-editor tip reaches the editor (a full-screen dialog over this shell) through context: it shows in
+    // the editor's own hint slot, at the editor's layer (guide/editorTip.ts).
+    <EditorCoachTipContext.Provider value={coach.editorTip}>
     <div
       className={`gesture-root relative flex min-h-0 w-full min-w-0 flex-col overflow-hidden font-sans ${CANVAS_BG} text-[var(--ds-ink)]`}
       style={{ height: 'var(--app-h, 100%)', maxHeight: '100%', paddingLeft: 'var(--sa-left, 0px)', paddingRight: 'var(--sa-right, 0px)', ...phoneChromeVars(ff.layout) }}
@@ -1602,15 +1608,17 @@ export const ComicStudioShell: React.FC<
       <CoachLine
         step={coach.step}
         sentence={coach.sentence}
-        tip={coach.tip}
-        voice={coachVoice}
+        tip={coach.rowTip}
+        voice={coach.voice}
         phone={phone}
+        short={ff.heightClass === 'compact'}
         reducedMotion={ff.reducedMotion}
         onSkip={coach.skip}
         onDismissTip={coach.dismissTip}
       />
 
-      <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip">
+      {/* focus:outline-none: the coach's Skip hands focus here for a moment (CoachLine handFocusToMain), never a ring. */}
+      <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip focus:outline-none">
         {railDocked && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
           {/* Where the open panel is a sheet, the sheet's panel is the one the header's toggle opens (PANEL_ID). */}
           {sidePanel(!navigationExpanded, false, navigationOverlay ? `${PANEL_ID}-rail` : PANEL_ID)}
@@ -1644,7 +1652,7 @@ export const ComicStudioShell: React.FC<
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
         facts={facts}
-        voice={coachVoice}
+        voice={coach.voice}
         onGo={goToStage}
         coach={coach.firstComic ? coach : null}
       />
@@ -1674,6 +1682,7 @@ export const ComicStudioShell: React.FC<
         </SlotBoundary>
       )}
     </div>
+    </EditorCoachTipContext.Provider>
   );
 };
 

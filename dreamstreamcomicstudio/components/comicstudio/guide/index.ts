@@ -11,4 +11,5 @@ export const feature: FeatureModule = {};
 export { CoachLine } from './CoachLine';
 export { StudioGuideSheet, StudioGuideBody } from './StudioGuideSheet';
 export { useCoach, type Coach } from './useCoach';
+export { EditorCoachTipContext, useEditorCoachTip, type EditorCoachTip } from './editorTip';
 export * from './guideModel';

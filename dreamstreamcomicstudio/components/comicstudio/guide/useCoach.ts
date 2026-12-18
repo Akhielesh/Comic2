@@ -11,9 +11,16 @@ import type { StageFacts } from '../../../shared/comic/stage';
 import type { Voice } from '../../../shared/comic/voice';
 import { useAuth } from '../../../contexts/AuthContext';
 import { setComicCoachPrefs, useComicVoicePrefs, type ComicCoachPrefs } from '../../../services/comicVoicePrefs';
-import { coachView, withTipSeen, type CoachTipId, type CoachView } from './guideModel';
+import { coachView, coachVoiceOf, tipInEditor, tipText, withTipSeen, type CoachTipId, type CoachView } from './guideModel';
+import type { EditorCoachTip } from './editorTip';
 
 export interface Coach extends CoachView {
+  /** The voice the coach's words follow (a young creator's are everyday words whatever voice they picked). */
+  voice: Voice;
+  /** The tip the coach row shows (or points from): every due tip but the page editor's own. */
+  rowTip: CoachTipId | null;
+  /** The page editor's tip, shown in the editor's hint slot at the editor's layer (it covers the coach row). */
+  editorTip: EditorCoachTip | null;
   /** caps.firstComic: the coach may show (the guide offers its switches only then). */
   firstComic: boolean;
   prefs: ComicCoachPrefs | undefined;
@@ -32,6 +39,8 @@ export interface CoachSource {
   doc: ComicDoc | null;
   facts: StageFacts | null;
   voice: Voice;
+  /** A young creator (youngPersonIn): everyday words and no tips, whatever voice they picked. */
+  young?: boolean;
   editorPageId?: string | null;
   readerOpen?: boolean;
 }
@@ -48,16 +57,25 @@ export function useCoach(source: CoachSource): Coach {
         firstComic,
         prefs: coach,
         voice: source.voice,
+        young: source.young,
         facts: source.facts,
         doc: source.doc,
         editorPageId: source.editorPageId,
         readerOpen: source.readerOpen
       }),
-    [firstComic, coach, source.voice, source.facts, source.doc, source.editorPageId, source.readerOpen]
+    [firstComic, coach, source.voice, source.young, source.facts, source.doc, source.editorPageId, source.readerOpen]
   );
+  const voice = coachVoiceOf(source.voice, source.young);
   const skip = useCallback(() => setComicCoachPrefs(userId, { ...coach, off: true }), [coach, userId]);
   const dismissTip = useCallback((id: CoachTipId) => setComicCoachPrefs(userId, withTipSeen(coach, id)), [coach, userId]);
-  const resume = useCallback(() => setComicCoachPrefs(userId, coach?.seen?.length ? { seen: coach.seen } : undefined), [coach, userId]);
-  const replayTips = useCallback(() => setComicCoachPrefs(userId, undefined), [userId]);
-  return { ...view, firstComic, prefs: coach, skip, dismissTip, resume, replayTips };
+  // Both of the guide's switches stamp the reset (resetAt), so another device's older Skip or seen tips never undo it
+  // when it next signs in (comicVoicePrefs.ts mergeComicVoicePrefs).
+  const resume = useCallback(() => setComicCoachPrefs(userId, { ...(coach?.seen?.length ? { seen: coach.seen } : {}), resetAt: Date.now() }), [coach, userId]);
+  const replayTips = useCallback(() => setComicCoachPrefs(userId, { resetAt: Date.now() }), [userId]);
+  const editorTipId = tipInEditor(view.tip) ? view.tip : null;
+  const editorTip = useMemo<EditorCoachTip | null>(
+    () => (editorTipId ? { id: editorTipId, text: tipText(editorTipId, voice), dismiss: () => dismissTip(editorTipId) } : null),
+    [editorTipId, voice, dismissTip]
+  );
+  return { ...view, voice, rowTip: editorTipId ? null : view.tip, editorTip, firstComic, prefs: coach, skip, dismissTip, resume, replayTips };
 }

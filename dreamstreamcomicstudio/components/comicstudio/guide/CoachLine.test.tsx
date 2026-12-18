@@ -121,6 +121,62 @@ describe('CoachLine', () => {
 
   it('words a young creator’s tip in everyday words', () => {
     render(<CoachLine step="fix" sentence="Tap a picture to fix just that part." tip="first_page" voice="young" phone onSkip={() => undefined} onDismissTip={() => undefined} />);
-    expect(screen.getByRole('group', { name: 'Tip' })).toHaveTextContent('Tap a picture to fix just that part. The rest of the page stays.');
+    expect(screen.getByRole('group', { name: 'Tip' })).toHaveTextContent('Fixing a picture draws only that picture again. The rest of the page stays as it is.');
+  });
+
+  it('never takes the Esc that only cancels an input method’s composition (Japanese, Chinese, Korean)', () => {
+    const onDismissTip = vi.fn();
+    render(<CoachLine step="fix" sentence="Tap a panel." tip="first_page" voice="balanced" phone onSkip={() => undefined} onDismissTip={onDismissTip} />);
+    act(() => {
+      fireEvent.keyDown(document, { key: 'Escape', isComposing: true });
+      fireEvent.keyDown(document, { key: 'Escape', keyCode: 229 });
+    });
+    expect(onDismissTip).not.toHaveBeenCalled();
+    act(() => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    expect(onDismissTip).toHaveBeenCalledWith('first_page');
+  });
+
+  it('sits on the chrome layer beside its control (under every sheet, dialog and the page editor) and hides with the keyboard', () => {
+    const share = document.createElement('button');
+    share.setAttribute('data-coach-anchor', 'share');
+    share.setAttribute('data-test-anchor', '');
+    share.getBoundingClientRect = () => rect(12, 940, 40, 32);
+    document.body.appendChild(share);
+    render(<CoachLine step="publish" sentence="Read it through." tip="first_publish" voice="balanced" phone={false} onSkip={() => undefined} onDismissTip={() => undefined} />);
+    const tip = screen.getByRole('group', { name: 'Tip' });
+    expect(tip).toHaveAttribute('data-coach-placement', 'anchored');
+    expect(tip.className).toContain('z-[var(--ds-z-chrome)]');
+    expect(tip.className).not.toContain('z-[var(--ds-z-popover)]');
+    expect(tip.className).toContain('[html.kb-open_&]:hidden');
+  });
+
+  it('is done once the person uses the control it points at (Share opens its sheet with no tip over it)', () => {
+    const onDismissTip = vi.fn();
+    const share = document.createElement('button');
+    share.setAttribute('data-coach-anchor', 'share');
+    share.setAttribute('data-test-anchor', '');
+    share.innerHTML = '<svg></svg>';
+    share.getBoundingClientRect = () => rect(12, 940, 40, 32);
+    document.body.appendChild(share);
+    render(<CoachLine step="publish" sentence="Read it through." tip="first_publish" voice="balanced" phone={false} onSkip={() => undefined} onDismissTip={onDismissTip} />);
+    fireEvent.click(share.querySelector('svg')!);
+    expect(onDismissTip).toHaveBeenCalledWith('first_publish');
+  });
+
+  it('on a short screen (a phone on its side) takes the row’s one line instead of a card under it', () => {
+    setViewport(568, 320);
+    const onDismissTip = vi.fn();
+    render(<CoachLine step="fix" sentence="Tap a panel to fix just that part." tip="first_page" voice="balanced" phone short onSkip={() => undefined} onDismissTip={onDismissTip} />);
+    const line = screen.getByRole('region', { name: 'First-comic coach' });
+    const tip = within(line).getByRole('group', { name: 'Tip' });
+    expect(tip).toHaveAttribute('data-coach-slim');
+    // One row: the tip, its Got it and Skip side by side; no card, no close mark, the sentence waits for the tip to go.
+    expect(line.querySelector('[data-coach-sentence]')).toBeNull();
+    expect(within(line).queryByRole('button', { name: 'Close tip' })).toBeNull();
+    expect(tip.parentElement).toBe(within(line).getByRole('button', { name: 'Skip the first-comic coach' }).parentElement);
+    fireEvent.click(within(tip).getByRole('button', { name: 'Got it' }));
+    expect(onDismissTip).toHaveBeenCalledWith('first_page');
   });
 });

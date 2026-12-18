@@ -95,8 +95,9 @@ question at a time.
 - **The VOICE block:** `voiceRules(profile, intent, { young, firstComic })`, at most 450 characters for every voice, with
   or without the young-only rules and the first comic's lines. It goes after the doc summary.
 - **Three sample replies per voice:** `VOICE_SAMPLES`. None carries a price. On a first comic (`caps.firstComic`,
-  fn-coach) VOICE keeps the first one and carries the coach's three lines instead: suggest 4 pages, the free looks
-  (suggest_presets), a sentence per step (`docs/features/first-comic-coach.md`).
+  fn-coach) VOICE keeps the first one and carries the coach's three lines instead: suggest 4 pages (before any page is
+  planned), the free looks (only while suggest_presets is offered), a sentence per step; none on a handmade book
+  (`docs/features/first-comic-coach.md`).
 - **Rules 2, 3 and 8** say to follow VOICE.
 - **The why (ag-receipts):** on a turn that acts, balanced and detailed get "Say why you changed it."; young and simple
   are told "choose, say what and why, say it can change". Talking it through has no why clause. The reply says why;

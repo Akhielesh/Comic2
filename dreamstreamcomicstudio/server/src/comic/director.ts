@@ -29,7 +29,7 @@ import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noti
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
 import { lookCallSent, lookCostLine, takeLookImages, turnLookOf } from './tools/look.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
-import { firstComicOf, simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style/traits.js';
 import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
@@ -62,7 +62,7 @@ import { CONFLICT_PROMPT_LINE, decidedLine } from './decided.js';
 import { LONG_MESSAGE_CHARS, openSteerOf, takeSteerOf, type SteerNote } from './session.js';
 import { toolGroups } from './tools/index.js';
 import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
-import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
+import { firstComicVoice, turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
@@ -1036,7 +1036,7 @@ async function directorTurnBody(
     prompt,
     summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : []), ...(t.resumeFrom ? resumeLines(t.resumeFrom) : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}), ...(noticed ? { noticed: noticed.line } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
-    voiceRules(tv.profile, intent, { young: tv.young, firstComic: firstComicOf(ctx.caps) }),
+    voiceRules(tv.profile, intent, { young: tv.young, firstComic: firstComicVoice(ctx.caps, doc, toolset.tools.map((t) => t.spec.function.name)) }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
   ]
     .filter(Boolean)

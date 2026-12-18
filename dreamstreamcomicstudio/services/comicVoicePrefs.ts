@@ -46,11 +46,17 @@ export type CoachTipId = (typeof COACH_TIP_IDS)[number];
 export interface ComicCoachPrefs {
   seen?: CoachTipId[];
   off?: true;
+  /**
+   * When the in-studio guide last brought the coach back ("Show the coach again", "Show the tips again"), in epoch ms.
+   * A copy that has not heard of that reset (an older stamp, or none) gives way when two copies merge: its Skip and its
+   * seen tips came before it, so another device signing in never undoes the reset.
+   */
+  resetAt?: number;
 }
 
 const isCoachTipId = (v: unknown): v is CoachTipId => typeof v === 'string' && (COACH_TIP_IDS as readonly string[]).includes(v);
 
-/** Only known tip ids, once each, in COACH_TIP_IDS order; `off` only as a literal true. Empty = undefined. */
+/** Only known tip ids, once each, in COACH_TIP_IDS order; `off` only as a literal true; a positive whole `resetAt`. Empty = undefined. */
 const normalizeCoach = (raw: unknown): ComicCoachPrefs | undefined => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const v = raw as Record<string, unknown>;
@@ -59,6 +65,7 @@ const normalizeCoach = (raw: unknown): ComicCoachPrefs | undefined => {
   const out: ComicCoachPrefs = {};
   if (seen.length) out.seen = seen;
   if (v.off === true) out.off = true;
+  if (typeof v.resetAt === 'number' && Number.isSafeInteger(v.resetAt) && v.resetAt > 0) out.resetAt = v.resetAt;
   return Object.keys(out).length ? out : undefined;
 };
 
@@ -86,15 +93,20 @@ export const normalizeComicVoicePrefs = (raw: unknown): ComicVoicePrefs => {
 /**
  * Two copies of the preferences made one (cloudSync's sign-in merge): the account's copy wins field by field and a field
  * only this device has fills the gap, except the coach's seen tips, which are the union of both (a tip seen on any device
- * stays seen). Skip (`off`) follows the account's copy like every other field.
+ * stays seen). Skip (`off`) follows the account's copy like every other field. A reset in the guide wins over a copy
+ * that has not heard of it: the copy with the older `resetAt` (or none) brings neither its seen tips nor its Skip.
  */
 export const mergeComicVoicePrefs = (local: unknown, cloud: unknown): ComicVoicePrefs => {
   const l = normalizeComicVoicePrefs(local);
   const c = normalizeComicVoicePrefs(cloud);
   const merged: ComicVoicePrefs = { ...l, ...c };
-  const seen = COACH_TIP_IDS.filter((id) => !!l.coach?.seen?.includes(id) || !!c.coach?.seen?.includes(id));
-  const off = c.coach ? c.coach.off : l.coach?.off;
-  const coach = normalizeCoach({ seen, off });
+  const resetAt = Math.max(l.coach?.resetAt ?? 0, c.coach?.resetAt ?? 0);
+  const current = (p: ComicVoicePrefs): ComicCoachPrefs | undefined => (p.coach && (p.coach.resetAt ?? 0) === resetAt ? p.coach : undefined);
+  const lc = current(l);
+  const cc = current(c);
+  const seen = COACH_TIP_IDS.filter((id) => !!lc?.seen?.includes(id) || !!cc?.seen?.includes(id));
+  const off = cc ? cc.off : lc?.off;
+  const coach = normalizeCoach({ seen, off, resetAt: resetAt || undefined });
   if (coach) merged.coach = coach;
   else delete merged.coach;
   return merged;

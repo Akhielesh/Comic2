@@ -3,13 +3,15 @@
 // now, and where a tip sits on screen. The studio (useCoach), the in-studio guide, the Gallery and the QA scene all
 // read it, so they always say the same words.
 //
-// Words: one plain sentence per stage, the same for every voice except a young creator's, which reads them through
-// KID-1's plainCopy (KID_WORDS: "panel" becomes "picture"). The Director's own lines are KID-1's studioLine on the
+// Words: one plain sentence per stage, the same for every voice except a young creator's (the young voice, or a young
+// creator in any voice they picked, as the stage strip words it), which reads them through KID-1's plainCopy
+// (KID_WORDS: "panel" becomes "picture"). The Director's own lines are KID-1's studioLine on the
 // server; these are the studio's own client strings, worded the way KID-1 words every other one.
 //
 // Tips never show while the conversation holds the person: an open question, a live Picked card, the Book card, an
 // open approval, an unapproved plan of work (chipPolicy's isBlockingCard, plus the live Picked card, which holds no
-// chips but is still a choice on screen), and never in a young or simple voice (Simple start shows the sentence only).
+// chips but is still a choice on screen), and never in a young or simple voice or for a young creator (Simple start
+// shows the sentence only). The balloon tip's moment is inside the page editor, so it shows there (inEditor).
 
 import { isBlockingCard } from '../../../shared/comic/chipPolicy';
 import type { Card, ComicDoc } from '../../../shared/comic/doc';
@@ -59,6 +61,9 @@ export function coachStepOf(facts: StageFacts): CoachStep | null {
     case 'style':
       return 'style';
     case 'plan':
+      // A page added to a book that is already drawn (the plan is behind again): the drawn pages are what the person
+      // works on, never "Nothing is drawn yet".
+      if (facts.drawn > 0) return 'fix';
       return facts.planned > 0 ? 'plan' : 'planning';
     case 'draw': {
       if (facts.drawn > 0) return 'fix';
@@ -83,18 +88,27 @@ export interface CoachTipSpec {
   title: string;
   text: string;
   anchor: TipAnchor;
+  /**
+   * Its moment is inside the page editor, which covers the studio (a full-screen dialog): it shows in the editor's own
+   * hint slot, at the editor's layer, never in the coach row underneath.
+   */
+  inEditor?: true;
 }
 
 /** The four one-time tips, in the order they come. */
 export const COACH_TIPS: Readonly<Record<CoachTipId, CoachTipSpec>> = {
-  first_page: { id: 'first_page', title: 'Your first page', text: 'Tap a panel to fix just that part. The rest of the page stays.', anchor: null },
-  first_balloon: { id: 'first_balloon', title: 'Balloons', text: 'Tap a balloon to change its words, or drag it to move it.', anchor: null },
+  // The row above it already says what to do ("Tap a panel to fix just that part."); the tip says what happens then.
+  first_page: { id: 'first_page', title: 'Your first page', text: 'Fixing a panel draws only that panel again. The rest of the page stays as it is.', anchor: null },
+  first_balloon: { id: 'first_balloon', title: 'Balloons', text: 'Tap a balloon to change its words, or drag it to move it.', anchor: null, inEditor: true },
   first_read: { id: 'first_read', title: 'Reading', text: 'Read shows your comic the way readers will see it.', anchor: 'read' },
   first_publish: { id: 'first_publish', title: 'Sharing', text: 'Share puts it out when you’re ready. Readers can read it, never change it.', anchor: 'share' }
 };
 
 /** A tip's words in this voice. */
 export const tipText = (id: CoachTipId, voice: Voice): string => plainCopy(COACH_TIPS[id].text, voice);
+
+/** The tip shows inside the page editor (its hint slot), not in the coach row. */
+export const tipInEditor = (id: CoachTipId | null | undefined): boolean => !!id && COACH_TIPS[id].inEditor === true;
 
 /** What the studio shows besides the doc, for the moments that are about the screen (the page editor, the reader). */
 export interface TipMoment {
@@ -163,6 +177,12 @@ export interface CoachInput {
   firstComic: boolean;
   prefs: ComicCoachPrefs | undefined;
   voice: Voice;
+  /**
+   * A young creator (an under-13 account, or a young age said in this comic: youngPersonIn, the stage strip's own
+   * `young`): whatever voice they picked, the coach words it in everyday words, as the strip above it does, and shows
+   * no tips (a young creator's comic starts from Simple start, where the sentence is enough).
+   */
+  young?: boolean;
   facts: StageFacts | null;
   doc: ComicDoc | null;
   editorPageId?: string | null;
@@ -180,19 +200,24 @@ export interface CoachView {
 
 const NONE: CoachView = Object.freeze({ step: null, sentence: null, tip: null }) as CoachView;
 
+/** The voice the coach's words follow: a young creator's are everyday words whatever voice they picked (coachView). */
+export const coachVoiceOf = (voice: Voice, young: boolean | undefined): Voice => (young ? 'young' : voice);
+
 /**
  * What the coach shows now. Nothing unless this is a first comic and the person has not skipped it, nothing on a
  * handmade book (the Book bench walks its own steps) and nothing once the comic is published. Tips only in the balanced
- * and detailed voices (a young or simple first comic starts from KID-4's Simple start, where the sentence is enough),
- * never with the reader open and never while the conversation holds the person (coachQuiet).
+ * and detailed voices and never for a young creator (a young or simple first comic starts from KID-4's Simple start,
+ * where the sentence is enough), never with the reader open and never while the conversation holds the person
+ * (coachQuiet).
  */
 export function coachView(input: CoachInput): CoachView {
   const { facts, doc } = input;
   if (!input.firstComic || input.prefs?.off || !facts || !doc || doc.handmade) return NONE;
   const step = coachStepOf(facts);
   if (!step) return NONE;
-  const sentence = coachSentence(step, input.voice);
-  const tipsOn = input.voice !== 'young' && input.voice !== 'simple' && !input.readerOpen && !coachQuiet(doc);
+  const voice = coachVoiceOf(input.voice, input.young);
+  const sentence = coachSentence(step, voice);
+  const tipsOn = voice !== 'young' && voice !== 'simple' && !input.readerOpen && !coachQuiet(doc);
   const tip = tipsOn ? nextCoachTip({ facts, doc, editorPageId: input.editorPageId }, input.prefs?.seen ?? []) : null;
   return { step, sentence, tip };
 }

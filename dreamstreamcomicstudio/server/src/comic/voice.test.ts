@@ -12,7 +12,7 @@ import { publishPromptRules } from './tools/publish.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
 import { routeIntent, voiceIntent } from './intents.js';
 import { phaseHint } from './replies.js';
-import { FIRST_COMIC_LINES, FIRST_COMIC_PAGES, VOICE_HISTORY, signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
+import { FIRST_COMIC_LINES, FIRST_COMIC_PAGES, VOICE_HISTORY, firstComicLine, firstComicVoice, signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
 import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
 import { BALANCED_LINES } from './voice/lines/balanced.js';
 import { LINE_POOLS, fillLine, lineVariants, studioLine, variantIndex, type LineKey } from './voice/lines/index.js';
@@ -100,6 +100,30 @@ describe('VOICE block', () => {
       const young = voiceRules(voiceProfile(voice), 'act', { firstComic: true, young: true });
       expect(young, voice).toContain('Never ask for names, age, school or home. Never suggest the Library.');
     }
+  });
+
+  it('names only the first-comic offers that fit the comic now: a short book before any page, free looks only when offered', () => {
+    const caps = { firstComic: true as const };
+    const fresh = { pages: [], handmade: undefined };
+    const planned = { pages: [{} as ComicDoc['pages'][number]], handmade: undefined };
+    // A new first comic whose look is open: both offers.
+    expect(firstComicVoice(caps, fresh, ['ask_user', 'suggest_presets'])).toEqual({ pages: true, looks: true });
+    // Samples-led, or the look settled: the library group is not offered, so no preset is named over the person's own
+    // drawings (STY-1), and suggest_presets is never asked for when it is not there.
+    expect(firstComicVoice(caps, fresh, ['ask_user'])).toEqual({ pages: true, looks: false });
+    // A plan already has its length.
+    expect(firstComicVoice(caps, planned, ['suggest_presets'])).toEqual({ pages: false, looks: true });
+    // A handmade book is the child's own pages, walked on its bench: no first-comic lines at all; nor for anyone else.
+    expect(firstComicVoice(caps, { pages: [], handmade: {} as NonNullable<ComicDoc['handmade']> }, ['suggest_presets'])).toBe(false);
+    expect(firstComicVoice({}, fresh, ['suggest_presets'])).toBe(false);
+    // The words follow the offers; explaining each step always stays.
+    expect(firstComicLine({ pages: true, looks: true })).toBe(FIRST_COMIC_LINES);
+    expect(firstComicLine({ pages: true })).toBe(`First comic: suggest ${FIRST_COMIC_PAGES} pages; explain each step in a sentence.`);
+    expect(firstComicLine({})).toBe('First comic: explain each step in a sentence.');
+    const block = voiceRules(voiceProfile('balanced'), 'act', { firstComic: { pages: false, looks: false } });
+    expect(block).toContain('First comic: explain each step in a sentence.');
+    expect(block).not.toContain('suggest_presets');
+    expect(block).not.toContain(`suggest ${FIRST_COMIC_PAGES} pages`);
   });
 
   it('makes the young voice a friendly art buddy that never asks for personal details or suggests the Library', () => {

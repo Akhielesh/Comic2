@@ -10,7 +10,10 @@
 // on screen; on a phone, and for a tip with no control (the first page, the first balloon), it docks in this row, in
 // flow, so it covers nothing: never the composer, never the board's Draw or Redraw. It never takes focus and never
 // blocks input (the row's live region says it); Got it, its close mark or Esc dismisses it for good (seen on every
-// device). Reduced motion: no rise.
+// device), and so does using the control it points at (the person found it). Beside its control it sits on the chrome
+// layer, so every sheet, dialog and the page editor covers it, and it hides with the keyboard up like the row. On a
+// short screen (a phone on its side) the tip takes the row's own line instead of a card under it, so the conversation
+// keeps its height. Reduced motion: no rise.
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -29,6 +32,8 @@ export interface CoachLineProps {
   voice: Voice;
   /** A phone (or any compact window): the tip docks in the row. */
   phone: boolean;
+  /** A short screen (heightClass compact: a phone on its side): the tip takes the row's one line, no card under it. */
+  short?: boolean;
   reducedMotion?: boolean;
   onSkip(): void;
   onDismissTip(id: CoachTipId): void;
@@ -89,7 +94,9 @@ const TipCard = React.forwardRef<HTMLDivElement, TipCardProps>(function TipCard(
       aria-label="Tip"
       data-coach-tip={id}
       data-coach-placement={placement.mode}
-      className={cn(OVERLAY, 'p-3', anchored ? cn('fixed', Z.popover) : 'relative w-full', motion && RISE_IN)}
+      // Beside its control it is chrome (Z.chrome, the header's layer): a sheet, a dialog or the page editor opened over
+      // the studio covers it, and it goes with the keyboard like the row it belongs to.
+      className={cn(OVERLAY, 'p-3', anchored ? cn('fixed [html.kb-open_&]:hidden', Z.chrome) : 'relative w-full', motion && RISE_IN)}
       style={anchored ? { top: placement.top, left: placement.left, width: TIP_WIDTH, maxWidth: 'calc(100vw - 16px)' } : undefined}
     >
       {anchored && (
@@ -123,11 +130,31 @@ const TipCard = React.forwardRef<HTMLDivElement, TipCardProps>(function TipCard(
   );
 });
 
-export function CoachLine({ step, sentence, tip, voice, phone, reducedMotion, onSkip, onDismissTip }: CoachLineProps) {
+/**
+ * Where focus goes when Skip takes the coach row (and Skip with it) away: the studio's main region, made focusable for
+ * that one moment only (a tabindex left on it would take focus on every click inside it), so the next Tab carries on
+ * from the work instead of the top of the page.
+ */
+const handFocusToMain = (): void => {
+  if (typeof document === 'undefined') return;
+  const main = document.getElementById('studio-main');
+  if (!main) return;
+  if (!main.hasAttribute('tabindex')) {
+    main.setAttribute('tabindex', '-1');
+    main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
+  }
+  main.focus({ preventScroll: true });
+};
+
+/** Esc that only cancels an input method's composition (Japanese, Chinese, Korean…) is the editor's, never the tip's. */
+const composing = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;
+
+export function CoachLine({ step, sentence, tip, voice, phone, short, reducedMotion, onSkip, onDismissTip }: CoachLineProps) {
   const card = useRef<HTMLDivElement | null>(null);
   const skipRef = useRef<HTMLButtonElement | null>(null);
   const placement = useTipPlacement(sentence ? tip : null, phone, card);
   const shownTip = sentence ? tip : null;
+  const anchor = shownTip ? COACH_TIPS[shownTip].anchor : null;
 
   const dismiss = useCallback(() => {
     if (!shownTip) return;
@@ -143,7 +170,7 @@ export function CoachLine({ step, sentence, tip, voice, phone, reducedMotion, on
   useEffect(() => {
     if (!shownTip || typeof document === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || composing(e)) return;
       const from = e.target instanceof Element ? e.target : null;
       if (from?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       dismiss();
@@ -152,9 +179,23 @@ export function CoachLine({ step, sentence, tip, voice, phone, reducedMotion, on
     return () => document.removeEventListener('keydown', onKey);
   }, [shownTip, dismiss]);
 
+  // Using the control the tip points at (Read, Share) is the tip done: it is seen, and the sheet or reader that control
+  // opens never has the tip floating over it.
+  useEffect(() => {
+    if (!shownTip || !anchor || typeof document === 'undefined') return;
+    const onClick = (e: MouseEvent) => {
+      const from = e.target instanceof Element ? e.target : null;
+      if (from?.closest(ANCHOR_SELECTOR[anchor])) onDismissTip(shownTip);
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [shownTip, anchor, onDismissTip]);
+
   if (!sentence) return null;
   const motion = !reducedMotion;
-  const tipCard = shownTip ? <TipCard ref={card} id={shownTip} voice={voice} placement={placement} motion={motion} onDismiss={dismiss} /> : null;
+  // A short screen: the tip takes the row's own line (its words and Got it beside Skip), never a card under it.
+  const slim = !!shownTip && !!short && placement.mode === 'inline';
+  const tipCard = shownTip && !slim ? <TipCard ref={card} id={shownTip} voice={voice} placement={placement} motion={motion} onDismiss={dismiss} /> : null;
 
   return (
     <section
@@ -163,15 +204,30 @@ export function CoachLine({ step, sentence, tip, voice, phone, reducedMotion, on
       className="shrink-0 border-b border-[var(--ds-hairline-soft)] px-4 sm:px-3 [html.kb-open_&]:hidden"
     >
       <div className="flex min-h-9 min-w-0 items-center gap-2 coarse:min-h-11">
-        <p className="m-0 min-w-0 flex-1 text-[12.5px] leading-5 text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-coach-sentence>
-          {sentence}
-        </p>
+        {slim && shownTip ? (
+          <div ref={card} role="group" aria-label="Tip" data-coach-tip={shownTip} data-coach-placement="inline" data-coach-slim="" className={cn('flex min-w-0 flex-1 items-center gap-2', motion && RISE_IN)}>
+            <p className="m-0 line-clamp-2 min-w-0 flex-1 text-[12.5px] leading-5 text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+              <span className={MUTED}>Tip · </span>
+              {tipText(shownTip, voice)}
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={dismiss}>
+              Got it
+            </Button>
+          </div>
+        ) : (
+          <p className="m-0 min-w-0 flex-1 text-[12.5px] leading-5 text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-coach-sentence>
+            {sentence}
+          </p>
+        )}
         <button
           ref={skipRef}
           type="button"
           onClick={() => {
             feel('commit');
+            // Skip takes this row away, and the focused Skip with it: focus goes on to the studio's work, never the page.
+            const held = skipRef.current === document.activeElement;
             onSkip();
+            if (held) handFocusToMain();
           }}
           aria-label="Skip the first-comic coach"
           className={cn('inline-flex h-8 shrink-0 items-center rounded-[var(--ds-radius-control)] px-2 text-[12.5px] font-medium hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] coarse:h-11', MUTED, FOCUS_RING)}

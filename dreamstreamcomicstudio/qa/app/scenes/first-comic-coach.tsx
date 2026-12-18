@@ -3,7 +3,8 @@
 //
 //   steps     the trail line at each step (story, style, planning, plan, approve, drawing, fix, publish), one sentence and
 //             Skip each
-//   phone     a 390 px frame: a tip docked in the coach's row (Got it moves to the next tip; Skip turns the coach off)
+//   phone     a 390 px frame: a tip docked in the coach's row (Got it moves to the next tip; Skip turns the coach off;
+//             the balloon tip is the page editor's own, so it never comes here)
 //   anchored  a tablet header stand-in with Read: the Read tip points at it (`?tip=first_read|first_publish` picks the
 //             tip; on a phone-width page it docks in the row instead)
 //   guide     the Studio guide inside the comic, on a plan that is waiting for its read-through
@@ -17,7 +18,7 @@ import { CANVAS_BG, FOCUS_RING, HEADING, INK, MUTED, OVERLINE, RADIUS_PANEL } fr
 import { stageFacts } from '../../../shared/comic/stage';
 import { CoachLine } from '../../../components/comicstudio/guide/CoachLine';
 import { StudioGuideBody } from '../../../components/comicstudio/guide/StudioGuideSheet';
-import { COACH_SENTENCES, COACH_TIP_IDS, coachSentence, type CoachStep, type CoachTipId } from '../../../components/comicstudio/guide/guideModel';
+import { COACH_SENTENCES, COACH_TIP_IDS, coachSentence, tipInEditor, type CoachStep, type CoachTipId } from '../../../components/comicstudio/guide/guideModel';
 import { makeQaDoc } from '../../../components/comicstudio/testing/qaFixtures';
 import type { QaAppScene } from '../index';
 
@@ -41,7 +42,8 @@ const Frame: React.FC<{ caption: string; id: string; children: React.ReactNode; 
 const PhoneFrame: React.FC = () => {
   const [seen, setSeen] = useState<CoachTipId[]>([]);
   const [off, setOff] = useState(false);
-  const tip = COACH_TIP_IDS.find((id) => !seen.includes(id)) ?? null;
+  // The row's tips (the balloon tip shows inside the page editor, in its own hint slot).
+  const tip = COACH_TIP_IDS.find((id) => !tipInEditor(id) && !seen.includes(id)) ?? null;
   return (
     <Frame caption="On a phone: the tip docks in the coach’s row" id="phone" max={390}>
       {off ? (

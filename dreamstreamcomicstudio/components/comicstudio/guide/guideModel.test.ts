@@ -15,6 +15,7 @@ import {
   guideStages,
   nextCoachTip,
   placeTip,
+  tipInEditor,
   tipText,
   withTipSeen,
   type CoachStep
@@ -61,6 +62,8 @@ describe('stage to sentence', () => {
     [{ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawing: 4, next: 'watch_drawing' }, 'drawing'],
     [{ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 1, drawing: 3, next: 'watch_drawing' }, 'fix'],
     [{ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 4, planned: 4, drawn: 4, next: 'publish' }, 'publish'],
+    // A new, unplanned page on a book already drawn: the plan is behind again, but "Nothing is drawn yet" would be wrong.
+    [{ stage: 'plan', done: ['story', 'style'], pages: 5, planned: 4, drawn: 4, next: 'plan_rest' }, 'fix'],
     // What waits on the person leads, whatever the stage.
     [{ stage: 'plan', done: ['story', 'style'], pages: 4, planned: 4, next: 'review_estimate' }, 'approve'],
     [{ stage: 'story', next: 'review_work_plan' }, 'approve']
@@ -83,7 +86,11 @@ describe('stage to sentence', () => {
     expect(coachSentence('fix', 'young')).toBe('Tap a picture to fix just that part.');
     expect(coachSentence('fix', 'detailed')).toBe('Tap a panel to fix just that part.');
     expect(coachSentence('fix', 'simple')).toBe('Tap a panel to fix just that part.');
-    expect(tipText('first_page', 'young')).toBe('Tap a picture to fix just that part. The rest of the page stays.');
+    expect(tipText('first_page', 'young')).toBe('Fixing a picture draws only that picture again. The rest of the page stays as it is.');
+  });
+
+  it('never says the same thing twice at once: the first-page tip adds to the row’s “Tap a panel…”, it does not repeat it', () => {
+    expect(tipText('first_page', 'balanced')).not.toContain(COACH_SENTENCES.fix);
   });
 });
 
@@ -142,6 +149,20 @@ describe('the coach as a whole', () => {
     expect(coachView({ firstComic: true, prefs: undefined, voice: 'simple', facts: f, doc })).toMatchObject({ step: 'publish', tip: null });
     expect(coachView({ firstComic: true, prefs: undefined, voice: 'young', facts: f, doc }).tip).toBeNull();
     expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: f, doc, readerOpen: true }).tip).toBeNull();
+  });
+
+  it('words a young creator’s coach in everyday words with no tips, whatever voice they picked', () => {
+    const young = coachView({ firstComic: true, prefs: undefined, voice: 'balanced', young: true, facts: f, doc });
+    expect(young.tip).toBeNull();
+    expect(young.sentence).toBe(coachSentence('publish', 'young'));
+    const fix = coachView({ firstComic: true, prefs: undefined, voice: 'detailed', young: true, facts: facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 1, drawing: 3, next: 'watch_drawing' }), doc });
+    expect(fix.sentence).toBe('Tap a picture to fix just that part.');
+  });
+
+  it('shows the balloon tip inside the page editor, every other tip from the coach row', () => {
+    expect(tipInEditor('first_balloon')).toBe(true);
+    expect(COACH_TIP_IDS.filter((id) => id !== 'first_balloon').some((id) => tipInEditor(id))).toBe(false);
+    expect(tipInEditor(null)).toBe(false);
   });
 
   it('leaves a handmade book to its bench', () => {
