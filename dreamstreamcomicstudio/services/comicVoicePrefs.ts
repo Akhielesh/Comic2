@@ -32,7 +32,35 @@ export interface ComicVoicePrefs {
    * (components/comicstudio/mobile/feedback.ts). Absent reads as on.
    */
   haptics?: boolean;
+  /**
+   * fn-coach: the first-comic coach (docs/features/first-comic-coach.md): the one-time tips already seen, by id, and
+   * Skip (`off`: no trail line and no tips until the in-studio guide turns it back on). Absent reads as on, none seen.
+   */
+  coach?: ComicCoachPrefs;
 }
+
+/** The coach's tips (components/comicstudio/guide/guideModel.ts COACH_TIPS holds their words and order). */
+export const COACH_TIP_IDS = ['first_page', 'first_balloon', 'first_read', 'first_publish'] as const;
+export type CoachTipId = (typeof COACH_TIP_IDS)[number];
+
+export interface ComicCoachPrefs {
+  seen?: CoachTipId[];
+  off?: true;
+}
+
+const isCoachTipId = (v: unknown): v is CoachTipId => typeof v === 'string' && (COACH_TIP_IDS as readonly string[]).includes(v);
+
+/** Only known tip ids, once each, in COACH_TIP_IDS order; `off` only as a literal true. Empty = undefined. */
+const normalizeCoach = (raw: unknown): ComicCoachPrefs | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const v = raw as Record<string, unknown>;
+  const listed = Array.isArray(v.seen) ? v.seen.filter(isCoachTipId) : [];
+  const seen = COACH_TIP_IDS.filter((id) => listed.includes(id));
+  const out: ComicCoachPrefs = {};
+  if (seen.length) out.seen = seen;
+  if (v.off === true) out.off = true;
+  return Object.keys(out).length ? out : undefined;
+};
 
 /** Fired on window when a preference changes on this page (cloudSync pushes it; open studios re-read it). */
 export const COMIC_VOICE_PREFS_CHANGED = 'dreamstream:comic-voice-prefs:changed';
@@ -50,7 +78,26 @@ export const normalizeComicVoicePrefs = (raw: unknown): ComicVoicePrefs => {
   if (typeof v.typingHelp === 'boolean') out.typingHelp = v.typingHelp;
   if (typeof v.fingerUndo === 'boolean') out.fingerUndo = v.fingerUndo;
   if (typeof v.haptics === 'boolean') out.haptics = v.haptics;
+  const coach = normalizeCoach(v.coach);
+  if (coach) out.coach = coach;
   return out;
+};
+
+/**
+ * Two copies of the preferences made one (cloudSync's sign-in merge): the account's copy wins field by field and a field
+ * only this device has fills the gap, except the coach's seen tips, which are the union of both (a tip seen on any device
+ * stays seen). Skip (`off`) follows the account's copy like every other field.
+ */
+export const mergeComicVoicePrefs = (local: unknown, cloud: unknown): ComicVoicePrefs => {
+  const l = normalizeComicVoicePrefs(local);
+  const c = normalizeComicVoicePrefs(cloud);
+  const merged: ComicVoicePrefs = { ...l, ...c };
+  const seen = COACH_TIP_IDS.filter((id) => !!l.coach?.seen?.includes(id) || !!c.coach?.seen?.includes(id));
+  const off = c.coach ? c.coach.off : l.coach?.off;
+  const coach = normalizeCoach({ seen, off });
+  if (coach) merged.coach = coach;
+  else delete merged.coach;
+  return merged;
 };
 
 const EMPTY: ComicVoicePrefs = Object.freeze({}) as ComicVoicePrefs;
@@ -132,6 +179,17 @@ const write = (userId: string | null | undefined, prefs: ComicVoicePrefs): void 
 /** Change some of this account's preferences (the rest stay). */
 export const setComicVoicePrefs = (userId: string | null | undefined, patch: ComicVoicePrefs): void => {
   write(userId, { ...loadComicVoicePrefs(userId), ...normalizeComicVoicePrefs(patch) });
+};
+
+/**
+ * The first-comic coach's own field, replaced whole (fn-coach): a tip seen, Skip, or the guide's "Show the tips again"
+ * (`{}` or undefined clears it, which setComicVoicePrefs's merge cannot do). The other preferences stay.
+ */
+export const setComicCoachPrefs = (userId: string | null | undefined, coach: ComicCoachPrefs | undefined): void => {
+  const rest = { ...loadComicVoicePrefs(userId) };
+  delete rest.coach;
+  const next = normalizeCoach(coach);
+  write(userId, next ? { ...rest, coach: next } : rest);
 };
 
 /** Replace them all (cloudSync applying the account's copy). */

@@ -67,6 +67,11 @@ export interface ComicSidePanelProps {
   comic?: PanelCurrentComic;
   /** Section 2: the comic's own (ComicSection), built by the studio for this mode. */
   comicSection?: React.ReactNode;
+  /**
+   * Inside a comic: the Studio guide opens there (fn-coach, the in-studio guide), instead of the landing page's tour,
+   * which every other place still links to.
+   */
+  onGuide?: () => void;
   /** The slim rail. */
   compact?: boolean;
   /**
@@ -95,7 +100,7 @@ interface Destination {
 
 const HERE: Readonly<Record<Exclude<PanelPlace, 'all'>, string>> = { comic: 'Untitled comic', new: 'New comic', images: 'Images' };
 
-export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, compact = false, hereInBreadcrumb = false, id = PANEL_ID, className }: ComicSidePanelProps) {
+export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, onGuide, compact = false, hereInBreadcrumb = false, id = PANEL_ID, className }: ComicSidePanelProps) {
   const disabled = links?.disabled;
   const myComics = onMyComics ?? links?.onAllComics;
   const onList = place === 'all';
@@ -124,7 +129,9 @@ export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, 
     links.onImages && { key: 'images', label: 'Images', icon: <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />, onClick: links.onImages, current: place === 'images', rail: true },
     links.onChat && { key: 'chat', label: 'Chat', icon: <MessageCircle className="h-4 w-4 shrink-0" aria-hidden />, onClick: links.onChat, rail: true },
     { key: 'library', label: 'Library', icon: <BookOpen className="h-4 w-4 shrink-0" aria-hidden />, onClick: links.onLibrary, rail: true },
-    { key: 'guide', label: 'Studio guide', icon: <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />, href: '/?tour=1' },
+    place === 'comic' && onGuide
+      ? { key: 'guide', label: 'Studio guide', icon: <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />, onClick: onGuide }
+      : { key: 'guide', label: 'Studio guide', icon: <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />, href: '/?tour=1' },
     { key: 'report', label: 'Report a problem', icon: <Bug className="h-4 w-4 shrink-0" aria-hidden />, onClick: report }
   ] as Array<Destination | undefined>).filter((d): d is Destination => !!d);
 

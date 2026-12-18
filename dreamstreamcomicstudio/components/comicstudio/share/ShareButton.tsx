@@ -152,7 +152,8 @@ export const ShareButton: React.FC<ShareButtonProps> = ({ studio, target, compac
       {/* On a narrow phone header Share sits in ⋯ (mobile/shell/headerFit.ts): the slot keeps only the sheet, which the ⋯
           row opens. The sheet stays the same element either way, so a turn of the phone never closes it. */}
       {!inMenu && (
-        <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={label} title={label} className={buttonCls(compact)}>
+        // data-coach-anchor: the first-comic coach's Share tip points here (guide/guideModel.ts ANCHOR_SELECTOR).
+        <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={label} title={label} className={buttonCls(compact)} data-coach-anchor="share">
           <Share2 className="h-[18px] w-[18px]" aria-hidden />
           {!compact && <span className="hidden md:inline">Share</span>}
           {dot && <span aria-hidden className={cx('absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', dot)} />}

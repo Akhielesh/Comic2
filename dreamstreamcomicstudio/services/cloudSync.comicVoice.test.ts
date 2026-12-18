@@ -30,7 +30,7 @@ vi.mock('./apiClient', () => {
 
 import { reconcileOnLogin } from './cloudSync';
 import { setLocalOwner } from './localOwner';
-import { loadComicVoicePrefs, setComicVoicePrefs } from './comicVoicePrefs';
+import { loadComicVoicePrefs, mergeComicVoicePrefs, normalizeComicVoicePrefs, setComicCoachPrefs, setComicVoicePrefs } from './comicVoicePrefs';
 
 const A = '22222222-2222-4222-8222-222222222222';
 const cloudWith = (studios?: Record<string, unknown>) => ({ version: 2, keys: [], settings: {}, modelKeys: {}, imageModelId: null, ...(studios ? { studios } : {}) });
@@ -74,5 +74,33 @@ describe('cloud sync: how the Director talks', () => {
     net.cloud = cloudWith({ comic: { voice: 'young', startSimple: 'yes', hack: '<script>' } });
     expect(await reconcileOnLogin(A)).toBe('synced');
     expect(loadComicVoicePrefs(A)).toEqual({ voice: 'balanced' });
+  });
+});
+
+describe('cloud sync: the first-comic coach (fn-coach)', () => {
+  it('a tip seen on either device stays seen; Skip follows the account’s copy', async () => {
+    setComicCoachPrefs(A, { seen: ['first_read'], off: true });
+    setComicVoicePrefs(A, { voice: 'simple' });
+    net.cloud = cloudWith({ comic: { voice: 'auto', coach: { seen: ['first_page'] } } });
+    expect(await reconcileOnLogin(A)).toBe('synced');
+    expect(loadComicVoicePrefs(A)).toEqual({ voice: 'auto', coach: { seen: ['first_page', 'first_read'] } });
+    expect(lastPushedComic()).toEqual({ voice: 'auto', coach: { seen: ['first_page', 'first_read'] } });
+  });
+
+  it('a device that skipped keeps it when the account has no coach of its own yet', () => {
+    expect(mergeComicVoicePrefs({ coach: { off: true } }, { voice: 'balanced' })).toEqual({ voice: 'balanced', coach: { off: true } });
+    expect(mergeComicVoicePrefs({}, {})).toEqual({});
+  });
+
+  it('keeps only known tips, once each, in order, and Skip only as a literal true', () => {
+    expect(normalizeComicVoicePrefs({ coach: { seen: ['first_publish', 'nope', 'first_page', 'first_page'], off: 'yes' } })).toEqual({ coach: { seen: ['first_page', 'first_publish'] } });
+    expect(normalizeComicVoicePrefs({ coach: { seen: [] } })).toEqual({});
+  });
+
+  it('the guide’s Show the tips again clears the coach and leaves the other choices alone', () => {
+    setComicVoicePrefs(A, { voice: 'detailed', haptics: false });
+    setComicCoachPrefs(A, { seen: ['first_page'], off: true });
+    setComicCoachPrefs(A, undefined);
+    expect(loadComicVoicePrefs(A)).toEqual({ voice: 'detailed', haptics: false });
   });
 });

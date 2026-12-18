@@ -104,6 +104,10 @@ import { keyBalanceInHeader } from './usage/KeyBalanceSlot';
 import { getLastAllowanceStatus, showsUsageMeter, subscribeAllowanceStatus } from '../../services/usageAllowance';
 import { openShareSheet, shareStatus } from './share/ShareButton';
 import { ComicSidePanel, PANEL_ID, PANEL_LABEL, type ComicPanelLinks } from './panel/ComicSidePanel';
+import { CoachLine } from './guide/CoachLine';
+import { StudioGuideSheet } from './guide/StudioGuideSheet';
+import { useCoach } from './guide/useCoach';
+import { useVoice } from './voice/useVoice';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
 import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
@@ -1323,6 +1327,18 @@ export const ComicStudioShell: React.FC<
     if (before && before.id === comicId && !before.open && approvalWaiting) feel('needs-you', chatDot.current);
   }, [comicId, approvalWaiting]);
 
+  // The first-comic coach (fn-coach, first-comic-coach.md): the trail line, the tip due now and the guide inside the comic.
+  const { voice: coachVoice } = useVoice({ caps: studio.caps, doc });
+  const coach = useCoach({
+    caps: studio.caps,
+    doc,
+    facts,
+    voice: coachVoice,
+    editorPageId: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
+    readerOpen
+  });
+  const [guideOpen, setGuideOpen] = useState(false);
+
   if (!doc) {
     if (studio.loadError) {
       return <FatalError message={studio.loadError} onRetry={() => void studio.refresh()} onBack={onBack} retrying={studio.refreshing} />;
@@ -1405,6 +1421,8 @@ export const ComicStudioShell: React.FC<
       <ComicSidePanel
         id={id}
         place="comic"
+        // The Studio guide opens inside the comic (fn-coach), never leaving it for the landing page's tour.
+        onGuide={closing(() => setGuideOpen(true))}
         compact={compact}
         // The header's breadcrumb is the document's one current page.
         hereInBreadcrumb
@@ -1581,6 +1599,16 @@ export const ComicStudioShell: React.FC<
       />
       <HeaderBanners studio={studio} compact={headerVariantFor(ff) !== 'regular'} />
       {!phone && stageStrip}
+      <CoachLine
+        step={coach.step}
+        sentence={coach.sentence}
+        tip={coach.tip}
+        voice={coachVoice}
+        phone={phone}
+        reducedMotion={ff.reducedMotion}
+        onSkip={coach.skip}
+        onDismissTip={coach.dismissTip}
+      />
 
       <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip">
         {railDocked && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
@@ -1611,6 +1639,15 @@ export const ComicStudioShell: React.FC<
           <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} studio={studio} />
         </div>
       </AdaptiveSheet>
+
+      <StudioGuideSheet
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        facts={facts}
+        voice={coachVoice}
+        onGo={goToStage}
+        coach={coach.firstComic ? coach : null}
+      />
 
       {phone && (
         <DirectorSheet
