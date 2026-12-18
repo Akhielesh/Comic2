@@ -174,10 +174,12 @@ import {
   writeStoredQueue,
   type DrainRequest,
   type QueueAddRefusal,
+  type QueueEventHold,
   type QueueHold,
   type QueueHoldInput,
   type QueuedNote
 } from './messageQueue';
+import { useConnectivity } from '../ds/useOnline';
 import { composeInStudio } from './conversation/composerBus';
 import { unlockSpeech } from '../../services/speech';
 // --- coming back (RES-1) ---
@@ -215,12 +217,13 @@ try {
  * pass to holdReason, so they cannot drift (SETTLE-UI #3). It carries this tab's pending message: a 'sending' one passes
  * the question it follows, so Up next never says "Answer the question above first" while that answer is on its way.
  */
-export const queueHoldInputOf = (s: StudioState): QueueHoldInput => ({
+export const queueHoldInputOf = (s: StudioState, offline = false): QueueHoldInput => ({
   doc: s.doc,
   held: queueOf(s).held,
   planning: isPlanning(s),
   failed: s.pendingMessage?.status === 'failed',
-  pending: s.pendingMessage
+  pending: s.pendingMessage,
+  ...(offline ? { offline: true } : {})
 });
 
 // Back-compat re-exports (consumers and tests import these from './useStudio').
@@ -360,6 +363,9 @@ export const STEER_GOES_NEXT_COPY = {
  * says why the words moved there instead of going.
  */
 export const BUSY_REFUSED_COPY = 'The director is still working on your last message, so this one is waiting in the message box. Send it when it finishes.';
+
+/** Send now / Add to this while the device is offline (ag-queue): the note goes first, by itself, once it is back. */
+export const OFFLINE_GOES_FIRST_COPY = 'You’re offline — it goes first when you’re back online.';
 
 /** Don't auto-switch the board tab within this long of the user picking one. */
 export const MANUAL_TAB_HOLD_MS = 20_000;
@@ -615,6 +621,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
    * also go as a new message.
    */
   const steeringRef = useRef(new Set<string>());
+  /**
+   * The device says it is offline (components/ds/useOnline.ts, reason 'offline': the browser's own signal, never a
+   * sleeping or unreachable server). Up next waits instead of draining into a failure, and a note typed meanwhile joins
+   * it; the store's `online` event lets the drain run again (no timer, nothing reads /api for it).
+   */
+  const offline = useConnectivity().reason === 'offline';
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
   // --- live turns (liveturn LT-2) ---
   const { user } = useAuth();
   const accountId = (user?.id ?? '').toLowerCase();
@@ -1557,14 +1571,16 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       // message holds them, so "Try again" (which comes back through here) goes before them.
       const q = queueOf(s);
       const locked = !!messageInFlightRef.current || isTurnLocked(s);
+      const offlineNow = offlineRef.current;
       const drainsNext =
-        q.notes.length > 0 && (q.express !== null || q.force || q.held === 'elsewhere' || !holdReason(queueHoldInputOf(s)));
+        q.notes.length > 0 && (q.express !== null || q.force || q.held === 'elsewhere' || !holdReason(queueHoldInputOf(s, offlineNow)));
       // A message that can wait in Up next: no inline files (photos travel as uploaded inbox paths), no card answer.
       const note: QueuedNote | null =
         files.length || card ? null : { id: localId('note'), text: clean, ...(inbox.length ? { inboxPaths: inbox } : {}), ...(targets ? { attachmentTargets: targets } : {}), ...(focus ? { focus } : {}), at: Date.now() };
       // An options-card answer belongs to the question on screen: on a free turn it goes now, even while notes wait to
-      // drain. Only a locked turn refuses it (the server would answer BUSY).
-      if (locked || (drainsNext && !card)) {
+      // drain. Only a locked turn refuses it (the server would answer BUSY). Offline, a note waits in Up next for the
+      // network (ag-queue) instead of failing; a card answer or inline files go as before (their failure says so).
+      if (locked || (drainsNext && !card) || (offlineNow && note)) {
         if (!note) {
           say({ kind: 'info', text: QUEUE_REFUSAL_COPY[card ? 'card' : 'inline'] });
           return 'refused';
@@ -2240,13 +2256,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   // The creator's last message failed before the server took it: the drain must not put a new message in its place.
   const pendingFailed = state.pendingMessage?.status === 'failed';
   // What the Up next block says. While a director turn runs only an event hold (Stop, BUSY, a reload) applies; a
-  // question, a gate or a failed message is judged once the turn is free.
+  // question, a gate or a failed message is judged once the turn is free. Offline says so at once, turn or not.
   const queueHold: QueueHold | null =
     !queueOn || !queueNotes.length
       ? null
-      : messageBusy
+      : messageBusy && !offline
         ? queueState.held
-        : holdReason(queueHoldInputOf(state));
+        : holdReason(queueHoldInputOf(state, offline));
   const hasBase = !!state.base;
   /** "Send now" joins the running turn (steering on and a steer call wired) instead of stopping it. */
   const queueSteers = queueOn && steerOn(caps) && !!(deps.steerStudio ?? DEFAULT_STEER);
@@ -2255,9 +2271,10 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
   // Drain: the turn is free and nothing holds the queue → the first batch goes as ONE message (D1). "Send anyway"
   // passes a question, a gate or a failed message once (its words go back to the message box); "Send now" (D2, after
-  // the Stop) sends its one note whatever holds.
+  // the Stop) sends its one note whatever holds. Offline nothing goes, Send now included: the device coming back runs
+  // this again (`offline` is a dependency), so the notes go then, in order.
   useEffect(() => {
-    if (!queueOn || !hasBase || turnLocked || messageInFlightRef.current || switching) return;
+    if (!queueOn || !hasBase || turnLocked || messageInFlightRef.current || switching || offline) return;
     const q = queueOf(stateRef.current);
     if (!q.notes.length) {
       // A Stop pressed with nothing waiting holds only what is typed while it stops: once that turn is over, it ends.
@@ -2273,10 +2290,10 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       sendQueued([express]);
       return;
     }
-    const hold = holdReason(queueHoldInputOf(stateRef.current));
+    const hold = holdReason(queueHoldInputOf(stateRef.current, offline));
     if (hold && !(q.force && (hold === 'question' || hold === 'gate' || hold === 'failed'))) return;
     sendQueued(batchesForDrain(ready)[0] ?? []);
-  }, [queueOn, hasBase, turnLocked, queueState, state.doc, pendingFailed, switching, sendQueued, steerSettled]);
+  }, [queueOn, hasBase, turnLocked, queueState, state.doc, pendingFailed, switching, sendQueued, steerSettled, offline]);
 
   // BUSY from another tab or device: try again a few times, spaced out (bounded — never an idle timer), then wait
   // for "Try again".
@@ -2299,6 +2316,25 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const moveQueued = useCallback((id: string, dir: -1 | 1) => dispatch({ type: 'queue_move', id, dir: dir < 0 ? -1 : 1 }), []);
   const moveQueuedTo = useCallback((id: string, index: number) => dispatch({ type: 'queue_move_to', id, index }), []);
   const removeQueued = useCallback((id: string) => dispatch({ type: 'queue_remove', id }), []);
+  /**
+   * Undo of a removal (the Up next toast, ag-queue): the note goes back where it was. A Stop or reload hold that ended
+   * because the removed note was the last one comes back with it, so an Undo never sends a note the person held.
+   */
+  const restoreQueued = useCallback(
+    (note: QueuedNote, index: number, held?: QueueEventHold | null) => {
+      const q = queueOf(stateRef.current);
+      if (!note || typeof note.id !== 'string' || q.notes.some((n) => n.id === note.id)) return;
+      const added = addToQueue(q.notes, note);
+      if (!added.added) {
+        say({ kind: 'info', text: QUEUE_REFUSAL_COPY[added.reason ?? 'full'] });
+        return;
+      }
+      dispatch({ type: 'queue_add', note });
+      dispatch({ type: 'queue_move_to', id: note.id, index: Math.max(0, Math.floor(index) || 0) });
+      if ((held === 'stopped' || held === 'restored') && !q.held) dispatch({ type: 'queue_hold', held });
+    },
+    [say]
+  );
   const clearQueue = useCallback(() => dispatch({ type: 'queue_clear' }), []);
   /** "Send anyway" / "Send" / "Try again": the hold lifts and the queue drains as soon as the turn is free. */
   const releaseQueue = useCallback(() => dispatch({ type: 'queue_release' }), []);
@@ -2319,6 +2355,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const s = stateRef.current;
       const note = queueOf(s).notes.find((n) => n.id === id);
       if (!note || !s.base) return 'refused';
+      // Offline nothing can go or join the turn, and a steer that fails must not stop the director (D2): the note goes
+      // first, by itself, once the device is back (the drain waits for it).
+      if (offlineRef.current) {
+        dispatch({ type: 'queue_express', id });
+        say({ kind: 'info', text: OFFLINE_GOES_FIRST_COPY });
+        return 'queued';
+      }
       if (!messageInFlightRef.current && !isTurnLocked(s)) {
         sendQueued([note]);
         return 'sent';
@@ -2466,6 +2509,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             moveQueued,
             moveQueuedTo,
             removeQueued,
+            restoreQueued,
             clearQueue,
             releaseQueue,
             sendNow
@@ -2542,6 +2586,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       moveQueued,
       moveQueuedTo,
       removeQueued,
+      restoreQueued,
       clearQueue,
       releaseQueue,
       sendNow

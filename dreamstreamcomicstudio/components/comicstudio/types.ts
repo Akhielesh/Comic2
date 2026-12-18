@@ -14,7 +14,7 @@ import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { AttachmentTarget, StudioFocus } from '../../shared/comic/events';
 import type { StudioCaps, StudioMode } from '../../shared/comic/capabilities';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
-import type { QueuedNote, QueueHold } from './messageQueue';
+import type { QueueEventHold, QueuedNote, QueueHold } from './messageQueue';
 
 export type { StudioTab };
 /** Alias kept for existing imports (contract §1: `BoardTab = StudioTab`). */
@@ -362,6 +362,11 @@ export interface StudioController {
   /** Move a queued note to a position (drag and drop). */
   moveQueuedTo?(id: string, index: number): void;
   removeQueued?(id: string): void;
+  /**
+   * Undo a removal (ag-queue): put the note back at `index`. `held` is the Stop or reload hold Up next had when the note
+   * left, so an Undo of its last note never sends what the person held.
+   */
+  restoreQueued?(note: QueuedNote, index: number, held?: QueueEventHold | null): void;
   /** Remove every queued note. */
   clearQueue?(): void;
   /** "Send anyway" / "Send" / "Try again": lift the hold; the queue drains as soon as the turn is free. */

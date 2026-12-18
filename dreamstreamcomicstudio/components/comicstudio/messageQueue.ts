@@ -6,8 +6,9 @@
 // pasted-script threshold), in order. The queue holds instead of draining while
 // the last reply asks something (an unanswered options or conflict card), while a spend gate is open, after Stop,
 // while a `plan_pages` action holds the turn lock, after a reload (never auto-sent), after the server said BUSY
-// (another tab or device), and while the creator's last message failed before the server took it (the drain must
-// never replace that failed bubble: its words would be lost). Every hold has visible copy (`holdLine`). useStudio owns the state (studioReducer's queue
+// (another tab or device), while the creator's last message failed before the server took it (the drain must
+// never replace that failed bubble: its words would be lost), and while the device is offline (ag-queue: the notes wait
+// for the network instead of draining into a failure). Every hold has visible copy (`holdLine`). useStudio owns the state (studioReducer's queue
 // slice) and the drain; QueuedMessages renders it.
 //
 // The queue is saved per project in sessionStorage. Every read and write sits in try/catch: a private window or a
@@ -60,9 +61,10 @@ export interface QueuedNote {
 export type QueueEventHold = 'stopped' | 'restored' | 'elsewhere';
 /**
  * Why the queue is not draining on its own right now. 'failed': the creator's last message did not go (a failed
- * bubble with Try again is showing); draining would put a new message in its place and lose its words.
+ * bubble with Try again is showing); draining would put a new message in its place and lose its words. 'offline': the
+ * device says it has no network (never a sleeping or unreachable server): the notes go when it is back.
  */
-export type QueueHold = QueueEventHold | 'failed' | 'plan_pages' | 'gate' | 'question';
+export type QueueHold = QueueEventHold | 'offline' | 'failed' | 'plan_pages' | 'gate' | 'question';
 
 export type QueueAddRefusal = 'empty' | 'full' | 'too_long' | 'too_many_photos';
 export interface QueueAddResult {
@@ -257,11 +259,14 @@ export interface QueueHoldInput {
   failed?: boolean;
   /** This tab's message on its way (studio.pendingMessage): a sending one passes the question it follows. */
   pending?: SettlePending | null;
+  /** The device is offline (components/ds/useOnline.ts reason 'offline'): nothing can go until it is back. */
+  offline?: boolean;
 }
 
 /** Why the queue waits instead of draining, most binding first; null = it drains as soon as the turn is free. */
 export const holdReason = (input: QueueHoldInput): QueueHold | null => {
   if (input.held === 'stopped' || input.held === 'restored') return input.held;
+  if (input.offline) return 'offline';
   if (input.failed) return 'failed';
   if (input.planning) return 'plan_pages';
   if (input.held === 'elsewhere') return 'elsewhere';
@@ -285,6 +290,8 @@ export const holdLine = (hold: QueueHold | null, count: number, opts: { retriesL
       return { text: 'Your last message didn’t go. Try again or dismiss it first, or', action: 'send_anyway' };
     case 'plan_pages':
       return { text: 'Planning the pages — these go once the plan is in.' };
+    case 'offline':
+      return { text: 'You’re offline. These go when you’re back online.' };
     case 'elsewhere':
       return opts.retriesLeft === false
         ? { text: 'Still busy in another tab or on another device.', action: 'retry', clear: true }

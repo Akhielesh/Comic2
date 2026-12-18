@@ -277,6 +277,18 @@ describe('holdReason', () => {
     expect(holdLine('elsewhere', 1).text).toMatch(/another tab/);
     expect(holdLine('elsewhere', 1, { retriesLeft: false })).toMatchObject({ text: 'Still busy in another tab or on another device.', action: 'retry' });
     expect(holdLine('plan_pages', 3).text).toMatch(/Planning the pages/);
+    // Offline: the words say when they go; nothing to tap (it goes by itself once the device is back).
+    expect(holdLine('offline', 2)).toEqual({ text: 'You’re offline. These go when you’re back online.' });
+  });
+
+  it('holds while the device is offline (ag-queue): after Stop and a reload, before everything else', () => {
+    expect(holdReason({ doc: withConversation([]), offline: true })).toBe('offline');
+    // Nothing can go offline, so it outranks a failed message, a plan, BUSY, a gate and a question.
+    expect(holdReason({ doc: withConversation([question]), offline: true, failed: true, planning: true, held: 'elsewhere' })).toBe('offline');
+    // Stop and a reload still need the person's tap, whatever the network says.
+    expect(holdReason({ doc: withConversation([]), offline: true, held: 'stopped' })).toBe('stopped');
+    expect(holdReason({ doc: withConversation([]), offline: true, held: 'restored' })).toBe('restored');
+    expect(holdReason({ doc: withConversation([]), offline: false })).toBeNull();
   });
 });
 

@@ -26,10 +26,11 @@ vi.mock('./studioApi', async (importOriginal) => {
 });
 
 import { StudioApiError } from './studioApi';
-import { BUSY_REFUSED_COPY, STEER_GOES_NEXT_COPY, queueHoldInputOf, useStudio, type UseStudioDeps } from './useStudio';
+import { BUSY_REFUSED_COPY, OFFLINE_GOES_FIRST_COPY, STEER_GOES_NEXT_COPY, queueHoldInputOf, useStudio, type UseStudioDeps } from './useStudio';
 import { initialStudioState, type PendingUserMessage, type StudioState } from './studioReducer';
 import { holdReason } from './messageQueue';
 import { STEER_LIMITS } from '../../shared/comic/events';
+import { __resetOnlineStore } from '../ds/useOnline';
 
 interface FakeStream {
   req: StreamRequest;
@@ -853,5 +854,123 @@ describe('Send now', () => {
     expect(outcome).toBe('sent');
     expect(messages()).toHaveLength(1);
     expect(api.cancelStudio).not.toHaveBeenCalled();
+  });
+});
+
+describe('offline (ag-queue): Up next waits for the network instead of draining into a failure', () => {
+  const setOnline = (online: boolean) =>
+    act(() => {
+      Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });
+      window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+    });
+  afterEach(() => {
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => true });
+    __resetOnlineStore();
+  });
+
+  it('nothing drains while offline, a note typed meanwhile joins Up next, and back online they go once, in order', async () => {
+    const { result } = await setup();
+    act(() => void result.current.send('draw the rooftop'));
+    const s1 = lastStream();
+    await act(async () => void (await result.current.send('make it rain')));
+    setOnline(false);
+    reply(s1, 'Drawing the rooftop.');
+    await close(s1);
+    // The turn is free, but the device is offline: the note waits and says why.
+    expect(messages()).toHaveLength(1);
+    expect(result.current.queueHold).toBe('offline');
+    // A message typed now waits behind it instead of failing (the box clears: it was queued).
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.send('add a cat');
+    });
+    expect(outcome).toBe('queued');
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['make it rain', 'add a cat']);
+    expect(messages()).toHaveLength(1);
+    // Back online: one combined message, nothing on a timer.
+    setOnline(true);
+    await waitFor(() => expect(messages()).toHaveLength(2));
+    expect(lastStream().req).toEqual({ kind: 'message', text: `${QUEUE_PREFIX}\n1. make it rain\n2. add a cat` });
+    expect(result.current.queue).toEqual([]);
+  });
+
+  it('an options-card answer offline is not queued (it goes and its failure says so), as before', async () => {
+    const { result } = await setup();
+    setOnline(false);
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.send('Moody', { card: { id: 'card_mood', choiceIds: ['m1'] } });
+    });
+    expect(outcome).toBe('sent');
+    expect(result.current.queue).toEqual([]);
+  });
+
+  it('Send now offline neither steers nor stops the Director: the note goes first once the device is back', async () => {
+    const steerStudio = vi.fn(async () => ({ ok: true as const, msgId: 'msg_steer' }));
+    const { result } = await setup(STEER_ON, { steerStudio });
+    act(() => void result.current.send('go'));
+    const s1 = lastStream();
+    await act(async () => void (await result.current.send('one')));
+    await act(async () => void (await result.current.send('two')));
+    setOnline(false);
+    const two = result.current.queue![1].id;
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.sendNow!(two);
+    });
+    expect(outcome).toBe('queued');
+    expect(steerStudio).not.toHaveBeenCalled();
+    expect(api.cancelStudio).not.toHaveBeenCalled();
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['two', 'one']);
+    expect(result.current.queueSendingNow).toBe(two);
+    expect(result.current.notice?.text).toBe(OFFLINE_GOES_FIRST_COPY);
+    reply(s1, 'Done.');
+    await close(s1);
+    expect(messages()).toHaveLength(1);
+    setOnline(true);
+    await waitFor(() => expect(messages()).toHaveLength(2));
+    expect(textOf(lastStream())).toBe(`${QUEUE_PREFIX} two`);
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['one']);
+  });
+
+  it('the hold input carries the device being offline to every queue site', () => {
+    const s = { ...initialStudioState(), queue: { notes: [{ id: 'n1', text: 'x', at: 1 }], held: null, express: null, force: false, busyRetries: 0 } } as StudioState;
+    expect(holdReason(queueHoldInputOf(s))).toBeNull();
+    expect(holdReason(queueHoldInputOf(s, true))).toBe('offline');
+  });
+});
+
+describe('Undo of a removed note (ag-queue)', () => {
+  it('puts the note back where it was', async () => {
+    const { result } = await setup();
+    act(() => void result.current.send('go'));
+    for (const t of ['one', 'two', 'three']) await act(async () => void (await result.current.send(t)));
+    const two = result.current.queue![1];
+    act(() => result.current.removeQueued!(two.id));
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['one', 'three']);
+    act(() => result.current.restoreQueued!(two, 1, null));
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['one', 'two', 'three']);
+    // Twice is once.
+    act(() => result.current.restoreQueued!(two, 1, null));
+    expect(result.current.queue).toHaveLength(3);
+  });
+
+  it('after Stop, Undo of the last waiting note keeps the hold: it never sends what the person held', async () => {
+    const { result } = await setup();
+    act(() => void result.current.send('go'));
+    const s1 = lastStream();
+    await act(async () => void (await result.current.send('make it rain')));
+    await act(async () => result.current.cancel());
+    reply(s1, 'Stopped.');
+    await close(s1);
+    expect(result.current.queueHold).toBe('stopped');
+    const note = result.current.queue![0];
+    act(() => result.current.removeQueued!(note.id));
+    expect(result.current.queue).toEqual([]);
+    act(() => result.current.restoreQueued!(note, 0, 'stopped'));
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['make it rain']);
+    expect(result.current.queueHold).toBe('stopped');
+    await act(async () => undefined);
+    expect(messages()).toHaveLength(1);
   });
 });
