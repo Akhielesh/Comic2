@@ -15,7 +15,7 @@ This is the composer's G20 rule ("Never lose a draft") as built. It covers the C
   | Surface | Box | Id |
   |---|---|---|
   | `director` | Comic Studio's docked message box | the comic |
-  | `director-ask` | the phone Board's "Ask the Director" sheet (its own upload pipeline, so its own draft) | the comic |
+  | `director-ask` | the phone Board's "Ask the Director" sheet, opened from the Director Dock (its own upload pipeline, so its own draft) | the comic |
   | `director-answer` | an options card's "Or type your own answer…" | `comicId:cardId` |
   | `chat` | Chat's composer | the chat |
   | `assistant` | the floating assistant's question box | `thread` |

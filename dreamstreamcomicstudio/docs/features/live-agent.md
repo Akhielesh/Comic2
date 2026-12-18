@@ -1113,6 +1113,11 @@ the note back where it was (`StudioController.restoreQueued`; after a Stop the U
 sends what the person held). Targets are 44 px on touch; a swipe's removal and the Undo are felt through `feel()`
 (`commit`, `undo`). The phone ask sheet keeps the plain list (`variant="inline"`).
 
+**On the phone's Board (dr-dock):** the Director Dock above the tab bar says the chat's live line word for word while
+the Director works (the same `activityLineLabel` the ActivityLine reads), "Waiting for your OK" while an approval
+waits (no price, no colour, no Approve on the dock), and "Up next · N" while notes wait; a tap opens the ask sheet
+with this Up next under its box ([`director-dock.md`](director-dock.md)).
+
 **Tablets and split views:** Up next sits under the activity line as the full list (`data-up-next`), so the line that
 says what the Director is doing stays the first thing in view.
 
