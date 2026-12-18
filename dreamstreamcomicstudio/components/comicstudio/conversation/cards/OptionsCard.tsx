@@ -436,7 +436,9 @@ const tileRowOf = (layout: OptionLayout, count: number): { row: string; fit: boo
 
 // ── A text option ────────────────────────────────────────────────────────────
 
-const TextOption: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { choice: OptionChoice; on: boolean; faded?: boolean }> = ({ choice: c, on, faded, className, ...rest }) => {
+/** One text option (KID-2's recipe): its label, what picking it means in muted ink, and "Recommended" as a word. Also the
+ *  conflict card's Keep mine / Use the Director's (ag-queue), each with its whole version as the line under it. */
+export const TextOption: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { choice: OptionChoice; on: boolean; faded?: boolean }> = ({ choice: c, on, faded, className, ...rest }) => {
   const line = lineOf(c);
   return (
     <button
