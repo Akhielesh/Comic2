@@ -8,7 +8,7 @@
 // the story, the cast or anyone's name. Not offered to young creators (owner decision 6). Pure and server-safe.
 
 import type { ComicDoc } from './doc.js';
-import { languageSpec } from './languages.js';
+import { languageName } from '../appLanguage.js';
 
 export const CREATOR_PREFS_PRODUCT = 'comic_studio';
 export const CREATOR_PREF_KINDS = ['style', 'preference'] as const;
@@ -47,7 +47,7 @@ export function creatorPreferenceItems(doc: Pick<ComicDoc, 'style' | 'format'> |
       f.readingDirection === 'rtl' ? 'read right to left' : 'read left to right',
       COLOR_WORDS[f.colorMode] ?? '',
       f.lettering === 'in_art' ? 'lettering painted in' : 'lettering on top',
-      `lettered in ${languageSpec(f.language)?.english ?? 'English'}`
+      `lettered in ${languageName(f.language || 'en')}`
     ].filter(Boolean);
     out.push({ kind: 'preference', content: `Comic format: ${parts.join(' · ')}` });
   }

@@ -57,6 +57,7 @@ import { PLATFORM_MARKUP, TIER_PRESETS, getImageModel, resolveImageJob } from '.
 import { deriveLock } from '../../shared/comic/modelLock';
 import { historyEnabled, youngCreatorOf, type StudioCaps } from '../../shared/comic/capabilities';
 import { youngPersonIn } from '../../shared/comic/voiceDoc';
+import { RememberDefaults } from './creatorDefaults';
 import { CountUp } from '../studio/kit/streamMotion';
 import { Skeleton } from '../studio/kit/Shimmer';
 import { CANVAS_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_CONTROL, STATUS_DOT, TONE_CHIP, TRANSITION } from '../chat/studioDesign';
@@ -869,7 +870,9 @@ export const SettingsPanel: React.FC<{
   byok?: boolean;
   /** The studio (a handmade book's "Remove the photos of the book" runs its free action). */
   studio?: ComicStudioController;
-}> = ({ doc, patch, caps, byok, studio }) => {
+  /** dr-chatlink: the signed-in account, so "Remember for my next comics" refreshes New comic's line. */
+  accountId?: string;
+}> = ({ doc, patch, caps, byok, studio, accountId }) => {
   const settings = doc.settings;
   const ctx = useCostContext({ byok, caps });
   const cost = useMemo(() => costFormat(ctx), [ctx]);
@@ -999,6 +1002,14 @@ export const SettingsPanel: React.FC<{
         <AppearanceSegmented paper />
         <p className="mt-1.5 text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Light, Dark or Paper for Comic Studio in this browser.</p>
       </section>
+
+      {/* dr-chatlink: never offered to a young creator (owner decision 6), by account or by an age said in this comic. */}
+      {!youngPersonIn(young, doc) && (
+        <section>
+          <SectionLabel>For my next comics</SectionLabel>
+          <RememberDefaults doc={doc} accountId={accountId} />
+        </section>
+      )}
 
       {doc.handmade && studio && <RemovePhotos studio={studio} />}
     </div>
@@ -1617,7 +1628,7 @@ export const ComicStudioShell: React.FC<
         sideWidth={420}
       >
         <div className="px-5 py-5">
-          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} studio={studio} />
+          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} studio={studio} accountId={user?.id} />
         </div>
       </AdaptiveSheet>
 
