@@ -221,8 +221,9 @@ export async function runStyleRead(ctx: StudioContext, _action: ReadStyleAction,
   const model = readModelOf(route.model);
   const byok = route.key.byok;
   const fmt = costFormatter(costViewFor(opts.caps ?? ctx.caps));
-  // Captured now: a Stop pressed during this read stays pressed even if a later request resets the session abort.
-  const signal = ctx.session.abort.signal;
+  // Captured now: a Stop pressed during this read stays pressed even if a later request resets the session abort. A step
+  // of a plan of work reads under the plan's own Stop (RunActionOptions.signal).
+  const signal = opts.signal ?? ctx.session.abort.signal;
   const quote = quoteStyleRead(ctx);
   const release = holdPendingSpend(ctx.session, quote.usd);
   const tracker = newTextSpendTracker();

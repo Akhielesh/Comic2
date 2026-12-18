@@ -698,19 +698,20 @@ type RowResult = { kind: 'done' } | { kind: 'stop'; reason: WorkPlanStopReason }
 /** Run one row through its ordinary entry point, confirmed by the plan, and say how it ended. */
 async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: RunActionOptions, runSignal: AbortSignal): Promise<RowResult> {
   if (step.kind === 'ready') return { kind: 'done' };
-  // The step's own work stops on the session's abort as it is when the step starts (a Stop of a director turn running
-  // meanwhile stops that turn's drawing too); either is a Stop of this plan.
-  const stepSignal = ctx.session.abort.signal;
-  const signal = { get aborted() { return runSignal.aborted || stepSignal.aborted; } };
+  // Every step runs under the plan's own Stop (the Approve or Resume request's abort, captured when the run started),
+  // never the session's abort as it is when the step starts: that may be a Director turn's, and a note sent while the
+  // plan draws (live-agent.md § Up next), or that turn's Stop, must never stop the plan's next step. "Stop drawing"
+  // still reaches the plan: its request stays open for the whole run, so its controller stays in the Stop scope.
+  const own: RunActionOptions = { ...base, signal: runSignal };
   if (step.kind === 'plan') {
-    const outcome = await exclusive(ctx.session, () => planPages(ctx, {}, { origin: base.origin, runAt: base.runAt, planStep: true }));
+    const outcome = await exclusive(ctx.session, () => planPages(ctx, {}, { origin: base.origin, runAt: base.runAt, planStep: true, signal: runSignal }));
     if (outcome.status !== 'blocked') return { kind: 'done' };
     if (outcome.code === 'BILLING_DENIED') return { kind: 'stop', reason: 'credit' };
     if (outcome.code === 'BUDGET_EXCEEDED') return { kind: 'stop', reason: 'budget' };
-    return { kind: 'stop', reason: signal.aborted ? 'stopped' : 'failed' };
+    return { kind: 'stop', reason: runSignal.aborted ? 'stopped' : 'failed' };
   }
   if (step.kind === 'read') {
-    const started = await startAction(ctx, { type: 'read_style', quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) }, base);
+    const started = await startAction(ctx, { type: 'read_style', quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) }, own);
     const outcome = started.outcome;
     if (outcome.status === 'gated') return { kind: 'stop', reason: outcome.gate.reason === 'budget' ? 'budget' : 'price' };
     if (outcome.status === 'blocked') {
@@ -721,13 +722,13 @@ async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: 
     }
     await started.done;
     if (started.stoppedOnCredit?.()) return { kind: 'stop', reason: 'credit' };
-    if (signal.aborted) return { kind: 'stop', reason: 'stopped' };
+    if (runSignal.aborted) return { kind: 'stop', reason: 'stopped' };
     // A read that failed (not charged) never stops the plan: the drawings still lead, with their measured words.
     return { kind: 'done' };
   }
   const action = stepAction(step);
   if (!action) return { kind: 'done' };
-  const started = await startAction(ctx, { ...action, quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) } as StudioAction, base);
+  const started = await startAction(ctx, { ...action, quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) } as StudioAction, own);
   const outcome = started.outcome;
   if (outcome.status === 'nothing') return { kind: 'done' };
   if (outcome.status === 'gated') return { kind: 'stop', reason: outcome.gate.reason === 'budget' ? 'budget' : 'price' };
@@ -741,7 +742,7 @@ async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: 
   // Same hand (decision 7): page 1 missed the drawings in Exactly, so the run stopped before the rest; the plan pauses on
   // it (its Keep going, or Resume here, carries on under the same approval).
   if (started.stoppedOnStyle?.()) return { kind: 'stop', reason: 'style_check' };
-  if (signal.aborted) return { kind: 'stop', reason: 'stopped' };
+  if (runSignal.aborted) return { kind: 'stop', reason: 'stopped' };
   // The comic still needs this row's work: some of it did not finish (a failed page, a refused drawing).
   const still = planNeedsFor(plan.kind, ctx.session.doc, planOptsFor(ctx)).find((n) => n.kind === step.kind);
   return still ? { kind: 'stop', reason: 'failed' } : { kind: 'done' };

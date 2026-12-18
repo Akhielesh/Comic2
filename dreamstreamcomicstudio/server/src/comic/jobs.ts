@@ -1512,6 +1512,12 @@ export interface RunActionOptions {
    * carries on with its next step (safety, outage and credit chips still ride on it).
    */
   planStep?: boolean;
+  /**
+   * The Stop this work answers to, when it is not the session's abort as the work starts: each step of an approved plan
+   * of work runs under the plan's own (workPlan.ts runRow), so a Director turn that ran meanwhile (a note sent while the
+   * plan draws) and its Stop never stop the plan's next step. Absent: the session's abort as the work starts.
+   */
+  signal?: AbortSignal;
 }
 
 /** The message as background work confirmed at `opts.runAt` posts it (unchanged without one). */
@@ -3210,7 +3216,7 @@ class RenderRun {
     private readonly action?: GatedSpend
   ) {
     this.session = ctx.session;
-    this.signal = ctx.session.abort.signal;
+    this.signal = opts.signal ?? ctx.session.abort.signal;
     this.slots = slotsFor(ctx.session);
     this.inflight = inflightFor(ctx.session);
     this.cost = costOf(ctx);
@@ -6309,11 +6315,11 @@ const knownPlanHash = (session: StudioSessionApi): string | undefined => session
 export async function planPages(
   ctx: StudioContext,
   args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number },
-  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep'> & {
+  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
     draft?: { assertActive(): void; assertPlanUnchanged(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void };
   } = {}
 ): Promise<ActionOutcome> {
-  const signal = opts.draft?.signal ?? ctx.session.abort.signal;
+  const signal = opts.draft?.signal ?? opts.signal ?? ctx.session.abort.signal;
   const before = ctx.session.doc;
   // Handmade Books: a book whose words the family confirmed is arranged, never rewritten. A whole plan is the verbatim
   // storyboard (every word in order, each scene a new page); rewriting some of its pages would paraphrase the child.
