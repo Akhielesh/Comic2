@@ -1,9 +1,20 @@
-// "Up next" (agent-editor plan §3 A1): edit, reorder, remove, Send now, and the words for every hold.
+// "Up next" (agent-editor plan §3 A1; ag-queue): edit, reorder, remove (swipe on touch, with Undo), Send now / Add to
+// this, the phone's compact stack, and the words for every hold.
 
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueuedMessages } from './QueuedMessages';
+
+const toastCalls = vi.hoisted(() => [] as Array<{ title: string; action?: { label: string; onClick: () => void } }>);
+vi.mock('../../ds/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../ds/Toast')>()),
+  toast: (opts: { title: string; action?: { label: string; onClick: () => void } }) => {
+    toastCalls.push(opts);
+    return { id: toastCalls.length, dismiss: () => undefined };
+  }
+}));
+
+import { QueuedMessages, swipeRemoves } from './QueuedMessages';
 import { ConversationPane } from './ConversationPane';
 import { makeFakeStudio } from './testing/fixtures';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
@@ -12,6 +23,7 @@ import type { ComicStudioController } from '../useStudio';
 
 const DESKTOP = formFactorFor({ w: 1440, h: 900, coarse: false });
 const PHONE = formFactorFor({ w: 360, h: 780, coarse: true });
+const TABLET = formFactorFor({ w: 768, h: 1024, coarse: true });
 
 const notes: QueuedNote[] = [
   { id: 'n1', text: 'make it rain', at: 1 },
@@ -42,7 +54,10 @@ const renderAt = (studio: ComicStudioController, ff = DESKTOP) =>
     </FormFactorProvider>
   );
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  toastCalls.length = 0;
+});
 
 describe('QueuedMessages', () => {
   it('lists the notes in order under "Up next · 3", with what each is about', () => {
@@ -201,7 +216,14 @@ describe('QueuedMessages', () => {
       unmount();
       return title;
     };
-    expect(titleWith({ queueSteers: true })).toBe('Adds it to what the director is doing now');
+    // With steering the button is "Add to this" (ag-queue), and its tooltip says the same.
+    const steerTitle = (() => {
+      const { unmount } = renderAt(queueStudio({ queueSteers: true }));
+      const title = screen.getByRole('button', { name: /Add to this/ }).getAttribute('title');
+      unmount();
+      return title;
+    })();
+    expect(steerTitle).toBe('Adds it to what the director is doing now');
     // A steer carries text only: a note with photos stops the director first.
     expect(titleWith({ queueSteers: true }, [notes[2], notes[0]])).toBe('Send this note now — the director stops its current step first');
     expect(titleWith({ queueSteers: false })).toBe('Send this note now — the director stops its current step first');
@@ -268,19 +290,132 @@ describe('QueuedMessages', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
   });
 
-  it('on a phone it is one "Up next · 3" chip that opens a sheet with the same controls (44 px targets)', () => {
+  it('on a phone it is a compact stack: the first note on the others, Show all for the rest (44 px targets)', () => {
     const studio = queueStudio();
     renderAt(studio, PHONE);
-    expect(screen.queryByRole('list', { name: 'Queued notes' })).toBeNull();
-    const chip = screen.getByRole('button', { name: /Up next · 3/ });
-    expect(chip.className).toContain('coarse:min-h-11');
-    fireEvent.click(chip);
-    const sheet = screen.getByRole('dialog', { name: 'Up next' });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Remove note 2' }));
+    const stack = screen.getByRole('region', { name: 'Up next, 3 notes' });
+    expect(stack).toHaveAttribute('data-up-next', 'stack');
+    expect(within(stack).getByRole('heading', { name: 'Up next · 3' })).toBeInTheDocument();
+    // Folded: one card on top (its words, its pill and Remove), the two behind it drawn as edges.
+    let rows = within(stack).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('make it rain');
+    expect(within(rows[0]).queryByRole('button', { name: /Edit note/ })).toBeNull();
+    expect(stack.querySelector('[data-stack-edges]')).not.toBeNull();
+    for (const b of within(stack).getAllByRole('button')) expect(b.className).toMatch(/coarse:(min-)?h-11/);
+    // Show all: every note with edit and move; no drag on touch (the arrows do it).
+    const toggle = within(stack).getByRole('button', { name: 'Show all 3' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    rows = within(stack).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveAttribute('draggable', 'false');
+    fireEvent.click(within(stack).getByRole('button', { name: 'Move note 2 up' }));
+    expect(studio.moveQueued).toHaveBeenCalledWith('n2', -1);
+    expect(within(stack).getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+    // Never a sheet on a phone any more.
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a sideways swipe on a touch row removes the note, with Undo that puts it back where it was', () => {
+    const studio = queueStudio({ restoreQueued: vi.fn() });
+    renderAt(studio, PHONE);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 3' }));
+    const row = screen.getAllByRole('listitem')[1];
+    expect(row).toHaveAttribute('data-swipe', 'true');
+    expect(row.className).toContain('touch-pan-y');
+    // A short or mostly vertical move is not a swipe (the list scrolls).
+    fireEvent.pointerDown(row, { pointerId: 1, button: 0, clientX: 300, clientY: 100 });
+    fireEvent.pointerUp(row, { pointerId: 1, clientX: 260, clientY: 100 });
+    fireEvent.pointerDown(row, { pointerId: 2, button: 0, clientX: 300, clientY: 100 });
+    fireEvent.pointerUp(row, { pointerId: 2, clientX: 180, clientY: 260 });
+    expect(studio.removeQueued).not.toHaveBeenCalled();
+    // A long sideways swipe removes it (following the finger on the way).
+    fireEvent.pointerDown(row, { pointerId: 3, button: 0, clientX: 300, clientY: 100 });
+    fireEvent.pointerMove(row, { pointerId: 3, clientX: 220, clientY: 102 });
+    expect(row.style.transform).toBe('translateX(-80px)');
+    fireEvent.pointerUp(row, { pointerId: 3, clientX: 150, clientY: 104 });
     expect(studio.removeQueued).toHaveBeenCalledWith('n2');
-    for (const b of within(sheet).getAllByRole('button', { name: /note \d/ })) expect(b.className).toContain('coarse:h-11');
-    // No drag on touch: the arrows do it.
-    expect(within(within(sheet).getByRole('list', { name: 'Queued notes' })).getAllByRole('listitem')[0]).toHaveAttribute('draggable', 'false');
+    expect(toastCalls.at(-1)?.title).toBe('Removed from Up next');
+    toastCalls.at(-1)!.action!.onClick();
+    expect(studio.restoreQueued).toHaveBeenCalledWith(notes[1], 1, null);
+  });
+
+  it('a press that starts on a control is that control’s, never a swipe; a mouse never swipes', () => {
+    const studio = queueStudio({ restoreQueued: vi.fn() });
+    renderAt(studio, PHONE);
+    const remove = screen.getByRole('button', { name: 'Remove note 1' });
+    fireEvent.pointerDown(remove, { pointerId: 1, button: 0, clientX: 300, clientY: 100 });
+    fireEvent.pointerUp(remove, { pointerId: 1, clientX: 100, clientY: 100 });
+    expect(studio.removeQueued).not.toHaveBeenCalled();
+    // Desktop rows drag to reorder instead: no swipe at all.
+    renderAt(queueStudio(), DESKTOP);
+    expect(document.querySelectorAll('[data-swipe]')).toHaveLength(1);
+    expect(swipeRemoves(-79, 0, 0)).toBe(false);
+    expect(swipeRemoves(-80, 0, 0)).toBe(true);
+    expect(swipeRemoves(-120, 0, 600)).toBe(false); // a third of a wide row
+    expect(swipeRemoves(120, 90, 0)).toBe(false); // too steep
+  });
+
+  it('Remove offers Undo too, and an Undo after Stop keeps the hold (it never sends what the person held)', () => {
+    const studio = queueStudio({ restoreQueued: vi.fn(), queueHold: 'stopped', messageBusy: false, turnLocked: false });
+    renderAt(studio);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove note 3' }));
+    expect(studio.removeQueued).toHaveBeenCalledWith('n3');
+    toastCalls.at(-1)!.action!.onClick();
+    expect(studio.restoreQueued).toHaveBeenCalledWith(notes[2], 2, 'stopped');
+  });
+
+  it('Add to this: the first note joins the running step when steering takes it (a pill, the same on every screen)', async () => {
+    const studio = queueStudio({ queueSteers: true });
+    renderAt(studio, PHONE);
+    const add = screen.getByRole('button', { name: 'Add to this' });
+    expect(add).toHaveAttribute('data-adds-to-step', 'true');
+    expect(add.className).toContain('rounded-[var(--ds-radius-chip)]');
+    expect(add.className).toContain('coarse:min-h-11');
+    fireEvent.click(add);
+    await waitFor(() => expect(studio.sendNow).toHaveBeenCalledWith('n1'));
+  });
+
+  it('Send now, not Add to this, when the press would not add it: steering off, photos, a free turn, or offline', () => {
+    const label = (over: Partial<ComicStudioController>, list: QueuedNote[] = notes) => {
+      const { unmount } = renderAt(queueStudio({ queue: list, ...over }));
+      const name = within(screen.getAllByRole('listitem')[0]).getAllByRole('button')[0].textContent;
+      unmount();
+      return name;
+    };
+    expect(label({ queueSteers: false })).toBe('Send now');
+    expect(label({ queueSteers: true }, [notes[2], notes[0]])).toBe('Send now');
+    expect(label({ queueSteers: true, messageBusy: false, turnLocked: false, queueHold: 'restored' })).toBe('Send now');
+    expect(label({ queueSteers: true, queueHold: 'offline' })).toBe('Send now');
+  });
+
+  it('offline: the line says the notes go when the device is back, and a note sent first waits for that', () => {
+    const { rerender } = renderAt(queueStudio({ queueHold: 'offline', messageBusy: false, turnLocked: false }));
+    expect(screen.getByRole('status')).toHaveTextContent('You’re offline. These go when you’re back online.');
+    expect(screen.getByRole('button', { name: /Send now/ })).toHaveAttribute('title', 'Goes first when you’re back online');
+    rerender(
+      <FormFactorProvider value={DESKTOP}>
+        <QueuedMessages studio={queueStudio({ queueHold: 'offline', queueSendingNow: 'n1', messageBusy: false, turnLocked: false })} />
+      </FormFactorProvider>
+    );
+    expect(screen.getByRole('button', { name: 'Goes when you’re back online' })).toBeDisabled();
+  });
+
+  it('on a tablet Up next is the list under the activity line, above the composer', () => {
+    render(
+      <FormFactorProvider value={TABLET}>
+        <ConversationPane studio={queueStudio({ activity: [{ id: 'a1', label: 'Drawing page 2', phase: 'start', at: 1 }] })} />
+      </FormFactorProvider>
+    );
+    const upNext = screen.getByRole('region', { name: 'Up next, 3 notes' });
+    expect(upNext).toHaveAttribute('data-up-next');
+    expect(upNext.getAttribute('data-up-next')).not.toBe('stack');
+    expect(within(upNext).getAllByRole('listitem')).toHaveLength(3);
+    const composer = screen.getByLabelText('Message the Comic Director');
+    const activity = screen.getAllByText(/Drawing page 2/)[0];
+    expect(activity.compareDocumentPosition(upNext) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(upNext.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('ConversationPane docks Up next under the activity line, above the composer', () => {

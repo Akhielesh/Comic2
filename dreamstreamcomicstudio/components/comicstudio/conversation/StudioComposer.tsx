@@ -719,7 +719,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const queueMode = Array.isArray(studio.queue);
   const locked = queueMode ? (studio.turnLocked ?? messageBusy) : messageBusy;
   const queueing = queueMode && locked;
-  const canSend = ready && hasContent && (!locked || queueMode) && !uploadsBusy;
+  // The box never locks while the Director works (ag-queue: the queue is on for every creator), so canSend reads no lock:
+  // a locked turn queues the note. Only with the queue switched off (the kill switch) does sendNow's one guard refuse.
+  const canSend = ready && hasContent && !uploadsBusy;
   // The phone sheet has no activity line: renders still drawing after the reply get their Stop here.
   const stopDrawing = inSheet && ready && !messageBusy && studio.renderingTotal > 0;
 
