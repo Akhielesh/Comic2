@@ -3,6 +3,7 @@
 // person never meets money here; copy.test.ts runs every kind through the price patterns). The action is always Open.
 
 import { languageName } from '../../shared/appLanguage';
+import { NEEDS_WORDS } from '../../shared/comic/needsWords';
 import { isFailureKind, isNeedsKind, type AlertApp, type AlertDraft } from './types';
 
 /** Titles are clipped to this many characters (an ellipsis included). */
@@ -40,18 +41,19 @@ export function alertCopy(draft: AlertDraft): AlertCopy {
   switch (draft.kind) {
     case 'reply':
       return { title: 'The Director replied', message: name };
+    // The five "Needs you" titles are the words Chat's comic status uses too (shared/comic/needsWords.ts).
     case 'question':
-      return { title: 'The Director has a question', message: name };
+      return { title: NEEDS_WORDS.question, message: name };
     case 'credit':
-      return { title: 'Waiting for a top-up or another key', message: name };
+      return { title: NEEDS_WORDS.credit, message: name };
     case 'plan':
-      return { title: 'Your page plan is ready for your OK', message: name };
+      return { title: NEEDS_WORDS.plan, message: name };
     case 'approval': {
       const n = count(draft.imageCount);
-      return { title: 'Waiting for your OK', message: `${name}: ready to draw ${n ? `${pictures(n)} ` : ''}when you say so` };
+      return { title: NEEDS_WORDS.approval, message: `${name}: ready to draw ${n ? `${pictures(n)} ` : ''}when you say so` };
     }
     case 'style':
-      return { title: 'Looks are ready to pick from', message: name };
+      return { title: NEEDS_WORDS.style, message: name };
     case 'drawn':
       return { title: draft.pictures ? 'Pictures are ready' : 'Pages are ready', message: `${name}: ${count(draft.count)} drawn` };
     case 'drawn_issues': {

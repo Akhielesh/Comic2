@@ -60,7 +60,8 @@ import {
   routeStudioDeepLink,
   type StudioDeepLinkView
 } from './services/studioDeepLink';
-import { clearOtherComicIdeaDrafts } from './components/comicstudio/comicIdeaDraft';
+import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
+import { useChatComicRequests } from './services/chatComicLink';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
 import type { PreparedImage } from './components/comicstudio/refs/downscale';
@@ -1040,6 +1041,27 @@ const App: React.FC = () => {
     handleNavigate('auth');
   };
 
+  // dr-chatlink: Chat's comic cards. "Open in Comic Studio" fills in New comic for this account (sessionStorage, never the
+  // URL) and opens it, as the comic workspace on either host; "Open" opens the person's own comic. Nothing is created,
+  // spent, published or shared here: the comic is made only when they send it from New comic.
+  const [chatIdeaPick, setChatIdeaPick] = useState(false);
+  // The chat idea makes the dashboard the comic workspace only for that New comic trip (as a Library pick does).
+  useEffect(() => {
+    if (chatIdeaPick && currentView !== 'dashboard' && currentView !== 'chat') setChatIdeaPick(false);
+  }, [chatIdeaPick, currentView]);
+  useChatComicRequests((request) => {
+    if (!user) return false;
+    if (request.kind === 'idea') {
+      if (!seedComicIdeaDraft(user.id, { name: request.name, idea: request.idea })) return false;
+      setChatIdeaPick(true);
+      handleStartCreating();
+      return true;
+    }
+    if (!projects.some((p) => p.id === request.id)) return false;
+    openComicStudio(request.id);
+    return true;
+  });
+
   const handleStartChatWithModel = (model: { id: string; name: string; source: 'openrouter' | 'nvidia' }) => {
     setPendingChatModel(model);
     clearReaderUrlParams();
@@ -1636,7 +1658,7 @@ const App: React.FC = () => {
             <ProjectDashboard
               key={user?.id ?? 'signed-out'}
               accountId={user?.id}
-              comicWorkspace={comicsHost.active || !!libraryPick}
+              comicWorkspace={comicsHost.active || !!libraryPick || chatIdeaPick}
               initialLookBrief={libraryPick && newComicRequested ? lookBriefOf(libraryPick.slug, libraryPick.kind) : undefined}
               projects={projects}
               projectsLoaded={projectsLoaded}

@@ -64,6 +64,30 @@ import { CalendarAgenda } from './artifacts/CalendarAgenda';
 import { CalendarEventDraft } from './artifacts/CalendarEventDraft';
 import { EmailDraftCard } from './artifacts/EmailDraftCard';
 import { DeckDraftCard } from './artifacts/DeckDraftCard';
+import { ComicIdeaCard } from './artifacts/ComicIdeaCard';
+import { ComicStatusCard } from './artifacts/ComicStatusCard';
+import type { ComicIdeaArtifact, ComicStatusArtifact } from '../../apiTypes';
+
+// dr-chatlink demos (synthetic): "Make this a comic" and "How's my comic going?".
+const comicIdeaDemo: ComicIdeaArtifact = {
+  title: 'The Lantern Fox',
+  logline: 'A shy fox carries the last lantern across a frozen lake to bring the morning back to her village.',
+  format: 'Storybook',
+  pages: 8,
+  look: 'Ink wash, moonlit blues',
+  cast: [{ name: 'Wren', role: 'the fox who carries the lantern' }, { name: 'Old Moss', role: 'a heron who knows the ice' }]
+};
+const comicStatusDemo: ComicStatusArtifact = {
+  projectId: 'demo-comic',
+  title: 'The Lantern Fox',
+  logline: 'A shy fox carries the last lantern across a frozen lake.',
+  status: {
+    v: 1,
+    stage: { v: 1, stage: 'draw', done: ['story', 'style', 'plan'], pages: 8, planned: 8, drawn: 5, current: 5, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'review_estimate' },
+    needs: 'approval'
+  },
+  others: 3
+};
 import { GameCard } from './artifacts/GameCard';
 import { ModelPopularityCard } from '../models/ModelPopularityPanel';
 import type { ModelPopularity } from '../../services/modelPopularity';
@@ -1463,6 +1487,8 @@ const demoTurn = (over: Partial<ArtifactTurn>): ArtifactTurn => ({
 });
 
 export const GALLERY_DEMOS: GalleryDemo[] = [
+  { title: 'Comic idea from a chat (title · logline · format and look · cast · Open in Comic Studio fills in New comic)', type: 'comic_idea', category: 'World & media', node: <ComicIdeaCard data={comicIdeaDemo} /> },
+  { title: 'My comic status (cover · stage · pages drawn · what it waits on · Open)', type: 'comic_status', category: 'World & media', node: <ComicStatusCard data={comicStatusDemo} /> },
   { title: 'Model popularity ranking (What DreamStream users run · share bars · req/user counts)', category: 'Data & charts', node: <ModelPopularityCard data={modelPopularityDemo} /> },
   { title: 'Guided learning path (modules · tracked progress · practice prompts)', type: 'learning_path', category: 'Learning', node: <LearningPathCard data={learningPathDemo} /> },
   { title: 'Travel itinerary (day tabs · map · budget · live weather)', type: 'itinerary', category: 'World & media', node: <ItineraryCard data={itineraryDemo} /> },

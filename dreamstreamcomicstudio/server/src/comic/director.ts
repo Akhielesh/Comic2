@@ -239,7 +239,7 @@ HOW TO USE TOOLS
 - Several independent facts → several calls in one round. Use ids from the DOC SUMMARY; names work too.
 - "Error: …" → fix the arguments once, or tell the user plainly what went wrong.
 - After ask_user, end your turn.
-- A long pasted script: save_source (no arguments if the message says it was already saved, else useMessage:true), then offer the next step.
+- A long pasted script or chat idea: save_source (no arguments if the message says it was already saved, else useMessage:true), then offer the next step.
 - Dialogue: dialogue_edit (asks which line itself); whole panels: edit_panel_text. A drawn page's art: edit_page; its script: revise_pages.
 
 ATTACHMENTS
@@ -1018,8 +1018,12 @@ async function directorTurnBody(
   // The request's PriceBook when it is ready in time (it is memoised: a spend this turn starts reuses it), so the
   // summary's page and planning prices are the chips' and the gate's. A cold catalog never holds a turn long.
   const pricesSoon = priceBookWithin(ctx, DIRECTOR_PRICES_WAIT_MS);
+  // dr-chatlink: the person's saved comic defaults, once per turn, time-boxed and fail-open; never on a young creator's
+  // turn (owner decision 6) or a side question.
+  const prefsSoon = !tv.young && !side && ctx.creatorPrefs ? ctx.creatorPrefs().catch(() => null) : Promise.resolve(null);
   const modelLines = await modelFactLines(ctx, doc, userText, { drawIntent: turn.drawIntent });
   const prices = await pricesSoon;
+  const creatorPrefs = await prefsSoon;
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   // What the studio noticed in its own stored checks (dr-eye): one line at the summary tail, never on a side question.
   let noticed: Noticed | null = null;
@@ -1037,6 +1041,7 @@ async function directorTurnBody(
     summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : []), ...(t.resumeFrom ? resumeLines(t.resumeFrom) : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}), ...(noticed ? { noticed: noticed.line } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young, firstComic: firstComicVoice(ctx.caps, doc, toolset.tools.map((t) => t.spec.function.name)) }),
+    creatorPrefs || '',
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
   ]
     .filter(Boolean)

@@ -13,6 +13,7 @@
 // (codes and ids only — never user text, file names or secrets), so "it still fails"
 // reports can be checked against the server log.
 
+import { rememberComicDefaults, savedComicDefaults, type CreatorPrefDeps } from '../comic/creatorPrefs.js';
 import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { storyboardBlock } from '../../../shared/comic/handmade/planBlock.js';
@@ -282,6 +283,8 @@ export interface RouteSafetyDeps {
 }
 
 export interface ComicRouterDeps {
+  /** dr-chatlink: the creator-preferences store (tests pass fakes); default: user_memories. */
+  creatorPrefs?: CreatorPrefDeps;
   store?: DocStore;
   assets?: AssetStore;
   /** Per-request overrides for the context (keys, llm, images, billing). */
@@ -1304,6 +1307,21 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const caps = await capsFor(req, keysFor(req).keys);
     res.set('Cache-Control', 'private, no-store');
     res.json({ caps });
+  }));
+
+  // dr-chatlink: "Remember for my next comics" (Comic settings) and New comic's "Starts with" line. Free; never for a
+  // young creator; the rows are built here from the owner's doc (server/src/comic/creatorPrefs.ts).
+  router.post('/projects/:id/remember-defaults', requireActive, owned(async (req, res) => {
+    const session = await sessionFor(req);
+    const caps = await capsFor(req, keysFor(req).keys);
+    const out = await rememberComicDefaults({ userId: requireUser(req), doc: session.doc, caps }, deps.creatorPrefs);
+    res.set('Cache-Control', 'private, no-store').json(out);
+  }));
+
+  router.get('/preferences', owned(async (req, res) => {
+    const userId = requireUser(req);
+    const caps = await capsFor(req, keysFor(req).keys);
+    res.set('Cache-Control', 'private, no-store').json({ items: await savedComicDefaults({ userId, caps }, deps.creatorPrefs) });
   }));
 
   router.post(

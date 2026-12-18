@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createEmptyDoc, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
 import { buildLegacyProjectState, createMemoryDocStore, createSupabaseDocStore, jsonbSafe, jsonbSafeText, sanitizePublicDoc } from './store.js';
 import { StudioError } from './types.js';
+import { comicStatusOf } from '../../../shared/comic/chatLink.js';
 
 const USER = 'user-a';
 const OTHER = 'user-b';
@@ -176,8 +177,11 @@ describe('buildLegacyProjectState', () => {
       overview: 'Two rivals, one recipe.',
       coverImageId: 'u/a/p1.webp',
       studioPages: 3,
-      studioRendered: 2
+      studioRendered: 2,
+      // dr-chatlink: a private row carries Chat's status (stage counts and keys only, shared/comic/chatLink.ts).
+      studioStatus: comicStatusOf(doc)
     });
+    expect(comicStatusOf(doc)?.stage).toMatchObject({ pages: 3, drawn: 2 });
   });
 
   it('prefers the cover and omits coverImageId when nothing is rendered', () => {

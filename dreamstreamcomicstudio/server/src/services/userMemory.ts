@@ -304,3 +304,111 @@ export const deleteAllUserMemories = async (userId: string): Promise<number> => 
   if (error) throw new Error(error.message);
   return count ?? 0;
 };
+
+// ── Creator preferences (dr-chatlink) ────────────────────────────────────────────
+// "Remember for my next comics": the person's own comic defaults (shared/comic/creatorPrefs.ts), written ONLY on their
+// tap, never distilled from a chat. One current set: a new tap replaces the comic_studio style/preference rows. Free:
+// no embedding call (the Director reads them by recency, not by search). Listed and erasable in Chat Settings → Memory.
+
+export const COMIC_STUDIO_MEMORY_PRODUCT = 'comic_studio';
+const CREATOR_PREF_KINDS = ['style', 'preference'] as const;
+const CREATOR_PREFS_LIMIT = 6;
+/** The Director's wait for the block: past it the turn goes on without (fail-open). */
+export const CREATOR_PREFS_WAIT_MS = 300;
+
+type AdminDb = () => ReturnType<typeof getSupabaseAdmin>;
+
+/** Replace the person's comic defaults. `enabled: false` when memory is off (nothing written). Throws on a store error. */
+export const rememberCreatorPreferences = async (
+  userId: string,
+  items: { kind: 'style' | 'preference'; content: string }[],
+  deps: { db?: AdminDb; enabled?: (userId: string) => Promise<boolean> } = {}
+): Promise<{ saved: number; enabled: boolean }> => {
+  if (!(await (deps.enabled ?? isMemoryEnabled)(userId))) return { saved: 0, enabled: false };
+  const db = (deps.db ?? getSupabaseAdmin)();
+  const rows = items
+    .filter((i) => (CREATOR_PREF_KINDS as readonly string[]).includes(i.kind))
+    .map((i) => ({ kind: i.kind, content: i.content.replace(/\s+/g, ' ').trim().slice(0, MEMORY_CONTENT_MAX_CHARS) }))
+    .filter((i) => i.content.length >= 8)
+    .map((i) => ({
+      user_id: userId,
+      product: COMIC_STUDIO_MEMORY_PRODUCT,
+      session_id: null,
+      kind: i.kind,
+      content: i.content,
+      content_hash: hashContent(i.content),
+      embedding: null,
+      updated_at: new Date().toISOString()
+    }));
+  // The new set first, then the old rows it does not hold: a failed write leaves the previous defaults whole (the route
+  // says nothing was saved, and that stays true).
+  if (rows.length) {
+    const { error } = await db.from('user_memories').upsert(rows, { onConflict: 'user_id,content_hash' });
+    if (error) throw new Error(error.message);
+  }
+  let stale = db.from('user_memories').delete().eq('user_id', userId).eq('product', COMIC_STUDIO_MEMORY_PRODUCT).in('kind', [...CREATOR_PREF_KINDS]);
+  // sha256 hex digests: safe inside PostgREST's list syntax as they are.
+  if (rows.length) stale = stale.not('content_hash', 'in', `(${rows.map((r) => r.content_hash).join(',')})`);
+  const { error: clearError } = await stale;
+  if (clearError) throw new Error(clearError.message);
+  return { saved: rows.length, enabled: true };
+};
+
+/** The person's comic defaults, newest first (connected-content memory is never read here). Throws on a store error. */
+export const listCreatorPreferences = async (userId: string, deps: { db?: AdminDb } = {}): Promise<UserMemoryRow[]> => {
+  const { data, error } = await (deps.db ?? getSupabaseAdmin)()
+    .from('user_memories')
+    .select('id, product, kind, content, updated_at')
+    .eq('user_id', userId)
+    .eq('product', COMIC_STUDIO_MEMORY_PRODUCT)
+    .neq('product', CONNECTED_MEMORY_PRODUCT)
+    .in('kind', [...CREATOR_PREF_KINDS])
+    .order('updated_at', { ascending: false })
+    .limit(CREATOR_PREFS_LIMIT);
+  if (error) throw new Error(error.message);
+  return (data || []) as UserMemoryRow[];
+};
+
+/**
+ * Chat Settings → Memory's list ("Saved in your account"): the newest rows, plus the person's comic defaults even when
+ * more than `limit` newer memories push them out of that window, so the Comic Studio filter can always show and remove
+ * them. A failed comic read leaves the list as it was.
+ */
+export const listMemoriesForSettings = async (
+  userId: string,
+  deps: { recent?: (userId: string) => Promise<UserMemoryRow[]>; comic?: (userId: string) => Promise<UserMemoryRow[]> } = {}
+): Promise<UserMemoryRow[]> => {
+  const [recent, comic] = await Promise.all([
+    (deps.recent ?? listUserMemories)(userId),
+    (deps.comic ?? listCreatorPreferences)(userId).catch(() => [] as UserMemoryRow[])
+  ]);
+  const seen = new Set(recent.map((r) => r.id));
+  return [...recent, ...comic.filter((r) => !seen.has(r.id))];
+};
+
+/**
+ * The rows for one Director turn: memory on, read within `waitMs`, else [] (fail-open: a slow or missing store never
+ * holds or fails a turn). The caller builds the block (shared/comic/creatorPrefs.ts creatorPreferencesBlock).
+ */
+export const creatorPreferencesForTurn = async (
+  userId: string,
+  opts: { waitMs?: number; db?: AdminDb; enabled?: (userId: string) => Promise<boolean> } = {}
+): Promise<UserMemoryRow[]> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<UserMemoryRow[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), opts.waitMs ?? CREATOR_PREFS_WAIT_MS);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  const read = (async () => {
+    if (!(await (opts.enabled ?? isMemoryEnabled)(userId))) return [];
+    return listCreatorPreferences(userId, { db: opts.db });
+  })().catch((err) => {
+    logger.warn('creator_prefs_read_failed', { message: (err as Error)?.message });
+    return [] as UserMemoryRow[];
+  });
+  try {
+    return await Promise.race([read, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};

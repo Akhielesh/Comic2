@@ -65,7 +65,7 @@
 //    message is about it (`focus: 'selection'`) unless the chip is dismissed.
 
 import React, { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, Images as ImagesIcon, ListPlus, Lock, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, Images as ImagesIcon, ListPlus, Lock, MessageSquare, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
 import { SHORT_PHONE_PX, actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal, type ComposerFit } from './composerFit';
 import { composerIsQualityHome } from '../qualityHome';
 import { TIER_PRESETS, getImageModel, resolveImageJob } from '../../../shared/comic/models';
@@ -159,6 +159,8 @@ const RICH_SCRIPT_KINDS = new Set(['docx', 'pdf', 'fdx']);
 const IMAGE_ACCEPT = ACCEPT_ATTR;
 const ACCEPT = `${IMAGE_ACCEPT},${SCRIPT_ACCEPT}`;
 const ResearchPanel = lazy(() => import('./ResearchPanel').then((module) => ({ default: module.ResearchPanel })));
+// dr-chatlink: "From a chat" loads Chat's local store only when the person opens it.
+const FromChatSheet = lazy(() => import('./FromChatSheet').then((module) => ({ default: module.FromChatSheet })));
 
 export type ComposerPanel = 'format' | 'style' | 'quality';
 
@@ -585,6 +587,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // "From my comics and images" (STY-4): the "Use a look from…" sheet, where the drawings flag is on.
   const [sourceOpen, setSourceOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
+  const [fromChatOpen, setFromChatOpen] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -1865,6 +1868,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           {doc && styleSamplesOn(studio.caps) && attachRow('mine', <ImagesIcon className="h-4 w-4" />, SOURCE_COPY.composerRow, SOURCE_COPY.composerDetail, () => setSourceOpen(true))}
           {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', 'Use the camera — a person, a sketch, a place', () => pickPhotos('camera'))}
           {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
+          {attachRow('chat', <MessageSquare className="h-4 w-4" />, 'From a chat', 'Bring a recent Chat conversation in as a script', () => setFromChatOpen(true))}
           {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
           {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Wikipedia and Wikimedia Commons', () => setResearchOpen(true))}
           {/* A short phone keeps the toolbar to one row: the option chips are rows here, under the same name. The calm
@@ -1901,6 +1905,31 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
 
       {doc && styleSamplesOn(studio.caps) && (
         <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => pickPhotos('library')} />
+      )}
+
+      {fromChatOpen && (
+        <AdaptiveSheet
+          open
+          onClose={() => setFromChatOpen(false)}
+          label="From a chat"
+          title="From a chat"
+          anchorRef={plusRef}
+          placement="above"
+          align="start"
+          presentation={inSheet ? 'bottom' : 'auto'}
+          className="w-[min(24rem,calc(100vw-1.5rem))]"
+        >
+          <Suspense fallback={<p role="status" className="p-2 text-[13px]">Opening your chats…</p>}>
+            <FromChatSheet
+              maxChars={MAX_TEXT_CHARS}
+              onPick={(file, note) => {
+                setFromChatOpen(false);
+                void addFiles([file]);
+                if (note) showNotice(note);
+              }}
+            />
+          </Suspense>
+        </AdaptiveSheet>
       )}
 
       {doc && researchOpen && (

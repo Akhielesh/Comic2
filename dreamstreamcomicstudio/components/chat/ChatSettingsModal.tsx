@@ -12,6 +12,7 @@ import { ConnectorsPage } from '../connectors/ConnectorsPage';
 import type { CustomAgentDef } from '../../apiTypes';
 import { getChatMemory, setChatMemory } from '../../services/chatStorage';
 import { importChatMemory } from '../../services/chatApi';
+import { ServerMemoryList } from './ServerMemoryList';
 import {
   MEMORY_IMPORT_SOURCES, MAX_IMPORT_FILE_BYTES, prepareMemoryImportContent, memoryImportNothingFoundNotice,
   type MemoryImportSource
@@ -495,6 +496,9 @@ const MemoryTab: React.FC<{ userId?: string; onMemoryChange: (m: string) => void
           </ul>
         </div>
       )}
+
+      {/* dr-chatlink: what DreamStream keeps in the account (Chat and Comic Studio), with a Comic Studio filter. */}
+      <ServerMemoryList signedIn={!!userId} />
 
       {/* Import memories the user already built up in another AI tool. */}
       <section>

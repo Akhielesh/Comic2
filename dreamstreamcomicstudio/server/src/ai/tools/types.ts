@@ -38,6 +38,11 @@ export interface ToolContext {
    * email draft flags them with reason 'pasted' and never pre-fills them.
    */
   pastedAddresses?: string[];
+  /**
+   * dr-chatlink: this chat's DreamStream switch is on (the request carried its workspace context) for a signed-in
+   * person, so comic_status may read their own comics. Absent: it reads nothing.
+   */
+  dreamstream?: boolean;
 }
 
 export interface ToolExecResult {

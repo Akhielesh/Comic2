@@ -908,6 +908,21 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['slide deck', 'slides', 'presentation', 'pitch deck', 'powerpoint', 'pptx', 'deck', 'make slides', 'keynote', 'slideshow'],
     rollout: 'platform-docs'
   },
+  // dr-chatlink: Chat and Comic Studio as one. Both FREE; neither spends, publishes or shares a comic.
+  {
+    name: 'start_comic_idea', label: 'Make this a comic', category: 'media', kind: 'builtin', provider: 'DreamStream Comic Studio (in-app)',
+    description: "Turn an idea or this chat into a comic idea card (title, logline, format, look, cast) with Open in Comic Studio. Free: nothing is created, planned or drawn until the person sends it in Comic Studio.",
+    auth: 'none', rateLimit: 'No API call (the card is built from the chat turn)',
+    dataShape: 'Comic idea card: title, logline, format and look chips, the cast, Open in Comic Studio.', docsUrl: 'https://dreamstream.app',
+    keywords: ['make this a comic', 'make it a comic', 'turn this into a comic', 'turn it into a comic', 'turn our chat into a comic', 'comic idea', 'comic about', 'make a comic', 'start a comic', 'write a comic', 'make a webtoon', 'make a manga', 'make a storybook']
+  },
+  {
+    name: 'comic_status', label: 'My comic status', category: 'media', kind: 'builtin', provider: 'DreamStream Comic Studio (your comics)',
+    description: "How one of the person's own Comic Studio comics is going: its stage, pages drawn and what it waits on, as a card with Open. Read-only, and only while the chat's DreamStream switch is on.",
+    auth: 'none', rateLimit: 'One small read of your own comics per call',
+    dataShape: 'Comic status card: cover, stage, pages drawn, what it waits on, Open.', docsUrl: 'https://dreamstream.app',
+    keywords: ["how's my comic", 'how is my comic', 'my comic going', 'my comic', 'my comics', 'comic status', 'where is my comic', 'pages drawn', 'is my comic done', 'comic progress']
+  },
   {
     name: 'drive_search', label: 'Drive (your files)', category: 'productivity', kind: 'builtin', provider: 'Google (your connected account)',
     description: "Search the signed-in user's own Google Drive files by name and return matches (name, type, link, modified date).",
