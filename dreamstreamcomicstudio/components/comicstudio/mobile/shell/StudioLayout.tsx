@@ -1,7 +1,7 @@
 // StudioLayout (mobile.md §3.0): the studio's body per form factor — ONE place that decides.
 //
-//   single       phones portrait (< 720 wide)   one pane at a time + bottom MobileTabBar
-//   single-rail  phones landscape (< 480 tall)  one pane at a time + left NavigationRail
+//   single       phones portrait (< 720 wide)   one pane at a time + bottom MobileTabBar (the Director Dock above it)
+//   single-rail  phones landscape (< 480 tall)  one pane at a time + left NavigationRail (the dock's pill at its foot)
 //   split        tablets ≥ 720, desktop         resizable conversation | board (pane switcher collapses)
 //   dual-screen  foldable spanning (book)       chat in segment 0, board in segment 1, gap = hinge
 //   (split with vertical segments — tabletop posture — puts the board on top, chat + composer below)
@@ -273,6 +273,11 @@ export interface StudioLayoutProps {
   /** Phone navigation (tab bar / rail). */
   navItems: StudioNavItem[];
   onBack: () => void;
+  /**
+   * Phones (dr-dock): the Director Dock, just above the tab bar in portrait and at the foot of the rail in landscape.
+   * The host passes it only while it shows (the Board on screen); other layouts never render it.
+   */
+  dock?: React.ReactNode;
 }
 
 const PhonePane: React.FC<{ id: 'chat' | 'board'; hidden: boolean; children: React.ReactNode }> = ({ id, hidden, children }) => (
@@ -281,7 +286,7 @@ const PhonePane: React.FC<{ id: 'chat' | 'board'; hidden: boolean; children: Rea
   </div>
 );
 
-export const StudioLayout: React.FC<StudioLayoutProps> = ({ ff, chat, board, view, paneMode = 'both', navItems, onBack }) => {
+export const StudioLayout: React.FC<StudioLayoutProps> = ({ ff, chat, board, view, paneMode = 'both', navItems, onBack, dock }) => {
   const chatHost = usePaneHost('chat');
   const boardHost = usePaneHost('board');
   // The portals sit at a fixed place in this tree, so a layout switch never remounts the panes.
@@ -305,13 +310,14 @@ export const StudioLayout: React.FC<StudioLayoutProps> = ({ ff, chat, board, vie
         paneMode={paneMode}
         navItems={navItems}
         onBack={onBack}
+        dock={dock}
       />
       {portals}
     </>
   );
 };
 
-const LayoutBody: React.FC<StudioLayoutProps> = ({ ff, chat, board, view, paneMode = 'both', navItems, onBack }) => {
+const LayoutBody: React.FC<StudioLayoutProps> = ({ ff, chat, board, view, paneMode = 'both', navItems, onBack, dock }) => {
   const { layout, segments } = ff;
 
   if (layout === 'single' || layout === 'single-rail') {
@@ -328,7 +334,7 @@ const LayoutBody: React.FC<StudioLayoutProps> = ({ ff, chat, board, view, paneMo
     if (layout === 'single-rail') {
       return (
         <div data-layout="single-rail" className="flex min-h-0 w-full min-w-0 flex-1">
-          <NavigationRail items={navItems} onBack={onBack} />
+          <NavigationRail items={navItems} onBack={onBack} footer={dock} />
           {panes}
         </div>
       );
@@ -336,6 +342,7 @@ const LayoutBody: React.FC<StudioLayoutProps> = ({ ff, chat, board, view, paneMo
     return (
       <div data-layout="single" className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
         {panes}
+        {dock}
         <MobileTabBar items={navItems} />
       </div>
     );

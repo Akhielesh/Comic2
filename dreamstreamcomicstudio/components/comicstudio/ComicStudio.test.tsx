@@ -19,6 +19,19 @@ vi.mock('../../contexts/AuthContext', async (importOriginal) => {
 });
 
 vi.mock('./useStudio', () => ({ useStudio: () => state.studio }));
+// The phone header's fit, forced for the rows that move into ⋯ (headerFit.ts decides them by width). With no Ask in a
+// phone's header since dr-dock, Share moves only on a header more crowded than these fixtures can show.
+const fit = vi.hoisted(() => ({ force: null as null | { walletInMenu: boolean; shareInMenu: boolean } }));
+vi.mock('./mobile/shell/headerFit', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./mobile/shell/headerFit')>();
+  return {
+    ...real,
+    phoneHeaderFit: (input: Parameters<typeof real.phoneHeaderFit>[0]) => {
+      const result = real.phoneHeaderFit(input);
+      return fit.force ? { ...result, ...fit.force } : result;
+    }
+  };
+});
 vi.mock('./board/BoardPane', () => ({
   BoardPane: ({ studio }: { studio: ComicStudioController }) => <div data-testid="board">Board · {studio.tab}</div>
 }));
@@ -97,6 +110,7 @@ const panelLinks = () => ({
 
 beforeEach(() => {
   state.wide = true;
+  fit.force = null;
   window.localStorage.clear();
   resetPanelPreferenceForTests();
   resetBackStack();
@@ -654,20 +668,29 @@ describe('ComicStudio on phones (single)', () => {
     expect(screen.queryByRole('dialog', { name: 'Full-screen reader' })).toBeNull();
   });
 
-  it('"Ask" in the board’s header opens a composer sheet that closes after sending (no third bottom bar)', () => {
+  it('on a phone’s board the Director Dock opens the ask sheet (no Ask in the header); a typed message closes it', () => {
     const studio = makeFakeStudio();
     mountAt(PHONE, studio);
-    // Chat view: the composer is right there, so no Ask.
-    expect(screen.queryByRole('button', { name: 'Ask the Director' })).toBeNull();
+    // Chat view: the composer is right there, so no dock.
+    expect(document.querySelector('[data-director-dock]')).toBeNull();
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Studio views' })).getByRole('button', { name: /^Board/ }));
-    expect(document.querySelector('[data-ask-pill]')).toBeNull();
-    const ask = screen.getByRole('button', { name: 'Ask the Director' });
-    expect(ask.closest('header')).not.toBeNull();
-    expect(labelInName(ask).ok).toBe(true);
-    fireEvent.click(ask);
+    // The header is Back · Title · Share · ⋯ (dr-dock): the Director lives in the thumb zone instead.
+    expect(within(screen.getByRole('banner')).queryByRole('button', { name: /Ask the Director/ })).toBeNull();
+    expect(document.querySelector('[data-ask]')).toBeNull();
+    const dock = document.querySelector('[data-director-dock="bar"]') as HTMLElement;
+    expect(dock).not.toBeNull();
+    // Just above the tab bar, in the same column.
+    expect(dock.nextElementSibling).toBe(document.querySelector('[data-tabbar]'));
+    const open = within(dock).getByRole('button');
+    expect(labelInName(open).ok).toBe(true);
+    expect(open).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(open);
     const sheet = screen.getByRole('dialog', { name: 'Ask the Director' });
+    expect(sheet).toHaveAttribute('data-detent', 'half');
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    // The last messages, drawn as the chat draws them.
+    expect(within(sheet).getByRole('log', { name: 'Messages' })).toBeInTheDocument();
     const box = within(sheet).getByLabelText('Message the Comic Director');
-    expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: 'Make page 2 moodier' } });
     // Touch: Enter is a newline; the Send button sends.
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -675,6 +698,20 @@ describe('ComicStudio on phones (single)', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Send' }));
     expect(studio.send).toHaveBeenCalledWith('Make page 2 moodier', []);
     expect(screen.queryByRole('dialog', { name: 'Ask the Director' })).toBeNull();
+  });
+
+  it('a phone held sideways puts the dock at the foot of the rail; tablets and the chat view have none', () => {
+    mountAt(PHONE_LANDSCAPE, makeFakeStudio());
+    const rail = screen.getByRole('navigation', { name: 'Studio views' });
+    fireEvent.click(within(rail).getByRole('button', { name: /^Board/ }));
+    const pill = rail.querySelector('[data-director-dock="rail"]') as HTMLElement;
+    expect(pill).not.toBeNull();
+    expect(pill.closest('[data-rail-footer]')).not.toBeNull();
+    fireEvent.click(within(pill).getByRole('button'));
+    expect(screen.getByRole('dialog', { name: 'Ask the Director' })).toHaveAttribute('data-sheet', 'bottom');
+    cleanup();
+    mountAt(IPAD_PORTRAIT, makeFakeStudio());
+    expect(document.querySelector('[data-director-dock]')).toBeNull();
   });
 
   describe('the phone header keeps the comic’s name readable (headerFit.ts: 96 px for the name)', () => {
@@ -685,14 +722,22 @@ describe('ComicStudio on phones (single)', () => {
       return screen.getByRole('menu', { name: 'More' });
     };
 
-    it('320 px, governed, on the board: Ask is its icon, the wallet and Share move into ⋯ above How I talk', async () => {
+    it('320 px, governed, on the board: no Ask; the wallet moves into ⋯ and Share keeps its place', () => {
       showUsagePrices(1);
       mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ caps: { ...DEFAULT_CAPS, simple: true } }));
       toBoard();
-      const ask = within(header()).getByRole('button', { name: 'Ask the Director' });
-      expect(ask).toHaveAttribute('data-ask', 'icon');
-      expect(ask).toHaveAttribute('title', 'Ask the Director about this board');
-      expect(ask.textContent).toBe('');
+      expect(within(header()).queryByRole('button', { name: /Ask the Director/ })).toBeNull();
+      expect(within(header()).getByRole('button', { name: /^Share \(/ })).toBeInTheDocument();
+      expect(within(header()).queryByRole('button', { name: /^Spent / })).toBeNull();
+      expect(within(openMenu()).getByRole('menuitem', { name: /^Spending/ })).toBeInTheDocument();
+      expect(within(screen.getByRole('menu', { name: 'More' })).queryByRole('menuitem', { name: /^Share/ })).toBeNull();
+    });
+
+    it('a crowded header moves Share into ⋯ above How I talk, with its state, and the row opens the one Share sheet', async () => {
+      showUsagePrices(1);
+      fit.force = { walletInMenu: true, shareInMenu: true };
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ caps: { ...DEFAULT_CAPS, simple: true } }));
+      toBoard();
       expect(within(header()).queryByRole('button', { name: /^Share \(/ })).toBeNull();
       expect(within(header()).queryByRole('button', { name: /^Spent / })).toBeNull();
       const menu = openMenu();
@@ -712,6 +757,7 @@ describe('ComicStudio on phones (single)', () => {
 
     it('Share in ⋯ keeps its status whole: the state on the right, "Changes not published" on its own line, a dot on ⋯', () => {
       showUsagePrices(1);
+      fit.force = { walletInMenu: true, shareInMenu: true };
       const publication = { visibility: 'public' as const, status: 'live' as const, slug: 'lantern-sea', publishedRev: 3, publishedAt: 1, languages: ['en'] };
       const ownerView = { visibility: 'public', status: 'live', slug: 'lantern-sea', publishedRev: 3, docRev: 5, behind: true } as unknown as PublicationOwnerView;
       mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ doc: { ...makeSampleDoc(), publication }, publication: ownerView }));
@@ -746,13 +792,11 @@ describe('ComicStudio on phones (single)', () => {
       expect(within(openMenu()).getByRole('menuitem', { name: /^Share/ })).toHaveTextContent(/^ShareLibrary \+ link$/);
     });
 
-    it('430 px in dollars: Share and the wallet stay in the header and Ask keeps its word', () => {
+    it('430 px in dollars: Share and the wallet stay in the header (no Ask: the dock is below)', () => {
       mountAt(formFactorFor({ w: 430, h: 932, coarse: true }), makeFakeStudio());
       toBoard();
-      const ask = within(header()).getByRole('button', { name: /Ask the Director/ });
-      expect(ask).toHaveAttribute('data-ask', 'word');
-      expect(ask).toHaveTextContent(/^Ask/);
-      expect(labelInName(ask).ok).toBe(true);
+      expect(within(header()).queryByRole('button', { name: /Ask the Director/ })).toBeNull();
+      expect(document.querySelector('[data-director-dock="bar"]')).not.toBeNull();
       expect(within(header()).getByRole('button', { name: /^Share \(/ })).toBeInTheDocument();
       expect(within(header()).getByRole('button', { name: /^Spent / })).toBeInTheDocument();
       expect(within(openMenu()).queryByRole('menuitem', { name: /^Share/ })).toBeNull();

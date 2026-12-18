@@ -7,7 +7,8 @@
 // un-re-measured textareas; balloons inside the page and not colliding; the editor aside inside its
 // dialog; the phone board ≥ 45 % of the height; one <main>. Known failures live in allowlist.json.
 //
-// Composer (fx-composer), `@composer`: idle, queued, the error banner and the phone "Ask the Director" sheet with `clip`
+// Composer (fx-composer), `@composer`: idle, queued, the error banner and the phone "Ask the Director" sheet (opened from the
+// Director Dock since dr-dock) with `clip`
 // added, every composer control whole on screen (44 px on touch), and a mouse wheel reaching every option chip — on the
 // smoke viewports and smoke-320x568 (devices.ts smokeTags).
 //
@@ -392,8 +393,9 @@ test.describe('composer fits @smoke @composer', () => {
     test.skip(device.kind !== 'phone', 'the Ask sheet is the phone board’s');
     await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'pages' });
     await qa.toBoard();
-    const ask = page.locator('[data-ask]').first();
-    await expect(ask, 'the phone board offers Ask the Director').toBeVisible();
+    // dr-dock: the Director Dock (above the tab bar, or at the foot of the rail held sideways) opens the sheet.
+    const ask = page.locator('[data-director-dock] button').first();
+    await expect(ask, 'the phone board offers the Director Dock').toBeVisible();
     await ask.click();
     await qa.settle(500);
     await expect(page.locator('[data-composer="sheet"] [data-composer-actions]')).toBeVisible();

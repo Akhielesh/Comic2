@@ -251,11 +251,12 @@ export function resetToastsForTests(): void {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Where the host sits: above the phone tab bar and the safe area, on the toast layer, centred. From md (768 px) no
- * surface draws a bottom tab bar (the studio's MobileTabBar is the < 720 px 'single' layout), so the host drops the
- * tab-bar offset there and sits 24 px above the bottom edge and the safe area.
+ * Where the host sits: above the phone tab bar and the safe area, on the toast layer, centred; above the studio's
+ * Director Dock too while one shows over the tab bar (`--dock-lift`, set on the root by the dock; dr-dock). From md
+ * (768 px) no surface draws a bottom tab bar (the studio's MobileTabBar is the < 720 px 'single' layout), so the host
+ * drops the tab-bar offset there and sits 24 px above the bottom edge and the safe area.
  */
-export const TOAST_HOST = `pointer-events-none fixed inset-x-0 ${Z.toast} flex flex-col items-center px-4 bottom-[calc(var(--tabbar-h,56px)+var(--sa-bottom-eff,0px)+12px)] md:bottom-[calc(var(--sa-bottom-eff,0px)+24px)]`;
+export const TOAST_HOST = `pointer-events-none fixed inset-x-0 ${Z.toast} flex flex-col items-center px-4 bottom-[calc(var(--tabbar-h,56px)+var(--dock-lift,0px)+var(--sa-bottom-eff,0px)+12px)] md:bottom-[calc(var(--sa-bottom-eff,0px)+24px)]`;
 /** The host's polite status region (always in the page): ordinary toasts land in it. */
 export const TOAST_STATUS = 'flex w-full justify-center';
 /** The card's width and its content column. */

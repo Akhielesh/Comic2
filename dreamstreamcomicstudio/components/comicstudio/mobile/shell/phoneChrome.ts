@@ -13,6 +13,8 @@ import type { StudioLayout } from '../formFactor';
 
 export const PHONE_HEADER_PX = 44;
 export const PHONE_TABBAR_PX = 52;
+/** The Director Dock (dr-dock): one 52 px row above the tab bar while the Board shows. */
+export const PHONE_DOCK_PX = 52;
 
 const VARS = { '--header-h': `${PHONE_HEADER_PX}px`, '--tabbar-h': `${PHONE_TABBAR_PX}px` } as React.CSSProperties;
 
