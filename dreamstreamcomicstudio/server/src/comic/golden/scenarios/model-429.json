@@ -35,7 +35,7 @@
       "outageDuringTurn": "preflight",
       "director": [{ "text": "Retrying pages 3 to 5 now — they're on their way!" }],
       "expect": {
-        "reply": "Nano Banana 2.1 isn't drawing right now, so I paused — nothing was started and nothing was charged. You can tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait; about 2 min), add a Gemini key to reach Nano Banana 2.1 directly, or switch to Nano Banana Pro (≈ $0.13 per image; redrawing 6 images to match ≈ $0.82 — character consistency can be affected).",
+        "reply": "Nano Banana 2.1 isn't drawing right now, so I paused — nothing was started and nothing was charged. You can tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait), add a Gemini key to reach Nano Banana 2.1 directly, or switch to Nano Banana Pro (≈ $0.13 per image; redrawing 6 images to match ≈ $0.82 — character consistency can be affected).",
         "replyExcludes": ["on their way"],
         "imageModel": "nano-banana-2.1",
         "newImageCalls": 0

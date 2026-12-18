@@ -41,6 +41,20 @@ export interface ModelStatusView {
   refresh(): Promise<void>;
 }
 
+/**
+ * Check now, the one behaviour of the outage card's button and the banner's: one fresh status read and, when this card's
+ * "Wait and retry" is armed and the fresh status no longer reads as trouble, one comic read too. That read is a natural
+ * request for the comic, so the server tries the wait at once; without it a recovered model would only hide the notice.
+ */
+export async function checkNow(
+  status: Pick<ModelStatusView, 'refresh'>,
+  card: { modelId: string; wait?: { state: string } } | undefined,
+  readComic: () => Promise<unknown>
+): Promise<void> {
+  await status.refresh();
+  if (card?.wait?.state === 'waiting' && !isTrouble(readStatus(card.modelId)?.health.state)) await readComic();
+}
+
 const sortedIds = (modelIds: readonly (string | null | undefined)[]): string[] =>
   [...new Set(modelIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))].sort();
 

@@ -218,7 +218,7 @@ describe('OutageCard', () => {
     rerender(<CardRenderer card={outage({ wait: { state: 'waiting', runAt } })} studio={studio} message={msg} />);
     const live = screen.getAllByRole('status').find((n) => n.getAttribute('aria-live') === 'polite')!;
     expect(live).toHaveTextContent(
-      "Waiting for Nano Banana 2.1. The style tests will start once, by itself, the next time you open or use this comic after it's back. You can close this page."
+      "Waiting for Nano Banana 2.1. The style tests will start once, by themselves, the next time you open or use this comic after it's back. You can close this page."
     );
     expect(screen.getByText(/waits up to a day/)).toBeInTheDocument();
     // Not offered twice, and nothing re-sends the same work while it waits.
@@ -239,8 +239,14 @@ describe('OutageCard', () => {
 
   it('a wait that did not start, or ran out, says so and offers the ways out again', async () => {
     const { studio, rerender } = await renderCard(outage({ wait: { state: 'refused', runAt: 1, at: 2, note: 'It waits for your OK in the chat.' } }));
-    expect(screen.getByText("The style tests didn't start by itself. It waits for your OK in the chat.")).toBeInTheDocument();
+    expect(screen.getByText("The style tests didn't start by themselves. It waits for your OK in the chat.")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Wait and retry automatically/ })).toBeInTheDocument();
+    // One thing reads in the singular.
+    const cover: StudioAction = { type: 'render_cover', quotedUsd: 0.04 };
+    rerender(<CardRenderer card={outage({ blockedAction: cover, wait: { state: 'refused', runAt: 1, at: 2 } })} studio={studio} message={msg} />);
+    expect(screen.getByText("The cover didn't start by itself.")).toBeInTheDocument();
+    rerender(<CardRenderer card={outage({ blockedAction: cover, wait: { state: 'waiting', runAt: 1 } })} studio={studio} message={msg} />);
+    expect(screen.getByText(/The cover will start once, by itself, the next time/)).toBeInTheDocument();
     rerender(<CardRenderer card={outage({ wait: { state: 'expired', runAt: 1, at: 2 } })} studio={studio} message={msg} />);
     expect(screen.getByText("Stopped waiting after a day, so the style tests didn't start. You can try again below.")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Wait and retry automatically/ })).toBeInTheDocument();

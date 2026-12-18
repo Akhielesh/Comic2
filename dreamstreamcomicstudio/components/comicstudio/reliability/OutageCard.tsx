@@ -27,8 +27,7 @@ import { ModelHealthDot } from './ModelHealthDot';
 import { OptionButton, type OptionHandlers } from './OptionButtons';
 import { blockedWhat, clockTime, modelName, noLiveStatusSentence, outageSentence, recoveredSentence, sourceLine } from './copy';
 import { cleanOptions, hiddenWhileWaiting, outageFacts, type OutageCardData, type SwitchOption } from './options';
-import { isTrouble, readStatus } from './statusStore';
-import { isBack, useModelStatus } from './useModelStatus';
+import { checkNow, isBack, useModelStatus } from './useModelStatus';
 
 export const OutageCard: React.FC<CardProps<OutageCardData>> = ({ card, studio }) => {
   const status = useModelStatus([card?.modelId]);
@@ -46,6 +45,7 @@ export const OutageCard: React.FC<CardProps<OutageCardData>> = ({ card, studio }
   const pageNumber = (id: string) => doc?.pages.find((p) => p.id === id)?.n;
   const what = blockedWhat(action, pageNumber);
   const lowerWhat = what.label.charAt(0).toLowerCase() + what.label.slice(1);
+  const byItself = what.plural ? 'by themselves' : 'by itself';
   const waiting = wait?.state === 'waiting';
   const started = wait?.state === 'started';
   // Wait / other route re-send the blocked action: without one there is nothing to re-send, so they are left out; while a
@@ -72,13 +72,6 @@ export const OutageCard: React.FC<CardProps<OutageCardData>> = ({ card, studio }
     onSwitch: (option: SwitchOption) => studio.runClientAction({ type: 'open_model_picker', suggest: option.modelId })
   };
 
-  // Check now: one status read; with a wait armed and the model no longer reading as trouble, one comic read too (the
-  // request that lets the server start it).
-  const checkNow = async () => {
-    await status.refresh();
-    if (waiting && !isTrouble(readStatus(card.modelId)?.health.state)) await studio.refresh();
-  };
-
   let live: React.ReactNode = null;
   if (started) {
     live = (
@@ -92,7 +85,7 @@ export const OutageCard: React.FC<CardProps<OutageCardData>> = ({ card, studio }
   } else if (wait?.state === 'refused') {
     live = (
       <p className="text-[12.5px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-        {what.label} didn&apos;t start by itself.{wait.note ? ` ${wait.note}` : ''}
+        {what.label} didn&apos;t start {byItself}.{wait.note ? ` ${wait.note}` : ''}
       </p>
     );
   } else if (wait?.state === 'expired') {
@@ -101,7 +94,7 @@ export const OutageCard: React.FC<CardProps<OutageCardData>> = ({ card, studio }
     live = (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 basis-[14rem] text-[12.5px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-          Waiting for {name}. {what.label} will start once, by itself, the next time you open or use this comic after it&apos;s back. You can close this
+          Waiting for {name}. {what.label} will start once, {byItself}, the next time you open or use this comic after it&apos;s back. You can close this
           page.
         </p>
         <GhostButton size="sm" busy={sending === 'stop'} keepFocusWhileBusy onClick={() => void send({ type: 'outage_wait', cardId: card.id, stop: true }, 'stop')} className="coarse:min-h-11">
@@ -133,7 +126,7 @@ export const OutageCard: React.FC<CardProps<OutageCardData>> = ({ card, studio }
             {waiting ? ' · waits up to a day' : ''}
           </p>
           {canCheck && (
-            <GhostButton size="sm" busy={status.checking} keepFocusWhileBusy onClick={() => void checkNow()} className="coarse:min-h-11" data-action="check-now">
+            <GhostButton size="sm" busy={status.checking} keepFocusWhileBusy onClick={() => void checkNow(status, card, () => studio.refresh())} className="coarse:min-h-11" data-action="check-now">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Check now
             </GhostButton>
           )}

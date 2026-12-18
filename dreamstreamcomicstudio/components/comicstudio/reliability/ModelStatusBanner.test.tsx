@@ -210,6 +210,35 @@ describe('ModelStatusBanner', () => {
     expect(studio2.act).not.toHaveBeenCalled();
   });
 
+  it('Check now with a wait armed: the model back hides the banner and reads the comic once, so the server starts the wait', async () => {
+    states = { [NB21]: 'down' };
+    const doc = makeSampleDoc();
+    const card = {
+      type: 'model_outage' as const,
+      id: 'card_out_7',
+      modelId: NB21,
+      options: [{ kind: 'wait_and_retry' as const }],
+      blockedAction: { type: 'render_pages' as const, pageIds: ['pg_2'], quotedUsd: 0.07 },
+      wait: { state: 'waiting' as const, runAt: Date.now() }
+    };
+    const studio = studioWith({ ...doc, conversation: [{ id: 'm1', role: 'assistant', text: 'Paused.', at: 1, cards: [card] }] });
+    const { container } = await renderBanner(studio);
+    // Still paused: one status read, no comic read (it would start nothing).
+    fireEvent.click(screen.getByRole('button', { name: /Check now/ }));
+    await flush();
+    expect(studio.refresh).not.toHaveBeenCalled();
+    // Back: the banner goes, and the one comic read is the request that lets the server start the wait.
+    states = { [NB21]: 'ok' };
+    fireEvent.click(screen.getByRole('button', { name: /Check now/ }));
+    await flush();
+    expect(container.querySelector('[data-model-status-banner]')).toBeNull();
+    expect(studio.refresh).toHaveBeenCalledTimes(1);
+    expect(studio.act).not.toHaveBeenCalled();
+    // Nothing on a clock afterwards.
+    await flush(24 * 60 * 60_000);
+    expect(studio.refresh).toHaveBeenCalledTimes(1);
+  });
+
   it('dismiss hides this incident; it returns when the trouble gets worse, and after a recovery', async () => {
     states = { [NB21]: 'degraded' };
     const { container } = await renderBanner();

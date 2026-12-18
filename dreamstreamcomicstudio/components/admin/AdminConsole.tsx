@@ -250,10 +250,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ isAdmin, isModerator
         }
     }, [isAdmin]);
 
-    // Load + poll only the data the open section needs, and pause while the browser tab
-    // is hidden — with an immediate catch-up tick on refocus, so returning to the tab
-    // shows fresh data instead of waiting out the interval. Governance (users + queue)
-    // loads in EVERY section: it's two light requests and it keeps the pending-moderation
+    // Load what the open section needs on open, on Refresh, after actions and on a return to
+    // the tab; never on a clock (nothing is read while the tab is hidden). Governance (users +
+    // queue) loads in EVERY section: it's two light requests and it keeps the pending-moderation
     // badge on the section rail honest while the operator works elsewhere.
     useEffect(() => {
         if (!isAdmin && !isModerator) return; // defense in depth — host also gates mount

@@ -2,7 +2,7 @@
 // natural request for a comic. The wait itself, its card helpers and the free `outage_wait` action live in
 // actions/outageWait.ts (the action registry loads that file, so it never imports this one's jobs.ts at load).
 
-import { OUTAGE_WAIT_MAX_MS, type OutageWait } from '../../../shared/comic/doc.js';
+import { OUTAGE_WAIT_MAX_MS, type ComicDoc, type OutageWait } from '../../../shared/comic/doc.js';
 import type { StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { HealthState, ModelHealth } from '../../../shared/comic/modelHealth.js';
 import { getImageModel, type ImageModelSpec } from '../../../shared/comic/models.js';
@@ -13,10 +13,17 @@ import { isGatedSpend, spendModelIds, startAction, type StartedAction } from './
 import { getModelHealth } from './models/health.js';
 import { StudioError, type StudioContext, type StudioKeys } from './types.js';
 
-export { hasWaitingOutage } from './actions/outageWait.js';
+export { hasWaitingOutage, waitingCards } from './actions/outageWait.js';
 
 /** The health states a wait starts on (the preflight never blocks them either). */
 const READY: ReadonlySet<HealthState> = new Set<HealthState>(['ok', 'unknown']);
+
+/**
+ * An approval the person has not answered yet: an open gate, or a plan of work waiting for its one Approve (the same two
+ * attention.ts calls "approval"). A retry that re-gates would take the one gate slot and close theirs ("a newer approval
+ * replaced it"), so a wait leaves it to them first and keeps waiting.
+ */
+const approvalOpen = (doc: ComicDoc): boolean => doc.gate?.status === 'open' || doc.workPlan?.status === 'proposed';
 
 export interface OutageTryOptions {
   /** This request's caps (the spend path reads them). */
@@ -99,6 +106,9 @@ async function runTries(ctx: StudioContext, opts: OutageTryOptions): Promise<num
       settle('refused', `The comic draws with ${nicknameOf(models[0])} now, so nothing started.`);
       continue;
     }
+    // The person has an approval to answer first: it stays waiting (no health read), and the next request after they
+    // answer tries it.
+    if (approvalOpen(ctx.session.doc)) continue;
     let state = healthOf.get(spec.id);
     if (!state) {
       state = read(spec, { keys: ctx.keys }).then(
@@ -112,10 +122,11 @@ async function runTries(ctx: StudioContext, opts: OutageTryOptions): Promise<num
     }
     const health = await state;
     if (!health || !READY.has(health)) continue;
-    // Claim it on the card before anything awaits again: a second request (or a Don't retry) sees it started.
+    // Claim it on the card before anything awaits again: a second request (or a Don't retry) sees it started. An approval
+    // that opened during the health read (an earlier wait's retry re-gated) still comes first.
     const claim = findOutage(ctx.session.doc, id);
     const claimed = claim?.card.wait;
-    if (!claim || claimed?.state !== 'waiting') continue;
+    if (!claim || claimed?.state !== 'waiting' || approvalOpen(ctx.session.doc)) continue;
     stampWait(ctx, claim, { ...claimed, state: 'started', at: now() });
     const refuse = (note: string) => {
       const after = findOutage(ctx.session.doc, id);

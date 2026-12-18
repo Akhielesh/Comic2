@@ -105,7 +105,7 @@ import {
 import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
-import { hasWaitingOutage, tryOutageWaits } from '../comic/outageWait.js';
+import { hasWaitingOutage, tryOutageWaits, waitingCards } from '../comic/outageWait.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
@@ -258,6 +258,18 @@ function stopSessionWork(session: StudioSession): 'turn' | 'drawing' {
   scope.earlier.clear();
   session.abort.abort();
   return 'drawing';
+}
+
+/**
+ * The usage notices (30/70/90% of an allowance) this request's spends raised, drained and committed as one assistant
+ * message carrying `runAt` (Msg.runAt: when the work was asked for, so it never moves the chat past a question asked
+ * since). Never an empty bubble (G7): no text, no message.
+ */
+function commitAllowanceNotices(req: Request, session: StudioSession, runAt: number): void {
+  const notices = consumeAllowanceNotices(req);
+  if (!notices.length) return;
+  const text = notices.map((n) => String(n.message || '').trim()).filter(Boolean).join(' ');
+  if (text) session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text, at: Date.now(), runAt } }]);
 }
 
 // ── Dependencies ─────────────────────────────────────────────────────────────
@@ -1451,6 +1463,14 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const userId = requireUser(req);
       const cooldown = await safety.cooldownFor(userId).catch(() => null);
       if (cooldown && cooldown.until > Date.now()) return undefined;
+      // A Stop pressed with no turn running ("Stop drawing") leaves the session's controller aborted until the next stream
+      // request resets it (streamRequest). A run started here would capture it and stop before it draws, so it gets a
+      // fresh one first, as a stream request does. While a stream request is open, a Stop since its start was meant for
+      // this session's work now: the wait is left for a later request.
+      if (session.abort.signal.aborted) {
+        if (stopScopeOf(session).open) return undefined;
+        session.resetAbort();
+      }
       const { contextDeps, keys } = keysFor(req);
       const caps = await capsFor(req, keys);
       const ctx = createStudioContext({
@@ -1460,7 +1480,20 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         caps,
         rating: turnRating(effectiveRating(session.doc, caps.ratingCeiling).rating, session.doc)
       });
-      await tryOutageWaits(ctx, { caps });
+      // Its messages carry the moment the person asked (Msg.runAt); the closing notice below does too.
+      const runAt = waitingCards(session.doc)[0]?.wait?.runAt ?? Date.now();
+      const started = await tryOutageWaits(ctx, { caps });
+      // The run's usage notices (30/70/90% of an allowance) land on this request, which has answered long before the run
+      // settles: once it has, they close it as one message, as they close a stream request (commitAllowanceNotices).
+      if (started > 0) {
+        void ctx.settled().then(() => {
+          try {
+            commitAllowanceNotices(req, session, runAt);
+          } catch (err) {
+            logger.warn('comic_wait_notice_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });
+          }
+        });
+      }
       return caps;
     } catch (err) {
       logger.warn('comic_wait_open_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });
@@ -1645,7 +1678,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   async function streamRequest(req: Request, res: Response, turn: { release: () => void }) {
     const userId = requireUser(req);
     const request = parseStreamRequest(req.body);
-    // A re-sent action ("wait and retry") was confirmed earlier: its messages say when (Msg.runAt), on this clock.
+    // An action confirmed earlier and sent now: its messages say when (Msg.runAt), on this clock. No current client sends
+    // it (the server keeps "Wait and retry" itself: comic/outageWait.ts); it is kept so a tab opened before that change,
+    // whose page-memory retry re-sends the blocked action with `confirmedAgoMs`, still posts it as confirmed back then.
     const confirmedAt = request.kind === 'action' && request.confirmedAgoMs ? Date.now() - request.confirmedAgoMs : undefined;
     const session = await sessionFor(req);
     // PUB-2: a series page has no Director turn, draft or action (sets/guard.ts).
@@ -1795,11 +1830,26 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const turnCtx = ctx;
       // A request that does work (a message, a paid or approving action) is a natural request for the comic (dr-resume;
       // reliability.md § Outages): a "Wait and retry" waiting on it is tried first, after one health read; its run is this
-      // request's like any it starts. A quick free edit never waits on one. Arming a wait tries it right after (below).
-      const triesWaits = isCostlyRequest(request) && hasWaitingOutage(session.doc);
+      // request's like any it starts. A quick free edit never waits on one. Two are tried AFTER their own action starts
+      // (in `run`, below): arming a wait (a model already back starts it now), and answering an approval (a retry that
+      // re-gates would otherwise take that approval's slot first, and the person's Approve would find it closed).
+      const triesAfter =
+        request.kind === 'action' &&
+        ((request.action.type === 'outage_wait' && request.action.stop !== true) || request.action.type === 'approve_gate' || request.action.type === 'approve_work_plan');
+      const triesWaits = !triesAfter && isCostlyRequest(request) && hasWaitingOutage(session.doc);
       if (triesWaits) {
         await tryOutageWaits(turnCtx, { ...(turnCtx.caps ? { caps: turnCtx.caps } : {}), ...(request.kind === 'action' ? { asked: request.action } : {}) });
       }
+      /** The waits tried after this request's own action (`triesAfter`); `asked` = the work it started, if any. */
+      const tryWaitsAfter = async (asked?: StudioAction): Promise<void> => {
+        if (!hasWaitingOutage(session.doc)) return;
+        // Arming is free, so a safety cooldown did not refuse it (an approval's was refused above); the spend would be.
+        if (!isCostlyRequest(request)) {
+          const cooling = await safety.cooldownFor(userId).catch(() => null);
+          if (cooling && cooling.until > Date.now()) return;
+        }
+        await tryOutageWaits(turnCtx, { ...(turnCtx.caps ? { caps: turnCtx.caps } : {}), ...(asked ? { asked } : {}) });
+      };
       try {
         if (request.kind === 'message') {
           try {
@@ -1857,6 +1907,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             const runnable = action;
             // A `cancel` action is the same Stop as POST /cancel (scoped; see StopScope).
             if (runnable.type === 'cancel') stopSessionWork(session);
+            // The work an Approve answers, read before it runs: a wait for that same work stops (it is running now).
+            const approving = runnable.type === 'approve_gate' && session.doc.gate?.id === runnable.gateId ? (session.doc.gate.action as StudioAction) : undefined;
             // A click on a spend button IS the confirmation; the budget cap still applies.
             const run = async () => {
               const started = await startAction(turnCtx, runnable, {
@@ -1873,17 +1925,14 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
                 refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
               }
+              // Its own action has started (or settled): now this request tries the waits it held back (`triesAfter`).
+              // An approval that re-gated or was refused is open again, so a wait keeps waiting behind it.
+              if (triesAfter) await tryWaitsAfter(approving && outcome.status === 'started' ? approving : undefined);
               await started.done;
             };
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
-            // "Wait and retry" just armed: this request is the next natural one, so a model already back starts it now.
-            // Never during a safety cooldown (arming is free, so it was not refused for one; the spend would be).
-            if (runnable.type === 'outage_wait' && runnable.stop !== true && !triesWaits && hasWaitingOutage(session.doc)) {
-              const cooling = await safety.cooldownFor(userId).catch(() => null);
-              if (!cooling || cooling.until <= Date.now()) await tryOutageWaits(turnCtx, turnCtx.caps ? { caps: turnCtx.caps } : {});
-            }
             // A free change (a Look, Length or Friends pick, an Undo) re-quotes an offered Book card under the same plan,
             // so its total and Make it!'s quote follow the pick (KID-4). Nothing when no book is offered.
             if (!isSpendAction(runnable) && runnable.type !== 'approve_work_plan' && runnable.type !== 'cancel') {
@@ -1906,12 +1955,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       }
       // Keep the stream open until every render this request started has settled.
       await turnCtx.settled();
-      const notices = consumeAllowanceNotices(req);
-      if (notices.length) {
-        // Never an empty assistant bubble (G7): the notice IS the message.
-        const text = notices.map((n) => String(n.message || '').trim()).filter(Boolean).join(' ');
-        if (text) session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text, at: Date.now(), runAt: requestAt } }]);
-      }
+      commitAllowanceNotices(req, session, requestAt);
     } finally {
       tail();
       sessionSignal.removeEventListener('abort', onSessionAbort);

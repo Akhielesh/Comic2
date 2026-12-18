@@ -9,7 +9,8 @@
 //     (`runAt`: the run's messages carry it, so they never pass a card asked since). `stop: true` is "Don't retry".
 //     A restricted account cannot arm one (it cannot spend).
 //   - `tryOutageWaits` (../outageWait.ts): each waiting wait, oldest first. Past OUTAGE_WAIT_MAX_MS it expires; a comic that now draws that
-//     spend on another model refuses it; otherwise ONE health read per model. `ok` or `unknown` (nothing says the model
+//     spend on another model refuses it; while the person has an approval to answer (an open gate, a proposed plan of
+//     work) it keeps waiting, so a retry that re-gates never replaces theirs; otherwise ONE health read per model. `ok` or `unknown` (nothing says the model
 //     is still in trouble: the money-safe preflight lets both through too) starts it — claimed on the card first, then
 //     `startAction` with the bound quote, `confirmed`, as the person's own tap, so the stale-quote re-gate, the budget,
 //     the big-spend Approve, the balance check and the preflight all still apply. `degraded` (a half-open probe that

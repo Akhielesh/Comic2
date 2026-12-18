@@ -848,7 +848,8 @@ export function outageReplyLine(card: OutageCard, c: CostFormatter, reason?: str
   const head = `${name} isn't drawing right now${reason ? ` (${clip(reason, 90)})` : ''}, so I paused${money}.`;
   const ways: string[] = [];
   for (const o of card.options) {
-    if (o.kind === 'wait_and_retry') ways.push(`tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait${o.etaHint ? `; ${o.etaHint}` : ''})`);
+    // No ETA here: nothing starts on a clock (dr-resume), so "about 2 min" would read as a start time it is not.
+    if (o.kind === 'wait_and_retry') ways.push(`tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait)`);
     else if (o.kind === 'other_route') ways.push(`use ${lower1(o.label)} (same model, same look)`);
     else if (o.kind === 'add_key') ways.push(lower1(o.label));
     else if (o.kind === 'switch_model') {

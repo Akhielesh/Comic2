@@ -229,6 +229,27 @@ describe('trying a waiting wait (the next request for the comic)', () => {
     expect(outageOf(session.doc).wait!.state).toBe('waiting');
   });
 
+  it('an approval the person has not answered keeps it waiting (no health read, their Approve untouched); answered, it starts', async () => {
+    const { session, ctx, health, card } = await pausedComic();
+    await startAction(ctx, { type: 'outage_wait', cardId: card.id }, UI);
+    health.forceRoute('openrouter', ROUTE_MODEL, 'ok');
+    // An open Approve: the cover, clicked at a price that has since moved.
+    const gated = await startAction(ctx, { type: 'render_cover', quotedUsd: 0.0001 }, UI);
+    expect(gated.outcome.status).toBe('gated');
+    const gate = session.doc.gate!;
+    const read = vi.fn();
+    expect(await tryOutageWaits(ctx, { caps: PAID_CAPS, health: read })).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(session.doc.gate).toMatchObject({ id: gate.id, status: 'open' });
+    expect(outageOf(session.doc).wait!.state).toBe('waiting');
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    // "Not now" answers it: the next request starts the wait.
+    await startAction(ctx, { type: 'decline_gate', gateId: gate.id }, UI);
+    expect(await tryOutageWaits(ctx, { caps: PAID_CAPS })).toBe(1);
+    await ctx.settled();
+    expect(outageOf(session.doc).wait!.state).toBe('started');
+  });
+
   it('the person asking for the same work now stops the wait (it never runs twice)', async () => {
     const { session, ctx, health, card } = await pausedComic();
     await startAction(ctx, { type: 'outage_wait', cardId: card.id }, UI);

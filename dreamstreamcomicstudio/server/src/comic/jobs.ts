@@ -1497,7 +1497,8 @@ export interface RunActionOptions {
   origin?: OpsOrigin;
   /**
    * When the person confirmed this work, for work that starts later than the confirm: the redraw a model switch chains
-   * after its sheets, or a "wait and retry" the client re-sends once the model is back. Every message the action and
+   * after its sheets, or a "Wait and retry" the server starts once the model is back (outageWait.ts: the moment the person
+   * asked to wait; a tab opened before that change may still re-send one with `confirmedAgoMs`). Every message the action and
    * its run post carries it as Msg.runAt, so they never move the chat past a question asked since (settle.ts movesOn).
    * Absent: a run's messages carry the run's own start; an action's own answer is a plain turn.
    */

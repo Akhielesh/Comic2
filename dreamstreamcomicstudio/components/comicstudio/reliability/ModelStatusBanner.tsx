@@ -9,7 +9,9 @@
 //
 // Nothing here polls: the status is read when trouble is first watched, again once per return while it lasts, and on
 // Check now. "Wait and retry" is the card's own (card.wait, kept by the server, which starts it on the next request for
-// the comic that finds the model back), so a closed page loses nothing (dr-resume).
+// the comic that finds the model back), so a closed page loses nothing (dr-resume). Check now is the card's own too
+// (useModelStatus checkNow): with a wait armed and the model back, it reads the comic once, so the wait starts even when
+// the card is scrolled away and the banner is all the person sees.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, PauseCircle, X } from 'lucide-react';
@@ -27,7 +29,7 @@ import { OptionButton, type OptionHandlers } from './OptionButtons';
 import { clockTime, modelName, sourceLine, troubleReason, whoServes } from './copy';
 import { bannerOptions, hiddenWhileWaiting, latestOutageCard, type SwitchOption } from './options';
 import { isTrouble } from './statusStore';
-import { useModelStatus } from './useModelStatus';
+import { checkNow, useModelStatus } from './useModelStatus';
 
 /** Banner tier position (mobile/headerSlots.ts HEADER_SLOT_ORDER.statusBanner). */
 export const MODEL_STATUS_BANNER_ORDER = 1000;
@@ -156,7 +158,7 @@ export const ModelStatusBanner: React.FC<{ studio: StudioController; compact: bo
             {options.map((option, i) => (
               <OptionButton key={`${option.kind}-${i}`} option={option} cost={cost} handlers={handlers} compact />
             ))}
-            <GhostButton size="sm" busy={status.checking} keepFocusWhileBusy onClick={() => void status.refresh()} className="min-h-9 max-w-full coarse:min-h-11" data-action="check-now">
+            <GhostButton size="sm" busy={status.checking} keepFocusWhileBusy onClick={() => void checkNow(status, card, () => studio.refresh())} className="min-h-9 max-w-full coarse:min-h-11" data-action="check-now">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Check now
             </GhostButton>
           </div>
