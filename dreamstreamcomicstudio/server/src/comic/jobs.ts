@@ -1497,7 +1497,8 @@ export interface RunActionOptions {
   origin?: OpsOrigin;
   /**
    * When the person confirmed this work, for work that starts later than the confirm: the redraw a model switch chains
-   * after its sheets, or a "wait and retry" the client re-sends once the model is back. Every message the action and
+   * after its sheets, or a "Wait and retry" the server starts once the model is back (outageWait.ts: the moment the person
+   * asked to wait; a tab opened before that change may still re-send one with `confirmedAgoMs`). Every message the action and
    * its run post carries it as Msg.runAt, so they never move the chat past a question asked since (settle.ts movesOn).
    * Absent: a run's messages carry the run's own start; an action's own answer is a plain turn.
    */
@@ -2529,6 +2530,34 @@ const runKinds = (action: GatedSpend): ImageJobKind[] => {
       return [];
   }
 };
+
+/**
+ * The image models a spend would draw with on this comic now (the preflight's models). An outage card's "Wait and
+ * retry" (outageWait.ts) is moot once none of them is the model it waits for: the comic moved to another model.
+ */
+export const spendModelIds = (doc: ComicDoc, action: GatedSpend): string[] => {
+  const pin = runPinOf(doc);
+  return [...new Set(runKinds(action).map((k) => resolveJobFor(pin, k).spec.id))];
+};
+
+/**
+ * What a spend costs on this comic now, with this request's prices (the figure a chip would quote), or undefined when it
+ * cannot be priced. "Wait and retry" binds it when the blocked action carries no quote of its own, so the retry later
+ * re-gates (an Approve card) rather than spend more than the person saw when they asked.
+ */
+export async function quoteSpendNow(ctx: StudioContext, action: GatedSpend): Promise<number | undefined> {
+  try {
+    const handler = actionHandlerFor(action.type);
+    const doc = ctx.session.doc;
+    const estimate = handler?.estimate
+      ? await handler.estimate(ctx, action as SpendAction)
+      : estimateSpendAction(doc, action, spendActionIsByok(doc, action, ctx.keys), action.type === 'recheck_page' ? undefined : await priceBookFor(ctx));
+    return typeof estimate.usd === 'number' && Number.isFinite(estimate.usd) && estimate.usd >= 0 ? round4(estimate.usd) : undefined;
+  } catch (err) {
+    logger.warn('comic_wait_quote_failed', { projectId: ctx.projectId, action: action.type, message: (err as Error)?.message });
+    return undefined;
+  }
+}
 
 /** reliability.md §2: the money-safe preflight. Our own failure to check never blocks a run (null = go). */
 const preflightFor = async (ctx: StudioContext, opts: RunActionOptions, action: GatedSpend, prices: PriceBook): Promise<RunPreflight | null> => {

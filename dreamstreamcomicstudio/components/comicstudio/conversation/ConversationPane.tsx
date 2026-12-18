@@ -19,11 +19,10 @@
 // line with no controls. The rows are memoised (PF-7a) over a controller kept while only the drafts change, and the
 // entrance baseline is seeded on the first render of each doc (MO-2: stored messages never rise in again).
 
-import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { WRAP_TEXT } from '../../chat/studioDesign';
 import { buildSettleIndex, settledCardsOn } from '../../../shared/comic/settle';
-import { retriesVersion, subscribeRetries, waitingRetries } from '../reliability/retryIntents';
 import type { ComicStudioController } from '../useStudio';
 import { conversationEntries } from '../studioReducer';
 import { ActivityLine, ellipsize } from './ActivityLine';
@@ -119,15 +118,12 @@ export const useConversationRows = (studio: ComicStudioController) => {
   const docKey = doc?.id;
   // PF-7a: the rows see a controller that keeps its identity while only the streaming drafts change.
   const rowStudio = useRowStudio(studio);
-  // Settled cards: one index per doc revision, this tab's sending message and the waiting retries (local memory only).
+  // Settled cards: one index per doc revision and this tab's sending message (a waiting "Wait and retry" is on its card).
   const settleOn = settledCardsOn(studio.caps?.admin);
-  const retries = useSyncExternalStore(subscribeRetries, retriesVersion, retriesVersion);
   const working = !!studio.busy || messageBusy;
   const settles = useMemo(
-    () => (settleOn && doc ? buildSettleIndex(doc, { pending: pendingMessage, retrying: waitingRetries().map((r) => r.cardId), working }) : undefined),
-    // `retries` is the retry store's version: a waiting intent added or settled rebuilds the index.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settleOn, doc, pendingMessage, working, retries]
+    () => (settleOn && doc ? buildSettleIndex(doc, { pending: pendingMessage, working }) : undefined),
+    [settleOn, doc, pendingMessage, working]
   );
   const latestUserId = useMemo(() => {
     if (!settleOn || pendingMessage?.status === 'sending') return undefined;

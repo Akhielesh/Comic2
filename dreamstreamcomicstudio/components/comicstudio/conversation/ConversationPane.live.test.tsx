@@ -1,9 +1,9 @@
 // The cards that stay live however old, through the pane's own wiring (PROGRAM3 SETTLE-UI; collisions C-6; settle.md
-// §5.4): ConversationPane hands buildSettleIndex the outage cards whose "wait and retry" is waiting (the retry store,
-// subscribed so arming or cancelling rebuilds the index) and whether the director is working. A waiting retry keeps its
-// outage card — and "Don't retry", the only cancel for an armed re-send that will spend — live after the creator moves
-// on; a translation keeps its live progress while the director writes the edition. Fails without the `retrying` or
-// `working` inputs (the card settles to its line and the cancel is gone).
+// §5.4): ConversationPane builds its settle index from the doc (a "Wait and retry" is on its outage card, kept by the
+// server: dr-resume) and whether the director is working. A waiting wait keeps its outage card — and "Don't retry", the
+// only cancel for a wait that will spend — live after the creator moves on, in every tab; a translation keeps its live
+// progress while the director writes the edition. Fails without the card's wait or the `working` input (the card
+// settles to its line and the cancel is gone).
 
 import React from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react';
@@ -12,7 +12,6 @@ import type { Card, ComicDoc, Msg } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { editionProgress } from '../../../shared/comic/i18n';
 import { __resetStatusStore, __setStatusFetcherForTests } from '../reliability/statusStore';
-import { __resetRetries, armRetry, getRetry } from '../reliability/retryIntents';
 import { makeQaDoc } from '../testing/qaFixtures';
 import { ConversationPane } from './ConversationPane';
 import { __resetEntrances } from './MessageItem';
@@ -36,7 +35,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   showDollarPrices();
   __resetEntrances();
-  __resetRetries();
   __resetStatusStore();
   fetcher.mockClear();
   __setStatusFetcherForTests(fetcher);
@@ -55,6 +53,8 @@ const flush = async () => {
 
 const slotOf = (container: HTMLElement, id: string) => container.querySelector(`[data-card-slot="${id}"]`) as HTMLElement;
 const user = (id: string, text: string, at: number): Msg => ({ id, role: 'user', text, at });
+/** The outage card as the server stamps it once the creator chose to wait. */
+const WAITING = { ...OUTAGE, wait: { state: 'waiting', runAt: 2 } } as OutageCard;
 
 describe('a waiting "wait and retry"', () => {
   const conversation: Msg[] = [
@@ -63,25 +63,28 @@ describe('a waiting "wait and retry"', () => {
     user('u2', 'Meanwhile, make Maya a bit taller', 3)
   ];
 
-  it('keeps its passed outage card live with "Don’t retry"; cancelled, the card settles to its line', async () => {
+  it('keeps its passed outage card live with "Don’t retry"; stopped, the card settles to its line', async () => {
     const doc = makeSampleDoc({ conversation });
-    const { container } = render(<ConversationPane studio={makeFakeStudio({ doc, caps: ADMIN })} />);
+    const studio = makeFakeStudio({ doc, caps: ADMIN });
+    const { container, rerender } = render(<ConversationPane studio={studio} />);
     await flush();
     // Passed, nothing waiting: one quiet line, no control.
     expect(slotOf(container, 'out_1').querySelector('[data-settled]')).not.toBeNull();
     expect(slotOf(container, 'out_1').querySelectorAll('button')).toHaveLength(0);
-    // A retry is armed (the outage banner, or this card before the creator moved on): the store tells the pane.
-    await act(async () => {
-      armRetry(OUTAGE.id, OUTAGE.modelId, OUTAGE.blockedAction!);
-    });
+    // A wait is armed (from the banner, this card, or another device): the doc says so.
+    const waitingDoc = makeSampleDoc({ conversation: conversation.map((m) => (m.id === 'a1' ? { ...m, cards: [WAITING] } : m)) });
+    rerender(<ConversationPane studio={{ ...studio, doc: waitingDoc }} />);
     await flush();
     const slot = slotOf(container, 'out_1');
     expect(slot.querySelector('[data-settled]')).toBeNull();
     expect(slot.textContent).toMatch(/Don.t retry/);
-    // The one cancel for a re-send that would spend: still reachable, and it works.
+    // The one cancel for a wait that would spend: still reachable, and it asks the server to stop.
     fireEvent.click(within(slot).getByRole('button', { name: /Don.t retry/ }));
     await flush();
-    expect(getRetry(OUTAGE.id)).toBeUndefined();
+    expect(studio.act).toHaveBeenCalledWith({ type: 'outage_wait', cardId: OUTAGE.id, stop: true });
+    const stopped = makeSampleDoc({ conversation: conversation.map((m) => (m.id === 'a1' ? { ...m, cards: [{ ...WAITING, wait: { state: 'stopped', runAt: 2, at: 4 } }] } : m)) });
+    rerender(<ConversationPane studio={{ ...studio, doc: stopped }} />);
+    await flush();
     expect(slotOf(container, 'out_1').querySelector('[data-settled]')).not.toBeNull();
     expect(slotOf(container, 'out_1').textContent).toBe('Nano Banana 2.1 was paused · 2 pages waited');
   });
@@ -93,9 +96,10 @@ describe('a waiting "wait and retry"', () => {
     await flush();
     fireEvent.click(within(slotOf(container, 'out_1')).getByRole('button', { name: /Wait and retry automatically/ }));
     await flush();
-    expect(getRetry(OUTAGE.id)?.state).toBe('waiting');
-    // The creator moves on: their next message is committed after the outage reply.
-    rerender(<ConversationPane studio={{ ...studio, doc: makeSampleDoc({ conversation }) }} />);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'outage_wait', cardId: OUTAGE.id });
+    // The server stamps the wait, then the creator moves on: their next message is committed after the outage reply.
+    const moved = makeSampleDoc({ conversation: conversation.map((m) => (m.id === 'a1' ? { ...m, cards: [WAITING] } : m)) });
+    rerender(<ConversationPane studio={{ ...studio, doc: moved }} />);
     await flush();
     const slot = slotOf(container, 'out_1');
     expect(slot.querySelector('[data-settled]')).toBeNull();
@@ -109,12 +113,9 @@ describe('a waiting "wait and retry"', () => {
     expect(within(slotOf(container, 'out_1')).queryByRole('button', { name: /Wait and retry/ })).toBeNull();
   });
 
-  it('a non-admin’s waiting retry keeps the card live with "Don’t retry", as for an admin', async () => {
-    const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation }), caps: DEFAULT_CAPS })} />);
-    await flush();
-    await act(async () => {
-      armRetry(OUTAGE.id, OUTAGE.modelId, OUTAGE.blockedAction!);
-    });
+  it('a non-admin’s waiting wait keeps the card live with "Don’t retry", as for an admin', async () => {
+    const doc = makeSampleDoc({ conversation: conversation.map((m) => (m.id === 'a1' ? { ...m, cards: [WAITING] } : m)) });
+    const { container } = render(<ConversationPane studio={makeFakeStudio({ doc, caps: DEFAULT_CAPS })} />);
     await flush();
     const slot = slotOf(container, 'out_1');
     expect(slot.querySelector('[data-settled]')).toBeNull();

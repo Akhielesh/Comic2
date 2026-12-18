@@ -603,7 +603,11 @@ export type StudioAction =
   | ResolveConflictAction
   /** Picked for you: another tile on a Picked card. Runs that choice's free action and moves the check; no model call.
    *  A card the chat moved past, or one a newer card replaced, refuses it. */
-  | { type: 'pick_option'; msgId: string; cardId: string; optionId: string };
+  | { type: 'pick_option'; msgId: string; cardId: string; optionId: string }
+  /** "Wait and retry" on an outage card (dr-resume; reliability.md § Outages): stamps the card's wait, free. The server
+   *  re-sends the card's own blockedAction once, on the next request for this comic that finds the model back.
+   *  `stop`: "Don't retry" (a waiting wait only). */
+  | { type: 'outage_wait'; cardId: string; stop?: true };
 
 /**
  * Answer a conflict card (agent-editor plan §3 A3; owner decision D3: the creator's edit always wins until they say

@@ -1,6 +1,7 @@
 // The buttons for OutageOptions (reliability.md §3), shared by the banner (≤ 3, compact) and the outage card.
 //
-//   wait_and_retry → arms a one-shot retry of the blocked action (retryIntents.ts); free.
+//   wait_and_retry → asks the server to start the blocked action once, by itself, on the next request for the comic that
+//                    finds the model back, even after the page is closed (`outage_wait`; the card keeps it); free.
 //   other_route    → the SAME model on the user's other same-payer route: the blocked action is re-sent now (the
 //                    server's breaker-aware route choice takes the route that answers; no look change).
 //   switch_model   → opens the model picker on that model (the models.md §3.6 C confirm "consistency can be
@@ -32,9 +33,8 @@ const BTN = `inline-flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded
 export const optionText = (option: OutageOption, cost: CostFormat): { label: string; price?: string; detail?: string } => {
   switch (option.kind) {
     case 'wait_and_retry':
-      // etaHint is when the server's breaker lets the next call try the model ("about 2 min") — not a promise
-      // of recovery, so it is said as such.
-      return { label: 'Wait and retry automatically', price: 'Free', ...(option.etaHint ? { detail: `checks again in ${option.etaHint}` } : {}) };
+      // Nothing checks on a clock: the next visit or request after the model is back starts it (dr-resume).
+      return { label: 'Wait and retry automatically', price: 'Free', detail: 'starts once it is back, even if you close this page' };
     case 'other_route':
       return { label: option.label, price: 'Same model' };
     case 'add_key':

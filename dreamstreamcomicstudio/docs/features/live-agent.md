@@ -560,7 +560,9 @@ The backend container sleeps 15 minutes after the last request (docs/infrastruct
 comic reads nothing on a timer. Before this release a visible studio read `GET …/revision` every 45 to 60 s (every 8 s
 while something drew or a draft was planning or "ready"), and five-minute private art was re-signed about every
 4.5 minutes, so one open tab kept the container awake all day. Both are gone, and
-`tests/config/sleepabilityGuard.test.ts` fails on any new timer chain that reaches /api.
+`tests/config/sleepabilityGuard.test.ts` fails on any new timer chain that reaches /api (its allowlist is empty since
+dr-resume: an outage no longer re-checks every minute, and a "Wait and retry" is started by the next request for the
+comic, never by a timer; reliability.md §6).
 
 **What the studio reads, and when.**
 - On load, and once when the person comes back: `GET /projects/:id`. Never on a timer. Since RES-1 the return is the one

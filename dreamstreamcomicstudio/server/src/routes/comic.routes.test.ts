@@ -5,11 +5,11 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_CONFIRMED_AGO_MS, type StudioEvent } from '../../../shared/comic/events.js';
 import { needsYouOf } from '../../../shared/comic/attention.js';
-import { createEmptyDoc, DIRECTOR_DRAFT_IDEA_LIMIT, emptyRender, normalizeDoc, type Card, type ComicDoc, type RefAsset } from '../../../shared/comic/doc.js';
+import { createEmptyDoc, DIRECTOR_DRAFT_IDEA_LIMIT, emptyRender, normalizeDoc, type Card, type ComicDoc, type OutageWait, type RefAsset } from '../../../shared/comic/doc.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { HANDMADE_DRAFT_WAIT } from '../../../shared/comic/handmade/step.js';
-import { NON_SPEND_ACTION_TYPES, SPEND_ACTION_TYPES } from '../../../shared/comic/ops.js';
+import { NON_SPEND_ACTION_TYPES, SPEND_ACTION_TYPES, type StudioAction } from '../../../shared/comic/ops.js';
 import type { PublicComicPayload, PublicPublicationInfo } from '../../../shared/comic/publication.js';
 import type { StudioUsage } from '../../../shared/comic/capabilities.js';
 import { SAFE_TAKE_LINE, type ContentRating, type SafetyVerdict } from '../../../shared/comic/safety.js';
@@ -45,6 +45,8 @@ import { CONSISTENCY_NOT_AVAILABLE } from '../comic/actions/consistency.js';
 import { FLATTEN_NOT_AVAILABLE } from '../comic/actions/editor.js';
 import { __setModelHealthForTests, type ModelHealthPort } from '../comic/models/health.js';
 import { fakeModelHealth } from '../comic/models/health.fakes.js';
+import { resolveImageJob } from '../../../shared/comic/models.js';
+import { deriveLock } from '../../../shared/comic/modelLock.js';
 import { registryPriceBook } from '../comic/models/index.js';
 import { setImageCallRecorder, type ImageCallRecorder } from '../comic/billing.js';
 import { StudioError } from '../comic/types.js';
@@ -97,6 +99,8 @@ let fast: boolean;
 /** The process-wide model-health port and image-call recorder the run wiring reads, swapped for fakes per test. */
 let realHealth: ModelHealthPort;
 let realRecorder: ImageCallRecorder | null;
+/** A usage notice the billing settle would raise on a GET's request (a wait started on open); null = none. */
+let openNotice: string | null;
 
 const ALLOW: ScreenResult = { decision: 'allow', categories: [], strike: 0, blockedAttachmentPaths: [] };
 
@@ -105,6 +109,7 @@ app.use(express.json({ limit: '25mb' }));
 app.use((req, _res, next) => {
   const user = req.header('x-test-user');
   if (user) req.user = { id: user };
+  if (openNotice && req.method === 'GET') req.allowanceNotices = [{ level: 'warn', message: openNotice }] as never;
   next();
 });
 app.use('/api/comic/public', (req, res, next) =>
@@ -184,6 +189,7 @@ beforeEach(() => {
   publicLoads = [];
   usage = undefined;
   fast = false;
+  openNotice = null;
   __resetAccessCacheForTests();
   realHealth = __setModelHealthForTests(fakeModelHealth());
   realRecorder = setImageCallRecorder({ record() {} });
@@ -850,7 +856,7 @@ describe('POST /projects/:id/stream', () => {
     expect(store.docs.get('proj-1')!.doc.cover.render.status).toBe('ready');
   });
 
-  it('a re-sent "wait and retry" posts as confirmed when the person armed it: a question asked since stays open', async () => {
+  it('an older tab’s re-sent "wait and retry" (confirmedAgoMs) posts as confirmed when the person armed it: a question asked since stays open', async () => {
     const doc = seed();
     doc.settings.confirm = 'always';
     // The person armed the retry 3 minutes ago; the Director asked something 2 minutes ago.
@@ -2673,5 +2679,173 @@ describe('legacy import re-encodes classic photos into the private ref lane (S6)
     expect((await api('/api/comic/projects', { user: 'user-1', body: { importFromProjectId: 'old-6' } })).status).toBe(201);
     expect((await api('/api/comic/projects', { user: 'user-1', body: { importFromProjectId: 'missing-1' } })).status).toBe(404);
     expect((await api('/api/comic/projects', { user: 'user-1', body: { importFromProjectId: 'old-6' } })).status).toBe(201);
+  });
+});
+
+// ── dr-resume: "Wait and retry" tried on the next natural request, never on its own ─────────────────────────────────
+
+describe('a waiting "Wait and retry" (dr-resume; reliability.md § Outages)', () => {
+  /** plannedDoc with an outage card whose page run waits for its model (synthetic). */
+  const waitingDoc = (runAt = Date.now()): ComicDoc => {
+    const doc = plannedDoc();
+    const card: Card = {
+      type: 'model_outage',
+      id: 'card_wait',
+      // The model this comic's pages draw with now (the wait is for it; any other would be moot).
+      modelId: resolveImageJob('page', doc.settings.quality, doc.settings.imageModelOverride, deriveLock(doc)).spec.id,
+      options: [{ kind: 'wait_and_retry' }],
+      blockedAction: { type: 'render_pages', pageIds: [doc.pages[0].id] },
+      origin: 'preflight',
+      wait: { state: 'waiting', runAt }
+    };
+    return { ...doc, conversation: [...doc.conversation, { id: 'm_out', role: 'assistant', text: 'Paused.', at: runAt, cards: [card] }] };
+  };
+  const waitOf = (doc: ComicDoc) => doc.conversation.flatMap((m) => m.cards || []).find((c) => c.id === 'card_wait') as Extract<Card, { type: 'model_outage' }>;
+
+  it('nothing tries it between requests; opening the comic tries it once, and the answer shows what it did', async () => {
+    const doc = seed(waitingDoc());
+    const { modelId } = waitOf(doc);
+    await new Promise((r) => setTimeout(r, 40));
+    // No request: the stored comic is exactly as left (no session, no read, no run).
+    expect(waitOf(store.docs.get('proj-1')!.doc).wait).toMatchObject({ state: 'waiting' });
+    expect(images.calls).toHaveLength(0);
+    const opened = await (await api('/api/comic/projects/proj-1?since=999999', { user: 'user-1' })).json();
+    const wait = waitOf(opened.doc).wait!;
+    // Started on this request, as a live job: the tab attaches to hear it draw.
+    expect(wait).toMatchObject({ state: 'started', at: expect.any(Number) });
+    expect(opened.live).toMatchObject({ jobs: 1 });
+    expect(waitOf(opened.doc).modelId).toBe(modelId);
+    // Settled once: a second open leaves it as it is.
+    const again = await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json();
+    expect(waitOf(again.doc).wait).toEqual(wait);
+  });
+
+  it('a conditional read that finds nothing new still tries it, and answers with the whole comic when it changed', async () => {
+    seed(waitingDoc());
+    const first = await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json();
+    expect(waitOf(first.doc).wait!.state).toBe('started');
+    // (The first read tried it; this pins that a `since` read takes the same path when one waits.)
+    seed(waitingDoc());
+    __resetSessionsForTests();
+    const rev = (store.docs.get('proj-1')!.doc as ComicDoc).rev;
+    const res = await (await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-1' })).json();
+    expect(res.unchanged).toBeUndefined();
+    expect(waitOf(res.doc).wait!.state).toBe('started');
+  });
+
+  it('an account that may not spend, or one in a safety cooldown, opens the comic with the wait still waiting', async () => {
+    seed(waitingDoc());
+    moderation = 'restricted';
+    let doc = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(doc).wait!.state).toBe('waiting');
+    moderation = 'active';
+    cooldown = { until: Date.now() + 60_000 };
+    doc = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(doc).wait!.state).toBe('waiting');
+    expect(images.calls).toHaveLength(0);
+  });
+
+  it('a wait past a day expires on open, with nothing drawn', async () => {
+    seed(waitingDoc(Date.now() - 25 * 60 * 60_000));
+    const doc = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(doc).wait!.state).toBe('expired');
+    expect(images.calls).toHaveLength(0);
+  });
+
+  /** The same comic with the card's wait as given (none: not asked yet), and its blocked action's bound quote. */
+  const outageDoc = (wait: OutageWait | undefined, quotedUsd?: number): ComicDoc => {
+    const doc = waitingDoc();
+    const msg = doc.conversation[doc.conversation.length - 1];
+    const { wait: _w, ...bare } = msg.cards![0] as Extract<Card, { type: 'model_outage' }>;
+    const card = { ...bare, ...(wait ? { wait } : {}), ...(quotedUsd !== undefined ? { blockedAction: { ...bare.blockedAction!, quotedUsd } as StudioAction } : {}) };
+    return { ...doc, conversation: [...doc.conversation.slice(0, -1), { ...msg, cards: [card] }] };
+  };
+  const live = () => peekStudioSession('proj-1')!.doc;
+  const pageDrawn = (doc: ComicDoc) => doc.pages[0].render.status === 'ready';
+
+  it('arming it with the model already back starts the work in the same request; during a safety cooldown it only waits', async () => {
+    seed(outageDoc(undefined));
+    const armed = await stream('proj-1', { kind: 'action', action: { type: 'outage_wait', cardId: 'card_wait' } });
+    expect(armed.events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(waitOf(live()).wait).toMatchObject({ state: 'started' });
+    expect(images.calls.length).toBeGreaterThan(0);
+    expect(pageDrawn(live())).toBe(true);
+
+    __resetSessionsForTests();
+    images = fakeImages();
+    seed(outageDoc(undefined));
+    cooldown = { until: Date.now() + 60_000 };
+    const cooling = await stream('proj-1', { kind: 'action', action: { type: 'outage_wait', cardId: 'card_wait' } });
+    // Arming is free, so the cooldown never refused it; the spend it would start waits.
+    expect(cooling.events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(waitOf(live()).wait).toMatchObject({ state: 'waiting' });
+    expect(images.calls).toHaveLength(0);
+  });
+
+  it('a message tries it first; a quick free edit never does; a restricted account’s message leaves it waiting', async () => {
+    seed(waitingDoc());
+    llm.script.director = [{ text: 'Sure.' }];
+    await stream('proj-1', { kind: 'action', action: { type: 'patch', ops: [{ op: 'brief', patch: { title: 'Renamed' } }] } });
+    expect(waitOf(live()).wait).toMatchObject({ state: 'waiting' });
+    expect(images.calls).toHaveLength(0);
+    moderation = 'restricted';
+    await stream('proj-1', { kind: 'message', text: 'How is it going?' });
+    expect(waitOf(live()).wait).toMatchObject({ state: 'waiting' });
+    expect(images.calls).toHaveLength(0);
+    moderation = 'active';
+    llm.script.director = [{ text: 'Here we go.' }];
+    await stream('proj-1', { kind: 'message', text: 'Is it back?' });
+    expect(waitOf(live()).wait).toMatchObject({ state: 'started' });
+    expect(pageDrawn(live())).toBe(true);
+  });
+
+  it('an open Approve comes first: the wait never replaces it, the person’s Approve runs, then the wait is tried', async () => {
+    // The wait's bound quote is far below the price now, so its retry would re-gate (an Approve card of its own).
+    const doc = seed(outageDoc(undefined, 0.0001));
+    doc.settings.confirm = 'never';
+    // The person's open Approve: the cover, clicked at a price that has since moved.
+    await stream('proj-1', { kind: 'action', action: { type: 'render_cover', quotedUsd: 0.001 } });
+    const first = live().gate!;
+    expect(first).toMatchObject({ status: 'open', action: { type: 'render_cover' } });
+    // Arming with the model back, then opening the comic: the wait keeps waiting behind the open Approve.
+    await stream('proj-1', { kind: 'action', action: { type: 'outage_wait', cardId: 'card_wait' } });
+    const opened = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(opened).wait).toMatchObject({ state: 'waiting' });
+    expect(opened.gate).toMatchObject({ id: first.id, status: 'open' });
+    expect(images.calls).toHaveLength(0);
+    // Approve: no 409, the cover draws, and only then is the wait tried (here it re-gates: its own Approve card).
+    const approved = await stream('proj-1', { kind: 'action', action: { type: 'approve_gate', gateId: first.id } });
+    expect(approved.events.filter((e) => e.type === 'error')).toEqual([]);
+    const after = live();
+    expect(after.cover.render.status).toBe('ready');
+    const firstCard = after.conversation.flatMap((m) => m.cards || []).find((c) => c.type === 'gate' && c.gateId === first.id) as { closed?: { status: string; by: string } };
+    // The person's own Approve, never "Closed — a newer approval replaced it".
+    expect(firstCard.closed).toMatchObject({ status: 'approved', by: 'user' });
+    expect(waitOf(after).wait).toMatchObject({ state: 'refused', note: 'It waits for your OK in the chat.' });
+    expect(after.gate).toMatchObject({ status: 'open', action: { type: 'render_pages' } });
+    expect(after.gate!.id).not.toBe(first.id);
+  });
+
+  it('a Stop pressed earlier (no turn running) does not stop the work a later open starts', async () => {
+    seed(waitingDoc());
+    // Stop drawing with nothing running: the session's controller stays aborted until a stream request resets it.
+    expect(await (await api('/api/comic/projects/proj-1/cancel', { user: 'user-1', body: {} })).json()).toEqual({ ok: true });
+    expect(peekStudioSession('proj-1')!.abort.signal.aborted).toBe(true);
+    const opened = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(opened).wait).toMatchObject({ state: 'started' });
+    await vi.waitFor(() => expect(pageDrawn(live())).toBe(true));
+    expect(images.calls.length).toBeGreaterThan(0);
+  });
+
+  it('usage notices the started run raises on the open close it as one message, carrying the moment the person asked', async () => {
+    const runAt = Date.now() - 60_000;
+    seed(waitingDoc(runAt));
+    openNotice = "You've used 90% of your monthly DreamStream allowance — resets Jan 1.";
+    const opened = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(opened).wait).toMatchObject({ state: 'started' });
+    await vi.waitFor(() => expect(live().conversation.some((m) => m.text.includes('90% of your monthly'))).toBe(true));
+    const notice = live().conversation.filter((m) => m.text.includes('90% of your monthly'));
+    expect(notice).toHaveLength(1);
+    expect(notice[0]).toMatchObject({ role: 'assistant', runAt });
   });
 });

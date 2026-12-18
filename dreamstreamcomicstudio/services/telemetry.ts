@@ -57,6 +57,10 @@ export const setTelemetrySource = (source: TelemetrySource) => {
   ambientSource = source;
 };
 
+/**
+ * One flush FLUSH_INTERVAL_MS after a captured event (an armed timer is kept, so a burst sends one batch). Only a capture
+ * arms it: a flush never re-arms it, so the page sends nothing while nothing is captured (sleepability guard).
+ */
 const scheduleFlush = () => {
   if (flushTimer || typeof window === 'undefined') return;
   flushTimer = setTimeout(() => {
@@ -81,8 +85,9 @@ export const captureEvent = (input: TelemetryEventInput): void => {
     queue.push(event);
     // Bound memory: if we're backed up (offline, server down), keep the newest.
     if (queue.length > MAX_QUEUE) queue = queue.slice(queue.length - MAX_QUEUE);
-    // Errors/crashes are worth shipping promptly; routine logs can wait for the batch.
-    if (event.severity === 'error' || event.severity === 'critical') void flushTelemetry();
+    // Errors/crashes are worth shipping promptly; routine logs can wait for the batch. An error captured while a flush
+    // is sending waits for the timer (the running flush may already have taken its batch).
+    if ((event.severity === 'error' || event.severity === 'critical') && !flushing) void flushTelemetry();
     else scheduleFlush();
   });
 };
@@ -117,26 +122,32 @@ export const captureError = (
   });
 };
 
-/** Flush buffered events to the server. Swallows all errors (best-effort delivery). */
+/** At most this many batches per flush: a full queue (MAX_QUEUE) drains in one flush, and nothing loops beyond it. */
+const MAX_BATCHES_PER_FLUSH = Math.ceil(MAX_QUEUE / MAX_BATCH);
+
+/** Flush buffered events to the server, a batch at a time. Swallows all errors (best-effort delivery). */
 export const flushTelemetry = async (): Promise<void> => {
   if (flushing || queue.length === 0) return;
   flushing = true;
-  const batch = queue.splice(0, MAX_BATCH);
   try {
-    await post('/api/telemetry/events', { events: batch });
-  } catch {
-    // Delivery failed (offline / rate-limited / server down). Drop the batch rather
-    // than retry-storm — telemetry is best-effort and must not generate more traffic.
+    for (let i = 0; i < MAX_BATCHES_PER_FLUSH && queue.length > 0; i += 1) {
+      const batch = queue.splice(0, MAX_BATCH);
+      try {
+        await post('/api/telemetry/events', { events: batch });
+      } catch {
+        // Delivery failed (offline / rate-limited / server down). Drop the batch rather
+        // than retry-storm — telemetry is best-effort and must not generate more traffic.
+        break;
+      }
+    }
   } finally {
     flushing = false;
-    // If errors piled up while flushing, keep draining.
-    if (queue.length > 0) scheduleFlush();
   }
 };
 
 // On page hide, use sendBeacon so in-flight events survive an unload (fetch would be
 // cancelled). sendBeacon can't attach the auth header, so these land as anonymous —
-// acceptable for last-gasp delivery; the bulk ships via the authenticated interval flush.
+// acceptable for last-gasp delivery; the bulk ships via the authenticated flush a capture arms.
 const beaconFlush = () => {
   safe(() => {
     if (queue.length === 0 || typeof navigator === 'undefined' || !navigator.sendBeacon) return;
@@ -147,8 +158,9 @@ const beaconFlush = () => {
 };
 
 /**
- * Install global capture: uncaught window errors, unhandled promise rejections, an
- * interval flush, and a page-hide beacon flush. Idempotent; safe to call at startup.
+ * Install global capture: uncaught window errors, unhandled promise rejections and a
+ * page-hide beacon flush. Idempotent; safe to call at startup. No interval: a capture arms
+ * its own flush, so an idle page sends nothing (CLAUDE.md "Keep it sleepable").
  */
 export const initTelemetry = (): void => {
   if (initialized || typeof window === 'undefined') return;
@@ -185,5 +197,4 @@ export const initTelemetry = (): void => {
     if (document.visibilityState === 'hidden') beaconFlush();
   });
 
-  setInterval(() => void flushTelemetry(), FLUSH_INTERVAL_MS);
 };

@@ -1145,6 +1145,8 @@ describe('v5 §16.5 sets', () => {
       pick_option: true,
       // The finish line: Skip on the "While it draws" card only stamps it
       skip_finishing: true,
+      // dr-resume: Wait and retry / Don't retry on an outage card only stamps the card (the retry later spends through the gate)
+      outage_wait: true,
       // What I learned from your drawings: the style read is a small text spend (a direct ask or a plan row)
       read_style: true,
       // Same hand: naming a figure from the drawings and keeping page 1 as drawn are free (Keep going rides the

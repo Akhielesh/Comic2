@@ -97,7 +97,9 @@ const isQuestion = (doc: ComicDoc, index: SettleIndex, m: Msg, c: Card & { id: s
     case 'publish':
       return c.status === 'pending' && state === 'live';
     case 'model_outage':
-      return state === 'live';
+      // The person chose to wait (or the wait already started it): the card waits on the model, not on them, even while it
+      // stays live with "Don't retry" (dr-resume). A wait that did not start, ran out or was stopped asks again.
+      return state === 'live' && c.wait?.state !== 'waiting' && c.wait?.state !== 'started';
     default:
       return false;
   }

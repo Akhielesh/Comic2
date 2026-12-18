@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import * as api from '../../services/venturesApi';
+import { onReturn } from '../../services/resume';
 import type { Venture, VentureDetail, Goal, VentureEvent } from '../../services/venturesApi';
 import { cn } from '../../lib/utils';
 import { Button, buttonClasses } from '../ds';
@@ -150,12 +151,13 @@ export const OperatorConsole: React.FC<{ isAdmin?: boolean; onBack?: () => void 
     void loadVentures();
   }, [loadVentures]);
 
-  // Poll the selected venture (live-ish; real-time WS is F4).
+  // The selected venture: read on select, after each action, on Refresh and when the operator comes back to the tab (the
+  // resume coordinator hears the return once); never on a clock, so the console never keeps the backend awake (a push
+  // channel is F4).
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selectedId) return undefined;
     void refreshDetail(selectedId);
-    const t = setInterval(() => void refreshDetail(selectedId), 5000);
-    return () => clearInterval(t);
+    return onReturn(() => void refreshDetail(selectedId));
   }, [selectedId, refreshDetail]);
 
   const draft = async () => {
@@ -278,6 +280,9 @@ export const OperatorConsole: React.FC<{ isAdmin?: boolean; onBack?: () => void 
                 )}
                 {/* No Resume: with the build stage retired the server refuses 'active' (410), so a
                     paused venture stays paused whatever paused it. */}
+                <Button size="sm" variant="outline" onClick={() => act('refresh', async () => undefined)} disabled={busy === 'refresh'}>
+                  {busy === 'refresh' ? 'Refreshing…' : 'Refresh'}
+                </Button>
                 {detail.venture.deployUrl && (
                   <a
                     href={detail.venture.deployUrl}

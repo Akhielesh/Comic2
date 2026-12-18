@@ -55,7 +55,8 @@ Before this, every card in every old Director message stayed live: option chips,
     it**. "Redraw page 1" or "Render all" never brings back every earlier renders card with those pages: an older card
     stays settled and its line counts them as "being redrawn";
   - **a running publish** (`status: 'running'`);
-  - **an outage card with a waiting "wait and retry"** (`opts.retrying`, from `waitingRetries()`);
+  - **an outage card with a waiting "Wait and retry"** (`card.wait.state === 'waiting'`, kept on the card by the server
+    since dr-resume, so every tab and device agree);
   - **the latest translation card** for its languages while the director works and an edition is unfinished
     (`opts.working`). An older card for an edition that never finished (failed, abandoned) stays settled.
 - **States:** `open` (a question or approval to answer now), `live` (a current view), `settled` (the line). Outcomes:
@@ -273,8 +274,8 @@ applied it after B-TOOL merged (`server/src/comic/director.settle.test.ts`). It 
 
 - With a `settle` from the index and `state === 'settled'`, `CardRenderer` renders `SettledCardView` and **never
   mounts the live component**: no option chips, "Approve & render all", paid "More options" or "Draw N sheets", no
-  render thumbnails or their signing requests, no History fetch (`HistoryCard`), no model-status request or 60 s
-  re-check (`useModelStatus`), no per-revision `summarizeBook` / `quoteRenderPages` / `applyOps` in old notices.
+  render thumbnails or their signing requests, no History fetch (`HistoryCard`), no model-status request or
+  re-check on a return (`useModelStatus`), no per-revision `summarizeBook` / `quoteRenderPages` / `applyOps` in old notices.
 - A gate's own breakdown (`outcome: 'folded'`) renders nothing and takes no room: the gate's line covers it.
 - A card type this client does not know reads "Earlier card": never silent, never interactive.
 - Without a `settle` (SETTLED_CARDS off, older hosts, tests that render a card alone) every card renders live,
@@ -284,9 +285,9 @@ applied it after B-TOOL merged (`server/src/comic/director.settle.test.ts`). It 
 
 ### 8.4 The conversation (`ConversationPane`, `MessageItem`)
 
-- **The index:** `buildSettleIndex(doc, { pending, retrying, working })`, memoised on the doc revision, this tab's
-  pending message, the waiting "wait and retry" intents (`reliability/retryIntents.ts`, local memory only, through
-  `useSyncExternalStore`) and whether the director is working. Each reply gets the index; each card its settle.
+- **The index:** `buildSettleIndex(doc, { pending, working })`, memoised on the doc revision, this tab's pending message
+  and whether the director is working (a waiting "Wait and retry" is on its card in the doc). Each reply gets the index;
+  each card its settle.
 - **Picked at once:** tapping an option sends the answer with the card's ref; the pending message is "sending", so the
   card reads "You picked Noir ink" in the same tick, before the server has the message, and its chips are gone. Any
   other message the creator sends passes the card, and with nothing chosen it disappears (Q-SETTLE).
@@ -357,8 +358,9 @@ the question above first". On a reply nobody answered or passed it is exactly A1
   the open question live, mounts no image in a settled row, and reads the stamped approval, the answer and the
   conflict; the QA scene's history is settled rows only; rows are `aria-live="off"` and stack 4 px apart; Assign only
   on the latest user message, and on none while this tab's message is sending.
-- `conversation/ConversationPane.live.test.tsx`: through the pane's own wiring, a waiting "wait and retry" (armed
-  through the retry store) keeps its passed outage card live with "Don't retry", and cancelling it settles the card;
+- `conversation/ConversationPane.live.test.tsx`: through the pane's own wiring, a waiting "Wait and retry" (on the card
+  in the doc) keeps its passed outage card live with "Don't retry", which asks the server to stop, and a stopped wait
+  settles the card;
   the real flow (tap "Wait and retry", then send something else) keeps the cancel; a translation stays live while
   the director works and settles once it stops.
 - `conversation/cards/CardRenderer.settle.test.tsx`: a settled renders card mounts 0 `<img>` and keeps one link; a
@@ -419,16 +421,16 @@ The full inventory of cards and chip rows, with where each settled before and af
 - **Work the person confirmed earlier carries the confirm time** (`RunActionOptions.runAt`). Two runs start later than
   the moment they were confirmed, and used to post as if they were new: the redraw a model switch chains after its
   sheets (`actions/models.ts` `chainAfterSheets`: the pages and cover start once every sheet is ready on the new model),
-  and a "wait and retry automatically" that the client re-sends once the model is back. Now every message they post
-  carries the confirm time as `runAt`: the switch's lock time for the chained redraw (both runs and the chain's own
-  "the sheets weren't redrawn" / "couldn't start" notices), and the moment the person armed the retry for the re-send
-  (`useAutoRetry` passes `act(action, { confirmedAt: armedAt })`; the stream request says how long ago,
-  `confirmedAgoMs`, a duration so a device clock that is off changes nothing; the server keeps a value up to 24 hours
-  and stamps `runAt = arrival − ago` through `deliver`, `commitWithMessage` and `RenderRun.message`). So a question
-  the Director asked while the sheets drew, or while the retry waited, stays open after the redraw lands. A tap made
-  now ("Try again now") is still a fresh turn. Tests: `actions/models.test.ts` (a question asked while the sheets draw
-  stays open; the chain's notice carries the switch time), `routes/comic.routes.test.ts` (a re-sent retry vs the same
-  click sent at once; `confirmedAgoMs` parsing), `useStudio.seams.test.tsx`, `reliability/useModelStatus.test.tsx`.
+  and a "Wait and retry automatically" that starts once the model is back. Now every message they post carries the
+  confirm time as `runAt`: the switch's lock time for the chained redraw (both runs and the chain's own "the sheets
+  weren't redrawn" / "couldn't start" notices), and the moment the person armed the wait for its run (since dr-resume the
+  server starts it itself, from the card's `wait.runAt`, on the next request for the comic: reliability.md §6; the
+  stream request still accepts `confirmedAgoMs`, a duration a client may send for an action confirmed earlier, kept up
+  to 24 hours and stamped as `runAt = arrival − ago` through `deliver`, `commitWithMessage` and `RenderRun.message`). So
+  a question the Director asked while the sheets drew, or while the wait waited, stays open after the redraw lands. A
+  tap made now ("Try again now") is still a fresh turn. Tests: `actions/models.test.ts` (a question asked while the
+  sheets draw stays open; the chain's notice carries the switch time), `routes/comic.routes.test.ts` (`confirmedAgoMs`
+  parsing), `outageWait.test.ts` (the wait's messages carry its `runAt`).
 - **The server's answer rule is unchanged** (`isPassed`, user messages only): a typed answer that matches a choice of
   the newest unanswered question since the creator's last message still records on it, and the card then reads
   "You picked …". The director's history reads outcomes by that same rule (`cardSettle(..., { passedBy: 'user' })`):
@@ -455,7 +457,7 @@ The full inventory of cards and chip rows, with where each settled before and af
   later turn (no text path approves a spend, and on a phone the chat card is the approval in view; the board's
   `GateBanner` mirrors it only where the board shows); a stale gate is settled and its Approve is never mounted.
   Settling an open gate once moved past, or closing it on the server when the creator writes, changes how a paid step
-  waits for Approve, so it waits for the owner. A running render, a running publish and a waiting "wait and retry" stay
+  waits for Approve, so it waits for the owner. A running render, a running publish and a waiting "Wait and retry" stay
   live as before.
 - **A reply that renders nothing takes no slot** (`MessageItem` `assistantRowEmpty`): the pane leaves it out entirely,
   so an old one never leaves an empty offscreen wrapper holding room in the log.

@@ -10,7 +10,6 @@ import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities';
 import { gateClosedFor, type CardSettle, type GateCardStamped } from '../../../../shared/comic/settle';
 import { HistoryApiProvider, type HistoryApi } from '../../history/historyApi';
 import { __resetStatusStore, __setStatusFetcherForTests } from '../../reliability/statusStore';
-import { __resetRetries } from '../../reliability/retryIntents';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../testing/fixtures';
 import { CardRenderer } from './CardRenderer';
 import { settledSummaryFor } from './SettledCard';
@@ -111,7 +110,6 @@ describe('a settled model_outage card', () => {
   beforeEach(() => {
     fetcher.mockClear();
     __resetStatusStore();
-    __resetRetries();
     __setStatusFetcherForTests(fetcher);
   });
   afterEach(() => __setStatusFetcherForTests(null));

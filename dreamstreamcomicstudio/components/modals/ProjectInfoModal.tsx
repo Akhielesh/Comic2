@@ -996,15 +996,18 @@ export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({ project, onC
   // marked only when the timer fires: marking it in state before the timer re-rendered the effect, whose
   // cleanup cancelled the timer, so the refresh never ran. It sizes the ZIP; the PDF only once an export
   // loaded the PDF tools (D6, PF-1 #2).
+  // The effect is about one fact, "the sizes are stale"; its own refresh only ever makes them fresh (or, failing, leaves
+  // this snapshot marked), so it never schedules itself again.
+  const sizesStale = sizeStatus === 'stale';
   useEffect(() => {
     const snapshot = `${project.id}:${project.updatedAt}`;
-    if (sizeStatus !== 'stale' || autoRefreshedFor.current === snapshot) return;
+    if (!sizesStale || autoRefreshedFor.current === snapshot) return;
     const handle = setTimeout(() => {
       autoRefreshedFor.current = snapshot;
       void handleRefreshSizes({ auto: true });
     }, 1200);
     return () => clearTimeout(handle);
-  }, [sizeStatus, project.id, project.updatedAt]);
+  }, [sizesStale, project.id, project.updatedAt]);
 
   return (
     <ModalPortal>

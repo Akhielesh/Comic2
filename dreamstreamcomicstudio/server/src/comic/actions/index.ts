@@ -40,6 +40,8 @@ import { RELEASE_ACTIONS } from './release.js';
 import { NOTE_QUIET_ACTIONS } from './noteQuiet.js';
 // --- Table read (table-read.md): the cast records the script after Approve; lines again; a voice picked ---
 import { TABLE_READ_ACTIONS } from './tableRead.js';
+// --- Outages (dr-resume): "Wait and retry" / "Don't retry" on an outage card (free; stamps the card's wait) ---
+import { OUTAGE_WAIT_ACTIONS } from './outageWait.js';
 
 /**
  * Ship 2 (pro plan §5.3): a Ship 2 action joins the registries once shared/comic/doc.ts names it among the StudioAction
@@ -87,7 +89,8 @@ const registry = createKeyedRegistry<ActionHandler>({
     STYLE_ACTIONS,
     RELEASE_ACTIONS,
     NOTE_QUIET_ACTIONS,
-    TABLE_READ_ACTIONS
+    TABLE_READ_ACTIONS,
+    OUTAGE_WAIT_ACTIONS
   ]
 });
 
