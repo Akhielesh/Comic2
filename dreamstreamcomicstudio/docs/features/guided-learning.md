@@ -164,3 +164,12 @@ specific so casual "what is X" questions don't trigger it (`chat.ts:140-142`).
   be split across steps.
 - A gallery demo exists (`components/chat/ComponentGallery.tsx:577`) — interacting
   with it writes real progress under the demo path id.
+
+## In Comic Studio: the first-comic coach
+
+Learning inside Comic Studio is not a course card: a first-time creator learns by making. The first-comic coach
+(`docs/features/first-comic-coach.md`) gives one plain sentence for each stage of their first comic under the header,
+one-time tips at the first drawn page, the first balloon, the first Read and the first Share, and the Studio guide
+inside the comic (the five steps, each a way there, and the tips again). Seen tips follow the account; Skip turns it
+off and the guide turns it back on.
+
