@@ -743,7 +743,8 @@ Ink on paper: no colour sits on or beside the total or Make it!. A governed pers
 dollars. Running, paused and closed, the book keeps the plan of work's stepper rows in book words ("Write the story",
 "Character pictures (2)", "Draw 4 pages", "Cover").
 
-**The pickers** (`PicturePicker`) open on the existing bottom sheet on a phone and a popover elsewhere; Escape closes one
+**The pickers** (`PicturePicker`) open on the bottom sheet at its half detent on a phone (pull up for full; a short
+picker rests at its own height) and a popover elsewhere; Escape closes one
 and puts the focus back on its tile. Look offers three sample looks a page ("Different ones" brings the next three) and
 "Your drawing" when there are drawings. Length offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the
 comic's own count when it is none of them: the one `BOOK_LENGTHS` list in `shared/comic/bookShape.ts` (owner decision 5),
@@ -814,7 +815,8 @@ whatever was asked or kept (`publication.ts`), and the Director's publish tool o
 - **Reading a drawing's style** ("I study your drawings", a style-read row in the tray): STY, release 3. Today drawings
   become the look and the hero through §13's drawings picked, and the Look tile shows the drawing.
 - **The kids' "While it draws" card:** fn-premiere.
-- **The dock's half detent for the pickers:** release 8. They use the existing bottom sheet.
+- **The dock's half detent for the pickers:** done in release 8 (dr-dock): on a phone the pickers open at the half
+  detent and pull to full (`PICKER_DETENTS`, `director-dock.md` § 5).
 - **A tap-count end-to-end test:** the two taps are pinned in component tests (one send from Make my comic, one
   approve from Make it!); the layout smoke picks up both QA scenes on its own.
 - **Queued messages** carry no Simple start mark: only the seed's first message does.
