@@ -15,7 +15,7 @@ import { cn } from '../../../lib/utils';
 import { Surface, SurfaceSubtitle, SurfaceTitle, useCompact } from './kit';
 import { comicIdeaSeedText, requestComicFromChat } from '../../../services/chatComicLink';
 
-const NOT_HERE = 'Open this from your chat to start it in Comic Studio.';
+const NOT_HERE = 'Comic Studio opens this from your own chat, signed in.';
 
 export const ComicIdeaCard: React.FC<{ data: ComicIdeaArtifact }> = ({ data }) => {
   const compact = useCompact();

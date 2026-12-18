@@ -34,7 +34,7 @@ describe('ComicIdeaCard', () => {
   it('says where to open it when nothing in this view can (the Gallery)', () => {
     render(<ComicIdeaCard data={{ title: 'Moon Fox', logline: 'A fox chases the moon.' }} />);
     fireEvent.click(screen.getByRole('button', { name: /in Comic Studio/ }));
-    expect(screen.getByText(/Open this from your chat/)).toBeTruthy();
+    expect(screen.getByText(/Comic Studio opens this from your own chat/)).toBeTruthy();
   });
 });
 
