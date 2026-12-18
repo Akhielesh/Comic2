@@ -117,7 +117,11 @@ describe('the Director Dock in the studio', () => {
     expect(document.querySelector('[data-director-dock]')).toBeNull();
     toBoard();
     expect(document.querySelector('[data-director-dock="bar"]')).not.toBeNull();
+    fireEvent.click(dockButton());
+    expect(screen.getByRole('dialog', { name: 'Ask the Director' })).toBeInTheDocument();
+    // Something in the sheet that opens the chat (the view changes under it): the sheet goes with the dock.
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Studio views' })).getByRole('button', { name: /^Chat/ }));
     expect(document.querySelector('[data-director-dock]')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ask the Director' })).toBeNull();
   });
 });

@@ -93,7 +93,8 @@ through. Pure rules in `dockRelease`:
 - **The box** is the studio's sheet composer with its own draft (`composer-drafts.md`, the `director-ask` surface) and
   Up next. Sending closes the sheet, and the dock then says what the Director is doing.
 - **No second live line or Stop in the sheet**: the composer's Stop is the turn's, as in the chat.
-- Leaving the phone layouts (a foldable opened, a tablet rotated) closes the sheet: the conversation is on screen there.
+- The sheet goes with the dock: leaving the phone layouts (a foldable opened, a tablet rotated), leaving the Board (a
+  choice that opens the chat) or opening the reader closes it, since the conversation or the comic is on screen then.
 
 ## 5. The half detent (every sheet)
 

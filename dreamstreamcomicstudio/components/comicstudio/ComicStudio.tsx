@@ -1292,10 +1292,11 @@ export const ComicStudioShell: React.FC<
     if (!dictate) return;
     if (!askComposer.current?.dictate?.()) askComposer.current?.focus();
   }, []);
-  // Leaving the phone layouts (an unfolded foldable, a rotated tablet) closes the sheet: the conversation is on screen.
+  // The sheet belongs to the dock: leaving the phone layouts (an unfolded foldable, a rotated tablet), the Board (a
+  // choice that opens the chat) or opening the reader closes it, since the conversation or the comic is on screen then.
   useEffect(() => {
-    if (!phone) setAskOpen(false);
-  }, [phone]);
+    if (!phone || view !== 'board' || readerOpen) setAskOpen(false);
+  }, [phone, view, readerOpen]);
 
   const skipToComposer = () => {
     if (phone && view !== 'chat') flushSync(() => setView('chat'));
