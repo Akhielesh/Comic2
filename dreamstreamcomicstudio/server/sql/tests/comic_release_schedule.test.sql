@@ -224,4 +224,42 @@ do $$ begin
   assert strpos(pg_get_viewdef('comic_reader_private.listed'::regclass, true), 'release_at') > 0, 'the patched view survives a refused re-apply';
 end $$;
 
+-- The Discover function as it is live on production: the slug list re-checks the rating and unrated comics are listed.
+-- The stock file is put back, turned into that form, and the release file patches it the same way (twice: a no-op).
+\ir ../comic_discovery.sql
+do $$
+declare d text := pg_get_functiondef('public.comic_discover_list(text,text,text,text,text,text,boolean,integer,text,text[])'::regprocedure);
+begin
+  assert strpos(d, 'release_at') = 0, 'the stock Discover function is back';
+  d := replace(d, $o$       and (p_slugs is null or c.slug = any(p_slugs))$o$,
+                  $n$       and (p_slugs is null or (c.slug = any(p_slugs) and c.safety ->> 'rating' in ('G','PG','PG-13')))$n$);
+  d := replace(d, $o$     and c.safety ->> 'rating' in ('G', 'PG', 'PG-13'));$o$,
+                  $n$     and (c.safety ->> 'rating' is null or c.safety ->> 'rating' in ('G', 'PG', 'PG-13')));$n$);
+  assert strpos(d, $o$(c.slug = any(p_slugs) and c.safety$o$) > 0 and strpos(d, $o$     and (c.safety ->> 'rating' is null or$o$) > 0,
+    'the stand-in now has the live form';
+  execute d;
+end $$;
+\ir ../comic_release_schedule.sql
+\ir ../comic_release_schedule.sql
+do $$
+declare d text := pg_get_functiondef('public.comic_discover_list(text,text,text,text,text,text,boolean,integer,text,text[])'::regprocedure);
+begin
+  assert (select count(*) from regexp_matches(d, 'release_at', 'g')) = 8, 'the live form gets every release check, once';
+  assert strpos(d, $n$       and (c.release_at is null or c.release_at <= now())
+       and (p_slugs is null or (c.slug = any(p_slugs) and c.safety ->> 'rating' in ('G','PG','PG-13')))$n$) > 0;
+  assert strpos(d, $n$     and (c.safety ->> 'rating' is null or c.safety ->> 'rating' in ('G', 'PG', 'PG-13'))
+     and (c.release_at is null or c.release_at <= now()));$n$) > 0;
+end $$;
+-- And it behaves: a comic scheduled for tomorrow leaves every Discover list, the slug list included, until it is out.
+update public.comic_publications set release_at = now() + interval '1 day', updated_at = now() where slug = 'NeverScheduled001';
+do $$
+declare listed jsonb := public.comic_discover_list(p_sort => 'new', p_limit => 24);
+        direct jsonb := public.comic_discover_list(p_slugs => array['NeverScheduled001', 'OutYesterday00001']);
+begin
+  assert not exists (select 1 from jsonb_array_elements(listed -> 'items') x where x ->> 'slug' = 'NeverScheduled001'),
+    'an unreleased comic is in no Discover list on the live form';
+  assert exists (select 1 from jsonb_array_elements(listed -> 'items') x where x ->> 'slug' = 'OutYesterday00001');
+  assert jsonb_array_length(direct -> 'items') = 1 and direct #>> '{items,0,slug}' = 'OutYesterday00001';
+end $$;
+
 \echo COMIC_RELEASE_SCHEDULE_OK

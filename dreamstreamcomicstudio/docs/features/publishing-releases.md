@@ -231,9 +231,11 @@ Schedules are never hidden: the teaser is public on purpose.
   it, and the End card's next issue reads "Issue 3 · Out Fri 18 Dec" with Add to calendar and a filled "See the series".
   A collection lists only the stories that are out.
 
-### The SQL (ask-first, not applied)
+### The SQL (applied to production on 2026-12-18)
 
-`server/sql/comic_release_schedule.sql` (test: `server/sql/tests/comic_release_schedule.test.sql`). Apply it **after**
+`server/sql/comic_release_schedule.sql` (test: `server/sql/tests/comic_release_schedule.test.sql`). It matches
+`comic_discover_list` in both forms it has had: the one `comic_discovery.sql` writes and the one live on production (where
+the slug list re-checks the rating and unrated comics are listed). Apply it **after**
 `comic_publications.sql`, `comic_discovery.sql`, `comic_reader_library.sql` and `studio_original_collection.sql` (owner
 decision 20: after fx-public and fx-library), and again after any of those is re-applied (each `create or replace` puts
 back a body without the release clause). It is additive and idempotent: the `release_at` column with a check (at most 61 days
