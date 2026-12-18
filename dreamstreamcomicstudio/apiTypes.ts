@@ -388,6 +388,14 @@ export type AssistantProjectSummary = {
   pagesPlanned?: number;
   pagesDrawn?: number;
   styleCategory?: string;
+  /**
+   * dr-chatlink: where the comic stands, from the private row's status mirror (shared/comic/chatLink.ts): the stage
+   * key, the studio's own status line ("Drawing · 6 of 12 pages drawn · Next: draw the rest") and what waits on the
+   * person. Absent on an older row without a status, and on a published row.
+   */
+  stage?: 'story' | 'style' | 'plan' | 'draw' | 'publish';
+  status?: string;
+  needs?: 'approval' | 'question' | 'credit' | 'plan' | 'style';
 };
 
 export type AssistantAppSnapshot = {
