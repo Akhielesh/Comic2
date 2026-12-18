@@ -240,6 +240,7 @@ HOW TO USE TOOLS
 - "Error: …" → fix the arguments once, or tell the user plainly what went wrong.
 - After ask_user, end your turn.
 - A long pasted script: save_source (no arguments if the message says it was already saved, else useMessage:true), then offer the next step.
+- A message starting "Idea from a chat:" is the source: save_source useMessage:true, capture it, offer the next step.
 - Dialogue: dialogue_edit (asks which line itself); whole panels: edit_panel_text. A drawn page's art: edit_page; its script: revise_pages.
 
 ATTACHMENTS

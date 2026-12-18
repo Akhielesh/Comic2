@@ -149,6 +149,7 @@ import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
 // Lightweight, read-only DreamStream workspace context (Comic Studio comics by their mirror facts).
+import { ChatComicsContext } from './artifacts/chatComicsContext';
 import { buildDreamStreamContext } from '../../services/assistantRows';
 import { toggleConnector, type ChatConnector } from '../../services/chatConnectors';
 import { recommendModels, detectTools } from '../../services/chatSuggest';
@@ -2140,6 +2141,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
       {resolvedView === 'chat' && activeSession ? (
       <ArtifactTurnsContext.Provider value={artifactTurns}>
+      {/* dr-chatlink: a comic status card shows the same comic's cover and freshest status from this list. */}
+      <ChatComicsContext.Provider value={projects}>
       <DraftOwnerContext.Provider value={draftOwner}>
       {/* One view per chat: switching chats mounts the next one fresh (its own draft, title editor and notes), so
           nothing typed or opened in one chat can be sent to, or rename, another. */}
@@ -2188,6 +2191,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         headerAccessory={<UsageMeter compact={!isDesktop} refreshKey={usageRefreshKey} />}
       />
       </DraftOwnerContext.Provider>
+      </ChatComicsContext.Provider>
       </ArtifactTurnsContext.Provider>
       ) : (
       <div className={`flex-1 flex flex-col min-w-0 min-h-0 h-full ${CANVAS_BG}`}>

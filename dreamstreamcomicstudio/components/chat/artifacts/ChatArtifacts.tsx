@@ -70,6 +70,9 @@ import { CalendarAgenda } from './CalendarAgenda';
 import { CalendarEventDraft, calendarDraftSettled } from './CalendarEventDraft';
 import { EmailDraftCard } from './EmailDraftCard';
 import { DeckDraftCard } from './DeckDraftCard';
+import { ComicIdeaCard } from './ComicIdeaCard';
+import { ComicStatusCard } from './ComicStatusCard';
+import type { ComicIdeaArtifact, ComicStatusArtifact } from '../../../apiTypes';
 import type { ClarifyArtifact, GameArtifact, EmailInboxArtifact, EmailComposeArtifact, AgentActivityArtifact, CalendarAgendaArtifact, CalendarEventDraftArtifact, FlightResultsArtifact } from '../../../apiTypes';
 import type { EmailDraftArtifact, DeckDraftArtifact } from '../../../apiTypes';
 import { artifactStateKey, type ChatArtifactState } from '../../../services/chatStorage';
@@ -218,7 +221,10 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   calendar_event_draft: (d, k, turn) => <CalendarEventDraft key={k} data={d as CalendarEventDraftArtifact} turn={turn} />,
   // Shared-platform drafts (server: ai/tools/platformTools.ts): agents draft, people send or download.
   email_draft: (d, k) => <EmailDraftCard key={k} data={d as EmailDraftArtifact} />,
-  deck_draft: (d, k) => <DeckDraftCard key={k} data={d as DeckDraftArtifact} />
+  deck_draft: (d, k) => <DeckDraftCard key={k} data={d as DeckDraftArtifact} />,
+  // Chat and Comic Studio as one (dr-chatlink; server: ai/tools/comicLink.ts): free cards that only open Comic Studio.
+  comic_idea: (d, k) => <ComicIdeaCard key={k} data={d as ComicIdeaArtifact} />,
+  comic_status: (d, k) => <ComicStatusCard key={k} data={d as ComicStatusArtifact} />
 };
 
 /** Render an artifact's bare card via the registry (no frame/boundary). Used by the
@@ -287,7 +293,9 @@ export const DENSITY_AWARE_TYPES = new Set([
   'calendar_agenda',
   'calendar_event_draft',
   'email_draft',
-  'deck_draft'
+  'deck_draft',
+  'comic_idea',
+  'comic_status'
 ]);
 
 // Holds the freshest version of a single artifact. When the server stamped an

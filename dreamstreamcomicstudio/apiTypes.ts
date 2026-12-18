@@ -1822,6 +1822,43 @@ export interface EmailDraftArtifact {
 }
 
 /** A slide deck the chat model drafted with `deck_create`. */
+/**
+ * dr-chatlink: "Make this a comic" in Chat (server/src/ai/tools/comicLink.ts start_comic_idea). A free idea card: title,
+ * logline, format and look words, the cast. Its Open in Comic Studio seeds New comic (comicIdeaDraft, never the URL);
+ * nothing is created, planned or drawn until the person sends it there.
+ */
+export interface ComicIdeaArtifact {
+  title: string;
+  logline: string;
+  /** "Comic book", "Storybook", "Webtoon", "Manga", "Comic strip"… (free words, clipped). */
+  format?: string;
+  /** The look in words ("Ink wash, moonlit blues"). */
+  look?: string;
+  /** Pages, when the person said how long. */
+  pages?: number;
+  cast?: { name: string; role?: string }[];
+  density?: 'compact' | 'detailed';
+}
+
+/**
+ * dr-chatlink: "How's my comic going?" (comic_status). One of the person's own comics, read from the private status
+ * mirror (shared/comic/chatLink.ts): title, logline, stage facts (counts and keys) and what waits. The card prefers the
+ * chat's own live list for the same comic. Never a price, a script, a conversation or an asset path.
+ */
+export interface ComicStatusArtifact {
+  projectId: string;
+  title: string;
+  logline?: string;
+  /** The status mirror as read (absent on an older row without one, or a published one). */
+  status?: { v: 1; stage: unknown; needs: string | null };
+  /** The comic is published (its row is public): Chat reads no stage for it. */
+  published?: boolean;
+  updatedAt?: number;
+  /** How many more of the person's comics there are (the card names one). */
+  others?: number;
+  density?: 'compact' | 'detailed';
+}
+
 export interface DeckDraftArtifact {
   draftId: string;
   /** The checked DeckSpec v1 (text, shapes, tables and charts; never images from a model). */

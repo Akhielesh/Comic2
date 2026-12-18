@@ -711,7 +711,9 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
           // Scopes connector tools (gmail_search, drive_search, …) to THIS user.
           ...(req.user?.id ? { userId: req.user.id } : {}),
           // Platform drafts: user id, the issued answer, governed status, the typed and pasted addresses ({} when off).
-          ...platformToolContext(clientContext)
+          ...platformToolContext(clientContext),
+          // dr-chatlink: comic_status reads the person's own comics only while this chat's DreamStream switch is on.
+          ...(req.user?.id && dreamstreamContextJson ? { dreamstream: true } : {})
         }
       : undefined;
 
