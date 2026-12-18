@@ -97,7 +97,7 @@ import { KeyBalanceSheetLine } from './usage/KeyBalanceSheetLine';
 import { AdaptiveSheet } from './mobile/sheets/AdaptiveSheet';
 import { SideSheet } from './mobile/sheets/SideSheet';
 import { StudioLayout, SPLIT_STORAGE_KEY } from './mobile/shell/StudioLayout';
-import { DirectorDock, DirectorSheet } from './mobile/shell/DirectorDock';
+import { DirectorDock, DirectorSheet, askSheetDetentFor } from './mobile/shell/DirectorDock';
 import { phoneChromeVars } from './mobile/shell/phoneChrome';
 import { HeaderFitContext, phoneHeaderFit, walletWidth } from './mobile/shell/headerFit';
 import { keyBalanceInHeader } from './usage/KeyBalanceSlot';
@@ -1281,17 +1281,22 @@ export const ComicStudioShell: React.FC<
     showBoard();
   }, [setTab, showBoard]);
 
-  // The Director Dock (dr-dock): a tap or a swipe up opens the ask sheet at half; press, hold and let go opens it with the
-  // sheet box's mic listening, inside the release (the gesture the browser needs for the microphone). Where the mic
-  // cannot start, the box takes focus instead, so the person can type what they meant to say.
-  const openAsk = useCallback((dictate = false) => {
-    flushSync(() => {
-      setAskDetent(0);
-      setAskOpen(true);
-    });
-    if (!dictate) return;
-    if (!askComposer.current?.dictate?.()) askComposer.current?.focus();
-  }, []);
+  // The Director Dock (dr-dock): a tap or a swipe up opens the ask sheet at half (at full while an approval waits, so its
+  // card has the room); press, hold and let go opens it with the sheet box's mic listening, inside the release (the
+  // gesture the browser needs for the microphone). Where the mic cannot start, the box takes focus instead, so the person
+  // can type what they meant to say.
+  const askDoc = studio.doc;
+  const openAsk = useCallback(
+    (dictate = false) => {
+      flushSync(() => {
+        setAskDetent(askSheetDetentFor(askDoc));
+        setAskOpen(true);
+      });
+      if (!dictate) return;
+      if (!askComposer.current?.dictate?.()) askComposer.current?.focus();
+    },
+    [askDoc]
+  );
   // The sheet belongs to the dock: leaving the phone layouts (an unfolded foldable, a rotated tablet), the Board (a
   // choice that opens the chat) or opening the reader closes it, since the conversation or the comic is on screen then.
   useEffect(() => {

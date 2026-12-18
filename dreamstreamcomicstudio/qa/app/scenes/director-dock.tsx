@@ -8,7 +8,8 @@
 //   idle      the last thing the Director said
 //
 // and the pill a phone held sideways puts at the foot of its rail. `?open=working|held|queued|idle` opens that frame's
-// ask sheet at its half detent (the last three entries and the box; a held approval opens with focus on its card).
+// ask sheet as the studio does: at its half detent (the last three entries and the box), or at full for a held approval,
+// with focus on its card.
 // A tap on any dock opens its sheet too. Over the browser-safe QA controller (components/comicstudio/testing/
 // qaController.ts): nothing reaches the network and nothing spends; every send and action is recorded in
 // window.__qaOps. Synthetic comics only. The frames are 430 px at most and shrink with the page, so 320 px is measured.
@@ -17,7 +18,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
 import { CANVAS_BG, HEADING, INK, MUTED, OVERLINE, RADIUS_PANEL } from '../../../components/chat/studioDesign';
 import type { ComicDoc, Gate, Msg, RenderState } from '../../../shared/comic/doc';
-import { DirectorDock, DirectorSheet } from '../../../components/comicstudio/mobile/shell/DirectorDock';
+import { DirectorDock, DirectorSheet, askSheetDetentFor } from '../../../components/comicstudio/mobile/shell/DirectorDock';
 import type { StudioComposerHandle } from '../../../components/comicstudio/conversation/StudioComposer';
 import { QA_NOW, makeQaDoc } from '../../../components/comicstudio/testing/qaFixtures';
 import { useQaController, type QaSceneInit } from '../../../components/comicstudio/testing/qaController';
@@ -102,10 +103,11 @@ const Frame: React.FC<{ state: DockSceneState; openAtStart: boolean }> = ({ stat
   const [init] = useState(() => initFor(state));
   const studio = useQaController(init);
   const [open, setOpen] = useState(openAtStart);
-  const [detent, setDetent] = useState(0);
+  // The studio's own opening rule: full while an approval waits, else half.
+  const [detent, setDetent] = useState(() => askSheetDetentFor(studio.doc));
   const composer = useRef<StudioComposerHandle | null>(null);
   const openSheet = () => {
-    setDetent(0);
+    setDetent(askSheetDetentFor(studio.doc));
     setOpen(true);
   };
   return (

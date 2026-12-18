@@ -2,7 +2,7 @@
 // opens a frame's ask sheet. Nothing reaches the network and the dock never shows a price.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearQaOps } from '../../../components/comicstudio/testing/qaController';
 import { resetBackStack } from '../../../components/comicstudio/mobile/backStack';
 import scene, { DOCK_SCENE_STATES } from './director-dock';
@@ -38,7 +38,7 @@ describe('director-dock QA scene', () => {
     fetchSpy.mockRestore();
   });
 
-  it('a tap on a dock opens its ask sheet at half; `?open=held` opens on the approval card', () => {
+  it('a tap on a dock opens its ask sheet at half; `?open=held` opens on the approval card', async () => {
     at('');
     render(<scene.Scene />);
     fireEvent.click(within(frame('idle').querySelector('[data-director-dock]') as HTMLElement).getByRole('button'));
@@ -50,6 +50,6 @@ describe('director-dock QA scene', () => {
     const sheet = screen.getByRole('dialog', { name: 'Ask the Director' });
     const card = sheet.querySelector('[data-approval-open]') as HTMLElement;
     expect(card).not.toBeNull();
-    expect(document.activeElement).toBe(card);
+    await waitFor(() => expect(document.activeElement).toBe(card));
   });
 });

@@ -2,7 +2,7 @@
 // hold to talk, slide away), the rail pill, and the ask sheet (the last three entries, the whole chat, the approval).
 import React, { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mic = vi.hoisted(() => ({ start: vi.fn(() => true) }));
 // The mic is a stand-in that registers its control as the real one does (its own tests cover the take itself).
@@ -36,7 +36,7 @@ import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showUsagePrices } from
 import { FormFactorProvider, formFactorFor } from '../useFormFactor';
 import { resetBackStack } from '../backStack';
 import { labelInName } from '../testing/labelInName';
-import { DirectorDock, DirectorSheet, approvalMessageId, askSheetStart } from './DirectorDock';
+import { DirectorDock, DirectorSheet, approvalMessageId, askSheetDetentFor, askSheetStart } from './DirectorDock';
 import { DOCK_HELD_LINE, DOCK_HOLD_LINE } from './dockModel';
 
 const PHONE = formFactorFor({ w: 390, h: 844, coarse: true });
@@ -162,6 +162,34 @@ describe('DirectorDock gestures', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it('a swipe or a hold whose touch sent no click never eats the next Enter or screen-reader activation', () => {
+    vi.useFakeTimers();
+    const { button, onOpen, onDictate } = renderDock(makeFakeStudio());
+    // A swipe up on a touch screen: the browser sends no click for a finger that moved.
+    fireEvent.pointerDown(button, { pointerId: 1, button: 0, clientX: 100, clientY: 700, pointerType: 'touch' });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 102, clientY: 660, pointerType: 'touch' });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 104, clientY: 640, pointerType: 'touch' });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    // Later, the person reaches the dock with the keyboard (or switch access): Enter is the button's click.
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    fireEvent.click(button);
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    // The same after a hold (a long press sends no click either).
+    fireEvent.pointerDown(button, { pointerId: 2, button: 0, clientX: 100, clientY: 700, pointerType: 'touch' });
+    act(() => {
+      vi.advanceTimersByTime(460);
+    });
+    fireEvent.pointerUp(button, { pointerId: 2, clientX: 100, clientY: 700, pointerType: 'touch' });
+    expect(onDictate).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    fireEvent.click(button);
+    expect(onOpen).toHaveBeenCalledTimes(3);
+  });
+
   it('press and hold: the mark lifts and the line says "Let go to talk"; letting go dictates, with no tap after', () => {
     vi.useFakeTimers();
     const { dock, button, onOpen, onDictate } = renderDock(makeFakeStudio());
@@ -265,14 +293,17 @@ describe('the ask sheet', () => {
     expect(log).toHaveTextContent('Shall I draw page 1?');
     expect(log).toHaveTextContent('Here is the plan.');
     expect(log).not.toHaveTextContent('Hello there.');
-    expect(within(sheet).getByLabelText('Message the Comic Director')).toBeInTheDocument();
+    // The box is the sheet's fixed foot, outside what scrolls: the messages never pass under it.
+    const box = within(sheet).getByLabelText('Message the Comic Director');
+    expect(box.closest('[data-sheet-footer]')).not.toBeNull();
+    expect(log.closest('[data-sheet-footer]')).toBeNull();
     fireEvent.click(within(sheet).getByRole('button', { name: /Show the whole chat/ }));
     expect(sheet).toHaveAttribute('data-detent', 'full');
     expect(log).toHaveTextContent('Hello there.');
     expect(within(sheet).queryByRole('button', { name: /Show the whole chat/ })).toBeNull();
   });
 
-  it('a held approval older than the last three still shows, and takes the focus (its price stated once, in the card)', () => {
+  it('a held approval older than the last three still shows, and takes the focus (its price stated once, in the card)', async () => {
     showUsagePrices(1);
     const conv: Msg[] = [
       say('m0', 'Here is what I would draw.', { cards: [{ type: 'gate', id: 'c_gate', gateId: 'gate_1' }] }),
@@ -283,12 +314,16 @@ describe('the ask sheet', () => {
     ];
     const doc = makeSampleDoc({ gate: openGate(), conversation: conv });
     expect(approvalMessageId(doc)).toBe('m0');
+    // The studio opens it at full while an approval waits (askSheetDetentFor), half otherwise.
+    expect(askSheetDetentFor(doc)).toBe(1);
+    expect(askSheetDetentFor(makeSampleDoc({ conversation: conv }))).toBe(0);
     expect(askSheetStart(conv.map((m) => m.id), 'm0')).toBe(0);
     render(<Sheet studio={makeFakeStudio({ doc })} />);
     const sheet = screen.getByRole('dialog', { name: 'Ask the Director' });
     const card = sheet.querySelector('[data-approval-open]') as HTMLElement;
     expect(card).not.toBeNull();
-    expect(document.activeElement).toBe(card);
+    // A frame after the sheet mounts (so the sheet first notes the opener it hands focus back to on close).
+    await waitFor(() => expect(document.activeElement).toBe(card));
     expect(within(card).getByRole('button', { name: /^Approve/ })).toBeInTheDocument();
   });
 

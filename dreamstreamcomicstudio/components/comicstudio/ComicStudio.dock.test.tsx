@@ -2,7 +2,7 @@
 // listening in that same gesture; a held approval opens the sheet on its card; the dock only shows on a phone's board.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mic = vi.hoisted(() => ({ start: vi.fn(() => true) }));
 // The mic registers its control as the real one does (a layout effect), so a flushSync that mounts the sheet can start it.
@@ -92,7 +92,7 @@ describe('the Director Dock in the studio', () => {
     expect(studio.send).not.toHaveBeenCalled();
   });
 
-  it('a held approval: the dock says "Waiting for your OK" and the sheet opens on the approval card, its price there once', () => {
+  it('a held approval: the dock says "Waiting for your OK" and the sheet opens on the approval card, its price there once; closing it hands focus back to the dock', async () => {
     showUsagePrices(1);
     const doc = makeSampleDoc({
       gate: openGate(),
@@ -103,13 +103,26 @@ describe('the Director Dock in the studio', () => {
     const dock = document.querySelector('[data-director-dock]') as HTMLElement;
     expect(dock).toHaveTextContent('Waiting for your OK');
     expect(dock.textContent).not.toMatch(/[$€£]\s?\d|%|Approve/);
-    fireEvent.click(dockButton());
+    // Reached from the keyboard: the dock has focus when it opens the sheet.
+    const opener = dockButton();
+    opener.focus();
+    fireEvent.click(opener);
     const sheet = screen.getByRole('dialog', { name: 'Ask the Director' });
+    // At full, so the card, its price and its Approve have the room (a phone's half is mostly the box).
+    expect(sheet).toHaveAttribute('data-detent', 'full');
     const card = sheet.querySelector('[data-approval-open]') as HTMLElement;
-    expect(document.activeElement).toBe(card);
+    await waitFor(() => expect(document.activeElement).toBe(card));
     // Governed: the card speaks in usage, never dollars.
     expect(card.textContent).not.toMatch(/\$\s?\d/);
-    expect(within(card).getByRole('button', { name: /^Approve/ })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /^Approve/ })).toHaveAttribute('id', 'sheet-gate-approve-c_gate');
+    // The chat pane stays mounted behind the sheet with the same card: the two never share a DOM id.
+    const approveIds = Array.from(document.querySelectorAll('[id*="gate-approve-"]'), (el) => el.id);
+    expect(approveIds).toHaveLength(2);
+    expect(new Set(approveIds).size).toBe(approveIds.length);
+    // Escape closes the sheet, and focus goes back to the dock that opened it (never lost to the page).
+    fireEvent.keyDown(card, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Ask the Director' })).toBeNull();
+    expect(document.activeElement).toBe(dockButton());
   });
 
   it('the dock shows only on a phone’s board with the reader closed, and goes when the board does', () => {

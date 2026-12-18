@@ -51,7 +51,7 @@ export const PicturePicker: React.FC<PicturePickerProps> = ({ title, open, onOpe
           'aria-expanded': open,
           onClick: () => onOpenChange(!open)
         })}
-        <BottomSheet open={open} onClose={() => onOpenChange(false)} label={title} title={title} anchorRef={tileRef} detents={PICKER_DETENTS}>
+        <BottomSheet open={open} onClose={() => onOpenChange(false)} label={title} title={title} anchorRef={tileRef} detents={PICKER_DETENTS} fitHalf>
           <div className="flex min-w-0 flex-col gap-3 px-4 pb-4 pt-1" data-picture-picker="sheet">
             {children}
           </div>

@@ -215,7 +215,7 @@ Fixes after the stages and panel releases, so the conversation, the board and th
 On a phone (the `single` and `single-rail` layouts) the header is the panel toggle, the comic's name, then Share, the
 wallet, the usage meter, History and the Handmade book where they show, and ⋯: Back · Title · Share · ⋯ at heart. The
 Director is not in it: on the Board it lives in the thumb zone, in the Director Dock above the tab bar (a pill at the
-foot of the rail held sideways), which opens the ask sheet at its half detent ([`director-dock.md`](director-dock.md);
+foot of the rail held sideways), which opens the ask sheet at its half detent, or at full while an approval waits ([`director-dock.md`](director-dock.md);
 dr-dock removed the header's Ask). At 320 to 430 px the controls cannot all sit beside a readable name, so
 `mobile/shell/headerFit.ts` `phoneHeaderFit` (pure, from the controls' real widths on touch, so nothing moves after the
 first paint) keeps the name at least 96 px (`HEADER_TITLE_MIN_PX`) and lets the rest give way in one order:

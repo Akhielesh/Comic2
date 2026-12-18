@@ -19,10 +19,15 @@ export const POPOVER_MIN_ROOM_PX = 280;
  */
 export const HALF_MIN_PX = 280;
 
-/** The half detent for an available height: half of it, at least HALF_MIN_PX, never more than all of it. */
-export const halfHeight = (avail: number): number => {
+/**
+ * The half detent for an available height: half of it, at least HALF_MIN_PX, never more than all of it. A sheet with a
+ * fixed foot (`footer`: the ask sheet's box, which never scrolls) gets half of the room the foot leaves, plus the foot,
+ * so what scrolls above the box is never squeezed to a sliver by a tall box on a small phone.
+ */
+export const halfHeight = (avail: number, footer = 0): number => {
   const a = Math.max(0, Math.round(avail));
-  return Math.min(a, Math.max(HALF_MIN_PX, Math.round(a * 0.5)));
+  const f = Math.min(a, Math.max(0, Number.isFinite(footer) ? Math.round(footer) : 0));
+  return Math.min(a, Math.max(HALF_MIN_PX, Math.round((a - f) * 0.5) + f));
 };
 
 /**
@@ -49,17 +54,17 @@ export function resolvePresentation(
 
 /**
  * Detent heights in px (ascending, unique) for an available height `avail` and a measured content
- * height. peek ≈ 25 % (≥ 160), half = halfHeight (50 %, ≥ 280) or the content when it is shorter and known
- * (contentH > 0: a short sheet is never padded out to half the screen), full = avail, content = fit (capped
- * at full); numbers ≤ 1 are fractions of avail, larger numbers are px.
+ * height. peek ≈ 25 % (≥ 160), half = halfHeight (50 %, ≥ 280; with a fixed foot of `footerH`, half the rest plus
+ * the foot) or the content when it is shorter and known (contentH > 0: a short sheet is never padded out to half the
+ * screen), full = avail, content = fit (capped at full); numbers ≤ 1 are fractions of avail, larger numbers are px.
  */
-export function detentHeights(detents: readonly SheetDetent[] | undefined, avail: number, contentH: number): number[] {
+export function detentHeights(detents: readonly SheetDetent[] | undefined, avail: number, contentH: number, footerH = 0): number[] {
   const a = Math.max(0, Math.round(avail));
   const list = detents && detents.length ? detents : (['content'] as SheetDetent[]);
   const fit = Number.isFinite(contentH) && contentH > 0 ? Math.round(contentH) : 0;
   const px = list.map((d) => {
     if (d === 'peek') return Math.min(a, Math.max(PEEK_MIN_PX, Math.round(a * 0.25)));
-    if (d === 'half') return fit ? Math.min(halfHeight(a), fit) : halfHeight(a);
+    if (d === 'half') return fit ? Math.min(halfHeight(a, footerH), fit) : halfHeight(a, footerH);
     if (d === 'full') return a;
     if (d === 'content') return Math.min(a, Math.max(0, Math.round(contentH)));
     if (typeof d === 'number' && Number.isFinite(d) && d > 0) return Math.min(a, Math.round(d <= 1 ? a * d : d));

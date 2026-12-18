@@ -17,8 +17,9 @@
 //
 // DirectorSheet is the ask sheet: the studio's BottomSheet at the half detent (snap.ts halfHeight), with the last three
 // conversation entries drawn exactly as the chat draws them (ConversationPane's useConversationRows / ConversationRows,
-// so a question's chips, KID-1's chip policy, a gate's card and its Approve are all the chat's own), then the sheet
-// composer with Up next. Pulled to full it holds the whole chat. A held approval opens with focus on its card.
+// so a question's chips, KID-1's chip policy, a gate's card and its Approve are all the chat's own), and the sheet
+// composer with Up next as the sheet's fixed foot. Pulled to full it holds the whole chat. A held approval opens the
+// sheet at full, its card at the top of the messages and focused.
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { ChevronUp, Feather } from 'lucide-react';
@@ -30,7 +31,7 @@ import { needsYouOf } from '../../../../shared/comic/attention';
 import type { ComicDoc, Msg } from '../../../../shared/comic/doc';
 import type { ComicStudioController } from '../../useStudio';
 import { ConversationRows, useConversationRows } from '../../conversation/ConversationPane';
-import { MessageIdScope } from '../../conversation/MessageItem';
+import { MessageIdScope } from '../../conversation/messageIdScope';
 import { StudioComposer, type StudioComposerHandle } from '../../conversation/StudioComposer';
 import { feel } from '../feedback';
 import { longPressMs, longPressTolerancePx } from '../touch/pointerPolicy';
@@ -111,13 +112,18 @@ interface DockGesture {
 /**
  * Tap is the button's own click. A swipe up opens; a press held `longPressMs` inside `longPressTolerancePx` arms the
  * mic (one lift tick) and letting go dictates; sliding away while held cancels. A press that moved or was held never
- * also counts as a tap.
+ * also counts as a tap: the click a browser may send with that release (at once for a mouse, a moment later for a
+ * touch) is swallowed for SWALLOW_MS, and no longer, since a touch that moved or was held often sends no click at all,
+ * and the next Enter, switch or screen-reader activation must open the sheet the first time.
  */
+const SWALLOW_MS = 400;
+
 const useDockGesture = (opts: { canHold: boolean; onOpen: () => void; onDictate: () => void }): DockGesture => {
   const [armed, setArmed] = useState(false);
   const press = useRef<{ id: number; x: number; y: number; moved: boolean; armed: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const swallow = useRef(false);
+  /** Until when (Date.now()) a click is the release's own and not a tap; 0: none pending. */
+  const swallowUntil = useRef(0);
   const latest = useRef(opts);
   latest.current = opts;
 
@@ -139,7 +145,7 @@ const useDockGesture = (opts: { canHold: boolean; onOpen: () => void; onDictate:
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         // A second finger while one is down is a pinch or a palm, never a press: let both go.
         if (press.current && press.current.id !== e.pointerId) return reset();
-        swallow.current = false;
+        swallowUntil.current = 0;
         clear();
         press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, armed: false };
         if (!latest.current.canHold) return;
@@ -169,15 +175,16 @@ const useDockGesture = (opts: { canHold: boolean; onOpen: () => void; onDictate:
         const p = press.current;
         if (!p || p.id !== e.pointerId) return reset();
         const what = dockRelease({ dx: e.clientX - p.x, dy: e.clientY - p.y, armed: p.armed });
-        if (p.moved || p.armed) swallow.current = true;
+        if (p.moved || p.armed) swallowUntil.current = Date.now() + SWALLOW_MS;
         reset();
         if (what === 'dictate') latest.current.onDictate();
         else if (what === 'open') latest.current.onOpen();
       },
       onPointerCancel: () => reset(),
       onClickCapture: (e) => {
-        if (!swallow.current) return;
-        swallow.current = false;
+        const until = swallowUntil.current;
+        swallowUntil.current = 0;
+        if (!until || Date.now() > until) return;
         e.preventDefault();
         e.stopPropagation();
       },
@@ -354,6 +361,15 @@ export const approvalMessageId = (doc: ComicDoc | null | undefined): string | nu
   return null;
 };
 
+/**
+ * The detent the ask sheet opens at (0 half, 1 full): full while an approval waits, so its card, its price and its
+ * Approve have the room (a phone's half is mostly the box); half otherwise.
+ */
+export const askSheetDetentFor = (doc: ComicDoc | null | undefined): number => (needsYouOf(doc)?.why === 'approval' ? 1 : 0);
+
+/** The held approval's card sits this far below the top of what scrolls. */
+const CARD_TOP_GAP_PX = 8;
+
 /** Where the half detent starts: the last three entries, reaching back to the open approval's message when it is older. */
 export const askSheetStart = (ids: readonly string[], approvalId: string | null, recent = ASK_SHEET_RECENT): number => {
   const last = Math.max(0, ids.length - recent);
@@ -366,8 +382,7 @@ const SheetBody: React.FC<{
   full: boolean;
   onFull: () => void;
   composerRef: React.MutableRefObject<StudioComposerHandle | null>;
-  onSent: () => void;
-}> = ({ studio, full, onFull, composerRef, onSent }) => {
+}> = ({ studio, full, onFull, composerRef }) => {
   const rows = useConversationRows(studio);
   const rootRef = useRef<HTMLDivElement>(null);
   const approvalId = approvalMessageId(studio.doc);
@@ -375,42 +390,81 @@ const SheetBody: React.FC<{
   const from = full ? 0 : askSheetStart(ids, approvalId);
   const pinned = useRef(true);
   const opened = useRef(false);
+  /** The held approval's card, kept at the top of what scrolls until the person scrolls themselves. */
+  const hold = useRef<HTMLElement | null>(null);
+  /** The scroll position this body last set (a scroll event there is its own, not the person's). */
+  const expected = useRef(-1);
 
-  // The sheet's scroller is BottomSheet's, this body's parent.
+  // The sheet's scroller is BottomSheet's, this body's parent. Only it moves: never scrollIntoView, which would also
+  // scroll the sheet's own clipped frame and push its header out of sight.
   const scroller = () => rootRef.current?.parentElement ?? null;
+  const scrollTo = (top: number) => {
+    const el = scroller();
+    if (!el) return;
+    el.scrollTop = top;
+    expected.current = el.scrollTop;
+  };
   const toEnd = () => {
     const el = scroller();
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) scrollTo(el.scrollHeight);
+  };
+  const toCard = () => {
+    const el = scroller();
+    const card = hold.current;
+    if (!el || !card || !card.isConnected) return;
+    scrollTo(Math.max(0, el.scrollTop + card.getBoundingClientRect().top - el.getBoundingClientRect().top - CARD_TOP_GAP_PX));
+  };
+  const follow = () => {
+    if (hold.current) toCard();
+    else if (pinned.current) toEnd();
   };
 
-  // On open: an approval waiting comes into view with focus on its card (BottomSheet's own focus then stays put); else
-  // the latest is in view and focus goes to the messages (never the box: the keyboard would cover what was said).
+  // On open: an approval waiting comes into view at the top of what scrolls, with focus on its card (BottomSheet's own
+  // focus then stays put); else the latest is in view and focus goes to the messages (never the box: the keyboard would
+  // cover what was said).
+  // The card takes focus a frame later, not in this layout effect: BottomSheet's focus handling (a passive effect, after
+  // this one) first notes what had focus (the dock), so closing the sheet hands focus back there and not to a card that
+  // has gone. This frame runs before the sheet's own autofocus frame, which then finds focus inside and stays put.
   useLayoutEffect(() => {
     if (opened.current) return;
     opened.current = true;
     // One approval waits at a time (one gate slot, one plan of work): its card is the newest that says so.
     const cards = approvalId ? rootRef.current?.querySelectorAll<HTMLElement>('[data-approval-open]') : null;
     const card = cards && cards.length ? cards[cards.length - 1] : null;
-    if (card) {
-      pinned.current = false;
-      if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'center' });
-      card.focus({ preventScroll: true });
+    if (!card) {
+      toEnd();
       return;
     }
-    toEnd();
+    pinned.current = false;
+    hold.current = card;
+    toCard();
+    if (typeof requestAnimationFrame !== 'function') return;
+    const frame = requestAnimationFrame(() => {
+      // Focus already inside the sheet (the dock's hold put it in the box) stays where it is.
+      const sheet = card.closest<HTMLElement>('[data-sheet]');
+      if (!card.isConnected || (sheet && sheet.contains(document.activeElement))) return;
+      card.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      // A remount of the same sheet (React's strict-mode check) schedules its frame again.
+      opened.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Keep the latest in view while it grows (a reply streaming, a picture loading, the sheet settling at its detent),
-  // unless the person scrolled back to read.
+  // unless the person scrolled back to read; a held approval's card stays at the top until the person scrolls.
   useEffect(() => {
     const el = scroller();
     if (!el) return;
     const onScroll = () => {
+      if (Math.abs(el.scrollTop - expected.current) < 1) return; // this body's own scroll
+      hold.current = null;
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END_PX;
     };
     el.addEventListener('scroll', onScroll, { passive: true });
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => pinned.current && toEnd());
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
     ro?.observe(el);
     if (rootRef.current) ro?.observe(rootRef.current);
     return () => {
@@ -422,13 +476,13 @@ const SheetBody: React.FC<{
   const draftLength = Object.values(studio.drafts).reduce((n, t) => n + t.length, 0);
   const signature = `${ids.length}|${draftLength}|${studio.pendingMessage?.id ?? ''}|${rows.showThinking}|${full}`;
   useLayoutEffect(() => {
-    if (pinned.current) toEnd();
+    follow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
 
   return (
     <MessageIdScope.Provider value="sheet-">
-      <div ref={rootRef} data-director-sheet={full ? 'full' : 'half'} className={cn('flex min-w-0 flex-col', full && 'min-h-full')}>
+      <div ref={rootRef} data-director-sheet={full ? 'full' : 'half'} className="flex min-w-0 flex-col">
         {from > 0 && (
           <button
             type="button"
@@ -452,9 +506,6 @@ const SheetBody: React.FC<{
           ) : (
             <ConversationRows studio={studio} model={rows} composer={() => composerRef.current} from={from} />
           )}
-        </div>
-        <div className={cn('sticky bottom-0 mt-auto bg-[var(--ds-surface-strong)] px-3 pb-3 pt-1')} data-director-sheet-composer>
-          <StudioComposer studio={studio} variant="sheet" apiRef={composerRef} onSent={onSent} placeholder={ASK_SHEET_PLACEHOLDER} />
         </div>
       </div>
     </MessageIdScope.Provider>
@@ -482,10 +533,17 @@ export const DirectorSheet: React.FC<DirectorSheetProps> = ({ studio, open, onCl
     title="Ask the Director"
     detents={ASK_SHEET_DETENTS}
     detent={detent}
+    fitHalf
     onDetentChange={onDetent}
     anchorRef={anchorRef}
+    footer={
+      // The box is the sheet's fixed foot: it never scrolls, and the messages never pass under it.
+      <div className="border-t border-[var(--ds-hairline-soft)] bg-[var(--ds-surface-strong)] px-3 pb-3 pt-2" data-director-sheet-composer>
+        <StudioComposer studio={studio} variant="sheet" apiRef={composerRef} onSent={onClose} placeholder={ASK_SHEET_PLACEHOLDER} />
+      </div>
+    }
   >
-    <SheetBody studio={studio} full={detent >= 1} onFull={() => onDetent(1)} composerRef={composerRef} onSent={onClose} />
+    <SheetBody studio={studio} full={detent >= 1} onFull={() => onDetent(1)} composerRef={composerRef} />
   </BottomSheet>
 );
 
