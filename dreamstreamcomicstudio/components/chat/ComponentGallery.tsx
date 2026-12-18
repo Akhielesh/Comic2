@@ -1758,6 +1758,8 @@ const PinsShowcase = React.lazy(() => import('../comicstudio/layout/direct/PinGa
 const PoseShowcase = React.lazy(() => import('../comicstudio/layout/direct/PoseGallery'));
 /** Review my comic (dr-eye): the Director's notes card, wide and at 320 px (synthetic notes only). */
 const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
+// fn-coach: the first-comic coach (trail line, one-time tips) and the Studio guide inside the comic.
+const GuideShowcase = React.lazy(() => import('../comicstudio/guide/GuideGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -2019,6 +2021,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the review demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the review showcase" />}>
           <ReviewShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      The first-comic coach: one plain sentence for each step of a first comic under the header, with Skip; one-time tips at the first drawn page, the first balloon, the first Read and the first Share; and the Studio guide inside the comic.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the first-comic coach demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the first-comic coach showcase" />}>
+          <GuideShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

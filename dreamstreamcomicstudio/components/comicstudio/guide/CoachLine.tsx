@@ -135,12 +135,14 @@ export function CoachLine({ step, sentence, tip, voice, phone, reducedMotion, on
     if (held) skipRef.current?.focus({ preventScroll: true });
   }, [shownTip, onDismissTip]);
 
-  // Esc dismisses the tip, unless something modal has the keyboard (a sheet or a dialog takes its own Esc).
+  // Esc dismisses the tip, unless a sheet, a dialog or a menu has the keyboard (they take their own Esc, and they keep
+  // focus inside themselves while open).
   useEffect(() => {
     if (!shownTip || typeof document === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
+      const from = e.target instanceof Element ? e.target : null;
+      if (from?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       dismiss();
     };
     document.addEventListener('keydown', onKey);

@@ -89,14 +89,16 @@ describe('CoachLine', () => {
     expect(onDismissTip).toHaveBeenLastCalledWith('first_read');
   });
 
-  it('leaves Esc to an open modal sheet or dialog', () => {
+  it('leaves Esc to an open sheet, dialog or menu that has the keyboard', () => {
     const onDismissTip = vi.fn();
-    const modal = document.createElement('div');
-    modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('data-test-anchor', '');
-    document.body.appendChild(modal);
+    const sheet = document.createElement('div');
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('data-test-anchor', '');
+    const field = document.createElement('input');
+    sheet.appendChild(field);
+    document.body.appendChild(sheet);
     render(<CoachLine step="fix" sentence="Tap a panel." tip="first_page" voice="balanced" phone onSkip={() => undefined} onDismissTip={onDismissTip} />);
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(field, { key: 'Escape' });
     expect(onDismissTip).not.toHaveBeenCalled();
   });
 
