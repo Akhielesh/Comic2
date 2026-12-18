@@ -65,6 +65,18 @@ describe('comic_status', () => {
     expect(out.content).toMatch(/Waiting for your OK/);
   });
 
+  it('a series or a collection is never taken for a comic, nor counted with them', async () => {
+    const { db } = fakeDb([
+      { id: 's1', name: 'Moon Fox Saga', updated_at: '2026-12-02T00:00:00Z', is_public: false, status: null, setKind: 'series' },
+      { id: 'k1', name: 'Bedtime Shelf', updated_at: '2026-12-02T00:00:00Z', is_public: false, status: null, setKind: 'collection' },
+      { id: 'c1', name: 'Moon Fox #2', updated_at: '2026-12-01T00:00:00Z', is_public: false, status: { v: 1, stage, needs: null } }
+    ]);
+    const out = await buildComicStatusTool({ userId: 'u1', dreamstream: true }, { db }).execute({});
+    expect(out.artifacts![0].data).toMatchObject({ projectId: 'c1', title: 'Moon Fox #2' });
+    expect(out.artifacts![0].data).not.toHaveProperty('others');
+    expect(out.content).not.toMatch(/stage shows once/);
+  });
+
   it('a published comic reads as published, with no private stage', async () => {
     const { db } = fakeDb([{ id: 'c2', name: 'Sea Song', is_public: true, status: { v: 1, stage, needs: null } }]);
     const out = await buildComicStatusTool({ userId: 'u1', dreamstream: true }, { db }).execute({ title: 'sea song' });

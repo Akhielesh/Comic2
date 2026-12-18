@@ -3,13 +3,15 @@ import { CHAT_IDEA_LEAD } from '../../services/chatComicLink';
 
 const PREFIX = 'comicstudio.new-idea.';
 let activeAccount: string | null | undefined;
-type Draft = { name: string; idea: string; creationId?: string };
+/** `seededName`: the title a chat idea filled in (dr-chatlink), so a later chat idea replaces only that, never a title the person typed. */
+type Draft = { name: string; idea: string; creationId?: string; seededName?: string };
 const empty = (): Draft => ({ name: '', idea: '' });
 const read = (accountId?: string): Draft => {
   try {
     const value = accountId ? JSON.parse(sessionStorage.getItem(PREFIX + accountId) || 'null') : null;
     const creationId = typeof value?.creationId === 'string' && /^[a-f0-9-]{36}$/i.test(value.creationId) ? value.creationId : undefined;
-    return { creationId, name: typeof value?.name === 'string' ? value.name.slice(0, 200) : '', idea: typeof value?.idea === 'string' ? value.idea.slice(0, 200000) : '' };
+    const seededName = typeof value?.seededName === 'string' ? value.seededName.slice(0, 200) : undefined;
+    return { creationId, name: typeof value?.name === 'string' ? value.name.slice(0, 200) : '', idea: typeof value?.idea === 'string' ? value.idea.slice(0, 200000) : '', ...(seededName ? { seededName } : {}) };
   } catch { return empty(); }
 };
 
@@ -39,11 +41,14 @@ const withoutChatIdea = (text: string): string => {
  */
 export function seedComicIdeaDraft(accountId: string, seed: { name: string; idea: string }): boolean {
   if (!accountId || (activeAccount !== undefined && activeAccount !== accountId)) return false;
-  // Words the person already typed in New comic are never lost: they stay under the new idea (an earlier chat idea is
-  // replaced, not stacked).
-  const before = withoutChatIdea(read(accountId).idea);
+  // Words the person already typed in New comic are never lost: their idea stays under the new one, and their title
+  // stays (an earlier chat idea, and the title it filled in, are replaced, not stacked).
+  const prior = read(accountId);
+  const before = withoutChatIdea(prior.idea);
   const kept = before && !before.includes(seed.idea.trim()) ? `\n\n${before}` : '';
-  const draft: Draft = { name: seed.name.slice(0, 200), idea: `${seed.idea}${kept}`.slice(0, 200000) };
+  const theirs = !!prior.name.trim() && prior.name !== prior.seededName;
+  const name = theirs ? prior.name : seed.name.slice(0, 200);
+  const draft: Draft = { name, idea: `${seed.idea}${kept}`.slice(0, 200000), ...(theirs ? {} : { seededName: name }) };
   try {
     sessionStorage.setItem(PREFIX + accountId, JSON.stringify(draft));
     return true;
@@ -89,5 +94,5 @@ export function useComicIdeaDraft(accountId?: string) {
     flush();
     return creationId;
   };
-  return { ...draft, directorCreationId, setName: (name: string) => change({ name, creationId: undefined }), setIdea: (idea: string) => change({ idea, creationId: undefined }), clear: () => { change({ ...empty(), creationId: undefined }); flush(); } };
+  return { ...draft, directorCreationId, setName: (name: string) => change({ name, creationId: undefined }), setIdea: (idea: string) => change({ idea, creationId: undefined }), clear: () => { change({ ...empty(), creationId: undefined, seededName: undefined }); flush(); } };
 }

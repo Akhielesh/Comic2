@@ -5,29 +5,16 @@
 
 import React, { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
-import { get, post } from '../../services/apiClient';
+import { post } from '../../services/apiClient';
 import { userFacingErrorMessage } from '../../services/apiErrors';
 import type { ComicDoc } from '../../shared/comic/doc';
 import { creatorPreferenceItems, type CreatorPrefItem } from '../../shared/comic/creatorPrefs';
 import { Button } from '../ds/Button';
 import { MUTED } from '../chat/studioDesign';
 import { cn } from '../../lib/utils';
+import { fetchComicDefaults, forgetComicDefaults } from './comicDefaultsCache';
 
-const known = new Map<string, Promise<CreatorPrefItem[]>>();
-
-/** The person's saved defaults, read once per page session (a failure is not kept: the next New comic asks again). */
-export function fetchComicDefaults(accountId: string): Promise<CreatorPrefItem[]> {
-  const hit = known.get(accountId);
-  if (hit) return hit;
-  const promise = get<{ items?: unknown }>('/api/comic/preferences')
-    .then((res) => (Array.isArray(res?.items) ? (res.items as CreatorPrefItem[]).filter((i) => i && typeof i.content === 'string') : []))
-    .catch(() => {
-      known.delete(accountId);
-      return [] as CreatorPrefItem[];
-    });
-  known.set(accountId, promise);
-  return promise;
-}
+export { fetchComicDefaults };
 
 /** "Ink wash · storybook · 2:3 pages · …": the saved rows as one line (their labels dropped). */
 export const defaultsWords = (items: readonly CreatorPrefItem[]): string =>
@@ -60,7 +47,7 @@ export function RememberDefaults({ doc, accountId }: { doc: ComicDoc; accountId?
     setState({ kind: 'saving' });
     try {
       await post(`/api/comic/projects/${encodeURIComponent(doc.id)}/remember-defaults`, {});
-      if (accountId) known.delete(accountId);
+      forgetComicDefaults(accountId);
       setState({ kind: 'saved' });
     } catch (err) {
       setState({ kind: 'error', text: userFacingErrorMessage(err, 'Couldn’t save your defaults right now. Try again in a moment.') });

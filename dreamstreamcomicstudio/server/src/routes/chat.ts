@@ -40,7 +40,7 @@ import { getCatalog } from '../services/modelCatalog.js';
 import { productFitForModel } from '../../../shared/modelCapabilities.js';
 import {
   rememberUserMemories,
-  listUserMemories,
+  listMemoriesForSettings,
   deleteUserMemory,
   deleteAllUserMemories,
   isMemoryEnabled,
@@ -2111,7 +2111,8 @@ chatRouter.get('/memory/list', async (req, res, next) => {
   try {
     if (!req.user?.id) return res.status(401).json({ error: { message: 'Sign in to view your memory.' } });
     const [memories, enabled] = await Promise.all([
-      listUserMemories(req.user.id),
+      // dr-chatlink: the newest rows plus the comic defaults, so the Comic Studio filter always finds them.
+      listMemoriesForSettings(req.user.id),
       isMemoryEnabled(req.user.id)
     ]);
     res.json({ enabled, memories });

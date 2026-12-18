@@ -340,11 +340,17 @@ export const rememberCreatorPreferences = async (
       embedding: null,
       updated_at: new Date().toISOString()
     }));
-  const { error: clearError } = await db.from('user_memories').delete().eq('user_id', userId).eq('product', COMIC_STUDIO_MEMORY_PRODUCT).in('kind', [...CREATOR_PREF_KINDS]);
+  // The new set first, then the old rows it does not hold: a failed write leaves the previous defaults whole (the route
+  // says nothing was saved, and that stays true).
+  if (rows.length) {
+    const { error } = await db.from('user_memories').upsert(rows, { onConflict: 'user_id,content_hash' });
+    if (error) throw new Error(error.message);
+  }
+  let stale = db.from('user_memories').delete().eq('user_id', userId).eq('product', COMIC_STUDIO_MEMORY_PRODUCT).in('kind', [...CREATOR_PREF_KINDS]);
+  // sha256 hex digests: safe inside PostgREST's list syntax as they are.
+  if (rows.length) stale = stale.not('content_hash', 'in', `(${rows.map((r) => r.content_hash).join(',')})`);
+  const { error: clearError } = await stale;
   if (clearError) throw new Error(clearError.message);
-  if (!rows.length) return { saved: 0, enabled: true };
-  const { error } = await db.from('user_memories').upsert(rows, { onConflict: 'user_id,content_hash' });
-  if (error) throw new Error(error.message);
   return { saved: rows.length, enabled: true };
 };
 
@@ -361,6 +367,23 @@ export const listCreatorPreferences = async (userId: string, deps: { db?: AdminD
     .limit(CREATOR_PREFS_LIMIT);
   if (error) throw new Error(error.message);
   return (data || []) as UserMemoryRow[];
+};
+
+/**
+ * Chat Settings → Memory's list ("Saved in your account"): the newest rows, plus the person's comic defaults even when
+ * more than `limit` newer memories push them out of that window, so the Comic Studio filter can always show and remove
+ * them. A failed comic read leaves the list as it was.
+ */
+export const listMemoriesForSettings = async (
+  userId: string,
+  deps: { recent?: (userId: string) => Promise<UserMemoryRow[]>; comic?: (userId: string) => Promise<UserMemoryRow[]> } = {}
+): Promise<UserMemoryRow[]> => {
+  const [recent, comic] = await Promise.all([
+    (deps.recent ?? listUserMemories)(userId),
+    (deps.comic ?? listCreatorPreferences)(userId).catch(() => [] as UserMemoryRow[])
+  ]);
+  const seen = new Set(recent.map((r) => r.id));
+  return [...recent, ...comic.filter((r) => !seen.has(r.id))];
 };
 
 /**

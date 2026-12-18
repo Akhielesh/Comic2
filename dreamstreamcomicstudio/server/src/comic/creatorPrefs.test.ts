@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, type ComicDoc } from '../../../shared/comic/doc.js';
 import { CREATOR_PREFS_BLOCK_MAX, creatorPreferenceItems, creatorPreferencesBlock } from '../../../shared/comic/creatorPrefs.js';
 import { rememberComicDefaults, savedComicDefaults } from './creatorPrefs.js';
-import { creatorPreferencesForTurn, rememberCreatorPreferences } from '../services/userMemory.js';
+import { creatorPreferencesForTurn, listMemoriesForSettings, rememberCreatorPreferences } from '../services/userMemory.js';
 import type { StudioCaps } from '../../../shared/comic/capabilities.js';
 
 const doc = (patch: Partial<ComicDoc> = {}): ComicDoc => ({
@@ -86,20 +86,62 @@ describe('the routes’ logic', () => {
     await expect(rememberComicDefaults({ userId: 'u1', doc: doc(), caps: adultCaps }, { remember: async () => ({ saved: 0, enabled: false }) })).rejects.toMatchObject({ status: 409 });
   });
 
-  it('the store write replaces the previous set, with no embedding call', async () => {
+  // A fake store that records each call: the delete chain records its filters, the upsert its rows.
+  const fakeStore = (upsertError: { message: string } | null = null) => {
     const calls: string[] = [];
-    const chain = (label: string, result: unknown = { error: null }) => {
+    const chain = () => {
+      const filters: string[] = [];
       const b: Record<string, unknown> = {};
-      for (const m of ['eq', 'in']) b[m] = () => b;
-      b.then = (resolve: (v: unknown) => void) => resolve(result);
-      calls.push(label);
+      for (const m of ['eq', 'in', 'not']) b[m] = (...args: unknown[]) => (filters.push(`${m}:${args.map(String).join(' ')}`), b);
+      b.then = (resolve: (v: unknown) => void) => (calls.push(`delete[${filters.join('; ')}]`), resolve({ error: null }));
       return b;
     };
-    const db = () => ({ from: () => ({ delete: () => chain('delete'), upsert: (rows: { embedding: unknown; product: string }[]) => { calls.push(`upsert:${rows.map((r) => `${r.product}/${r.embedding}`).join(',')}`); return Promise.resolve({ error: null }); } }) }) as never;
+    const upsert = (rows: { embedding: unknown; product: string; content_hash: string }[]) => {
+      calls.push(`upsert:${rows.map((r) => `${r.product}/${r.embedding}`).join(',')}`);
+      return Promise.resolve({ error: upsertError });
+    };
+    return { calls, db: (() => ({ from: () => ({ delete: chain, upsert }) })) as never };
+  };
+
+  it('the store write puts the new set in first, then removes only the old rows it does not hold, with no embedding call', async () => {
+    const { calls, db } = fakeStore();
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     await expect(rememberCreatorPreferences('u1', creatorPreferenceItems(doc()), { db, enabled: async () => true })).resolves.toEqual({ saved: 2, enabled: true });
-    expect(calls).toEqual(['delete', 'upsert:comic_studio/null,comic_studio/null']);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toBe('upsert:comic_studio/null,comic_studio/null');
+    expect(calls[1]).toMatch(/^delete\[eq:user_id u1; eq:product comic_studio; in:kind style,preference; not:content_hash in \([0-9a-f]{64},[0-9a-f]{64}\)\]$/);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+
+  it('a failed write leaves the earlier defaults in place (nothing is deleted)', async () => {
+    const { calls, db } = fakeStore({ message: 'timeout' });
+    await expect(rememberCreatorPreferences('u1', creatorPreferenceItems(doc()), { db, enabled: async () => true })).rejects.toThrow('timeout');
+    expect(calls).toEqual(['upsert:comic_studio/null,comic_studio/null']);
+  });
+
+  it('New comic’s line reads nothing while memory is off, as the Director reads nothing', async () => {
+    const list = vi.fn(async () => [{ id: 'r1', product: 'comic_studio', kind: 'style', content: 'Comic look: Ink wash', updated_at: 'x' }]);
+    await expect(savedComicDefaults({ userId: 'u1', caps: adultCaps }, { list, enabled: async () => false })).resolves.toEqual([]);
+    expect(list).not.toHaveBeenCalled();
+    await expect(savedComicDefaults({ userId: 'u1', caps: adultCaps }, { list, enabled: async () => true })).resolves.toEqual([{ kind: 'style', content: 'Comic look: Ink wash' }]);
+  });
+});
+
+describe('Chat Settings’ list (Saved in your account)', () => {
+  const row = (id: string, product = 'chat_studio') => ({ id, product, kind: 'fact', content: `Synthetic memory ${id}`, updated_at: 'x' });
+
+  it('always holds the comic defaults, even past the newest-rows window, once each', async () => {
+    const recent = Array.from({ length: 100 }, (_, i) => row(`m${i}`));
+    const comic = [row('c1', 'comic_studio'), row('m3', 'comic_studio')];
+    const out = await listMemoriesForSettings('u1', { recent: async () => recent, comic: async () => comic });
+    expect(out).toHaveLength(101);
+    expect(out.filter((r) => r.product === 'comic_studio').map((r) => r.id)).toEqual(['c1']);
+    expect(out.filter((r) => r.id === 'm3')).toHaveLength(1);
+  });
+
+  it('a failed comic read leaves the list as it was', async () => {
+    const recent = [row('m1')];
+    await expect(listMemoriesForSettings('u1', { recent: async () => recent, comic: async () => { throw new Error('down'); } })).resolves.toEqual(recent);
   });
 });

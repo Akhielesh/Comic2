@@ -28,6 +28,18 @@ describe('the chat as script text', () => {
     expect(chatScriptText(sessions[0], 40)!.truncated).toBe(true);
   });
 
+  it('leaves out an answer whose tool events read a connected account, even with no server mark (an older chat)', () => {
+    const older = session('d', 5, [
+      turn('user', 'What did Sam send me?'),
+      turn('assistant', 'Sam wrote about the Tuesday launch.', { toolEvents: [{ tool: 'gmail_search' }] as ChatTurn['toolEvents'] }),
+      turn('assistant', 'A comic about a launch could open on the countdown.')
+    ]);
+    const script = chatScriptText(older, 200_000)!;
+    expect(script.text).not.toMatch(/Sam wrote|Tuesday/);
+    expect(script.text).toContain('Assistant: A comic about a launch could open on the countdown.');
+    expect(script.leftOut).toBe(1);
+  });
+
   it('lists chats the person said something in, newest first', () => {
     expect(recentChats(sessions).map((s) => s.id)).toEqual(['c', 'a']);
   });
@@ -38,8 +50,11 @@ describe('the From a chat sheet', () => {
     const { FromChatSheet } = await import('./FromChatSheet');
     const onPick = vi.fn();
     render(<FromChatSheet maxChars={200_000} onPick={onPick} />);
-    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Moon \/ fox: idea/ })).toBeTruthy());
-    fireEvent.click(screen.getByRole('menuitem', { name: /Moon \/ fox: idea/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Moon \/ fox: idea/ })).toBeTruthy());
+    // A plain list of buttons, never a menu that would promise arrow keys.
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Recent chats' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Moon \/ fox: idea/ }));
     const [file, note] = onPick.mock.calls[0] as [File, string | null];
     expect(file.name).toBe('Moon fox idea.txt');
     expect(file.type).toBe('text/plain');

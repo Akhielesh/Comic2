@@ -6,13 +6,15 @@
 import type { ComicDoc } from '../../../shared/comic/doc.js';
 import { youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { creatorPreferenceItems, isCreatorPrefRow, type CreatorPrefItem } from '../../../shared/comic/creatorPrefs.js';
-import { listCreatorPreferences, rememberCreatorPreferences } from '../services/userMemory.js';
+import { isMemoryEnabled, listCreatorPreferences, rememberCreatorPreferences } from '../services/userMemory.js';
 import { youngCreatorFor } from './voice.js';
 import { StudioError } from './types.js';
 
 export interface CreatorPrefDeps {
   remember?: typeof rememberCreatorPreferences;
   list?: typeof listCreatorPreferences;
+  /** Whether the person's memory is on (default: user_memory_prefs, the check the Director's read makes too). */
+  enabled?: typeof isMemoryEnabled;
 }
 
 /** Save this comic's look and format as the person's defaults. Throws a StudioError the route answers with. */
@@ -32,15 +34,19 @@ export async function rememberComicDefaults(
     throw new StudioError('NOT_AVAILABLE', 'Couldn’t save your defaults right now. Try again in a moment.', { status: 503, retryable: true });
   }
   if (!result.enabled) {
-    throw new StudioError('CONFLICT', 'Memory is off. Turn it on in Chat Settings → Memory to remember defaults.', { status: 409 });
+    throw new StudioError('CONFLICT', 'Memory is off for your account, so your defaults weren’t saved.', { status: 409 });
   }
   return { saved: result.saved, items };
 }
 
-/** The person's saved defaults for New comic's "Starts with" line; none for a young creator, [] when unreadable. */
+/**
+ * The person's saved defaults for New comic's "Starts with" line: exactly what the Director will read
+ * (creatorPreferencesForTurn), so none for a young creator or while memory is off, and [] when unreadable.
+ */
 export async function savedComicDefaults(args: { userId: string; caps?: StudioCaps }, deps: CreatorPrefDeps = {}): Promise<CreatorPrefItem[]> {
   if (youngCreatorOf(args.caps)) return [];
   try {
+    if (!(await (deps.enabled ?? isMemoryEnabled)(args.userId))) return [];
     const rows = await (deps.list ?? listCreatorPreferences)(args.userId);
     return rows.filter(isCreatorPrefRow).map((r) => ({ kind: r.kind as CreatorPrefItem['kind'], content: r.content }));
   } catch {

@@ -51,23 +51,24 @@ export function FromChatSheet({ maxChars, onPick }: { maxChars: number; onPick: 
   return (
     <div className="flex flex-col p-1.5">
       <p className={`m-0 px-3 pb-1 pt-1 text-[12px] ${MUTED}`}>Its words come in as a script you can send. Answers that read your connected accounts stay in Chat.</p>
-      <div role="menu" aria-label="Recent chats" className="flex flex-col">
+      {/* A plain list of buttons (Tab moves between them): not a menu, so no arrow-key promise to keep. */}
+      <ul aria-label="Recent chats" className="m-0 flex list-none flex-col p-0">
         {chats.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            role="menuitem"
-            onClick={() => pick(s)}
-            className={`press flex min-h-[44px] w-full items-center gap-3 rounded-[var(--ds-radius-control)] px-3 py-1.5 text-left ${TRANSITION} hover:bg-[var(--ds-hover)] focus-visible:bg-[var(--ds-hover)] focus-visible:outline-none coarse:min-h-[48px]`}
-          >
-            <MessageSquare className={`h-4 w-4 shrink-0 ${MUTED}`} aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] text-[var(--ds-ink)]">{s.title?.trim() || 'Untitled chat'}</span>
-              <span className={`block truncate text-[11.5px] ${MUTED}`}>{ago(s.updatedAt || 0)}</span>
-            </span>
-          </button>
+          <li key={s.id}>
+            <button
+              type="button"
+              onClick={() => pick(s)}
+              className={`press flex min-h-[44px] w-full items-center gap-3 rounded-[var(--ds-radius-control)] px-3 py-1.5 text-left ${TRANSITION} hover:bg-[var(--ds-hover)] focus-visible:bg-[var(--ds-hover)] focus-visible:outline-none coarse:min-h-[48px]`}
+            >
+              <MessageSquare className={`h-4 w-4 shrink-0 ${MUTED}`} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] text-[var(--ds-ink)]">{s.title?.trim() || 'Untitled chat'}</span>
+                <span className={`block truncate text-[11.5px] ${MUTED}`}>{ago(s.updatedAt || 0)}</span>
+              </span>
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

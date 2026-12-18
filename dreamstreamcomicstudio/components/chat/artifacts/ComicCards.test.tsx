@@ -58,6 +58,15 @@ describe('ComicStatusCard', () => {
     expect(screen.getByText(/6 of 8 pages drawn/)).toBeTruthy();
     expect(screen.queryByText('Waiting for your OK')).toBeNull();
     expect(document.querySelector('img')?.getAttribute('src')).toBe('https://example.test/c.png');
+    // The words are the live row's, so no "As of".
+    expect(screen.queryByText(/^As of /)).toBeNull();
+  });
+
+  it('a listed comic whose row has no status yet shows the snapshot, saying when it was read', () => {
+    const project = { id: 'c1', name: 'Moon Fox', createdAt: 1, updatedAt: 2, state: {} } as unknown as Project;
+    render(<ChatComicsContext.Provider value={[project]}><ComicStatusCard data={{ ...data, updatedAt: Date.now() - 3 * 86_400_000 }} /></ChatComicsContext.Provider>);
+    expect(screen.getByText(/3 of 8 pages drawn/)).toBeTruthy();
+    expect(screen.getByText(/^As of /)).toBeTruthy();
   });
 
   it('a published comic reads Published, and an older row without a status never guesses', () => {

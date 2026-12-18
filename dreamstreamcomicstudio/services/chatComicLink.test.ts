@@ -1,7 +1,7 @@
 // dr-chatlink: the seed handoff. Chat's idea card fills in New comic through comicIdeaDraft's sessionStorage (never the
 // URL), and the App answers the request; outside the app nothing handles it. Synthetic data only.
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { CHAT_IDEA_LEAD, comicIdeaSeedText, requestComicFromChat, useChatComicRequests, type ChatComicRequest } from './chatComicLink';
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft, useComicIdeaDraft } from '../components/comicstudio/comicIdeaDraft';
 
@@ -30,13 +30,27 @@ describe('seeding New comic', () => {
     expect(window.location.search).toBe('');
   });
 
-  it('never loses words the person already typed, and replaces an earlier chat idea', () => {
+  it('never loses words the person already typed (their idea and their title), and replaces an earlier chat idea', () => {
     clearOtherComicIdeaDrafts('acct-c');
     sessionStorage.setItem('comicstudio.new-idea.acct-c', JSON.stringify({ name: 'Mine', idea: 'My own half-typed idea' }));
     seedComicIdeaDraft('acct-c', { name: 'Fox', idea: `${CHAT_IDEA_LEAD} A fox.` });
-    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-c')!).idea).toBe(`${CHAT_IDEA_LEAD} A fox.\n\nMy own half-typed idea`);
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-c')!)).toEqual({ name: 'Mine', idea: `${CHAT_IDEA_LEAD} A fox.\n\nMy own half-typed idea` });
     seedComicIdeaDraft('acct-c', { name: 'Owl', idea: `${CHAT_IDEA_LEAD} An owl.` });
-    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-c')!)).toEqual({ name: 'Owl', idea: `${CHAT_IDEA_LEAD} An owl.\n\nMy own half-typed idea` });
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-c')!)).toEqual({ name: 'Mine', idea: `${CHAT_IDEA_LEAD} An owl.\n\nMy own half-typed idea` });
+  });
+
+  it('a title a chat idea filled in is replaced by the next chat idea, unless the person changed it', () => {
+    clearOtherComicIdeaDrafts('acct-d');
+    seedComicIdeaDraft('acct-d', { name: 'Fox', idea: `${CHAT_IDEA_LEAD} A fox.` });
+    seedComicIdeaDraft('acct-d', { name: 'Owl', idea: `${CHAT_IDEA_LEAD} An owl.` });
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-d')!)).toMatchObject({ name: 'Owl', idea: `${CHAT_IDEA_LEAD} An owl.` });
+    // The person renames it in New comic (the form flushes on leaving): their title stays from then on.
+    const { result, unmount } = renderHook(() => useComicIdeaDraft('acct-d'));
+    expect(result.current.name).toBe('Owl');
+    act(() => result.current.setName('Night Flight'));
+    unmount();
+    seedComicIdeaDraft('acct-d', { name: 'Bat', idea: `${CHAT_IDEA_LEAD} A bat.` });
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.acct-d')!)).toMatchObject({ name: 'Night Flight', idea: `${CHAT_IDEA_LEAD} A bat.` });
   });
 
   it('refuses while another account is active in this tab', () => {

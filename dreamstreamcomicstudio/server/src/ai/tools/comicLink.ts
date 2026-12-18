@@ -4,8 +4,9 @@
 //                     already metered); the tool clips it into a comic_idea card. No network, no model call, nothing
 //                     created. The card's Open in Comic Studio seeds New comic in the person's browser
 //                     (components/comicstudio/comicIdeaDraft.ts, never the URL); the comic is made only when they send.
-//   comic_status      "How's my comic going?": one of the person's OWN comics, from the private status mirror on their
-//                     projects row (shared/comic/chatLink.ts; owner-scoped read of a few JSON-path columns). Only while
+//   comic_status      "How's my comic going?": one of the person's OWN comics (never a series or a collection: they
+//                     have no stages), from the private status mirror on their projects row (shared/comic/chatLink.ts;
+//                     owner-scoped read of a few JSON-path columns). Only while
 //                     the chat's DreamStream switch is on (ToolContext.dreamstream): otherwise it reads nothing and says
 //                     how to share. The model hears the title and the studio's status words, never prices, scripts,
 //                     the conversation or asset paths.
@@ -77,7 +78,7 @@ export const startComicIdeaTool: ChatTool = {
 // ── comic_status ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The columns read: JSON paths only, so a classic project's large state is never loaded. */
-export const COMIC_STATUS_SELECT = 'id, name, updated_at, is_public, status:state->studioStatus, overview:state->>overview';
+export const COMIC_STATUS_SELECT = 'id, name, updated_at, is_public, status:state->studioStatus, overview:state->>overview, setKind:state->>setKind';
 const ROWS_MAX = 50;
 
 interface StatusRow {
@@ -87,6 +88,8 @@ interface StatusRow {
   is_public?: unknown;
   status?: unknown;
   overview?: unknown;
+  /** 'series' | 'collection' on a set's row (server/src/comic/store.ts): not a comic with stages, so never picked. */
+  setKind?: unknown;
 }
 
 type Db = ReturnType<typeof getSupabaseAdmin>;
@@ -147,7 +150,7 @@ export function buildComicStatusTool(ctx: ToolContext | undefined, deps: { db?: 
         return { content: "Couldn't read the person's comics right now. Say so plainly and suggest opening Comic Studio.", notice: { level: 'warn', message: "Couldn't read your comics right now." } };
       }
       const comics = rows
-        .filter((r) => typeof r.id === 'string' && r.id)
+        .filter((r) => typeof r.id === 'string' && r.id && r.setKind !== 'series' && r.setKind !== 'collection')
         .map((r) => ({
           id: r.id as string,
           title: line(r.name, 120) || 'Untitled comic',

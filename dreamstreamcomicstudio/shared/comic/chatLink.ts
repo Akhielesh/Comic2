@@ -10,6 +10,9 @@
 import type { ComicDoc } from './doc.js';
 import { needsYouOf, type NeedsWhy } from './attention.js';
 import { readStageFacts, stageFacts, stageView, type StageFacts } from './stage.js';
+import { NEEDS_WORDS } from './needsWords.js';
+
+export { NEEDS_WORDS };
 
 export const NEEDS_WHY: readonly NeedsWhy[] = ['approval', 'question', 'credit', 'plan', 'style'];
 
@@ -45,15 +48,6 @@ export function readComicStatus(raw: unknown): ComicStatusMirror | null {
   const needs = typeof value.needs === 'string' && (NEEDS_WHY as readonly string[]).includes(value.needs) ? (value.needs as NeedsWhy) : null;
   return { v: 1, stage, needs };
 }
-
-/** What the comic waits on, in the studio's plain words (English chrome, decision 24). */
-export const NEEDS_WORDS: Readonly<Record<NeedsWhy, string>> = {
-  approval: 'Waiting for your OK',
-  question: 'The Director asked you something',
-  credit: 'Waiting for more allowance or a key',
-  plan: 'The page plan waits for your OK',
-  style: 'A look waits for you to pick it'
-};
 
 /** The status as words: the studio's own status line, and what it waits on (when anything). */
 export function comicStatusWords(status: ComicStatusMirror): { word: string; progress: string; line: string; next: string; waiting: string | null } {

@@ -1,7 +1,7 @@
 // "How's my comic going?" (dr-chatlink): one of the person's own comics, from the private status mirror
 // (shared/comic/chatLink.ts). The cover, the title, where it stands (the studio's stage marks and words, the same as My
 // comics), pages drawn, what it waits on, and Open. The chat's own project list (ChatComicsContext) is read first, so a
-// card from an older answer shows the comic as it is now; the snapshot is the fallback.
+// card from an older answer shows the comic as it is now; the snapshot is the fallback, and says "As of" when shown.
 //
 // Ink and paper only: no colour, no spark, no price. Open only opens the comic: Chat never spends, publishes or shares.
 // Phones: the cover is a small thumbnail beside the title and Open is full width; from 640 px the cover sits beside the
@@ -29,7 +29,10 @@ export const ComicStatusCard: React.FC<{ data: ComicStatusArtifact }> = ({ data 
   const live = projects?.find((p) => p.id === data?.projectId);
   const title = (live?.name || data?.title || '').trim() || 'Untitled comic';
   const published = live ? live.isPublic === true : data?.published === true;
-  const status = published ? null : readComicStatus((live?.state as { studioStatus?: unknown } | undefined)?.studioStatus) ?? readComicStatus(data?.status);
+  // The live row's own status first; the card's snapshot is the fallback, and then it says when it was read.
+  const liveStatus = published ? null : readComicStatus((live?.state as { studioStatus?: unknown } | undefined)?.studioStatus);
+  const status = published ? null : liveStatus ?? readComicStatus(data?.status);
+  const fromSnapshot = !liveStatus && (!!status || !live);
   const view = status ? stageView(status.stage) : null;
   const waiting = status?.needs ? NEEDS_WORDS[status.needs] : null;
   const cover = typeof live?.state?.coverImageUrl === 'string' && live.state.coverImageUrl ? live.state.coverImageUrl : null;
@@ -83,7 +86,7 @@ export const ComicStatusCard: React.FC<{ data: ComicStatusArtifact }> = ({ data 
           ) : view && !view.complete ? (
             <p className={cn('m-0 text-[12px]', MUTED)}>Next: {view.next.label}</p>
           ) : null}
-          {typeof data?.updatedAt === 'number' && !live && <p className={cn('m-0 text-[11.5px]', MUTED)}>As of {relativeTime(new Date(data.updatedAt).toISOString())}</p>}
+          {typeof data?.updatedAt === 'number' && fromSnapshot && <p className={cn('m-0 text-[11.5px]', MUTED)}>As of {relativeTime(new Date(data.updatedAt).toISOString())}</p>}
         </div>
         <div className="col-span-2 sm:col-span-1 sm:col-start-2">{openButton}</div>
       </div>

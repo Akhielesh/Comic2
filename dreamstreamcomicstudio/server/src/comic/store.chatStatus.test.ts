@@ -59,6 +59,14 @@ describe('the Chat status on the projects mirror', () => {
     const built = buildLegacyProjectState(series);
     expect(built).not.toHaveProperty('studioStatus');
     expect(mergeLegacyProjectState({ studioStatus: { v: 1 } }, built, false)).not.toHaveProperty('studioStatus');
+    // It is marked as a set (private or public), so Chat's comic_status never takes it for a comic.
+    expect(built.setKind).toBe('series');
+    expect(buildLegacyProjectState(series, { isPublic: true }).setKind).toBe('series');
+    const shelf = docWith({ set: { kind: 'collection', members: [] } as unknown as ComicDoc['set'] });
+    expect(buildLegacyProjectState(shelf).setKind).toBe('collection');
+    // A comic carries no marker, and a merge never keeps a stray one.
+    expect(buildLegacyProjectState(docWith())).not.toHaveProperty('setKind');
+    expect(mergeLegacyProjectState({ setKind: 'series' }, buildLegacyProjectState(docWith()), false)).not.toHaveProperty('setKind');
   });
 
   it('publishing removes it from the row (publication mirrorState)', () => {

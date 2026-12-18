@@ -164,6 +164,10 @@ export function buildLegacyProjectState(doc: ComicDoc, opts: { isPublic?: boolea
   // person, never text, prices or paths. Private rows only: anyone can read a public row's state.
   const status = opts.isPublic ? null : comicStatusOf(doc);
   if (status) state.studioStatus = status;
+  // A series or a collection (PUB-2/PUB-3) is marked, so Chat's "how's my comic going?" never takes it for a comic: it
+  // has no stages. Not private (a reader shows a set as a set), so it stays on a public row too.
+  const setKind = doc?.set?.kind;
+  if (setKind === 'series' || setKind === 'collection') state.setKind = setKind;
   // A handmade book's cover is the child's own page: My comics shows it whole, on its own paper (private rows only).
   if (!opts.isPublic && coverImageId && isHandmadeCover(doc)) {
     state.coverFit = 'contain';
@@ -211,6 +215,7 @@ export function mergeLegacyProjectState(
   }
   // The Chat status (dr-chatlink) follows the live doc on a private row and never stays on a public one.
   if (isPublic || !legacy.studioStatus) delete state.studioStatus;
+  if (!legacy.setKind) delete state.setKind;
   // The handmade cover's fit follows the live cover (written on private rows only; a cover that changed drops it).
   if (isPublic || legacy.coverFit !== 'contain') {
     delete state.coverFit;

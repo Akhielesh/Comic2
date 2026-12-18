@@ -1,7 +1,8 @@
 // Chat Settings → Memory: "Saved in your account" (dr-chatlink). What DreamStream keeps across products in the person's
 // account (server user_memories; GET /api/chat/memory/list), each with Remove (DELETE /api/chat/memory/:id), and a
-// Comic Studio filter for the defaults saved with "Remember for my next comics" (product 'comic_studio'). Read once
-// when the tab opens, never on a timer.
+// Comic Studio filter for the defaults saved with "Remember for my next comics" (product 'comic_studio'; the server
+// always includes them, however many newer memories there are). Read once when the tab opens, never on a timer.
+// Removing a Comic Studio row also forgets New comic's read of the defaults.
 
 import React, { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
@@ -11,6 +12,7 @@ import { Segmented } from '../ds/Segmented';
 import { IconButton } from '../ds/IconButton';
 import { MUTED } from './studioDesign';
 import { cn } from '../../lib/utils';
+import { forgetComicDefaults } from '../comicstudio/comicDefaultsCache';
 
 export interface ServerMemoryRow {
   id: string;
@@ -50,9 +52,12 @@ export function ServerMemoryList({ signedIn }: { signedIn: boolean }) {
   if (!signedIn) return null;
   const remove = async (id: string) => {
     const before = rows;
+    const comic = rows?.find((r) => r.id === id)?.product === COMIC_STUDIO_PRODUCT;
     setRows((now) => (now ? now.filter((r) => r.id !== id) : now));
     try {
       await del(`/api/chat/memory/${encodeURIComponent(id)}`);
+      // New comic's "Starts with your saved defaults" line reads afresh next time, without the removed row.
+      if (comic) forgetComicDefaults();
     } catch (err) {
       setRows(before);
       setError(userFacingErrorMessage(err, 'Couldn’t remove that right now. Try again in a moment.'));

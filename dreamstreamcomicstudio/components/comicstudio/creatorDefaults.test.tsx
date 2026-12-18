@@ -35,7 +35,7 @@ describe('Remember for my next comics', () => {
   });
 
   it('says plainly why when the server refuses (memory off)', async () => {
-    api.post.mockRejectedValue(Object.assign(new Error('Memory is off. Turn it on in Chat Settings → Memory to remember defaults.'), { status: 409 }));
+    api.post.mockRejectedValue(Object.assign(new Error('Memory is off for your account, so your defaults weren’t saved.'), { status: 409 }));
     render(<RememberDefaults doc={doc()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remember for my next comics' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).not.toBe(''));
@@ -81,5 +81,35 @@ describe('Chat Settings → Memory: Saved in your account', () => {
     await waitFor(() => expect(api.del).toHaveBeenCalledWith('/api/chat/memory/m1'));
     expect(screen.getByText(/Nothing saved for Comic Studio/)).toBeTruthy();
     expect(filterMemories(rows, 'all')).toHaveLength(2);
+  });
+
+  it('removing a Comic Studio row makes New comic read the defaults afresh (no stale line)', async () => {
+    const prefs = () => api.get.mock.calls.filter(([url]) => url === '/api/comic/preferences').length;
+    api.get.mockImplementation(async (url: string) =>
+      url === '/api/comic/preferences' ? { items: [{ kind: 'style', content: 'Comic look: Ink wash' }] } : { enabled: true, memories: rows }
+    );
+    api.del.mockResolvedValue({ deleted: true });
+    render(<SavedDefaultsLine accountId="acct-forget" young={false} />);
+    await waitFor(() => expect(screen.getByText('Ink wash')).toBeTruthy());
+    cleanup();
+    // Read once per page session: a second New comic reuses it.
+    render(<SavedDefaultsLine accountId="acct-forget" young={false} />);
+    await waitFor(() => expect(screen.getByText('Ink wash')).toBeTruthy());
+    expect(prefs()).toBe(1);
+    cleanup();
+
+    render(<ServerMemoryList signedIn />);
+    await waitFor(() => expect(screen.getByText('Prefers short answers')).toBeTruthy());
+    // A Chat row does not touch New comic's read; the Comic Studio row does.
+    fireEvent.click(screen.getByRole('button', { name: /Remove “Prefers short answers/ }));
+    await waitFor(() => expect(api.del).toHaveBeenCalledWith('/api/chat/memory/m2'));
+    fireEvent.click(screen.getByRole('button', { name: /Remove “Comic look: Ink wash/ }));
+    await waitFor(() => expect(api.del).toHaveBeenCalledWith('/api/chat/memory/m1'));
+    cleanup();
+
+    api.get.mockImplementation(async (url: string) => (url === '/api/comic/preferences' ? { items: [] } : { enabled: true, memories: [] }));
+    render(<SavedDefaultsLine accountId="acct-forget" young={false} />);
+    await waitFor(() => expect(prefs()).toBe(2));
+    expect(document.querySelector('[data-saved-defaults]')).toBeNull();
   });
 });
