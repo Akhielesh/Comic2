@@ -133,6 +133,35 @@ describe('studioCapsFor', () => {
     warn.mockRestore();
   });
 
+  it('marks a first comic from the owner’s comic count: none or one is a first comic, two is not (first-comic-coach.md)', async () => {
+    const counts: Record<string, number> = { f0: 0, f1: 1, f2: 2 };
+    const comicCountFor = vi.fn(async (userId: string) => counts[userId] ?? 9);
+    expect((await studioCapsFor(req('f0'), { byok: false }, deps({ comicCountFor }))).firstComic).toBe(true);
+    expect((await studioCapsFor(req('f1'), { byok: false }, deps({ comicCountFor }))).firstComic).toBe(true);
+    expect((await studioCapsFor(req('f2'), { byok: false }, deps({ comicCountFor }))).firstComic).toBeUndefined();
+    // Read once a minute per person, not on every turn.
+    await studioCapsFor(req('f1'), { byok: false }, deps({ comicCountFor }));
+    expect(comicCountFor.mock.calls.filter(([id]) => id === 'f1')).toHaveLength(1);
+    // A failed read never makes anyone a first-time creator, and nobody signed in is never read.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect((await studioCapsFor(req('f3'), { byok: false }, deps({ comicCountFor: async () => { throw new Error('db down'); } }))).firstComic).toBeUndefined();
+    warn.mockRestore();
+    const anon = vi.fn(async () => 0);
+    expect((await studioCapsFor(req(), { byok: false }, deps({ comicCountFor: anon }))).firstComic).toBeUndefined();
+    expect(anon).not.toHaveBeenCalled();
+    // No service key (tests, a bare server): the count is unknown, so no coach.
+    expect((await studioCapsFor(req('f4'), { byok: false }, deps())).firstComic).toBeUndefined();
+  });
+
+  it('turns the coach off from COMIC_COACH without reading the count (off: no one; admins: admins only)', async () => {
+    const comicCountFor = vi.fn(async () => 0);
+    expect((await studioCapsFor(req('c1'), { byok: false }, deps({ comicCountFor, env: { COMIC_COACH: 'off' } }))).firstComic).toBeUndefined();
+    expect(comicCountFor).not.toHaveBeenCalled();
+    expect((await studioCapsFor(req('c2'), { byok: false }, deps({ comicCountFor, env: { COMIC_COACH: 'admins' } }))).firstComic).toBeUndefined();
+    expect((await studioCapsFor(req('c3'), { byok: false }, deps({ comicCountFor, env: { COMIC_COACH: 'admins' }, isAdminFor: async () => true }))).firstComic).toBe(true);
+    expect((await studioCapsFor(req('c4'), { byok: false }, deps({ comicCountFor, env: {} }))).firstComic).toBe(true);
+  });
+
   it('turns the voices on from COMIC_SIMPLE (unset: everyone; off: no one; admins: admins only)', async () => {
     expect((await studioCapsFor(req('s1'), { byok: false }, deps({ env: {} }))).simple).toBe(true);
     expect((await studioCapsFor(req('s2'), { byok: false }, deps({ env: { COMIC_SIMPLE: 'off' } }))).simple).toBe(false);

@@ -105,6 +105,13 @@ export interface StudioCaps {
    * publish may carry a release time: the When step, the Release row, teasers and Coming soon show only with it.
    */
   releaseScheduling?: boolean;
+  // --- The first-comic coach (first-comic-coach.md; fn-coach). Optional: absent = off (an older server) ---
+  /**
+   * This person has at most one comic (server/src/comic/access.ts, one small read of their own projects, cached), so
+   * the studio shows the first-comic coach and the Director's VOICE carries its three first-comic lines. Only ever
+   * `true`; a failed or unavailable lookup never sets it. Behind COMIC_COACH (off | admins | all).
+   */
+  firstComic?: true;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */
@@ -411,3 +418,17 @@ export const drawGuidesCapsFromEnv = (env: Readonly<Record<string, string | unde
 
 /** Guide pictures are on for these caps (absent = off). */
 export const drawGuidesOn = (caps: Pick<StudioCaps, 'drawGuides'> | null | undefined): boolean => caps?.drawGuides === true;
+
+// --- The first-comic coach (docs/features/first-comic-coach.md; fn-coach) ---
+
+/** The kill switch of the first-comic coach (the trail line, the one-time tips and the Director's first-comic lines). */
+export const COACH_ENV = 'COMIC_COACH';
+/** Unset = everyone. */
+export const COACH_FLAG_DEFAULT: FlagStage = 'all';
+
+/** Whether the coach may run for this user at all (access.ts studioCapsFor reads the project count only when it may). */
+export const coachAllowedFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): boolean =>
+  stageAllows(parseFlagStage(env[COACH_ENV], COACH_FLAG_DEFAULT), isAdmin);
+
+/** A first comic for these caps (absent = not one, or an older server). */
+export const firstComicOf = (caps: Pick<StudioCaps, 'firstComic'> | null | undefined): boolean => caps?.firstComic === true;

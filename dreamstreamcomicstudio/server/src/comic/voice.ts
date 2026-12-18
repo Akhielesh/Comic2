@@ -8,6 +8,7 @@ import { hintPageId, type StudioFocus, type StudioHint } from '../../../shared/c
 import { simpleOn, youngCreatorOf } from '../../../shared/comic/capabilities.js';
 import { minRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { isBlockingCard } from '../../../shared/comic/chipPolicy.js';
+import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
 import { VOICE_SAMPLES, turnIntentOf, voiceProfile, type TurnIntent, type Voice, type VoiceProfile } from '../../../shared/comic/voice.js';
 import { statedYoungIn, voiceOfDoc, youngPersonIn } from '../../../shared/comic/voiceDoc.js';
 import type { StudioContext } from './types.js';
@@ -93,13 +94,24 @@ const WORDS: Readonly<Record<VoiceProfile['words'], string>> = {
   craft: 'Craft terms welcome (beat, splash, gutter).'
 };
 
+/** A first comic's suggested length: KID-3's shortest book (bookShape.ts BOOK_LENGTHS), never a second list. */
+export const FIRST_COMIC_PAGES = BOOK_LENGTHS[0];
+
+/**
+ * The first-comic coach's three lines (first-comic-coach.md; fn-coach), inside VOICE: suggest a short book, offer the
+ * free looks (suggest_presets, which shows only looks with sample art for a first comic: rankPresets' withSampleArt),
+ * and say what each stage does in one sentence.
+ */
+export const FIRST_COMIC_LINES = `First comic: suggest ${FIRST_COMIC_PAGES} pages, free looks (suggest_presets); explain each step in a sentence.`;
+
 /**
  * The VOICE block (≤ 450 characters, voice.test.ts): lengths for this surface and intent, the question rule, the recap
  * rule, a short why for each change (the receipt under the reply lists the what) and three sample replies; in the
  * young voice also "a friendly art buddy". A young creator (`young`: an under-13 account or a young age said here)
- * always gets the young-only rules, no personal details and no Library, whatever voice they chose.
+ * always gets the young-only rules, no personal details and no Library, whatever voice they chose. A first comic
+ * (`firstComic`: caps.firstComic) adds FIRST_COMIC_LINES and keeps one sample reply, so the block stays within 450.
  */
-export const voiceRules = (profile: VoiceProfile, intent: TurnIntent = 'act', opts: { young?: boolean } = {}): string => {
+export const voiceRules = (profile: VoiceProfile, intent: TurnIntent = 'act', opts: { young?: boolean; firstComic?: boolean } = {}): string => {
   const talk = intent === 'discuss' || intent === 'side';
   const words = talk ? profile.discussWords : profile.actWords;
   const young = profile.voice === 'young' || opts.young === true;
@@ -114,7 +126,8 @@ export const voiceRules = (profile: VoiceProfile, intent: TurnIntent = 'act', op
     profile.recap ? 'Early turns: open with what you understood.' : '',
     talk || profile.questions === 0 ? '' : 'Say why you changed it.',
     young ? 'Never ask for names, age, school or home. Never suggest the Library.' : '',
-    `E.g. ${VOICE_SAMPLES[profile.voice].map((s) => `“${s}”`).join(' ')}`
+    opts.firstComic ? FIRST_COMIC_LINES : '',
+    `E.g. ${VOICE_SAMPLES[profile.voice].slice(0, opts.firstComic ? 1 : undefined).map((s) => `“${s}”`).join(' ')}`
   ];
   return parts.filter(Boolean).join(' ');
 };

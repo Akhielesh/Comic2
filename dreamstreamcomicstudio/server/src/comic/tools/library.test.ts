@@ -94,6 +94,26 @@ describe('suggest_presets for a kids book (KID-3: one ranker, the book’s audie
   });
 });
 
+describe('suggest_presets for a first comic (fn-coach: the free looks with their sample art)', () => {
+  it('a first comic gets the looks with sample art, ranked by the one ranker; anyone else keeps every look', async () => {
+    const run = async (firstComic: boolean) => {
+      const doc = plannedDoc(firstComic ? 'lib-first' : 'lib-usual');
+      doc.brief = { ...doc.brief, genre: 'spooky mystery', tone: 'dark', audience: 'Adults' };
+      doc.style = { status: 'empty', refs: [], options: [] };
+      const session = newSession(doc);
+      const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, ...(firstComic ? { firstComic: true as const } : {}) } });
+      const turn = createDirectorTurn({ userText: 'which look fits?', voice: { voice: 'balanced', profile: voiceProfile('balanced', 'desktop'), young: false } });
+      const tools = Object.fromEntries(libraryToolGroup.tools(ctx, turn).map((t) => [t.spec.function.name, t]));
+      await tools.suggest_presets.execute({});
+      return { doc, card: turn.cards.find((c) => c.type === 'style_presets') as Extract<Card, { type: 'style_presets' }> };
+    };
+    const first = await run(true);
+    expect(first.card.presetIds).toEqual(rankPresets(first.doc, { withSampleArt: true }).slice(0, 4));
+    const usual = await run(false);
+    expect(usual.card.presetIds).toEqual(rankPresets(usual.doc).slice(0, 4));
+  });
+});
+
 describe('suggest_presets on an ask to see drawn looks (stylepick SC-0)', () => {
   const asking = (userText: string) => {
     const session = newSession(kidsDoc());

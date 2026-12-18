@@ -16,7 +16,7 @@
 import type { Request } from 'express';
 import type { QualityTier } from '../../../shared/comic/doc.js';
 import { ANCHORS_ENV, anchorKindsFromFlag } from '../../../shared/comic/anchors.js';
-import { PAID_PLAN_IDS, composedPagesCapsFromEnv, drawGuidesCapsFromEnv, liveCapsFromEnv, presetBoardCapsFromEnv, proCapsFromEnv, resolveStudioCaps, simpleCapsFromEnv, styleSamplesCapsFromEnv, stylePauseCapsFromEnv, tableReadCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { PAID_PLAN_IDS, coachAllowedFromEnv, composedPagesCapsFromEnv, drawGuidesCapsFromEnv, liveCapsFromEnv, presetBoardCapsFromEnv, proCapsFromEnv, resolveStudioCaps, simpleCapsFromEnv, styleSamplesCapsFromEnv, stylePauseCapsFromEnv, tableReadCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { isContentRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { BILLING_ENABLED } from '../config.js';
 import { TtlCache } from '../lib/cache.js';
@@ -45,10 +45,14 @@ const planCache = new TtlCache<string>(60_000, 2000);
 /** userId → admin role, briefly cached (roles change rarely; admin routes re-check). */
 const adminCache = new TtlCache<boolean>(60_000, 2000);
 
+/** userId → "has at most one comic" (the first-comic coach), briefly cached: every turn reads the caps. */
+const firstComicCache = new TtlCache<boolean>(60_000, 2000);
+
 /** Test hook. */
 export const __resetAccessCacheForTests = (): void => {
   planCache.clear();
   adminCache.clear();
+  firstComicCache.clear();
 };
 
 export interface UsageBudgetFlags {
@@ -137,6 +141,11 @@ export interface StudioCapsDeps extends QualityAccessDeps {
    * caps.releaseScheduling is set only when it says yes.
    */
   releaseColumnReady?: () => Promise<boolean>;
+  /**
+   * fn-coach: how many comics this person has, counted up to 2 (default: one small read of their own `projects` rows,
+   * limit 2; no service key = unknown). caps.firstComic is set only when it answers 0 or 1.
+   */
+  comicCountFor?: (userId: string) => Promise<number>;
   /** Server env (default process.env): COMIC_CONSISTENCY_ANCHORS sets caps.anchorKinds; COMIC_LIVE_QUEUE, COMIC_STEER,
    *  COMIC_CONFLICT_GUARD, COMIC_DIALOGUE_FAST and COMIC_PRO_EDITOR_V2 set the live-agent / dialogue / Pro editor v2 caps;
    *  COMIC_PRO_MOTION, COMIC_PRO_STICKERS and COMIC_READER_MOTION set the Pro Edit caps (all off when unset). */
@@ -172,8 +181,8 @@ const defaultIsAdminFor = async (req: Request): Promise<boolean> => {
  * (PG by default) never sets it, nor does a missing birth date (PG-13).
  */
 export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps: StudioCapsDeps = {}): Promise<StudioCaps> {
-  const [caps, releaseReady] = await Promise.all([accessCapsFor(req, opts, deps), releaseSchedulingReady(deps)]);
   const env = deps.env ?? process.env;
+  const [caps, releaseReady, firstComic] = await Promise.all([accessCapsFor(req, opts, deps), releaseSchedulingReady(deps), firstComicFor(req, deps, env)]);
   return {
     ...caps,
     anchorKinds: anchorKindsFromFlag(env[ANCHORS_ENV]),
@@ -193,9 +202,46 @@ export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps:
     // COMIC_DRAW_GUIDES: the person's doodles go to the drawing as guide images (VIS-3; direct.md § Point and say).
     ...drawGuidesCapsFromEnv(env, caps.admin),
     // PUB-5: scheduled releases, once the release column is there (comic_release_schedule.sql; publishing-releases.md).
-    ...(releaseReady ? { releaseScheduling: true } : {})
+    ...(releaseReady ? { releaseScheduling: true } : {}),
+    // fn-coach: the first-comic coach, for a person with at most one comic (first-comic-coach.md).
+    ...(firstComic && coachAllowedFromEnv(env, caps.admin) ? { firstComic: true as const } : {})
   };
 }
+
+/** At most this many comics is a first comic: the one being made (or none yet, before New comic creates it). */
+export const FIRST_COMIC_MAX = 1;
+
+/**
+ * fn-coach: whether this person has at most one comic (classic and studio comics alike: every comic has its `projects`
+ * row). Read once a minute per person at most (the caps are read on every turn). Never throws: an unknown answer (no
+ * service key, a lookup error) is "not a first comic", so nothing new shows. The kill switch skips the read entirely,
+ * and so does a request without a signed-in user.
+ */
+async function firstComicFor(req: Request, deps: StudioCapsDeps, env: Readonly<Record<string, string | undefined>>): Promise<boolean> {
+  const userId = req?.user?.id;
+  // 'all' or 'admins': the read can only matter when the stage admits someone (admins are re-checked by the caller).
+  if (!userId || parseFlagOff(env)) return false;
+  try {
+    return await firstComicCache.getOrSet(userId, async () => (await (deps.comicCountFor ?? defaultComicCountFor)(userId)) <= FIRST_COMIC_MAX);
+  } catch (err) {
+    logger.warn('comic_caps_first_comic_lookup_failed', { userId, message: (err as Error)?.message });
+    return false;
+  }
+}
+
+/** COMIC_COACH says off for everyone. */
+const parseFlagOff = (env: Readonly<Record<string, string | undefined>>): boolean => !coachAllowedFromEnv(env, true);
+
+/**
+ * The owner's own comics, counted up to 2 (one indexed read; the rows are never read beyond their ids). Without a comic
+ * store (no service key: local and test runs) the count is unknown, which reads as "not a first comic", quietly.
+ */
+const defaultComicCountFor = async (userId: string): Promise<number> => {
+  if (!getSupabaseCapabilityStatus().storagePersistenceEnabled) return Number.POSITIVE_INFINITY;
+  const { data, error } = await getSupabaseAdmin().from('projects').select('id').eq('user_id', userId).limit(FIRST_COMIC_MAX + 1);
+  if (error) throw new Error(error.message || 'projects read failed');
+  return Array.isArray(data) ? data.length : 0;
+};
 
 /**
  * PUB-5: the release column probe (publication/store.ts releaseColumnProbe, cached), skipped without a service key.
