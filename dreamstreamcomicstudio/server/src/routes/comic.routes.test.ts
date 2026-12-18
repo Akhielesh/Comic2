@@ -45,6 +45,8 @@ import { CONSISTENCY_NOT_AVAILABLE } from '../comic/actions/consistency.js';
 import { FLATTEN_NOT_AVAILABLE } from '../comic/actions/editor.js';
 import { __setModelHealthForTests, type ModelHealthPort } from '../comic/models/health.js';
 import { fakeModelHealth } from '../comic/models/health.fakes.js';
+import { resolveImageJob } from '../../../shared/comic/models.js';
+import { deriveLock } from '../../../shared/comic/modelLock.js';
 import { registryPriceBook } from '../comic/models/index.js';
 import { setImageCallRecorder, type ImageCallRecorder } from '../comic/billing.js';
 import { StudioError } from '../comic/types.js';
@@ -2673,5 +2675,76 @@ describe('legacy import re-encodes classic photos into the private ref lane (S6)
     expect((await api('/api/comic/projects', { user: 'user-1', body: { importFromProjectId: 'old-6' } })).status).toBe(201);
     expect((await api('/api/comic/projects', { user: 'user-1', body: { importFromProjectId: 'missing-1' } })).status).toBe(404);
     expect((await api('/api/comic/projects', { user: 'user-1', body: { importFromProjectId: 'old-6' } })).status).toBe(201);
+  });
+});
+
+// ── dr-resume: "Wait and retry" tried on the next natural request, never on its own ─────────────────────────────────
+
+describe('a waiting "Wait and retry" (dr-resume; reliability.md § Outages)', () => {
+  /** plannedDoc with an outage card whose page run waits for its model (synthetic). */
+  const waitingDoc = (runAt = Date.now()): ComicDoc => {
+    const doc = plannedDoc();
+    const card: Card = {
+      type: 'model_outage',
+      id: 'card_wait',
+      // The model this comic's pages draw with now (the wait is for it; any other would be moot).
+      modelId: resolveImageJob('page', doc.settings.quality, doc.settings.imageModelOverride, deriveLock(doc)).spec.id,
+      options: [{ kind: 'wait_and_retry' }],
+      blockedAction: { type: 'render_pages', pageIds: [doc.pages[0].id] },
+      origin: 'preflight',
+      wait: { state: 'waiting', runAt }
+    };
+    return { ...doc, conversation: [...doc.conversation, { id: 'm_out', role: 'assistant', text: 'Paused.', at: runAt, cards: [card] }] };
+  };
+  const waitOf = (doc: ComicDoc) => doc.conversation.flatMap((m) => m.cards || []).find((c) => c.id === 'card_wait') as Extract<Card, { type: 'model_outage' }>;
+
+  it('nothing tries it between requests; opening the comic tries it once, and the answer shows what it did', async () => {
+    const doc = seed(waitingDoc());
+    const { modelId } = waitOf(doc);
+    await new Promise((r) => setTimeout(r, 40));
+    // No request: the stored comic is exactly as left (no session, no read, no run).
+    expect(waitOf(store.docs.get('proj-1')!.doc).wait).toMatchObject({ state: 'waiting' });
+    expect(images.calls).toHaveLength(0);
+    const opened = await (await api('/api/comic/projects/proj-1?since=999999', { user: 'user-1' })).json();
+    const wait = waitOf(opened.doc).wait!;
+    // Started on this request, as a live job: the tab attaches to hear it draw.
+    expect(wait).toMatchObject({ state: 'started', at: expect.any(Number) });
+    expect(opened.live).toMatchObject({ jobs: 1 });
+    expect(waitOf(opened.doc).modelId).toBe(modelId);
+    // Settled once: a second open leaves it as it is.
+    const again = await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json();
+    expect(waitOf(again.doc).wait).toEqual(wait);
+  });
+
+  it('a conditional read that finds nothing new still tries it, and answers with the whole comic when it changed', async () => {
+    seed(waitingDoc());
+    const first = await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json();
+    expect(waitOf(first.doc).wait!.state).toBe('started');
+    // (The first read tried it; this pins that a `since` read takes the same path when one waits.)
+    seed(waitingDoc());
+    __resetSessionsForTests();
+    const rev = (store.docs.get('proj-1')!.doc as ComicDoc).rev;
+    const res = await (await api(`/api/comic/projects/proj-1?since=${rev}`, { user: 'user-1' })).json();
+    expect(res.unchanged).toBeUndefined();
+    expect(waitOf(res.doc).wait!.state).toBe('started');
+  });
+
+  it('an account that may not spend, or one in a safety cooldown, opens the comic with the wait still waiting', async () => {
+    seed(waitingDoc());
+    moderation = 'restricted';
+    let doc = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(doc).wait!.state).toBe('waiting');
+    moderation = 'active';
+    cooldown = { until: Date.now() + 60_000 };
+    doc = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(doc).wait!.state).toBe('waiting');
+    expect(images.calls).toHaveLength(0);
+  });
+
+  it('a wait past a day expires on open, with nothing drawn', async () => {
+    seed(waitingDoc(Date.now() - 25 * 60 * 60_000));
+    const doc = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(doc).wait!.state).toBe('expired');
+    expect(images.calls).toHaveLength(0);
   });
 });

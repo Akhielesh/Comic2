@@ -2524,6 +2524,34 @@ const runKinds = (action: GatedSpend): ImageJobKind[] => {
   }
 };
 
+/**
+ * The image models a spend would draw with on this comic now (the preflight's models). An outage card's "Wait and
+ * retry" (outageWait.ts) is moot once none of them is the model it waits for: the comic moved to another model.
+ */
+export const spendModelIds = (doc: ComicDoc, action: GatedSpend): string[] => {
+  const pin = runPinOf(doc);
+  return [...new Set(runKinds(action).map((k) => resolveJobFor(pin, k).spec.id))];
+};
+
+/**
+ * What a spend costs on this comic now, with this request's prices (the figure a chip would quote), or undefined when it
+ * cannot be priced. "Wait and retry" binds it when the blocked action carries no quote of its own, so the retry later
+ * re-gates (an Approve card) rather than spend more than the person saw when they asked.
+ */
+export async function quoteSpendNow(ctx: StudioContext, action: GatedSpend): Promise<number | undefined> {
+  try {
+    const handler = actionHandlerFor(action.type);
+    const doc = ctx.session.doc;
+    const estimate = handler?.estimate
+      ? await handler.estimate(ctx, action as SpendAction)
+      : estimateSpendAction(doc, action, spendActionIsByok(doc, action, ctx.keys), action.type === 'recheck_page' ? undefined : await priceBookFor(ctx));
+    return typeof estimate.usd === 'number' && Number.isFinite(estimate.usd) && estimate.usd >= 0 ? round4(estimate.usd) : undefined;
+  } catch (err) {
+    logger.warn('comic_wait_quote_failed', { projectId: ctx.projectId, action: action.type, message: (err as Error)?.message });
+    return undefined;
+  }
+}
+
 /** reliability.md §2: the money-safe preflight. Our own failure to check never blocks a run (null = go). */
 const preflightFor = async (ctx: StudioContext, opts: RunActionOptions, action: GatedSpend, prices: PriceBook): Promise<RunPreflight | null> => {
   const pin = runPinOf(ctx.session.doc);

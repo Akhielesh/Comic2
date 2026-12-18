@@ -820,7 +820,20 @@ export const outageCardText = (card: OutageCard): string => {
   const name = getImageModel(card.modelId)?.nickname ?? card.modelId;
   const what = card.origin === 'preflight' ? 'nothing started, nothing charged' : card.origin === 'mid_run' ? 'a run stopped part-way' : 'not drawing';
   const kinds = [...new Set(card.options.map((o) => (o.kind === 'switch_model' ? `switch to ${o.nickname}` : OUTAGE_KIND_WORDS[o.kind])))];
-  return `[paused: ${name} — ${what}; options offered: ${kinds.join(' / ') || 'none'}]`;
+  // The creator's "Wait and retry" (dr-resume): what the studio will do or did by itself, so the Director never offers it
+  // again or claims a run it did not see start.
+  const wait = card.wait;
+  const waitWords =
+    wait?.state === 'waiting'
+      ? `; the creator chose to wait: it starts once, by itself, on their next visit or request after ${name} is back`
+      : wait?.state === 'started'
+        ? `; it started again by itself once ${name} was back`
+        : wait?.state === 'refused'
+          ? '; the retry did not start (its own message says why)'
+          : wait?.state === 'expired'
+            ? '; the wait ended after a day, nothing started'
+            : '';
+  return `[paused: ${name} — ${what}; options offered: ${kinds.join(' / ') || 'none'}${waitWords}]`;
 };
 
 /** The honest line for a run the studio paused (reliability.md §2: never claims a start; options in words). */
@@ -835,7 +848,7 @@ export function outageReplyLine(card: OutageCard, c: CostFormatter, reason?: str
   const head = `${name} isn't drawing right now${reason ? ` (${clip(reason, 90)})` : ''}, so I paused${money}.`;
   const ways: string[] = [];
   for (const o of card.options) {
-    if (o.kind === 'wait_and_retry') ways.push(`tap “Wait and retry” and it tries again once it's back, while this page is open (free${o.etaHint ? `, ${o.etaHint}` : ''})`);
+    if (o.kind === 'wait_and_retry') ways.push(`tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait${o.etaHint ? `; ${o.etaHint}` : ''})`);
     else if (o.kind === 'other_route') ways.push(`use ${lower1(o.label)} (same model, same look)`);
     else if (o.kind === 'add_key') ways.push(lower1(o.label));
     else if (o.kind === 'switch_model') {

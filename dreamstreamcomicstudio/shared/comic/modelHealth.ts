@@ -62,7 +62,7 @@ export interface RunPreflight {
 }
 
 export type OutageOption =
-  /** Free; the client re-checks while the page is open. */
+  /** Free to wait: the card keeps the wait, and the next request for the comic that finds the model back starts it once (dr-resume). */
   | { kind: 'wait_and_retry'; etaHint?: string }
   /** Same model, same payer (no look change). */
   | { kind: 'other_route'; route: ImageRoute; label: string }

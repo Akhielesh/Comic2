@@ -470,13 +470,16 @@ describe('other cards', () => {
     expect(summaryById(left, 'cf')?.text).toBe('Left as yours');
   });
 
-  it('a waiting "wait and retry" keeps its outage card live; otherwise it settles when passed', () => {
-    const card = { type: 'model_outage', id: 'mo', modelId: IMAGE_MODELS[0].id, options: [{ kind: 'wait_and_retry' }], blockedAction: { type: 'render_pages', pageIds: ['a', 'b', 'c'] } } as unknown as Card;
-    const doc = withConv([reply('a1', [card]), user('u1', 'ok')]);
-    expect(settleById(doc, 'mo', { retrying: ['mo'] })).toEqual({ state: 'live' });
-    expect(settleById(doc, 'mo', { retrying: new Set(['mo']) })).toEqual({ state: 'live' });
-    expect(settleById(doc, 'mo')).toEqual({ state: 'settled', outcome: 'passed' });
-    expect(summaryById(doc, 'mo')?.text).toMatch(/ was paused · 3 pages waited$/);
+  it('a waiting "Wait and retry" (stored on the card) keeps its outage card live; otherwise it settles when passed', () => {
+    const base = { type: 'model_outage', id: 'mo', modelId: IMAGE_MODELS[0].id, options: [{ kind: 'wait_and_retry' }], blockedAction: { type: 'render_pages', pageIds: ['a', 'b', 'c'] } };
+    const withWait = (wait?: object) => withConv([reply('a1', [{ ...base, ...(wait ? { wait } : {}) } as unknown as Card]), user('u1', 'ok')]);
+    expect(settleById(withWait({ state: 'waiting', runAt: 1 }), 'mo')).toEqual({ state: 'live' });
+    for (const state of ['started', 'refused', 'expired', 'stopped']) {
+      expect(settleById(withWait({ state, runAt: 1, at: 2 }), 'mo'), state).toEqual({ state: 'settled', outcome: 'passed' });
+    }
+    expect(settleById(withWait(), 'mo')).toEqual({ state: 'settled', outcome: 'passed' });
+    expect(summaryById(withWait(), 'mo')?.text).toMatch(/ was paused · 3 pages waited$/);
+    expect(summaryById(withWait({ state: 'started', runAt: 1, at: 2 }), 'mo')?.text).toMatch(/ was paused · started again once it was back$/);
   });
 
   it('only the latest translation card stays live while the director writes its edition', () => {

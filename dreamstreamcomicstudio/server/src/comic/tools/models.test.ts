@@ -675,14 +675,14 @@ describe('reply guards: never a switch, never a start that did not happen', () =
     const doc = lakeLocked();
     const out = guardModelReply("Drawing page 5 now — it's on its way! It will appear on the board soon.", { doc, outages: [outageCard()], queued: 0, cost: dollars }).text;
     expect(out).toBe(
-      "Nano Banana 2.1 isn't drawing right now, so I paused — nothing was started and nothing was charged. You can tap “Wait and retry” and it tries again once it's back, while this page is open (free, about 2 min), or switch to Nano Banana Pro (≈ $0.17 per image; redrawing 6 images to match ≈ $1.07 — character consistency can be affected)."
+      "Nano Banana 2.1 isn't drawing right now, so I paused — nothing was started and nothing was charged. You can tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait; about 2 min), or switch to Nano Banana Pro (≈ $0.17 per image; redrawing 6 images to match ≈ $1.07 — character consistency can be affected)."
     );
     // An honest reply is kept as written; an empty one gets the line; a mid-run card without cost says so, one without an origin makes no money claim.
     expect(guardModelReply("Google is rate-limiting Nano Banana 2.1, so I paused — nothing was charged.", { doc, outages: [outageCard()], queued: 0, cost: dollars }).text).toBe(
       'Google is rate-limiting Nano Banana 2.1, so I paused — nothing was charged.'
     );
     expect(guardModelReply('', { doc, outages: [outageCard({ origin: 'mid_run', chargedUsd: 0, options: [{ kind: 'wait_and_retry' }] })], queued: 0, cost: dollars }).text).toBe(
-      "Nano Banana 2.1 isn't drawing right now, so I paused — the part that didn't draw wasn't charged. You can tap “Wait and retry” and it tries again once it's back, while this page is open (free)."
+      "Nano Banana 2.1 isn't drawing right now, so I paused — the part that didn't draw wasn't charged. You can tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait)."
     );
     expect(guardModelReply('', { doc, outages: [outageCard({ origin: undefined, options: [] })], queued: 0, cost: dollars }).text).toBe("Nano Banana 2.1 isn't drawing right now, so I paused.");
     // Governed: the same line in usage terms.

@@ -105,6 +105,7 @@ import {
 import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
+import { hasWaitingOutage, tryOutageWaits } from '../comic/outageWait.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
@@ -1434,6 +1435,39 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     })
   );
 
+  /**
+   * A "Wait and retry" tried on opening the comic (dr-resume): only for an account that may spend now (the same moderation
+   * gate a stream request passes: not suspended or restricted) and is not in a safety cooldown. Resolves with the caps it
+   * read, for the answer to reuse; never throws (a failed check leaves the wait waiting).
+   */
+  async function tryWaitsOnOpen(req: Request, session: StudioSession): Promise<StudioCaps | undefined> {
+    try {
+      const status = await new Promise<'active' | 'restricted' | 'suspended'>((resolve) => {
+        // The gate answers a suspended account itself; anything else goes on with res.locals.moderationStatus set.
+        const probe = { locals: {} as Record<string, unknown>, status: () => ({ json: () => resolve('suspended') }) } as unknown as Response;
+        moderationGate(req, probe, () => resolve(moderationOf(probe)));
+      });
+      if (status !== 'active') return undefined;
+      const userId = requireUser(req);
+      const cooldown = await safety.cooldownFor(userId).catch(() => null);
+      if (cooldown && cooldown.until > Date.now()) return undefined;
+      const { contextDeps, keys } = keysFor(req);
+      const caps = await capsFor(req, keys);
+      const ctx = createStudioContext({
+        req,
+        session,
+        deps: { ...contextDeps, keys, assets: contextDeps.assets || assets() },
+        caps,
+        rating: turnRating(effectiveRating(session.doc, caps.ratingCeiling).rating, session.doc)
+      });
+      await tryOutageWaits(ctx, { caps });
+      return caps;
+    } catch (err) {
+      logger.warn('comic_wait_open_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });
+      return undefined;
+    }
+  }
+
   router.get('/projects/:id/revision', owned(async (req, res) => {
     const session = await sessionFor(req);
     res.set('Cache-Control', 'private, no-store').json({ rev: session.doc.rev });
@@ -1449,13 +1483,17 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       // or older after a restart) gets the whole comic as always.
       const since = typeof req.query.since === 'string' && /^\d{1,12}$/.test(req.query.since) ? Number(req.query.since) : undefined;
       const { keys } = keysFor(req);
+      // Opening the comic is a natural request for it (dr-resume; reliability.md § Outages): a "Wait and retry" waiting
+      // on it is tried now, after one health read, before the answer is built, so a wait that started reads as a newer
+      // revision (the whole comic) with its run in `live`, and the tab attaches to it.
+      const opened = hasWaitingOutage(session.doc) ? await tryWaitsOnOpen(req, session) : undefined;
       if (since !== undefined && since === session.doc.rev) {
-        const caps = await capsFor(req, keys);
+        const caps = opened ?? (await capsFor(req, keys));
         res.set('Cache-Control', 'private, no-store');
         res.json({ unchanged: true, rev: session.doc.rev, caps, live: session.live });
         return;
       }
-      const [caps, urls] = await Promise.all([capsFor(req, keys), signDisplay(session.doc, session.userId)]);
+      const [caps, urls] = await Promise.all([opened ?? capsFor(req, keys), signDisplay(session.doc, session.userId)]);
       // Older images get their 480w/1080w variants in the background (≤ 40, one at a time; once per session).
       if (backfill) {
         void scheduleVariantBackfill(session, assets(), {
@@ -1755,6 +1793,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         return;
       }
       const turnCtx = ctx;
+      // A request that does work (a message, a paid or approving action) is a natural request for the comic (dr-resume;
+      // reliability.md § Outages): a "Wait and retry" waiting on it is tried first, after one health read; its run is this
+      // request's like any it starts. A quick free edit never waits on one. Arming a wait tries it right after (below).
+      const triesWaits = isCostlyRequest(request) && hasWaitingOutage(session.doc);
+      if (triesWaits) await tryOutageWaits(turnCtx, turnCtx.caps ? { caps: turnCtx.caps } : {});
       try {
         if (request.kind === 'message') {
           try {
@@ -1833,6 +1876,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
+            // "Wait and retry" just armed: this request is the next natural one, so a model already back starts it now.
+            if (runnable.type === 'outage_wait' && runnable.stop !== true && !triesWaits && hasWaitingOutage(session.doc)) {
+              await tryOutageWaits(turnCtx, turnCtx.caps ? { caps: turnCtx.caps } : {});
+            }
             // A free change (a Look, Length or Friends pick, an Undo) re-quotes an offered Book card under the same plan,
             // so its total and Make it!'s quote follow the pick (KID-4). Nothing when no book is offered.
             if (!isSpendAction(runnable) && runnable.type !== 'approve_work_plan' && runnable.type !== 'cancel') {

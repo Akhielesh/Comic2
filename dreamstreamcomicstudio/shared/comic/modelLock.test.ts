@@ -594,6 +594,22 @@ describe('model_outage card', () => {
     }
   });
 
+  it('a "Wait and retry" (dr-resume) survives normalizeDoc; a malformed one, or one with nothing to re-send, is dropped', () => {
+    const waiting = { ...card, wait: { state: 'waiting' as const, runAt: 1_700_000_000_000, quotedUsd: 0.05 } };
+    const settled = { ...card, id: 'card_w2', wait: { state: 'refused' as const, runAt: 5, at: 9, note: 'The price went up, so it waits for your OK.' } };
+    expect(normalizeOutageCard(waiting)).toEqual(waiting);
+    expect(normalizeOutageCard(settled)).toEqual(settled);
+    const stored = normalizeDoc({ ...makeLakeComic(), conversation: [{ id: 'm', role: 'assistant', text: 'paused', at: 1, cards: [waiting, settled] }] });
+    expect(stored.conversation[0].cards).toEqual([waiting, settled]);
+    for (const bad of [{ state: 'later', runAt: 1 }, { state: 'waiting' }, { state: 'waiting', runAt: -1 }, { state: 'waiting', runAt: Number.NaN }, 'waiting', null]) {
+      expect(normalizeOutageCard({ ...card, wait: bad }), JSON.stringify(bad)).toEqual(card);
+    }
+    // Bad optional fields are dropped one by one; the wait stays.
+    expect(normalizeOutageCard({ ...card, wait: { state: 'waiting', runAt: 3, quotedUsd: -1, at: 'x', note: '  ' } })).toEqual({ ...card, wait: { state: 'waiting', runAt: 3 } });
+    const { blockedAction: _b, ...bare } = card;
+    expect(normalizeOutageCard({ ...bare, wait: { state: 'waiting', runAt: 3 } })).toEqual(bare);
+  });
+
   it('blockedAction is kept only when its type is a StudioAction type; anything else is dropped, the card stays', () => {
     const { blockedAction: _b, ...bare } = card;
     for (const bad of [{ type: 'drop_tables' }, { type: '' }, { type: 42 }, 'render_pages', null, { pageIds: ['pg_1'] }]) {

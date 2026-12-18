@@ -1895,6 +1895,42 @@ export interface ConflictCard {
   more?: number;
 }
 
+/** How long a "Wait and retry" waits for its model (the same bound the server keeps for a confirm time). */
+export const OUTAGE_WAIT_MAX_MS = 24 * 60 * 60_000;
+export const OUTAGE_WAIT_STATES = ['waiting', 'started', 'refused', 'expired', 'stopped'] as const;
+export type OutageWaitState = (typeof OUTAGE_WAIT_STATES)[number];
+const OUTAGE_WAIT_NOTE_MAX = 200;
+
+/**
+ * A `model_outage` card's "Wait and retry" (dr-resume; reliability.md § Outages). `waiting` until the next request for
+ * the comic (open, a message, a paid or approving action) finds the model back: then `started` (the blocked action ran
+ * once through the normal spend path) or `refused` (a stale price, a budget, a balance or the model moved: its own
+ * message says why). `expired` after OUTAGE_WAIT_MAX_MS; `stopped` by "Don't retry".
+ */
+export interface OutageWait {
+  state: OutageWaitState;
+  /** When the person asked to wait: the run's messages carry it as Msg.runAt (they never pass a card asked since). */
+  runAt: number;
+  /** The price bound when they asked (the retry re-gates above it, like any chip quote). */
+  quotedUsd?: number;
+  /** When it settled (any state but waiting). */
+  at?: number;
+  /** refused: one short sentence (never an amount). */
+  note?: string;
+}
+
+/** A well-formed OutageWait, or undefined (a malformed one is dropped; its card stays). */
+export const normalizeOutageWait = (value: unknown): OutageWait | undefined => {
+  if (!isObject(value) || !(OUTAGE_WAIT_STATES as readonly unknown[]).includes(value.state)) return undefined;
+  const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  if (!finite(value.runAt)) return undefined;
+  const out: OutageWait = { state: value.state as OutageWaitState, runAt: value.runAt };
+  if (finite(value.quotedUsd)) out.quotedUsd = value.quotedUsd;
+  if (finite(value.at)) out.at = value.at;
+  if (typeof value.note === 'string' && value.note.trim()) out.note = value.note.trim().slice(0, OUTAGE_WAIT_NOTE_MAX);
+  return out;
+};
+
 /** The chat's offer to draft the whole comic (Card `draft_offer`). */
 export interface DraftOfferCard {
   type: 'draft_offer';
@@ -2092,6 +2128,10 @@ export type Card =
       /** Mid-run: what the failed part cost (finite, ≥ 0). The card says "you weren't charged" only when it is 0
        *  (or for a preflight card); a card without an origin makes no money claim. */
       chargedUsd?: number;
+      /** "Wait and retry" (dr-resume; reliability.md § Outages): the person's wait, kept on the card so every tab,
+       *  device and reload read the same state. Stamped by the server only (`outage_wait`, and the try on the next
+       *  request for the comic); absent = never asked. */
+      wait?: OutageWait;
     }
   // --- history (versions plan §3.3): ids only; renders by fetching from the owner API ---
   | HistoryCard
@@ -2247,7 +2287,10 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'cover_from_page', 'cover_from_page_undo',
   // --- Table read: picking another voice for someone in the cast (free; the lines it reads become changed), and Stop on
   //     the sheet (stops only the recording) ---
-  'table_read_voice', 'table_read_stop'
+  'table_read_voice', 'table_read_stop',
+  // --- outages (dr-resume): "Wait and retry" and "Don't retry" on an outage card (free: it only stamps the wait; the
+  //     blocked action later runs through the normal spend path with its quote, budget and balance check) ---
+  'outage_wait'
 ]);
 
 export type RenderTarget =
@@ -3724,6 +3767,9 @@ export const normalizeOutageCard = (value: unknown): Extract<Card, { type: 'mode
   if (isObject(value.blockedAction) && isStudioActionType(value.blockedAction.type)) out.blockedAction = value.blockedAction as never;
   if (value.origin === 'preflight' || value.origin === 'mid_run') out.origin = value.origin;
   if (typeof value.chargedUsd === 'number' && Number.isFinite(value.chargedUsd) && value.chargedUsd >= 0) out.chargedUsd = value.chargedUsd;
+  // A wait needs something to re-send: without a blockedAction it is dropped (an older or broken card stays as it was).
+  const wait = out.blockedAction ? normalizeOutageWait(value.wait) : undefined;
+  if (wait) out.wait = wait;
   return out;
 };
 

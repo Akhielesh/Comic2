@@ -88,8 +88,6 @@ export interface SettlePending {
 
 export interface SettleOptions {
   pending?: SettlePending | null;
-  /** Outage cards with a waiting "wait and retry" intent (reliability/retryIntents.ts waitingRetries()): they stay live. */
-  retrying?: ReadonlySet<string> | readonly string[];
   /** The director is working (studio.busy): a translation card stays live while its editions are still being written. */
   working?: boolean;
   /**
@@ -320,7 +318,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   share: { kind: 'view', settles: 'a newer share card, or moved past' },
   research: { kind: 'status', settles: 'moved past' },
   notice: { kind: 'status', settles: 'moved past; a taken fix retires its alternatives (NoticeCard)' },
-  model_outage: { kind: 'status', settles: 'moved past', staysLive: 'while its “wait and retry” is waiting in this tab' },
+  model_outage: { kind: 'status', settles: 'moved past', staysLive: 'while its “Wait and retry” is waiting (stored on the card)' },
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
   handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
@@ -404,7 +402,6 @@ interface SettleContext {
    * THAT card live; an older card whose page a newer run is redrawing stays settled ("· 1 being redrawn").
    */
   lastRender: Map<string, [number, number]>;
-  retrying: ReadonlySet<string>;
   working: boolean;
 }
 
@@ -462,8 +459,7 @@ const contextOf = (doc: ComicDoc, opts: SettleOptions = {}): SettleContext => {
       for (const t of c.targets) if (isObject(t)) lastRender.set(targetKey(t), [i, j]);
     }
   }));
-  const retrying = opts.retrying instanceof Set ? opts.retrying : new Set(Array.isArray(opts.retrying) ? opts.retrying : []);
-  return { doc, conv, lastUser, movedOn: movedOnList(conv, opts.passedBy), pending, answer: pendingAnswerOf(conv, lastUser, pending), last, lastRender, retrying, working: opts.working === true };
+  return { doc, conv, lastUser, movedOn: movedOnList(conv, opts.passedBy), pending, answer: pendingAnswerOf(conv, lastUser, pending), last, lastRender, working: opts.working === true };
 };
 
 const isBusy = (doc: ComicDoc, target: RenderTarget): boolean => {
@@ -577,8 +573,8 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       if (card.status === 'running') return LIVE;
       return passed ? settled('passed') : LIVE;
     case 'model_outage':
-      // A waiting "wait and retry" keeps its card (and "Don't retry") live.
-      if (ctx.retrying.has(card.id)) return LIVE;
+      // A waiting "Wait and retry" (on the card itself, so every tab agrees) keeps its card, and "Don't retry", live.
+      if (card.wait?.state === 'waiting') return LIVE;
       return passed ? settled('passed') : LIVE;
     case 'plan':
     case 'handmade_plan':
@@ -1222,6 +1218,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       const name = getImageModel(card.modelId)?.nickname ?? 'The image model';
       const blocked = card.blockedAction as { type?: unknown; pageIds?: unknown } | undefined;
       const pages = blocked?.type === 'render_pages' && Array.isArray(blocked.pageIds) ? blocked.pageIds.length : 0;
+      if (card.wait?.state === 'started') return { text: `${name} was paused · started again once it was back`, tone: 'quiet' };
       return { text: `${name} was paused${pages ? ` · ${plural(pages, 'page')} waited` : ''}`, tone: 'quiet' };
     }
     case 'history': {
