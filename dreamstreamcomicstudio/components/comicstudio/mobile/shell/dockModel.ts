@@ -8,7 +8,9 @@
 //   working  the Director's turn, a job, a plan run or renders still drawing: the chat's live line, word for word
 //            (ActivityLine.tsx activityLineLabel).
 //   idle     a message of this tab that did not go, else the last sentence of the Director's latest reply, else the
-//            prompt. A sentence that carries a price or a share of usage is never shown on the dock.
+//            prompt. A sentence that carries a price or a share of usage is never shown on the dock, nor one that asks
+//            for an Approve: while idle nothing waits for one (held would show), so such a sentence is stale (a gate
+//            declined with Not now, one that expired or was replaced: none of them posts a new message).
 
 import type { ComicDoc, Msg } from '../../../../shared/comic/doc';
 import { needsYouOf } from '../../../../shared/comic/attention';
@@ -42,6 +44,12 @@ export type DockSource = LiveLineSource & Pick<ComicStudioController, 'queue' | 
 
 /** A price, a share of usage or a money word: such a sentence never shows on the dock. */
 const MONEY = /[$€£¥]\s?\d|\d\s?(?:%|percent\b)|\bcents?\b|\bdollars?\b|\bof your usage\b|\bcredits?\b/i;
+/**
+ * A sentence about approving ("Approve to start, or change anything first.", "Tap Approve."): never on the dock. The dock
+ * never shows an Approve, and once nothing waits (a declined, expired or replaced gate leaves its line the latest reply)
+ * the sentence would ask for an approval that is no longer open.
+ */
+const APPROVAL = /\bapprov/i;
 const MAX_LINE = 200;
 
 /** A reply's words as plain text (markdown marks, links and code fences out, the side answer's Source tail left out). */
@@ -69,8 +77,8 @@ const clip = (s: string): string => (s.length > MAX_LINE ? `${s.slice(0, MAX_LIN
 
 /**
  * The last sentence of the Director's latest reply (its shown words, never what waits behind More), skipping a sentence
- * that names a price or a share of usage. Null before the Director has said anything; the "replied" line when the
- * latest reply has no words the dock may show.
+ * that names a price or a share of usage, or asks for an Approve. Null before the Director has said anything; the
+ * "replied" line when the latest reply has no words the dock may show.
  */
 export const lastDirectorSentence = (doc: Pick<ComicDoc, 'conversation'> | null | undefined): string | null => {
   const conv = Array.isArray(doc?.conversation) ? (doc!.conversation as Msg[]) : [];
@@ -78,7 +86,7 @@ export const lastDirectorSentence = (doc: Pick<ComicDoc, 'conversation'> | null 
     const m = conv[i];
     if (m?.role !== 'assistant') continue;
     const sentences = sentencesOf(plainReplyText(m.text || ''));
-    for (let j = sentences.length - 1; j >= 0; j -= 1) if (!MONEY.test(sentences[j])) return clip(sentences[j]);
+    for (let j = sentences.length - 1; j >= 0; j -= 1) if (!MONEY.test(sentences[j]) && !APPROVAL.test(sentences[j])) return clip(sentences[j]);
     return DOCK_REPLIED_LINE;
   }
   return null;

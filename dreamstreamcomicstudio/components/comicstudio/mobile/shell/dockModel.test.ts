@@ -70,6 +70,22 @@ describe('dockViewOf', () => {
     expect(dockViewOf(failed).line).toBe(DOCK_FAILED_LINE);
   });
 
+  it('idle after Not now (or an expired or replaced gate): never asks to approve what is no longer open', () => {
+    // A declined gate posts no new message: the gate's own line stays the latest reply.
+    const gateLine = reply('m1', "Before the first drawing, here's exactly what I'll draw: 4 pages on Nano Banana 2.1, ≈2% of your usage. Approve to start, or change anything first.");
+    const declined = makeSampleDoc({ gate: { ...openGate(), status: 'declined' }, conversation: [gateLine] });
+    const view = dockViewOf(makeFakeStudio({ doc: declined }));
+    expect(view.kind).toBe('idle');
+    expect(view.line).not.toMatch(MONEY);
+    expect(view.line).toBe(DOCK_REPLIED_LINE);
+    // A reply with something else to say keeps that sentence.
+    const estimate = makeSampleDoc({ conversation: [reply('m1', 'Your drawing estimate is ready. Approve it when you’re ready to use your allowance.')] });
+    expect(dockViewOf(makeFakeStudio({ doc: estimate })).line).toBe('Your drawing estimate is ready.');
+    // The young voice's words, and an earlier sentence that still stands.
+    const young = makeSampleDoc({ conversation: [reply('m1', 'Here is my drawing list. Tap Approve to start.')] });
+    expect(lastDirectorSentence(young)).toBe('Here is my drawing list.');
+  });
+
   it('counts the notes waiting in Up next in every state', () => {
     const queue = [note('1'), note('2')];
     expect(dockViewOf(makeFakeStudio({ queue })).queued).toBe(2);
