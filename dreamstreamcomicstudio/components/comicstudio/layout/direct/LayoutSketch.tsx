@@ -6,7 +6,9 @@
 //   a line across   splits the frame it crosses
 //   a scribble      deletes the frame under it
 // Undo takes back the last stroke; Start over starts from a blank page. One finger, a pen or the mouse draws; once a pen
-// has been seen fingers don't (palm rejection); a second finger cancels the stroke in progress.
+// has been seen fingers don't (palm rejection); a second finger cancels the stroke in progress. fn-feel's moments: a
+// stroke that made, split or removed a frame snaps; one the sketch couldn't read (or a refused layout) is a refuse; Use
+// this layout commits.
 //
 // "Use this layout" puts the frames on the page as one Layout mode edit (direct/sketch/layout.ts: LAY's page_frames and
 // its page_composition {id: 'custom', by: 'person'}; VIS adds no layout op), with the editor's one Undo. Every panel
@@ -26,6 +28,7 @@ import { pageArtAspect } from '../../../../shared/comic/direct/pins';
 import { MUTED, OVERLAY, OVERLINE, RADIUS_PANEL } from '../../../chat/studioDesign';
 import { announce } from '../../../ds/announce';
 import { GhostButton, PrimaryButton } from '../../board/ui';
+import { feel } from '../../mobile/feedback';
 import type { LayoutPresentation } from '../layoutModeModel';
 
 export interface LayoutSketchProps {
@@ -143,14 +146,17 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
     if (stroke.points.length) setStrokes((s) => [...s, stroke]);
   };
 
-  // Each stroke that did something is said (politely), with the count.
-  const said = useRef(0);
+  // Each stroke that did something is said (politely), with the count. fn-feel: a new stroke that became, split or
+  // removed a frame catches into place (snap); one the sketch could not read is a refuse (a nudge, nothing changed).
+  const said = useRef({ used: 0, strokes: 0 });
   useEffect(() => {
-    if (result.used.length === said.current) return;
-    said.current = result.used.length;
+    const was = said.current;
+    said.current = { used: result.used.length, strokes: strokes.length };
+    if (strokes.length > was.strokes) feel(result.used.length > was.used ? 'snap' : 'refuse', layerRef.current);
+    if (result.used.length === was.used) return;
     const n = result.frames.length;
     announce(`${n} ${n === 1 ? 'panel' : 'panels'} drawn.${result.notes.length ? ` ${result.notes.join(' ')}` : ''}`);
-  }, [result]);
+  }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A refused layout (a panel's lines would pass the cap, a locked frame) says why here: the sketch stays open.
   const [refused, setRefused] = useState('');
@@ -160,9 +166,12 @@ export const LayoutSketch: React.FC<LayoutSketchProps> = ({ doc, page, compose, 
     if (r.ok === false) {
       setRefused(r.reason);
       announce(r.reason);
+      feel('refuse', layerRef.current);
       return;
     }
     onCommit(r);
+    // A free edit saved: the page settles under its new frames (the stage the editor's undo and redo settle too).
+    feel('commit', layerRef.current?.closest('[data-moment-stage]') ?? layerRef.current?.parentElement);
     onDone();
   }, [doc, page, result.frames, compose, onCommit, onDone]);
 

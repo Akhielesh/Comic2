@@ -99,6 +99,12 @@ export type PinEdit = { ok: true; ops: DocOp[]; label: string; reason?: undefine
 
 export const PIN_FULL = `A page holds ${PIN_LIMITS.perPage} pins: send or remove one first.`;
 
+/**
+ * Guide pictures are off for this account (COMIC_DRAW_GUIDES: admins first, and the kill switch): the person's
+ * drawings (a pin's doodle, a pose drawing) wait while their words go. One phrase wherever it is said.
+ */
+export const DRAWINGS_OFF = 'drawings aren’t on for your account yet';
+
 const pinsOp = (page: Pick<Page, 'id'>, pins: PagePin[]): DocOp => ({ op: 'page', id: page.id, patch: { pins: pins.length ? pins : (null as unknown as undefined) } });
 
 /** A new pin (not yet on the page): its id, centre, the panel under it, the drawing it is on, and the time. */
@@ -170,14 +176,16 @@ export const orphanGuides = (page: Pick<Page, 'pins' | 'guides' | 'panels'>): Gu
 };
 
 /**
- * The commit where a redraw that drew these pins lands: the pins go, and so do their doodles and any doodle no pin
- * points at any more (server-written; a client never removes a guide).
+ * The commit where a redraw that drew these pins lands: the pins go (the first op, the one a client can replay: the
+ * take's own Undo brings them back with their words). Their doodles stay on the page, pointed at by nothing, so that
+ * Undo finds them again; any doodle no pin pointed at before this landing goes now (server-written; a client never
+ * removes a guide), and the next doodle the person adds replaces these (the refs route's orphanGuides).
  */
 export function pinsLandedOps(page: Page, pinIds: readonly string[]): DocOp[] {
   const pins = pinsOf(page);
   if (!pinIds.length || !pins.some((p) => pinIds.includes(p.id))) return [];
   const next = pins.filter((p) => !pinIds.includes(p.id));
-  const keep = new Set(next.flatMap((p) => (p.guide ? [p.guide] : [])));
+  const keep = new Set(pins.flatMap((p) => (p.guide ? [p.guide] : [])));
   // A person's pose drawing is not a pin's: it stays with their pose (VIS-4).
   const drop = (page.guides ?? []).filter((g) => g.guide !== 'pose' && !keep.has(g.path));
   return [pinsOp(page, next), ...drop.map((g): DocOp => ({ op: 'ref_remove', owner: { kind: 'page', id: page.id }, path: g.path }))];

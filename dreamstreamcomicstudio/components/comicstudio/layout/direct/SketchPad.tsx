@@ -23,6 +23,7 @@ import { announce } from '../../../ds/announce';
 import { GhostButton, PrimaryButton, useFocusTrap } from '../../board/ui';
 import { scheduleRefresh, xhrTransport, type UploadResponse, type UploadTransport } from '../../refs/useRefUpload';
 import { poseRefusalWords, refusalWords } from './sketchRefusals';
+import { feel } from '../../mobile/feedback';
 import type { StudioController } from '../../types';
 
 /** The uploaded picture's size (a square, black strokes on white). */
@@ -256,6 +257,8 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, pose, i
       return;
     }
     if (res?.ops?.length) scheduleRefresh(studio);
+    // fn-feel: a free save (the drawing is kept with its pin or its person).
+    feel('commit');
     announce(pose ? `${pose.name}’s pose drawing added. It replaces the figure.` : `Drawing added to pin ${n}.`);
     onClose();
   };

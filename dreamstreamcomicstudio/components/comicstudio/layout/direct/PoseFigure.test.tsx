@@ -22,11 +22,17 @@ import { PeopleTab } from './PeopleTab';
 import { LayoutSketch } from './LayoutSketch';
 import { PoseGallery, poseDemoDoc } from './PoseGallery';
 import { directDemoDoc } from './DirectGallery';
-import { ChangeCard, posesDroppedLine } from './ChangeCard';
+import { ChangeCard, posesDroppedLine, posesHeldLine } from './ChangeCard';
 import { poseRefusalWords, refusalWords } from './sketchRefusals';
 import { POSE_REFUSALS } from '../../../../shared/comic/direct/pose/refusals';
+import { DRAWINGS_OFF } from '../../../../shared/comic/direct/pins';
 import { resetAnnouncer } from '../../../ds/announce';
+import { feel } from '../../mobile/feedback';
 import scene from '../../../../qa/app/scenes/pose';
+
+// fn-feel's moments are watched, not played (each gesture's own moment is what these tests read).
+vi.mock('../../mobile/feedback', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../mobile/feedback')>()), feel: vi.fn() }));
+const moments = () => vi.mocked(feel).mock.calls.map((c) => c[0]);
 
 const SQUARE = { left: 0, top: 0, right: 400, bottom: 400, width: 400, height: 400, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
 const PAGE = { left: 0, top: 0, right: 200, bottom: 300, width: 200, height: 300, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
@@ -124,6 +130,30 @@ describe('the pose figure', () => {
     fireEvent.pointerDown(screen.getByTestId(`pose-joint-${J.rHand}`), { pointerId: 2, pointerType: 'touch', ...at(afterPen, J.rHand) });
     fireEvent.pointerMove(svg, { pointerId: 2, pointerType: 'touch', clientX: 20, clientY: 20 });
     expect(latest).toBe(afterPen);
+  });
+
+  it('fn-feel: a joint or a twist picked up lifts; put down, the figure settles (commit); a cancelled drag never does', () => {
+    vi.mocked(feel).mockClear();
+    const start = presetFigure('stand');
+    render(<Host onLatest={() => undefined} />);
+    const svg = screen.getByTestId('pose-figure');
+    fireEvent.pointerDown(screen.getByTestId(`pose-joint-${J.rHand}`), { pointerId: 1, pointerType: 'touch', ...at(start, J.rHand) });
+    expect(moments()).toEqual(['lift']);
+    fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'touch', clientX: 120, clientY: 60 });
+    fireEvent.pointerUp(svg, { pointerId: 1, pointerType: 'touch', clientX: 120, clientY: 60 });
+    expect(moments()).toEqual(['lift', 'commit']);
+    expect(vi.mocked(feel).mock.calls[1][1]).toBe(svg);
+    // A drag the system took away (a call, a scroll) is no put-down.
+    fireEvent.pointerDown(screen.getByTestId(`pose-joint-${J.lHand}`), { pointerId: 2, pointerType: 'touch', ...at(start, J.lHand) });
+    fireEvent.pointerCancel(svg, { pointerId: 2, pointerType: 'touch' });
+    expect(moments()).toEqual(['lift', 'commit', 'lift']);
+    // Two fingers: the twist is picked up, and settles when a finger lifts.
+    vi.mocked(feel).mockClear();
+    fireEvent.pointerDown(svg, { pointerId: 3, pointerType: 'touch', clientX: 100, clientY: 200 });
+    fireEvent.pointerDown(svg, { pointerId: 4, pointerType: 'touch', clientX: 300, clientY: 200 });
+    fireEvent.pointerMove(svg, { pointerId: 4, pointerType: 'touch', clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(svg, { pointerId: 4, pointerType: 'touch', clientX: 300, clientY: 300 });
+    expect(moments()).toEqual(['lift', 'commit']);
   });
 
   it('every joint is a keyboard stop that says what it is; arrows nudge it 1%, Shift 5%', () => {
@@ -237,6 +267,25 @@ describe('the People tab’s pose ways', () => {
     });
     expect(screen.getByTestId('direct-pose-note').textContent).toBe('That’s a photo of a person, so use a drawing or the figure.');
   });
+
+  it('a pose drawing says it waits while drawings aren’t on for the account (posing the figure still goes in words)', () => {
+    const drawn = () => {
+      const doc = poseDemoDoc({ posed: false });
+      const panel = doc.pages[0].panels[1];
+      panel.direction = { ...panel.direction, cast: { ...panel.direction?.cast, c_maya: { ...panel.direction?.cast?.c_maya, poseGuide: { v: 1, guide: 'guides/maya-pose.png' } } } };
+      return doc;
+    };
+    const show = (guides: boolean) => {
+      const doc = drawn();
+      const studio = makeStudio(doc, { caps: { ...DEFAULT_CAPS, drawGuides: guides } });
+      const profile = controlsProfile(studio.caps, doc, { widthClass: 'expanded', coarse: false });
+      render(<PeopleTab doc={doc} page={doc.pages[0]} panel={doc.pages[0].panels[1]} profile={profile} kid={false} readOnly={false} apply={() => undefined} studio={studio} />);
+      return screen.getByTestId('direct-pose-now-line').textContent;
+    };
+    expect(show(false)).toBe(`Maya’s pose drawing waits: ${DRAWINGS_OFF}. Pose the figure and its words go with the redraw.`);
+    cleanup();
+    expect(show(true)).toBe('From Maya’s pose drawing');
+  });
 });
 
 describe('what a refused pose picture or doodle says', () => {
@@ -279,6 +328,35 @@ describe('the Change card names a pose picture that could not go', () => {
     const two = posesDroppedLine(taken, taken.pages[0].panels[1], ['c_maya', 'c_leo']);
     expect(two).toBe('The pose pictures of Maya and Leo couldn’t go with it (no room beside the page’s other pictures), so their poses were drawn from their words.');
     expect(posesDroppedLine(taken, taken.pages[0].panels[1], [])).toBeNull();
+  });
+
+  it('a pose drawing that waited (drawings not on) is named, never passed over in silence', () => {
+    const doc = poseDemoDoc();
+    const page = doc.pages[0];
+    const taken: typeof doc = {
+      ...doc,
+      pages: [
+        {
+          ...page,
+          render: {
+            ...page.render,
+            status: 'ready',
+            asset: { path: 'gallery/direct-page-after.svg', source: 'generated', at: 2, w: 600, h: 900 },
+            parentPath: 'gallery/direct-page.svg',
+            origin: 'edit',
+            change: { kind: 'direct', panelIds: ['pn_direct_2'], picks: ['mood:night'], posesHeld: ['c_maya'] },
+            history: [{ path: 'gallery/direct-page.svg', source: 'generated', at: 1, w: 600, h: 900 }]
+          }
+        }
+      ]
+    };
+    render(<ChangeCard studio={makeStudio(taken)} doc={taken} page={taken.pages[0]} byok phone={false} rating="PG-13" />);
+    expect(screen.getByTestId('change-poses-held').textContent).toBe(
+      `Maya’s pose drawing waited (${DRAWINGS_OFF}), so this redraw didn’t follow it. Pose the figure in the People tab and its words go with the next redraw.`
+    );
+    expect(screen.queryByTestId('change-poses-dropped')).toBeNull();
+    expect(posesHeldLine(taken, ['c_maya', 'c_leo'])).toMatch(/^The pose drawings of Maya and Leo waited .*didn’t follow them\./);
+    expect(posesHeldLine(taken, [])).toBeNull();
   });
 });
 
@@ -329,6 +407,34 @@ describe('Draw it (Layout mode)', () => {
     expect(after.pages[0].composition).toMatchObject({ id: 'custom', by: 'person' });
     expect(done).toHaveBeenCalled();
     // Undo takes back the last stroke.
+    host.remove();
+  });
+
+  it('fn-feel: a stroke that makes a frame snaps, one the sketch can’t read is a refuse, Use this layout settles the page', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(PAGE);
+    const doc = directDemoDoc('planned');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    render(
+      <div data-moment-stage data-testid="stage">
+        <LayoutSketch doc={doc} page={doc.pages[0]} compose presentation="dock" barHost={host} onCommit={() => undefined} onDone={() => undefined} />
+      </div>
+    );
+    fireEvent.click(within(host).getByTestId('layout-sketch-clear'));
+    vi.mocked(feel).mockClear();
+    const layer = screen.getByTestId('layout-sketch');
+    // A short line across a blank page splits nothing: nothing changed, a nudge says so.
+    fireEvent.pointerDown(layer, { pointerId: 9, pointerType: 'mouse', button: 0, clientX: 20, clientY: 20 });
+    for (let k = 1; k <= 8; k += 1) fireEvent.pointerMove(layer, { pointerId: 9, pointerType: 'mouse', clientX: 20 + k * 5, clientY: 20 });
+    fireEvent.pointerUp(layer, { pointerId: 9, pointerType: 'mouse', clientX: 60, clientY: 20 });
+    expect(moments()).toEqual(['refuse']);
+    expect(vi.mocked(feel).mock.calls[0][1]).toBe(layer);
+    drawBox(layer, 10, 10, 190, 140, 1);
+    drawBox(layer, 10, 160, 190, 290, 2);
+    expect(moments()).toEqual(['refuse', 'snap', 'snap']);
+    fireEvent.click(within(host).getByTestId('layout-sketch-use'));
+    expect(moments()).toEqual(['refuse', 'snap', 'snap', 'commit']);
+    expect(vi.mocked(feel).mock.calls[3][1]).toBe(screen.getByTestId('stage'));
     host.remove();
   });
 });

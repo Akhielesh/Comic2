@@ -218,6 +218,7 @@ import { followedOf, type FollowedItem } from '../../../shared/comic/direct/foll
 import { compileFixPanel, coversPlan, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelProblem, panelFixBounds } from './actions/panelFix.js';
 import { lightLandedOps } from '../../../shared/comic/direct/light.js';
 import { guidesForPins, pinIdsOn, pinsLandedOps, pinsOf, spotsOf, type Spot } from '../../../shared/comic/direct/pins.js';
+import { panelRedrawMeta } from '../../../shared/comic/direct/redrawMeta.js';
 import { inverseOps as inverseOpsOf, PAID_TAKE_UNDO_NOTE } from '../../../shared/comic/undo.js';
 import { sanitizePicks } from '../../../shared/comic/direct/vocab.js';
 import { targetedPanelIds } from './direct/userSet.js';
@@ -1278,7 +1279,9 @@ const pinChangeOf = (pins: NonNullable<ImageJob['pins']>, compiled: CompiledImag
     ...(existing ?? { kind: 'pins' as const, ...(panelIds.length ? { panelIds } : {}) }),
     spots: pins.spots.length,
     ...(pins.guides ? { guidesSent: sent } : {}),
-    ...(dropped ? { guidesDropped: dropped } : {})
+    ...(dropped ? { guidesDropped: dropped } : {}),
+    // Guide pictures off (the kill switch, or the account no longer has them): the doodles waited; the Change card says so.
+    ...(pins.held ? { guidesHeld: pins.held } : {})
   };
 };
 
@@ -2990,6 +2993,11 @@ interface ImageJob {
   keepStatusOnFailure?: boolean;
   region?: Box;
   regionShape?: 'ellipse';
+  /**
+   * A page edit that pastes back only its region (pinned spots, a marked area): it draws no panel's plan, so its version
+   * keeps the drawing's own record per panel (extraMeta) and stamps no stance as drawn (versionMeta).
+   */
+  regionOnly?: true;
   /** Single-panel edits keep the existing attempt/lock pipeline, without automatic generation retries. */
   singleRequest?: boolean;
   panelCrop?: Box;
@@ -3033,9 +3041,10 @@ interface ImageJob {
   /**
    * VIS-3 (Point and say): the pinned spots this job draws — outlined and numbered on the page reference
    * (`__spots__`), cleared with their doodles when it lands, recorded on the version (VersionMeta.change), and its page
-   * check also looks for stray guide lines or circles. `guides`: how many doodles were asked to ride along.
+   * check also looks for stray guide lines or circles. `guides`: how many doodles were asked to ride along; `held`: how
+   * many waited because guide pictures are off for this account.
    */
-  pins?: { ids: string[]; spots: Spot[]; guides: number };
+  pins?: { ids: string[]; spots: Spot[]; guides: number; held?: number };
   /** Page jobs: "Redraw with my layout" — with COMIC_LAYOUT_GUIDE on, the guide is drawn from the page's frames (render_pages.followFrames). */
   followFrames?: boolean;
   /** Called once the image is stored (a scheduled run's `after` dependency with settle 'stored'). */
@@ -3313,18 +3322,21 @@ class RenderRun {
 
   /**
    * VIS-2: a directed take's own Undo: back to the earlier take for free (render_use of the drawing it was made from,
-   * with the light filters it replaced), and Redo brings the new take back. What was spent stays spent; the new take
-   * stays in Versions. Null for any other job, or without a drawing to go back to.
+   * with the light filters it replaced and, VIS-3, the pins it drew: their words and doodles wait in the tray again), and
+   * Redo brings the new take back. What was spent stays spent; the new take stays in Versions. Null for any other job,
+   * or without a drawing to go back to. `pinOps`: the landing's pins op only (a page's doodles are never a client op;
+   * pinsLandedOps leaves the landed pins' doodles on the page, so the pins come back pointing at them).
    */
-  private takeUndoFor(job: ImageJob, newPath: string, parentPath: string | undefined, lightOps: DocOp[]): { label: string; undo: { forward: DocOp[]; inverse: DocOp[]; note: string } } | null {
+  private takeUndoFor(job: ImageJob, newPath: string, parentPath: string | undefined, lightOps: DocOp[], pinOps: DocOp[] = []): { label: string; undo: { forward: DocOp[]; inverse: DocOp[]; note: string } } | null {
     if (!job.takeUndo || job.target.kind !== 'page' || !parentPath || parentPath === newPath) return null;
     const target = job.target;
     const at = Date.now();
+    const landed = [...lightOps, ...pinOps];
     return {
       label: job.takeUndo,
       undo: {
-        forward: [{ op: 'render_use', target, path: newPath, at }, ...lightOps],
-        inverse: [...inverseOpsOf(this.session.doc, lightOps), { op: 'render_use', target, path: parentPath, at }],
+        forward: [{ op: 'render_use', target, path: newPath, at }, ...landed],
+        inverse: [...inverseOpsOf(this.session.doc, landed), { op: 'render_use', target, path: parentPath, at }],
         note: PAID_TAKE_UNDO_NOTE
       }
     };
@@ -3634,9 +3646,11 @@ class RenderRun {
     const ids = pinIdsOn(page, raw);
     if (!ids.length) return undefined;
     const spots = spotsOf(page, ids);
-    const guides = drawGuidesOn(this.ctx.caps) ? guidesForPins(page, ids).length : 0;
-    logger.info('comic_pins_fix', { projectId: this.ctx.projectId, n: ids.length, guides });
-    return { ids, spots, guides };
+    const doodles = guidesForPins(page, ids).length;
+    const guides = drawGuidesOn(this.ctx.caps) ? doodles : 0;
+    const held = doodles - guides;
+    logger.info('comic_pins_fix', { projectId: this.ctx.projectId, n: ids.length, guides, held });
+    return { ids, spots, guides, ...(held ? { held } : {}) };
   }
 
   private editJob(p: Page, action: EditPageRun): ImageJob {
@@ -3700,11 +3714,19 @@ class RenderRun {
         }
       } : {
         qcPageId: p.id,
+        ...(pasteBack ? { regionOnly: true as const } : {}),
         // Drawn to the layout (LAY-2): a page drawn into its cells keeps its guide cuts through an edit (a marked edit
         // changes only its region; a whole-page edit keeps the page's layout), so it stays shown in its panels.
+        // A region edit (pinned spots, a marked area) pastes back only its region: what it was made from is still the
+        // drawing's own record, so every panel keeps its entry and a change still waiting in the plan (a panel's camera,
+        // its people) stays in the Redraw tray, as a panel fix keeps it (direct/redrawMeta.ts panelRedrawMeta).
         extraMeta: (doc: ComicDoc): Partial<VersionMeta> => {
-          const cuts = findPage(doc, p.id)?.render.cuts;
-          return cuts?.by === 'guide' && cuts.note !== 'off' ? { cuts } : {};
+          const current = findPage(doc, p.id);
+          const cuts = current?.render.cuts;
+          const kept = cuts?.by === 'guide' && cuts.note !== 'off' ? { cuts } : {};
+          if (!pasteBack || !current) return kept;
+          const { parts, specHash } = panelRedrawMeta(doc, current, current.render, [], false);
+          return { ...kept, parts, ...(specHash ? { specHash } : {}) };
         }
       }),
       implicit: false,
@@ -4932,7 +4954,10 @@ class RenderRun {
     // The safety verdict is pending until the check lands (the owner sees "Checking…").
     const asset: AssetRef = { ...saved, safety: { pending: true, at: Date.now() } };
     const lightOps = this.lightLandedOpsFor(job);
-    const take = this.takeUndoFor(job, asset.path, prepared.meta.parentPath ?? getRender(prepared.docAtCompile, job.target)?.asset?.path, lightOps);
+    // Read once: the commit carries them, and a pinned take's Undo replays their pins op (never a doodle's ref op).
+    const landedOps = job.landedOps ? job.landedOps() : [];
+    const pinOps = job.pins ? landedOps.filter((op) => op.op === 'page') : [];
+    const take = this.takeUndoFor(job, asset.path, prepared.meta.parentPath ?? getRender(prepared.docAtCompile, job.target)?.asset?.path, lightOps, pinOps);
     session.commit(
       [
         {
@@ -4952,7 +4977,7 @@ class RenderRun {
             ...(safe && !job.note ? { note: 'Safer take' } : {})
           }
         },
-        ...(job.landedOps ? job.landedOps() : []),
+        ...landedOps,
         ...lightOps,
         ...this.cellsLandedOps(job, cellsCut, asset.path),
         ...this.lockOps(job, compiled.spec, picked.model, result.modelVersion)
@@ -5441,6 +5466,11 @@ class RenderRun {
       const sent = posesSentOf(posedPage, attached);
       const dropped = [...new Set(posesWantedOf(docAtCompile, posedPage, [posedPanel]).filter((w) => !sent.has(`${w.panel.id}:${w.castId}`)).map((w) => w.castId))];
       meta.change = { ...meta.change, posesSent, ...(dropped.length ? { posesDropped: dropped } : {}) };
+    } else if (!drawGuidesOn(this.ctx.caps) && meta.change && posedPage && posedPanel) {
+      // Guide pictures off (the kill switch, or the account lost them): a person shown by their own pose drawing alone
+      // has no pose words, so this take carried nothing of their pose. The card names them (a figure's words always go).
+      const held = [...new Set(posesWantedOf(docAtCompile, posedPage, [posedPanel]).filter((w) => !w.figure).map((w) => w.castId))];
+      if (held.length) meta.change = { ...meta.change, posesHeld: held };
     }
     return {
       compiled,
@@ -5576,10 +5606,11 @@ class RenderRun {
     // VIS-4: each posed person's stance is recorded as this drawing had it: with their POSE GUIDE, or from their words
     // alone (guide pictures off, or no slot left), so moving the figure without new words is no change for a drawing
     // that never saw it (shared/comic/parts.ts stancesAsDrawn). Only the panels this job drew from today's plan: the
-    // whole page for a page or a whole-page edit, the one panel for a directed redraw.
+    // whole page for a page or a whole-page edit, the one panel for a directed redraw; none for a region edit (pinned
+    // spots, a marked area), which pastes back only its region.
     const drew = !pageNow
       ? []
-      : job.kind === 'page' || (job.kind === 'edit' && !job.panelCrop)
+      : job.kind === 'page' || (job.kind === 'edit' && !job.panelCrop && !job.regionOnly)
         ? pageNow.panels.map((x) => x.id)
         : job.kind === 'panel' && job.panelId && meta.change?.kind === 'direct'
           ? [job.panelId]

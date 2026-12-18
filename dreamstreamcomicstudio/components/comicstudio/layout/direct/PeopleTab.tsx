@@ -17,7 +17,7 @@ import type { Box, Page, Panel, PoseGuide } from '../../../../shared/comic/doc';
 import { drawGuidesOn } from '../../../../shared/comic/capabilities';
 import { panelEditBounds } from '../../../../shared/comic/panelEdit';
 import { framesShown } from '../../../../shared/comic/editor/scene';
-import { pageArtAspect } from '../../../../shared/comic/direct/pins';
+import { DRAWINGS_OFF, pageArtAspect } from '../../../../shared/comic/direct/pins';
 import { packFigure, poseShapes, startFigure, unpackFigure, type Figure } from '../../../../shared/comic/direct/pose/skeleton';
 import { announce } from '../../../ds/announce';
 import { useFormFactor } from '../../mobile/useFormFactor';
@@ -96,6 +96,8 @@ export const PeopleTab: React.FC<TabProps & { studio?: StudioController; transpo
   useEffect(() => () => uploadAbort.current?.abort(), []);
   useEffect(() => setPoseNote(null), [who, panel.id]);
   const guidesOn = !kid && drawGuidesOn(studio?.caps);
+  /** A pose drawing goes with a redraw only while guide pictures are on for the account (the server's own rule). */
+  const drawingsGo = drawGuidesOn(studio?.caps);
   const box = useMemo(() => panelBoxOn(doc, page, panel), [doc, page, panel]);
   const drawnUrl = studio && page.render.asset?.path ? studio.urlFor(page.render.asset, { width: 1024 }) : undefined;
   const art = drawnUrl && box ? { url: drawnUrl, box, pageAspect: pageArtAspect(page) } : undefined;
@@ -131,8 +133,12 @@ export const PeopleTab: React.FC<TabProps & { studio?: StudioController; transpo
       {one.poseGuide && (
         <div className="mb-1.5 flex min-w-0 items-center gap-2" data-testid="direct-pose-now">
           {one.poseGuide.j ? <FigureThumb guide={one.poseGuide} /> : <PenLine className="h-4 w-4 shrink-0 text-[var(--ds-muted)]" aria-hidden />}
-          <p className="m-0 min-w-0 flex-1 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-            {one.poseGuide.j ? `The figure: ${one.pose ?? ''}` : `From ${person.name}’s pose drawing`}
+          <p className="m-0 min-w-0 flex-1 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="direct-pose-now-line">
+            {one.poseGuide.j
+              ? `The figure: ${one.pose ?? ''}`
+              : drawingsGo
+                ? `From ${person.name}’s pose drawing`
+                : `${person.name}’s pose drawing waits: ${DRAWINGS_OFF}. Pose the figure and its words go with the redraw.`}
           </p>
         </div>
       )}

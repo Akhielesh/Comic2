@@ -7,8 +7,9 @@
 //                                 in symbols and in words; absent until that check lands, or when it read nothing
 //   [Keep]                        the card goes (this visit); the take stays
 //   [Back to the earlier take · Free]
-//                                 the take's own Undo when it is the newest edit (it brings the light filter back too),
-//                                 else a free switch of versions (restore_render). The new take stays in Versions.
+//                                 the take's own Undo when it is the newest edit (it brings the light filter back too,
+//                                 and a spot fix's pins with their words and doodles, waiting in the tray again), else a
+//                                 free switch of versions (restore_render). The new take stays in Versions.
 //   [Try another · price]         the same panel drawn again from its plan, a direct ask at its price (fix_panel)
 //
 // Only for a take that landed while the studio was open (StudioController.takeLanded; an earlier visit's take is
@@ -29,6 +30,7 @@ import { compileChangeInstruction } from '../../../../shared/comic/direct/instru
 import { panelJobUsd } from '../../../../shared/comic/direct/tray';
 import { sanitizePicks } from '../../../../shared/comic/direct/vocab';
 import { followedItemsOf, followedLine } from '../../../../shared/comic/direct/followed';
+import { DRAWINGS_OFF } from '../../../../shared/comic/direct/pins';
 import { MUTED, RADIUS_PANEL } from '../../../chat/studioDesign';
 import type { StudioController } from '../../types';
 import { actOutcomeOf } from '../../actOutcome';
@@ -56,6 +58,13 @@ export const __resetKeptTakes = (): void => kept.clear();
 
 /** The undo label a directed take lands under (jobs.ts panelFix takeUndo). */
 export const takeUndoLabel = (panelN: number, pageN: number): string => `redraw of panel ${panelN} on page ${pageN}`;
+
+/**
+ * Every label this page's newest take can land under (jobs.ts takeUndo): a directed redraw of the panel, or (VIS-3) a fix
+ * of pinned spots in the panel or across the page. Its own Undo brings back what the landing took away with it (the
+ * light filter, the pins with their words and doodles), which a plain switch of versions cannot.
+ */
+export const takeUndoLabels = (panelN: number, pageN: number): string[] => [takeUndoLabel(panelN, pageN), `spot fix in panel ${panelN} on page ${pageN}`, `spot fix on page ${pageN}`];
 
 /**
  * The newest page (of `pageIds`, else every page) whose current drawing is a directed take that landed while this
@@ -115,6 +124,21 @@ export const posesDroppedLine = (doc: Pick<ComicDoc, 'cast'>, panel: Pick<Panel,
     : `${one.name}’s pose figure ${room}, so ${one.name}’s pose was drawn from its words.`;
 };
 
+/** VIS-3: the pins' doodles that waited (guide pictures off): those spots were drawn from the words. Null when none. */
+export const guidesHeldLine = (n: number | undefined): string | null =>
+  n && n > 0 ? `${n === 1 ? 'Your drawing for a spot' : `${n} of your drawings`} waited (${DRAWINGS_OFF}), so ${n === 1 ? 'that spot was' : 'those spots were'} drawn from your words.` : null;
+
+/**
+ * VIS-4: the people shown only by their own pose drawing whose drawing waited (guide pictures off): this take carried
+ * nothing of their pose. Posing the figure says it in words, which always go. Null when none.
+ */
+export const posesHeldLine = (doc: Pick<ComicDoc, 'cast'>, ids: readonly string[] | undefined): string | null => {
+  const names = (ids ?? []).map((id) => doc.cast.find((c) => c.id === id)?.name?.trim()).filter((n): n is string => !!n);
+  if (!names.length) return null;
+  const who = names.length === 1 ? `${names[0]}’s pose drawing` : `The pose drawings of ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${who} waited (${DRAWINGS_OFF}), so this redraw didn’t follow ${names.length === 1 ? 'it' : 'them'}. Pose the figure in the People tab and its words go with the next redraw.`;
+};
+
 export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok, prices, phone, kid, rating, onKeep }) => {
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
@@ -142,6 +166,8 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const acrossPanels = spots > 0 && (r.change?.panelIds?.length ?? 0) > 1;
   const dropped = r.change?.guidesDropped ?? 0;
   const posesLeft = posesDroppedLine(doc, panel, r.change?.posesDropped);
+  const guidesWaited = guidesHeldLine(r.change?.guidesHeld);
+  const posesWaited = posesHeldLine(doc, r.change?.posesHeld);
   const box = acrossPanels ? null : (panelBoxOf(doc, page, panel.id) ?? null);
   const label = acrossPanels ? `Page ${page.n}` : `Panel ${panel.n}`;
   const spent = typeof r.costUsd === 'number' && r.costUsd > 0 ? cost.quote(r.costUsd) : null;
@@ -159,8 +185,9 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const back = () =>
     fire('back', async () => {
       setNote(null);
-      // The take's own Undo while it is the newest edit (it puts the light filter back too); else a free version switch.
-      if (studio.canUndo && studio.undoLabel === normalizeUndoLabel(takeUndoLabel(panel.n, page.n))) {
+      // The take's own Undo while it is the newest edit (it puts the light filter back too, and a spot fix's pins with
+      // their words and doodles); else a free version switch.
+      if (studio.canUndo && takeUndoLabels(panel.n, page.n).some((l) => studio.undoLabel === normalizeUndoLabel(l))) {
         studio.undo();
         return;
       }
@@ -233,6 +260,16 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
       {posesLeft && (
         <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-poses-dropped">
           {posesLeft}
+        </p>
+      )}
+      {guidesWaited && (
+        <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-guides-held">
+          {guidesWaited}
+        </p>
+      )}
+      {posesWaited && (
+        <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="change-poses-held">
+          {posesWaited}
         </p>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">

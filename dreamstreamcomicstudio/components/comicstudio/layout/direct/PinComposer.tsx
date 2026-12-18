@@ -29,7 +29,7 @@ import { cn } from '../../../../lib/utils';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops';
 import type { ComicDoc, Page, PagePin } from '../../../../shared/comic/doc';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
-import { keepPinHereOps, PIN_EARLIER, pinLabel, pinNumber, PIN_LIMITS, pinOnDrawing, pinsOf, removePinOps, updatePinOps } from '../../../../shared/comic/direct/pins';
+import { DRAWINGS_OFF, keepPinHereOps, PIN_EARLIER, pinLabel, pinNumber, PIN_LIMITS, pinOnDrawing, pinsOf, removePinOps, updatePinOps } from '../../../../shared/comic/direct/pins';
 import { routeChange, type ChangePlan } from '../../../../shared/comic/direct/route';
 import { pinSuggestions } from '../../../../shared/comic/direct/suggest';
 import { itemAction, redrawTray, type TrayItem } from '../../../../shared/comic/direct/tray';
@@ -77,6 +77,9 @@ const sendOps = (page: Page, pin: PagePin, text: string, route: Pick<ChangePlan,
   const pinOps = route.keepPin ? updatePinOps(page, pin.id, { text }) : removePinOps(page, [pin.id]);
   return [...route.ops, ...(pinOps.ok ? pinOps.ops : [])];
 };
+
+/** A phone view this short (px visible, the keyboard up in landscape) lays the suggestions in one sideways row. */
+const SHORT_VIEW_PX = 480;
 
 /** The job the Redraw tray sends for this pin, with the pin's words as typed now (a staged route: the panel's own
  *  redraw of its new plan, with the pin's spot when it stays). */
@@ -265,7 +268,8 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
       } catch {
         outcome = { ok: false, aborted: false, retryable: true, gated: false };
       }
-      const stopped = stopWords(outcome, kid);
+      // "Ask a grown-up" is for young creators only (as the Redraw tray says it), never for an adult on a kids book.
+      const stopped = stopWords(outcome, studio.caps?.youngCreator === true);
       if (stopped) setNote(stopped);
       else onClose();
     });
@@ -333,7 +337,17 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
     />
   );
 
-  const style: React.CSSProperties = inline ? {} : phone ? { bottom: kb.kb } : at ? { left: at.left, top: at.top } : { visibility: 'hidden', left: 0, top: 0 };
+  // A phone: the card never grows past what is visible above the keyboard (a landscape phone with the keyboard up keeps
+  // about 150 px): it scrolls inside, title and words first. Short like that, the suggestions take one sideways row.
+  const docked = phone && !inline;
+  const short = docked && kb.appH > 0 && kb.appH < SHORT_VIEW_PX;
+  const style: React.CSSProperties = inline
+    ? {}
+    : phone
+      ? { bottom: kb.kb, maxHeight: kb.appH > 0 ? `calc(${kb.appH}px - var(--sa-bottom-eff,0px) - 16px)` : 'calc(100dvh - var(--sa-bottom-eff,0px) - 16px)' }
+      : at
+        ? { left: at.left, top: at.top }
+        : { visibility: 'hidden', left: 0, top: 0 };
   return (
     <div
       ref={cardRef}
@@ -348,9 +362,10 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
         'flex min-w-0 flex-col gap-2 p-3 shadow-[shadow:var(--ds-shadow-overlay)]',
         OVERLAY,
         RADIUS_PANEL,
-        inline ? 'relative w-full max-w-[22rem]' : cn('fixed', Z.popover, phone ? 'inset-x-2 mb-[calc(var(--sa-bottom-eff,0px)+8px)]' : 'w-[min(22rem,calc(100vw-16px))]')
+        inline ? 'relative w-full max-w-[22rem]' : cn('fixed', Z.popover, phone ? 'inset-x-2 mb-[calc(var(--sa-bottom-eff,0px)+8px)] overflow-y-auto overscroll-contain' : 'w-[min(22rem,calc(100vw-16px))]')
       )}
       style={style}
+      data-short={short || undefined}
     >
       <div className="flex min-w-0 items-center gap-2">
         <p id={titleId} className={cn('m-0 min-w-0 flex-1 truncate', OVERLINE)}>
@@ -399,19 +414,28 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
           Heard: “{heard}”
         </p>
       )}
-      <div role="group" aria-label="Suggestions" className="flex min-w-0 flex-wrap gap-1.5">
+      <div
+        role="group"
+        aria-label="Suggestions"
+        data-testid="pin-chips"
+        className={cn('flex min-w-0 gap-1.5', short ? 'flex-nowrap overflow-x-auto overscroll-x-contain' : 'flex-wrap')}
+      >
         {chips.map((c) => (
-          <GhostButton key={c.id} size={kid ? 'sm' : 'xs'} className={kid ? 'min-h-14 px-4 text-[15px]' : 'coarse:min-h-11'} onClick={() => pickChip(c.text)} data-testid="pin-chip">
+          <GhostButton key={c.id} size={kid ? 'sm' : 'xs'} className={cn(kid ? 'min-h-14 px-4 text-[15px]' : 'coarse:min-h-11', short && 'shrink-0')} onClick={() => pickChip(c.text)} data-testid="pin-chip">
             {c.label}
           </GhostButton>
         ))}
         {drawGuides && onDrawIt && (
-          <GhostButton size={kid ? 'sm' : 'xs'} className={kid ? 'min-h-14 px-4 text-[15px]' : 'coarse:min-h-11'} onClick={onDrawIt} data-testid="pin-draw-it">
+          <GhostButton size={kid ? 'sm' : 'xs'} className={cn(kid ? 'min-h-14 px-4 text-[15px]' : 'coarse:min-h-11', short && 'shrink-0')} onClick={onDrawIt} data-testid="pin-draw-it">
             <PenLine className="h-3.5 w-3.5" aria-hidden /> {pin.guide ? 'Draw it again' : 'Draw it'}
           </GhostButton>
         )}
       </div>
-      {pin.guide && <p className={cn('m-0 text-[11px] leading-snug', MUTED)}>Your drawing goes with this pin.</p>}
+      {pin.guide && (
+        <p className={cn('m-0 text-[11px] leading-snug', MUTED)} data-testid="pin-drawing-line">
+          {drawGuides ? 'Your drawing goes with this pin.' : `Your drawing waits: ${DRAWINGS_OFF}. Your words go with this pin.`}
+        </p>
+      )}
       {earlier && (
         <p className="m-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="pin-earlier">
           {PIN_EARLIER}. Keep it here if it still points at the right spot, or move it first.

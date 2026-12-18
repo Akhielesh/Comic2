@@ -6,7 +6,9 @@
 //     One finger draws it; a second finger cancels it and pinches (TouchCanvas preempts it too). A tap on a balloon is
 //     the balloon's (onBalloonAt opens its editor: its words, size and place change for free), never a pin.
 //   - anywhere on the art, Point & say off: a 500 ms hold (fn-feel's lift: the tick, where vibration is allowed) that
-//     neither moves nor loses the gesture to a pan or a pinch — never on a balloon, whose own hold opens its menu;
+//     neither moves nor loses the gesture to a pan or a pinch — never on a balloon, whose own hold opens its menu, nor on
+//     a selected effect's box or corners, nor while the Pro Hand or Shapes tool is out (their presses are theirs); a
+//     hold stops when the page hides or the window loses focus;
 //   - right-click on the art: "Pin a change here";
 //   - the editor's "Pin a spot" button (no gesture at all), then the arrow keys.
 // Each pin is a button: "Pin 1, panel 2: make the hat red". Selected, the arrow keys move it (Shift: further), + and −
@@ -24,6 +26,7 @@ import { FOCUS_RING, OVERLAY, RADIUS_CONTROL, Z } from '../../../chat/studioDesi
 import { useGestureArbiter } from '../../mobile/touch/GestureArbiter';
 import { useZoom } from '../../mobile/touch/TouchCanvas';
 import { feel } from '../../mobile/feedback';
+import { onPageHidden } from '../../../../services/resume';
 
 /** How long a hold on the art takes to drop a pin. */
 export const PIN_HOLD_MS = 500;
@@ -36,8 +39,14 @@ const RESIZE = 0.01;
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 
-/** Things on the art that keep their own gestures (balloons, handles, buttons, fields). */
-const OWN_GESTURE = '[data-testid="balloon-hit"], [data-line-id], button, [role="button"], input, textarea, select, a, [data-no-pin]';
+/**
+ * Things on the art that keep their own gestures: balloons, buttons, fields, and the editor's other layers on the page —
+ * a selected effect's box, corners and bar (fn-effects' OverlayHandles, under [data-no-canvas-gesture]), the Pro Shapes
+ * tool's placing layer, and any other layer that keeps the stage's own gestures off itself. Read only inside the page
+ * this layer covers.
+ */
+const OWN_GESTURE =
+  '[data-testid="balloon-hit"], [data-line-id], button, [role="button"], input, textarea, select, a, [data-no-pin], [data-no-canvas-gesture], [data-handle], [data-testid="overlay-move"], [data-testid="shape-place-layer"]';
 
 export interface PinLayerProps {
   page: Page;
@@ -105,7 +114,11 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
       timer = null;
       start = null;
     };
-    const ownGesture = (t: EventTarget | null) => !!(t as Element | null)?.closest?.(OWN_GESTURE);
+    // Only what sits on this page counts (a match on an ancestor of the page would turn every hold off).
+    const ownGesture = (t: EventTarget | null) => {
+      const hit = (t as Element | null)?.closest?.(OWN_GESTURE);
+      return !!hit && hit !== host && hit !== ref.current && host.contains(hit);
+    };
     const onDown = (e: PointerEvent) => {
       const l = latest.current;
       if (e.pointerType === 'touch') touchedAt = Date.now();
@@ -151,8 +164,14 @@ export const PinLayer: React.FC<PinLayerProps> = ({ page, active, enabled, selec
     host.addEventListener('pointerup', onUp);
     host.addEventListener('pointercancel', onUp);
     host.addEventListener('contextmenu', onContext);
+    // A press the page never sees the end of (the tab hidden, the phone locked, Alt-Tab to another window) is no hold:
+    // the timer stops rather than drop a pin in the background.
+    const offHidden = onPageHidden(stop);
+    window.addEventListener('blur', stop);
     return () => {
       stop();
+      offHidden();
+      window.removeEventListener('blur', stop);
       host.removeEventListener('pointerdown', onDown);
       host.removeEventListener('pointermove', onMove);
       host.removeEventListener('pointerup', onUp);

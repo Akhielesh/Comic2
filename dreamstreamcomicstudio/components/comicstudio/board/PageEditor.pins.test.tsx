@@ -6,7 +6,8 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComicDoc, PagePin } from '../../../shared/comic/doc';
-import type { DocOp } from '../../../shared/comic/ops';
+import { applyOps, type DocOp } from '../../../shared/comic/ops';
+import { effectTileOps } from '../../../shared/comic/assets/effects';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { PIN_FULL } from '../../../shared/comic/direct/pins';
 import { asCaps } from '../studioApi';
@@ -137,6 +138,36 @@ describe('Point & say in the page editor', () => {
     fireEvent.click(again);
     await screen.findByTestId('pin-composer', {}, LAZY);
     expect(screen.queryByTestId('pin-draw-it')).toBeNull();
+  });
+
+  it('a still press on a selected effect is the effect’s (no pin); a hold on the bare art still drops one', async () => {
+    let doc = makeSampleDoc();
+    const fx = effectTileOps(doc, doc.pages[0], 'rain', { panelId: doc.pages[0].panels[0].id }, { id: 'ly_rain' });
+    if (!fx.ok) throw new Error(fx.reason);
+    doc = applyOps(doc, fx.ops);
+    const { studio } = open(doc, { selection: { pageId: 'pg_1', lineIds: [], layerIds: ['ly_rain'], surface: 'page_editor' } });
+    const layer = await screen.findByTestId('pin-layer', {}, LAZY);
+    const box = await screen.findByTestId('overlay-move', {}, LAZY);
+    layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // Pressed and held still on the rain's box, then on one of its corners: the effect keeps both presses.
+      fireEvent.pointerDown(box, { clientX: 100, clientY: 100, button: 0, pointerType: 'mouse', pointerId: 1 });
+      vi.advanceTimersByTime(600);
+      fireEvent.pointerUp(box, { clientX: 100, clientY: 100, pointerId: 1 });
+      const corner = document.querySelector<HTMLElement>('[data-handle]')!;
+      fireEvent.pointerDown(corner, { clientX: 10, clientY: 10, button: 0, pointerType: 'touch', pointerId: 2, isPrimary: true });
+      vi.advanceTimersByTime(600);
+      fireEvent.pointerUp(corner, { clientX: 10, clientY: 10, pointerId: 2 });
+      expect(pinsPatched(studio)).toBeUndefined();
+      // The bare page beside it: a hold there is a pin, as anywhere else.
+      fireEvent.pointerDown(layer.parentElement!, { clientX: 200, clientY: 450, button: 0, pointerType: 'mouse', pointerId: 3 });
+      vi.advanceTimersByTime(600);
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(pinsPatched(studio)).toHaveLength(1));
+    expect(pinsPatched(studio)![0]).toMatchObject({ x: 0.5, y: 0.75 });
   });
 
   it('the tools explain Point & say; a page with no drawing offers no pins', () => {

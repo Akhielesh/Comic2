@@ -266,6 +266,20 @@ describe('a pose end to end', () => {
     }
   });
 
+  it('without COMIC_DRAW_GUIDES a pose shown only by the person’s own drawing waits, and the take names them', async () => {
+    const session = newSession(posedDoc({ drawnPage: true, drawing: true }));
+    const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, admin: false, drawGuides: false } });
+    ctx.assetsFake.generatedSize = { w: W, h: H };
+    ctx.assetsFake.files.set(own('p1'), await solid(W, H, [20, 80, 140]));
+    ctx.imagesFake.behave = async () => ({ dataUrl: await solid(200, 300, [210, 110, 40]) });
+    await (await startAction(ctx, redraw, { confirmed: true })).done;
+    expect(ctx.imagesFake.calls[0].references.some((r) => r.label.startsWith('POSE GUIDE'))).toBe(false);
+    const page = findPage(session.doc, 'pg_1')!;
+    // A drawing has no pose words: the Change card says the drawing waited (drawings aren't on for the account).
+    expect(page.render.change).toMatchObject({ kind: 'direct', posesHeld: [page.panels[1].castIds[0]] });
+    expect(page.render.change?.posesDropped).toBeUndefined();
+  });
+
   it('without COMIC_DRAW_GUIDES the words go and no guide image does', async () => {
     const { ctx } = await setup({ ...DEFAULT_CAPS, admin: false, drawGuides: false });
     // The sheet's redraw says what changed in words (compileChangeInstruction): the figure's words among them.

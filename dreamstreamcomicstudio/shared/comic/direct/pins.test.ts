@@ -171,7 +171,7 @@ describe('pins on a page (data)', () => {
     expect(pinsRegion(pageOf(doc), ['nope'])).toBeNull();
   });
 
-  it('when a fix lands its pins go, with their doodles and any doodle no pin points at; the rest stay', () => {
+  it('when a fix lands its pins go; their doodles wait for the take’s Undo, and older doodles no pin points at go', () => {
     const doc = withPins(
       docOf(),
       [pin('p1', 0.25, 0.25, 'add a kite', 'pn_1', { guide: 'g1' }), pin('p2', 0.75, 0.75, 'add a dog', 'pn_4', { guide: 'g2' })],
@@ -179,12 +179,16 @@ describe('pins on a page (data)', () => {
     );
     expect(orphanGuides(pageOf(doc)).map((g) => g.path)).toEqual(['g3']);
     const ops = pinsLandedOps(pageOf(doc), ['p1']);
+    // The pins first: the one op a client can replay (the take's Undo brings pin 1 back with its doodle).
+    expect(ops[0]).toMatchObject({ op: 'page', id: 'pg_1' });
     const after = applyOps(doc, ops);
     expect(pageOf(after).pins!.map((p) => p.id)).toEqual(['p2']);
-    expect(pageOf(after).guides!.map((g) => g.path)).toEqual(['g2']);
+    expect(pageOf(after).guides!.map((g) => g.path)).toEqual(['g1', 'g2']);
+    expect(orphanGuides(pageOf(after)).map((g) => g.path)).toEqual(['g1']);
+    // The next landing clears what the last one kept.
     const all = applyOps(after, pinsLandedOps(pageOf(after), ['p2']));
     expect('pins' in pageOf(all)).toBe(false);
-    expect('guides' in pageOf(all)).toBe(false);
+    expect(pageOf(all).guides!.map((g) => g.path)).toEqual(['g2']);
     expect(pinsLandedOps(pageOf(doc), [])).toEqual([]);
   });
 

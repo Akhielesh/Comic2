@@ -347,12 +347,19 @@ export interface VersionChange {
   /** VIS-3: the person's doodles sent with it, and those left out for want of room (said on the Change card). */
   guidesSent?: number;
   guidesDropped?: number;
+  /** The person's doodles that waited because guide pictures are off for the account (COMIC_DRAW_GUIDES): words only. */
+  guidesHeld?: number;
   /**
    * VIS-4: the POSE GUIDEs a directed redraw sent, and the people (cast ids) whose pose figure or drawing was left out
    * (no slot, or it could not be drawn): those poses went in words alone (said on the Change card by name).
    */
   posesSent?: number;
   posesDropped?: string[];
+  /**
+   * The people (cast ids) shown by their own pose drawing only, whose drawing waited because guide pictures are off for
+   * the account: the redraw carried nothing of their pose (a drawing has no pose words; the figure's words always go).
+   */
+  posesHeld?: string[];
   /**
    * What the drawing followed, per checkable pick (owner decision 15): written by the take's own page check (the v2
    * check a directed redraw always runs), absent until it lands or when it could not read the panel.

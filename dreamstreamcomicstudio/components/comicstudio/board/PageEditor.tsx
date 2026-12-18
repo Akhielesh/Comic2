@@ -2390,7 +2390,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                     <PinLayerLazy
                       page={sourcePage}
                       active={pinsActive}
-                      enabled={artOk && !busy && mode === 'move' && !addKind && !layoutOn}
+                      // The Pro Hand tool pans and the Shapes tool places a shape: a still press there is theirs.
+                      enabled={artOk && !busy && mode === 'move' && !addKind && !layoutOn && !(pro.pro && (tool === 'hand' || tool === 'shapes'))}
                       selectedId={pinSel}
                       onSelect={setPinSel}
                       onDrop={(x, y, r) => void dropPin(x, y, r)}

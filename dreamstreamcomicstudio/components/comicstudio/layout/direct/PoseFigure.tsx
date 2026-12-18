@@ -7,6 +7,7 @@
 //     has been seen, fingers never do (palm rejection).
 //   • Keyboard: every joint is a stop (Tab / Shift+Tab cycle them); arrows nudge it 1% of the figure's square, Shift 5%.
 //     Each joint says its name and what its limb is doing ("Right hand: right arm raised high").
+//   • fn-feel (mobile/feedback.ts): a joint or a twist picked up is a lift; the figure put down settles (commit).
 //
 // The figure lives in its own square, centred in the panel at the panel's shorter side (skeleton.ts), so the SVG's
 // viewBox is that square and `xMidYMid meet` places it exactly where the POSE GUIDE image will. The strokes are the same
@@ -15,6 +16,7 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '../../../../lib/utils';
 import { J, JOINT_NAMES, LIMB_END, LIMBS, limbState, moveJoint, poseShapes, twistFigure, type Figure, type Limb, type Pt } from '../../../../shared/comic/direct/pose/skeleton';
+import { feel } from '../../mobile/feedback';
 
 /** The figure square's units (the SVG's viewBox). */
 const UNITS = 1000;
@@ -134,6 +136,8 @@ export const PoseFigure: React.FC<PoseFigureProps> = ({ figure, onChange, onSett
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     drag.current = { id: e.pointerId, joint };
     setActive(joint);
+    // fn-feel: a joint picked up is a lift (the tick where vibration is allowed).
+    feel('lift');
   };
 
   const onDown = (e: React.PointerEvent) => {
@@ -146,6 +150,7 @@ export const PoseFigure: React.FC<PoseFigureProps> = ({ figure, onChange, onSett
       if (!kids) {
         const [a, b] = [...touches.current.values()];
         twist.current = { angle: Math.atan2(b.y - a.y, b.x - a.x), start: latest.current };
+        feel('lift');
       }
     }
   };
@@ -169,6 +174,7 @@ export const PoseFigure: React.FC<PoseFigureProps> = ({ figure, onChange, onSett
     touches.current.delete(e.pointerId);
     if (twist.current && touches.current.size < 2) {
       twist.current = null;
+      feel('commit', svgRef.current);
       onSettle?.(latest.current);
       return;
     }
@@ -176,7 +182,10 @@ export const PoseFigure: React.FC<PoseFigureProps> = ({ figure, onChange, onSett
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
     setActive(null);
-    if (e.type !== 'pointercancel') onSettle?.(latest.current);
+    if (e.type === 'pointercancel') return;
+    // The figure settles where it was put down (on screen everywhere, a tick where vibration is allowed).
+    feel('commit', svgRef.current);
+    onSettle?.(latest.current);
   };
 
   const onKeyDown = (joint: number) => (e: React.KeyboardEvent) => {

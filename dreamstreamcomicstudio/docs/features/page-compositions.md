@@ -454,7 +454,9 @@ inside a frame is an inset); a line across a frame splits it; a scribble removes
 Edges drawn nearly level become one edge, a side is never under `frameMin`, a page never holds more than nine, and the
 frames read in the page's order (right to left on a right-to-left book; `readingOrderOf`). Undo takes back a stroke;
 Start over starts from a blank page; Esc or × leaves the sketch with the layout as it was. One finger, a pen or the
-mouse draws; once a pen is seen fingers don't; a second finger cancels the stroke.
+mouse draws; once a pen is seen fingers don't; a second finger cancels the stroke. fn-feel (comic-studio-motion.md): a
+stroke that made, split or removed a frame snaps; one the sketch couldn't read, and a layout it refuses, nudge (refuse);
+Use this layout settles the page (commit).
 
 **Every panel keeps its own frame.** `framesFromSketch` says which of the page's frames each sketch frame keeps
 (`SketchFrame.from`): a frame left alone, a box drawn over a frame (over several, the first), and the first half of a
@@ -480,7 +482,8 @@ Tests: `shared/comic/direct/sketch/sketch.test.ts` (at least 95% of synthetic bo
 right; a 2 × 2 grid snapped to margins and gutters; split, delete, frameMin, the cap, right to left; 95% of 200 synthetic
 rough layouts drawn as meant; the edit's exact Undo, the count rule, "Same as page 2"; a scribble over panel 2 of 4
 removes it and panels 3 and 4 stay in their own frames, a split puts the new panel right after its panel, a redrawn
-frame keeps its panel, taking out and adding at once) and the Draw it case in `layout/direct/PoseFigure.test.tsx`.
+frame keeps its panel, taking out and adding at once) and the Draw it cases (the edit, and its moments) in
+`layout/direct/PoseFigure.test.tsx`.
 
 ## 13. Gallery and QA
 

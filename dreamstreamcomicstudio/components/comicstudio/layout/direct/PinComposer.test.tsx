@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities';
+import { DRAWINGS_OFF } from '../../../../shared/comic/direct/pins';
 import { panelFixJobs } from '../../../../shared/comic/panelFix';
 import { estimateDocJobs } from '../../../../shared/comic/plan';
 import { resetUsageStatus, showUsagePrices } from '../../conversation/testing/fixtures';
@@ -20,7 +21,7 @@ import { PinComposer } from './PinComposer';
 import { pinsDemoDoc, PinGallery } from './PinGallery';
 import { RedrawTray } from './RedrawTray';
 import { SketchPad } from './SketchPad';
-import { ChangeCard } from './ChangeCard';
+import { ChangeCard, takeUndoLabels } from './ChangeCard';
 import scene from '../../../../qa/app/scenes/pins';
 
 vi.mock('../../../chat/DictationButton', () => ({
@@ -319,6 +320,19 @@ describe('PinComposer', () => {
     expect((screen.getByTestId('pin-words') as HTMLInputElement).value).toBe('Make it bigger');
   });
 
+  it('out of credit: only a young creator is told to ask a grown-up, never an adult on a kids book', async () => {
+    const broke = async () => ({ ok: false, aborted: false, retryable: false, gated: false, code: 'BILLING_DENIED', error: 'Not enough credit.' });
+    const adult = composer(pinsDemoDoc('one', { kids: true }), { kid: true }, { act: vi.fn(broke) });
+    fireEvent.click(screen.getByTestId('pin-redraw'));
+    expect(await screen.findByText('Not enough left for this redraw. The chat says how to go on.')).toBeTruthy();
+    expect(screen.queryByText(/Ask a grown-up/)).toBeNull();
+    expect(adult.onClose).not.toHaveBeenCalled();
+    cleanup();
+    composer(pinsDemoDoc('one', { kids: true }), { kid: true }, { caps: { ...DEFAULT_CAPS, byok: true, youngCreator: true }, act: vi.fn(broke) });
+    fireEvent.click(screen.getByTestId('pin-redraw'));
+    expect(await screen.findByText('Not enough drawing time left. Ask a grown-up for more.')).toBeTruthy();
+  });
+
   it('Draw it shows only where guide pictures are on', () => {
     composer(pinsDemoDoc('one'));
     expect(screen.queryByTestId('pin-draw-it')).toBeNull();
@@ -327,6 +341,17 @@ describe('PinComposer', () => {
     composer(pinsDemoDoc('one'), { drawGuides: true, onDrawIt });
     fireEvent.click(screen.getByTestId('pin-draw-it'));
     expect(onDrawIt).toHaveBeenCalled();
+  });
+
+  it('a pin’s drawing says when it waits (drawings not on for the account) and when it goes with the pin', () => {
+    composer(pinsDemoDoc('guide'));
+    expect(screen.getByTestId('pin-drawing-line').textContent).toBe(`Your drawing waits: ${DRAWINGS_OFF}. Your words go with this pin.`);
+    cleanup();
+    composer(pinsDemoDoc('guide'), { drawGuides: true, onDrawIt: vi.fn() });
+    expect(screen.getByTestId('pin-drawing-line').textContent).toBe('Your drawing goes with this pin.');
+    cleanup();
+    composer(pinsDemoDoc('one'));
+    expect(screen.queryByTestId('pin-drawing-line')).toBeNull();
   });
 
   it('Esc saves the words and closes; remove takes the pin away (one Undo)', async () => {
@@ -486,5 +511,40 @@ describe('the Change card after a pinned fix', () => {
     expect(screen.getByTestId('change-guides-dropped').textContent).toMatch(/^Your drawing for a spot couldn’t go with it/);
     expect(screen.queryByTestId('change-again')).toBeNull();
     expect(screen.getByTestId('change-back')).toBeTruthy();
+  });
+
+  it('a doodle that waited (drawings not on) says so; Back to the earlier take is the fix’s own Undo, which brings the pin back', async () => {
+    const doc = pinsDemoDoc('empty');
+    const page = doc.pages[0];
+    const pinned: ComicDoc = {
+      ...doc,
+      pages: [
+        {
+          ...page,
+          render: {
+            ...page.render,
+            asset: { path: 'gallery/direct-page-after.svg', source: 'generated', at: 2, w: 600, h: 900 },
+            parentPath: 'gallery/direct-page.svg',
+            origin: 'edit',
+            change: { kind: 'pins', panelIds: ['pn_direct_3'], spots: 1, guidesHeld: 1 },
+            history: [page.render.asset!]
+          }
+        }
+      ]
+    };
+    const studio = makeStudio(pinned, { canUndo: true, undoLabel: 'spot fix in panel 3 on page 1', undo: vi.fn() });
+    render(<ChangeCard studio={studio} doc={pinned} page={pinned.pages[0]} byok phone={false} rating="PG-13" />);
+    expect(screen.getByTestId('change-guides-held').textContent).toBe(`Your drawing for a spot waited (${DRAWINGS_OFF}), so that spot was drawn from your words.`);
+    expect(screen.queryByTestId('change-guides-dropped')).toBeNull();
+    fireEvent.click(screen.getByTestId('change-back'));
+    await waitFor(() => expect(studio.undo).toHaveBeenCalledTimes(1));
+    expect(studio.act).not.toHaveBeenCalled();
+    cleanup();
+    // A fix of spots across the page lands under its page label: the same Undo.
+    const across = makeStudio(pinned, { canUndo: true, undoLabel: 'spot fix on page 1', undo: vi.fn() });
+    render(<ChangeCard studio={across} doc={pinned} page={pinned.pages[0]} byok phone={false} rating="PG-13" />);
+    fireEvent.click(screen.getByTestId('change-back'));
+    await waitFor(() => expect(across.undo).toHaveBeenCalledTimes(1));
+    expect(takeUndoLabels(3, 1)).toEqual(['redraw of panel 3 on page 1', 'spot fix in panel 3 on page 1', 'spot fix on page 1']);
   });
 });

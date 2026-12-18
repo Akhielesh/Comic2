@@ -7,7 +7,12 @@
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
-import { findPage, type AssetRef, type ComicDoc, type GuideRef, type PagePin, type PanelCuts, type QcReport } from '../../../../shared/comic/doc.js';
+import { findPage, pageSpecHash, type AssetRef, type ComicDoc, type GuideRef, type PagePin, type PanelCuts, type QcReport } from '../../../../shared/comic/doc.js';
+import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
+import { partsOf } from '../../../../shared/comic/parts.js';
+import { staleReasons } from '../../../../shared/comic/anchors.js';
+import { orphanGuides } from '../../../../shared/comic/direct/pins.js';
+import type { StudioEvent } from '../../../../shared/comic/events.js';
 import { panelFixJobs } from '../../../../shared/comic/panelFix.js';
 import { estimateDocJobs } from '../../../../shared/comic/plan.js';
 import { buildSpotsSvg, decodeImageDataUrl, outlineSpotsDataUrl } from '../assets.js';
@@ -143,19 +148,69 @@ describe('a pinned fix end to end', () => {
     const page = findPage(session.doc, 'pg_1')!;
     expect(page.render.change).toEqual({ kind: 'pins', panelIds: ['pn_1_2'], spots: 1, guidesSent: 1 });
     expect(page.pins).toBeUndefined();
-    expect(page.guides).toBeUndefined();
+    // The doodle stays on the page, pointed at by nothing, for the take's own Undo (the next doodle replaces it).
+    expect(page.guides).toEqual([GUIDE]);
+    expect(orphanGuides(page)).toEqual([GUIDE]);
     // The longer page check, which also looks for guide marks left in the art.
     expect(analyzePageRender).toHaveBeenCalledWith(expect.objectContaining({ guided: true, qcV2: expect.anything() }));
   });
 
-  it('without COMIC_DRAW_GUIDES the pin and its words still go; the doodle waits', async () => {
+  it('without COMIC_DRAW_GUIDES the pin and its words still go; the doodle waits, and the version says so', async () => {
     const { session, ctx } = await setup({ ...DEFAULT_CAPS, admin: false, drawGuides: false });
     const started = await startAction(ctx, fix, { confirmed: true });
     await started.done;
     const labels = ctx.imagesFake.calls[0].references.map((r) => r.label);
     expect(labels).toContain('SAME PAGE — SPOTS TO CHANGE, NUMBERED');
     expect(labels.some((l) => l.startsWith('SKETCH GUIDE'))).toBe(false);
-    expect(findPage(session.doc, 'pg_1')!.render.change).toEqual({ kind: 'pins', panelIds: ['pn_1_2'], spots: 1 });
+    // The Change card reads guidesHeld: "Your drawing for a spot waited (drawings aren't on for your account yet)…".
+    expect(findPage(session.doc, 'pg_1')!.render.change).toEqual({ kind: 'pins', panelIds: ['pn_1_2'], spots: 1, guidesHeld: 1 });
+  });
+
+  it('Back to the earlier take brings the pins back with their words and doodle, through the client’s own patch', async () => {
+    const { session, ctx } = await setup();
+    await (await startAction(ctx, fix, { confirmed: true })).done;
+    const landed = ctx.events.filter((e): e is Extract<StudioEvent, { type: 'ops' }> => e.type === 'ops' && !!e.undo).at(-1)!;
+    expect(landed.undo).toMatchObject({ label: 'spot fix in panel 2 on page 1' });
+    const { forward, inverse } = landed.undo as { forward: DocOp[]; inverse: DocOp[] };
+    // Only ops a client may send: the drawing switch and the pins (a page's doodles are never a client op).
+    expect(forward.map((op) => op.op)).toEqual(['render_use', 'page']);
+    expect(inverse.map((op) => op.op)).toEqual(['page', 'render_use']);
+    // Undo, as the client patches it (the server's sanitizer keeps the pin's doodle: it is still on the page).
+    const undone = applyOps(session.doc, sanitizePatchOps(session.doc, inverse));
+    const page = findPage(undone, 'pg_1')!;
+    expect(page.render.asset!.path).toBe(own('p1'));
+    expect(page.pins).toEqual([PIN]);
+    expect(page.guides).toEqual([GUIDE]);
+    expect(orphanGuides(page)).toEqual([]);
+    // Redo takes the pins away again with the new take.
+    const redone = applyOps(undone, sanitizePatchOps(undone, forward));
+    expect(findPage(redone, 'pg_1')!.pins).toBeUndefined();
+  });
+
+  it('a pinned page edit pastes back its spots only: a panel’s change still waiting in the plan stays in the tray', async () => {
+    const doc = pinnedDoc();
+    const page = doc.pages[0];
+    page.pins = [
+      { id: 'pin_1', x: 0.5, y: 0.25, r: 0.05, text: 'add a kite in the sky', panelId: 'pn_1_1', at: 1 },
+      { id: 'pin_3', x: 0.75, y: 0.75, r: 0.05, text: 'make the cart red', panelId: 'pn_1_3', at: 1 }
+    ];
+    delete page.guides;
+    page.render = { ...page.render, parts: partsOf(doc, page), specHash: pageSpecHash(doc, page) };
+    // Panel 2's camera changes after the drawing: the tray shows "Redraw panel 2".
+    const changed = applyOps(doc, [{ op: 'panel', pageId: 'pg_1', id: 'pn_1_2', patch: { shot: 'extreme_close_up', userSet: { camera: true } } }]);
+    expect(staleReasons(changed, findPage(changed, 'pg_1')!).map((r) => r.text)).toEqual(['Panel 2: the shot']);
+    const session = newSession(changed);
+    const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, admin: true, drawGuides: true } });
+    ctx.assetsFake.generatedSize = { w: W, h: H };
+    ctx.assetsFake.files.set(own('p1'), await solid(W, H, [20, 80, 140]));
+    ctx.imagesFake.behave = async () => ({ dataUrl: await solid(200, 300, [210, 110, 40]) });
+    const edit = { type: 'edit_page' as const, pageId: 'pg_1', instruction: 'Change only the numbered spots. Keep everything else exactly as drawn.', region: { x: 0.2, y: 0.05, w: 0.75, h: 0.9 }, pins: ['pin_1', 'pin_3'] };
+    await (await startAction(ctx, edit, { confirmed: true })).done;
+    const after = findPage(session.doc, 'pg_1')!;
+    expect(after.render.change).toMatchObject({ kind: 'pins', spots: 2 });
+    expect(after.pins).toBeUndefined();
+    // The edit drew the spots, not panel 2's new camera: that change still waits.
+    expect(staleReasons(session.doc, after).map((r) => r.text)).toEqual(['Panel 2: the shot']);
   });
 
   it('a fix without pins is unchanged (no spots, no guide rule, no record)', async () => {
