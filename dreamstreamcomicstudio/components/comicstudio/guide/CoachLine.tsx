@@ -230,7 +230,7 @@ export function CoachLine({ step, sentence, tip, voice, phone, short, reducedMot
             if (held) handFocusToMain();
           }}
           aria-label="Skip the first-comic coach"
-          className={cn('inline-flex h-8 shrink-0 items-center rounded-[var(--ds-radius-control)] px-2 text-[12.5px] font-medium hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] coarse:h-11', MUTED, FOCUS_RING)}
+          className={cn('inline-flex h-8 shrink-0 items-center justify-center rounded-[var(--ds-radius-control)] px-2 text-[12.5px] font-medium hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] coarse:h-11 coarse:min-w-11', MUTED, FOCUS_RING)}
         >
           Skip
         </button>

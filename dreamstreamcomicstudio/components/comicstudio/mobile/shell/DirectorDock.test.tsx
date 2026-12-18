@@ -85,6 +85,10 @@ describe('DirectorDock states', () => {
     const { dock, button } = renderDock(studio);
     expect(dock).toHaveAttribute('data-dock-state', 'working');
     expect(within(dock).getByText('Drawing page 3…')).toBeInTheDocument();
+    // The line names the button, and sits beside it rather than inside it: a long line is clipped to the row as a
+    // read-out of the conversation, never as a cut control label (clean-and-smooth.md C6).
+    expect(button).toHaveAccessibleName('Drawing page 3…');
+    expect(button.contains(dock.querySelector('[data-dock-line]'))).toBe(false);
     expect(dock.querySelector('[data-dock-clock]')).toHaveTextContent(/· 0:4\d/);
     // The clock is beside the button, never in its name (it would change every second).
     expect(button).not.toHaveAccessibleName(/0:4/);
@@ -98,7 +102,8 @@ describe('DirectorDock states', () => {
     const doc = makeSampleDoc({ gate: openGate(), conversation: [say('m1', 'Drawing page 2 costs ≈2% of your usage.', { cards: [{ type: 'gate', id: 'c1', gateId: 'gate_1' }] })] });
     const { dock, button } = renderDock(makeFakeStudio({ doc }));
     expect(dock).toHaveAttribute('data-dock-state', 'held');
-    expect(button).toHaveTextContent(DOCK_HELD_LINE);
+    expect(dock.querySelector('[data-dock-line]')).toHaveTextContent(DOCK_HELD_LINE);
+    expect(button).toHaveAccessibleName(DOCK_HELD_LINE);
     expect(dock.textContent).not.toMatch(MONEY);
     expect(dock.querySelector('[data-slot="live-dot"]')).toBeNull();
     // Ink only: no accent, hue, spark or status ink anywhere in the dock.

@@ -64,12 +64,12 @@ const AnchoredFrame: React.FC = () => {
   return (
     <Frame caption="From 768 px: the tip points at its control" id="anchored">
       <div className="flex h-12 items-center justify-end gap-1.5 border-b border-[var(--ds-hairline-soft)] px-3">
-        {/* Header stand-ins: the same attributes the studio header's Read and Share carry. */}
-        <button type="button" data-action="read" className={cn('inline-flex h-9 items-center gap-1.5 rounded-[var(--ds-radius-control)] px-2.5 text-[13px] hover:bg-[var(--ds-hover)]', FOCUS_RING)}>
+        {/* Header stand-ins: the same attributes the studio header's Read and Share carry, and its 44 px touch targets. */}
+        <button type="button" data-action="read" className={cn('inline-flex h-9 items-center gap-1.5 rounded-[var(--ds-radius-control)] px-2.5 text-[13px] hover:bg-[var(--ds-hover)] coarse:h-11', FOCUS_RING)}>
           <BookOpen className="h-3.5 w-3.5" aria-hidden />
           Read
         </button>
-        <button type="button" data-coach-anchor="share" aria-label="Share" className={cn('grid h-9 w-9 place-items-center rounded-[var(--ds-radius-control)] hover:bg-[var(--ds-hover)]', FOCUS_RING)}>
+        <button type="button" data-coach-anchor="share" aria-label="Share" className={cn('grid h-9 w-9 place-items-center rounded-[var(--ds-radius-control)] hover:bg-[var(--ds-hover)] coarse:h-11 coarse:w-11', FOCUS_RING)}>
           <Share2 className="h-4 w-4" aria-hidden />
         </button>
       </div>

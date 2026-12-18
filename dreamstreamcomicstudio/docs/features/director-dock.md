@@ -41,6 +41,11 @@ One line, first match wins (`dockViewOf`):
 
 - **The live line is one rule.** `activityLineLabel` is what the chat's ActivityLine and the dock both say, so the two
   never disagree.
+- **One line, clipped as a read-out.** A line longer than the row ends in an ellipsis. It is a read-out of the
+  conversation, not the button's own label: it sits beside the mark, outside the button, and names the button through
+  `aria-labelledby` (with "N notes up next" when notes wait), so a screen reader and voice control get the whole line,
+  and the whole words are one tap away in the sheet. That keeps the dock's controls at zero cut labels
+  (`clean-and-smooth.md` C6; the `director-dock` scene in the overflow ratchet).
 - **The clock.** While working, the row shows how long the current line has been the line ("· 0:42"), from the step's
   own start time when it has one. A new step, or a new label for it, starts it again. It is a local one-second timer
   that runs only while a step does and the tab is visible (cleared on hide and on unmount); it re-renders the dock and
@@ -64,8 +69,8 @@ One line, first match wins (`dockViewOf`):
 
 ## 3. Gestures
 
-The row is one target: the button's `::after` covers the whole 52 px row; the clock, the count and the chevron let taps
-through. Pure rules in `dockRelease`:
+The row is one target: the button's `::after` covers the whole 52 px row; the line, the clock, the count and the chevron
+let taps through. Pure rules in `dockRelease`:
 
 - **Tap** (or Enter / Space): opens the ask sheet at its half detent.
 - **Swipe up** at least 32 px (`DOCK_SWIPE_PX`), more up than across: opens it too.

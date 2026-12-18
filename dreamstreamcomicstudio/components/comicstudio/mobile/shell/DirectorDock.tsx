@@ -237,6 +237,8 @@ export const DirectorDock: React.FC<DirectorDockProps> = ({ studio, variant, ope
   const clock = useDockClock(variant === 'bar' && view.kind === 'working' ? view.clockKey : undefined, view.since);
   useToastLift(variant === 'bar');
   const hintId = useId();
+  const lineId = useId();
+  const queueId = useId();
   const line = gesture.armed ? DOCK_HOLD_LINE : view.line;
   const queued = view.queued;
   const queuedWords = queued ? `${queued} ${queued === 1 ? 'note' : 'notes'} up next` : '';
@@ -300,22 +302,36 @@ export const DirectorDock: React.FC<DirectorDockProps> = ({ studio, variant, ope
         onClick={onOpen}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-labelledby={queuedWords ? `${lineId} ${queueId}` : lineId}
         aria-describedby={hintId}
         data-armed={gesture.armed || undefined}
         className={cn(
-          // The button's ::after covers the whole row, so the 52 px row is one target; the clock and the count beside it
-          // let taps through (pointer-events: none) and stay out of its name (the clock would change it every second).
-          "flex min-h-11 min-w-0 shrink touch-none select-none items-center gap-2.5 text-start [-webkit-touch-callout:none] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-[-2px] focus-visible:after:outline-[color:var(--ds-focus)]",
+          // The button's ::after covers the whole row, so the 52 px row is one target; the line, the clock and the count
+          // beside it let taps through (pointer-events: none). The clock stays out of its name (it would change it every
+          // second); the line names it (aria-labelledby).
+          "flex min-h-11 shrink-0 touch-none select-none items-center text-start [-webkit-touch-callout:none] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-[-2px] focus-visible:after:outline-[color:var(--ds-focus)]",
           RADIUS_CONTROL
         )}
         {...gesture.handlers}
       >
         <DockMark kind={view.kind} lifted={gesture.armed} size="bar" />
-        <span className="min-w-0 truncate text-[13.5px] leading-snug text-[var(--ds-ink)]" data-dock-line>
-          {line}
-        </span>
-        {queuedWords && <span className="sr-only">{`, ${queuedWords}`}</span>}
+        {queuedWords && (
+          <span id={queueId} className="sr-only">
+            {`, ${queuedWords}`}
+          </span>
+        )}
       </button>
+      {/* What the Director is doing, or said last: a read-out of the conversation, clipped to the one line the row has,
+          not the button's own label (that is the whole row; the line names it for a screen reader, and the full words
+          are one tap away in the sheet). Beside the mark, outside the button, like the clock and the count. */}
+      <span
+        id={lineId}
+        aria-hidden
+        className="pointer-events-none ms-0.5 min-w-0 select-none truncate text-[13.5px] leading-snug text-[var(--ds-ink)]"
+        data-dock-line
+      >
+        {line}
+      </span>
       {clock && (
         <span aria-hidden data-dock-clock className={cn('pointer-events-none shrink-0 text-[12px] tabular-nums', MUTED)}>
           · {clock}

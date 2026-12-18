@@ -23,7 +23,11 @@ describe('CoachLine', () => {
     render(<CoachLine step="plan" sentence="Read your plan. Nothing is drawn yet." tip={null} voice="balanced" phone={false} onSkip={onSkip} onDismissTip={() => undefined} />);
     const line = screen.getByRole('region', { name: 'First-comic coach' });
     expect(within(line).getByText('Read your plan. Nothing is drawn yet.')).toBeInTheDocument();
-    fireEvent.click(within(line).getByRole('button', { name: 'Skip the first-comic coach' }));
+    const skip = within(line).getByRole('button', { name: 'Skip the first-comic coach' });
+    // On touch, Skip is a whole 44 × 44 px target: the short word alone is narrower than a fingertip.
+    expect(skip.className).toContain('coarse:h-11');
+    expect(skip.className).toContain('coarse:min-w-11');
+    fireEvent.click(skip);
     expect(onSkip).toHaveBeenCalledTimes(1);
     // It hides while the keyboard is up, like the stage strip.
     expect(line.className).toContain('[html.kb-open_&]:hidden');
