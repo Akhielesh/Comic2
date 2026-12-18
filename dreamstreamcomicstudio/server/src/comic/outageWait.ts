@@ -21,10 +21,24 @@ const READY: ReadonlySet<HealthState> = new Set<HealthState>(['ok', 'unknown']);
 export interface OutageTryOptions {
   /** This request's caps (the spend path reads them). */
   caps?: StudioCaps;
+  /** The spend this request itself asks for: a wait for the same work is the person doing it now, so it stops waiting. */
+  asked?: StudioAction;
   /** Tests: the clock and the health read. */
   now?: () => number;
   health?: (spec: ImageModelSpec, opts: { keys?: StudioKeys }) => Promise<ModelHealth>;
 }
+
+/** A spend without its quote, keys sorted: two asks for the same work compare equal whatever price they carried. */
+const stable = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(stable)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable((v as Record<string, unknown>)[k])]))
+      : v;
+const workKey = (action: StudioAction): string => {
+  const { quotedUsd: _q, ...rest } = action as StudioAction & { quotedUsd?: number };
+  return JSON.stringify(stable(rest));
+};
 
 /** One try at a time per comic: a second request while one runs shares its answer (nothing starts twice). */
 const trying = new WeakMap<object, Promise<number>>();
@@ -63,6 +77,10 @@ async function runTries(ctx: StudioContext, opts: OutageTryOptions): Promise<num
     const action = found.card.blockedAction;
     if (!action || !isGatedSpend(action)) {
       settle('refused', 'There was nothing left to retry.');
+      continue;
+    }
+    if (opts.asked && workKey(opts.asked) === workKey(action)) {
+      settle('stopped');
       continue;
     }
     if (now() - wait.runAt > OUTAGE_WAIT_MAX_MS) {

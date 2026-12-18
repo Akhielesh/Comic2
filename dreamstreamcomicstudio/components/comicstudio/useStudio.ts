@@ -72,7 +72,6 @@ import { applyOps, CLIENT_PATCHABLE_OPS, type DocOp, type StudioAction } from '.
 import {
   STEER_LIMITS,
   STREAM_ATTACH,
-  confirmedAgoOf,
   hasLiveWork,
   HINT_FIXED_MAX,
   type AttachmentTarget,
@@ -108,7 +107,6 @@ import type {
   RefUploadOptions,
   RefUploadResult,
   SendOptions,
-  ActOptions,
   SendOutcome,
   StreamOutcome,
   StudioActOutcome,
@@ -1638,7 +1636,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   }, [abortStreams, guarded, refresh]);
 
   const act = useCallback(
-    async (action: StudioAction, actOpts?: ActOptions): Promise<StudioActOutcome> => {
+    async (action: StudioAction): Promise<StudioActOutcome> => {
       if (!action || typeof action !== 'object') return skippedOutcome();
       if (action.type === 'patch') {
         tapsRef.current += 1;
@@ -1669,11 +1667,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       let gated = false;
       let beforeVersionId: string | undefined;
       try {
-        // A re-sent "wait and retry": the server stamps its messages with the moment the person confirmed it.
-        const confirmedAgoMs = typeof actOpts?.confirmedAt === 'number' ? confirmedAgoOf(Date.now() - actOpts.confirmedAt) : undefined;
         const outcome = await runStream(
           'action',
-          { kind: 'action', action: sent, ...(confirmedAgoMs ? { confirmedAgoMs } : {}) },
+          { kind: 'action', action: sent },
           {
             actionType: action.type,
             onEvent: (event) => {
@@ -1696,18 +1692,20 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   // ── Resync ─────────────────────────────────────────────────────────────────
 
   const streamCount = Object.keys(state.streams).length;
-  const stale = needsRefresh(state);
+  // A resync is due when the comic is stale (a revision gap or a broken stream) and no read is under way. Its read clears
+  // what made it due (or, failing, stops the chase), so it is scheduled again only by a new gap, never by its own answer.
+  const resyncDue = needsRefresh(state) && !state.refreshing && !state.loading;
+  // A gap may be filled by another stream that saw those ops; give it a moment.
+  const resyncDelay = state.hardRefresh || streamCount === 0 ? 0 : GAP_GRACE_MS;
   useEffect(() => {
-    if (!stale || state.refreshing || state.loading) return;
-    // A gap may be filled by another stream that saw those ops; give it a moment.
-    const delay = state.hardRefresh || streamCount === 0 ? 0 : GAP_GRACE_MS;
+    if (!resyncDue) return undefined;
     const timer = setTimeout(() => {
       const s = stateRef.current;
       // The one catch-up (RES-1): never while hidden (the return reads), quiet while the backend wakes.
       if (needsRefresh(s) && !s.refreshing) void catchUp();
-    }, delay);
+    }, resyncDelay);
     return () => clearTimeout(timer);
-  }, [stale, state.refreshing, state.loading, state.hardRefresh, streamCount, catchUp]);
+  }, [resyncDue, resyncDelay, catchUp]);
 
   const rendering = renderingCount(state.doc);
   // Coming back (RES-1): the resume coordinator (services/resume.ts) hears the page wake once, however many events the

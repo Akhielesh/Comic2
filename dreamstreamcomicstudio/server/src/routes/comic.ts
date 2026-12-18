@@ -1797,7 +1797,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       // reliability.md § Outages): a "Wait and retry" waiting on it is tried first, after one health read; its run is this
       // request's like any it starts. A quick free edit never waits on one. Arming a wait tries it right after (below).
       const triesWaits = isCostlyRequest(request) && hasWaitingOutage(session.doc);
-      if (triesWaits) await tryOutageWaits(turnCtx, turnCtx.caps ? { caps: turnCtx.caps } : {});
+      if (triesWaits) {
+        await tryOutageWaits(turnCtx, { ...(turnCtx.caps ? { caps: turnCtx.caps } : {}), ...(request.kind === 'action' ? { asked: request.action } : {}) });
+      }
       try {
         if (request.kind === 'message') {
           try {

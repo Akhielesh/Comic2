@@ -116,6 +116,9 @@ export const latestOutageCard = (doc: ComicDoc | null | undefined, modelId?: str
   return undefined;
 };
 
+/** The options an armed (or already started) "Wait and retry" hides: re-sending the same work now would run it twice. */
+export const hiddenWhileWaiting = (kind: string): boolean => kind === 'wait_and_retry' || kind === 'other_route';
+
 /** Well-formed options only (a card from an older or newer server never renders a broken button). */
 export const cleanOptions = (options: readonly unknown[] | undefined): OutageOption[] =>
   (options || []).map((o) => normalizeOutageOption(o)).filter((o): o is OutageOption => !!o);

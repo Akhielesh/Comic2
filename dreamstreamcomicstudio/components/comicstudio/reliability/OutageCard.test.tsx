@@ -1,8 +1,8 @@
 // The `model_outage` card (reliability.md §3/§5; models.md §3.6 G/H): a calm card with who/what, a money claim
 // only when it is known (preflight: nothing ran; mid-run: only when the provider reported $0), a live status line
 // with source and time, and real options. Switching only opens the picker (its confirm says consistency can be
-// affected); "wait and retry" re-sends the blocked action once when the model reads ok — never on unsteady or
-// "no data", and it keeps checking while it waits.
+// affected); "Wait and retry" asks the server to start the blocked action once, by itself, on the next request for the
+// comic that finds the model back (dr-resume): the wait is on the card, nothing polls, and Check now reads on a tap.
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,10 +13,8 @@ import { CardRenderer } from '../conversation/cards/CardRenderer';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
 import { registeredCard } from '../features';
 import { OutageCard } from './OutageCard';
-import { __resetRetries, getRetry } from './retryIntents';
 import { __resetStatusStore, __setStatusFetcherForTests } from './statusStore';
 import type { OutageCardFacts } from './options';
-import { STATUS_POLL_MAX_MS, STATUS_POLL_MS } from './useModelStatus';
 
 const NB21 = 'nano-banana-2.1';
 const OR_MODEL = 'google/gemini-nano-banana-2.1';
@@ -94,7 +92,6 @@ beforeEach(() => {
   answer = null;
   fetcher.mockClear();
   __resetStatusStore();
-  __resetRetries();
   __setStatusFetcherForTests(fetcher);
   showDollarPrices();
 });
@@ -210,32 +207,43 @@ describe('OutageCard', () => {
     expect(studio.act).not.toHaveBeenCalled();
   });
 
-  it('wait and retry: says it only runs while the page is open, can be cancelled, and re-sends the action once when the model is back', async () => {
-    const { studio } = await renderCard();
+  it('Wait and retry asks the server once (free), and the card reads the wait it keeps: waiting, Don’t retry, started', async () => {
+    const { studio, rerender } = await renderCard();
     fireEvent.click(screen.getByRole('button', { name: /Wait and retry automatically/ }));
-    expect(getRetry('card_out_1')?.state).toBe('waiting');
+    await flush();
+    expect(studio.act).toHaveBeenCalledTimes(1);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'outage_wait', cardId: 'card_out_1' });
+    // The server stamps the wait on the card; every tab renders it from the doc.
+    const runAt = Date.now();
+    rerender(<CardRenderer card={outage({ wait: { state: 'waiting', runAt } })} studio={studio} message={msg} />);
     const live = screen.getAllByRole('status').find((n) => n.getAttribute('aria-live') === 'polite')!;
     expect(live).toHaveTextContent(
-      "Waiting for Nano Banana 2.1. The style tests will start once, automatically, when it's working again — only while this page stays open. If you close it, nothing runs later."
+      "Waiting for Nano Banana 2.1. The style tests will start once, by itself, the next time you open or use this comic after it's back. You can close this page."
     );
-    // The wait option is not offered twice.
+    expect(screen.getByText(/waits up to a day/)).toBeInTheDocument();
+    // Not offered twice, and nothing re-sends the same work while it waits.
     expect(screen.queryByRole('button', { name: /Wait and retry automatically/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Try again now/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: "Don't retry" }));
-    expect(getRetry('card_out_1')).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: /Wait and retry automatically/ }));
-    await flush(STATUS_POLL_MS);
-    expect(studio.act).not.toHaveBeenCalled(); // still down
-    state = 'degraded'; // half-open: one probe may go, but a waiting intent is not spent on it
-    await flush(STATUS_POLL_MS);
-    expect(studio.act).not.toHaveBeenCalled();
-    expect(screen.getByText('Nano Banana 2.1 is unsteady')).toBeInTheDocument();
-    state = 'ok';
-    await flush(STATUS_POLL_MS);
-    expect(studio.act).toHaveBeenCalledTimes(1);
-    expect(studio.act).toHaveBeenCalledWith(blocked, { confirmedAt: getRetry('card_out_1')!.armedAt });
-    expect(screen.getByText(/Nano Banana 2.1 answered again at \d\d:\d\d, so the style tests were started once\./)).toBeInTheDocument();
-    await flush(5 * STATUS_POLL_MS);
-    expect(studio.act).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(studio.act).toHaveBeenLastCalledWith({ type: 'outage_wait', cardId: 'card_out_1', stop: true });
+    rerender(<CardRenderer card={outage({ wait: { state: 'started', runAt, at: runAt + 60_000 } })} studio={studio} message={msg} />);
+    expect(screen.getByText(/Nano Banana 2.1 answered again, so the style tests started once at \d\d:\d\d\./)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Ways to continue' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Check now/ })).toBeNull();
+    // Nothing on a clock: a day of fake time makes no request.
+    const calls = fetcher.mock.calls.length;
+    await flush(24 * 60 * 60_000);
+    expect(fetcher.mock.calls.length).toBe(calls);
+  });
+
+  it('a wait that did not start, or ran out, says so and offers the ways out again', async () => {
+    const { studio, rerender } = await renderCard(outage({ wait: { state: 'refused', runAt: 1, at: 2, note: 'It waits for your OK in the chat.' } }));
+    expect(screen.getByText("The style tests didn't start by itself. It waits for your OK in the chat.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Wait and retry automatically/ })).toBeInTheDocument();
+    rerender(<CardRenderer card={outage({ wait: { state: 'expired', runAt: 1, at: 2 } })} studio={studio} message={msg} />);
+    expect(screen.getByText("Stopped waiting after a day, so the style tests didn't start. You can try again below.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Wait and retry automatically/ })).toBeInTheDocument();
   });
 
   it('when the model is fine again it says so and offers "Try again now" (no options to pick from)', async () => {
@@ -258,39 +266,22 @@ describe('OutageCard', () => {
     expect(studio.act).toHaveBeenCalledWith(blocked);
   });
 
-  it('a waiting retry keeps checking every minute while there is no live status (or the check fails), and fires once on ok', async () => {
-    state = 'unknown';
-    const { studio } = await renderCard();
-    fireEvent.click(screen.getByRole('button', { name: /Wait and retry automatically/ }));
-    expect(screen.getByText(/checking again every minute while this page is open/)).toBeInTheDocument();
+  it('Check now reads the status once; with a wait armed and the model no longer in trouble it reads the comic once too', async () => {
+    const { studio, rerender } = await renderCard();
     const before = fetcher.mock.calls.length;
-    await flush(STATUS_POLL_MS);
-    expect(fetcher.mock.calls.length).toBe(before + 1); // unknown alone never polls; a waiting retry does
-    fetcher.mockRejectedValueOnce(new Error('offline'));
-    await flush(STATUS_POLL_MS);
-    expect(fetcher.mock.calls.length).toBe(before + 2);
-    expect(studio.act).not.toHaveBeenCalled();
-    state = 'ok';
-    await flush(STATUS_POLL_MS);
-    expect(studio.act).toHaveBeenCalledTimes(1);
-    const calls = fetcher.mock.calls.length;
-    await flush(10 * STATUS_POLL_MS);
-    expect(fetcher.mock.calls.length).toBe(calls); // sent: nothing waits, nothing polls
-  });
-
-  it('a waiting retry stops checking after 30 minutes and says so; Check again starts a new window', async () => {
-    state = 'unknown';
-    await renderCard();
-    fireEvent.click(screen.getByRole('button', { name: /Wait and retry automatically/ }));
-    await flush(STATUS_POLL_MAX_MS + STATUS_POLL_MS);
-    expect(screen.getByText(/stopped checking after 30 minutes/)).toBeInTheDocument();
-    const calls = fetcher.mock.calls.length;
-    await flush(10 * STATUS_POLL_MS);
-    expect(fetcher.mock.calls.length).toBe(calls);
-    fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Check now/ }));
     await flush();
-    expect(fetcher.mock.calls.length).toBeGreaterThan(calls);
-    expect(screen.queryByText(/stopped checking after 30 minutes/)).toBeNull();
+    expect(fetcher.mock.calls.length).toBe(before + 1);
+    expect(studio.refresh).not.toHaveBeenCalled(); // nothing waits: no comic read
+    rerender(<CardRenderer card={outage({ wait: { state: 'waiting', runAt: Date.now() } })} studio={studio} message={msg} />);
+    fireEvent.click(screen.getByRole('button', { name: /Check now/ }));
+    await flush();
+    expect(studio.refresh).not.toHaveBeenCalled(); // still paused: the comic read would start nothing
+    state = 'unknown';
+    fireEvent.click(screen.getByRole('button', { name: /Check now/ }));
+    await flush();
+    expect(fetcher.mock.calls.length).toBe(before + 3);
+    expect(studio.refresh).toHaveBeenCalledTimes(1); // the request that lets the server start it
   });
 
   it('a card without a blocked action offers no retry buttons (nothing to re-send)', async () => {

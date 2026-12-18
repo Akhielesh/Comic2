@@ -7,8 +7,9 @@
 // gets worse, or after the model has been fine and fails again). No red: warning tokens, a word next to every
 // colour, aria-live polite, wraps cleanly from 320 px.
 //
-// It also mounts the "wait and retry" runner (useAutoRetry), so an armed retry fires even when its card has
-// scrolled out of the conversation — still once, still only while the page is open and visible.
+// Nothing here polls: the status is read when trouble is first watched, again once per return while it lasts, and on
+// Check now. "Wait and retry" is the card's own (card.wait, kept by the server, which starts it on the next request for
+// the comic that finds the model back), so a closed page loses nothing (dr-resume).
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, PauseCircle, X } from 'lucide-react';
@@ -20,13 +21,13 @@ import { TONE_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
 import type { StudioController } from '../types';
 import { useCostFormat } from '../conversation/cost';
 import { useStudioPrices } from '../usage/useStudioPrices';
-import { cx } from '../conversation/ui';
-import { armRetry } from './retryIntents';
+import { GhostButton, cx } from '../conversation/ui';
+import { RefreshCw } from 'lucide-react';
 import { OptionButton, type OptionHandlers } from './OptionButtons';
 import { clockTime, modelName, sourceLine, troubleReason, whoServes } from './copy';
-import { bannerOptions, latestOutageCard, type SwitchOption } from './options';
+import { bannerOptions, hiddenWhileWaiting, latestOutageCard, type SwitchOption } from './options';
 import { isTrouble } from './statusStore';
-import { useAutoRetry, useModelStatus } from './useModelStatus';
+import { useModelStatus } from './useModelStatus';
 
 /** Banner tier position (mobile/headerSlots.ts HEADER_SLOT_ORDER.statusBanner). */
 export const MODEL_STATUS_BANNER_ORDER = 1000;
@@ -79,7 +80,6 @@ const useIncidentDismiss = () => {
 };
 
 export const ModelStatusBanner: React.FC<{ studio: StudioController; compact: boolean }> = ({ studio, compact }) => {
-  useAutoRetry(studio);
   const doc = studio.doc;
   const cost = useCostFormat(studio);
   const watchedKey = watchedModelIds(doc).join(',');
@@ -119,11 +119,14 @@ export const ModelStatusBanner: React.FC<{ studio: StudioController; compact: bo
     const reason = troubleReason(worst);
     const since = clockTime(status.since[id], now);
     const down = worst.state === 'down';
-    const { options } = bannerOptions({ doc, modelId: id, caps: studio.caps, health: { ...candidates.byId }, ...(prices ? { prices } : {}) });
+    const waiting = card?.wait?.state === 'waiting';
+    const options = bannerOptions({ doc, modelId: id, caps: studio.caps, health: { ...candidates.byId }, ...(prices ? { prices } : {}) }).options.filter(
+      (o) => !(waiting && hiddenWhileWaiting(o.kind)) && !(card?.wait?.state === 'started' && hiddenWhileWaiting(o.kind))
+    );
     const action = card?.blockedAction;
     const handlers: OptionHandlers = {
       blockedAction: action,
-      onWait: action && card ? () => armRetry(card.id, card.modelId, action) : undefined,
+      onWait: action && card ? () => void studio.act({ type: 'outage_wait', cardId: card.id }) : undefined,
       onRetryNow: action ? () => void studio.act(action) : undefined,
       onSwitch: (option: SwitchOption) => studio.runClientAction({ type: 'open_model_picker', suggest: option.modelId })
     };
@@ -147,15 +150,16 @@ export const ModelStatusBanner: React.FC<{ studio: StudioController; compact: bo
               {since ? `Seen since ${since} · ` : ''}
               {sourceLine(worst, now)}
             </span>
-            {!compact && status.watching && <span className="text-[var(--ds-muted)]"> · checking every minute while this page is open</span>}
+            {waiting && <span className="text-[var(--ds-muted)]"> · Waiting to retry once it&apos;s back</span>}
           </p>
-          {options.length > 0 && (
-            <div className="flex min-w-0 max-w-full flex-wrap gap-1.5" role="group" aria-label={`Ways to continue without ${name}`}>
-              {options.map((option, i) => (
-                <OptionButton key={`${option.kind}-${i}`} option={option} cost={cost} handlers={handlers} compact />
-              ))}
-            </div>
-          )}
+          <div className="flex min-w-0 max-w-full flex-wrap gap-1.5" role="group" aria-label={`Ways to continue without ${name}`}>
+            {options.map((option, i) => (
+              <OptionButton key={`${option.kind}-${i}`} option={option} cost={cost} handlers={handlers} compact />
+            ))}
+            <GhostButton size="sm" busy={status.checking} keepFocusWhileBusy onClick={() => void status.refresh()} className="min-h-9 max-w-full coarse:min-h-11" data-action="check-now">
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Check now
+            </GhostButton>
+          </div>
           <button
             type="button"
             onClick={() => update({ ...dismissed, [id]: worst.state })}

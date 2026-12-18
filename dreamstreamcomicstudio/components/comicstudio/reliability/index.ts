@@ -2,11 +2,11 @@
 // ../features.ts:
 //   - card `model_outage`: the calm outage card with real options (OutageCard);
 //   - header slot `model-status` at the banner tier (order 1000): one calm line under the studio header while
-//     the comic's model is unsteady or paused (ModelStatusBanner; renders an empty live region otherwise). It
-//     also runs armed "wait and retry" intents;
+//     the comic's model is unsteady or paused (ModelStatusBanner; renders an empty live region otherwise), with
+//     Check now;
 //   - admin section `provider-status`: live ModelHealth for every registry model + this server's breaker
 //     events (code-split; the server re-checks requireAdmin).
-// Nothing here polls while every model is ok (useModelStatus).
+// Nothing here polls (useModelStatus): a read when trouble is watched, once per return while it lasts, and Check now.
 //
 // Exports for other packages: ModelHealthDot (picker / insights rows), useModelStatus, QuietFailedState +
 // isProviderPause (failed tiles), the status API and the option labels.
@@ -46,7 +46,7 @@ export { ModelStatusBanner, MODEL_STATUS_BANNER_ORDER, watchedModelIds } from '.
 export { OutageCard } from './OutageCard';
 export { QuietFailedState, isProviderPause, quietCaption } from './QuietFailedState';
 export type { QuietFailedStateProps, FailedRenderLike } from './QuietFailedState';
-export { useModelStatus, useAutoRetry, isBack, STATUS_POLL_MS, STATUS_POLL_MAX_MS } from './useModelStatus';
+export { useModelStatus, isBack } from './useModelStatus';
 export type { ModelStatusView, ModelStatusOptions } from './useModelStatus';
 export { fetchModelStatus, fetchProviderStatusReport, asModelHealth, MODEL_STATUS_PATH } from './statusApi';
 export { optionText } from './OptionButtons';

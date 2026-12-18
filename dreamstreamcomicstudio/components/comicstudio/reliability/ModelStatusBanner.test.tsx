@@ -3,7 +3,7 @@
 // options with real prices, dismissable per
 // incident, aria-live polite, no red, 360 px safe; nothing at all (and no polling) while every model is fine.
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveStudioCaps } from '../../../shared/comic/capabilities';
 import type { ComicDoc, Msg } from '../../../shared/comic/doc';
@@ -15,9 +15,7 @@ import { registeredHeaderSlots } from '../features';
 import { HEADER_BANNER_MIN_ORDER } from '../mobile/headerSlots';
 import { MODEL_STATUS_BANNER_ORDER, ModelStatusBanner, watchedModelIds } from './ModelStatusBanner';
 import { registryPriceBook } from './options';
-import { __resetRetries, getRetry } from './retryIntents';
-import { __resetStatusStore, __setStatusFetcherForTests } from './statusStore';
-import { STATUS_POLL_MS } from './useModelStatus';
+import { __resetStatusStore, __setStatusFetcherForTests, loadStatus } from './statusStore';
 
 const NB21 = 'nano-banana-2.1';
 const PRO = 'nano-banana-pro';
@@ -51,7 +49,6 @@ beforeEach(() => {
   fetcher.mockReset();
   fetcher.mockImplementation(answerFromStates);
   __resetStatusStore();
-  __resetRetries();
   __setStatusFetcherForTests(fetcher);
   sessionStorage.clear();
   showDollarPrices();
@@ -69,6 +66,12 @@ const flush = async (ms = 0) => {
   });
 };
 
+/** A fresh status read (a return, or Check now), as any watcher would make it. */
+const reread = async () => {
+  await act(async () => {
+    await loadStatus([NB21], { maxAgeMs: 0 });
+  });
+};
 const studioWith = (doc: ComicDoc = makeSampleDoc()) => makeFakeStudio({ doc, caps: paidCaps });
 
 const renderBanner = async (studio = studioWith(), compact = false) => {
@@ -93,7 +96,7 @@ describe('ModelStatusBanner', () => {
     expect(watchedModelIds(null)).toEqual([]);
   });
 
-  it('says nothing (an empty polite live region) and never polls while the model is fine', async () => {
+  it('says nothing (an empty polite live region) and never asks again on a clock while the model is fine', async () => {
     states = { [NB21]: 'ok' };
     const { container } = await renderBanner();
     const live = screen.getByRole('status');
@@ -116,9 +119,12 @@ describe('ModelStatusBanner', () => {
     expect(screen.getByRole('status')).toContainElement(banner);
     // No card yet: the options are built from the registry (no wait button — there is nothing to retry).
     const group = screen.getByRole('group', { name: /Ways to continue without Nano Banana 2.1/ });
-    const buttons = within(group).getAllByRole('button');
+    const buttons = [...group.querySelectorAll<HTMLElement>('[data-option]')];
     expect(buttons.length).toBeLessThanOrEqual(3);
     expect(buttons.map((b) => b.getAttribute('data-option'))).toEqual(['switch_model', 'switch_model']);
+    // Check now is the only way the banner reads again while it is open (never every minute).
+    expect(within(group).getByRole('button', { name: /Check now/ })).toBeInTheDocument();
+    expect(text).not.toMatch(/every minute/);
     const pro = getImageModel(PRO)!;
     const unit = Math.round(imagePriceUsd(pro, '2K') * PLATFORM_MARKUP * 10000) / 10000;
     expect(buttons[0]).toHaveTextContent(`Try Nano Banana Pro instead· ≈ ${formatUsd(unit)} per image`);
@@ -189,14 +195,19 @@ describe('ModelStatusBanner', () => {
     expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_model_picker', suggest: PRO });
     expect(studio.act).not.toHaveBeenCalled();
     fireEvent.click(within(group).getByRole('button', { name: /Wait and retry automatically/ }));
-    expect(getRetry('card_out_9')?.state).toBe('waiting');
-    // The banner's runner re-sends it once when the model is back.
-    await flush(STATUS_POLL_MS);
-    states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
+    // The wait is the card's: the banner asks the server to keep it (free), and nothing here re-sends the work.
     expect(studio.act).toHaveBeenCalledTimes(1);
-    // Sent as confirmed when the wait was chosen: it never closes a question the Director asked meanwhile.
-    expect(studio.act).toHaveBeenCalledWith(card.blockedAction, { confirmedAt: getRetry('card_out_9')!.armedAt });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'outage_wait', cardId: 'card_out_9' });
+    const waiting = { ...card, wait: { state: 'waiting' as const, runAt: Date.now() } };
+    const studio2 = studioWith({ ...doc, conversation: [{ ...message, cards: [waiting] }] });
+    cleanup();
+    const { container } = await renderBanner(studio2);
+    expect(container.textContent).toContain("Waiting to retry once it's back");
+    const options = [...screen.getByRole('group', { name: /Ways to continue/ }).querySelectorAll('[data-option]')].map((n) => n.getAttribute('data-option'));
+    expect(options).toEqual(['add_key', 'switch_model']); // no second wait, no re-send of the same work
+    states = { [NB21]: 'ok' };
+    await flush(24 * 60 * 60_000);
+    expect(studio2.act).not.toHaveBeenCalled();
   });
 
   it('dismiss hides this incident; it returns when the trouble gets worse, and after a recovery', async () => {
@@ -205,21 +216,21 @@ describe('ModelStatusBanner', () => {
     expect(container.querySelector('[data-model-status-banner="degraded"]')?.textContent).toContain('Nano Banana 2.1 is unsteady');
     fireEvent.click(screen.getByRole('button', { name: 'Hide the Nano Banana 2.1 status notice' }));
     expect(container.querySelector('[data-model-status-banner]')).toBeNull();
-    await flush(STATUS_POLL_MS);
+    await reread();
     expect(container.querySelector('[data-model-status-banner]')).toBeNull(); // same incident stays hidden
     states = { [NB21]: 'down' };
-    await flush(STATUS_POLL_MS);
+    await reread();
     expect(container.querySelector('[data-model-status-banner="down"]')).not.toBeNull(); // worse → shown again
     fireEvent.click(screen.getByRole('button', { name: 'Hide the Nano Banana 2.1 status notice' }));
     expect(container.querySelector('[data-model-status-banner]')).toBeNull();
     expect(JSON.parse(sessionStorage.getItem('comicstudio.modelStatus.dismissed') || '{}')).toEqual({ [NB21]: 'down' });
     states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
+    await reread();
     // The incident ended: its dismissal is forgotten…
     expect(sessionStorage.getItem('comicstudio.modelStatus.dismissed')).toBeNull();
     // …so a new incident, found by the next status read (here: the studio opened again a minute later), shows.
     states = { [NB21]: 'down' };
-    await flush(STATUS_POLL_MS);
+    await reread();
     const { container: again } = await renderBanner();
     expect(again.querySelector('[data-model-status-banner="down"]')).not.toBeNull();
   });

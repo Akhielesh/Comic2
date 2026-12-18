@@ -228,4 +228,14 @@ describe('trying a waiting wait (the next request for the comic)', () => {
     expect(await tryOutageWaits(restricted, { caps: PAID_CAPS })).toBe(0);
     expect(outageOf(session.doc).wait!.state).toBe('waiting');
   });
+
+  it('the person asking for the same work now stops the wait (it never runs twice)', async () => {
+    const { session, ctx, health, card } = await pausedComic();
+    await startAction(ctx, { type: 'outage_wait', cardId: card.id }, UI);
+    health.forceRoute('openrouter', ROUTE_MODEL, 'ok');
+    const asked = { ...card.blockedAction!, quotedUsd: 9 } as never;
+    expect(await tryOutageWaits(ctx, { caps: PAID_CAPS, asked })).toBe(0);
+    expect(outageOf(session.doc).wait!.state).toBe('stopped');
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+  });
 });
