@@ -121,6 +121,18 @@ describe('holds and Send now', () => {
     expect(run(s, { type: 'queue_express', id: 'missing' })).toBe(s);
   });
 
+  it('express with keepHold (Send now offline) keeps a Stop or reload hold on the rest, never a BUSY one', () => {
+    for (const held of ['stopped', 'restored'] as const) {
+      const s = run(loaded(), { type: 'queue_add', note: note('a') }, { type: 'queue_add', note: note('b') }, { type: 'queue_hold', held }, { type: 'queue_express', id: 'b', keepHold: true });
+      expect(queueOf(s)).toMatchObject({ express: 'b', held });
+      expect(queueOf(s).notes.map((n) => n.id)).toEqual(['b', 'a']);
+      // Once that note goes, the hold stays on the rest (queue_take).
+      expect(queueOf(run(s, { type: 'queue_take', ids: ['b'] }))).toMatchObject({ express: null, held, notes: [note('a')] });
+    }
+    const busy = run(loaded(), { type: 'queue_add', note: note('a') }, { type: 'queue_hold', held: 'elsewhere' }, { type: 'queue_express', id: 'a', keepHold: true });
+    expect(queueOf(busy).held).toBeNull();
+  });
+
   it('restore brings saved notes back held, and load_start forgets the queue (a project switch)', () => {
     let s = run(loaded(), { type: 'queue_restore', notes: [note('a'), note('b')] });
     expect(queueOf(s)).toMatchObject({ held: 'restored' });

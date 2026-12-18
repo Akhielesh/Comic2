@@ -170,6 +170,7 @@ import {
   QUEUE_LIMITS,
   QUEUE_RETRY_MS,
   readStoredQueue,
+  sendNowAction,
   withoutQueuePrefix,
   writeStoredQueue,
   type DrainRequest,
@@ -1574,13 +1575,29 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const offlineNow = offlineRef.current;
       const drainsNext =
         q.notes.length > 0 && (q.express !== null || q.force || q.held === 'elsewhere' || !holdReason(queueHoldInputOf(s, offlineNow)));
+      // Offline on a free turn with nothing waiting, the message joins Up next only to wait for the network (ag-queue):
+      // online it would have gone at once, so it drains by itself and exactly as typed (`asTyped`, no queue prefix).
+      const asTyped = offlineNow && !locked && !q.notes.length;
       // A message that can wait in Up next: no inline files (photos travel as uploaded inbox paths), no card answer.
       const note: QueuedNote | null =
-        files.length || card ? null : { id: localId('note'), text: clean, ...(inbox.length ? { inboxPaths: inbox } : {}), ...(targets ? { attachmentTargets: targets } : {}), ...(focus ? { focus } : {}), at: Date.now() };
+        files.length || card
+          ? null
+          : {
+              id: localId('note'),
+              text: clean,
+              ...(inbox.length ? { inboxPaths: inbox } : {}),
+              ...(targets ? { attachmentTargets: targets } : {}),
+              ...(focus ? { focus } : {}),
+              ...(asTyped ? { asTyped: true as const } : {}),
+              at: Date.now()
+            };
       // An options-card answer belongs to the question on screen: on a free turn it goes now, even while notes wait to
       // drain. Only a locked turn refuses it (the server would answer BUSY). Offline, a note waits in Up next for the
-      // network (ag-queue) instead of failing; a card answer or inline files go as before (their failure says so).
-      if (locked || (drainsNext && !card) || (offlineNow && note)) {
+      // network (ag-queue) instead of failing; a card answer or inline files go as before (their failure says so), and
+      // so does a message that continues a stopped reply (`resume`) or opens a Simple start (`start`): a note keeps only
+      // words, photos and focus, so those fail into the Try again bubble, which keeps every option.
+      const keepsOptions = o.resume === true || !!start;
+      if (locked || (drainsNext && !card) || (offlineNow && note && !keepsOptions)) {
         if (!note) {
           say({ kind: 'info', text: QUEUE_REFUSAL_COPY[card ? 'card' : 'inline'] });
           return 'refused';
@@ -2355,25 +2372,33 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const s = stateRef.current;
       const note = queueOf(s).notes.find((n) => n.id === id);
       if (!note || !s.base) return 'refused';
+      const steer = depsRef.current.steerStudio ?? DEFAULT_STEER;
+      // The one rule the button's words read too (messageQueue.sendNowAction): "Add to this" exactly when it steers.
+      const action = sendNowAction(note, {
+        offline: offlineRef.current,
+        locked: !!messageInFlightRef.current || isTurnLocked(s),
+        busy: isMessageBusy(s),
+        steer: steerOn(capsRef.current) && !!steer
+      });
       // Offline nothing can go or join the turn, and a steer that fails must not stop the director (D2): the note goes
-      // first, by itself, once the device is back (the drain waits for it).
-      if (offlineRef.current) {
-        dispatch({ type: 'queue_express', id });
+      // first, by itself, once the device is back (the drain waits for it). A Stop or reload hold stays on the rest,
+      // so only this note goes then (as online, where sendQueued's queue_take keeps it).
+      if (action === 'wait_online') {
+        dispatch({ type: 'queue_express', id, keepHold: true });
         say({ kind: 'info', text: OFFLINE_GOES_FIRST_COPY });
         return 'queued';
       }
-      if (!messageInFlightRef.current && !isTurnLocked(s)) {
+      if (action === 'send') {
         sendQueued([note]);
         return 'sent';
       }
-      const steer = depsRef.current.steerStudio ?? DEFAULT_STEER;
-      if (isMessageBusy(s) && steerOn(capsRef.current) && steer && !note.inboxPaths?.length) {
-        // Too long to join the step (the server would answer LIMIT): it goes first, as its own message, when it ends.
-        if (note.text.length > STEER_LIMITS.noteChars) {
-          dispatch({ type: 'queue_express', id });
-          say({ kind: 'info', text: STEER_GOES_NEXT_COPY.LIMIT });
-          return 'queued';
-        }
+      // Too long to join the step (the server would answer LIMIT): it goes first, as its own message, when it ends.
+      if (action === 'next') {
+        dispatch({ type: 'queue_express', id });
+        say({ kind: 'info', text: STEER_GOES_NEXT_COPY.LIMIT });
+        return 'queued';
+      }
+      if (action === 'steer' && steer) {
         const generation = generationRef.current;
         // Until the call answers, the drain leaves this note out (the turn may end before the answer arrives).
         steeringRef.current.add(id);
@@ -2419,7 +2444,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         }
       }
       dispatch({ type: 'queue_express', id });
-      if (isMessageBusy(s)) {
+      if (action === 'stop_then_send') {
         stopForSendNowRef.current = true;
         void cancel();
       }
@@ -2504,6 +2529,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             queueSendingNow: queueState.express,
             queueRetriesLeft: queueState.busyRetries <= QUEUE_LIMITS.busyRetries,
             queueSteers,
+            queueOffline: offline,
             turnLocked,
             editQueued,
             moveQueued,
@@ -2581,6 +2607,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       queueState.express,
       queueState.busyRetries,
       queueSteers,
+      offline,
       turnLocked,
       editQueued,
       moveQueued,

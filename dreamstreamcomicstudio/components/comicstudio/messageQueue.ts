@@ -53,6 +53,12 @@ export interface QueuedNote {
   attachmentTargets?: AttachmentTarget[];
   /** What the creator was looking at when they wrote it (a page, a selection). */
   focus?: StudioFocus;
+  /**
+   * A message typed while no turn ran and nothing waited, that joined Up next only because the device was offline
+   * (ag-queue). Online it would have gone at once, so it drains the same way: by itself and exactly as typed, never
+   * under "(Sent while you were working:)".
+   */
+  asTyped?: true;
   /** When it was queued (ms). */
   at: number;
 }
@@ -164,6 +170,8 @@ export const combinedText = (batch: readonly QueuedNote[]): string => {
   if (!texts.length) return '';
   if (texts.length === 1) {
     if (!texts[0]) return '';
+    // Typed on a free turn while offline: it goes as the message it was (no turn was running while it was written).
+    if (batch[0].asTyped) return texts[0];
     const prefixed = `${QUEUE_PREFIX} ${texts[0]}`;
     return prefixed.length <= QUEUE_PASTE_CHARS ? prefixed : texts[0];
   }
@@ -188,7 +196,8 @@ export const batchesForDrain = (notes: readonly QueuedNote[]): QueuedNote[][] =>
   };
   for (const note of notes) {
     const k = focusKey(note.focus);
-    if (current.length && (k !== key || !fits(current, note))) {
+    // A message typed on a free turn while offline (`asTyped`) goes by itself, as it would have online.
+    if (current.length && (k !== key || note.asTyped || current[0].asTyped || !fits(current, note))) {
       batches.push(current);
       current = [];
     }
@@ -273,6 +282,38 @@ export const holdReason = (input: QueueHoldInput): QueueHold | null => {
   if (input.doc?.gate && input.doc.gate.status === 'open') return 'gate';
   if (openQuestion(input.doc, input.pending)) return 'question';
   return null;
+};
+
+/**
+ * What "Send now" does with a note right now (ag-queue). One rule for the button's words ("Add to this" exactly when it
+ * is 'steer') and for useStudio.sendNow, so they never drift:
+ * - 'wait_online': the device is offline; the note goes first, by itself, once it is back (nothing steers or stops);
+ * - 'send': the turn is free; it goes now;
+ * - 'steer': it joins the Director's running step (steering on, text only, short enough for a step);
+ * - 'next': steering is on but the note is too long for a step (STEER_LIMITS.noteChars): it goes first, as its own
+ *   message, once the step ends; the Director is never stopped for it;
+ * - 'stop_then_send': the Director stops, then it goes (D2: steering off, or a note with photos);
+ * - 'after_plan': a plan_pages run holds the turn (never stopped from here); it goes first once the plan is in.
+ */
+export type SendNowAction = 'wait_online' | 'send' | 'steer' | 'next' | 'stop_then_send' | 'after_plan';
+
+export interface SendNowContext {
+  /** The device says it is offline (components/ds/useOnline.ts reason 'offline'). */
+  offline: boolean;
+  /** A message is in flight or the server's turn lock is (or may be) held. */
+  locked: boolean;
+  /** A director turn is running (a message, not a plan_pages run). */
+  busy: boolean;
+  /** Steering is on and wired (caps.liveAgent.steer and a steer call). */
+  steer: boolean;
+}
+
+export const sendNowAction = (note: Pick<QueuedNote, 'text' | 'inboxPaths'>, ctx: SendNowContext): SendNowAction => {
+  if (ctx.offline) return 'wait_online';
+  if (!ctx.locked) return 'send';
+  // A steer carries text only: a note with photos stops the Director instead.
+  if (ctx.busy && ctx.steer && !note.inboxPaths?.length) return note.text.length > STEER_LIMITS.noteChars ? 'next' : 'steer';
+  return ctx.busy ? 'stop_then_send' : 'after_plan';
 };
 
 /** The one-tap way out of a hold, shown beside its line. */
@@ -361,6 +402,7 @@ export const sanitizeNote = (raw: unknown): QueuedNote | null => {
     ...(inboxPaths ? { inboxPaths } : {}),
     ...(targets && targets.some(Boolean) ? { attachmentTargets: targets } : {}),
     ...(focus ? { focus } : {}),
+    ...(n.asTyped === true ? { asTyped: true as const } : {}),
     at: typeof n.at === 'number' && Number.isFinite(n.at) ? n.at : 0
   };
 };

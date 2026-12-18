@@ -933,6 +933,102 @@ describe('offline (ag-queue): Up next waits for the network instead of draining 
     expect(result.current.queue?.map((n) => n.text)).toEqual(['one']);
   });
 
+  // Review (ag-queue): Send now offline cleared the Stop / reload hold, so once back online the drain sent the other
+  // held notes with no tap. Online, Send now on a free turn sends that one note and the hold stays on the rest.
+  it('after Stop, Send now offline sends only that note once back online: the others keep waiting for a tap', async () => {
+    const { result } = await setup();
+    act(() => void result.current.send('go'));
+    const s1 = lastStream();
+    for (const t of ['one', 'two', 'three']) await act(async () => void (await result.current.send(t)));
+    await act(async () => result.current.cancel());
+    reply(s1, 'Stopped.');
+    await close(s1);
+    expect(result.current.queueHold).toBe('stopped');
+    setOnline(false);
+    expect(result.current.queueOffline).toBe(true);
+    const one = result.current.queue![0].id;
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.sendNow!(one);
+    });
+    expect(outcome).toBe('queued');
+    expect(messages()).toHaveLength(1);
+    setOnline(true);
+    expect(result.current.queueOffline).toBe(false);
+    await waitFor(() => expect(messages()).toHaveLength(2));
+    expect(textOf(lastStream())).toBe(`${QUEUE_PREFIX} one`);
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['two', 'three']);
+    expect(result.current.queueHold).toBe('stopped');
+    // That turn ends: the rest still wait for the person.
+    const s2 = lastStream();
+    reply(s2, 'On it.');
+    await close(s2);
+    await act(async () => undefined);
+    expect(messages()).toHaveLength(2);
+    expect(result.current.queueHold).toBe('stopped');
+  });
+
+  it('notes restored after a reload are never sent by a Send now made offline, beyond the one pressed', async () => {
+    window.sessionStorage.setItem(QUEUE_STORAGE_PREFIX + 'proj_1', JSON.stringify({ v: 1, notes: [{ id: 'r1', text: 'one', at: 1 }, { id: 'r2', text: 'two', at: 2 }] }));
+    const { result } = await setup();
+    await waitFor(() => expect(result.current.queue).toHaveLength(2));
+    expect(result.current.queueHold).toBe('restored');
+    setOnline(false);
+    await act(async () => void (await result.current.sendNow!('r2')));
+    expect(messages()).toHaveLength(0);
+    setOnline(true);
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(textOf(lastStream())).toBe(`${QUEUE_PREFIX} two`);
+    expect(result.current.queue?.map((n) => n.text)).toEqual(['one']);
+    expect(result.current.queueHold).toBe('restored');
+  });
+
+  // Review (ag-queue): a message typed offline on a free turn joined Up next and drained as "(Sent while you were
+  // working:) …" although nothing was running. It goes by itself, exactly as typed, as it would have online.
+  it('a message typed offline on a free turn waits, then goes exactly as typed (no queue prefix), by itself', async () => {
+    const { result } = await setup();
+    setOnline(false);
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.send('draw the rooftop');
+    });
+    expect(outcome).toBe('queued');
+    expect(result.current.queue?.[0]).toMatchObject({ text: 'draw the rooftop', asTyped: true });
+    // A second message typed meanwhile would have waited behind the first online too: it is an ordinary note.
+    await act(async () => void (await result.current.send('and make it rain')));
+    expect(result.current.queue?.[1].asTyped).toBeUndefined();
+    setOnline(true);
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(lastStream().req).toEqual({ kind: 'message', text: 'draw the rooftop' });
+    const s1 = lastStream();
+    reply(s1, 'Drawing it.');
+    await close(s1);
+    await waitFor(() => expect(messages()).toHaveLength(2));
+    expect(textOf(lastStream())).toBe(`${QUEUE_PREFIX} and make it rain`);
+  });
+
+  // Review (ag-queue): a note keeps only words, photos and focus, so "Try again" on a stopped reply (resume) and the
+  // Simple start's first message (start) lost what made them what they were. Offline they go as before: the failure
+  // bubble's Try again keeps every option.
+  it('offline, a message that continues a stopped reply or opens a Simple start is not turned into a note', async () => {
+    const { result } = await setup();
+    setOnline(false);
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.send('Try again', { resume: true });
+    });
+    expect(outcome).toBe('sent');
+    expect(result.current.queue).toEqual([]);
+    expect(lastStream().req).toMatchObject({ kind: 'message', text: 'Try again', resume: true });
+    await close(lastStream());
+    await act(async () => {
+      outcome = await result.current.send('A dragon who is scared of the dark', { start: 'simple' });
+    });
+    expect(outcome).toBe('sent');
+    expect(result.current.queue).toEqual([]);
+    expect(lastStream().req).toMatchObject({ kind: 'message', text: 'A dragon who is scared of the dark', hint: { start: 'simple' } });
+  });
+
   it('the hold input carries the device being offline to every queue site', () => {
     const s = { ...initialStudioState(), queue: { notes: [{ id: 'n1', text: 'x', at: 1 }], held: null, express: null, force: false, busyRetries: 0 } } as StudioState;
     expect(holdReason(queueHoldInputOf(s))).toBeNull();

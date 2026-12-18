@@ -353,6 +353,12 @@ export interface StudioController {
   queueRetriesLeft?: boolean;
   /** "Send now" adds a text note to the director's running step (steering on and wired) instead of stopping it. */
   queueSteers?: boolean;
+  /**
+   * The device says it is offline (ag-queue; components/ds/useOnline.ts reason 'offline', never a sleeping server): Up
+   * next waits for the network and Send now only puts a note first. Read with messageQueue.sendNowAction for the
+   * button's words, the same rule useStudio.sendNow follows.
+   */
+  queueOffline?: boolean;
   /** The server's turn lock is (or may be) held — a director turn, or a plan_pages run: a message now goes to Up next. */
   turnLocked?: boolean;
   /** Replace a queued note's text (an empty edit changes nothing). */
