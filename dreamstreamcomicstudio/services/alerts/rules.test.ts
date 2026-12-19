@@ -25,6 +25,8 @@ interface Page {
   looking: AlertTarget | null;
   prefs: AlertPrefs;
   busy: boolean;
+  /** The iPhone app notifies for comic alerts (bridge v2 `alerts.mute`; bus.ts binds it to appQuiet.ts). */
+  appMuted: boolean;
 }
 let page: Page;
 let toasts: AlertToastSpec[];
@@ -39,7 +41,8 @@ const make = () =>
       focused: () => page.focused,
       lookingAt: (t) => !!page.looking && page.looking.app === t.app && page.looking.id === t.id,
       prefs: () => page.prefs,
-      slotBusy: () => page.busy
+      slotBusy: () => page.busy,
+      held: (d) => page.appMuted && d.target.app === 'comic'
     },
     {
       toast: (spec) => toasts.push(spec),
@@ -54,7 +57,7 @@ const settleChime = () => vi.advanceTimersByTime(ALERT_RULES.coalesceMs);
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(1_760_000_000_000);
-  page = { visible: true, focused: true, looking: null, prefs: { ...DEFAULT_ALERT_PREFS }, busy: false };
+  page = { visible: true, focused: true, looking: null, prefs: { ...DEFAULT_ALERT_PREFS }, busy: false, appMuted: false };
   toasts = [];
   chimes = [];
   badges = [];
@@ -393,5 +396,61 @@ describe('reset (sign-out)', () => {
     rules.returned();
     expect(toasts).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('the iPhone app notifies (bridge v2 alerts.mute)', () => {
+  it('while muted a comic alert makes no chime, no toast and no count, and its key is spent', () => {
+    const rules = make();
+    page.appMuted = true;
+    const muted = draft('drawn');
+    expect(rules.post(muted)).toBe('muted');
+    expect(rules.post(draft('question'))).toBe('muted');
+    settleChime();
+    page.visible = false;
+    page.focused = false;
+    expect(rules.post(draft('failed'))).toBe('muted');
+    settleChime();
+    expect(toasts).toEqual([]);
+    expect(chimes).toEqual([]);
+    expect(badges).toEqual([]);
+    // Unmuted: the same moment is never replayed; a new one chimes and shows again.
+    page.appMuted = false;
+    page.visible = true;
+    page.focused = true;
+    expect(rules.post(muted)).toBe('duplicate');
+    expect(rules.post(draft('reply'))).toBe('shown');
+    settleChime();
+    expect(toasts).toHaveLength(1);
+    expect(chimes).toEqual(['ready']);
+  });
+
+  it('a comic alert that waited while away is not shown on return once the app notifies, nor a held one when the slot frees', () => {
+    const rules = make();
+    page.visible = false;
+    page.focused = false;
+    rules.post(draft('drawn'));
+    page.appMuted = true;
+    page.visible = true;
+    page.focused = true;
+    rules.returned();
+    expect(toasts).toEqual([]);
+
+    const held = make();
+    page.appMuted = false;
+    page.busy = true;
+    expect(held.post(draft('reply'))).toBe('held');
+    page.appMuted = true;
+    page.busy = false;
+    held.slotFreed();
+    expect(toasts).toEqual([]);
+  });
+
+  it('a chat alert is never held by the app (the app runs only the studio)', () => {
+    const rules = make();
+    page.appMuted = true;
+    expect(rules.post(draft('chat_reply', CHAT))).toBe('shown');
+    settleChime();
+    expect(chimes).toEqual(['ready']);
   });
 });

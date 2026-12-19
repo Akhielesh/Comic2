@@ -14,9 +14,12 @@
 //   onLookingChange(fn)                       told when the target, the visibility or the focus changes
 //   playChimeNow(tier, { gesture?, after?, prefs? })  the Play button and the classic generator (honours the prefs)
 //   onAlertsStop(fn)                          run once at every stopAlerts (returns the unsubscribe)
-// Open on a toast only navigates (`open(target)`); it never runs an action or a spend.
+// Open on a toast only navigates (`open(target)`); it never runs an action or a spend. Inside the iPhone app, while the
+// app says it notifies (`alerts.mute`, appQuiet.ts), comic alerts make no chime, toast or count here: the app tells the
+// person once, natively.
 
 import { dismissToast, subscribeToastSlot, toast, toastSlotBusy } from '../../components/ds/Toast';
+import { appNotifies } from './appQuiet';
 import { closeAudio, syncAudioToSound, unlockAudio } from './audio';
 import { playChime } from './chime';
 import { loadAlertPrefs, subscribeAlertPrefs } from './prefs';
@@ -157,7 +160,8 @@ export function startAlerts(options: StartAlertsOptions): void {
       focused: pageFocused,
       lookingAt: (t) => !!looking && sameTarget(looking.target, t),
       prefs: loadAlertPrefs,
-      slotBusy: toastSlotBusy
+      slotBusy: toastSlotBusy,
+      held: (draft) => draft.target.app === 'comic' && appNotifies()
     },
     {
       toast: showToast,
