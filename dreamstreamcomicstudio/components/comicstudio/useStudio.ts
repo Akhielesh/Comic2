@@ -186,6 +186,8 @@ import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, qui
 import { awayLine } from './live/awayLine';
 import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
 import { openTabSync, type TabSync } from './live/tabSync';
+// --- the iPhone app (bridge v2): its run accessory and its one notification ask ---
+import { useAppRuns } from './live/appRuns';
 import { feel } from './mobile/feedback';
 // --- live turns: the module-scope stream registry (liveturn LT-2) ---
 import {
@@ -631,6 +633,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   // --- live turns (liveturn LT-2) ---
   const { user } = useAuth();
   const accountId = (user?.id ?? '').toLowerCase();
+  // Inside a v2 iPhone app (bridge `run.state`, `notify.ask`): this comic's runs for the app's accessory, read from this
+  // state as it changes, and the app's one notification ask after the first approved run. Nothing outside the app.
+  useAppRuns(projectId, accountId, state);
   /** This comic's key in the stream registry (set with each load). */
   const liveKeyRef = useRef(studioStreamKey(accountId, projectId));
   /** This load's sink: where the registry delivers the events of the comic's message and action streams. */
