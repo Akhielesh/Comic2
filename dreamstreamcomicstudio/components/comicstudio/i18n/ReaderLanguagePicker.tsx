@@ -14,6 +14,7 @@ import { dirOf, sameLanguage } from '../../../shared/comic/languages';
 import { appT } from './readerStrings';
 
 import { WRAP_TEXT, Z } from '../../chat/studioDesign';
+import { useDismissable } from '../../ds/dismissStack';
 import { cn } from '../../../lib/utils';
 
 /**
@@ -85,6 +86,9 @@ export const ReaderLanguagePicker: React.FC<ReaderLanguagePickerProps> = ({ curr
     const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`);
     el?.scrollIntoView?.({ block: 'nearest' });
   }, [active, open]);
+  // A Back (the iOS app's Studio Back) closes the list before the reader under it, as Escape does (focus back on the
+  // globe).
+  useDismissable(open, close);
 
   if (options.length < 2) return null;
 

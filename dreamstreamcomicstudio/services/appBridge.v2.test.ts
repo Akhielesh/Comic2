@@ -14,6 +14,7 @@ import {
   authRequiredPayload,
   bridgeOffers,
   dictatePayload,
+  leaveStudio,
   leaveStudioToApp,
   mediaAckPayload,
   navStatePayload,
@@ -305,5 +306,88 @@ describe('nav.leave', () => {
     expect(studioLeavesToApp()).toBe(false);
     await expect(leaveStudioToApp()).resolves.toBe('web');
     expect(sent.some((m) => m.type === 'nav.leave')).toBe(false);
+  });
+
+  it('v2 answers cancelled (the person chose to stay): nothing happens, and the next tap asks again', async () => {
+    const { sent } = app(2, ['nav.leave'], { 'nav.leave': reply('cancelled') });
+    await startAppBridge();
+    host(false);
+    await expect(leaveStudioToApp()).resolves.toBe('stay');
+    expect(bridgeOffers('nav.leave')).toBe(true);
+    await expect(leaveStudioToApp()).resolves.toBe('stay');
+    expect(sent.filter((m) => m.type === 'nav.leave')).toHaveLength(2);
+  });
+
+  it('v2 answers denied: Back leaves for My comics this time, and the next tap asks again', async () => {
+    const { sent } = app(2, ['nav.leave'], { 'nav.leave': reply('denied') });
+    await startAppBridge();
+    host(false);
+    await expect(leaveStudioToApp()).resolves.toBe('web');
+    expect(bridgeOffers('nav.leave')).toBe(true);
+    await expect(leaveStudioToApp()).resolves.toBe('web');
+    expect(sent.filter((m) => m.type === 'nav.leave')).toHaveLength(2);
+  });
+
+  it('v2 that never answers: Back leaves for My comics after the deadline, and nav.leave is not asked again', async () => {
+    vi.useFakeTimers();
+    const { sent } = app(2, ['nav.leave'], { 'nav.leave': () => new Promise(() => undefined) });
+    await startAppBridge();
+    host(false);
+    const outcome = leaveStudioToApp();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(outcome).resolves.toBe('web');
+    expect(bridgeOffers('nav.leave')).toBe(false);
+    expect(sent.filter((m) => m.type === 'nav.leave')).toHaveLength(1);
+  });
+});
+
+describe('leaveStudio (App’s leaveComicStudio: the header’s Back, the error Back, All comics)', () => {
+  const host = (canGoBack: boolean) => provideStudioHost({ canGoBack: () => canGoBack, busy: () => false });
+
+  it('outside the app and with a v1 app, the web leave runs at once, in the tap', async () => {
+    const outside = vi.fn();
+    leaveStudio(outside);
+    expect(outside).toHaveBeenCalledTimes(1);
+    const { sent } = app(1, ['nav.leave', 'app.context']);
+    await startAppBridge();
+    host(false);
+    const v1 = vi.fn();
+    leaveStudio(v1);
+    expect(v1).toHaveBeenCalledTimes(1);
+    expect(sent.some((m) => m.type === 'nav.leave')).toBe(false);
+  });
+
+  it('a v2 app on an inner route: the Back goes there at once (no nav.leave)', async () => {
+    const { sent } = app(2, ['nav.leave']);
+    await startAppBridge();
+    host(true);
+    const web = vi.fn();
+    leaveStudio(web);
+    expect(web).toHaveBeenCalledTimes(1);
+    expect(sent.some((m) => m.type === 'nav.leave')).toBe(false);
+  });
+
+  it('a v2 app at the root: nav.leave goes out; the web stays on success and leaves for My comics when the app cannot', async () => {
+    const answers: Record<string, ReturnType<typeof reply>> = { 'nav.leave': reply('success') };
+    const { sent } = app(2, ['nav.leave'], { 'nav.leave': (m) => answers['nav.leave'](m) });
+    await startAppBridge();
+    host(false);
+    const web = vi.fn();
+    leaveStudio(web);
+    // Not in the tap: the app answers first.
+    expect(web).not.toHaveBeenCalled();
+    // A second tap while it is out sends nothing more.
+    leaveStudio(web);
+    await flush();
+    expect(sent.filter((m) => m.type === 'nav.leave')).toHaveLength(1);
+    expect(web).not.toHaveBeenCalled();
+    answers['nav.leave'] = reply('unavailable');
+    leaveStudio(web);
+    await flush();
+    expect(web).toHaveBeenCalledTimes(1);
+    expect(sent.filter((m) => m.type === 'nav.leave')).toHaveLength(2);
+    // From now on the Back is the web's, at once.
+    leaveStudio(web);
+    expect(web).toHaveBeenCalledTimes(2);
   });
 });

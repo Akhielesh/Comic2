@@ -5,10 +5,14 @@
  * stack layer through `useBackLayer` (sheets, dialogs and the studio's inner screens: the page editor, the reader).
  * One surface may report through two of them (a modal sheet is a sheet and a back layer): both entries close it.
  *
+ * A pop-up built on none of them (the reader's settings sheet, its shortcuts, its language list, its ⋯ menu, "Their
+ * page") reports itself with `useDismissable`.
+ *
  * The iOS app's Studio Back (`window.dsStudio.back()`, services/studioBack.ts) closes the newest entry through its own
  * close (the one its Close button or Escape uses) and reads `nav.state` from it. Nothing here touches the DOM or adds a
  * listener; it is a list and a change signal.
  */
+import { useEffect, useRef } from 'react';
 
 /** `route`: an inner screen of the studio (the page editor, a reader); `overlay`: a dialog, sheet or menu. */
 export type DismissKind = 'overlay' | 'route';
@@ -58,6 +62,19 @@ export const isOpenDismissable = (entry: Dismissable): boolean => entries.includ
 export const onDismissablesChange = (fn: () => void): (() => void) => {
   listeners.add(fn);
   return () => listeners.delete(fn);
+};
+
+/**
+ * While `open`, report a pop-up built on none of the shared primitives (an `overlay`), closed by `close` (the same
+ * close its own Close button or Escape runs). It adds no history entry: the phone's own Back keeps doing what it did.
+ */
+export const useDismissable = (open: boolean, close: () => void): void => {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    return trackDismissable({ kind: 'overlay', close: () => latest.current() });
+  }, [open]);
 };
 
 /** Tests only. */

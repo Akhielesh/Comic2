@@ -1100,17 +1100,12 @@ const App: React.FC = () => {
     setCurrentView(view);
     void reloadProjects();
   };
-  // Inside a v2 app, the studio's own Back at its root closes the app's workspace instead (`nav.leave`); anything else,
-  // or an app that cannot, leaves for My comics as before.
+  // Inside a v2 app, the studio's own Back at its root closes the app's workspace instead (`nav.leave`, appBridge
+  // leaveStudio); anything else, or an app that cannot, leaves for My comics as before (in the tap, outside the app).
   const leaveComicStudio = () => {
     const bridge = appBridgeRef.current;
-    if (!bridge?.studioLeavesToApp()) {
-      leaveStudioTo('dashboard');
-      return;
-    }
-    void bridge.leaveStudioToApp().then((outcome) => {
-      if (outcome === 'web') leaveStudioTo('dashboard');
-    });
+    if (bridge) bridge.leaveStudio(() => leaveStudioTo('dashboard'));
+    else leaveStudioTo('dashboard');
   };
 
   // System Back and Forward (Android Back, an iOS edge swipe, the browser's buttons): App follows the entry the browser

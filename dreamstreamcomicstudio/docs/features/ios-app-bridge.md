@@ -170,7 +170,10 @@ overlay layer, the modal sheets (BottomSheet, SideSheet, PopSheet, and with them
 Panel sheet, the picture pickers, the ⋯ menu) through `useSheetBehaviour`, and every back stack layer through
 `useBackLayer` (the share and publish sheet, the review screen, the owner's reader, the page editor). The studio's own
 modals that were on none of them (the versions dialog, the pose sheet, the sketch pad, the pin card) now use
-`useBackLayer`, which also gives them the phone's own Back. A ds overlay always counts as the topmost, as it is drawn.
+`useBackLayer`, which also gives them the phone's own Back. The reader's pop-ups over the reader (its settings sheet,
+keyboard shortcuts, language list, ⋯ menu and "Their page") report with `useDismissable`, which adds no history entry,
+so a Back closes them before the reader. A ds overlay always counts as the topmost, as it is drawn. A sheet that cannot
+be dismissed (`BottomSheet dismissible={false}`) stays open on any Back.
 
 One Back reads the studio as it is:
 
@@ -190,9 +193,14 @@ Back never types an Escape into a focused field: with the composer focused and t
 answer is that of the state under it. `nav.state` is the same reading (`modalOpen` for 2 and 3, `canGoBack` for an
 inner screen and 4, both false for 5), sent right after a v2 hello and then whenever it changes (a surface opening or
 closing, a popstate, App's view changing), de-duplicated, never on a timer; while a step lands it is read once more
-after the settle time. The studio's own Back (`leaveComicStudio` in App: the header's Back, the error screen's Back,
-the panel's All comics) sends `nav.leave` with a v2 app at the studio's root and leaves for My comics otherwise or when
-the app cannot.
+after the settle time. The app's swipe runs `back()` when either flag is true; Escape and ⌘W reach the page first (a
+field keeps its own Escape) and close the workspace only when both are false (README § 3.4).
+
+The studio's own Back (`leaveComicStudio` in App through `leaveStudio`: the header's Back, the error screen's Back, the
+panel's All comics) sends `nav.leave` with a v2 app at the studio's root. `success`: the app closes the workspace.
+`cancelled` (the person chose to stay): nothing happens. `denied`: it leaves for My comics this time. `unavailable` or
+no answer in 3 s: it leaves for My comics and stops asking. With a v1 app, outside the app or on an inner route it does
+what it always did, in the tap.
 
 ## 7. Tests
 
@@ -207,6 +215,8 @@ and edge branding), `components/comicstudio/reader/readerCommand.test.tsx` and t
 `StudioComposer.test.tsx`, `DrawingTray.test.tsx`, `useDictation.test.ts`, `touch.test.tsx` and
 `services/fullscreen.test.ts`. Bridge v2: `services/appBridge.v2.test.ts` (negotiation with a v1 app, a v2 app, a
 malformed hello and outside the app; the parsed fields; the payload builders; `window.dsStudio.receive`; `nav.leave`
-with each kind of app) and `services/studioBack.test.tsx` (the four agreed states, dialog then route, the composer
-focused, nothing mounted, a stale route, each overlay primitive and the studio's named surfaces, `nav.state` to v1 and
-v2 apps).
+with each kind of app and each answer, `leaveStudio`), `services/studioBack.test.tsx` (the four agreed states, dialog
+then route, the composer focused, nothing mounted, a stale route, each overlay primitive, a sheet that cannot be
+dismissed, the studio's named surfaces, `nav.state` to v1 and v2 apps) and `services/studioBack.surfaces.test.tsx` (the
+pin card keeping its words, the pose sheet over the Panel sheet, the sketch pad over the page editor, and the reader's
+settings, shortcuts, language list and ⋯ menu each closing before the reader).

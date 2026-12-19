@@ -17,7 +17,7 @@
 //    hold the header and the whole foot (sideways, keyboard up) does the foot shrink and scroll inside itself.
 //  - The content scroller and the sheet drag are arbitrated like iOS: the sheet only follows a
 //    finger moving DOWN while the content is scrolled to the top.
-//  - Modal: scrim, aria-modal, focus trap + restore, Esc, and the back gesture closes it.
+//  - Modal: scrim, aria-modal, focus trap + restore, Esc, and the back gesture closes it (when dismissible).
 //    Non-modal: a labelled region with no scrim (the canvas behind stays interactive).
 //  - Reduced motion: detents jump (no spring); the entrance is a plain fade.
 //  - Layered at z 85 (scrim) / 86 (sheet), like SideSheet and the fixed PopSheet: above the page
@@ -59,7 +59,7 @@ export interface BottomSheetProps {
   footer?: React.ReactNode;
   /** Default true. */
   modal?: boolean;
-  /** Drag-down / scrim / Esc may close it (default true). */
+  /** Drag-down / scrim / Esc / Back may close it (default true). */
   dismissible?: boolean;
   /** Element that opened it (focus returns there). */
   anchorRef?: React.RefObject<HTMLElement | null>;
@@ -136,7 +136,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   }, [dismissible, onClose]);
 
   useSheetBehaviour(open, close, sheetRef, anchorRef, { closeOnOutside: false, trapFocus: modal, autoFocus: modal });
-  useBackLayer(open && modal, onClose, `sheet:${label}`);
+  // Back is a dismiss like Esc: a sheet that cannot be dismissed stays (the iOS app's Studio Back answers busy).
+  useBackLayer(open && modal, close, `sheet:${label}`);
 
   // Available height follows the visible viewport (keyboard, rotation).
   useLayoutEffect(() => {

@@ -247,8 +247,10 @@ the page sends `version: 2` (the highest it speaks) and `actions`, every web →
 § 3.1 and the nine below). The app answers `version: 1` or `version: 2`, never above the page's, and the actions it
 serves.
 
-- `version: 1`: the page keeps the seven v1 actions it lists, ignores any v2 name, reads no v2 field and installs no
-  app → web handling. Everything behaves exactly as with IOS-1.
+- `version: 1`: the page keeps the seven v1 actions it lists, ignores any v2 name and reads no v2 field. Everything
+  behaves exactly as with IOS-1. `window.dsStudio` (below) is defined on every Studio page in the app all the same, so
+  a v2 call made right after the hello never finds it missing; with a v1 hello its `receive` answers `unavailable`, and
+  `back()` is for v2 apps only.
 - `version: 2`: the page keeps the v1 and v2 actions it lists and reads the v2 fields of `bridge.hello` and
   `app.context`.
 - Any other answer (no `actions` list, `version` missing or 3): no actions at all, as a malformed hello is today.
@@ -297,17 +299,31 @@ close a dialog, then go back a route):
 
 `nav.state {canGoBack, modalOpen}` comes from the same reading as `back()`: `modalOpen` is true exactly when `back()`
 would close a dialog, sheet or menu, `canGoBack` exactly when it would go back a step, and both are false exactly when
-it would answer `root` (never both true). Run `back()` for the edge swipe, Escape and ⌘W whenever either is true; close
-the workspace when both are false. The page sends it right after a v2 hello (so a reload starts correct), then on every
-route change and every open or close, only when the value changed, never on a timer; while a step is landing it waits
-and sends the settled value. With v2 the web relies on the app turning WebKit's history swipe off
+it would answer `root` (never both true). The page sends it right after a v2 hello (so a reload starts correct), then
+on every route change and every open or close, only when the value changed, never on a timer; while a step is landing
+it waits and sends the settled value. The app uses it in two ways (EXPERIENCE.md § 2.4):
+
+- The edge swipe runs `back()` whenever either is true, and closes the workspace when both are false.
+- Escape and ⌘W reach the web first: the page closes its own sheet, menu or dialog, and a field keeps its own Escape (a
+  title's revert, a keyboard's composition). Native closes the workspace on them only when the last `nav.state` had
+  both false. They never run `back()`.
+
+With v2 the web relies on the app turning WebKit's history swipe off
 (`allowsBackForwardNavigationGestures = false`): the studio's own steps already live in its history, so a WebKit swipe
 would skip the studio's sheets.
 
 **`nav.leave`.** The studio's own Back (the header's Back to My comics, the Back on a studio that could not load, the
 panel's All comics) sends `nav.leave` when the hello offered it and the studio is at its root, instead of leaving for
-the web's My comics behind it. A second tap while it is out does nothing. Anything but `success` leaves for My comics
-as with v1 and stops asking. On an inner route the Back goes there as today.
+the web's My comics behind it. A second tap while it is out does nothing. The answers:
+
+| Answer | What the web does |
+| --- | --- |
+| `success` | nothing more: the app closes the workspace |
+| `cancelled` | nothing: the person chose to stay (the app asked first); the next tap asks again |
+| `denied` | leaves for My comics as with v1; the next tap asks again |
+| `unavailable`, or no answer in 3 s | leaves for My comics as with v1, and stops asking for the rest of the page |
+
+On an inner route the Back goes there as today.
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 

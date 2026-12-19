@@ -45,6 +45,7 @@ import { effectiveReader, readLayoutPref, readPosition, readPrefs, shouldOfferRe
 import { playPageTurn } from '../immersive/paperSound';
 import { createUrlSync } from '../immersive/readerUrl';
 import { useBackLayer } from '../mobile/backStack';
+import { useDismissable } from '../../ds/dismissStack';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { TouchCanvas } from '../mobile/touch/TouchCanvas';
 import { RatingBadge } from '../safety/RatingBadge';
@@ -305,6 +306,13 @@ export interface ReaderMenuItem {
 export const ReaderMenu: React.FC<{ label: string; items: ReaderMenuItem[]; icon?: React.ReactNode; className?: string }> = ({ label, items, icon, className }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  /** Esc's close: the menu goes and focus goes back to its button. */
+  const dismiss = useCallback(() => {
+    setOpen(false);
+    ref.current?.querySelector<HTMLButtonElement>('button[aria-haspopup]')?.focus();
+  }, []);
+  // A Back (the iOS app's Studio Back) closes the menu before the reader under it, as Esc does.
+  useDismissable(open, dismiss);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -313,8 +321,7 @@ export const ReaderMenu: React.FC<{ label: string; items: ReaderMenuItem[]; icon
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      setOpen(false);
-      ref.current?.querySelector<HTMLButtonElement>('button[aria-haspopup]')?.focus();
+      dismiss();
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey, true);
@@ -322,7 +329,7 @@ export const ReaderMenu: React.FC<{ label: string; items: ReaderMenuItem[]; icon
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey, true);
     };
-  }, [open]);
+  }, [open, dismiss]);
   if (!items.length) return null;
   return (
     <div ref={ref} className={cx('relative', className)}>
@@ -551,6 +558,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     .filter((id): id is string => !!id)
     .join(',');
   const theirHere = useMemo(() => theirPagesHere(theirPages, herePageKey ? herePageKey.split(',') : []), [theirPages, herePageKey]);
+  // A Back (the iOS app's Studio Back) shuts the handwritten page before the reader, as Escape does.
+  useDismissable(theirOpen && theirHere.length > 0, closeTheirPage);
   // A turn closes the handwritten page (it belonged to the page before).
   useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
 

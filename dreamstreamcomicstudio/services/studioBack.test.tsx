@@ -324,6 +324,23 @@ describe('every overlay the studio shows on a phone closes with one back()', () 
     await closesOnce(<Controlled kind="timeline" />, 'Versions');
   });
 
+  it('a sheet that cannot be dismissed stays: Back answers busy and never runs its onClose', async () => {
+    appHost();
+    openComicOver(null);
+    const onClose = vi.fn();
+    render(
+      <FormFactorProvider value={PHONE}>
+        <BottomSheet open onClose={onClose} dismissible={false} label="Finishing" title="Finishing">
+          <p>Hold on</p>
+        </BottomSheet>
+      </FormFactorProvider>
+    );
+    expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });
+    expect(await back()).toBe('busy');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Finishing' })).toBeTruthy();
+  });
+
   it('a ds Menu closes alone, leaving the sheet under it open', async () => {
     appHost();
     openComicOver(null);
@@ -390,15 +407,14 @@ describe('every overlay the studio shows on a phone closes with one back()', () 
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
+  // The pin card, the pose sheet, the sketch pad and the reader's pop-ups are opened and closed with back() in
+  // studioBack.surfaces.test.tsx.
   it('each named studio surface is built on a primitive that reports to the registry', () => {
     const uses: Array<[string, RegExp]> = [
       ['components/comicstudio/mobile/shell/DirectorDock.tsx', /<BottomSheet\b/], // the Director Dock's ask sheet
       ['components/comicstudio/layout/direct/PanelSheet.tsx', /<AdaptiveSheet\b/], // the Panel sheet
       ['components/comicstudio/simple/PicturePicker.tsx', /<BottomSheet\b/], // PicturePicker, the Book card pickers
       ['components/comicstudio/simple/BookCard.tsx', /PicturePicker/],
-      ['components/comicstudio/layout/direct/PinComposer.tsx', /useBackLayer\(!inline/], // the pin card
-      ['components/comicstudio/layout/direct/PoseSheet.tsx', /useBackLayer\(/],
-      ['components/comicstudio/layout/direct/SketchPad.tsx', /useBackLayer\(/],
       ['components/comicstudio/share/ShareSheet.tsx', /useBackLayer\(open, onClose, 'share-sheet'\)/], // publish and share
       ['components/comicstudio/mobile/shell/CompactHeaderMenu.tsx', /<AdaptiveSheet\b/], // the ⋯ menu
       ['components/ds/AlertDialog.tsx', /useBackLayer\(/], // confirm dialogs

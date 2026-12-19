@@ -408,17 +408,23 @@ const keepAppToldOfBack = (): void => {
 
 let leavingToApp = false;
 
-/** `app`: the app is closing the workspace. `pending`: a leave is already out (a second tap). `web`: do what Back did. */
-export type LeaveOutcome = 'app' | 'pending' | 'web';
+/**
+ * `app`: the app is closing the workspace. `stay`: the person chose to stay (the app asked and they said no).
+ * `pending`: a leave is already out (a second tap). `web`: do what Back did.
+ */
+export type LeaveOutcome = 'app' | 'stay' | 'pending' | 'web';
 
 /** Sync, for the control's own tap: whether its Back goes to the app (v2 offers `nav.leave` and the studio is at its root). */
 export const studioLeavesToApp = (): boolean => leavingToApp || (bridgeOffers('nav.leave') && studioAtRoot());
 
 /**
- * The studio's own Back or Close at its root, inside a v2 app that offers `nav.leave`: the app closes the workspace and
- * the web stays where it is (`app`). `web` at once with a v1 app, outside the app or on an inner route (the Back goes
- * there as today), and after an answer other than `success`, which also stops asking for the rest of the visit; the
- * control then does what it did before. A second tap while the first is out is `pending` and does nothing.
+ * The studio's own Back or Close at its root, inside a v2 app that offers `nav.leave` (README § 3.4):
+ * - `success`: the app closes the workspace and the web stays where it is (`app`);
+ * - `cancelled`: the person chose to stay (the app asked first); nothing happens (`stay`), and the next tap asks again;
+ * - `denied`: the app will not close it now; the control does what it did before (`web`), and the next tap asks again;
+ * - `unavailable` or no answer in time: `web`, and nav.leave is not asked again this visit.
+ * `web` at once with a v1 app, outside the app or on an inner route (the Back goes there as today). A second tap while
+ * the first is out is `pending` and does nothing.
  */
 export const leaveStudioToApp = async (): Promise<LeaveOutcome> => {
   if (leavingToApp) return 'pending';
@@ -427,11 +433,28 @@ export const leaveStudioToApp = async (): Promise<LeaveOutcome> => {
   try {
     const reply = await bridgeRequest('nav.leave', {});
     if (reply.status === 'success') return 'app';
+    if (reply.status === 'cancelled') return 'stay';
     if (reply.status === 'unavailable') giveUp('nav.leave');
     return 'web';
   } finally {
     leavingToApp = false;
   }
+};
+
+/**
+ * App's `leaveComicStudio` (the header's Back, the Back on a studio that could not load, the panel's All comics):
+ * `leaveForWeb` is what that Back did before (leave for My comics). With a v1 app, outside the app or on an inner route
+ * it runs at once, in the tap; with a v2 app at the studio's root it runs only when the app could not close the
+ * workspace (leaveStudioToApp answered `web`).
+ */
+export const leaveStudio = (leaveForWeb: () => void): void => {
+  if (!studioLeavesToApp()) {
+    leaveForWeb();
+    return;
+  }
+  void leaveStudioToApp().then((outcome) => {
+    if (outcome === 'web') leaveForWeb();
+  });
 };
 
 export { provideStudioHost, notifyStudioNav, studioAtRoot, studioBack, studioNavState, type StudioHost } from './studioBack';

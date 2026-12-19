@@ -232,10 +232,11 @@ like this". It is presented full screen (`fullScreenCover`). A native placeholde
 **Closes** three ways:
 
 1. The studio's own back control at its root sends `nav.leave` (bridge v2, § 6.3).
-2. A swipe from the leading edge: when the studio says it can go back (`nav.state { canGoBack: true }`), the app runs the
-   web's own Back; when it cannot, the swipe closes the workspace interactively, the way a pushed screen leaves. WebKit's
-   own back-forward swipe stays off: it shows page snapshots, which is a browser's feel and fights the studio's own
-   gestures.
+2. A swipe from the leading edge: when the studio says it can go back or has something open (`nav.state` with
+   `canGoBack` or `modalOpen` true), the app runs the web's own Back (`window.dsStudio.back()`, which closes the sheet,
+   menu or dialog first); when both are false, the swipe closes the workspace interactively, the way a pushed screen
+   leaves. WebKit's own back-forward swipe stays off: it shows page snapshots, which is a browser's feel and fights the
+   studio's own gestures.
 3. ⌘W or Escape with a keyboard. Both reach the web first, so they close the studio's own sheet, menu or dialog. Native
    closes the workspace only when the last `nav.state` reported `canGoBack: false` and `modalOpen: false` (§ 6.3).
 
