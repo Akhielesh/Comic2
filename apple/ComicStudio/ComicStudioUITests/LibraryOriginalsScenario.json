@@ -1,0 +1,71 @@
+{
+  "routes": [
+    {
+      "method": "POST",
+      "host": "bdjfmxfmhqhzvgrhbbzm.supabase.co",
+      "path": "/rest/v1/rpc/comic_originals_catalog",
+      "steps": [
+        {
+          "status": 200,
+          "body": [
+            {
+              "slug": "DSOriginalWest001",
+              "title": "West of the Glass Hills",
+              "description": "A county mapmaker has until six to finish her western line. A young traveling storyteller brings her a letter the post office keeps returning. Following six picture cards to a moving market, they discover why one place can need two names—and why another needs a date.",
+              "creator": "DreamStream Studio Originals",
+              "rating": "PG",
+              "pageCount": 20,
+              "publishedAt": 1765000000000,
+              "updatedAt": 1765000000000,
+              "coverPath": "pub/ScenarioCoverKey000001/glass-hills.webp"
+            },
+            {
+              "slug": "DSOriginalBird001",
+              "title": "The Weaver and the Seventh Parrot",
+              "description": "Kamali has one day to mend a festival hanging. Six parrots are still there. Everyone remembers the seventh, and nobody agrees on its colour. An old weaver, a quiet neighbour and a child with a white scarf help Kamali discover what her loom can leave open.",
+              "creator": "DreamStream Studio Originals",
+              "rating": "PG",
+              "pageCount": 20,
+              "publishedAt": 1765000000000,
+              "updatedAt": 1765000000000,
+              "coverPath": "pub/ScenarioCoverKey000001/parrots.webp"
+            },
+            {
+              "slug": "DSOriginalFox0001",
+              "title": "The Fox Who Borrowed Tomorrow",
+              "description": "When a repair takes longer than he promised, Rin borrows seven minutes from the valley clock. The debt costs his friend Tala her last breakfast with her father before winter. Now a red sail is disappearing around the bend, and Tala has a shortcut in mind.",
+              "creator": "DreamStream Studio Originals",
+              "rating": "PG",
+              "pageCount": 15,
+              "publishedAt": 1765000000000,
+              "updatedAt": 1765000000000,
+              "coverPath": "pub/ScenarioCoverKey000001/fox.webp"
+            },
+            {
+              "slug": "DSOriginalNite001",
+              "title": "The Night Garden Atlas",
+              "description": "On the night before her atlas goes on display, Inez follows an ivory moth through a rooftop garden. To draw its route, she has to reconsider the blue pin she placed beside a lighted window.",
+              "creator": "DreamStream Studio Originals",
+              "rating": "PG",
+              "pageCount": 15,
+              "publishedAt": 1765000000000,
+              "updatedAt": 1765000000000,
+              "coverPath": "pub/ScenarioCoverKey000001/night-atlas.webp"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "host": "bdjfmxfmhqhzvgrhbbzm.supabase.co",
+      "path": "/rest/v1/projects",
+      "steps": [
+        {
+          "status": 200,
+          "body": []
+        }
+      ]
+    }
+  ]
+}

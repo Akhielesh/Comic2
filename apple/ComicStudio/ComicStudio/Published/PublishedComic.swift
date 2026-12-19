@@ -1,3 +1,6 @@
+#if canImport(ComicKit)
+import ComicKit
+#endif
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking

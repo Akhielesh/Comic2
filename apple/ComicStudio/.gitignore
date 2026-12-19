@@ -3,3 +3,5 @@ DerivedData/
 xcuserdata/
 .DS_Store
 __pycache__/
+# The signing switch: a local file with the team ID (see Signing.xcconfig.example).
+Signing.xcconfig
