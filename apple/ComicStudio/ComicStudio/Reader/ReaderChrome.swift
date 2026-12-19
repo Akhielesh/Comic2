@@ -13,7 +13,7 @@ struct ReaderPageControls: View {
     let navigation: ComicSpreadPagination
     let palette: ReaderPalette
     @Binding var readingFocus: Bool
-    let narrator: PublishedNarrator
+    let readToMe: ReadToMeContext
     let select: (PublishedBookPage) -> Void
     let choosePage: () -> Void
 
@@ -33,13 +33,13 @@ struct ReaderPageControls: View {
             if typeSize.isAccessibilitySize {
                 VStack(spacing: 0) {
                     pageNavigation(page)
-                    readingTools(page)
+                    readingTools
                 }
             } else {
                 HStack(spacing: 2) {
                     pageNavigation(page)
                     Spacer(minLength: 0)
-                    readingTools(page)
+                    readingTools
                 }
             }
         }
@@ -84,9 +84,9 @@ struct ReaderPageControls: View {
         .tint(palette.ink)
     }
 
-    private func readingTools(_ page: PublishedBookPage) -> some View {
+    private var readingTools: some View {
         HStack(spacing: 4) {
-            ReadToMeBar(narrator: narrator, page: page, accent: palette.accent)
+            ReadToMeBar(context: readToMe, accent: palette.accent)
             Button {
                 readingFocus.toggle()
             } label: {

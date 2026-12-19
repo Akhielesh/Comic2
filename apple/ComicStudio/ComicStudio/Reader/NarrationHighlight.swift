@@ -1,11 +1,13 @@
 import SwiftUI
 
 /// Read to Me's mark on the artwork while a page is read aloud (R60: an ink ring on the spoken balloon, eased between
-/// panels, a plain ring under Reduce Motion). `ReaderPages` applies it to every page's artwork. It draws nothing yet:
-/// the narrator does not report the line it is speaking.
+/// panels, a plain ring under Reduce Motion). `ReaderPages` applies it to every page's artwork; the player comes from
+/// the environment (`readToMeLifecycle` sets it). It draws nothing yet: the narrator does not report the line it is
+/// speaking.
 struct NarrationHighlight: ViewModifier {
-    let narrator: PublishedNarrator
     let page: PublishedBookPage
+
+    @Environment(\.readToMeNarrator) private var narrator
 
     func body(content: Content) -> some View {
         content
@@ -13,8 +15,8 @@ struct NarrationHighlight: ViewModifier {
 }
 
 extension View {
-    /// The overlay that marks the line `narrator` is reading on `page`.
-    func narrationHighlight(_ narrator: PublishedNarrator, page: PublishedBookPage) -> some View {
-        modifier(NarrationHighlight(narrator: narrator, page: page))
+    /// The overlay that marks the line Read to Me is reading on `page`.
+    func narrationHighlight(page: PublishedBookPage) -> some View {
+        modifier(NarrationHighlight(page: page))
     }
 }

@@ -1,11 +1,42 @@
 import SwiftUI
 
-// Read to Me (R60): the control in the reader's bottom bar and the rules for how long a reading lasts. The player is
-// `PublishedNarrator`, which `ReaderPages` owns so a reading survives the bar moving between layouts.
+// Read to Me (R60): the control in the reader's bottom bar, the player and the rules for how long a reading lasts.
+// `ReaderPages` builds one `ReadToMeContext` and hands it to `ReadToMeBar` and to `readToMeLifecycle`. The lifecycle
+// owns the player (`PublishedNarrator`) for as long as the reader shows a book and passes it to the bar and to
+// `NarrationHighlight` through the environment, so the reader's other files never name the player.
 
-/// Read to Me for the page on screen; nothing when the page is withheld or has no lines to read.
+/// What Read to Me knows about the reader: the book, the pages of the edition on screen, the current page's index,
+/// the edition, whether the pages are being read (no sheet over them) and how to turn to a page, which goes through
+/// the reader's own page selection like the Previous and Next buttons.
+struct ReadToMeContext {
+    let book: PublishedBook
+    let pages: [PublishedBookPage]
+    let index: Int
+    let language: String
+    let isReading: Bool
+    let turn: (PublishedBookPage) -> Void
+
+    /// The current page (in a spread, the one the reader has selected).
+    var page: PublishedBookPage { pages[index] }
+}
+
+/// Read to Me for the current page; nothing when the page is withheld or has no lines to read.
 @MainActor
 struct ReadToMeBar: View {
+    let context: ReadToMeContext
+    let accent: Color
+
+    @Environment(\.readToMeNarrator) private var narrator
+
+    var body: some View {
+        if let narrator {
+            ReadToMeButton(narrator: narrator, page: context.page, accent: accent)
+        }
+    }
+}
+
+@MainActor
+private struct ReadToMeButton: View {
     @ObservedObject var narrator: PublishedNarrator
     let page: PublishedBookPage
     let accent: Color
@@ -39,27 +70,27 @@ struct ReadToMeBar: View {
 }
 
 extension View {
-    /// Stops Read to Me when the page or the edition changes, when reading pauses (a sheet over the pages) and when
-    /// the reader closes, and shows a reading that failed.
+    /// Owns Read to Me's player while the reader shows a book and hands it to the `ReadToMeBar` and
+    /// `NarrationHighlight` below. Stops a reading when the page or the edition changes, when reading pauses (a sheet
+    /// over the pages) and when the reader closes, and shows a reading that failed.
     @MainActor
-    func readToMeLifecycle(_ narrator: PublishedNarrator, page: PublishedBookPage, language: String,
-                           isReading: Bool) -> some View {
-        modifier(ReadToMeLifecycle(narrator: narrator, page: page, language: language, isReading: isReading))
+    func readToMeLifecycle(_ context: ReadToMeContext) -> some View {
+        modifier(ReadToMeLifecycle(context: context))
     }
 }
 
 @MainActor
 private struct ReadToMeLifecycle: ViewModifier {
-    @ObservedObject var narrator: PublishedNarrator
-    let page: PublishedBookPage
-    let language: String
-    let isReading: Bool
+    let context: ReadToMeContext
+
+    @StateObject private var narrator = PublishedNarrator()
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: page) { narrator.stop() }
-            .onChange(of: language) { narrator.stop() }
-            .onChange(of: isReading) { if !isReading { narrator.stop() } }
+            .environment(\.readToMeNarrator, narrator)
+            .onChange(of: context.page) { narrator.stop() }
+            .onChange(of: context.language) { narrator.stop() }
+            .onChange(of: context.isReading) { if !context.isReading { narrator.stop() } }
             .onDisappear { narrator.stop() }
             .alert("Couldn’t read this page", isPresented: Binding(
                 get: { narrator.playbackError != nil },
@@ -69,5 +100,17 @@ private struct ReadToMeLifecycle: ViewModifier {
             } message: {
                 Text(narrator.playbackError ?? "")
             }
+    }
+}
+
+private struct ReadToMeNarratorKey: EnvironmentKey {
+    static let defaultValue: PublishedNarrator? = nil
+}
+
+extension EnvironmentValues {
+    /// Read to Me's player for the reader on screen, set by `readToMeLifecycle`; nil outside a reader.
+    var readToMeNarrator: PublishedNarrator? {
+        get { self[ReadToMeNarratorKey.self] }
+        set { self[ReadToMeNarratorKey.self] = newValue }
     }
 }

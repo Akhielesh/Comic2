@@ -5,8 +5,9 @@ import UIKit
 /// The page or spread on screen (R56) above the bottom bar. Kit/Reading decides which pages show and where
 /// (`ComicSpreadPagination`, `ComicReadingArea`); a horizontal swipe or a fold on an iPhone Duo turns the page in the
 /// book's reading direction. Each page shows its artwork (or a story page around it), with Read to Me's highlight
-/// applied (`NarrationHighlight`), and its transcript control (`TranscriptPanel`). The reader owns Read to Me's player,
-/// whose controls and lifetime are in `ReadToMeBar`.
+/// applied (`NarrationHighlight`), and its transcript control (`TranscriptPanel`). Read to Me gets one
+/// `ReadToMeContext` (the book, the pages, the current page, the edition and a way to turn the page); its player,
+/// control and lifetime are in `ReadToMeBar`.
 @MainActor
 struct ReaderPages: View {
     let book: PublishedBook
@@ -20,7 +21,6 @@ struct ReaderPages: View {
     let openWeb: (PublishedBookPage) -> Void
     let reload: () -> Void
 
-    @StateObject private var narrator = PublishedNarrator()
     @State private var usesSpreads = false
     @State private var readingFocus = false
     /// Pages whose transcript is open. An explicit control rather than a DisclosureGroup, so the
@@ -34,6 +34,8 @@ struct ReaderPages: View {
     private var palette: ReaderPalette { ReaderPalette(colorScheme: colorScheme) }
 
     var body: some View {
+        let readToMe = ReadToMeContext(book: book, pages: pages, index: index, language: language,
+                                       isReading: isReading, turn: select)
         VStack(spacing: 0) {
             GeometryReader { geometry in
                 let layout = ComicReadingArea(size: geometry.size, division: activeDivision(in: geometry),
@@ -69,13 +71,13 @@ struct ReaderPages: View {
             ReaderPageControls(book: book, pages: pages, index: index,
                                navigation: ComicSpreadPagination(current: index, count: pages.count,
                                                                  usesSpreads: usesSpreads),
-                               palette: palette, readingFocus: $readingFocus, narrator: narrator,
+                               palette: palette, readingFocus: $readingFocus, readToMe: readToMe,
                                select: select, choosePage: choosePage)
         }
         .background(palette.paper)
         .toolbarBackground(palette.paper, for: .navigationBar)
         .toolbar(readingFocus ? .hidden : .visible, for: .navigationBar)
-        .readToMeLifecycle(narrator, page: pages[index], language: language, isReading: isReading)
+        .readToMeLifecycle(readToMe)
     }
 
     private func pageView(_ page: PublishedBookPage, paired: Bool) -> some View {
@@ -104,7 +106,7 @@ struct ReaderPages: View {
                 } else if let url = page.imageURL {
                     let art = ReaderArtwork(url: url, label: page.readerLabel + " artwork",
                                             reload: reload, openWeb: { openWeb(page) })
-                        .narrationHighlight(narrator, page: page)
+                        .narrationHighlight(page: page)
                     if let plate = page.storyPlate {
                         PublishedStoryPage(plate: plate) { art }
                     } else {
