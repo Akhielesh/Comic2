@@ -4,10 +4,11 @@
 // phone: the conversation and its composer, the stage strip, the Board with the Director Dock, the ⋯ menu and the
 // composer's sheet. Nothing spills past the page, clips, overlaps or loses a 44 px target; the chrome's type really is
 // larger (the composer's words measure STUDIO_TYPE_MAX times their default size) and the bars keep theirs (the header's
-// title and the Chat · Board · Read labels measure the same at both sizes).
+// title and the Chat · Board · Read labels measure the same at both sizes). At the smallest size (STUDIO_TYPE_MIN) the
+// composer, a field, keeps its own 16 px: below that WebKit zooms the page into a field when it gets focus.
 import { test, expect } from './helpers/harness';
 import { closeTopLayer, openComposerOptions, openMoreMenu } from './helpers/scenes';
-import { STUDIO_TYPE_MAX } from '../../services/appChrome';
+import { STUDIO_TYPE_MAX, STUDIO_TYPE_MIN, TYPE_SMALLER_ATTR } from '../../services/appChrome';
 
 const SIZES = [
   { width: 320, height: 640 },
@@ -42,9 +43,23 @@ test.describe('the studio at the largest text size', () => {
         }, value);
       const big = await measure(String(scale));
       const plain = await measure('1');
+      // The smallest size, as applyTextScale sets it (the property and, below 1, the fields' attribute).
+      const smallComposer = await page.evaluate(
+        ({ v, attr }) => {
+          const root = document.documentElement;
+          root.style.setProperty('--ds-type-scale', v);
+          root.setAttribute(attr, '');
+          const el = document.querySelector('textarea');
+          const px = el ? parseFloat(getComputedStyle(el).fontSize) : 0;
+          root.removeAttribute(attr);
+          return px;
+        },
+        { v: String(STUDIO_TYPE_MIN), attr: TYPE_SMALLER_ATTR }
+      );
       await measure(String(scale));
       expect(plain.composer, `${label}: the composer is on the page`).toBeGreaterThan(0);
       expect(big.composer / plain.composer).toBeCloseTo(scale, 1);
+      expect(smallComposer, `${label}: at the smallest size the composer stays at 16 px (no focus zoom)`).toBeGreaterThanOrEqual(16);
       expect(plain.title, `${label}: the header's title is on the page`).toBeGreaterThan(0);
       expect(big.title, `${label}: the header keeps its size`).toBe(plain.title);
       expect(plain.tab, `${label}: the views bar is on the page`).toBeGreaterThan(0);

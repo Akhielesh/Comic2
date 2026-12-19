@@ -9,6 +9,8 @@ import {
   STUDIO_TYPE_MIN,
   TYPE_SCALE_BARS_CSS,
   TYPE_SCALING_ATTR,
+  TYPE_SMALLER_ATTR,
+  TYPE_SMALLER_FIELDS_CSS,
   TYPE_SCALE_PROP,
   applyTextScale,
   markAppChrome,
@@ -56,10 +58,11 @@ describe('the scale the studio applies', () => {
 });
 
 describe('restating a stylesheet', () => {
-  it('keeps selectors, media and order, carries !important, and skips rules with nothing to scale', () => {
+  it('keeps selectors, media and order, carries !important, copies relative sizes as they are, skips rules with no size', () => {
     const style = addStyle(
       [
         '.a{font-size:13px;color:red}',
+        '.g{color:blue}',
         '.b{line-height:1.25rem;font-size:.875rem}',
         '.c{font-size:1em;line-height:1.5}',
         '.d{font-size:var(--ds-text-xl)}',
@@ -71,12 +74,39 @@ describe('restating a stylesheet', () => {
     const s = `var(${TYPE_SCALE_PROP}, 1)`;
     expect(css).toContain(`.a{font-size:calc(13px * ${s})}`);
     expect(css).toMatch(new RegExp(`\\.b\\{(font-size:calc\\(\\.875rem \\* var\\(--ds-type-scale, 1\\)\\);line-height:calc\\(1\\.25rem|font-size:calc\\(0\\.875rem)`));
-    expect(css).not.toContain('.c{');
+    // Relative sizes already follow; they are copied as they are, so the copy keeps the sheet's order (next test).
+    expect(css).toContain('.c{font-size:1em;line-height:1.5}');
+    expect(css).not.toContain('.g{');
+    expect(css).not.toContain('color');
     expect(css).toContain(`.d{font-size:calc(var(--ds-text-xl) * ${s})}`);
     expect(css).toMatch(/@media \(min-width: 640px\)\s*\{\.sm\\:e\{font-size:calc\(14px \* var\(--ds-type-scale, 1\)\)\}\}/);
     expect(css).toContain(`.f{font-size:calc(16px * ${s}) !important}`);
     expect(css.indexOf('.a{')).toBeLessThan(css.indexOf('.b{'));
-    expect(css.indexOf('.b{')).toBeLessThan(css.indexOf('.d{'));
+    expect(css.indexOf('.b{')).toBeLessThan(css.indexOf('.c{'));
+    expect(css.indexOf('.c{')).toBeLessThan(css.indexOf('.d{'));
+  });
+
+  it('a later relative line height still beats an earlier absolute one (Tailwind: text-sm, then leading-relaxed)', () => {
+    const style = addStyle(
+      ['.a{font-size:14px;line-height:20px}', '.b{line-height:1}', '@media (min-width: 640px){.sm\\:c{line-height:1.625}}', '.d{font-size:inherit}'].join('\n')
+    );
+    const css = restateRules((style.sheet as CSSStyleSheet).cssRules).join('\n');
+    expect(css).toContain('.a{font-size:calc(14px * var(--ds-type-scale, 1));line-height:calc(20px * var(--ds-type-scale, 1))}');
+    expect(css).toContain('.b{line-height:1}');
+    expect(css).toMatch(/@media \(min-width: 640px\)\s*\{\.sm\\:c\{line-height:1\.625\}\}/);
+    expect(css).toContain('.d{font-size:inherit}');
+    // In the source `.b` follows `.a`; in the copy (which sits after the source) it follows it too, so for an element
+    // with both classes `.b`'s line height wins in both, as it did before any scale.
+    expect(css.indexOf('.a{')).toBeLessThan(css.indexOf('.b{'));
+    expect(css.indexOf('.b{')).toBeLessThan(css.indexOf('.sm\\:c{'));
+  });
+
+  it('a sheet with no absolute size needs no copy (the copies around it already sit where their sheets do)', () => {
+    const relative = addStyle('.r{line-height:1.5;font-size:1.1em}');
+    expect(restateRules((relative.sheet as CSSStyleSheet).cssRules)).toEqual([]);
+    applyTextScale(1.3);
+    // (The bars' own sheet goes at the end of the head; no restated copy follows this sheet.)
+    expect(relative.nextElementSibling?.getAttribute('data-ds-type-scale')).not.toBe('');
   });
 
   it('a scale puts each sheet’s restated sizes right after it, once, and sets the property on the root', () => {
@@ -99,6 +129,34 @@ describe('restating a stylesheet', () => {
     expect(bars[0].textContent).toContain(TYPE_SCALE_BARS_CSS);
     expect(TYPE_SCALE_BARS_CSS).toBe(':where([data-header],[data-tabbar],[data-rail],[data-director-dock]){--ds-type-scale:1}');
     // That the bars' type really stays put (and the rest grows) is measured in a browser: tests/e2e/studio.textscale.spec.ts.
+  });
+
+  it('below the default size the fields keep their own (WebKit zooms into a field under 16 px); above it they grow', () => {
+    const root = document.documentElement;
+    applyTextScale(STUDIO_TYPE_MIN);
+    expect(root.hasAttribute(TYPE_SMALLER_ATTR)).toBe(true);
+    const bars = headStyles((el) => el.getAttribute('data-ds-type-scale') === 'bars')[0];
+    expect(bars.textContent).toContain(TYPE_SMALLER_FIELDS_CSS);
+    // The rule's selector reaches the composer, a field, a select and editable text, never chrome or read-only text.
+    const sheet = (bars as HTMLStyleElement).sheet as CSSStyleSheet;
+    const rule = Array.from(sheet.cssRules).find((r) => (r as CSSStyleRule).selectorText?.includes(TYPE_SMALLER_ATTR)) as CSSStyleRule;
+    expect(rule.style.getPropertyValue(TYPE_SCALE_PROP).trim()).toBe('1');
+    const host = document.createElement('div');
+    host.innerHTML = '<textarea></textarea><input><select></select><div contenteditable="true"></div><div contenteditable="false"></div><button>Go</button><p>Words</p>';
+    document.body.appendChild(host);
+    const [textarea, input, select, editable, readOnly, button, words] = Array.from(host.children);
+    for (const el of [textarea, input, select, editable]) expect(el.matches(rule.selectorText), el.outerHTML).toBe(true);
+    for (const el of [readOnly, button, words]) expect(el.matches(rule.selectorText), el.outerHTML).toBe(false);
+    // Larger than the default: fields grow with everything else; the default: nothing held.
+    applyTextScale(1.3);
+    expect(root.hasAttribute(TYPE_SMALLER_ATTR)).toBe(false);
+    expect(textarea.matches(rule.selectorText)).toBe(false);
+    applyTextScale(0.9);
+    expect(root.hasAttribute(TYPE_SMALLER_ATTR)).toBe(true);
+    applyTextScale(1);
+    expect(root.hasAttribute(TYPE_SMALLER_ATTR)).toBe(false);
+    host.remove();
+    // That the composer really stays at 16 px is measured in a browser: tests/e2e/studio.textscale.spec.ts.
   });
 
   it('a new size lands with transitions held off for that moment only; the same size again does nothing', () => {

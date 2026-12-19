@@ -10,15 +10,19 @@
 // keeps it.
 //
 // Text size (EXPERIENCE.md § 6.4). A v2 app passes its Dynamic Type as `textScale`; the studio holds it to the range its
-// chrome is built for (STUDIO_TYPE_MIN–STUDIO_TYPE_MAX) and sets it as `--ds-type-scale` on <html>. Every rule in the
-// page's stylesheets that sets an absolute `font-size` (px, rem, pt or a `--ds-text-*` token) or an absolute
-// `line-height` is restated once, beside its own stylesheet, as `calc(<value> * var(--ds-type-scale, 1))`, with the same
-// selector, the same media and in the same order, so the cascade is unchanged and only the sizes grow. Stylesheets that
-// load later (a lazy screen's CSS) are restated when they land. Inline styles are never touched: comic lettering (SVG
-// attributes and inline sizes) and art are content and keep their size. Relative sizes (em, %, unitless line heights)
-// already follow their parent. A new scale (the app's fresh `app.context`) is one property change. The studio's bars
-// (its header, the Chat · Board · Read tab bar or rail, the Director Dock's row) keep their size, as an iOS app's own
-// navigation and tab bars do: their rows are fixed, and everything they open (menus, sheets, the Director) scales.
+// chrome is built for (STUDIO_TYPE_MIN–STUDIO_TYPE_MAX) and sets it as `--ds-type-scale` on <html>. Each stylesheet with
+// an absolute `font-size` (px, rem, pt or a `--ds-text-*` token) or an absolute `line-height` gets one restated copy
+// beside it: every rule of that sheet that declares either property is copied with the same selector, the same media
+// and in the same order, the absolute values as `calc(<value> * var(--ds-type-scale, 1))` and every other value (em, %,
+// unitless line heights, keywords) as it is. The copy mirrors its sheet for both properties, so a later `leading-*`
+// still beats an earlier `text-sm` line height exactly as in the source: the cascade is unchanged and only the sizes
+// grow. Stylesheets that load later (a lazy screen's CSS) are restated when they land. Inline styles are never touched:
+// comic lettering (SVG attributes and inline sizes) and art are content and keep their size. A new scale (the app's
+// fresh `app.context`) is one property change. The studio's bars (its header, the Chat · Board · Read tab bar or rail,
+// the Director Dock's row) keep their size, as an iOS app's own navigation and tab bars do: their rows are fixed, and
+// everything they open (menus, sheets, the Director) scales. Below the default size, fields (inputs, text areas,
+// selects, editable text) keep their own size: under 16 px WebKit zooms the page when a field gets focus, the browser
+// feel this module exists to remove, and the studio's fields are 16 px on touch for exactly that reason.
 
 /** The root attribute the in-app chrome rules key on. */
 export const APP_CHROME_ATTR = 'data-ds-app';
@@ -73,6 +77,10 @@ export const APP_CHROME_CSS = [
 export const TYPE_SCALE_BARS = '[data-header],[data-tabbar],[data-rail],[data-director-dock]';
 /** Put the bars back on the default scale (zero specificity: a property set on the bar itself beats inheritance). */
 export const TYPE_SCALE_BARS_CSS = `:where(${TYPE_SCALE_BARS}){${TYPE_SCALE_PROP}:1}`;
+/** On <html> while the scale is below 1: fields keep their own size (see the header: WebKit's focus zoom). */
+export const TYPE_SMALLER_ATTR = 'data-ds-type-smaller';
+/** Fields on the default scale below it (zero specificity, like the bars; above 1 they grow with everything else). */
+export const TYPE_SMALLER_FIELDS_CSS = `:where(html[${TYPE_SMALLER_ATTR}]) :where(${FIELDS}){${TYPE_SCALE_PROP}:1}`;
 /** On <html> only while a new scale lands: nothing transitions then (a new text size is not a motion). */
 export const TYPE_SCALING_ATTR = 'data-ds-type-scaling';
 const TYPE_SCALING_CSS = [':where(html[ATTR]) *', ':where(html[ATTR]) *::before', ':where(html[ATTR]) *::after']
@@ -100,29 +108,46 @@ const scaled = (value: string): string => `calc(${value} * var(${TYPE_SCALE_PROP
 
 type RuleLike = CSSRule & { selectorText?: string; style?: CSSStyleDeclaration; cssRules?: CSSRuleList };
 
-/** The restated rules of one rule list, as CSS text (nested group rules keep their prelude: @media, @supports, …). */
-export const restateRules = (rules: CSSRuleList | readonly CSSRule[]): string[] => {
-  const out: string[] = [];
+/** One rule list's copy: every rule that declares a size, and whether any of them had an absolute one to scale. */
+const restateList = (rules: CSSRuleList | readonly CSSRule[]): { css: string[]; scales: boolean } => {
+  const css: string[] = [];
+  let scales = false;
   for (const rule of Array.from(rules as ArrayLike<CSSRule>) as RuleLike[]) {
     if (typeof rule.selectorText === 'string' && rule.style) {
       const decls: string[] = [];
       for (const prop of ['font-size', 'line-height']) {
         const value = rule.style.getPropertyValue(prop).trim();
-        if (!scalesWithType(value)) continue;
-        decls.push(`${prop}:${scaled(value)}${rule.style.getPropertyPriority(prop) === 'important' ? ' !important' : ''}`);
+        if (!value) continue;
+        // Absolute sizes grow with the scale; everything else is copied as it is, so the copy keeps the source's order
+        // for this property (a later `line-height:1.625` still beats an earlier `line-height:1.25rem`).
+        const grows = scalesWithType(value);
+        scales ||= grows;
+        decls.push(`${prop}:${grows ? scaled(value) : value}${rule.style.getPropertyPriority(prop) === 'important' ? ' !important' : ''}`);
       }
-      if (decls.length) out.push(`${rule.selectorText}{${decls.join(';')}}`);
+      if (decls.length) css.push(`${rule.selectorText}{${decls.join(';')}}`);
       continue;
     }
     if (rule.cssRules && rule.cssRules.length) {
       const text = rule.cssText;
       const open = text.indexOf('{');
       if (open <= 0 || !text.startsWith('@')) continue;
-      const inner = restateRules(rule.cssRules);
-      if (inner.length) out.push(`${text.slice(0, open).trim()}{${inner.join('')}}`);
+      const inner = restateList(rule.cssRules);
+      scales ||= inner.scales;
+      if (inner.css.length) css.push(`${text.slice(0, open).trim()}{${inner.css.join('')}}`);
     }
   }
-  return out;
+  return { css, scales };
+};
+
+/**
+ * The restated copy of one rule list, as CSS text (nested group rules keep their prelude: @media, @supports, …): every
+ * rule that declares a `font-size` or `line-height`, in order, absolute values scaled and the rest as they are. Empty
+ * when nothing in the list is absolute: such a sheet needs no copy, since the copies of the sheets around it already sit
+ * where their own sheets do.
+ */
+export const restateRules = (rules: CSSRuleList | readonly CSSRule[]): string[] => {
+  const { css, scales } = restateList(rules);
+  return scales ? css : [];
 };
 
 let restatedSheets = new WeakSet<Node>();
@@ -160,14 +185,17 @@ const restateNode = (node: Node): void => {
 
 let restating = false;
 
-/** Restate every stylesheet on the page now, and each one that lands later, and keep the bars at size. Once per page. */
+/**
+ * Restate every stylesheet on the page now, and each one that lands later, and keep the bars at size (and, below the
+ * default size, the fields). Once per page.
+ */
 const restateAll = (): void => {
   if (restating || typeof document === 'undefined') return;
   restating = true;
   for (const sheet of Array.from(document.styleSheets)) restateSheet(sheet);
   const bars = document.createElement('style');
   bars.setAttribute(RESTATED_ATTR, 'bars');
-  bars.textContent = `${TYPE_SCALE_BARS_CSS}\n${TYPE_SCALING_CSS}`;
+  bars.textContent = `${TYPE_SCALE_BARS_CSS}\n${TYPE_SMALLER_FIELDS_CSS}\n${TYPE_SCALING_CSS}`;
   document.head.appendChild(bars);
   if (typeof MutationObserver !== 'function') return;
   observer = new MutationObserver((records) => {
@@ -206,6 +234,8 @@ export const applyTextScale = (textScale: number | null | undefined): number => 
   if (root.style.getPropertyValue(TYPE_SCALE_PROP) === value) return scale;
   if (scale !== 1) restateAll();
   root.setAttribute(TYPE_SCALING_ATTR, '');
+  // Below the default size the fields keep theirs (TYPE_SMALLER_FIELDS_CSS): no focus zoom.
+  root.toggleAttribute(TYPE_SMALLER_ATTR, scale < 1);
   if (scale === 1) root.style.removeProperty(TYPE_SCALE_PROP);
   else root.style.setProperty(TYPE_SCALE_PROP, value);
   // Take the new sizes now, while nothing may transition; afterwards nothing has changed, so nothing starts.
@@ -223,6 +253,7 @@ export const resetAppChromeForTests = (): void => {
   if (typeof document === 'undefined') return;
   document.documentElement.removeAttribute(APP_CHROME_ATTR);
   document.documentElement.removeAttribute(TYPE_SCALING_ATTR);
+  document.documentElement.removeAttribute(TYPE_SMALLER_ATTR);
   document.documentElement.style.removeProperty(TYPE_SCALE_PROP);
   chromeStyle = null;
   for (const el of Array.from(document.head.children)) if (ownRule(el)) el.remove();
