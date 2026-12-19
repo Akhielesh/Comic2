@@ -5,6 +5,7 @@ import React from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as bridge from '../../services/appBridge';
+import { APP_SIGNED_OUT_KEY } from '../../services/appHost';
 import { AppSignInGate, signInGateStart } from './AppSignInGate';
 
 type Message = { id: string; type: string };
@@ -51,6 +52,22 @@ describe('where it starts', () => {
     expect(screen.getByText('Sign-in page')).toBeInTheDocument();
     expect(screen.queryByText('Signing you in…')).toBeNull();
     expect(sent.filter((m) => m.type === 'auth.required')).toHaveLength(0);
+  });
+
+  it('signed out here on purpose (the hold): the page at once, even in an embedded v2 app, and nothing asked', async () => {
+    window.localStorage.setItem(APP_SIGNED_OUT_KEY, '1');
+    try {
+      installApp(2, { embedded: true });
+      expect(signInGateStart(null, true)).toBe('form');
+      render(gate());
+      expect(screen.getByText('Sign-in page')).toBeInTheDocument();
+      await act(async () => {
+        await bridge.startAppBridge();
+      });
+      expect(sent.filter((m) => m.type === 'auth.required')).toHaveLength(0);
+    } finally {
+      window.localStorage.removeItem(APP_SIGNED_OUT_KEY);
+    }
   });
 });
 

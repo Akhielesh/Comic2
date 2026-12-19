@@ -662,8 +662,9 @@ export const signInFromApp = async (
     now?: number;
     /**
      * The person has just signed in in the app's own sheet, at the studio's request (`auth.required` answered success,
-     * requireSignInFromApp): this one hand-off is theirs, not automatic, so the sign-out hold and the ten-minute pause
-     * do not stop it. Everything else is as below (the stamp, the nonce, the exact URL checks).
+     * requireSignInFromApp): this one hand-off is theirs, not automatic, so the ten-minute pause does not stop it. The
+     * sign-out hold still does (requireSignInFromApp never asks under it). Everything else is as below (the stamp, the
+     * nonce, the exact URL checks).
      */
     afterAppSignIn?: boolean;
   } = {}
@@ -672,7 +673,7 @@ export const signInFromApp = async (
   const now = opts.now ?? Date.now();
   if (!location || location.origin !== COMICS_ORIGIN || !appBridgePort()) return 'skipped';
   // The person signed out of the Studio in this web view: it stays signed out until they sign in here.
-  if (!opts.afterAppSignIn && (signedOutInApp() || triedRecently(now))) return 'skipped';
+  if (signedOutInApp() || (!opts.afterAppSignIn && triedRecently(now))) return 'skipped';
   const bridge = await startAppBridge();
   if (!bridge.actions.has('auth.handoff')) return 'skipped';
   // Without a stamp a failure could ask again on every load: no stamp, no automatic hand-off.
@@ -693,11 +694,19 @@ let authRequiredFlight: Promise<'navigating' | 'form'> | null = null;
 
 /**
  * Whether the studio asks the app to sign the person in instead of showing its own sign-in page (sync, for the render
- * that would show it): a v2 app that says `embedded` and offers `auth.required`, and not asked yet on this page.
- * Before hello has answered it says no; requireSignInFromApp waits for hello itself.
+ * that would show it): a v2 app that says `embedded` and offers `auth.required`, not asked yet on this page, and this
+ * web view not signed out on purpose (the sign-out hold, appHost: the studio's own Sign out, which an embedded app only
+ * shows when its Account sheet could not open; signing out stays signed out, § 3). Before hello has answered it says
+ * no; requireSignInFromApp waits for hello itself.
  */
 export const appSignsIn = (bridge: AppBridgeState = appBridgeState()): boolean =>
-  !authRequiredAsked && bridge.inApp && bridge.ready && bridge.version === 2 && bridge.context?.embedded === true && bridge.actions.has('auth.required');
+  !authRequiredAsked &&
+  !signedOutInApp() &&
+  bridge.inApp &&
+  bridge.ready &&
+  bridge.version === 2 &&
+  bridge.context?.embedded === true &&
+  bridge.actions.has('auth.required');
 
 /** True while an `auth.required` is out (the app's sign-in sheet is up): the studio keeps "Signing you in…". */
 export const appSignInPending = (): boolean => authRequiredFlight !== null;
@@ -707,7 +716,7 @@ export const appSignInPending = (): boolean => authRequiredFlight !== null;
  * page the person was going to, the hand-off's allowlist) once per page. On `success` (the person signed in in the
  * app's own sheet) one fresh hand-off follows (signInFromApp, afterAppSignIn). `navigating`: on the way to the one-time
  * link. `form`: show the studio's own sign-in page, now and for the rest of the page — a v1 app, no `embedded`, no
- * `auth.required`, already asked, any answer but success, or a hand-off that then did not work (its own checks and
+ * `auth.required`, signed out here on purpose, already asked, any answer but success, or a hand-off that then did not work (its own checks and
  * pause, unchanged). A second call while one is out shares its answer.
  */
 export const requireSignInFromApp = (

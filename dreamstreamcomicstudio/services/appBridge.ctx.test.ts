@@ -245,15 +245,24 @@ describe('signing in natively instead of the studio’s form (embedded + auth.re
     expect(appSignsIn()).toBe(false);
   });
 
-  it('the fresh hand-off is the person’s own: the ten-minute pause and the sign-out hold do not stop it', async () => {
+  it('the fresh hand-off is the person’s own: the ten-minute pause does not stop it', async () => {
     window.sessionStorage.setItem(HANDOFF_STAMP_KEY, String(Date.now()));
-    window.localStorage.setItem(APP_SIGNED_OUT_KEY, '1');
-    // Neither lets the automatic hand-off ask.
+    // The pause keeps the automatic hand-off from asking.
     app(2, ['app.context', 'auth.required', 'auth.handoff'], { embedded: true }, { 'auth.handoff': signedIn });
     await expect(signInFromApp({ location, navigate: vi.fn() })).resolves.toBe('skipped');
     const navigate = vi.fn();
     await expect(requireSignInFromApp({ location, navigate })).resolves.toBe('navigating');
     expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('signed out here on purpose (the hold): the form, and the app is never asked to sign the person back in', async () => {
+    window.localStorage.setItem(APP_SIGNED_OUT_KEY, '1');
+    const navigate = vi.fn();
+    const { sent } = app(2, ['app.context', 'auth.required', 'auth.handoff'], { embedded: true }, { 'auth.handoff': signedIn });
+    await expect(requireSignInFromApp({ location, navigate })).resolves.toBe('form');
+    expect(appSignsIn()).toBe(false);
+    expect(sent.filter((m) => m.type === 'auth.required' || m.type === 'auth.handoff')).toHaveLength(0);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('anything but success shows the form, once: the page never asks again', async () => {
