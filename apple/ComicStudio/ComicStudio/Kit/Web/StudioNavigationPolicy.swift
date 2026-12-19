@@ -90,7 +90,8 @@ public enum StudioNavigationDecision: Sendable, Equatable {
     case openPublication(URL)
     /// Another site, in an in-app Safari sheet (`Platform/SafariSheet`).
     case showInSafariSheet(URL)
-    /// Out of the app: a top-up page to Safari (United States storefront only), `mailto:` to Mail, `tel:` and `sms:`.
+    /// Out of the app: a top-up page opened in a new window to Safari (United States storefront only), `mailto:` to Mail,
+    /// `tel:` and `sms:`.
     case openOutside(URL)
 }
 
@@ -104,15 +105,19 @@ public enum StudioNavigationDecision: Sendable, Equatable {
 ///   reach the Studio).
 /// - **A new window** is never opened: a comics page loads in place, a comic opens its reader, and the rest is treated as
 ///   a link off the site.
-/// - **Off the site**, only the main frame of a comics page may send the person (in a publication, only with a tap):
-///   another site opens in an in-app Safari sheet; a top-up page opens Safari on the United States storefront and is
-///   cancelled silently anywhere else; `mailto:`, `tel:` and `sms:` leave the app; Google's account pages, `blob:`,
-///   `data:`, other schemes and history or reload steps are cancelled.
+/// - **Off the site**, only the main frame of a comics page may send the person: another site opens in an in-app Safari
+///   sheet; `mailto:`, `tel:` and `sms:` leave the app. A navigation of that main frame itself leaves only with a tap: a
+///   script (`location.replace`), a form or a redirect stays put, except for the few main-site pages the Studio opens by
+///   script (`WebLink.mainSitePagesOpenedByScript`), which open in the sheet.
+/// - **A top-up page** opens Safari only from a new window (`target="_blank"`, as the studio's top-up links open) and
+///   only on the United States storefront; in a main frame, and anywhere else, it is cancelled silently.
+/// - Google's account pages, `blob:`, `data:`, other schemes and history or reload steps are cancelled.
 /// - **Downloads** are cancelled until P3b adds them.
 public enum StudioNavigationPolicy {
-    /// Whether `decide` needs the storefront for this URL (a top-up page). Ask StoreKit only then.
-    public static func needsStorefront(_ url: URL) -> Bool {
-        WebLink(url).kind == .billing
+    /// Whether `decide` needs the storefront for this navigation: a top-up page in a new window, the only one that can
+    /// reach Safari. Ask StoreKit only then.
+    public static func needsStorefront(_ request: WebNavigationRequest) -> Bool {
+        request.target == .newWindow && WebLink(request.url).kind == .billing
     }
 
     /// The decision for one navigation. `storefront` is the App Store storefront's alpha-3 code ("USA"), or nil when
@@ -136,11 +141,16 @@ public enum StudioNavigationPolicy {
             guard request.isFromFirstPartyMainFrame, request.cause != .history, request.cause != .reload else {
                 return .cancel
             }
-            if surface == .publication && request.cause != .linkTap { return .cancel }
             if surface == .studio && (link.kind == .publishedComic || link.kind == .sharedComic) {
                 return .openPublication(link.url)
             }
-            return offSite(link, storefront: storefront)
+            // Leaving the page from its main frame takes a tap, and a top-up page never leaves from there (R77 (c)).
+            if link.kind == .billing { return .cancel }
+            if request.cause == .linkTap { return offSite(link, storefront: storefront) }
+            if surface == .studio && request.cause == .other && WebLink.isMainSitePageOpenedByScript(link.url) {
+                return .showInSafariSheet(link.url)
+            }
+            return .cancel
         case .newWindow:
             guard request.isFromFirstPartyMainFrame else { return .cancel }
             switch (surface, link.kind) {
@@ -152,7 +162,7 @@ public enum StudioNavigationPolicy {
         }
     }
 
-    /// A link off the page the web view may show.
+    /// A link off the page the web view may show. A top-up page gets here only from a new window.
     private static func offSite(_ link: WebLink, storefront: String?) -> StudioNavigationDecision {
         switch link.kind {
         case .billing: return StorefrontCode.isUnitedStates(storefront) ? .openOutside(link.url) : .cancel

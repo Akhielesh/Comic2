@@ -67,10 +67,8 @@ final class StudioNavigationPolicyTests: XCTestCase {
         row(.studio, comics + "//c/\(slug)", .mainFrame, .linkTap, .reader),
         row(.studio, comics + "/c/\(slug)", .mainFrame, .linkTap, from: .comicsFrame, .cancel),
         row(.studio, comics + "/c/\(slug)", .mainFrame, .history, .cancel),
-        // Other sites: an in-app Safari sheet, only when the comics page's main frame asks.
+        // Other sites: an in-app Safari sheet, only for a tap in the comics page's main frame.
         row(.studio, "https://example.com/guide", .mainFrame, .linkTap, .sheet),
-        row(.studio, "https://dreamstreamstudio.ai/models", .mainFrame, .other, .sheet),
-        row(.studio, "https://example.com/form", .mainFrame, .formSubmit, .sheet),
         row(.studio, "http://example.com/", .mainFrame, .linkTap, .sheet),
         row(.studio, "https://example.com/redirected", .mainFrame, .other, from: .appLoad, .cancel),
         row(.studio, "https://example.com/", .mainFrame, .linkTap, from: .comicsFrame, .cancel),
@@ -78,22 +76,38 @@ final class StudioNavigationPolicyTests: XCTestCase {
         row(.studio, "https://example.com/", .mainFrame, .linkTap, from: .none, .cancel),
         row(.studio, "https://example.com/", .mainFrame, .history, .cancel),
         row(.studio, "https://example.com/", .mainFrame, .reload, .cancel),
+        // ... never for a script (`location.replace`), a form or a redirect, which leave the page where it is ...
+        row(.studio, "https://example.com/elsewhere", .mainFrame, .other, .cancel),
+        row(.studio, "https://example.com/form", .mainFrame, .formSubmit, .cancel),
+        // ... except the main site's pages the Studio opens by script, exactly as the web writes them.
+        row(.studio, "https://dreamstreamstudio.ai/models", .mainFrame, .other, .sheet),
+        row(.studio, "https://dreamstreamstudio.ai/?view=ventures", .mainFrame, .other, .sheet),
+        row(.studio, "https://dreamstreamstudio.ai/?home=1#home-faq", .mainFrame, .other, .sheet),
+        row(.studio, "https://dreamstreamstudio.ai/models", .mainFrame, .linkTap, .sheet),
+        row(.studio, "https://dreamstreamstudio.ai/models?ref=x", .mainFrame, .other, .cancel),
+        row(.studio, "https://dreamstreamstudio.ai/pricing", .mainFrame, .other, .cancel),
+        row(.studio, "https://www.dreamstreamstudio.ai/models", .mainFrame, .other, .cancel),
+        row(.studio, "https://dreamstreamstudio.ai/models", .mainFrame, .formSubmit, .cancel),
+        row(.studio, "https://dreamstreamstudio.ai/models", .mainFrame, .other, from: .comicsFrame, .cancel),
+        row(.publication, "https://dreamstreamstudio.ai/models", .mainFrame, .other, .cancel),
         // Look-alikes of the comics site are other sites.
         row(.studio, "http://comics.dreamstreamstudio.ai/", .mainFrame, .linkTap, .sheet),
         row(.studio, "https://comics.dreamstreamstudio.ai:8443/", .mainFrame, .linkTap, .sheet),
         row(.studio, "https://user@comics.dreamstreamstudio.ai/", .mainFrame, .linkTap, .sheet),
         row(.studio, "https://comics.dreamstreamstudio.ai.example.com/", .mainFrame, .linkTap, .sheet),
-        // Top-up pages: Safari on the United States storefront, silently nothing anywhere else.
+        // Top-up pages: Safari only from a new window (`target="_blank"`) on the United States storefront, silently
+        // nothing anywhere else, and never from a main frame, whatever started it.
         row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, storefront: "USA", .outside),
         row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, storefront: "GBR", .cancel),
         row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, storefront: nil, .cancel),
         row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, from: .comicsFrame,
             storefront: "USA", .cancel),
-        row(.studio, "https://platform.openai.com/settings/organization/billing/overview", .mainFrame, .linkTap,
-            storefront: "USA", .outside),
-        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .mainFrame, .other, storefront: "USA", .outside),
-        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .mainFrame, .other, storefront: "IND", .cancel),
         row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .newWindow, .other, storefront: "usa", .outside),
+        row(.studio, "https://platform.openai.com/settings/organization/billing/overview", .mainFrame, .linkTap,
+            storefront: "USA", .cancel),
+        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .mainFrame, .other, storefront: "USA", .cancel),
+        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .mainFrame, .formSubmit, storefront: "USA", .cancel),
+        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .mainFrame, .other, storefront: "IND", .cancel),
         row(.studio, "https://openrouter.ai/models", .newWindow, .linkTap, storefront: "GBR", .sheet),
         // Google sign-in never runs in a web view or a browser sheet.
         row(.studio, "https://accounts.google.com/o/oauth2/v2/auth?client_id=x", .mainFrame, .other, .cancel),
@@ -105,6 +119,8 @@ final class StudioNavigationPolicyTests: XCTestCase {
         row(.studio, "sms:+15555550100", .mainFrame, .linkTap, .outside),
         row(.studio, "MAILTO:help@example.com", .newWindow, .other, .outside),
         row(.studio, "mailto:help@example.com", .mainFrame, .linkTap, from: .comicsFrame, .cancel),
+        row(.studio, "mailto:help@example.com", .mainFrame, .other, .cancel),
+        row(.studio, "tel:+15555550100", .mainFrame, .formSubmit, .cancel),
         // Downloads (P3b), other schemes and blank pages are dropped.
         row(.studio, "blob:https://comics.dreamstreamstudio.ai/9b2f", .mainFrame, .linkTap, .cancel),
         row(.studio, "data:image/png;base64,AAAA", .mainFrame, .linkTap, .cancel),
@@ -148,7 +164,7 @@ final class StudioNavigationPolicyTests: XCTestCase {
         row(.publication, "https://example.com/", .mainFrame, .formSubmit, .cancel),
         row(.publication, "mailto:help@example.com", .mainFrame, .linkTap, .outside),
         row(.publication, "mailto:help@example.com", .mainFrame, .other, .cancel),
-        row(.publication, "https://buy.stripe.com/x", .mainFrame, .linkTap, storefront: "USA", .outside),
+        row(.publication, "https://buy.stripe.com/x", .mainFrame, .linkTap, storefront: "USA", .cancel),
         row(.publication, "https://buy.stripe.com/x", .mainFrame, .linkTap, storefront: "CAN", .cancel),
         row(.publication, comics + "/c/Zz9yXx8wVv7uTt6sR", .newWindow, .linkTap, .inPlace),
         row(.publication, comics + "/", .newWindow, .linkTap, .cancel),
@@ -169,11 +185,34 @@ final class StudioNavigationPolicyTests: XCTestCase {
         }
     }
 
-    func testOnlyTopUpPagesAskForTheStorefront() {
-        XCTAssertTrue(StudioNavigationPolicy.needsStorefront(URL(string: "https://openrouter.ai/settings/credits")!))
-        XCTAssertTrue(StudioNavigationPolicy.needsStorefront(URL(string: "https://billing.stripe.com/p/session")!))
+    func testOnlyTopUpPagesInANewWindowAskForTheStorefront() {
+        func asks(_ url: String, _ target: WebNavigationTarget) -> Bool {
+            StudioNavigationPolicy.needsStorefront(WebNavigationRequest(
+                url: URL(string: url)!, target: target, cause: .linkTap, sourceIsMainFrame: true,
+                sourceOrigin: Self.origin(.comicsMain)))
+        }
+        XCTAssertTrue(asks("https://openrouter.ai/settings/credits", .newWindow))
+        XCTAssertTrue(asks("https://billing.stripe.com/p/session", .newWindow))
+        XCTAssertFalse(asks("https://openrouter.ai/settings/credits", .mainFrame))
+        XCTAssertFalse(asks("https://billing.stripe.com/p/session", .subframe))
         for url in [Self.comics + "/", "https://example.com/", "mailto:a@example.com", "https://openrouter.ai/models"] {
-            XCTAssertFalse(StudioNavigationPolicy.needsStorefront(URL(string: url)!), url)
+            XCTAssertFalse(asks(url, .newWindow), url)
+        }
+    }
+
+    /// A top-up page never leaves the app from a main frame, whatever started it and whatever the storefront.
+    func testATopUpPageNeverLeavesFromAMainFrame() {
+        let causes: [WebNavigationCause] = [.linkTap, .formSubmit, .history, .reload, .other]
+        for surface in [StudioWebSurface.studio, .publication] {
+            for cause in causes {
+                for storefront in ["USA", "GBR", nil] as [String?] {
+                    let request = WebNavigationRequest(url: URL(string: "https://checkout.stripe.com/c/pay/x")!,
+                                                       target: .mainFrame, cause: cause, sourceIsMainFrame: true,
+                                                       sourceOrigin: Self.origin(.comicsMain))
+                    XCTAssertEqual(StudioNavigationPolicy.decide(request, surface: surface, storefront: storefront),
+                                   .cancel, "\(surface) \(cause) \(storefront ?? "none")")
+                }
+            }
         }
     }
 

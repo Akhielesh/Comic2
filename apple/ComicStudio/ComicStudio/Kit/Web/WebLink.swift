@@ -78,6 +78,25 @@ public struct WebLink: Sendable, Equatable {
             parts.user == nil && parts.password == nil && (parts.port == nil || parts.port == 443)
     }
 
+    /// The main site's pages the Studio opens by script (`location.replace`, `location.assign`) rather than with a link,
+    /// as path and query exactly as the web writes them: the model catalog and Ventures, which the comics host hands to
+    /// the main site (`offHostUrlForView` in components/comicshost/hostRouting.ts), and the FAQ behind the reader's FAQs
+    /// button (`mainFrontPageUrl('#home-faq')` in App.tsx).
+    public static let mainSitePagesOpenedByScript: Set<String> = ["/models", "/?view=ventures", "/?home=1"]
+
+    /// Whether a URL is one of `mainSitePagesOpenedByScript`: HTTPS on exactly the main site's host, the default port,
+    /// no user name or password, and that path and query as written. The fragment is not compared (`#home-faq`).
+    public static func isMainSitePageOpenedByScript(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https", parts.host?.lowercased() == mainSiteHost,
+              parts.user == nil, parts.password == nil, parts.port == nil || parts.port == 443 else { return false }
+        let query = parts.percentEncodedQuery.map { "?" + $0 } ?? ""
+        return mainSitePagesOpenedByScript.contains(parts.percentEncodedPath + query)
+    }
+
+    /// The main site, `https://dreamstreamstudio.ai` (`MAIN_ORIGIN` in services/productHost.ts).
+    private static let mainSiteHost = "dreamstreamstudio.ai"
+
     private static func webKind(_ parts: URLComponents?, scheme: String, url: URL) -> (Kind, Bool) {
         guard let parts, let rawHost = parts.host, !rawHost.isEmpty else { return (.unsupported, false) }
         if isComicsSite(parts) {

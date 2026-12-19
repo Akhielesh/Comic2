@@ -38,9 +38,10 @@ final class StudioWebContainer: UIView {
 }
 
 /// Drives one web view for a `WebStudioDestination` with nothing of a browser around it (R77, R91, D8):
-/// - every navigation goes through `StudioNavigationPolicy` (pages outside DreamStream in an in-app Safari sheet, a top-up
-///   page to Safari on the United States storefront and silently nowhere else, Mail, Phone and Messages outside the app,
-///   a comic's reader link to `onOpenPublication`), with no alert or "Open …?" confirmation;
+/// - every navigation goes through `StudioNavigationPolicy` (a tapped page outside DreamStream in an in-app Safari sheet,
+///   a top-up page opened in a new window to Safari on the United States storefront and silently nowhere else, a tapped
+///   Mail, Phone or Messages link outside the app, a comic's reader link to `onOpenPublication`; a script, a form or a
+///   redirect never takes the page off the site), with no alert or "Open …?" confirmation;
 /// - the page's `alert`, `confirm` and `prompt` are native alerts from the topmost presented controller (`WebUIPanels`);
 /// - no back-forward swipe and no link previews; the view is see-through until its first page has loaded, so whatever
 ///   is behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page;
@@ -211,7 +212,7 @@ extension StudioWebController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let request = Self.request(for: action) else { return .cancel }
         var storefront: String?
-        if StudioNavigationPolicy.needsStorefront(request.url) {
+        if StudioNavigationPolicy.needsStorefront(request) {
             storefront = await StorefrontProvider.countryCode()
         }
         return perform(StudioNavigationPolicy.decide(request, surface: surface, storefront: storefront), in: webView)
@@ -274,7 +275,7 @@ extension StudioWebController: WKUIDelegate {
         guard var asked = Self.request(for: action) else { return nil }
         asked.target = .newWindow
         let request = asked
-        if StudioNavigationPolicy.needsStorefront(request.url) {
+        if StudioNavigationPolicy.needsStorefront(request) {
             let surface = surface
             Task {
                 let storefront = await StorefrontProvider.countryCode()

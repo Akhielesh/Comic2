@@ -82,4 +82,30 @@ final class WebLinkTests: XCTestCase {
         XCTAssertEqual(kind("ftp://example.com/file"), .unsupported)
         XCTAssertEqual(kind("https:///nohost"), .unsupported)
     }
+
+    /// The main site's pages the Studio opens by script match only as the web writes them (services/productHost.ts).
+    func testMainSitePagesOpenedByScriptMatchExactly() {
+        func opened(_ url: String) -> Bool {
+            WebLink.isMainSitePageOpenedByScript(URL(string: url)!)
+        }
+        XCTAssertTrue(opened("https://dreamstreamstudio.ai/models"))
+        XCTAssertTrue(opened("https://dreamstreamstudio.ai/?view=ventures"))
+        XCTAssertTrue(opened("https://dreamstreamstudio.ai/?home=1#home-faq"))
+        XCTAssertTrue(opened("https://dreamstreamstudio.ai/?home=1"))
+        XCTAssertTrue(opened("HTTPS://DreamStreamStudio.AI:443/models"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai/models/"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai/models?ref=x"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai/Models"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai/?view=ventures&next=%2F"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai?home=1"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai/"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai/pricing"))
+        XCTAssertFalse(opened("http://dreamstreamstudio.ai/models"))
+        XCTAssertFalse(opened("https://www.dreamstreamstudio.ai/models"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai./models"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai:8443/models"))
+        XCTAssertFalse(opened("https://someone@dreamstreamstudio.ai/models"))
+        XCTAssertFalse(opened("https://comics.dreamstreamstudio.ai/models"))
+        XCTAssertFalse(opened("https://dreamstreamstudio.ai.example.com/models"))
+    }
 }

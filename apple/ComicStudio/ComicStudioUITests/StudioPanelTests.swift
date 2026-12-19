@@ -4,7 +4,8 @@ import XCTest
 /// `studio-fixture.html`, that a Debug simulator build loads at the comics origin through `COMIC_UI_TEST_STUDIO_PAGE`
 /// (no network), so the real navigation rules and panels run: the page's alert, confirm and prompt are native alerts
 /// whose answers reach the page, also when the page sits in a sheet; a mailto: link leaves the page where it is; a link
-/// to another site opens an in-app Safari sheet, from the page and from a new window, and the app stays in front.
+/// to another site opens an in-app Safari sheet, from the page and from a new window, and the app stays in front; a
+/// script that sends the page to another site does nothing at all.
 final class StudioPanelTests: XCTestCase {
     @MainActor
     func testAlertConfirmAndPromptAnswersReachThePage() throws {
@@ -82,6 +83,20 @@ final class StudioPanelTests: XCTestCase {
             closeSafariSheet(app)
             XCTAssertTrue(app.waitForHittability(of: showAlert, toBe: true), "\(link): Done must close the sheet.")
         }
+    }
+
+    /// Only a tap leaves the page: `location.replace` to another site opens no sheet, leaves nothing and moves nothing.
+    @MainActor
+    func testAScriptCannotSendThePageToAnotherSite() throws {
+        let app = try launchStudioTestPage()
+        let showAlert = app.webViews.buttons["Show alert"]
+
+        app.webViews.buttons["Leave by script"].tap()
+        XCTAssertFalse(app.waitForHittability(of: showAlert, toBe: false, timeout: 3),
+                       "A script's move to another site must not open a sheet over the page.")
+        XCTAssertEqual(app.state, .runningForeground, "A script's move to another site must not leave the app.")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "No \"Open …?\" confirmation.")
+        XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "The page must stay where it was.")
     }
 
     @MainActor
