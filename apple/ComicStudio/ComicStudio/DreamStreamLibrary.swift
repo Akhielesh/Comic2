@@ -256,7 +256,7 @@ struct DreamStreamLibrary: View {
         nextOffset = nil
         async let firstPage: Void = loadMembers(at: 0, generation: id)
         do {
-            let result = try await PublicCatalog.originals()
+            let result = try await PublicCatalog.originals(transport: AppTransport.shared)
             if generation == id && !Task.isCancelled {
                 originals = result
                 originalsFailed = false
@@ -276,7 +276,7 @@ struct DreamStreamLibrary: View {
         if offset > 0 { loadingMore = true }
         defer { if generation == id { loadingMore = false } }
         do {
-            let result = try await PublicCatalog.members(offset: offset)
+            let result = try await PublicCatalog.members(offset: offset, transport: AppTransport.shared)
             guard generation == id, !Task.isCancelled else { return }
             if offset == 0 { members = [] }
             var seen = Set(members.map(\.id))

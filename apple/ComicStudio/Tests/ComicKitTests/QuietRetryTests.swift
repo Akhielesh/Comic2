@@ -16,9 +16,12 @@ private final class SleepLog: @unchecked Sendable {
     }
 
     var sleep: QuietRetry.Sleep {
-        { [self] seconds in
-            lock.lock(); values.append(seconds); lock.unlock()
-        }
+        { [self] seconds in record(seconds) }
+    }
+
+    private func record(_ seconds: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        values.append(seconds)
     }
 }
 
