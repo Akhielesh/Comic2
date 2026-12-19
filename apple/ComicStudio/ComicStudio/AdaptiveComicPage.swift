@@ -1,31 +1,7 @@
 import SwiftUI
 
-/// The first story page stands alone. Subsequent spreads are pages 2–3, 4–5, etc.
-/// The selected page stays independent of the spread that contains it.
-struct ComicSpreadPagination: Equatable {
-    let current: Int
-    let count: Int
-    let usesSpreads: Bool
-
-    var visible: Range<Int> {
-        guard (0..<max(0, count)).contains(current) else { return 0..<0 }
-        guard usesSpreads, current > 0 else { return current..<(current + 1) }
-        let first = 1 + ((current - 1) / 2) * 2
-        return first..<(first + min(2, count - first))
-    }
-
-    var previous: Int? {
-        let first = visible.lowerBound
-        guard first > 0 else { return nil }
-        return max(0, first - (usesSpreads ? 2 : 1))
-    }
-
-    var next: Int? {
-        let pages = visible
-        return !pages.isEmpty && pages.upperBound < count ? pages.upperBound : nil
-    }
-}
-
+/// An on-device comic's pages, one or a spread. The spread and reading-area math is in Kit/Reading
+/// (`ComicSpreadPagination`, `ComicReadingArea`).
 struct AdaptiveComicPage: View {
     let pages: [ComicPage]
     let palette: Int
@@ -51,7 +27,7 @@ struct AdaptiveComicPage: View {
             ZStack(alignment: .topLeading) {
                 ForEach(visible, id: \.self) { index in
                     let isPair = visible.count == 2
-                    let region = isPair ? (index == visible.lowerBound ? layout.leading : layout.trailing) : layout.single
+                    let region = layout.region(for: index, in: visible, rightToLeft: false)
                     ScrollView {
                         VStack(spacing: 0) {
                             if isPair {
@@ -93,6 +69,7 @@ struct AdaptiveComicPage: View {
     }
 }
 
+/// The fold region of an iPhone Duo in the reading area's coordinates, when it meets the area; nil elsewhere.
 func activeDivision(in geometry: GeometryProxy) -> CGRect? {
     #if COMIC_STUDIO_HAS_DUO_SDK
     if #available(iOS 27.1, macCatalyst 27.1, macOS 27.1, *) {
@@ -103,41 +80,4 @@ func activeDivision(in geometry: GeometryProxy) -> CGRect? {
     }
     #endif
     return nil
-}
-
-struct ComicReadingArea {
-    let leading: CGRect
-    let trailing: CGRect
-    let single: CGRect
-    let hasSpread: Bool
-
-    init(size: CGSize, division: CGRect?, minimumPageWidth: CGFloat, allowsSpreads: Bool) {
-        let bounds = CGRect(origin: .zero, size: size)
-        var usable = bounds
-        let divider: CGRect
-        if let fold = division?.intersection(bounds), !fold.isEmpty {
-            if fold.height > fold.width {
-                divider = fold
-            } else {
-                // In a seated pose, keep the scrolling page clear of the horizontal fold.
-                let top = CGRect(x: 0, y: 0, width: size.width, height: fold.minY)
-                let bottom = CGRect(x: 0, y: fold.maxY, width: size.width, height: size.height - fold.maxY)
-                single = top.height >= bottom.height ? top : bottom
-                leading = single
-                trailing = .zero
-                hasSpread = false
-                return
-            }
-        } else {
-            let gutter = min(12, size.width)
-            divider = CGRect(x: (size.width - gutter) / 2, y: 0, width: gutter, height: size.height)
-        }
-        leading = CGRect(x: 0, y: 0, width: divider.minX, height: size.height)
-        trailing = CGRect(x: divider.maxX, y: 0, width: size.width - divider.maxX, height: size.height)
-        if division != nil && divider.height > divider.width {
-            usable = leading.width >= trailing.width ? leading : trailing
-        }
-        single = usable
-        hasSpread = allowsSpreads && min(leading.width, trailing.width) >= minimumPageWidth
-    }
 }
