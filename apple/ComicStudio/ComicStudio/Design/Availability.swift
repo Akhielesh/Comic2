@@ -25,8 +25,9 @@ extension View {
         }
     }
 
-    /// The destination of that zoom (`navigationTransition(.zoom)`, iOS 18). With Reduce Motion, and on iOS 17, the
-    /// presentation keeps the system's own transition: no zoom.
+    /// The destination of that zoom (`navigationTransition(.zoom)`, iOS 18). When Reduce Motion is on as the screen is
+    /// presented, and on iOS 17, the presentation keeps the system's own transition: no zoom. The choice holds until
+    /// the screen closes; turning Reduce Motion on or off applies from the next presentation.
     func dsZoomTransition(sourceID: some Hashable, in namespace: Namespace.ID) -> some View {
         modifier(ZoomDestination(sourceID: sourceID, namespace: namespace))
     }
@@ -87,18 +88,40 @@ extension View {
     #endif
 }
 
+/// Reads Reduce Motion and hands it to `ZoomDestinationBody`, which keeps the first value it is given. The structure
+/// here never changes, so the presented screen keeps its identity.
 private struct ZoomDestination<SourceID: Hashable>: ViewModifier {
     let sourceID: SourceID
     let namespace: Namespace.ID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    func body(content: Content) -> some View {
+        content.modifier(ZoomDestinationBody(sourceID: sourceID, namespace: namespace, zooms: !reduceMotion))
+    }
+}
+
+/// A presented screen's view structure must not branch on a value that can change while it is shown, such as an
+/// environment value: when the branch flips, SwiftUI rebuilds the screen and drops its state (a reader's page, edition
+/// and open transcript). So whether to zoom is decided once, when the screen is first built, and kept in `@State`
+/// (later initial values are ignored); the only other branch is `#available`, which cannot change at run time.
+private struct ZoomDestinationBody<SourceID: Hashable>: ViewModifier {
+    let sourceID: SourceID
+    let namespace: Namespace.ID
+    @State private var zooms: Bool
+
+    init(sourceID: SourceID, namespace: Namespace.ID, zooms: Bool) {
+        self.sourceID = sourceID
+        self.namespace = namespace
+        _zooms = State(initialValue: zooms)
+    }
+
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macCatalyst 18.0, *) {
-            if reduceMotion {
-                content
-            } else {
+            if zooms {
                 content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            } else {
+                content
             }
         } else {
             content
