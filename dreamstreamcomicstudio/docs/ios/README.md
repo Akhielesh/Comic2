@@ -287,13 +287,16 @@ messages and their payloads do not change without an entry in COORDINATION.md.
 - **Text size (`textScale`).** The studio's chrome type follows it, held between 0.85 and 1.5 (the largest the studio's
   layouts keep at 320 px and in a phone held sideways); a fresh `app.context` changes it at once. The studio's bars (its
   header, the Chat · Board · Read tab bar or rail, the Director Dock's row) keep their size, as an iOS app's own
-  navigation and tab bars do; what they open scales. Comic lettering and art never scale. v1: no change.
+  navigation and tab bars do; what they open scales. Below 1 the text fields keep their own size (16 px on touch), so
+  WebKit never zooms the page into a field. Comic lettering and art never scale. v1: no change.
 - **`embedded: true`.** With a v2 app that offers `auth.required`, the studio never shows its own sign-in form first
   (it sends `auth.required`, below). With a v2 app that offers `nav.account`, Sign out, Profile, Security and Delete my
   account are gone from the account menu and Settings, and one Account row in their place sends `nav.account {}`; on the
   welcome-back screen during an account's 30 days, Continue deleting and Sign out send it too (Keep my account stays the
-  web's). Any answer but `success` brings the studio's own controls back for the rest of the page. With `embedded` false
-  or missing, or a v1 app, everything is as before.
+  web's). Any answer but `success` brings the studio's own controls back for the rest of the page. The studio still
+  shows its own Profile while an account has no date of birth (the Account sheet has none to add), and Security after a
+  password recovery link, without Sign out or Delete my account. With `embedded` false or missing, or a v1 app,
+  everything is as before.
 
 **`auth.required`.** A signed-out studio in an embedded v2 app that offers it sends it once per page, with `path` (the
 § 2 hand-off path of the page it is on: `/`, `/?view=…` or `/?view=studio&id=<uuid>`), and shows "Signing you in…".

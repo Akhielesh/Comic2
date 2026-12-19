@@ -113,7 +113,9 @@ hand-off path as above). On `success` the app has signed the person in natively;
 has just signed in on purpose. Any other answer, a hand-off that fails, or a v1 app, an app that is not embedded or does
 not offer it: the web's sign-in form, once, with the IOS-1 pause unchanged. A web view under the sign-out hold (below)
 shows the form at once and never asks: an embedded app's studio only offers its own Sign out when the app's Account
-sheet could not open, and signing out stays signed out. The sign-in logic itself (the callback, the session) is
+sheet could not open, and signing out stays signed out. Whether the form shows at once (`signInFormNow`: the hold, or
+a bridge that has answered and will not ask) is decided before the gate's lazy code loads, so a v1 app and a sign-out
+never see "Signing you in…", not even for a frame. The sign-in logic itself (the callback, the session) is
 untouched.
 
 **Signing out stays signed out.** Only a page that started signed out asks. Once someone is signed in on a page, a
@@ -225,13 +227,19 @@ what it always did, in the tap.
 - **Text size** (`services/appChrome.ts`, loaded with the bridge). `textScale` from a v2 app is held between
   `STUDIO_TYPE_MIN` 0.85 and `STUDIO_TYPE_MAX` 1.5 and set as `--ds-type-scale` on `<html>`; a fresh `app.context`
   changes it at once (with transitions held off for that moment, `data-ds-type-scaling`, so no control animates its
-  words to the new size), the same size again does nothing, and 1 (or none) takes it away. The first time it is not 1, every rule of the page's stylesheets that
-  sets an absolute `font-size` or `line-height` (px, rem, pt, a `--ds-text-*` token) is restated once, in a `<style>`
-  right after its own sheet, as `calc(<value> * var(--ds-type-scale, 1))`, same selector, same media, same order;
-  sheets that land later (a lazy screen's CSS) are restated when they arrive. Relative sizes already follow; inline
-  sizes (comic lettering, the art) never change. The bars keep their size, as an iOS app's own bars do: the studio
+  words to the new size), the same size again does nothing, and 1 (or none) takes it away. The first time it is not 1,
+  each of the page's stylesheets with an absolute `font-size` or `line-height` (px, rem, pt, a `--ds-text-*` token) gets
+  one restated copy in a `<style>` right after it: every rule of that sheet that declares either property, same
+  selector, same media, same order, the absolute values as `calc(<value> * var(--ds-type-scale, 1))` and the rest
+  (em, %, unitless line heights, keywords) as they are. The copy mirrors its sheet for both properties, so the cascade
+  is the source's: a later `leading-relaxed` still beats an earlier `text-sm` line height, at any size and after the
+  size goes back to 1. Sheets that land later (a lazy screen's CSS) are restated when they arrive; inline sizes (comic
+  lettering, the art) never change. The bars keep their size, as an iOS app's own bars do: the studio
   header (`[data-header]`), the tab bar and rail (`[data-tabbar]`, `[data-rail]`) and the Director Dock's row
-  (`[data-director-dock]`) put the scale back to 1, and what they open scales. 1.5 is the largest the studio's layouts
+  (`[data-director-dock]`) put the scale back to 1, and what they open scales. Below 1 the fields (inputs, text areas,
+  selects, editable text) keep their own size too (`data-ds-type-smaller` on `<html>`): under 16 px WebKit zooms the
+  page into a field when it gets focus, and the composer and the ds fields are 16 px on touch for exactly that reason.
+  1.5 is the largest the studio's layouts
   keep at 320, 375 and 430 px and in a phone held sideways (852 × 393): at 1.6 the composer leaves the conversation too
   little room sideways. Nothing here runs outside the app, so the web's first load and stylesheets are unchanged. QA:
   the `text-size` app scene and `tests/e2e/studio.textscale.spec.ts`.
@@ -245,11 +253,15 @@ what it always did, in the tap.
   was already on every page (`index.html`).
 - **The account** (`appOwnsAccount`: a v2 app, `embedded: true` and `nav.account` offered). The account menu
   (`AccountPanel`) and Settings (`AccountSettings`) drop Sign out, Profile, Security and Delete my account and show one
-  Account row; the welcome-back screen's Continue deleting and Sign out (`AccountDeletionGate`) open it too, and Keep my
-  account stays. Account sends `nav.account {}` (`openAppAccount`, one request at a time). `success`: the app's Account
-  sheet is up and nothing else happens. Anything else: the studio's own account page opens (Settings → Profile; the
-  welcome-back screen signs out here as before), `nav.account` is given up for the page, and the web's own controls
-  come back.
+  Account row; the welcome-back screen's Continue deleting and Sign out (`AccountDeletionGate`) open it too (the button
+  says "Opening your account…" meanwhile, since nothing signs out yet), and Keep my account stays. Account sends
+  `nav.account {}` (`openAppAccount`, one request at a time). `success`: the app's Account sheet is up and nothing else
+  happens. Anything else: the studio's own account page opens (Settings → Profile; the welcome-back screen signs out
+  here as before), `nav.account` is given up for the page, and the web's own controls come back. Two flows the app's
+  sheet cannot finish keep their Settings section for the rest of that visit to Settings: adding a date of birth (App
+  opens Profile for it while the account has none; the sheet has no date of birth, and the young-creator protections
+  need it) and a password recovery link (Security's new password form). Delete my account, Sign out and Security's Sign
+  out everywhere stay in the app's sheet even then.
 
 ## 7. Tests
 
@@ -272,8 +284,9 @@ settings, shortcuts, language list and ⋯ menu each closing before the reader).
 buying rule for outside, v1, v2, no context and governed people, `canBuyLink: true` included; the text size with v1,
 v2, a fresh context and outside the app; no browser feel with each kind of app and on public pages; `nav.account` and
 `auth.required` with every answer, the form exactly once after a failed `auth.required`), `services/appChrome.test.ts`
-(the range, what is restated and where, late sheets, the bars, the chrome stylesheet's weight), each buy surface's own
+(the range, what is restated and where, a later relative line height still winning, late sheets, the bars, fields
+below the default size, the chrome stylesheet's weight), each buy surface's own
 test (`CreditCard`, `KeyBalancePanel`, `ProviderActivity`, `ApiConfiguration.validation`), `AccountPanel.test.tsx`,
 `AccountSettings.appAccount.test.tsx`, `DeleteAccount.test.tsx`, `components/auth/AppSignInGate.test.tsx`, the
 `auth.required` block in `App.appSignIn.test.tsx`, `tests/edge/turnstileNative.test.ts` (`state:"interactive"`) and
-`tests/e2e/studio.textscale.spec.ts` (the layout at the largest size).
+`tests/e2e/studio.textscale.spec.ts` (the layout at the largest size; the composer at 16 px at the smallest).
