@@ -14,6 +14,8 @@ const PublicProfile = lazyImportWithRetry(() => import('./components/PublicProfi
 const AccountSettings = lazyImportWithRetry(() => import('./components/AccountSettings').then(module => ({ default: module.AccountSettings })));
 // Signing back in during a deletion's 30 days: the Keep my account / Continue deleting screen (loaded only when signed in).
 const AccountDeletionGate = lazyImportWithRetry(() => import('./components/account/AccountDeletionGate'));
+// Inside the iOS app only: the sign-in page asks a v2 app that hosts the studio to sign in natively first (auth.required).
+const AppSignInGate = lazyImportWithRetry(() => import('./components/auth/AppSignInGate'));
 const PrivacyPolicy = lazyImportWithRetry(() => import('./components/PrivacyPolicy').then(module => ({ default: module.PrivacyPolicy })));
 const TermsOfService = lazyImportWithRetry(() => import('./components/TermsOfService').then(module => ({ default: module.TermsOfService })));
 const SharedViewer = lazyImportWithRetry(() => import('./components/SharedViewer').then(module => ({ default: module.SharedViewer })));
@@ -1577,7 +1579,8 @@ const App: React.FC = () => {
             />
           ))}
 
-          {effectiveView === 'auth' && (
+          {effectiveView === 'auth' && (() => {
+            const authPage = (
             <AuthPage
               key={`auth-${authRequest}`}
               initialMode={authInitialMode}
@@ -1599,7 +1602,19 @@ const App: React.FC = () => {
               onOpenPrivacy={() => setCurrentView('privacy')}
               onOpenTerms={() => setCurrentView('terms')}
             />
-          )}
+            );
+            // On the web the sign-in page, as always. Inside the app a v2 app that hosts the studio signs in natively
+            // first (auth.required, components/auth/AppSignInGate); a v1 app gets the page at once.
+            if (!inAppWebView()) return authPage;
+            const signingIn = <AppLoader label="Signing you in…" />;
+            return (
+              <Suspense fallback={signingIn}>
+                <AppSignInGate bridge={appBridgeRef.current} loading={signingIn}>
+                  {authPage}
+                </AppSignInGate>
+              </Suspense>
+            );
+          })()}
 
           {effectiveView === 'auth-callback' && (
             <AuthCallbackPage

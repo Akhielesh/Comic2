@@ -99,6 +99,7 @@ beforeEach(() => {
   localStorage.clear();
   window.history.replaceState({}, '', '/');
   resetAppBridgeForTests();
+  // A v1 app unless a test installs another.
   installApp();
 });
 
@@ -167,5 +168,53 @@ describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 
     await settle();
     expect(handoffs()).toHaveLength(0);
     expect(screen.queryByText('Signing you in…')).toBeNull();
+  });
+});
+
+describe('App inside a v2 app that hosts the studio (embedded): never the studio’s own sign-in form', { timeout: 30_000 }, () => {
+  /** Answers a waiting auth.required, as the app's native sign-in sheet would. */
+  let answerRequired: (status: string) => void = () => undefined;
+  const installV2 = (context: Record<string, unknown> = { embedded: true }) => {
+    const postMessage = (m: Message) => {
+      sent.push(m);
+      if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 2, actions: ['app.context', 'auth.handoff', 'auth.required'] });
+      if (m.type === 'app.context') return Promise.resolve({ v: 1, id: m.id, status: 'success', surface: 'studio', ...context });
+      if (m.type === 'auth.required') return new Promise((resolve) => (answerRequired = (status) => resolve({ v: 1, id: m.id, status })));
+      return Promise.resolve({ v: 1, id: m.id, status: 'denied' });
+    };
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+  };
+  const required = () => sent.filter((m) => m.type === 'auth.required');
+  const signInForm = () => screen.queryByRole('heading', { level: 1 });
+
+  it('a refused hand-off asks the app to sign in natively, keeping "Signing you in…"; a cancel shows the form, once', async () => {
+    installV2();
+    auth.user = null;
+    render(<App />);
+    await waitFor(() => expect(required()).toHaveLength(1), SLOW);
+    expect(handoffs()).toHaveLength(1);
+    expect(required()[0]).toMatchObject({ v: 1, path: '/' });
+    expect(screen.getByText('Signing you in…')).toBeInTheDocument();
+    // The sign-in page never mounted while the app was asked.
+    expect(signInForm()).toBeNull();
+    await act(async () => {
+      answerRequired('cancelled');
+    });
+    await waitFor(() => expect(screen.queryByText('Signing you in…')).toBeNull());
+    expect(signInForm()).not.toBeNull();
+    await settle();
+    expect(required()).toHaveLength(1);
+    expect(handoffs()).toHaveLength(1);
+  });
+
+  it('a v2 app that is not embedded keeps IOS-1: the form after the refused hand-off, nothing more asked', async () => {
+    installV2({ embedded: false });
+    auth.user = null;
+    render(<App />);
+    await waitFor(() => expect(handoffs()).toHaveLength(1), SLOW);
+    await waitFor(() => expect(screen.queryByText('Signing you in…')).toBeNull());
+    await settle();
+    expect(required()).toHaveLength(0);
+    expect(signInForm()).not.toBeNull();
   });
 });
