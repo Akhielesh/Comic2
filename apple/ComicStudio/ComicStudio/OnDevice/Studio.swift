@@ -1,8 +1,15 @@
 import SwiftUI
-import PhotosUI
 import UIKit
+#if COMIC_STUDIO_PROTOTYPE
+import PhotosUI
+#endif
+
+// The on-device editor is the Debug-only prototype (R1): Release builds compile none of it, so they have no way to
+// create or change a draft. Drafts already on the device still open in `ReaderView`.
 
 extension View {
+    #if COMIC_STUDIO_PROTOTYPE
+    /// Presents the editor for `item`: a sheet on iPhone, a full-screen cover elsewhere.
     @MainActor @ViewBuilder
     func comicEditor(item: Binding<Comic?>, onSave: @escaping () -> Void = {}) -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
@@ -11,8 +18,16 @@ extension View {
             fullScreenCover(item: item) { comic in EditorView(comic: comic, onSave: onSave) }
         }
     }
+    #else
+    /// Release builds have no editor (R1), so this presents nothing. It stays so that a screen offering the Debug
+    /// editor compiles in Release unchanged.
+    func comicEditor(item: Binding<Comic?>, onSave: @escaping () -> Void = {}) -> some View {
+        self
+    }
+    #endif
 }
 
+#if COMIC_STUDIO_PROTOTYPE
 @MainActor
 struct EditorView: View {
     @EnvironmentObject private var store: ComicStore
@@ -503,3 +518,4 @@ private struct ArtworkPicker: View {
 }
 
 private enum PhotoError: Error { case invalidImage }
+#endif

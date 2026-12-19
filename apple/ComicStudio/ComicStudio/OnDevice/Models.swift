@@ -1,6 +1,8 @@
 import Combine
 import Foundation
+#if COMIC_STUDIO_PROTOTYPE
 import PDFKit
+#endif
 
 struct ComicPanel: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
@@ -29,60 +31,33 @@ struct Comic: Identifiable, Codable, Equatable, Sendable {
     var pageCount: Int { isImported ? (pdfPageCount ?? 0) : pages.count }
 
     func clampedPage(_ index: Int) -> Int {
-        min(max(0, index), max(0, pageCount - 1))
+        ComicFileRules.clampedPage(index, pageCount: pageCount)
     }
 }
 
+/// The comics kept on this device: drafts and imported PDFs (R70). Every build opens them at their saved place and can
+/// remove them; only Debug builds (`COMIC_STUDIO_PROTOTYPE`, R1) create, import or change them, and only Debug seeds
+/// the sample comic, once per install. The records are read off the main actor after launch (bug 9): `isLoaded` stays
+/// false until then, and a save or removal made meanwhile survives the read. File names and the saved-place key are
+/// `Kit/OnDevice/ComicFileRules`.
 @MainActor
 final class ComicStore: ObservableObject {
     @Published private(set) var comics: [Comic] = []
+    /// False until the first read from disk finishes. A shelf shows progress until then, never "empty".
+    @Published private(set) var isLoaded = false
     @Published var errorMessage: String?
 
     private let files = FileManager.default
-    private var root: URL?
+    private let defaults = UserDefaults.standard
+    private let root: URL?
+    private var savedWhileLoading: [UUID: Comic] = [:]
+    private var removedWhileLoading: Set<UUID> = []
 
     init() {
-        do {
-            let support = try files.url(
-                for: .applicationSupportDirectory, in: .userDomainMask,
-                appropriateFor: nil, create: true
-            )
-            let folder = support.appendingPathComponent("ComicStudio", isDirectory: true)
-            try files.createDirectory(at: folder, withIntermediateDirectories: true)
-            root = folder
-            let documents = try files.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
-            ).filter { $0.pathExtension == "json" }
-            if documents.isEmpty {
-                _ = save(Self.sampleComic)
-                return
-            }
-
-            var unreadableCount = 0
-            for url in documents {
-                do {
-                    var comic = try JSONDecoder().decode(Comic.self, from: Data(contentsOf: url))
-                    guard url.deletingPathExtension().lastPathComponent == comic.id.uuidString else {
-                        throw CocoaError(.fileReadCorruptFile)
-                    }
-                    let key = progressKey(comic.id)
-                    if let page = UserDefaults.standard.object(forKey: key) as? Int {
-                        comic.lastReadPage = comic.clampedPage(page)
-                    } else {
-                        comic.lastReadPage = comic.clampedPage(comic.lastReadPage)
-                    }
-                    comics.append(comic)
-                } catch {
-                    unreadableCount += 1
-                }
-            }
-            comics.sort { $0.updatedAt > $1.updatedAt }
-            if unreadableCount > 0 {
-                let noun = unreadableCount == 1 ? "comic" : "comics"
-                errorMessage = "The library couldn’t open \(unreadableCount) saved \(noun)."
-            }
-        } catch {
-            errorMessage = "The library couldn’t open. \(error.localizedDescription)"
+        let location = Self.shelfLocation()
+        root = location.folder
+        Task { [weak self] in
+            await self?.load(from: location)
         }
     }
 
@@ -90,6 +65,44 @@ final class ComicStore: ObservableObject {
         Comic(pages: [ComicPage(panels: [ComicPanel(), ComicPanel(artwork: 1)])])
     }
 
+    func pdfURL(for comic: Comic) -> URL? {
+        guard let root, let name = comic.pdfFilename, name == ComicFileRules.pdfName(for: comic.id) else {
+            return nil
+        }
+        return root.appendingPathComponent(ComicFileRules.pdfFolderName, isDirectory: true)
+            .appendingPathComponent(name)
+    }
+
+    func markRead(_ id: UUID, page: Int) {
+        guard let index = comics.firstIndex(where: { $0.id == id }) else { return }
+        let page = comics[index].clampedPage(page)
+        guard comics[index].lastReadPage != page else { return }
+        comics[index].lastReadPage = page
+        defaults.set(page, forKey: ComicFileRules.progressKey(for: id))
+    }
+
+    /// Deletes the comic from this device: its record, its imported PDF and its saved place (bug 10). Nothing else
+    /// holds a copy, so the shelf asks first. Throws, and keeps the comic, when its record cannot be deleted.
+    func remove(_ id: UUID) throws {
+        let folder = try storageFolder()
+        try Self.removeIfPresent(folder.appendingPathComponent(ComicFileRules.documentName(for: id)))
+        // The record is gone, so the shelf no longer lists the comic. A PDF that fails to delete only takes space.
+        try? Self.removeIfPresent(folder.appendingPathComponent(ComicFileRules.pdfFolderName, isDirectory: true)
+            .appendingPathComponent(ComicFileRules.pdfName(for: id)))
+        defaults.removeObject(forKey: ComicFileRules.progressKey(for: id))
+        comics.removeAll { $0.id == id }
+        if !isLoaded {
+            savedWhileLoading[id] = nil
+            removedWhileLoading.insert(id)
+        }
+    }
+
+    private func storageFolder() throws -> URL {
+        guard let root else { throw LibraryError.storageUnavailable }
+        return root
+    }
+
+    #if COMIC_STUDIO_PROTOTYPE
     @discardableResult
     func save(_ comic: Comic) -> Bool {
         errorMessage = nil
@@ -107,7 +120,7 @@ final class ComicStore: ObservableObject {
         updated.updatedAt = Date()
         do {
             try write(updated)
-            UserDefaults.standard.set(updated.lastReadPage, forKey: progressKey(updated.id))
+            defaults.set(updated.lastReadPage, forKey: ComicFileRules.progressKey(for: updated.id))
             return true
         } catch {
             errorMessage = "Couldn’t save this comic. \(error.localizedDescription)"
@@ -120,9 +133,9 @@ final class ComicStore: ObservableObject {
         errorMessage = nil
         var copiedFile: URL?
         do {
-            let folder = try storageFolder().appendingPathComponent("PDFs", isDirectory: true)
+            let folder = try storageFolder().appendingPathComponent(ComicFileRules.pdfFolderName, isDirectory: true)
             let id = UUID()
-            let destination = folder.appendingPathComponent(id.uuidString + ".pdf")
+            let destination = folder.appendingPathComponent(ComicFileRules.pdfName(for: id))
             copiedFile = destination
             let comic = try await Task.detached(priority: .userInitiated) {
                 try Self.copyPDF(from: url, to: destination, id: id)
@@ -167,39 +180,37 @@ final class ComicStore: ObservableObject {
         )
     }
 
-    func pdfURL(for comic: Comic) -> URL? {
-        guard let root, let name = comic.pdfFilename, name == comic.id.uuidString + ".pdf" else {
-            return nil
-        }
-        return root.appendingPathComponent("PDFs", isDirectory: true).appendingPathComponent(name)
-    }
-
-    func markRead(_ id: UUID, page: Int) {
-        guard let index = comics.firstIndex(where: { $0.id == id }) else { return }
-        let page = comics[index].clampedPage(page)
-        guard comics[index].lastReadPage != page else { return }
-        comics[index].lastReadPage = page
-        UserDefaults.standard.set(page, forKey: progressKey(id))
-    }
-
-    private func progressKey(_ id: UUID) -> String {
-        "ComicStudio.lastRead." + id.uuidString
-    }
-
-    private func storageFolder() throws -> URL {
-        guard let root else { throw LibraryError.storageUnavailable }
-        return root
-    }
-
     private func write(_ comic: Comic) throws {
-        let url = try storageFolder().appendingPathComponent(comic.id.uuidString + ".json")
+        let folder = try storageFolder()
+        // The first read may still be creating the folder.
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(ComicFileRules.documentName(for: comic.id))
         try JSONEncoder().encode(comic).write(to: url, options: .atomic)
         var savedComics = comics.filter { $0.id != comic.id }
         savedComics.insert(comic, at: 0)
         comics = savedComics
+        if !isLoaded {
+            savedWhileLoading[comic.id] = comic
+            removedWhileLoading.remove(comic.id)
+        }
     }
 
-    private static var sampleComic: Comic {
+    /// Debug builds write the sample comic once per install, on the first read, and only when nothing is saved yet, so
+    /// removing it (or everything) never brings it back.
+    private nonisolated static func seedingSampleOnFirstRead(
+        _ documents: [URL], in folder: URL, seedsSample: Bool, defaults: UserDefaults
+    ) -> [URL] {
+        let seededKey = "ComicStudio.sampleSeeded"
+        guard seedsSample, !defaults.bool(forKey: seededKey) else { return documents }
+        defaults.set(true, forKey: seededKey)
+        guard documents.isEmpty else { return documents }
+        let sample = sampleComic
+        let url = folder.appendingPathComponent(ComicFileRules.documentName(for: sample.id))
+        guard (try? JSONEncoder().encode(sample).write(to: url, options: .atomic)) != nil else { return documents }
+        return [url]
+    }
+
+    private nonisolated static var sampleComic: Comic {
         Comic(title: "After the Last Light", author: "Comic Studio", pages: [
             ComicPage(panels: [
                 ComicPanel(caption: "Every night, the city blinked first.", artwork: 0),
@@ -215,16 +226,119 @@ final class ComicStore: ObservableObject {
             ])
         ])
     }
+    #endif
+
+    // MARK: Reading the shelf
+
+    /// Where the shelf lives: `Application Support/ComicStudio/`, or a UI test's own folder.
+    private struct ShelfLocation: Sendable {
+        var folder: URL?
+        /// Run off the main actor before the first read (a UI test writing its records).
+        var prepare: (@Sendable () -> Void)?
+        var seedsSample = true
+    }
+
+    private struct ShelfRead: Sendable {
+        var comics: [Comic] = []
+        var problem: String?
+    }
+
+    private nonisolated static func shelfLocation() -> ShelfLocation {
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture = OnDeviceUITestFixture.fromEnvironment() {
+            return ShelfLocation(folder: fixture.folder, prepare: { fixture.prepare() }, seedsSample: false)
+        }
+        #endif
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        return ShelfLocation(folder: support?.appendingPathComponent(ComicFileRules.folderName, isDirectory: true))
+    }
+
+    private func load(from location: ShelfLocation) async {
+        guard let folder = location.folder else {
+            errorMessage = "The library couldn’t open. \(LibraryError.storageUnavailable.localizedDescription)"
+            isLoaded = true
+            return
+        }
+        let read = await Task.detached(priority: .userInitiated) { () -> ShelfRead in
+            location.prepare?()
+            return Self.readShelf(at: folder, seedsSample: location.seedsSample)
+        }.value
+        comics = ComicFileRules.shelfAfterLoad(
+            read: read.comics, savedMeanwhile: Array(savedWhileLoading.values), removedMeanwhile: removedWhileLoading,
+            updatedAt: \.updatedAt, id: \.id
+        )
+        savedWhileLoading = [:]
+        removedWhileLoading = []
+        if let problem = read.problem { errorMessage = problem }
+        isLoaded = true
+    }
+
+    /// Reads every record in `folder`, with each comic's saved place, newest first. Off the main actor.
+    private nonisolated static func readShelf(at folder: URL, seedsSample: Bool) -> ShelfRead {
+        let files = FileManager.default
+        let defaults = UserDefaults.standard
+        do {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let listed = try files.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
+            ).filter { ComicFileRules.documentID(fromFileName: $0.lastPathComponent) != nil }
+            #if COMIC_STUDIO_PROTOTYPE
+            let documents = seedingSampleOnFirstRead(listed, in: folder, seedsSample: seedsSample, defaults: defaults)
+            #else
+            let documents = listed
+            #endif
+
+            var comics: [Comic] = []
+            var unreadableCount = 0
+            let decoder = JSONDecoder()
+            for url in documents {
+                do {
+                    var comic = try decoder.decode(Comic.self, from: Data(contentsOf: url))
+                    guard ComicFileRules.documentID(fromFileName: url.lastPathComponent) == comic.id else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    let savedPage = defaults.object(forKey: ComicFileRules.progressKey(for: comic.id)) as? Int
+                    comic.lastReadPage = comic.clampedPage(savedPage ?? comic.lastReadPage)
+                    comics.append(comic)
+                } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                    // Removed since the folder was listed: not a damaged comic.
+                    continue
+                } catch {
+                    unreadableCount += 1
+                }
+            }
+            var read = ShelfRead(comics: ComicFileRules.newestFirst(comics, updatedAt: \.updatedAt, id: \.id))
+            if unreadableCount > 0 {
+                let noun = unreadableCount == 1 ? "comic" : "comics"
+                read.problem = "The library couldn’t open \(unreadableCount) saved \(noun)."
+            }
+            return read
+        } catch {
+            return ShelfRead(problem: "The library couldn’t open. \(error.localizedDescription)")
+        }
+    }
+
+    private nonisolated static func removeIfPresent(_ url: URL) throws {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        }
+    }
 }
 
 private enum LibraryError: LocalizedError {
     case storageUnavailable
+    #if COMIC_STUDIO_PROTOTYPE
     case unreadablePDF
+    #endif
 
     var errorDescription: String? {
         switch self {
         case .storageUnavailable: return "The app’s storage is unavailable."
+        #if COMIC_STUDIO_PROTOTYPE
         case .unreadablePDF: return "Choose an unlocked PDF with at least one page."
+        #endif
         }
     }
 }
