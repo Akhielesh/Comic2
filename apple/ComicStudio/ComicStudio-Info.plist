@@ -2,13 +2,24 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>NSCameraUsageDescription</key>
     <string>Use the camera to add a photo of a drawing or a reference to your comic.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Use the microphone to dictate text into your comic in Studio.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Saves pictures you download from your comics to Photos.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Turns what you say into text when you dictate in the Studio.</string>
     <key>NSUserActivityTypes</key>
     <array>
         <string>ai.dreamstreamstudio.comicstudio.read-publication</string>
     </array>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>Paper</string>
+    </dict>
 </dict>
 </plist>

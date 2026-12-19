@@ -6,3 +6,6 @@ COMIC_STUDIO_DUO_FEATURE[sdk=*18.*] =
 COMIC_STUDIO_DUO_FEATURE[sdk=*26.*] =
 COMIC_STUDIO_DUO_FEATURE[sdk=*27.0*] =
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(COMIC_STUDIO_DUO_FEATURE)
+
+// The app icon set is named here so a new icon only touches the asset catalog and this file.
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon

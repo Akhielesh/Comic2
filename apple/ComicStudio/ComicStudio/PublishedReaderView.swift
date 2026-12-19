@@ -339,6 +339,9 @@ private struct PublicationPages: View {
     @Environment(\.publicationContent) private var content
     @State private var usesSpreads = false
     @State private var readingFocus = false
+    /// Pages whose transcript is open. An explicit control rather than a DisclosureGroup, so the
+    /// button reads the same to VoiceOver (and to UI tests) on iOS 17 through iOS 26.
+    @State private var openTranscripts: Set<String> = []
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -439,13 +442,31 @@ private struct PublicationPages: View {
                     Button("Open web reader") { openWeb(page) }
                 }
                 if !page.isWithheld && !page.transcriptRuns.isEmpty {
-                    DisclosureGroup {
-                        transcript(page)
-                            .padding(.bottom, 8)
-                    } label: {
-                        Label("Transcript", systemImage: "text.alignleft")
-                            .font(.subheadline.weight(.semibold))
+                    let open = openTranscripts.contains(page.id)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button {
+                            if open { openTranscripts.remove(page.id) } else { openTranscripts.insert(page.id) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Label("Transcript", systemImage: "text.alignleft")
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .rotationEffect(.degrees(open ? 90 : 0))
+                                    .accessibilityHidden(true)
+                            }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Transcript")
+                        .accessibilityValue(open ? "Shown" : "Hidden")
+                        .accessibilityHint(open ? "Hides the words on this page." : "Shows the words on this page.")
+                        if open {
+                            transcript(page)
+                                .padding(.bottom, 8)
+                        }
                     }
                     .tint(ink)
                     .padding(.horizontal, readingFocus ? 16 : 6)

@@ -12,6 +12,8 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Latest handoff
 
+**2026-12-19 · Web+iOS:** the web side now builds the iOS app too, on `claude/ios-app`; see the first Log entry. The entries below are the last iOS-team handoffs.
+
 ### 2026-12-11 · iOS · Studio Back agreed and Originals repair pending
 
 Web answered the open Back question and confirmed its production artwork check. [Web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
@@ -42,12 +44,20 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-19 · Web+iOS · The web side now builds the iOS app
+
+On 2026-12-19 the owner asked the web side to build the iOS app as well. The app now lives in `apple/ComicStudio` on
+the main line, taken over from `codex/apple-comic-studio` at `13f58c3a`, and is built on `claude/ios-app` with its Mac
+CI (`.github/workflows/apple.yml`). The questions this log put to the iOS team are closed.
+[Apple app](../../../apple/ComicStudio/README.md)
+
 ### 2026-12-19 · Web · IOS-2 (bridge v2) is ready to test against
 
-The web half of bridge v2 is on the IOS-2 branch: the messages, fields and answers in README § 3.4, the Studio paths
-in § 3.5, and how the page behaves in [the web half](../features/ios-app-bridge.md) (§ 6 to § 9). The page says hello
-with `version: 2` and every action it knows; it sends a v2 message only when your hello says `version: 2` and lists it.
-Nothing is sent and no global exists outside the app, on `/c/` or on `/share/`.
+The web half of bridge v2 is on the IOS-2 branch, ready for the app's v2 handler (the app is built on
+`claude/ios-app`, entry above): the messages, fields and answers in README § 3.4, the Studio paths in § 3.5, and how
+the page behaves in [the web half](../features/ios-app-bridge.md) (§ 6 to § 9). The page says hello with `version: 2`
+and every action it knows; it sends a v2 message only when the app's hello says `version: 2` and lists it. Nothing is
+sent and no global exists outside the app, on `/c/` or on `/share/`.
 
 - **Version check.** Answer hello with `version: 1`: everything behaves exactly as IOS-1 (buy links follow `buyOnWeb`,
   `window.dsStudio.receive` answers `unavailable`). Answer `version: 2` and leave an action out: the page never sends

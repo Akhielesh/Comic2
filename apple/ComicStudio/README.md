@@ -4,9 +4,9 @@ Browse published DreamStream comics, read shared editions, and open the account 
 
 ## Review the app as it changes
 
-In Finder, open **Live-Preview-on-Mac.command** with **Terminal** and complete any first-launch prompts. The launcher detects your installed Xcode and simulator SDK, downloads the Apple project from the public DreamStream development branch, and opens the selected iPhone before compiling. Leave Terminal open while you review. It checks for changes every minute and installs successful updates over the previous version, keeping saved comics on the simulator. Save your work before an update relaunches the app. Press **Control-C** in Terminal to stop watching.
+In Finder, open **Live-Preview-on-Mac.command** with **Terminal** and complete any first-launch prompts. The launcher detects your installed Xcode and simulator SDK, downloads the Apple project from the public `claude/ios-app` branch, and opens the selected iPhone before compiling. Leave Terminal open while you review. It checks for changes every minute and installs successful updates over the previous version, keeping saved comics on the simulator. Save your work before an update relaunches the app. Press **Control-C** in Terminal to stop watching.
 
-Xcode 26.6 opens the phone in **Simulator**. You can bring that window forward from **Xcode → Open Developer Tool → Simulator**. Xcode 27 uses **Device Hub** in the same menu. Select the booted iPhone there and click **View Screen**. If the iPhone shows its Home Screen after the build finishes, tap **DreamStream Comic Studio**. [Apple’s Device Hub guide](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub)
+Xcode 26.6 opens the phone in **Simulator**. You can bring that window forward from **Xcode → Open Developer Tool → Simulator**. Xcode 27 uses **Device Hub** in the same menu. Select the booted iPhone there and click **View Screen**. If the iPhone shows its Home Screen after the build finishes, tap **DreamStream**. [Apple’s Device Hub guide](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub)
 
 ## Run on a Mac
 
@@ -27,4 +27,29 @@ Public-book bookmarks stay on the device. The app offers Apple Handoff for a pub
 
 ## Verification
 
-Run `swift test` for catalog, publication, narration, caption and fold recognizer tests. On a compatible Mac, `./scripts/check-apple.sh all` also runs the iPhone UI tests, launches the app on iPhone Duo and iPad simulators, and compiles the Mac Catalyst target. The iPhone suite covers shared links, a bilingual reader, Read to Me, and saving and reopening a local draft. CI uploads the tested simulator app and screenshots of the published reader, local reader and editor. A separate job runs `./Live-Preview-on-Mac.command --once` to check the review launcher. Physical fold calibration and authenticated account flows need a device or account test.
+Run `swift test` for catalog, publication, narration, caption and fold recognizer tests. On a Mac, `./scripts/check-apple.sh <mode>` runs one check, the same one CI runs in the cell of that name; `all` runs `package`, `iphone`, `duo`, `ipad`, `catalyst` and `release` (Xcode 27.1 or later).
+
+| Mode (CI cell) | Xcode and runtime | What it proves |
+| --- | --- | --- |
+| `package` | 27.2, macOS | The UI test plan's self-test and the Swift package tests |
+| `iphone` (`iphone 1/2`, `iphone 2/2`) | 27.2, newest iOS | The full offline UI suite, split into two shards with `UI_SHARD=1/2` and `UI_SHARD=2/2` |
+| `iphone-xcode16` | 16.4, iOS 18.5 | The smoke UI tests built with the iOS 18.5 SDK |
+| `iphone-ios17` | 16.4, iOS 17.x | The smoke UI tests on the oldest supported iOS; CI downloads the runtime when the runner lacks it |
+| `live-preview-26` (runs `iphone-26`) | 26.6, iOS 26.5 | The owner's launcher (`Live-Preview-on-Mac.command --once`) on `claude/ios-app`, then the smoke UI tests |
+| `release` | 27.2, any iOS device | An unsigned Release build: whole-module optimisation and product validation, iOS 17.0, the name DreamStream, the Paper launch screen, the export-compliance flag, the camera, microphone, Photos and speech purpose strings, no `DEBUG`, the app icon set, no UI test hooks in the binary, and no package dependencies |
+| `duo` | 27.2, iOS 27.1 or later | Builds and launches on iPhone Duo |
+| `ipad` | 27.2, newest iOS | Builds and launches on iPad, then the `*iPadTests` classes when there are any |
+| `catalyst` | 27.2, macOS | Compiles for Mac Catalyst |
+| `nightly` (a daily job, or **Run workflow** with *nightly*) | 27.2, newest iOS | The `*LiveTests` classes, which read production data; never part of a pull request's checks |
+
+To run one shard locally: `UI_SHARD=1/2 ./scripts/check-apple.sh iphone`. To see what a cell will run: `python3 scripts/ui_plan.py --select full --shard 1/2` (or `smoke`, `live`, `ipad`).
+
+**UI test rules.** `scripts/ui_plan.py` reads `ComicStudioUITests` and picks the classes for each cell:
+
+- One `final class <Name>: XCTestCase` per file. Helpers go in files without a class and attach no screenshots.
+- Subfolders are fine: Xcode compiles every Swift file under `ComicStudioUITests`, and the plan reads them all. Class names must be unique across the whole folder.
+- The suffix decides where a class runs: `SmokeTests` on every iPhone lane and in the full suite, `LiveTests` (real network) only in the nightly job, `iPadTests` in the `ipad` cell, anything else in the full suite. While no `SmokeTests` class exists, the smoke lanes run the full offline suite.
+- The gate is 0 failed, 0 skipped and at least as many passed as the selected classes declare `func test…()`, so adding a test never touches a threshold.
+- A design screenshot is `attachDesignScreenshot(app, named: "<name>")` with a literal name inside the test class. CI requires exactly the screenshots the selected classes attach and uploads them from each iPhone cell.
+
+The iPhone suite covers shared links, a bilingual reader, Read to Me, and saving and reopening a local draft; the nightly job checks the live Library. Physical fold calibration and authenticated account flows need a device or account test.
