@@ -1,0 +1,179 @@
+#if DEBUG
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import XCTest
+@testable import ComicKit
+
+private final class WaitLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [TimeInterval] = []
+
+    var waits: [TimeInterval] {
+        lock.lock(); defer { lock.unlock() }
+        return values
+    }
+
+    var sleep: QuietRetry.Sleep {
+        { [self] seconds in record(seconds) }
+    }
+
+    private func record(_ seconds: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        values.append(seconds)
+    }
+}
+
+final class ScriptedTransportTests: XCTestCase {
+    private func request(_ method: String, _ url: String, headers: [String: String] = [:]) throws -> URLRequest {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: url)))
+        request.httpMethod = method
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        return request
+    }
+
+    private func fixture() throws -> Data {
+        try Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "scripted-scenario", withExtension: "json")))
+    }
+
+    func testStepsRunInOrderAndTheLastOneRepeats() async throws {
+        let log = WaitLog()
+        let transport = try ScriptedTransport(json: fixture(), sleep: log.sleep)
+        let thing = try request("GET", "https://example.com/api/thing?ignored=1")
+
+        let (body, first) = try await transport.send(thing)
+        XCTAssertEqual(first.statusCode, 503)
+        XCTAssertEqual(first.url, thing.url)
+        XCTAssertEqual(first.mimeType, "application/json")
+        let failure = APIFailure(response: first, body: body)
+        XCTAssertEqual(failure.code, "UNAVAILABLE")
+        XCTAssertEqual(failure.retryAfter, 1)
+        XCTAssertEqual(log.waits, [0.25])
+
+        do {
+            _ = try await transport.send(thing)
+            XCTFail("The third step drops the connection.")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        }
+        for _ in 0..<3 {
+            let (data, answer) = try await transport.send(thing)
+            XCTAssertEqual(answer.statusCode, 200)
+            XCTAssertEqual(try JSONSerialization.jsonObject(with: data) as? [String: Bool], ["ok": true])
+        }
+        XCTAssertEqual(log.waits, [0.25], "the delay step runs once; later requests start at the next step")
+    }
+
+    func testMatchingIgnoresHostCaseAndQueryButNotMethodOrPath() async throws {
+        let transport = try ScriptedTransport(json: fixture(), sleep: WaitLog().sleep)
+        let (text, accepted) = try await transport.send(request("POST", "https://EXAMPLE.com/api/report"))
+        XCTAssertEqual(accepted.statusCode, 202)
+        XCTAssertEqual(String(decoding: text, as: UTF8.self), "accepted")
+        XCTAssertEqual(accepted.mimeType, "text/plain")
+
+        for (method, url) in [("GET", "https://example.com/api/report"), ("POST", "https://example.com/api/thing"),
+                              ("GET", "https://example.com/api/thing/"), ("GET", "https://other.example/api/thing")] {
+            let (body, missing) = try await transport.send(request(method, url))
+            XCTAssertEqual(missing.statusCode, 404, "\(method) \(url)")
+            XCTAssertEqual(APIFailure(response: missing, body: body).code, "NOT_FOUND")
+        }
+    }
+
+    func testTheRecordKeepsHeaderNamesButNeverValues() async throws {
+        let transport = try ScriptedTransport(routes: [
+            .init(host: "dreamstreamstudio.ai", path: "/api/me", steps: [.respond(200, json: "{}")])
+        ], sleep: WaitLog().sleep)
+        _ = try await transport.send(request("GET", "https://dreamstreamstudio.ai/api/me",
+                                             headers: ["Authorization": "Bearer secret-access-token",
+                                                       "X-Captcha": "secret-captcha"]))
+        _ = try await transport.send(request("DELETE", "https://dreamstreamstudio.ai/api/me"))
+        let records = await transport.recorded()
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records[0].method, "GET")
+        XCTAssertEqual(records[0].host, "dreamstreamstudio.ai")
+        XCTAssertEqual(records[0].path, "/api/me")
+        XCTAssertEqual(records[0].headerNames, ["authorization", "x-captcha"])
+        XCTAssertTrue(records[0].matched)
+        XCTAssertFalse(records[1].matched)
+        XCTAssertFalse(String(describing: records).contains("secret"))
+    }
+
+    func testWithQuietRetryASafeReadRecoversAndAOnceWriteIsSentOnce() async throws {
+        let routes: [ScriptedTransport.Route] = [
+            .init(host: "dreamstreamstudio.ai", path: "/api/caps", steps: [
+                .respond(503, json: #"{"error":{"code":"UNAVAILABLE"}}"#, headers: ["Retry-After": "3"]),
+                .fail(.networkConnectionLost),
+                .respond(200, json: #"{"ok":true}"#)
+            ]),
+            .init(method: "POST", host: "dreamstreamstudio.ai", path: "/api/auth/apple/native", steps: [
+                .fail(.timedOut)
+            ])
+        ]
+        let transport = try ScriptedTransport(routes: routes, sleep: WaitLog().sleep)
+        let retryWaits = WaitLog()
+
+        func send(_ request: URLRequest) async throws -> Int {
+            let (data, response) = try await transport.send(request)
+            guard (200...299).contains(response.statusCode) else { throw APIFailure(response: response, body: data) }
+            return response.statusCode
+        }
+
+        let caps = try request("GET", "https://dreamstreamstudio.ai/api/caps")
+        let status = try await QuietRetry.run(policy: .forMethod(caps.httpMethod), sleep: retryWaits.sleep) {
+            try await send(caps)
+        }
+        XCTAssertEqual(status, 200)
+        XCTAssertEqual(retryWaits.waits, [3, 2])
+
+        let exchange = try request("POST", "https://dreamstreamstudio.ai/api/auth/apple/native")
+        do {
+            _ = try await QuietRetry.run(policy: .once, sleep: retryWaits.sleep) { try await send(exchange) }
+            XCTFail("The dropped exchange must surface once.")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        }
+        let paths = await transport.recorded().map(\.path)
+        XCTAssertEqual(paths.filter { $0 == "/api/caps" }.count, 3)
+        XCTAssertEqual(paths.filter { $0 == "/api/auth/apple/native" }.count, 1)
+    }
+
+    func testMalformedScenariosAreRefusedWithAReason() {
+        let cases: [(String, String)] = [
+            ("[]", "routes"),
+            (#"{"routes":{}}"#, "routes"),
+            (#"{"routes":[{"host":"a","path":"b","steps":[]}]}"#, "path starting with /"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[]}]}"#, "no steps"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"delayMs":5}]}]}"#, "must end with an answer"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"colour":"red"}]}]}"#, "unknown field colour"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"fail":"explode"}]}]}"#, "fail must be one of"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"fail":"timedOut","status":200}]}]}"#, "without a status"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":99}]}]}"#, "status must be"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"body":"text"}]}]}"#, "use text"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"body":{},"text":"x"}]}]}"#, "both body and text"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"delayMs":-1,"status":200}]}]}"#, "delayMs must be"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"headers":{"A":"b"}}]}]}"#, "no status"),
+            (#"{"routes":[{"method":7,"host":"a","path":"/b","steps":[{"status":200}]}]}"#, "method"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"headers":{"A":1}}]}]}"#, "headers must map")
+        ]
+        for (json, reason) in cases {
+            XCTAssertThrowsError(try ScriptedTransport(json: Data(json.utf8)), json) { error in
+                let text = String(describing: error)
+                XCTAssertTrue(text.contains(reason), "\(json): \(text)")
+            }
+        }
+    }
+
+    func testAJSONBodyDefaultsItsContentTypeUnlessAHeaderGivesOne() async throws {
+        let json = #"{"routes":[{"host":"a.example","path":"/x","steps":[{"status":200,"body":[1,2]}]},"#
+            + #"{"host":"a.example","path":"/y","steps":[{"status":200,"body":[],"headers":{"content-type":"text/csv"}}]}]}"#
+        let transport = try ScriptedTransport(json: Data(json.utf8))
+        let (body, x) = try await transport.send(request("GET", "https://a.example/x"))
+        XCTAssertEqual(x.mimeType, "application/json")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? [Int], [1, 2])
+        let (_, y) = try await transport.send(request("GET", "https://a.example/y"))
+        XCTAssertEqual(APIFailure.header("Content-Type", in: y), "text/csv")
+        XCTAssertEqual(y.allHeaderFields.count, 1, "no second Content-Type is added")
+    }
+}
+#endif

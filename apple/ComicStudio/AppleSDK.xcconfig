@@ -5,7 +5,20 @@ COMIC_STUDIO_DUO_FEATURE[sdk=*15.*] =
 COMIC_STUDIO_DUO_FEATURE[sdk=*18.*] =
 COMIC_STUDIO_DUO_FEATURE[sdk=*26.*] =
 COMIC_STUDIO_DUO_FEATURE[sdk=*27.0*] =
-SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(COMIC_STUDIO_DUO_FEATURE)
+
+// The on-device prototype (creating, importing, editing and exporting comics) builds only in Debug (R1). Release keeps
+// opening drafts and PDFs that are already on the device.
+COMIC_STUDIO_PROTOTYPE =
+COMIC_STUDIO_PROTOTYPE[config=Debug] = COMIC_STUDIO_PROTOTYPE
+
+// The signing switch (D4). Without Signing.xcconfig (gitignored; copy Signing.xcconfig.example) the build has no team,
+// no entitlements and no COMIC_STUDIO_SIGNED, so signing-only features stay hidden. With it, the build is signed with
+// ComicStudio.entitlements and Kit/Core/AppCapabilities reports it. Only the signing file sets COMIC_STUDIO_SIGNED,
+// DEVELOPMENT_TEAM and CODE_SIGN_ENTITLEMENTS (unset, they are empty), so the order of the include cannot undo it.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(COMIC_STUDIO_DUO_FEATURE) $(COMIC_STUDIO_PROTOTYPE) $(COMIC_STUDIO_SIGNED)
 
 // The app icon set is named here so a new icon only touches the asset catalog and this file.
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+
+// Last, so the signing file's team, entitlements and flag take effect. A missing file is not an error.
+#include? "Signing.xcconfig"

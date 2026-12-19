@@ -1,0 +1,8 @@
+// Copy this file to Signing.xcconfig (gitignored, next to AppleSDK.xcconfig) and put the Apple Developer Team ID in it
+// to build signed. AppleSDK.xcconfig includes Signing.xcconfig when it exists; without it the app builds unsigned and
+// the signing-only features (Sign in with Apple, universal links, Password AutoFill, push, the App Group) stay hidden.
+// The App ID needs each capability that ComicStudio.entitlements lists. Never commit Signing.xcconfig.
+
+DEVELOPMENT_TEAM = ABCDE12345
+CODE_SIGN_ENTITLEMENTS = ComicStudio.entitlements
+COMIC_STUDIO_SIGNED = COMIC_STUDIO_SIGNED

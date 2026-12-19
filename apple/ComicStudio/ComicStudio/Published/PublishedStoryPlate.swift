@@ -1,3 +1,6 @@
+#if canImport(ComicKit)
+import ComicKit
+#endif
 import Foundation
 
 /// Frozen publication fields from shared/comic/composition/designs.ts. New layouts and
