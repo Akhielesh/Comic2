@@ -202,7 +202,47 @@ panel's All comics) sends `nav.leave` with a v2 app at the studio's root. `succe
 no answer in 3 s: it leaves for My comics and stops asking. With a v1 app, outside the app or on an inner route it does
 what it always did, in the tap.
 
-## 7. Tests
+## 7. Runs, the owner's reader, the notification ask and muted alerts (v2)
+
+Each only with a v2 app whose hello lists it; with a v1 app or in a browser nothing is sent and the studio behaves as
+before. The wire detail is README § 3.4.
+
+**Runs (`run.state`, `components/comicstudio/live/appRuns.ts`).** `useAppRuns`, called once in `useStudio`, reads the
+studio's own state as it changes (no stream, no read, no timer) and tells the app about the comic's runs, so the app's
+run accessory is right when the person closes the workspace:
+
+- a picture run is one progress (`renders`) card: live while it is the newest card holding a picture still queued or
+  drawing (settle.ts's rule, so a redraw never revives an older card). It counts its pages and cover with the card's own
+  rule (renderOutcome `progressState`): drawn, held back, kept or failed is done; a picture put back by Stop is not;
+- a Table read recording is an edition's `tableRead.run` while its lease holds;
+- a translation is an open `translate` stream, or an approved translate gate's stream, counting the translated lines of
+  the languages it works on;
+- `needsYou` is the comic's (`needsYouOf`, or a plan of work held for the person).
+
+`started` once, `progress` on a change, `settled` once at the end with its last counts. The memory is per comic for the
+page: leaving a comic and opening it again never starts a run twice, and a run that ended meanwhile is settled then. A
+reload starts afresh, and only a fresh comic counts (not while the first read is pending behind a recalled snapshot, nor
+a catch-up with no stream open), so the app hears `started` again with the real counts once the read lands.
+
+**The notification ask (`notify.ask`).** After the person's first approved paid run in this page (a plan of work
+approved, a spend gate approved and its work showing, a Table read recording starting), the studio asks the app once to
+offer its notifications. Never for a direct small paid step, a free step, or work already running at load. The answer is
+kept per account on this device (`localStorage` `ds.notifyAsk.<account>`, counted before it goes so a page that ends
+mid-ask never asks twice): Notify me, an earlier answer or a refusal end it; Not now allows one more ask at a later
+approved run (EXPERIENCE.md § 7.5).
+
+**The owner's reader (`reader.open`, `ReaderTab`).** Read full screen (and Preview as reader before publishing, on the
+cover), a card's request to read, and the cast Table read's Listen on a drawn, recorded book open the app's native reader
+for this comic and the edition on screen (it keeps reading on the lock screen). Whether to ask is decided in the tap; the
+web reader opens only when the app answers anything but `success`, and from then on at once when it said `unavailable`.
+Read to me, the plan reader, the premiere and the device's Table read stay the web's.
+
+**Muted alerts (`alerts.mute`).** `window.dsStudio.receive` sets `services/alerts/appQuiet.ts`; the alert core
+(`services/alerts/bus.ts`, the rules' `held`) then makes no chime, toast or tab count for comic alerts, keeps their keys
+(so nothing replays when the mute ends) and drops ones that waited from before. Comic Studio's alert sources are not
+wired yet (alerts.md), so the hold applies to every comic alert the core receives, now and once they are.
+
+## 8. Tests
 
 `services/appBridge.test.ts` (inert outside the app, envelope, resolve-once, timeouts cleared, hello once, context,
 public pages never asking, the hand-off's nonce, loop guard, sign-out hold and URL checks, refused photos, each action's
@@ -219,4 +259,11 @@ with each kind of app and each answer, `leaveStudio`), `services/studioBack.test
 then route, the composer focused, nothing mounted, a stale route, each overlay primitive, a sheet that cannot be
 dismissed, the studio's named surfaces, `nav.state` to v1 and v2 apps) and `services/studioBack.surfaces.test.tsx` (the
 pin card keeping its words, the pose sheet over the Panel sheet, the sketch pad over the page editor, and the reader's
-settings, shortcuts, language list and ⋯ menu each closing before the reader).
+settings, shortcuts, language list and ⋯ menu each closing before the reader). Runs, the reader, the ask and the mute
+(§ 7): `services/appBridge.runs.test.ts` (each message with a v2 app, a v1 app and outside the app; reader.open's
+answers, its deadline and a second tap; alerts.mute reaching the alert core), `components/comicstudio/live/appRuns.test.ts`
+(a picture run's started, progress and settled with needsYou and a Stop, a redraw, a reload, a cover, cast pictures left
+out, a recording, a translation, a held plan; the ask after a plan or gate Approve and a recording, never for a direct
+step, and its per-account memory), `appRuns.hook.test.tsx` (fresh states only; v1 and outside send nothing),
+`components/comicstudio/board/ReaderTab.appReader.test.tsx` (Read full screen and Listen in the app's reader, the web
+reader when the app cannot, a v1 app and a browser) and the muted rows in `services/alerts/rules.test.ts`.
