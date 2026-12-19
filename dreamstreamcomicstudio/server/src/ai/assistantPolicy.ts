@@ -16,6 +16,10 @@ const MAX_DEPTH = 3;
  * active comic's full logline travels in its snapshot.
  */
 const ROW_LOGLINE_MAX = 160;
+/** dr-chatlink: a Comic Studio row's status line ("Drawing · 6 of 12 pages drawn · Next: draw the rest") and its keys. */
+const ROW_STATUS_MAX = 160;
+const ROW_STAGES = ['story', 'style', 'plan', 'draw', 'publish'] as const;
+const ROW_NEEDS = ['approval', 'question', 'credit', 'plan', 'style'] as const;
 /** The characters of context JSON either prompt carries (the assistant, Chat's DreamStream connector). */
 export const ASSISTANT_CONTEXT_MAX_CHARS = 12_000;
 
@@ -86,11 +90,18 @@ export const sanitizeProjectSummary = (value: unknown): AssistantProjectSummary 
     const pagesPlanned = sanitizeCount(value.pagesPlanned);
     const pagesDrawn = sanitizeCount(value.pagesDrawn);
     const styleCategory = sanitizeText(value.styleCategory, 120);
+    // dr-chatlink: the status mirror's stage key, its line of words and what waits (enums and one short line only).
+    const stage = typeof value.stage === 'string' && (ROW_STAGES as readonly string[]).includes(value.stage) ? (value.stage as AssistantProjectSummary['stage']) : undefined;
+    const status = clipText(value.status, ROW_STATUS_MAX);
+    const needs = typeof value.needs === 'string' && (ROW_NEEDS as readonly string[]).includes(value.needs) ? (value.needs as AssistantProjectSummary['needs']) : undefined;
     if (title) summary.title = title;
     if (logline) summary.logline = logline;
     if (pagesPlanned !== undefined) summary.pagesPlanned = pagesPlanned;
     if (pagesDrawn !== undefined) summary.pagesDrawn = pagesPlanned !== undefined ? Math.min(pagesDrawn, pagesPlanned) : pagesDrawn;
     if (styleCategory) summary.styleCategory = styleCategory;
+    if (stage) summary.stage = stage;
+    if (status) summary.status = status;
+    if (needs) summary.needs = needs;
   } else {
     const name = sanitizeText(value.name, 120);
     const step = sanitizeNumber(value.step);

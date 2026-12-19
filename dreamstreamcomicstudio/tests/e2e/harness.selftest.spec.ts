@@ -181,6 +181,20 @@ test.describe('layout scanner', () => {
     expect(f.map((x) => x.label)).toEqual(['Corner']);
   });
 
+  test('a target whose box ends half a pixel past the screen edge: 44 px passes, a small one still fails', async ({ page: p }) => {
+    // Chromium rounds a probe point before it hit-tests: one within half a pixel of the far edge finds nothing on any
+    // page, so it is past the edge like the bezel, not a stolen corner. Every probe it can hit-test still counts.
+    await p.setContent(
+      page(`<main>
+        <button aria-label="Whole half past" style="position:fixed;left:100px;bottom:-0.5px;width:44px;height:44px;border:0">w</button>
+        <button aria-label="Right half past" style="position:fixed;right:-0.5px;top:200px;width:44px;height:44px;border:0">r</button>
+        <button aria-label="Small half past" style="position:fixed;left:300px;bottom:-0.5px;width:24px;height:24px;border:0">s</button>
+      </main>`)
+    );
+    const f = await scanLayout(p, { checks: ['hit-target'] });
+    expect(f.map((x) => x.label)).toEqual(['Small half past']);
+  });
+
   test('hover-only controls on touch', async ({ page: p }) => {
     await p.setContent(
       page(`<main><div style="opacity:0.2"><button aria-label="Delete">del</button></div><div style="opacity:0;pointer-events:none"><button aria-label="Hidden">h</button></div>

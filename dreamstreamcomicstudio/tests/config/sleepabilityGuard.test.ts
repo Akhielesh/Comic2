@@ -12,9 +12,9 @@
  *
  * A one-shot debounce, a stream's idle watchdog, an event listener and a read on focus or visibility are not chains.
  *
- * ALLOWLIST pins the chains that exist today, per file, with the reason each still runs; it only shrinks. A new file, or
- * one more chain in a listed file, fails; one fewer fails too, until its count is lowered (or the entry removed), so a
- * fix is locked in. Refresh-on-focus and a push channel are the ways out; never a longer interval.
+ * ALLOWLIST pinned the chains that existed, per file, with the reason each still ran; it only shrinks, and since dr-resume it
+ * is empty: any chain fails. Refresh-on-focus (services/resume.ts onReturn) and a push channel are the ways out; never a
+ * longer interval.
  */
 import { rmSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -26,32 +26,13 @@ const TIMER_ROOTS = ['components', 'services'];
 /** Where exported functions are followed (a chain may reach /api through an import). */
 const MODULE_ROOTS = ['components', 'services', 'contexts', 'hooks', 'lib', 'App.tsx'];
 
-/** Today's chains to /api, per file: how many, and why it still runs. Only shrinks. */
-export const ALLOWLIST: Record<string, { count: number; reason: string }> = {
-  'components/admin/AdminConsole.tsx': { count: 1, reason: 'Admin console: re-reads the user list every 20 s while an admin has it open and visible (admin only).' },
-  'components/comicstudio/useStudio.ts': {
-    count: 1,
-    reason:
-      'The resync after a revision gap or a broken stream: one read once the streams settle; its answer (or a failed read, which stops the chase) clears what made it due, so it runs again only on a new gap.'
-  },
-  'components/connectors/ConnectorsPage.tsx': {
-    count: 1,
-    reason: 'A 700 ms grace after the person comes back from the OAuth popup; its answer clears `connecting`, which ends the watcher (it never re-arms).'
-  },
-  'components/modals/ProjectInfoModal.tsx': {
-    count: 1,
-    reason: 'One automatic size refresh per project snapshot (autoRefreshedFor), 1.2 s after the sizes go stale; the effect it re-runs returns at once.'
-  },
-  'components/comicstudio/reliability/useModelStatus.ts': {
-    count: 1,
-    reason: 'Model status during an outage only: every 60 s while the tab is visible, and it stops 30 minutes after the trouble began.'
-  },
-  'components/ventures/OperatorConsole.tsx': { count: 1, reason: 'Ventures operator console: polls the selected venture every 5 s while it is open (a push channel is planned, F4).' },
-  'services/telemetry.ts': {
-    count: 2,
-    reason: 'Idle-silent: flushTelemetry returns without a request while no event is queued, so the 8 s flush only sends what was captured.'
-  }
-};
+/**
+ * Today's chains to /api, per file: how many, and why it still runs. Only shrinks, and it is empty (dr-resume): the outage
+ * status re-reads on a return and on Check now, the consoles read on a return and on Refresh, telemetry flushes only what
+ * a capture armed, and the last one-shot follow-ups depend on the one fact that schedules them. A new chain fails here;
+ * a read on focus or visibility (the resume coordinator's onReturn) or a stream is the way, never an interval.
+ */
+export const ALLOWLIST: Record<string, { count: number; reason: string }> = {};
 
 const scan = (root = APP_ROOT) => {
   const moduleFiles = listScannedFiles({ roots: MODULE_ROOTS, root });

@@ -12,7 +12,9 @@
 // The header carries back, the editable title, the truthful spend chip (with a by-kind breakdown, the
 // savings and the BYOK note) and the ⋯ menu (settings, resync, install). On phones it keeps only
 // Back · Title · Share · $ · ⋯ — everything else moves into ⋯, a thumb-reachable bottom sheet (with Comic History on,
-// headers narrower than HISTORY_HEADER_ICON_MIN_WIDTH carry History there too).
+// headers narrower than HISTORY_HEADER_ICON_MIN_WIDTH carry History there too). The Director is not in a phone's header:
+// while the Board shows, the Director Dock sits in the thumb zone above the tab bar (a pill at the foot of the rail when
+// the phone is held sideways) and opens the ask sheet (mobile/shell/DirectorDock.tsx; dr-dock).
 // One home per action (declutter DC-1, PROGRAM3 D22; docs/design/clean-and-smooth.md C2):
 //  - Read shows only while the board (whose Read tab is the reader) is out of sight, and only once a page is drawn;
 //  - the quality chip shows only below HEADER_QUALITY_CHIP_BELOW (1024 px), where the composer's own chip steps
@@ -57,6 +59,7 @@ import { PLATFORM_MARKUP, TIER_PRESETS, getImageModel, resolveImageJob } from '.
 import { deriveLock } from '../../shared/comic/modelLock';
 import { historyEnabled, youngCreatorOf, type StudioCaps } from '../../shared/comic/capabilities';
 import { youngPersonIn } from '../../shared/comic/voiceDoc';
+import { RememberDefaults } from './creatorDefaults';
 import { CountUp } from '../studio/kit/streamMotion';
 import { Skeleton } from '../studio/kit/Shimmer';
 import { CANVAS_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_CONTROL, STATUS_DOT, TONE_CHIP, TRANSITION } from '../chat/studioDesign';
@@ -70,7 +73,7 @@ import { registerStudioRefresh } from './board/ui';
 import { hasReadablePage } from './reader/readerModel';
 import { SPEND_KIND_LABEL, pageProgress } from './board/boardModel';
 import { ConversationPane, type ConversationRevealHandle } from './conversation/ConversationPane';
-import { StudioComposer, type ComposerSeed, type StudioComposerHandle } from './conversation/StudioComposer';
+import type { ComposerSeed, StudioComposerHandle } from './conversation/StudioComposer';
 import { COMPOSE_EVENT } from './conversation/composerBus';
 import { QualityPanel } from './conversation/panels/QualityPanel';
 import { costFormat, useCostContext, useCostFormat, type CostDisplayContext, type CostFormat } from './conversation/cost';
@@ -95,12 +98,18 @@ import { KeyBalanceSheetLine } from './usage/KeyBalanceSheetLine';
 import { AdaptiveSheet } from './mobile/sheets/AdaptiveSheet';
 import { SideSheet } from './mobile/sheets/SideSheet';
 import { StudioLayout, SPLIT_STORAGE_KEY } from './mobile/shell/StudioLayout';
+import { DirectorDock, DirectorSheet, askSheetDetentFor } from './mobile/shell/DirectorDock';
 import { phoneChromeVars } from './mobile/shell/phoneChrome';
 import { HeaderFitContext, phoneHeaderFit, walletWidth } from './mobile/shell/headerFit';
 import { keyBalanceInHeader } from './usage/KeyBalanceSlot';
 import { getLastAllowanceStatus, showsUsageMeter, subscribeAllowanceStatus } from '../../services/usageAllowance';
 import { openShareSheet, shareStatus } from './share/ShareButton';
 import { ComicSidePanel, PANEL_ID, PANEL_LABEL, type ComicPanelLinks } from './panel/ComicSidePanel';
+import { CoachLine } from './guide/CoachLine';
+import { StudioGuideSheet } from './guide/StudioGuideSheet';
+import { useCoach } from './guide/useCoach';
+import { EditorCoachTipContext } from './guide/editorTip';
+import { useVoice } from './voice/useVoice';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
 import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
@@ -282,8 +291,6 @@ const QUALITY_DOT: Record<string, string> = { draft: 'bg-[var(--ds-chart-3)]', s
 
 // Fine pointers keep the calm 32 px pill; touch gets a real 44 px target (mobile.md §2.4).
 const headerBtn = `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 text-[12.5px] font-medium text-[var(--ds-ink)] ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:px-3.5 press`;
-/** headerBtn's bordered family as a circle: the phone board's Ask where it is its icon alone (below 400 px). */
-const headerRoundBtn = `grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-ink)] ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11 press`;
 const headerIconBtn = `grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING} coarse:h-11 coarse:w-11 press`;
 /**
  * headerIconBtn's family (borderless, no fill) for a phone control that also shows a short figure: the wallet's
@@ -309,12 +316,6 @@ export interface StudioHeaderProps {
   onOpenSettings: () => void;
   paneMode: PaneMode;
   onPaneMode: (mode: PaneMode) => void;
-  /**
-   * Phones on the Board: "Ask" in the header opens the Ask-the-Director sheet (while the director
-   * replies it says so and opens the chat). It used to be a full-width pill pinned above the tab bar —
-   * a third bottom bar that left the board under 45 % of an iPhone's height (P1-QA phone-content).
-   */
-  ask?: { busy: boolean; onAsk: () => void; onViewChat: () => void };
   navigation?: { expanded: boolean; overlay: boolean; onToggle: () => void; buttonRef: React.RefObject<HTMLButtonElement | null> };
   /** The breadcrumb past the comic's name: the board's area and the part you are on (StudioBreadcrumb). */
   trail?: StudioTrailSource;
@@ -329,7 +330,7 @@ export interface StudioHeaderProps {
  *  - regular  1024+: compact desktop header with pane switcher, quality in the composer and ⋯
  * Read (icon-only below regular) shows only while the board is out of sight and a page is drawn.
  */
-export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onBack, onRead, readHint, boardVisible = false, onOpenSettings, paneMode, onPaneMode, ask, navigation, trail, stage }) => {
+export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onBack, onRead, readHint, boardVisible = false, onOpenSettings, paneMode, onPaneMode, navigation, trail, stage }) => {
   const [open, setOpen] = useState<HeaderSheet>(null);
   const variant: HeaderVariant = headerVariantFor(ff);
   const compact = variant !== 'regular';
@@ -362,8 +363,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   // The phone wallet joins the flat icon family (F4); icon-only when it shows no figure.
   const walletIconOnly = cost.governed && !(pillShare && doc.spend.totalUsd > 0);
   const showBack = ff.layout !== 'single-rail'; // the rail carries Back in phone landscape
-  // The phone header's fit (mobile/shell/headerFit.ts): the comic's name keeps 96 px. Below 400 px Ask is its icon; then
-  // the wallet and Share move into ⋯ (Spending and Share rows) as the width needs, and Ask drops its word last.
+  // The phone header's fit (mobile/shell/headerFit.ts): the comic's name keeps 96 px; the wallet, then Share, move into ⋯
+  // (Spending and Share rows) as the width needs.
   const allowance = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, getLastAllowanceStatus);
   const fit = phone
     ? phoneHeaderFit({
@@ -373,12 +374,10 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         usage: !studio.caps?.byok && showsUsageMeter(allowance),
         history: historyEnabled(studio.caps) && ff.width >= HISTORY_HEADER_ICON_MIN_WIDTH,
         handmade: !!doc.handmade && ff.width >= HANDMADE_HEADER_ICON_MIN_WIDTH,
-        keyBalance: !!studio.caps?.byok && keyBalanceInHeader(ff),
-        ask: ask ? (ask.busy ? 'Replying' : 'Ask') : false
+        keyBalance: !!studio.caps?.byok && keyBalanceInHeader(ff)
       })
     : null;
   const showSpendChip = !fit?.walletInMenu;
-  const askIconOnly = !!fit?.askIconOnly;
   const headerFit = useMemo(() => ({ shareInMenu: !!fit?.shareInMenu }), [fit?.shareInMenu]);
   // Share in ⋯: its state is the row's detail and its note ("changes not published") the row's second line; the note
   // also puts a dot on ⋯, as the Share button's own dot did, so the cue survives the move.
@@ -625,31 +624,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         )}
         {slotRange(H.read, H.more)}
 
-        {ask && (
-          <button
-            type="button"
-            onClick={ask.busy ? ask.onViewChat : ask.onAsk}
-            aria-haspopup={ask.busy ? undefined : 'dialog'}
-            // Icon-only (a narrow phone): the name is the whole phrase, and the tooltip says it too.
-            aria-label={askIconOnly ? (ask.busy ? 'Replying — view the chat' : 'Ask the Director') : undefined}
-            title={ask.busy ? 'The director is replying — view the chat' : 'Ask the Director about this board'}
-            className={askIconOnly ? headerRoundBtn : cx(headerBtn, 'px-3')}
-            data-ask={askIconOnly ? 'icon' : 'word'}
-          >
-            {ask.busy ? (
-              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--ds-accent)] motion-reduce:animate-none" aria-hidden />
-            ) : (
-              <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
-            )}
-            {!askIconOnly && (
-              <>
-                <span>{ask.busy ? 'Replying' : 'Ask'}</span>{' '}
-                <span className="sr-only">{ask.busy ? '— view the chat' : 'the Director'}</span>
-              </>
-            )}
-          </button>
-        )}
-
         <div ref={menuRef} className="relative">
           <button
             type="button"
@@ -869,7 +843,9 @@ export const SettingsPanel: React.FC<{
   byok?: boolean;
   /** The studio (a handmade book's "Remove the photos of the book" runs its free action). */
   studio?: ComicStudioController;
-}> = ({ doc, patch, caps, byok, studio }) => {
+  /** dr-chatlink: the signed-in account, so "Remember for my next comics" refreshes New comic's line. */
+  accountId?: string;
+}> = ({ doc, patch, caps, byok, studio, accountId }) => {
   const settings = doc.settings;
   const ctx = useCostContext({ byok, caps });
   const cost = useMemo(() => costFormat(ctx), [ctx]);
@@ -999,6 +975,14 @@ export const SettingsPanel: React.FC<{
         <AppearanceSegmented paper />
         <p className="mt-1.5 text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Light, Dark or Paper for Comic Studio in this browser.</p>
       </section>
+
+      {/* dr-chatlink: never offered to a young creator (owner decision 6), by account or by an age said in this comic. */}
+      {!youngPersonIn(young, doc) && (
+        <section>
+          <SectionLabel>For my next comics</SectionLabel>
+          <RememberDefaults doc={doc} accountId={accountId} />
+        </section>
+      )}
 
       {doc.handmade && studio && <RemovePhotos studio={studio} />}
     </div>
@@ -1132,7 +1116,9 @@ export const ComicStudioShell: React.FC<
   // PUB-2: the new issue after Start issue 2, or an issue from its series page, opens through App's own opener.
   useOpenComicRequests(panel?.onOpenStudioWork ?? panel?.onOpenProject);
   const [readerOpen, setReaderOpen] = useState(false);
+  // The phone's ask sheet (the Director Dock opens it): open, and its detent (0 half, 1 full: the whole chat).
   const [askOpen, setAskOpen] = useState(false);
+  const [askDetent, setAskDetent] = useState(0);
   const composerApi = useRef<StudioComposerHandle | null>(null);
   const conversationApi = useRef<ConversationRevealHandle | null>(null);
   const askComposer = useRef<StudioComposerHandle | null>(null);
@@ -1311,11 +1297,27 @@ export const ComicStudioShell: React.FC<
     showBoard();
   }, [setTab, showBoard]);
 
-  // "Ask the Director…": open the sheet and focus its composer inside the same tap, so iOS raises the keyboard.
-  const openAsk = useCallback(() => {
-    flushSync(() => setAskOpen(true));
-    askComposer.current?.focus();
-  }, []);
+  // The Director Dock (dr-dock): a tap or a swipe up opens the ask sheet at half (at full while an approval waits, so its
+  // card has the room); press, hold and let go opens it with the sheet box's mic listening, inside the release (the
+  // gesture the browser needs for the microphone). Where the mic cannot start, the box takes focus instead, so the person
+  // can type what they meant to say.
+  const askDoc = studio.doc;
+  const openAsk = useCallback(
+    (dictate = false) => {
+      flushSync(() => {
+        setAskDetent(askSheetDetentFor(askDoc));
+        setAskOpen(true);
+      });
+      if (!dictate) return;
+      if (!askComposer.current?.dictate?.()) askComposer.current?.focus();
+    },
+    [askDoc]
+  );
+  // The sheet belongs to the dock: leaving the phone layouts (an unfolded foldable, a rotated tablet), the Board (a
+  // choice that opens the chat) or opening the reader closes it, since the conversation or the comic is on screen then.
+  useEffect(() => {
+    if (!phone || view !== 'board' || readerOpen) setAskOpen(false);
+  }, [phone, view, readerOpen]);
 
   const skipToComposer = () => {
     if (phone && view !== 'chat') flushSync(() => setView('chat'));
@@ -1336,6 +1338,20 @@ export const ComicStudioShell: React.FC<
     approvalSeen.current = { id: comicId, open: approvalWaiting };
     if (before && before.id === comicId && !before.open && approvalWaiting) feel('needs-you', chatDot.current);
   }, [comicId, approvalWaiting]);
+
+  // The first-comic coach (fn-coach, first-comic-coach.md): the trail line, the tip due now and the guide inside the comic.
+  const { voice: coachVoice } = useVoice({ caps: studio.caps, doc });
+  const coach = useCoach({
+    caps: studio.caps,
+    doc,
+    facts,
+    voice: coachVoice,
+    // A young creator's coach reads everyday words and shows no tips, whatever voice they picked (the strip's `young`).
+    young: youngReader,
+    editorPageId: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
+    readerOpen
+  });
+  const [guideOpen, setGuideOpen] = useState(false);
 
   if (!doc) {
     if (studio.loadError) {
@@ -1419,6 +1435,8 @@ export const ComicStudioShell: React.FC<
       <ComicSidePanel
         id={id}
         place="comic"
+        // The Studio guide opens inside the comic (fn-coach), never leaving it for the landing page's tour.
+        onGuide={closing(() => setGuideOpen(true))}
         compact={compact}
         // The header's breadcrumb is the document's one current page.
         hereInBreadcrumb
@@ -1537,6 +1555,12 @@ export const ComicStudioShell: React.FC<
         }
       : undefined;
 
+  // The Director in the thumb zone (dr-dock): on a phone, while the Board shows and the reader is closed.
+  const dock =
+    phone && view === 'board' && !readerOpen ? (
+      <DirectorDock studio={studio} variant={ff.layout === 'single-rail' ? 'rail' : 'bar'} open={askOpen} onOpen={() => openAsk()} onDictate={() => openAsk(true)} />
+    ) : null;
+
   const chat = (
     <ConversationPane studio={chatStudio} initialIdea={initialIdea} onInitialIdeaConsumed={onInitialIdeaConsumed} onViewActivity={viewRenders} insetBottom={!tabBar} composerApiRef={composerApi} revealApiRef={conversationApi} className="min-w-0 flex-1" />
   );
@@ -1556,6 +1580,9 @@ export const ComicStudioShell: React.FC<
   );
 
   return (
+    // The coach's page-editor tip reaches the editor (a full-screen dialog over this shell) through context: it shows in
+    // the editor's own hint slot, at the editor's layer (guide/editorTip.ts).
+    <EditorCoachTipContext.Provider value={coach.editorTip}>
     <div
       className={`gesture-root relative flex min-h-0 w-full min-w-0 flex-col overflow-hidden font-sans ${CANVAS_BG} text-[var(--ds-ink)]`}
       style={{ height: 'var(--app-h, 100%)', maxHeight: '100%', paddingLeft: 'var(--sa-left, 0px)', paddingRight: 'var(--sa-right, 0px)', ...phoneChromeVars(ff.layout) }}
@@ -1586,18 +1613,29 @@ export const ComicStudioShell: React.FC<
         navigation={{ expanded: navigationOverlay ? navigationOpen : navigationExpanded, overlay: navigationOverlay, onToggle: toggleNavigation, buttonRef: navigationButton }}
         trail={trail}
         stage={phone && facts ? stageView(facts).word : undefined}
-        ask={phone && view === 'board' && !readerOpen ? { busy: studio.messageBusy, onAsk: openAsk, onViewChat: () => setView('chat') } : undefined}
       />
       <HeaderBanners studio={studio} compact={headerVariantFor(ff) !== 'regular'} />
       {!phone && stageStrip}
+      <CoachLine
+        step={coach.step}
+        sentence={coach.sentence}
+        tip={coach.rowTip}
+        voice={coach.voice}
+        phone={phone}
+        short={ff.heightClass === 'compact'}
+        reducedMotion={ff.reducedMotion}
+        onSkip={coach.skip}
+        onDismissTip={coach.dismissTip}
+      />
 
-      <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip">
+      {/* focus:outline-none: the coach's Skip hands focus here for a moment (CoachLine handFocusToMain), never a ring. */}
+      <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip focus:outline-none">
         {railDocked && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
           {/* Where the open panel is a sheet, the sheet's panel is the one the header's toggle opens (PANEL_ID). */}
           {sidePanel(!navigationExpanded, false, navigationOverlay ? `${PANEL_ID}-rail` : PANEL_ID)}
         </aside>}
         <div className="flex min-h-0 min-w-0 flex-1 overflow-clip">
-          <StudioLayout ff={ff} chat={chat} board={board} view={view} paneMode={paneMode} navItems={navItems} onBack={onBack} />
+          <StudioLayout ff={ff} chat={chat} board={board} view={view} paneMode={paneMode} navItems={navItems} onBack={onBack} dock={dock} />
         </div>
       </main>
 
@@ -1617,22 +1655,28 @@ export const ComicStudioShell: React.FC<
         sideWidth={420}
       >
         <div className="px-5 py-5">
-          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} studio={studio} />
+          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} studio={studio} accountId={user?.id} />
         </div>
       </AdaptiveSheet>
 
+      <StudioGuideSheet
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        facts={facts}
+        voice={coach.voice}
+        onGo={goToStage}
+        coach={coach.firstComic ? coach : null}
+      />
+
       {phone && (
-        <AdaptiveSheet open={askOpen} onClose={() => setAskOpen(false)} label="Ask the Director" title="Ask the Director" presentation="bottom" detents={['content']}>
-          <div className="px-3 pb-3">
-            <StudioComposer
-              studio={studio}
-              variant="sheet"
-              apiRef={askComposer}
-              onSent={() => setAskOpen(false)}
-              placeholder="Ask about this board — e.g. “make page 2 moodier”"
-            />
-          </div>
-        </AdaptiveSheet>
+        <DirectorSheet
+          studio={studio}
+          open={askOpen}
+          onClose={() => setAskOpen(false)}
+          detent={askDetent}
+          onDetent={setAskDetent}
+          composerRef={askComposer}
+        />
       )}
 
       {readerOpen && (
@@ -1649,6 +1693,7 @@ export const ComicStudioShell: React.FC<
         </SlotBoundary>
       )}
     </div>
+    </EditorCoachTipContext.Provider>
   );
 };
 

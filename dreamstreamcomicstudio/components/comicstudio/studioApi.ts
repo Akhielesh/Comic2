@@ -354,6 +354,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.composedPages === true) caps.composedPages = true;
   // Scheduled releases (PUB-5): only a literal `true` (the server found the release column) shows the When step.
   if (v.releaseScheduling === true) caps.releaseScheduling = true;
+  // The first-comic coach (fn-coach): only a literal `true` shows the trail line and the one-time tips.
+  if (v.firstComic === true) caps.firstComic = true;
   // Table read (TR-1): only a literal `true` offers the cast recording (the device's Read to me is always there).
   if (v.tableRead === true) caps.tableRead = true;
   // Guide pictures (VIS-3; COMIC_DRAW_GUIDES): only a literal `true` offers Draw it on a pin.

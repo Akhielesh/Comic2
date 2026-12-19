@@ -1,15 +1,12 @@
-// useModelStatus + useAutoRetry (reliability.md §3/§5): no polling while everything is ok; one re-check per
-// 60 s only while something is wrong AND the tab is visible; stops when hidden, ok, or after 30 min; an armed
-// "wait and retry" re-sends its blocked action exactly once when the model reads ok (never on unsteady or "no
-// data"), never while hidden, and keeps checking while it waits.
+// useModelStatus (reliability.md § Outages; dr-resume): one read when watching starts, never a timer, a re-read once per
+// return while a watched model is in trouble (through the resume coordinator, never a listener of its own), and Check now.
+// "Wait and retry" is not here any more: the wait lives on the outage card and the server tries it on a request.
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HealthState, ModelHealth } from '../../../shared/comic/modelHealth';
-import type { StudioAction } from '../../../shared/comic/ops';
-import type { StudioActOutcome } from '../types';
-import { __resetRetries, armRetry, getRetry } from './retryIntents';
+import { __resetResumeForTests } from '../../../services/resume';
 import { __resetStatusStore, __setStatusFetcherForTests, incidentSince, loadStatus, putStatus } from './statusStore';
-import { STATUS_POLL_MAX_MS, STATUS_POLL_MS, isBack, useAutoRetry, useModelStatus } from './useModelStatus';
+import { isBack, useModelStatus } from './useModelStatus';
 
 const NB21 = 'nano-banana-2.1';
 const OR_MODEL = 'google/gemini-nano-banana-2.1';
@@ -38,7 +35,7 @@ beforeEach(() => {
   fetcher.mockReset();
   fetcher.mockImplementation(answerFromStates);
   __resetStatusStore();
-  __resetRetries();
+  __resetResumeForTests();
   __setStatusFetcherForTests(fetcher);
   visibility = 'visible';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
@@ -46,6 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __setStatusFetcherForTests(null);
+  __resetResumeForTests();
   vi.useRealTimers();
 });
 
@@ -55,71 +53,92 @@ const flush = async (ms = 0) => {
   });
 };
 
+/** The person leaves for a while and comes back (one return for the coordinator). */
+const leaveAndReturn = async (awayMs = 5 * 60_000) => {
+  await act(async () => setVisibility('hidden'));
+  await flush(awayMs);
+  await act(async () => setVisibility('visible'));
+  await flush(2_000);
+};
+
 describe('useModelStatus', () => {
-  it('asks once and never polls while every watched model is ok (1 h of fake time → 1 request)', async () => {
-    states = { [NB21]: 'ok' };
-    const { result } = renderHook(() => useModelStatus([NB21]));
-    await flush();
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(result.current.byId[NB21]?.state).toBe('ok');
-    expect(result.current.watching).toBe(false);
-    await flush(60 * 60_000);
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
+  it('asks once and never again on a clock, whatever the state (a day of fake time → 1 request)', async () => {
+    for (const state of ['ok', 'unknown', 'degraded', 'down'] as const) {
+      fetcher.mockClear();
+      __resetStatusStore();
+      states = { [NB21]: state };
+      const { result, unmount } = renderHook(() => useModelStatus([NB21]));
+      await flush();
+      expect(result.current.byId[NB21]?.state, state).toBe(state);
+      await flush(24 * 60 * 60_000);
+      expect(fetcher, state).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount(), state).toBe(0);
+      unmount();
+    }
   });
 
-  it('unknown never polls either (no data is not an incident)', async () => {
-    states = { [NB21]: 'unknown' };
-    renderHook(() => useModelStatus([NB21]));
-    await flush(10 * 60_000);
-    expect(fetcher).toHaveBeenCalledTimes(1);
-  });
-
-  it('re-checks every 60 s while down and visible, and stops as soon as the model is ok', async () => {
+  it('re-reads once per return while the model is in trouble, and stops once it reads fine', async () => {
     states = { [NB21]: 'down' };
     const { result } = renderHook(() => useModelStatus([NB21]));
     await flush();
-    expect(result.current.worst?.state).toBe('down');
-    expect(result.current.watching).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(1);
-    await flush(STATUS_POLL_MS - 1);
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    await flush(1);
+    await leaveAndReturn();
     expect(fetcher).toHaveBeenCalledTimes(2);
-    await flush(STATUS_POLL_MS);
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    // A burst of return signals (focus, online) is the same return: no second read.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
+    });
+    await flush(1_000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
     states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    await leaveAndReturn();
+    expect(fetcher).toHaveBeenCalledTimes(3);
     expect(result.current.byId[NB21]?.state).toBe('ok');
-    expect(result.current.watching).toBe(false);
-    await flush(30 * 60_000);
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    // Fine now: a return asks nothing.
+    await leaveAndReturn();
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
-  it('stops while the tab is hidden, re-checks once on return, and gives up after 30 min until refreshed', async () => {
-    states = { [NB21]: 'degraded' };
+  it('a model that is fine, or a read-once watcher (poll: false), asks nothing on a return', async () => {
+    states = { [NB21]: 'ok', 'nano-banana-pro': 'down' };
+    renderHook(() => useModelStatus([NB21]));
+    renderHook(() => useModelStatus(['nano-banana-pro'], { poll: false }));
+    await flush();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await leaveAndReturn();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('Check now reads at once (fresh or not) and says it is checking until the answer lands', async () => {
+    states = { [NB21]: 'down' };
     const { result } = renderHook(() => useModelStatus([NB21]));
     await flush();
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    act(() => setVisibility('hidden'));
-    await flush(10 * STATUS_POLL_MS);
-    expect(fetcher).toHaveBeenCalledTimes(1); // nothing while hidden
-    expect(result.current.watching).toBe(false);
-    act(() => setVisibility('visible'));
+    let release: () => void = () => undefined;
+    fetcher.mockImplementationOnce((ids) => new Promise((resolve) => (release = () => resolve(ids.map((id) => healthOf(id, 'ok'))))));
+    let done = false;
+    await act(async () => {
+      void result.current.refresh().then(() => (done = true));
+    });
+    expect(result.current.checking).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await act(async () => release());
     await flush();
-    expect(fetcher).toHaveBeenCalledTimes(2); // one look on return
-    await flush(STATUS_POLL_MAX_MS);
-    const calls = fetcher.mock.calls.length;
-    expect(result.current.expired).toBe(true);
-    expect(result.current.watching).toBe(false);
-    await flush(30 * 60_000);
-    expect(fetcher).toHaveBeenCalledTimes(calls); // stopped for good
-    act(() => result.current.refresh());
+    expect(done).toBe(true);
+    expect(result.current.checking).toBe(false);
+    expect(result.current.byId[NB21]?.state).toBe('ok');
+  });
+
+  it('a disabled watcher asks nothing, and its Check now does nothing', async () => {
+    const { result } = renderHook(() => useModelStatus([NB21], { enabled: false }));
     await flush();
-    expect(fetcher).toHaveBeenCalledTimes(calls + 1);
-    expect(result.current.expired).toBe(false);
-    expect(result.current.watching).toBe(true);
+    await act(async () => result.current.refresh());
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('isBack: only ok (unsteady may be a half-open probe; unknown is no data)', () => {
+    expect(isBack('ok')).toBe(true);
+    for (const s of ['degraded', 'down', 'unknown', undefined] as const) expect(isBack(s)).toBe(false);
   });
 
   it('the incident is seen since the earliest server evidence, never later than this page’s first look', async () => {
@@ -142,10 +161,12 @@ describe('useModelStatus', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     const since = incidentSince(NB21);
     expect(since).toBe(Date.now());
-    await flush(STATUS_POLL_MS);
+    await leaveAndReturn();
+    // Two watchers of the same model, one read on the return.
+    expect(fetcher).toHaveBeenCalledTimes(2);
     expect(incidentSince(NB21)).toBe(since); // the same incident
     states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
+    await leaveAndReturn();
     expect(incidentSince(NB21)).toBeUndefined();
   });
 
@@ -156,137 +177,5 @@ describe('useModelStatus', () => {
     const { result } = renderHook(() => useModelStatus([NB21]));
     expect(result.current.byId[NB21]?.state).toBe('down');
     expect(result.current.error).toBe('offline');
-  });
-});
-
-describe('useAutoRetry (wait and retry automatically)', () => {
-  const action: StudioAction = { type: 'render_style_options', quotedUsd: 0.12 };
-
-  it('isBack: only ok (unsteady may be a half-open probe; unknown is no data)', () => {
-    expect(isBack('ok')).toBe(true);
-    expect(isBack('degraded')).toBe(false);
-    expect(isBack('unknown')).toBe(false);
-    expect(isBack('down')).toBe(false);
-    expect(isBack(undefined)).toBe(false);
-  });
-
-  it('never fires on an unsteady or "no data" read; keeps checking every 60 s while it waits, even when a check fails', async () => {
-    states = { [NB21]: 'down' };
-    const send = vi.fn(async () => undefined);
-    renderHook(() => useAutoRetry({ act: send }));
-    await flush();
-    act(() => void armRetry('card_5', NB21, action));
-    states = { [NB21]: 'degraded' };
-    await flush(STATUS_POLL_MS);
-    states = { [NB21]: 'unknown' };
-    await flush(STATUS_POLL_MS);
-    expect(send).not.toHaveBeenCalled();
-    const calls = fetcher.mock.calls.length;
-    fetcher.mockRejectedValueOnce(new Error('offline'));
-    await flush(STATUS_POLL_MS);
-    await flush(STATUS_POLL_MS); // unknown + a failed check: still re-checking (no silent hang)
-    expect(fetcher.mock.calls.length).toBe(calls + 2);
-    states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(getRetry('card_5')?.state).toBe('sent');
-  });
-
-  it('a waiting intent re-checks for at most 30 min, and two runners make one request per check', async () => {
-    states = { [NB21]: 'unknown' };
-    renderHook(() => useAutoRetry({ act: vi.fn(async () => undefined) }));
-    const { result } = renderHook(() => useAutoRetry({ act: vi.fn(async () => undefined) }));
-    await flush();
-    act(() => void armRetry('card_6', NB21, action));
-    await flush();
-    const start = fetcher.mock.calls.length;
-    fetcher.mockRejectedValue(new Error('offline'));
-    await flush(5 * STATUS_POLL_MS);
-    expect(fetcher.mock.calls.length - start).toBe(5); // two pollers, one request a minute (even while failing)
-    fetcher.mockImplementation(answerFromStates);
-    expect(result.current.watching).toBe(true);
-    await flush(STATUS_POLL_MAX_MS);
-    expect(result.current.expired).toBe(true);
-    const calls = fetcher.mock.calls.length;
-    await flush(10 * STATUS_POLL_MS);
-    expect(fetcher.mock.calls.length).toBe(calls);
-  });
-
-  it('re-sends the blocked action exactly once when the model is back (two runners mounted)', async () => {
-    states = { [NB21]: 'down' };
-    const act1 = vi.fn(async (_a: StudioAction) => ({ ok: true, aborted: false, gated: false }) as unknown as StudioActOutcome);
-    const act2 = vi.fn(async () => undefined);
-    renderHook(() => useAutoRetry({ act: act1 }));
-    renderHook(() => useAutoRetry({ act: act2 }));
-    await flush();
-    act(() => void armRetry('card_1', NB21, action));
-    await flush(STATUS_POLL_MS);
-    expect(act1).not.toHaveBeenCalled();
-    expect(act2).not.toHaveBeenCalled();
-    states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
-    expect(act1.mock.calls.length + act2.mock.calls.length).toBe(1);
-    expect(getRetry('card_1')?.state).toBe('sent');
-    await flush(10 * STATUS_POLL_MS);
-    expect(act1.mock.calls.length + act2.mock.calls.length).toBe(1);
-  });
-
-  it('re-sends as confirmed when the person armed it (its messages never close a question asked meanwhile)', async () => {
-    states = { [NB21]: 'down' };
-    const send = vi.fn(async (_a: StudioAction, _o?: { confirmedAt?: number }) => undefined);
-    renderHook(() => useAutoRetry({ act: send }));
-    await flush();
-    act(() => void armRetry('card_7', NB21, action));
-    const armedAt = getRetry('card_7')!.armedAt;
-    await flush(STATUS_POLL_MS);
-    states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]).toEqual([action, { confirmedAt: armedAt }]);
-  });
-
-  it('never fires while the tab is hidden; fires on return once the model is back', async () => {
-    states = { [NB21]: 'down' };
-    const send = vi.fn(async () => undefined);
-    renderHook(() => useAutoRetry({ act: send }));
-    await flush();
-    act(() => void armRetry('card_2', NB21, action));
-    act(() => setVisibility('hidden'));
-    states = { [NB21]: 'ok' };
-    // Even a fresh "ok" arriving while hidden (another tab, a manual load) does not send.
-    await act(async () => {
-      await loadStatus([NB21], { maxAgeMs: 0 });
-    });
-    await flush(10 * STATUS_POLL_MS);
-    expect(send).not.toHaveBeenCalled();
-    expect(getRetry('card_2')?.state).toBe('waiting');
-    act(() => setVisibility('visible'));
-    await flush();
-    expect(send).toHaveBeenCalledTimes(1);
-    // Confirmed when it was armed, however long the tab was hidden.
-    expect(send).toHaveBeenCalledWith(action, { confirmedAt: getRetry('card_2')!.armedAt });
-  });
-
-  it('an answer older than the click never fires it (the model must be seen back after arming)', async () => {
-    putStatus([healthOf(NB21, 'ok')], Date.now());
-    const send = vi.fn(async () => undefined);
-    renderHook(() => useAutoRetry({ act: send }));
-    vi.setSystemTime(Date.now() + 1000);
-    act(() => void armRetry('card_3', NB21, action));
-    await flush();
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('a refused send is recorded as failed (the card offers to try again)', async () => {
-    states = { [NB21]: 'down' };
-    const send = vi.fn(async (_a: StudioAction) => ({ ok: false, aborted: false, gated: false }) as unknown as StudioActOutcome);
-    renderHook(() => useAutoRetry({ act: send }));
-    await flush();
-    act(() => void armRetry('card_4', NB21, action));
-    await flush(); // the runner's first look: still down
-    states = { [NB21]: 'ok' };
-    await flush(STATUS_POLL_MS);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(getRetry('card_4')?.state).toBe('failed');
   });
 });

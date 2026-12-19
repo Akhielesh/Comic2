@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, newId, type ComicDoc, type Msg } from '../../../shared/comic/doc.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
-import { HEARD_LEADS, MODEL_NAME_RE, SURFACES, VOICES, jargonIn, plainCopy, readingGrade, sentencesOf, voiceProfile, type TurnIntent } from '../../../shared/comic/voice.js';
+import { HEARD_LEADS, MODEL_NAME_RE, SURFACES, VOICES, VOICE_SAMPLES, jargonIn, plainCopy, readingGrade, sentencesOf, voiceProfile, type TurnIntent } from '../../../shared/comic/voice.js';
 import { DIRECTOR_SYSTEM_PROMPT, failureWords } from './director.js';
 import { shortCreditText } from './creditCheck.js';
 import { costFormatter } from './costText.js';
@@ -12,7 +12,8 @@ import { publishPromptRules } from './tools/publish.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
 import { routeIntent, voiceIntent } from './intents.js';
 import { phaseHint } from './replies.js';
-import { VOICE_HISTORY, signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
+import { FIRST_COMIC_LINES, FIRST_COMIC_PAGES, VOICE_HISTORY, firstComicLine, firstComicVoice, signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
+import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
 import { BALANCED_LINES } from './voice/lines/balanced.js';
 import { LINE_POOLS, fillLine, lineVariants, studioLine, variantIndex, type LineKey } from './voice/lines/index.js';
 import { YOUNG_LINES, YOUNG_REDIRECT_COPY } from './voice/lines/young.js';
@@ -21,6 +22,7 @@ import { plannedDoc } from './orchestrator.fakes.js';
 
 /** DIRECTOR_SYSTEM_PROMPT's length at the base this package started from (8cca9b29), before VOICE existed. */
 const BASE_PROMPT_CHARS = 4261;
+const VOICE_SAMPLES_OF = (voice: (typeof VOICES)[number]): readonly string[] => VOICE_SAMPLES[voice];
 const ON: StudioCaps = { ...DEFAULT_CAPS, simple: true };
 const OFF: StudioCaps = { ...DEFAULT_CAPS, simple: false };
 
@@ -60,23 +62,68 @@ describe('VOICE block', () => {
     for (const voice of VOICES)
       for (const surface of SURFACES)
         for (const intent of intents) {
-          for (const young of [false, true]) {
-            const block = voiceRules(voiceProfile(voice, surface), intent, { young });
-            expect(block.length, `${voice}/${surface}/${intent}${young ? '/young creator' : ''}`).toBeLessThanOrEqual(450);
-            expect(block.startsWith(`VOICE (${voice}):`)).toBe(true);
-          }
+          for (const young of [false, true])
+            for (const firstComic of [false, true]) {
+              const block = voiceRules(voiceProfile(voice, surface), intent, { young, firstComic });
+              expect(block.length, `${voice}/${surface}/${intent}${young ? '/young creator' : ''}${firstComic ? '/first comic' : ''}`).toBeLessThanOrEqual(450);
+              expect(block.startsWith(`VOICE (${voice}):`)).toBe(true);
+            }
         }
   });
 
   it('grows the director prompt by 15% or less over the base', () => {
     const longest = Math.max(
-      ...VOICES.flatMap((v) => SURFACES.flatMap((s) => intents.flatMap((i) => [false, true].map((young) => voiceRules(voiceProfile(v, s), i, { young }).length))))
+      ...VOICES.flatMap((v) => SURFACES.flatMap((s) => intents.flatMap((i) => [false, true].flatMap((young) => [false, true].map((firstComic) => voiceRules(voiceProfile(v, s), i, { young, firstComic }).length)))))
     );
     expect((DIRECTOR_SYSTEM_PROMPT.length + longest) / BASE_PROMPT_CHARS).toBeLessThanOrEqual(1.15);
     // Rules 2, 3 and 8 defer to it.
     expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/2\. Understand out loud as VOICE says/);
     expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/3\. Questions as VOICE says/);
     expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/8\. Length: follow VOICE/);
+  });
+
+  it('carries the first comic’s three lines inside VOICE only for a first comic (first-comic-coach.md)', () => {
+    // KID-3's shortest book, never a second list of lengths.
+    expect(FIRST_COMIC_PAGES).toBe(BOOK_LENGTHS[0]);
+    expect(FIRST_COMIC_LINES).toContain(`suggest ${BOOK_LENGTHS[0]} pages`);
+    expect(FIRST_COMIC_LINES).toContain('free looks (suggest_presets)');
+    expect(FIRST_COMIC_LINES).toContain('explain each step in a sentence');
+    for (const voice of VOICES) {
+      const first = voiceRules(voiceProfile(voice), 'act', { firstComic: true });
+      const usual = voiceRules(voiceProfile(voice), 'act');
+      expect(first, voice).toContain(FIRST_COMIC_LINES);
+      expect(usual, voice).not.toContain('First comic');
+      // One sample reply keeps the voice's example; the rest make room for the three lines.
+      expect(first, voice).toContain(`E.g. “${VOICE_SAMPLES_OF(voice)[0]}”`);
+      expect(first, voice).not.toContain(VOICE_SAMPLES_OF(voice)[1]);
+      // The young-only rules stay whole on a young first-time creator.
+      const young = voiceRules(voiceProfile(voice), 'act', { firstComic: true, young: true });
+      expect(young, voice).toContain('Never ask for names, age, school or home. Never suggest the Library.');
+    }
+  });
+
+  it('names only the first-comic offers that fit the comic now: a short book before any page, free looks only when offered', () => {
+    const caps = { firstComic: true as const };
+    const fresh = { pages: [], handmade: undefined };
+    const planned = { pages: [{} as ComicDoc['pages'][number]], handmade: undefined };
+    // A new first comic whose look is open: both offers.
+    expect(firstComicVoice(caps, fresh, ['ask_user', 'suggest_presets'])).toEqual({ pages: true, looks: true });
+    // Samples-led, or the look settled: the library group is not offered, so no preset is named over the person's own
+    // drawings (STY-1), and suggest_presets is never asked for when it is not there.
+    expect(firstComicVoice(caps, fresh, ['ask_user'])).toEqual({ pages: true, looks: false });
+    // A plan already has its length.
+    expect(firstComicVoice(caps, planned, ['suggest_presets'])).toEqual({ pages: false, looks: true });
+    // A handmade book is the child's own pages, walked on its bench: no first-comic lines at all; nor for anyone else.
+    expect(firstComicVoice(caps, { pages: [], handmade: {} as NonNullable<ComicDoc['handmade']> }, ['suggest_presets'])).toBe(false);
+    expect(firstComicVoice({}, fresh, ['suggest_presets'])).toBe(false);
+    // The words follow the offers; explaining each step always stays.
+    expect(firstComicLine({ pages: true, looks: true })).toBe(FIRST_COMIC_LINES);
+    expect(firstComicLine({ pages: true })).toBe(`First comic: suggest ${FIRST_COMIC_PAGES} pages; explain each step in a sentence.`);
+    expect(firstComicLine({})).toBe('First comic: explain each step in a sentence.');
+    const block = voiceRules(voiceProfile('balanced'), 'act', { firstComic: { pages: false, looks: false } });
+    expect(block).toContain('First comic: explain each step in a sentence.');
+    expect(block).not.toContain('suggest_presets');
+    expect(block).not.toContain(`suggest ${FIRST_COMIC_PAGES} pages`);
   });
 
   it('makes the young voice a friendly art buddy that never asks for personal details or suggests the Library', () => {

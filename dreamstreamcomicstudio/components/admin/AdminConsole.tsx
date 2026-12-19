@@ -70,6 +70,7 @@ import { getEmailUsage, listEmailTemplates, type EmailUsage } from '../../servic
 import { getAnalyticsOverview } from '../../services/adminAnalytics';
 import { patchUrlParams, persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { registeredAdminSections, type AdminSectionRegistration } from '../comicstudio/features';
+import { onReturn } from '../../services/resume';
 
 type AdminSection =
     | 'overview'
@@ -249,10 +250,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ isAdmin, isModerator
         }
     }, [isAdmin]);
 
-    // Load + poll only the data the open section needs, and pause while the browser tab
-    // is hidden — with an immediate catch-up tick on refocus, so returning to the tab
-    // shows fresh data instead of waiting out the interval. Governance (users + queue)
-    // loads in EVERY section: it's two light requests and it keeps the pending-moderation
+    // Load what the open section needs on open, on Refresh, after actions and on a return to
+    // the tab; never on a clock (nothing is read while the tab is hidden). Governance (users +
+    // queue) loads in EVERY section: it's two light requests and it keeps the pending-moderation
     // badge on the section rail honest while the operator works elsewhere.
     useEffect(() => {
         if (!isAdmin && !isModerator) return; // defense in depth — host also gates mount
@@ -275,15 +275,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ isAdmin, isModerator
         };
 
         void tick();
-        const timer = window.setInterval(() => void tick(), 20_000);
-        const onVisible = () => {
-            if (!document.hidden) void tick();
-        };
-        document.addEventListener('visibilitychange', onVisible);
+        // Read again when the admin comes back to the tab (the resume coordinator hears the return once), on Refresh and
+        // after each action; never on a clock, so an open console never keeps the backend awake (CLAUDE.md "Keep it
+        // sleepable").
+        const off = onReturn(() => void tick());
         return () => {
             alive = false;
-            window.clearInterval(timer);
-            document.removeEventListener('visibilitychange', onVisible);
+            off();
         };
     }, [section, isAdmin, isModerator, loadGovernance, loadHealth]);
 

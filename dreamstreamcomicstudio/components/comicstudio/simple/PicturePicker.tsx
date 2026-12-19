@@ -1,7 +1,8 @@
 // Picture picker (KID-4, docs/features/simple-creation.md § The Book card): where the Book card's Look, Length and
 // Friends tiles open. One shell, two presentations, both existing primitives:
-//  - a phone: the studio's BottomSheet with its existing detents (fitted to the picker's content; the dock's half
-//    detent is release 8's), its scrim, drag, Esc and back gesture, and focus back on the tile that opened it;
+//  - a phone: the studio's BottomSheet at its half detent (dr-dock; snap.ts halfHeight: half the room, fitted to a short
+//    picker, so Length's three tiles never sit in an empty half sheet) and full on a drag up, with its scrim, drag, Esc
+//    and back gesture, and focus back on the tile that opened it;
 //  - a tablet or a desktop: the ds Popover anchored to the tile (Esc and a press outside close it; focus returns to
 //    the tile).
 // Inside, the picker's choices are picture tiles (PickerTiles: one radiogroup, arrows move, Enter or Space picks,
@@ -13,7 +14,7 @@ import { Check } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { OVERLINE, RADIUS_ROUND, SHADOW_SOFT } from '../../chat/studioDesign';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ds/Popover';
-import { BottomSheet } from '../../ds/sheet';
+import { BottomSheet, type SheetDetent } from '../../ds/sheet';
 import { isPhoneLayout } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { TILE_BASE, TILE_OFF, TILE_ON, isRtl } from '../conversation/cards/OptionsCard';
@@ -33,6 +34,9 @@ export interface PicturePickerProps {
   presentation?: 'sheet' | 'popover';
 }
 
+/** A phone's picker: the half detent (fitted when the picker is short), full on a drag up. */
+const PICKER_DETENTS: SheetDetent[] = ['half', 'full'];
+
 export const PicturePicker: React.FC<PicturePickerProps> = ({ title, open, onOpenChange, trigger, children, presentation }) => {
   const ff = useFormFactor();
   const sheet = (presentation ?? (isPhoneLayout(ff.layout) ? 'sheet' : 'popover')) === 'sheet';
@@ -47,7 +51,7 @@ export const PicturePicker: React.FC<PicturePickerProps> = ({ title, open, onOpe
           'aria-expanded': open,
           onClick: () => onOpenChange(!open)
         })}
-        <BottomSheet open={open} onClose={() => onOpenChange(false)} label={title} title={title} anchorRef={tileRef}>
+        <BottomSheet open={open} onClose={() => onOpenChange(false)} label={title} title={title} anchorRef={tileRef} detents={PICKER_DETENTS} fitHalf>
           <div className="flex min-w-0 flex-col gap-3 px-4 pb-4 pt-1" data-picture-picker="sheet">
             {children}
           </div>

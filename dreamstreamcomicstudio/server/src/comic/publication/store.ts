@@ -536,6 +536,8 @@ export function mirrorState(
     // to. Only keys that are present are emptied (a clean row gains none); the owner's own state is untouched
     // (the doc mirror restores these on the next private save).
     delete state.coverImageUrl;
+    // dr-chatlink: the owner's Chat status (stage counts, what waits on them) is private-row only.
+    delete state.studioStatus;
     if (state.panels !== undefined) state.panels = [];
     if (state.styleVariants !== undefined) state.styleVariants = [];
     state.stylePrompt = '';

@@ -7,11 +7,12 @@
 import type { Project } from "../types";
 import type { AssistantProjectSummary, UniversalAssistantContext } from "../apiTypes";
 import { studioPageProgress } from "./studioDeepLink";
+import { comicStatusWords, readComicStatus } from "../shared/comic/chatLink";
 
 /** The fields the server's allProjectsSummary allowlist reads (server/src/ai/assistantPolicy.ts sanitizeProjectSummary). */
 export type AssistantRowFields = Pick<
   AssistantProjectSummary,
-  "kind" | "title" | "logline" | "pagesPlanned" | "pagesDrawn" | "styleCategory" | "panelCount" | "generatedPanels" | "hasCover"
+  "kind" | "title" | "logline" | "pagesPlanned" | "pagesDrawn" | "styleCategory" | "panelCount" | "generatedPanels" | "hasCover" | "stage" | "status" | "needs"
 >;
 
 /**
@@ -25,13 +26,17 @@ export const assistantRowFields = (project: Project): AssistantRowFields => {
   if (progress) {
     const logline = typeof state.overview === "string" ? state.overview.trim() : "";
     const style = typeof state.styleCategory === "string" ? state.styleCategory.trim() : "";
+    // dr-chatlink: the private row's status mirror (stage counts and keys): its stage, the studio's own status line and
+    // what waits on the person. An older row without one keeps the page counts only, never a guessed stage.
+    const status = readComicStatus((state as { studioStatus?: unknown }).studioStatus);
     return {
       kind: "comic_studio",
       title: project.name,
       ...(logline ? { logline } : {}),
-      pagesPlanned: progress.pages,
-      pagesDrawn: progress.rendered,
-      ...(style ? { styleCategory: style } : {})
+      pagesPlanned: status ? status.stage.pages : progress.pages,
+      pagesDrawn: status ? status.stage.drawn : progress.rendered,
+      ...(style ? { styleCategory: style } : {}),
+      ...(status ? { stage: status.stage.stage, status: comicStatusWords(status).line, ...(status.needs ? { needs: status.needs } : {}) } : {})
     };
   }
   const panels = state.panels ?? [];

@@ -368,8 +368,12 @@ export type StudioReducerAction =
   | { type: 'queue_retry' }
   /** Notes saved in this tab before a reload: shown, never auto-sent. */
   | { type: 'queue_restore'; notes: QueuedNote[] }
-  /** "Send now" with steering off: this note moves to the head and goes alone once the director has stopped. */
-  | { type: 'queue_express'; id: string }
+  /**
+   * "Send now" with steering off: this note moves to the head and goes alone once the director has stopped. `keepHold`
+   * (Send now while offline, ag-queue): a Stop or reload hold stays on the rest, as queue_take keeps it, so only this
+   * note goes once the device is back.
+   */
+  | { type: 'queue_express'; id: string; keepHold?: boolean }
   // --- live turns (liveturn LT-2) ---
   /**
    * The studio opened a comic whose message or action streams kept running while no studio showed it
@@ -1262,7 +1266,8 @@ const reduceQueue = (state: StudioState, action: StudioReducerAction): StudioSta
     }
     case 'queue_express': {
       if (!q.notes.some((n) => n.id === action.id)) return state;
-      return withQueue(state, { ...q, notes: moveNoteTo(q.notes, action.id, 0), express: action.id, held: null });
+      const held = action.keepHold && (q.held === 'stopped' || q.held === 'restored') ? q.held : null;
+      return withQueue(state, { ...q, notes: moveNoteTo(q.notes, action.id, 0), express: action.id, held });
     }
     default:
       return state;

@@ -418,6 +418,11 @@ export interface StudioContext {
    */
   credit?: CreditPort;
   /**
+   * dr-chatlink: this person's CREATOR PREFERENCES block for the Director (shared/comic/creatorPrefs.ts), read once per
+   * turn, time-boxed and fail-open (null). Absent (tests, other surfaces): no block.
+   */
+  creatorPrefs?: () => Promise<string | null>;
+  /**
    * This request's hint from the client (simple-creation.md § Hint): its surface, how the words came in, what is on
    * screen, the account's voice preference. For this turn only: never stored, never logged. Absent ⇒ desktop, typed.
    */

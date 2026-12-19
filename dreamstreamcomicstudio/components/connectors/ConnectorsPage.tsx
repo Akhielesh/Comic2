@@ -174,8 +174,10 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
   // (the spam you'd otherwise see). Instead the popup postMessages its result (handled
   // above); this watcher only covers the "user dismissed the popup" case, via focus/
   // visibility, plus a hard safety timeout so the connect spinner can never get stuck.
+  // The watcher is about one fact, "a connect is in flight"; its grace read ends it (it never re-arms itself).
+  const awaitingPopup = connecting !== null;
   useEffect(() => {
-    if (!connecting) return;
+    if (!awaitingPopup) return;
     let graceTimer: number | undefined;
     const reconcile = () => {
       if (document.visibilityState !== 'visible') return;
@@ -204,7 +206,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
       window.clearTimeout(graceTimer);
       window.clearTimeout(safety);
     };
-  }, [connecting, refreshConnections]);
+  }, [awaitingPopup, refreshConnections]);
 
   // Mirror the connect lifecycle into the global status bar, so "Connecting Gmail…" shows
   // there (and clears) without anyone watching the per-button spinner.

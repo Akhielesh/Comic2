@@ -9,6 +9,7 @@ vi.mock('./supabase', async () => ({ supabase: (await import('./projectRows.test
 
 const db = await import('./db');
 const { isStudioV4Project, resolveProjectView, studioPageProgress } = await import('./studioDeepLink');
+const { assistantRowFields } = await import('./assistantRows');
 const { PROJECT_CARD_SELECT, PROJECT_CARD_STATE_KEYS, isCardOnly, loadProjectState, loadProjects, markCardOnly, markStateLoaded } = db;
 
 const BIG_STYLE = `data:image/png;base64,${'A'.repeat(200_000)}`;
@@ -82,7 +83,13 @@ const studioState = {
   studioPages: 6,
   studioRendered: 2,
   coverImageId: 'u/user-1/p/studio-1/img/page1.webp',
-  shareSlug: 'AbCdEfGhIjKlMnOpQ'
+  shareSlug: 'AbCdEfGhIjKlMnOpQ',
+  // dr-chatlink: the private row's status mirror Chat reads (stage counts and keys, what waits).
+  studioStatus: {
+    v: 1,
+    stage: { v: 1, stage: 'draw', done: ['story', 'style', 'plan'], pages: 6, planned: 6, drawn: 2, current: 2, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'draw_rest' },
+    needs: 'approval'
+  }
 };
 
 /** An old comic saved before several keys existed: no items/locations/comments/script. */
@@ -164,6 +171,10 @@ describe('loadProjects (cards)', () => {
     expect(resolveProjectView(pages)).toBe('pagestudio');
     expect(resolveProjectView(classic)).toBe('editor');
     expect((studio.state as unknown as { shareSlug?: string }).shareSlug).toBe('AbCdEfGhIjKlMnOpQ');
+    // Chat's rows read the card (dr-chatlink): its status mirror arrives whole, so a row carries the stage, the
+    // studio's own status line and what waits.
+    expect(assistantRowFields(studio)).toMatchObject({ kind: 'comic_studio', stage: 'draw', needs: 'approval', pagesPlanned: 6, pagesDrawn: 2 });
+    expect(assistantRowFields(studio).status).toMatch(/2 of 6 pages drawn/);
 
     // What the cover hydration signs and the dashboard filters on.
     expect(classic.state.coverImageId).toBe('user-1/cover.png');

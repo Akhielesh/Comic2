@@ -1,7 +1,8 @@
 // @vitest-environment node
 // A2 TURN (agent-editor plan §3 A2, §4 wave 1) through the real router: the BUSY race is closed by a synchronous turn
 // reservation (G19, regardless of flags), and POST /projects/:id/steer (COMIC_STEER) screens a note like a chat
-// message, commits it as a `steered` user message and hands it to the running director turn.
+// message, commits it as a `steered` user message and hands it to the running director turn. ag-queue: for a creator
+// who is not an admin, a note that arrives while a paid step runs never cancels it.
 
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,11 +10,14 @@ import express from 'express';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STEER_LIMITS, type StudioEvent } from '../../../shared/comic/events.js';
 import type { ContentRating } from '../../../shared/comic/safety.js';
-import type { RefAsset } from '../../../shared/comic/doc.js';
+import { emptyRender, type ComicDoc, type RefAsset } from '../../../shared/comic/doc.js';
+import { planTotalUsd } from '../../../shared/comic/workPlan.js';
 import { __resetAccessCacheForTests } from '../comic/access.js';
 import { __resetSessionsForTests, peekStudioSession } from '../comic/session.js';
 import type { ScreenResult } from '../comic/safety/index.js';
-import { KEYS, fakeAssetStore, fakeBilling, fakeDocStore, fakeImages, plannedDoc, scriptedLlm, type FakeAssetStore, type FakeDocStore, type ScriptedLlm } from '../comic/orchestrator.fakes.js';
+import { KEYS, fakeAssetStore, fakeBilling, fakeDocStore, fakeImages, newSession, plannedDoc, scriptedLlm, testContext, type FakeAssetStore, type FakeDocStore, type FakeImages, type ScriptedLlm } from '../comic/orchestrator.fakes.js';
+import { StudioError } from '../comic/types.js';
+import { proposeWorkPlan } from '../comic/workPlan.js';
 import { registryPriceBook } from '../comic/models/index.js';
 import { __setModelHealthForTests, type ModelHealthPort } from '../comic/models/health.js';
 import { fakeModelHealth } from '../comic/models/health.fakes.js';
@@ -31,6 +35,8 @@ import {
 let store: FakeDocStore;
 let assets: FakeAssetStore;
 let llm: ScriptedLlm;
+/** The image provider every context of this file draws with (a test can hold its drawings). */
+let images: FakeImages;
 let moderation: 'active' | 'suspended';
 /** What cooldownFor answers next (a function, so a test can hold one call open). */
 let cooldown: (userId: string) => Promise<{ until: number } | null>;
@@ -39,6 +45,8 @@ let screen: (input: { text: string; attachments: RefAsset[]; rating: ContentRati
 let screenCalls: string[];
 /** The COMIC_STEER stage the caps read (unset = the D2 default, off). */
 let steerStage: string | undefined;
+/** The other live-agent stages (unset = their code defaults, `admins`, so off for this file's creator). */
+let liveStages: Record<string, string>;
 let realHealth: ModelHealthPort;
 
 const ALLOW: ScreenResult = { decision: 'allow', categories: [], strike: 0, blockedAttachmentPaths: [] };
@@ -54,14 +62,14 @@ app.use('/api/comic', (req, res, next) =>
   createComicRouter({
     store,
     assets,
-    contextDeps: () => ({ keys: KEYS, llm, images: fakeImages().generate, billing: fakeBilling(), prices: async () => registryPriceBook() }),
+    contextDeps: () => ({ keys: KEYS, llm, images: images.generate, billing: fakeBilling(), prices: async () => registryPriceBook() }),
     qualityAccess: async () => ({ ok: true }),
     capsDeps: {
       billingEnabled: true,
       planFor: async () => 'free',
       isAdminFor: async () => false,
       accountCeilingFor: async () => 'PG-13',
-      env: { COMIC_STEER: steerStage }
+      env: { COMIC_STEER: steerStage, ...liveStages }
     },
     requireActive: (_req, res, next) => {
       if (moderation === 'suspended') {
@@ -102,12 +110,14 @@ beforeEach(() => {
   store = fakeDocStore();
   assets = fakeAssetStore();
   llm = scriptedLlm();
+  images = fakeImages();
   moderation = 'active';
   cooldown = async () => null;
   cooldownCalls = 0;
   screen = async () => ALLOW;
   screenCalls = [];
   steerStage = 'all';
+  liveStages = {};
   __resetAccessCacheForTests();
   realHealth = __setModelHealthForTests(fakeModelHealth());
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -447,5 +457,119 @@ describe('POST /projects/:id/steer', () => {
     expect(parseSteerRequest({ text: 'x'.repeat(MAX_STEER_CHARS) }).text).toHaveLength(MAX_STEER_CHARS);
     expect(() => parseSteerRequest(null)).toThrow(/Type a note/);
     expect(() => parseSteerRequest({ text: 5 })).toThrow(/Type a note/);
+  });
+});
+
+describe('a note that arrives while a paid step runs never cancels it (ag-queue; a creator who is not an admin)', () => {
+  // The router above asks isAdminFor → false: a creator who is not an admin, on production's live-agent stages
+  // (api-proxy/wrangler.jsonc since ag-queue, held by tests/config/envMatrix.test.ts): the queue, steering and the
+  // conflict guard are `all`.
+  const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+  const live = (id: string) => peekStudioSession(id)!.doc;
+  const statuses = (doc: ComicDoc) => doc.pages.map((p) => p.render.status);
+  /** The approved plan with its sheets already drawn, so the director's draw goes straight to the pages. */
+  const drawableDoc = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.planStatus = 'approved';
+    doc.settings = { ...doc.settings, reviewFirstRender: false };
+    const drawn = (path: string) => ({ ...emptyRender(), status: 'ready' as const, asset: { path, source: 'generated' as const, at: 1 } });
+    doc.cast = doc.cast.map((c) => ({ ...c, sheet: drawn(`u/user-1/p/${doc.id}/img/${c.id}.webp`) }));
+    doc.places = doc.places.map((p) => ({ ...p, sheet: drawn(`u/user-1/p/${doc.id}/img/${p.id}.webp`) }));
+    return doc;
+  };
+  /** Every drawing waits until `release` (a paid step that is running). */
+  const holdImages = () => {
+    const held = deferred<void>();
+    images.behave = async () => {
+      await held.promise;
+      return undefined;
+    };
+    return () => held.resolve();
+  };
+
+  beforeEach(() => {
+    steerStage = 'all';
+    liveStages = { COMIC_LIVE_QUEUE: 'all', COMIC_CONFLICT_GUARD: 'all' };
+    __resetAccessCacheForTests();
+  });
+
+  it('a note steered while the director’s drawings run is screened and read; every page it started still draws', async () => {
+    const doc = drawableDoc();
+    store.docs.set(doc.id, { userId: 'user-1', doc });
+    const release = holdImages();
+    const out = deferred<void>();
+    const gate = deferred<void>();
+    llm.script.director = [
+      { toolCalls: [{ id: 'r', name: 'render_pages', arguments: '{}' }] },
+      async () => {
+        out.resolve();
+        await gate.promise;
+        return { text: 'Drawing all three pages.' };
+      },
+      { text: 'And the sky will be stormy on the next ones.' }
+    ];
+    const drawing = stream(doc.id, { kind: 'message', text: 'draw all the pages' });
+    await out.promise;
+    await until(() => images.calls.length >= 1);
+    // The paid step is running: page 1 drawing, the rest queued behind it.
+    expect(statuses(live(doc.id))).toEqual(['rendering', 'queued', 'queued']);
+    const res = await steer(doc.id, { text: 'make the sky stormy' });
+    expect(res.status).toBe(200);
+    // Every note still goes through the capped safety screen, like a chat message.
+    expect(screenCalls).toEqual(['draw all the pages', 'make the sky stormy']);
+    gate.resolve();
+    // The note is read (one extra round) and the turn ends; the drawings it started are untouched.
+    await until(() => conversation(doc.id).some((m) => m.role === 'assistant' && /stormy/.test(m.text)));
+    expect(statuses(live(doc.id))).toEqual(['rendering', 'queued', 'queued']);
+    expect(peekStudioSession(doc.id)!.abort.signal.aborted).toBe(false);
+    release();
+    const events = await drawing;
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(statuses(store.docs.get(doc.id)!.doc)).toEqual(['ready', 'ready', 'ready']);
+    expect(images.calls).toHaveLength(3);
+    const note = llm.calls.filter((c) => c.role === 'director')[2].messages.at(-1)!;
+    expect(String(note.content)).toMatch(/^\(The user added while you were working:\) make the sky stormy/);
+  });
+
+  it('a note sent as the next message while an approved plan of work draws runs as its own turn; its Stop leaves the plan running', async () => {
+    // The comic with its plan of work offered (a card in the conversation), as the director's tool would post it.
+    const offered = newSession(plannedDoc());
+    const proposal = await proposeWorkPlan(testContext(offered), 'run', { origin: 'job' });
+    if (!proposal.ok) throw new Error(proposal.reason);
+    const doc = offered.doc;
+    store.docs.set(doc.id, { userId: 'user-1', doc });
+    const release = holdImages();
+    const approving = stream(doc.id, { kind: 'action', action: { type: 'approve_work_plan', planId: proposal.plan.id, quotedUsd: planTotalUsd(proposal.plan.steps) } });
+    await until(() => images.calls.length >= 1 && live(doc.id).workPlan?.status === 'running');
+    // The plan run holds no turn lock: a note (Up next draining, or a typed message) is a new turn, never BUSY.
+    let markWaiting!: () => void;
+    const waiting = new Promise<void>((r) => (markWaiting = r));
+    llm.script.director = [
+      async (req) => {
+        markWaiting();
+        await new Promise<void>((r) => req.signal!.addEventListener('abort', () => r(), { once: true }));
+        return new StudioError('CANCELLED', 'Cancelled.');
+      }
+    ];
+    const note = stream(doc.id, { kind: 'message', text: 'make Maya taller' });
+    await waiting;
+    // Stop now is "Stop the director": it stops that note's turn only.
+    expect(await (await post(`/projects/${doc.id}/cancel`, {})).json()).toEqual({ ok: true });
+    const noteEvents = await note;
+    expect(noteEvents.some((e) => e.type === 'error' && e.code === 'BUSY')).toBe(false);
+    await tick(20);
+    expect(live(doc.id).workPlan?.status).toBe('running');
+    expect(conversation(doc.id).some((m) => m.role === 'user' && m.text === 'make Maya taller')).toBe(true);
+    release();
+    const approveEvents = await approving;
+    expect(approveEvents.filter((e) => e.type === 'error')).toEqual([]);
+    // The plan's next steps (the pages, the cover) started after the note's Stop and ran under the plan's own Stop.
+    await until(() => store.docs.get(doc.id)!.doc.workPlan?.status === 'done');
+    expect(store.docs.get(doc.id)!.doc.workPlan?.stop).toBeUndefined();
+    const saved = store.docs.get(doc.id)!.doc;
+    expect(saved.pages.every((p) => p.render.status === 'ready')).toBe(true);
+    expect(saved.cast.every((c) => c.sheet.status === 'ready')).toBe(true);
+    // Two sheets, three pages and the cover: each drawn once, none dropped by the note's Stop.
+    expect(images.calls).toHaveLength(6);
   });
 });

@@ -41,6 +41,14 @@ describe('fetchCaps', () => {
     expect(await fetchCaps('acct_a')).toBeNull();
   });
 
+  it('only a literal true is a first comic (fn-coach)', async () => {
+    api.get.mockResolvedValue({ caps: { firstComic: true } });
+    expect((await fetchCaps('acct_f'))?.firstComic).toBe(true);
+    resetCapsCacheForTests();
+    api.get.mockResolvedValue({ caps: { firstComic: 'yes' } });
+    expect((await fetchCaps('acct_f'))?.firstComic).toBeUndefined();
+  });
+
   it('caps already read are known at once (peekCaps); before the read, and after a failure, they are unknown', async () => {
     let answer!: (v: unknown) => void;
     api.get.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));

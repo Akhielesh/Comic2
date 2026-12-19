@@ -49,6 +49,7 @@ import { transformDataTool } from './transformData.js';
 import { convertImageTool } from './convertImage.js';
 import { makeRunPythonTool, runPythonTool } from './runPython.js';
 import { PLATFORM_CHAT_TOOL_NAMES, buildPlatformChatTool, isPlatformChatToolName } from './platformTools.js';
+import { buildComicStatusTool, startComicIdeaTool } from './comicLink.js';
 
 export type { ChatTool, ToolExecResult, ToolContext } from './types.js';
 
@@ -1222,11 +1223,13 @@ const STATIC_TOOLS: Record<string, ChatTool> = {
   create_monitor: monitorTool,
   create_widget_stack: stackTool,
   play_game: playGameTool,
+  // dr-chatlink: "Make this a comic" (a free idea card; nothing is created until the person sends it in Comic Studio).
+  start_comic_idea: startComicIdeaTool,
   ...Object.fromEntries(FREE_API_TOOLS.map((t) => [t.name, t]))
 };
 
 /** Names of tools that are built per-request with situational context. */
-const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places'] as const;
+const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places', 'comic_status'] as const;
 
 // Meta-tools built outside resolveTools (they need provider creds / user keys), but still part
 // of the client allowlist. `run_agent_swarm` and `generate_image` are wired in by the routes.
@@ -1263,6 +1266,11 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
     }
     if (name === 'find_places') {
       tools.push(makePlacesTool(ctx));
+      continue;
+    }
+    if (name === 'comic_status') {
+      // dr-chatlink: the person's own comics, read only while this chat's DreamStream switch is on (ctx.dreamstream).
+      tools.push(buildComicStatusTool(ctx));
       continue;
     }
     if (name === 'run_python') {

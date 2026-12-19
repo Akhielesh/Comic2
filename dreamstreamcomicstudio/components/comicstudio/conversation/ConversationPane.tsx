@@ -19,11 +19,10 @@
 // line with no controls. The rows are memoised (PF-7a) over a controller kept while only the drafts change, and the
 // entrance baseline is seeded on the first render of each doc (MO-2: stored messages never rise in again).
 
-import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { WRAP_TEXT } from '../../chat/studioDesign';
 import { buildSettleIndex, settledCardsOn } from '../../../shared/comic/settle';
-import { retriesVersion, subscribeRetries, waitingRetries } from '../reliability/retryIntents';
 import type { ComicStudioController } from '../useStudio';
 import { conversationEntries } from '../studioReducer';
 import { ActivityLine, ellipsize } from './ActivityLine';
@@ -50,7 +49,7 @@ const NEAR_BOTTOM_PX = 96;
  * background stays on the docked ActivityLine, never here. The steps themselves land in the reply's receipt (Details:
  * Done / Couldn’t finish), so no step list waits here.
  */
-function DirectorProgress({ activity }: { activity: ActivityItem[] }) {
+export function DirectorProgress({ activity }: { activity: ActivityItem[] }) {
   const now = [...activity].reverse().find((step) => step.source === 'director' && step.phase === 'start' && step.label.trim());
   return (
     <div className="flex min-w-0 items-start gap-3" data-director-progress="">
@@ -106,40 +105,25 @@ const assignRef = <T,>(ref: React.Ref<T> | undefined, value: T | null) => {
   else (ref as React.MutableRefObject<T | null>).current = value;
 };
 
-export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, replaceList, aboveComposer, className, insetBottom = true, composerApiRef, onViewActivity, initialIdea, onInitialIdeaConsumed, revealApiRef }) => {
+/**
+ * The conversation's rows as the chat renders them, for every surface that shows them (the chat pane, and the phone's
+ * ask sheet under the Director Dock; dr-dock): the entries with their streaming drafts, the settle index, the rating
+ * set, the latest user message, the turn's thinking line. One model, so the two never render a message differently.
+ */
+export const useConversationRows = (studio: ComicStudioController) => {
   const { doc, drafts, pendingMessage, messageBusy } = studio;
-  // The young and simple voices start from three picture starters (KID-3, EmptyConversation `pictures`).
-  const { voice } = useVoice(studio);
-  const calmVoice = voice === 'young' || voice === 'simple';
-  const sectionRef = useRef<HTMLElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const composerRef = useRef<StudioComposerHandle | null>(null);
-  const setComposer = useCallback(
-    (handle: StudioComposerHandle | null) => {
-      composerRef.current = handle;
-      assignRef(composerApiRef, handle);
-    },
-    [composerApiRef]
-  );
-  const pinnedRef = useRef(true);
-  const [pinned, setPinned] = useState(true);
-
   const entries = useMemo(() => conversationEntries(doc, drafts), [doc, drafts]);
   // MO-2: the newest message present on this doc's first render is history; only newer ones rise in.
   seedEntrances(doc?.id, doc?.conversation);
   const docKey = doc?.id;
   // PF-7a: the rows see a controller that keeps its identity while only the streaming drafts change.
   const rowStudio = useRowStudio(studio);
-  // Settled cards: one index per doc revision, this tab's sending message and the waiting retries (local memory only).
+  // Settled cards: one index per doc revision and this tab's sending message (a waiting "Wait and retry" is on its card).
   const settleOn = settledCardsOn(studio.caps?.admin);
-  const retries = useSyncExternalStore(subscribeRetries, retriesVersion, retriesVersion);
   const working = !!studio.busy || messageBusy;
   const settles = useMemo(
-    () => (settleOn && doc ? buildSettleIndex(doc, { pending: pendingMessage, retrying: waitingRetries().map((r) => r.cardId), working }) : undefined),
-    // `retries` is the retry store's version: a waiting intent added or settled rebuilds the index.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settleOn, doc, pendingMessage, working, retries]
+    () => (settleOn && doc ? buildSettleIndex(doc, { pending: pendingMessage, working }) : undefined),
+    [settleOn, doc, pendingMessage, working]
   );
   const latestUserId = useMemo(() => {
     if (!settleOn || pendingMessage?.status === 'sending') return undefined;
@@ -163,6 +147,120 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
   const lastAssistantId = [...entries].reverse().find((e) => e.msg.role === 'assistant')?.msg.id;
   const streamingSomething = Object.keys(drafts).length > 0;
   const showThinking = messageBusy && !streamingSomething && (!lastEntry || lastEntry.msg.role === 'user' || !!pendingMessage);
+  return { entries, docEntries, orphanDrafts, isEmpty, docKey, rowStudio, settleOn, settles, latestUserId, rateable, lastEntry, lastAssistantId, showThinking };
+};
+
+export type ConversationRowsModel = ReturnType<typeof useConversationRows>;
+
+/**
+ * The rows themselves: the committed messages (from `from`, an index into the model's docEntries), this tab's message on
+ * its way, replies streaming before the server commits them, and the turn's thinking line. `composer` is the box a
+ * failed message comes back to (Edit).
+ */
+export const ConversationRows: React.FC<{
+  studio: ComicStudioController;
+  model: ConversationRowsModel;
+  composer: () => StudioComposerHandle | null;
+  from?: number;
+}> = ({ studio, model, composer, from = 0 }) => {
+  const { pendingMessage, messageBusy } = studio;
+  const { docEntries, orphanDrafts, docKey, rowStudio, settleOn, settles, latestUserId, rateable, lastEntry, lastAssistantId, showThinking } = model;
+  const start = Math.max(0, Math.min(from, docEntries.length));
+  return (
+    <>
+      {docEntries.slice(start).map(({ msg, draft }, j) => {
+        const i = start + j;
+        const streaming = !!draft && messageBusy;
+        const showSuggestions = msg.id === lastAssistantId && lastEntry?.msg.id === msg.id && !messageBusy && !pendingMessage;
+        // Q-SETTLE: a reply that renders nothing (only a question the chat moved past) takes no slot at all — no
+        // gap, and no offscreen wrapper holding room for it.
+        if (msg.role === 'assistant' && assistantRowEmpty(msg, { draft, streaming, settles, showSuggestions, doc: studio.doc })) return null;
+        const item =
+          msg.role === 'user' ? (
+            <UserMessageRow msg={msg} studio={rowStudio} docKey={docKey} latest={settleOn ? msg.id === latestUserId : undefined} />
+          ) : (
+            <AssistantMessageRow
+              msg={msg}
+              draft={draft}
+              streaming={streaming}
+              showSuggestions={showSuggestions}
+              studio={rowStudio}
+              settles={settles}
+              docKey={docKey}
+              rating={rateable.ids.has(msg.id) ? (msg.id === rateable.latest ? 'latest' : 'older') : undefined}
+            />
+          );
+        // Older messages skip rendering while offscreen (cheap on long conversations). One wrapper for every row,
+        // only its class changing, so a row that grows older is never mounted again (its rating, a note being
+        // written and any other state inside it stay).
+        return (
+          <div key={msg.id} className={i < docEntries.length - CV_KEEP_LIVE ? 'cv-auto min-w-0' : 'min-w-0'}>
+            {item}
+          </div>
+        );
+      })}
+      {pendingMessage && (
+        <PendingMessageRow
+          key={pendingMessage.id}
+          id={pendingMessage.id}
+          at={pendingMessage.at}
+          docKey={docKey}
+          text={pendingMessage.text}
+          attachments={pendingMessage.attachments}
+          urlFor={studio.urlFor}
+          status={pendingMessage.status}
+          error={pendingMessage.error}
+          onRetry={pendingMessage.status === 'failed' ? studio.retryPendingMessage : undefined}
+          onEdit={
+            pendingMessage.status === 'failed'
+              ? () => {
+                  // The whole message comes back to the box, after any draft (G20): its words, and its photos
+                  // and files, before the failed bubble goes.
+                  const box = composer();
+                  if (box?.restore) {
+                    box.restore({
+                      text: pendingMessage.text,
+                      attachments: pendingMessage.attachments,
+                      inboxPaths: pendingMessage.inboxPaths,
+                      attachmentTargets: pendingMessage.attachmentTargets
+                    });
+                  } else composeInStudio({ text: pendingMessage.text, append: true });
+                  studio.dismissPendingMessage();
+                }
+              : undefined
+          }
+          onDismiss={pendingMessage.status === 'failed' ? studio.dismissPendingMessage : undefined}
+        />
+      )}
+      {orphanDrafts.map(({ msg, draft }) => (
+        <AssistantMessageRow key={msg.id} msg={msg} draft={draft} streaming={messageBusy} studio={rowStudio} docKey={docKey} uncommitted />
+      ))}
+      {showThinking && <DirectorProgress activity={studio.activity} />}
+    </>
+  );
+};
+
+export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, replaceList, aboveComposer, className, insetBottom = true, composerApiRef, onViewActivity, initialIdea, onInitialIdeaConsumed, revealApiRef }) => {
+  const { doc, drafts, pendingMessage, messageBusy } = studio;
+  // The young and simple voices start from three picture starters (KID-3, EmptyConversation `pictures`).
+  const { voice } = useVoice(studio);
+  const calmVoice = voice === 'young' || voice === 'simple';
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<StudioComposerHandle | null>(null);
+  const setComposer = useCallback(
+    (handle: StudioComposerHandle | null) => {
+      composerRef.current = handle;
+      assignRef(composerApiRef, handle);
+    },
+    [composerApiRef]
+  );
+  const pinnedRef = useRef(true);
+  const [pinned, setPinned] = useState(true);
+
+  const rows = useConversationRows(studio);
+  const { entries, isEmpty, lastEntry, showThinking } = rows;
 
   // ── Scrolling ──────────────────────────────────────────────────────────────
 
@@ -286,75 +384,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
                 </div>
               ) : <EmptyConversation onSend={(t) => void studio.send(t)} disabled={!doc || messageBusy} pictures={calmVoice} />
             ) : (
-              <>
-                {docEntries.map(({ msg, draft }, i) => {
-                  const streaming = !!draft && messageBusy;
-                  const showSuggestions = msg.id === lastAssistantId && lastEntry?.msg.id === msg.id && !messageBusy && !pendingMessage;
-                  // Q-SETTLE: a reply that renders nothing (only a question the chat moved past) takes no slot at all — no
-                  // gap, and no offscreen wrapper holding room for it.
-                  if (msg.role === 'assistant' && assistantRowEmpty(msg, { draft, streaming, settles, showSuggestions, doc })) return null;
-                  const item =
-                    msg.role === 'user' ? (
-                      <UserMessageRow msg={msg} studio={rowStudio} docKey={docKey} latest={settleOn ? msg.id === latestUserId : undefined} />
-                    ) : (
-                      <AssistantMessageRow
-                        msg={msg}
-                        draft={draft}
-                        streaming={streaming}
-                        showSuggestions={showSuggestions}
-                        studio={rowStudio}
-                        settles={settles}
-                        docKey={docKey}
-                        rating={rateable.ids.has(msg.id) ? (msg.id === rateable.latest ? 'latest' : 'older') : undefined}
-                      />
-                    );
-                  // Older messages skip rendering while offscreen (cheap on long conversations). One wrapper for every row,
-                  // only its class changing, so a row that grows older is never mounted again (its rating, a note being
-                  // written and any other state inside it stay).
-                  return (
-                    <div key={msg.id} className={i < docEntries.length - CV_KEEP_LIVE ? 'cv-auto min-w-0' : 'min-w-0'}>
-                      {item}
-                    </div>
-                  );
-                })}
-                {pendingMessage && (
-                  <PendingMessageRow
-                    key={pendingMessage.id}
-                    id={pendingMessage.id}
-                    at={pendingMessage.at}
-                    docKey={docKey}
-                    text={pendingMessage.text}
-                    attachments={pendingMessage.attachments}
-                    urlFor={studio.urlFor}
-                    status={pendingMessage.status}
-                    error={pendingMessage.error}
-                    onRetry={pendingMessage.status === 'failed' ? studio.retryPendingMessage : undefined}
-                    onEdit={
-                      pendingMessage.status === 'failed'
-                        ? () => {
-                            // The whole message comes back to the box, after any draft (G20): its words, and its photos
-                            // and files, before the failed bubble goes.
-                            const composer = composerRef.current;
-                            if (composer?.restore) {
-                              composer.restore({
-                                text: pendingMessage.text,
-                                attachments: pendingMessage.attachments,
-                                inboxPaths: pendingMessage.inboxPaths,
-                                attachmentTargets: pendingMessage.attachmentTargets
-                              });
-                            } else composeInStudio({ text: pendingMessage.text, append: true });
-                            studio.dismissPendingMessage();
-                          }
-                        : undefined
-                    }
-                    onDismiss={pendingMessage.status === 'failed' ? studio.dismissPendingMessage : undefined}
-                  />
-                )}
-                {orphanDrafts.map(({ msg, draft }) => (
-                  <AssistantMessageRow key={msg.id} msg={msg} draft={draft} streaming={messageBusy} studio={rowStudio} docKey={docKey} uncommitted />
-                ))}
-                {showThinking && <DirectorProgress activity={studio.activity} />}
-              </>
+              <ConversationRows studio={studio} model={rows} composer={() => composerRef.current} />
             )}
           </div>
         </div>

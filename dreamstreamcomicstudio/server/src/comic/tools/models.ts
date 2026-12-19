@@ -20,10 +20,11 @@ import { isPageStale, type Card, type ComicDoc, type NextStep, type QualityTier,
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
 import { IMAGE_MODELS, TIER_PRESETS, estimateJobs, getImageModel, resolveImageJob, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
 import { deriveLock, drawnTargets, modelFit, redrawQuote, redrawResolution, type DrawnTargets } from '../../../../shared/comic/modelLock.js';
-import type { HealthState, ModelHealth, OutageOption } from '../../../../shared/comic/modelHealth.js';
+import type { HealthState, ModelHealth } from '../../../../shared/comic/modelHealth.js';
 import type { ModelCatalogRow, QualityBoard } from '../../../../shared/comic/modelCatalog.js';
 import { logger } from '../../lib/logger.js';
 import { costFormatterFor, type CostFormatter } from '../costText.js';
+import { outageCardText, outageOptionWords, outageReplyLine } from '../outageWords.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { imageRouteFor, spendIsByok } from '../jobs.js';
 import { planPageReferences } from '../prompts.js';
@@ -797,57 +798,8 @@ export function modelAdviceReply(a: ModelAdvice, c: CostFormatter): { text: stri
 
 // ── Outages and claims (director reply guards) ───────────────────────────────
 
-const OUTAGE_KIND_WORDS: Record<OutageOption['kind'], string> = {
-  wait_and_retry: 'wait and retry',
-  other_route: 'the same model on another route',
-  switch_model: 'switch model',
-  add_key: 'add a key'
-};
-
-const outageInputCostNote = (modelId: string): string => getImageModel(modelId)?.tokenRateCeilings ? ' (input costs vary)' : '';
-
-/** The outage card's options in words, with their real prices (worded for this user). */
-export const outageOptionWords = (options: readonly OutageOption[], c: CostFormatter): string[] =>
-  options.slice(0, 4).map((o) => {
-    if (o.kind === 'wait_and_retry') return `wait and retry (free${o.etaHint ? `, ${o.etaHint}` : ''})`;
-    if (o.kind === 'other_route') return `${o.label} (same model)`;
-    if (o.kind === 'add_key') return o.label;
-    return `${o.nickname} ${c.approx(o.usdPerImage)} per image${outageInputCostNote(o.modelId)} (redraw ${plural(o.redrawCount, 'image')} ≈ ${c(o.redrawUsd).replace(/^≈\s?/, '')}; ${o.consistency === 'same_family' ? 'same family' : 'a different look'})`;
-  });
-
-/** History line for a model_outage card (no prices: the DOC SUMMARY words those for this user). */
-export const outageCardText = (card: OutageCard): string => {
-  const name = getImageModel(card.modelId)?.nickname ?? card.modelId;
-  const what = card.origin === 'preflight' ? 'nothing started, nothing charged' : card.origin === 'mid_run' ? 'a run stopped part-way' : 'not drawing';
-  const kinds = [...new Set(card.options.map((o) => (o.kind === 'switch_model' ? `switch to ${o.nickname}` : OUTAGE_KIND_WORDS[o.kind])))];
-  return `[paused: ${name} — ${what}; options offered: ${kinds.join(' / ') || 'none'}]`;
-};
-
-/** The honest line for a run the studio paused (reliability.md §2: never claims a start; options in words). */
-export function outageReplyLine(card: OutageCard, c: CostFormatter, reason?: string): string {
-  const name = getImageModel(card.modelId)?.nickname ?? card.modelId;
-  const money =
-    card.origin === 'preflight'
-      ? ' — nothing was started and nothing was charged'
-      : card.origin === 'mid_run' && card.chargedUsd === 0
-        ? " — the part that didn't draw wasn't charged"
-        : '';
-  const head = `${name} isn't drawing right now${reason ? ` (${clip(reason, 90)})` : ''}, so I paused${money}.`;
-  const ways: string[] = [];
-  for (const o of card.options) {
-    if (o.kind === 'wait_and_retry') ways.push(`tap “Wait and retry” and it tries again once it's back, while this page is open (free${o.etaHint ? `, ${o.etaHint}` : ''})`);
-    else if (o.kind === 'other_route') ways.push(`use ${lower1(o.label)} (same model, same look)`);
-    else if (o.kind === 'add_key') ways.push(lower1(o.label));
-    else if (o.kind === 'switch_model') {
-      ways.push(
-        `switch to ${o.nickname} (${c.approx(o.usdPerImage)} per image${outageInputCostNote(o.modelId)}${o.redrawCount ? `; redrawing ${plural(o.redrawCount, 'image')} to match ≈ ${c(o.redrawUsd).replace(/^≈\s?/, '')}` : ''} — character consistency can be affected)`
-      );
-    }
-  }
-  if (!ways.length) return head;
-  const said = ways.slice(0, 3);
-  return `${head} You can ${said.length === 1 ? said[0] : `${said.slice(0, -1).join(', ')}, or ${said[said.length - 1]}`}.`;
-}
+// The wording lives in ../outageWords.ts (light, so the phone dock's money check reads the same reply).
+export { outageCardText, outageOptionWords, outageReplyLine };
 
 /**
  * Words that say a drawing is under way (replies.ts' list plus retry / redraw verbs). Every match is judged on its

@@ -65,7 +65,7 @@
 //    message is about it (`focus: 'selection'`) unless the chip is dismissed.
 
 import React, { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, Images as ImagesIcon, ListPlus, Lock, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, Images as ImagesIcon, ListPlus, Lock, MessageSquare, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
 import { SHORT_PHONE_PX, actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal, type ComposerFit } from './composerFit';
 import { composerIsQualityHome } from '../qualityHome';
 import { TIER_PRESETS, getImageModel, resolveImageJob } from '../../../shared/comic/models';
@@ -84,7 +84,7 @@ import { SourceSheet } from '../style/SourceSheet';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { BLOCKED_COPY, type UploadItem } from '../refs/useRefUpload';
 import { AssignMenu, targetLabel } from './AssignMenu';
-import { DictationButton } from '../../chat/DictationButton';
+import { DictationButton, type DictationControl } from '../../chat/DictationButton';
 import { loadDictationSettings, voiceInputSupported, webSpeechSupported, type DictationEngine, type FinalInfo } from '../../../hooks/useDictation';
 import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
 import { stopSpeaking } from '../../../services/speech';
@@ -159,6 +159,8 @@ const RICH_SCRIPT_KINDS = new Set(['docx', 'pdf', 'fdx']);
 const IMAGE_ACCEPT = ACCEPT_ATTR;
 const ACCEPT = `${IMAGE_ACCEPT},${SCRIPT_ACCEPT}`;
 const ResearchPanel = lazy(() => import('./ResearchPanel').then((module) => ({ default: module.ResearchPanel })));
+// dr-chatlink: "From a chat" loads Chat's local store only when the person opens it.
+const FromChatSheet = lazy(() => import('./FromChatSheet').then((module) => ({ default: module.FromChatSheet })));
 
 export type ComposerPanel = 'format' | 'style' | 'quality';
 
@@ -246,6 +248,12 @@ export interface StudioComposerHandle {
   openPanel(panel: ComposerPanel | null): void;
   /** Put a message back in the box, after any draft already there (never over it). */
   restore?(message: ComposerRestore): void;
+  /**
+   * Start a take in this box's own mic, as a tap on the mic does (the phone's Director Dock: press, hold, let go). Call
+   * it inside the person's gesture. False when it cannot: no voice input here, no comic yet, or the box takes no words
+   * right now. The words land in the box; only Send, or Done with "Send when I tap Done" on, sends them.
+   */
+  dictate?(): boolean;
 }
 
 /** A text attachment's length in characters (for its chip), from its data: URL. */
@@ -579,6 +587,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // "From my comics and images" (STY-4): the "Use a look from…" sheet, where the drawings flag is on.
   const [sourceOpen, setSourceOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
+  const [fromChatOpen, setFromChatOpen] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -594,6 +603,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /** The composer box (text area and toolbar): the mic's boxes open above it, never over the words. */
   const composerBoxRef = useRef<HTMLDivElement>(null);
+  /** The box's own mic, so the phone's Director Dock can start a take inside its own gesture (handle.dictate). */
+  const dictationRef = useRef<DictationControl | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -719,7 +730,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const queueMode = Array.isArray(studio.queue);
   const locked = queueMode ? (studio.turnLocked ?? messageBusy) : messageBusy;
   const queueing = queueMode && locked;
-  const canSend = ready && hasContent && (!locked || queueMode) && !uploadsBusy;
+  // The box never locks while the Director works (ag-queue: the queue is on for every creator), so canSend reads no lock:
+  // a locked turn queues the note. Only with the queue switched off (the kill switch) does sendNow's one guard refuse.
+  const canSend = ready && hasContent && !uploadsBusy;
   // The phone sheet has no activity line: renders still drawing after the reply get their Stop here.
   const stopDrawing = inSheet && ready && !messageBusy && studio.renderingTotal > 0;
 
@@ -1573,9 +1586,12 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       readDraft: () => textareaRef.current?.value ?? '',
       addFiles: (files) => void addFiles(files),
       openPanel: (p) => setPanel(p),
-      restore: restoreMessage
+      restore: restoreMessage,
+      // The mic is disabled exactly when this is false (the DictationButton below): no comic, or a locked turn with the
+      // queue off. Its own start() refuses then too.
+      dictate: () => (voiceOk && ready && (!locked || queueMode) ? !!dictationRef.current?.start() : false)
     }),
-    [addFiles, focusEnd, restoreMessage]
+    [addFiles, focusEnd, restoreMessage, voiceOk, ready, locked, queueMode]
   );
 
   useEffect(() => {
@@ -1769,6 +1785,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           onTypeInstead={focusEnd}
           stackAboveRef={composerBoxRef}
           onEngineChange={setVoiceEngine}
+          controlRef={dictationRef}
           // Done reads Send exactly when a Done take will send (the mic also checks it is browser dictation).
           sendsOnDone={autoSend && voiceSendOk && ready && (!locked || queueMode)}
         />
@@ -1851,6 +1868,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           {doc && styleSamplesOn(studio.caps) && attachRow('mine', <ImagesIcon className="h-4 w-4" />, SOURCE_COPY.composerRow, SOURCE_COPY.composerDetail, () => setSourceOpen(true))}
           {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', 'Use the camera — a person, a sketch, a place', () => pickPhotos('camera'))}
           {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
+          {attachRow('chat', <MessageSquare className="h-4 w-4" />, 'From a chat', 'Bring a recent Chat conversation in as a script', () => setFromChatOpen(true))}
           {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
           {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Wikipedia and Wikimedia Commons', () => setResearchOpen(true))}
           {/* A short phone keeps the toolbar to one row: the option chips are rows here, under the same name. The calm
@@ -1887,6 +1905,31 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
 
       {doc && styleSamplesOn(studio.caps) && (
         <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => pickPhotos('library')} />
+      )}
+
+      {fromChatOpen && (
+        <AdaptiveSheet
+          open
+          onClose={() => setFromChatOpen(false)}
+          label="From a chat"
+          title="From a chat"
+          anchorRef={plusRef}
+          placement="above"
+          align="start"
+          presentation={inSheet ? 'bottom' : 'auto'}
+          className="w-[min(24rem,calc(100vw-1.5rem))]"
+        >
+          <Suspense fallback={<p role="status" className="p-2 text-[13px]">Opening your chats…</p>}>
+            <FromChatSheet
+              maxChars={MAX_TEXT_CHARS}
+              onPick={(file, note) => {
+                setFromChatOpen(false);
+                void addFiles([file]);
+                if (note) showNotice(note);
+              }}
+            />
+          </Suspense>
+        </AdaptiveSheet>
       )}
 
       {doc && researchOpen && (

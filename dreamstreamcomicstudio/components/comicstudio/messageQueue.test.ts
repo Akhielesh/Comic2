@@ -26,9 +26,11 @@ import {
   remove,
   requeue,
   sanitizeNote,
+  sendNowAction,
   sendOutcomeOf,
   writeStoredQueue,
-  type QueuedNote
+  type QueuedNote,
+  type SendNowContext
 } from './messageQueue';
 
 const note = (id: string, text: string, extra: Partial<QueuedNote> = {}): QueuedNote => ({ id, text, at: 1, ...extra });
@@ -277,6 +279,60 @@ describe('holdReason', () => {
     expect(holdLine('elsewhere', 1).text).toMatch(/another tab/);
     expect(holdLine('elsewhere', 1, { retriesLeft: false })).toMatchObject({ text: 'Still busy in another tab or on another device.', action: 'retry' });
     expect(holdLine('plan_pages', 3).text).toMatch(/Planning the pages/);
+    // Offline: the words say when they go; nothing to tap (it goes by itself once the device is back).
+    expect(holdLine('offline', 2)).toEqual({ text: 'You’re offline. These go when you’re back online.' });
+  });
+
+  it('holds while the device is offline (ag-queue): after Stop and a reload, before everything else', () => {
+    expect(holdReason({ doc: withConversation([]), offline: true })).toBe('offline');
+    // Nothing can go offline, so it outranks a failed message, a plan, BUSY, a gate and a question.
+    expect(holdReason({ doc: withConversation([question]), offline: true, failed: true, planning: true, held: 'elsewhere' })).toBe('offline');
+    // Stop and a reload still need the person's tap, whatever the network says.
+    expect(holdReason({ doc: withConversation([]), offline: true, held: 'stopped' })).toBe('stopped');
+    expect(holdReason({ doc: withConversation([]), offline: true, held: 'restored' })).toBe('restored');
+    expect(holdReason({ doc: withConversation([]), offline: false })).toBeNull();
+  });
+});
+
+describe('a message typed on a free turn while offline (asTyped, ag-queue)', () => {
+  it('drains by itself and exactly as typed: never under the queue prefix, never joined with notes', () => {
+    const typed = note('t', 'draw the rooftop', { asTyped: true });
+    expect(combinedText([typed])).toBe('draw the rooftop');
+    expect(drainRequest([typed]).text).toBe('draw the rooftop');
+    // Notes written after it (online they would have waited behind it) still join each other, but never it.
+    const batches = batchesForDrain([typed, note('a', 'one'), note('b', 'two')]);
+    expect(batches.map(ids)).toEqual([['t'], ['a', 'b']]);
+    expect(combinedText(batches[1])).toBe(`${QUEUE_PREFIX}\n1. one\n2. two`);
+    // Moved behind another note, it still goes by itself.
+    expect(batchesForDrain([note('a', 'one'), typed, note('b', 'two')]).map(ids)).toEqual([['a'], ['t'], ['b']]);
+  });
+
+  it('survives a reload (sessionStorage) and is never invented from junk', () => {
+    writeStoredQueue('proj_1', [note('t', 'draw it', { asTyped: true })]);
+    expect(readStoredQueue('proj_1')).toEqual([note('t', 'draw it', { asTyped: true })]);
+    expect(sanitizeNote({ id: 'x', text: 'y', asTyped: 'yes' })).toEqual({ id: 'x', text: 'y', at: 0 });
+  });
+});
+
+describe('sendNowAction: the one rule for Send now’s words and what it does (ag-queue)', () => {
+  const ctx = (over: Partial<SendNowContext> = {}): SendNowContext => ({ offline: false, locked: true, busy: true, steer: true, ...over });
+  const text = note('n', 'make it rain');
+
+  it('adds to the running step only for a text note short enough for a step, with steering on and the device online', () => {
+    expect(sendNowAction(text, ctx())).toBe('steer');
+    expect(sendNowAction(note('n', 'x'.repeat(STEER_LIMITS.noteChars)), ctx())).toBe('steer');
+    // Too long for a step: it goes first, as its own message, when the step ends (the Director is never stopped).
+    expect(sendNowAction(note('n', 'x'.repeat(STEER_LIMITS.noteChars + 1)), ctx())).toBe('next');
+    // A steer carries text only.
+    expect(sendNowAction(note('n', 'a cat', { inboxPaths: ['i/1'] }), ctx())).toBe('stop_then_send');
+    expect(sendNowAction(text, ctx({ steer: false }))).toBe('stop_then_send');
+  });
+
+  it('offline it only goes first, whatever else is true; a free turn sends; a plan run waits for the plan', () => {
+    expect(sendNowAction(text, ctx({ offline: true }))).toBe('wait_online');
+    expect(sendNowAction(text, ctx({ offline: true, locked: false, busy: false }))).toBe('wait_online');
+    expect(sendNowAction(text, ctx({ locked: false, busy: false }))).toBe('send');
+    expect(sendNowAction(text, ctx({ busy: false }))).toBe('after_plan');
   });
 });
 

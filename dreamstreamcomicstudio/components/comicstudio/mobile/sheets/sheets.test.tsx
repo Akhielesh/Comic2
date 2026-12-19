@@ -9,7 +9,7 @@ import { resetBackStack, openLayers } from '../backStack';
 import { AdaptiveSheet } from './AdaptiveSheet';
 import { BottomSheet } from './BottomSheet';
 import { SideSheet } from './SideSheet';
-import { FLICK_VELOCITY, detentHeights, resolvePresentation, rubber, snapDetent } from './snap';
+import { FLICK_VELOCITY, HALF_MIN_PX, detentHeights, halfHeight, resolvePresentation, rubber, snapDetent } from './snap';
 
 const PHONE = formFactorFor({ w: 390, h: 844, coarse: true });
 const PHONE_LANDSCAPE = formFactorFor({ w: 852, h: 393, coarse: true });
@@ -64,6 +64,32 @@ describe('detents and snapping (pure)', () => {
     expect(snapDetent(190, FLICK_VELOCITY + 1, hs, { dismissible: false })).toBe(0);
     expect(snapDetent(60, 0, hs)).toBe(-1); // dragged well below the lowest
     expect(snapDetent(60, 0, hs, { dismissible: false })).toBe(0);
+  });
+
+  it('half (dr-dock): half the room, at least 280 px, never more than the room; fitted to a shorter content when known', () => {
+    expect(halfHeight(800)).toBe(400);
+    // A phone held sideways: half of 380 px would leave no room for a box and a line; the floor keeps them.
+    expect(halfHeight(380)).toBe(HALF_MIN_PX);
+    expect(halfHeight(200)).toBe(200);
+    expect(detentHeights(['half'], 380, 0)).toEqual([280]);
+    // A short content (a picker of three tiles): half is its height, never an empty half sheet.
+    expect(detentHeights(['half', 'full'], 800, 240)).toEqual([240, 800]);
+    // A tall content: the plain half.
+    expect(detentHeights(['half', 'full'], 800, 1200)).toEqual([400, 800]);
+    // Unknown content (0): the plain half, as before.
+    expect(detentHeights(['half', 'full'], 800, 0)).toEqual([400, 800]);
+  });
+
+  it('half with a fixed foot (the ask sheet’s box): half the room the foot leaves, plus the foot, never more than the room', () => {
+    // An iPhone SE's sheet room (596 px) with a 190 px box: 203 px of messages above the box, not 108.
+    expect(halfHeight(596, 190)).toBe(393);
+    expect(halfHeight(800, 0)).toBe(halfHeight(800));
+    // Sideways: the floor, never more than the room.
+    expect(halfHeight(381, 150)).toBe(HALF_MIN_PX);
+    expect(halfHeight(250, 300)).toBe(250);
+    expect(detentHeights(['half', 'full'], 596, 0, 190)).toEqual([393, 596]);
+    // A short conversation still fits its content.
+    expect(detentHeights(['half', 'full'], 596, 300, 190)).toEqual([300, 596]);
   });
 
   it('rubber resists past the bounds', () => {
@@ -206,6 +232,116 @@ describe('AdaptiveSheet', () => {
     expect(sheet).toHaveAttribute('data-detent', 'half');
     // Non-modal: no scrim, the canvas behind stays usable.
     expect(document.querySelector('[data-sheet-scrim]')).toBeNull();
+  });
+
+  it('a controlled detent (dr-dock): the host moves it, the grabber reports it, and only a half sheet rises with the keyboard', () => {
+    const onDetentChange = vi.fn();
+    const { rerender } = render(
+      <FormFactorProvider value={PHONE}>
+        <BottomSheet open onClose={vi.fn()} label="Ask" detents={['half', 'full']} detent={0} onDetentChange={onDetentChange}>
+          <p>messages</p>
+        </BottomSheet>
+      </FormFactorProvider>
+    );
+    const sheet = screen.getByRole('dialog', { name: 'Ask' });
+    expect(sheet).toHaveAttribute('data-detent', 'half');
+    // Typing in a half sheet: the keyboard took the room, so the sheet takes what is left (CSS on html.kb-open).
+    expect(sheet.className).toContain('[html.kb-open_&:focus-within]:!h-[calc(var(--app-h,100dvh)-var(--sa-top,0px)-12px)]');
+    fireEvent.click(screen.getByRole('button', { name: 'Resize sheet' }));
+    expect(onDetentChange).toHaveBeenLastCalledWith(1);
+    expect(sheet).toHaveAttribute('data-detent', 'full');
+    expect(sheet.className).not.toContain('html.kb-open');
+    // The host follows the report, then moves it back itself ("Show the whole chat" and back).
+    rerender(
+      <FormFactorProvider value={PHONE}>
+        <BottomSheet open onClose={vi.fn()} label="Ask" detents={['half', 'full']} detent={1} onDetentChange={onDetentChange}>
+          <p>messages</p>
+        </BottomSheet>
+      </FormFactorProvider>
+    );
+    rerender(
+      <FormFactorProvider value={PHONE}>
+        <BottomSheet open onClose={vi.fn()} label="Ask" detents={['half', 'full']} detent={0} onDetentChange={onDetentChange}>
+          <p>messages</p>
+        </BottomSheet>
+      </FormFactorProvider>
+    );
+    expect(sheet).toHaveAttribute('data-detent', 'half');
+  });
+
+  it('fitHalf: a half sheet fits a content shorter than half the room, grows with it and never shrinks while open; other half sheets stay half', () => {
+    const observers: Array<() => void> = [];
+    class RO {
+      constructor(cb: () => void) {
+        observers.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO);
+    let tiles = 150;
+    const offset = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-sheet-header')) return 52;
+      if (this.hasAttribute('data-short')) return tiles;
+      return 0;
+    });
+    const measureAgain = () => act(() => observers.forEach((cb) => cb()));
+    try {
+      const { unmount } = render(
+        <FormFactorProvider value={PHONE}>
+          <BottomSheet open onClose={vi.fn()} label="Pick a length" detents={['half', 'full']} fitHalf>
+            <div data-short>three tiles</div>
+          </BottomSheet>
+        </FormFactorProvider>
+      );
+      const sheet = screen.getByRole('dialog', { name: 'Pick a length' });
+      // 52 px of header + 150 px of tiles: never padded out to half the screen.
+      expect(sheet.style.height).toBe('202px');
+      // It grows with what it holds…
+      tiles = 200;
+      measureAgain();
+      expect(sheet.style.height).toBe('252px');
+      // …and a block that gets shorter never pulls it down under the finger.
+      tiles = 100;
+      measureAgain();
+      expect(sheet.style.height).toBe('252px');
+      unmount();
+      // Without fitHalf (a tabbed sheet whose tabs differ in height), half is half the room whatever it holds.
+      tiles = 150;
+      observers.length = 0;
+      render(
+        <FormFactorProvider value={PHONE}>
+          <BottomSheet open onClose={vi.fn()} label="Panel" detents={['half', 'full']}>
+            <div data-short>a short tab</div>
+          </BottomSheet>
+        </FormFactorProvider>
+      );
+      const tabbed = screen.getByRole('dialog', { name: 'Panel' });
+      expect(observers).toHaveLength(0);
+      expect(tabbed.style.height).not.toBe('202px');
+      expect(parseFloat(tabbed.style.height)).toBeGreaterThanOrEqual(280);
+    } finally {
+      offset.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a footer is the sheet’s fixed foot: outside what scrolls, carrying the bottom safe area', () => {
+    render(
+      <FormFactorProvider value={PHONE}>
+        <BottomSheet open onClose={vi.fn()} label="Ask" detents={['half', 'full']} footer={<textarea aria-label="Box" />}>
+          <p>messages</p>
+        </BottomSheet>
+      </FormFactorProvider>
+    );
+    const sheet = screen.getByRole('dialog', { name: 'Ask' });
+    const foot = sheet.querySelector('[data-sheet-footer]') as HTMLElement;
+    expect(foot).not.toBeNull();
+    expect(foot).toContainElement(screen.getByLabelText('Box'));
+    expect(foot.style.paddingBottom).toBe('var(--sa-bottom-eff, 0px)');
+    const scroller = screen.getByText('messages').parentElement as HTMLElement;
+    expect(scroller).not.toContainElement(foot);
+    expect(scroller.style.paddingBottom).toBe('');
   });
 
   it('a one-detent sheet shows its grabber as a visual only (no dead control for assistive tech); Close is the way out', () => {

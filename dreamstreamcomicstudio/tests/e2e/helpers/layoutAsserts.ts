@@ -532,8 +532,11 @@ function detect(args: DetectArgs) {
       ]) {
         const px = cx + dx;
         const py = cy + dy;
-        // Past the screen edge: the bezel bounds the finger there (and elementFromPoint returns null).
-        if (px < 0 || py < 0 || px >= vw || py >= vh) continue;
+        // Past the screen edge: the bezel bounds the finger there (and elementFromPoint returns null). Chromium rounds
+        // the point to the nearest pixel before it hit-tests, so a probe within half a pixel of the right or bottom edge
+        // is past it too: elementFromPoint returns null there on every page (a target whose box ends half a pixel off
+        // the screen), and the probe could only ever report "nothing". A probe it can hit-test is always measured.
+        if (px < 0 || py < 0 || Math.round(px) >= vw || Math.round(py) >= vh) continue;
         const hit = document.elementFromPoint(px, py);
         if (!owns(hit) && !(hit && floating(hit))) {
           stolen = `probe (${dx},${dy}) → ${hit ? sig(hit) : 'nothing'}`;

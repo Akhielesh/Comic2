@@ -1,13 +1,14 @@
 // NavigationRail (mobile.md §3.2): phones in landscape (height < 480) put the Chat · Board · Read
 // items in a 72 px left rail — beside the keyboard, never under it — with Back at the top, so the
-// 44 px header can drop its own Back. Labels collapse while the keyboard is open.
+// 44 px header can drop its own Back. Labels collapse while the keyboard is open. `footer` sits at the
+// rail's foot, clear of the home indicator: the Director Dock's pill while the Board shows (dr-dock).
 
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { NavItemButton, type StudioNavItem } from './MobileTabBar';
 
 import { FOCUS_RING } from '../../../chat/studioDesign';
-export const NavigationRail: React.FC<{ items: StudioNavItem[]; onBack: () => void }> = ({ items, onBack }) => (
+export const NavigationRail: React.FC<{ items: StudioNavItem[]; onBack: () => void; footer?: React.ReactNode }> = ({ items, onBack, footer }) => (
   <nav
     aria-label="Studio views"
     data-rail
@@ -25,6 +26,11 @@ export const NavigationRail: React.FC<{ items: StudioNavItem[]; onBack: () => vo
     {items.map((item) => (
       <NavItemButton key={item.id} item={item} orientation="rail" />
     ))}
+    {footer ? (
+      <div data-rail-footer className="mt-auto flex shrink-0 flex-col items-center pt-1" style={{ paddingBottom: 'var(--sa-bottom-eff, 0px)' }}>
+        {footer}
+      </div>
+    ) : null}
   </nav>
 );
 

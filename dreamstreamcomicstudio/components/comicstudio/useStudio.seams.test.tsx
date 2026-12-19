@@ -119,21 +119,17 @@ describe('send with SendOptions', () => {
   });
 });
 
-describe('act with a confirm time', () => {
-  it('a re-sent action says how long ago it was confirmed; a fresh click or a junk time says nothing', async () => {
+describe('act sends what was tapped', () => {
+  it('an action goes as tapped, with no confirm time: a "Wait and retry" run is started and stamped by the server (dr-resume)', async () => {
     const { result } = await setup();
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now);
     await act(async () => {
-      await result.current.act({ type: 'render_cover' }, { confirmedAt: now - 150_000 });
+      await result.current.act({ type: 'outage_wait', cardId: 'card_1' });
     });
-    expect(requests.at(-1)).toEqual({ kind: 'action', action: { type: 'render_cover' }, confirmedAgoMs: 150_000 });
-    for (const confirmedAt of [now, now + 60_000, Number.NaN]) {
-      await act(async () => {
-        await result.current.act({ type: 'render_cover' }, { confirmedAt });
-      });
-      expect(requests.at(-1)).toEqual({ kind: 'action', action: { type: 'render_cover' } });
-    }
+    expect(requests.at(-1)).toEqual({ kind: 'action', action: { type: 'outage_wait', cardId: 'card_1' } });
+    await act(async () => {
+      await result.current.act({ type: 'render_cover' });
+    });
+    expect(requests.at(-1)).toEqual({ kind: 'action', action: { type: 'render_cover' } });
   });
 });
 

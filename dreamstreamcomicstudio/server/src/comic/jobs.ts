@@ -1497,7 +1497,8 @@ export interface RunActionOptions {
   origin?: OpsOrigin;
   /**
    * When the person confirmed this work, for work that starts later than the confirm: the redraw a model switch chains
-   * after its sheets, or a "wait and retry" the client re-sends once the model is back. Every message the action and
+   * after its sheets, or a "Wait and retry" the server starts once the model is back (outageWait.ts: the moment the person
+   * asked to wait; a tab opened before that change may still re-send one with `confirmedAgoMs`). Every message the action and
    * its run post carries it as Msg.runAt, so they never move the chat past a question asked since (settle.ts movesOn).
    * Absent: a run's messages carry the run's own start; an action's own answer is a plain turn.
    */
@@ -1512,6 +1513,12 @@ export interface RunActionOptions {
    * carries on with its next step (safety, outage and credit chips still ride on it).
    */
   planStep?: boolean;
+  /**
+   * The Stop this work answers to, when it is not the session's abort as the work starts: each step of an approved plan
+   * of work runs under the plan's own (workPlan.ts runRow), so a Director turn that ran meanwhile (a note sent while the
+   * plan draws) and its Stop never stop the plan's next step. Absent: the session's abort as the work starts.
+   */
+  signal?: AbortSignal;
 }
 
 /** The message as background work confirmed at `opts.runAt` posts it (unchanged without one). */
@@ -2524,6 +2531,34 @@ const runKinds = (action: GatedSpend): ImageJobKind[] => {
   }
 };
 
+/**
+ * The image models a spend would draw with on this comic now (the preflight's models). An outage card's "Wait and
+ * retry" (outageWait.ts) is moot once none of them is the model it waits for: the comic moved to another model.
+ */
+export const spendModelIds = (doc: ComicDoc, action: GatedSpend): string[] => {
+  const pin = runPinOf(doc);
+  return [...new Set(runKinds(action).map((k) => resolveJobFor(pin, k).spec.id))];
+};
+
+/**
+ * What a spend costs on this comic now, with this request's prices (the figure a chip would quote), or undefined when it
+ * cannot be priced. "Wait and retry" binds it when the blocked action carries no quote of its own, so the retry later
+ * re-gates (an Approve card) rather than spend more than the person saw when they asked.
+ */
+export async function quoteSpendNow(ctx: StudioContext, action: GatedSpend): Promise<number | undefined> {
+  try {
+    const handler = actionHandlerFor(action.type);
+    const doc = ctx.session.doc;
+    const estimate = handler?.estimate
+      ? await handler.estimate(ctx, action as SpendAction)
+      : estimateSpendAction(doc, action, spendActionIsByok(doc, action, ctx.keys), action.type === 'recheck_page' ? undefined : await priceBookFor(ctx));
+    return typeof estimate.usd === 'number' && Number.isFinite(estimate.usd) && estimate.usd >= 0 ? round4(estimate.usd) : undefined;
+  } catch (err) {
+    logger.warn('comic_wait_quote_failed', { projectId: ctx.projectId, action: action.type, message: (err as Error)?.message });
+    return undefined;
+  }
+}
+
 /** reliability.md §2: the money-safe preflight. Our own failure to check never blocks a run (null = go). */
 const preflightFor = async (ctx: StudioContext, opts: RunActionOptions, action: GatedSpend, prices: PriceBook): Promise<RunPreflight | null> => {
   const pin = runPinOf(ctx.session.doc);
@@ -3210,7 +3245,7 @@ class RenderRun {
     private readonly action?: GatedSpend
   ) {
     this.session = ctx.session;
-    this.signal = ctx.session.abort.signal;
+    this.signal = opts.signal ?? ctx.session.abort.signal;
     this.slots = slotsFor(ctx.session);
     this.inflight = inflightFor(ctx.session);
     this.cost = costOf(ctx);
@@ -6309,11 +6344,11 @@ const knownPlanHash = (session: StudioSessionApi): string | undefined => session
 export async function planPages(
   ctx: StudioContext,
   args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number },
-  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep'> & {
+  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
     draft?: { assertActive(): void; assertPlanUnchanged(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void };
   } = {}
 ): Promise<ActionOutcome> {
-  const signal = opts.draft?.signal ?? ctx.session.abort.signal;
+  const signal = opts.draft?.signal ?? opts.signal ?? ctx.session.abort.signal;
   const before = ctx.session.doc;
   // Handmade Books: a book whose words the family confirmed is arranged, never rewritten. A whole plan is the verbatim
   // storyboard (every word in order, each scene a new page); rewriting some of its pages would paraphrase the child.

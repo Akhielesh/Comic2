@@ -15,6 +15,13 @@
 // smoke measures a page that starts still under reduced motion (the composer's controls change state once a turn
 // runs). The studio column clips its overflow as the studio's own root does (ComicStudio.tsx). Nothing reaches the
 // network and nothing spends: the "server" lives in this page, and so do its timers.
+//
+// Keep talking while it works (ag-queue, live-agent.md § Up next): "Who is signed in" picks the caps the comic loads
+// with. "Live agent off" sends none (the way back: every live-agent stage off). "A creator" (`?who=member`) is a creator
+// who is not an admin, on the production stages (COMIC_LIVE_QUEUE, COMIC_STEER and COMIC_CONFLICT_GUARD are `all`):
+// the composer never locks while the Director works, "Add a note while it works" puts a note in Up next, and its
+// "Add to this" steers it into the running turn, which reads it and says so in the reply (one turn, never a Stop).
+// `?step=queued` plays to the note waiting in Up next, `?step=added` on to the note added to the turn (both as a creator).
 
 import React, { useEffect, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
@@ -22,7 +29,8 @@ import { CANVAS_BG, HEADING, INK, MUTED, OVERLINE, RADIUS_PANEL } from '../../..
 import { Button, Segmented } from '../../../components/ds';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import type { ComicDoc, RenderState } from '../../../shared/comic/doc';
-import type { StreamRequest, StudioEvent } from '../../../shared/comic/events';
+import type { SteerRequest, SteerResponse, StreamRequest, StudioEvent } from '../../../shared/comic/events';
+import { DEFAULT_CAPS, LIVE_FLAG_ENV, liveCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities';
 import { ConversationPane } from '../../../components/comicstudio/conversation/ConversationPane';
 import { useStudio, type StudioTransport } from '../../../components/comicstudio/useStudio';
 import { StudioApiError } from '../../../components/comicstudio/studioApi';
@@ -36,10 +44,33 @@ const SAMPLE_MESSAGE = 'Plan a rooftop chase in six pages, ending on the roof.';
 const REPLY_ID = 'lt_reply';
 const REPLY_PARTS = ['Here is the plan: ', 'six pages in the rain, ', 'the chase crosses three rooftops, ', 'and it ends with the two of them back to back on the roof.'];
 const STEP_MS = 160;
+const NOTE = 'Make it night instead.';
 
 type Phase = 'idle' | 'planning' | 'checking' | 'replying' | 'done';
 type View = 'comic' | 'settings';
-type Step = 'still' | 'start' | 'away' | 'back';
+type Step = 'still' | 'start' | 'away' | 'back' | 'queued' | 'added';
+/** Who the comic loads for: no live-agent caps (every stage off), or a creator who is not an admin on production's. */
+type Who = 'off' | 'member';
+
+/** Production's live-agent stages (api-proxy/wrangler.jsonc vars since ag-queue), read for someone who is not an admin. */
+const PRODUCTION_STAGES = { [LIVE_FLAG_ENV.queue]: 'all', [LIVE_FLAG_ENV.steer]: 'all', [LIVE_FLAG_ENV.conflicts]: 'all' };
+const MEMBER_CAPS: StudioCaps = { ...DEFAULT_CAPS, admin: false, ...liveCapsFromEnv(PRODUCTION_STAGES, false) };
+
+/** What the scene's server saw (window.__qaLiveTurn; the scene test reads it). */
+export interface LiveTurnRecord {
+  /** Message streams opened: one per Director turn. */
+  turns: number;
+  /** Notes added to a running turn. */
+  steered: string[];
+  /** Stops the studio sent. */
+  stops: number;
+}
+
+declare global {
+  interface Window {
+    __qaLiveTurn?: { record: () => LiveTurnRecord };
+  }
+}
 
 /** A render the fixture left queued or drawing, as finished. */
 const settled = <R extends RenderState>(r: R): R => (r.status === 'queued' || r.status === 'rendering' ? { ...r, status: 'ready' } : r);
@@ -51,8 +82,9 @@ class ScriptedServer {
   private stream: { emit: (e: StudioEvent) => void; end: () => void } | null = null;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private listeners = new Set<() => void>();
+  readonly record: LiveTurnRecord = { turns: 0, steered: [], stops: 0 };
 
-  constructor() {
+  constructor(private readonly who: Who) {
     const base = makeQaDoc('lake-1p');
     // Nothing drawing: the only live work on this page is the Director's turn.
     this.doc = {
@@ -118,9 +150,11 @@ class ScriptedServer {
     this.setPhase('replying');
     if (wasChecking) this.step('lt_cast', 'Checking the cast', 'end');
     else this.step('lt_plan', 'Planning six pages', 'end');
-    REPLY_PARTS.forEach((text, i) => this.later(STEP_MS * (i + 1), () => this.stream?.emit({ type: 'delta', msgId: REPLY_ID, text })));
-    this.later(STEP_MS * (REPLY_PARTS.length + 2), () => {
-      this.commit([{ op: 'message', msg: { id: REPLY_ID, role: 'assistant', text: REPLY_PARTS.join(''), at: QA_NOW + 50 } }]);
+    // A note added to this turn is read before the reply (the server's extra round), and the reply says so.
+    const parts = this.record.steered.length ? [...REPLY_PARTS, ` I read your note while I worked (“${this.record.steered.join(' ')}”) and folded it in.`] : REPLY_PARTS;
+    parts.forEach((text, i) => this.later(STEP_MS * (i + 1), () => this.stream?.emit({ type: 'delta', msgId: REPLY_ID, text })));
+    this.later(STEP_MS * (parts.length + 2), () => {
+      this.commit([{ op: 'message', msg: { id: REPLY_ID, role: 'assistant', text: parts.join(''), at: QA_NOW + 50 } }]);
       this.stream?.emit({ type: 'done', rev: this.doc.rev, spentUsd: 0 });
       this.stream?.end();
       this.stream = null;
@@ -128,10 +162,26 @@ class ScriptedServer {
     });
   }
 
+  /**
+   * POST /steer, as the server answers it: a note while the turn runs is committed as a steered message the turn reads;
+   * with no turn running it is NOT_RUNNING (the studio then keeps the note first in Up next).
+   */
+  readonly steer = async (_id: string, req: SteerRequest): Promise<SteerResponse> => {
+    if (!this.stream || (this.phase !== 'planning' && this.phase !== 'checking')) {
+      throw new StudioApiError('conflict', 'The director just finished this step.', { status: 409, code: 'NOT_RUNNING' });
+    }
+    this.record.steered.push(req.text);
+    const msgId = `lt_note_${this.record.steered.length}`;
+    this.commit([{ op: 'message', msg: { id: msgId, role: 'user', text: req.text, at: QA_NOW + 20 + this.record.steered.length, steered: true } }]);
+    return { ok: true, msgId };
+  };
+
   readonly transport: StudioTransport = {
-    loadStudioProject: async () => ({ doc: this.doc, urls: this.sign(qaImagePaths(this.doc)) }),
+    // "Live agent off" loads with no caps (an older server, or every stage off); "A creator" with production's.
+    loadStudioProject: async () => ({ doc: this.doc, urls: this.sign(qaImagePaths(this.doc)), ...(this.who === 'member' ? { caps: MEMBER_CAPS } : {}) }),
     signStudioUrls: async (_id: string, paths: string[]) => this.sign(paths),
     cancelStudio: async () => {
+      this.record.stops += 1;
       this.dispose();
       // As the server does: a stopped turn ends with an ordinary `done`, never an error.
       this.stream?.emit({ type: 'done', rev: this.doc.rev, spentUsd: 0 });
@@ -154,6 +204,7 @@ class ScriptedServer {
           resolve();
           return;
         }
+        this.record.turns += 1;
         this.stream = { emit: onEvent, end: resolve };
         this.later(STEP_MS, () => onEvent({ type: 'hello', rev: this.doc.rev, turnId: 'qa_turn_1' }));
         this.later(STEP_MS * 2, () => this.commit([{ op: 'message', msg: { id: 'lt_user', role: 'user', text: req.text, at: QA_NOW + 10 } }]));
@@ -176,22 +227,51 @@ class ScriptedServer {
   }
 }
 
+/** What the page asked the studio to do, once each per page (a remount after Settings never does it again). */
+interface Asked {
+  sent: boolean;
+  noted: boolean;
+  added: boolean;
+}
+
 /** The studio, mounted only while the comic is the view (as in App): leaving unmounts it. */
-const StudioView: React.FC<{ server: ScriptedServer; sent: React.MutableRefObject<boolean>; sendWanted: boolean; onSent: () => void }> = ({ server, sent, sendWanted, onSent }) => {
-  const studio = useStudio(PROJECT_ID, { transport: server.transport });
+const StudioView: React.FC<{
+  server: ScriptedServer;
+  asked: React.MutableRefObject<Asked>;
+  sendWanted: boolean;
+  noteWanted: boolean;
+  addWanted: boolean;
+  onSent: () => void;
+}> = ({ server, asked, sendWanted, noteWanted, addWanted, onSent }) => {
+  const studio = useStudio(PROJECT_ID, { transport: server.transport, steerStudio: server.steer });
   const sendRef = useRef(studio.send);
   sendRef.current = studio.send;
+  const sendNowRef = useRef(studio.sendNow);
+  sendNowRef.current = studio.sendNow;
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
   const loaded = !!studio.doc;
-  // The sample message goes once per page, once it is asked for and the comic has loaded (a remount after Settings
-  // never sends it again).
+  const working = !!studio.messageBusy;
+  const firstQueued = studio.queueSteers ? studio.queue?.[0]?.id : undefined;
+  // The sample message goes once per page, once it is asked for and the comic has loaded.
   useEffect(() => {
-    if (!loaded || !sendWanted || sent.current) return;
-    sent.current = true;
+    if (!loaded || !sendWanted || asked.current.sent) return;
+    asked.current.sent = true;
     onSentRef.current();
     void sendRef.current(SAMPLE_MESSAGE);
-  }, [loaded, sendWanted, sent]);
+  }, [loaded, sendWanted, asked]);
+  // A note typed while the Director works: the box never locks, the note waits in Up next.
+  useEffect(() => {
+    if (!loaded || !noteWanted || !working || asked.current.noted) return;
+    asked.current.noted = true;
+    void sendRef.current(NOTE);
+  }, [loaded, noteWanted, working, asked]);
+  // `?step=added`: the note's "Add to this", as the person would press it.
+  useEffect(() => {
+    if (!addWanted || !firstQueued || asked.current.added) return;
+    asked.current.added = true;
+    void sendNowRef.current?.(firstQueued);
+  }, [addWanted, firstQueued, asked]);
   return (
     // As the studio itself does (ComicStudio.tsx): the pane mounts once the comic has loaded (a still line until then,
     // so the composer never fades from its loading state), and the root clips its overflow, so the composer's chip
@@ -221,30 +301,51 @@ const MOMENT_WORDS: Record<StudioMoment['phase'], string> = { replied: 'The Dire
 
 const momentLine = (m: StudioMoment): string => (m.phase === 'settled' ? `${MOMENT_WORDS.settled} (${m.outcome ?? 'done'})` : MOMENT_WORDS.replied);
 
+const search = (): URLSearchParams => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+
 const wantedStep = (): Step => {
-  if (typeof window === 'undefined') return 'still';
-  const v = new URLSearchParams(window.location.search).get('step');
-  return v === 'start' || v === 'away' || v === 'back' ? v : 'still';
+  const v = search().get('step');
+  return v === 'start' || v === 'away' || v === 'back' || v === 'queued' || v === 'added' ? v : 'still';
+};
+
+/** `?who=member`, or a step that needs Up next (`queued`, `added`): a creator on production's stages. */
+const wantedWho = (): Who => {
+  const step = wantedStep();
+  return search().get('who') === 'member' || step === 'queued' || step === 'added' ? 'member' : 'off';
 };
 
 function LiveTurnScene() {
-  const [server] = useState(() => new ScriptedServer());
+  const [first] = useState(wantedWho);
+  const [who, setWho] = useState<Who>(first);
+  // A new "Who" is a new page: a fresh server and studio. The URL's step plays only for the Who it opened with.
+  return <LiveTurnPage key={who} who={who} step={who === first ? wantedStep() : 'still'} onWho={setWho} />;
+}
+
+const LiveTurnPage: React.FC<{ who: Who; step: Step; onWho: (who: Who) => void }> = ({ who, step, onWho }) => {
+  const [server] = useState(() => new ScriptedServer(who));
   const [view, setView] = useState<View>('comic');
   const [phase, setPhase] = useState<Phase>(server.phase);
   const [heard, setHeard] = useState<string[]>([]);
-  const sentRef = useRef(false);
-  const [step] = useState(wantedStep);
+  const askedRef = useRef<Asked>({ sent: false, noted: false, added: false });
   // Without a step the page stays still until "Send the sample message"; any step sends at once.
   const [sendWanted, setSendWanted] = useState(step !== 'still');
   const [sent, setSent] = useState(false);
+  const [noteWanted, setNoteWanted] = useState(step === 'queued' || step === 'added');
+  const member = who === 'member';
 
   useEffect(() => server.onChange(() => setPhase(server.phase)), [server]);
   useEffect(() => () => server.dispose(), [server]);
   useEffect(() => subscribeStudioMoments((m) => m.projectId === PROJECT_ID && setHeard((list) => [...list, momentLine(m)].slice(-4))), []);
+  useEffect(() => {
+    window.__qaLiveTurn = { record: () => ({ ...server.record, steered: [...server.record.steered] }) };
+    return () => {
+      delete window.__qaLiveTurn;
+    };
+  }, [server]);
 
   // ?step=away / ?step=back: play the earlier steps without clicks.
   useEffect(() => {
-    if (step === 'still' || step === 'start') return;
+    if (step !== 'away' && step !== 'back') return;
     if (phase === 'planning' && view === 'comic') {
       setView('settings');
       server.away();
@@ -269,9 +370,20 @@ function LiveTurnScene() {
           </h1>
           <p className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED)}>
             Open Settings while the Director is planning, then go back to the comic: the steps and the thinking line are still there, and the reply streams in.
+            {member && ' As a creator, add a note while it works: it waits in Up next, and Add to this hands it to the Director without stopping anything.'}
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Segmented<Who>
+            label="Who is signed in"
+            className="w-64 shrink-0"
+            value={who}
+            onChange={onWho}
+            options={[
+              { value: 'off', label: 'Live agent off' },
+              { value: 'member', label: 'A creator' }
+            ]}
+          />
           <Segmented<View>
             label="Where you are"
             className="w-52 shrink-0"
@@ -285,6 +397,11 @@ function LiveTurnScene() {
           <Button variant="outline" size="sm" disabled={sendWanted || sent || view !== 'comic'} onClick={() => setSendWanted(true)}>
             Send the sample message
           </Button>
+          {member && (
+            <Button variant="outline" size="sm" disabled={noteWanted || !canFinish || view !== 'comic'} onClick={() => setNoteWanted(true)}>
+              Add a note while it works
+            </Button>
+          )}
           <Button variant="outline" size="sm" disabled={!canFinish} onClick={() => server.finish()}>
             Let the Director finish
           </Button>
@@ -293,10 +410,21 @@ function LiveTurnScene() {
           {heard.length ? `What an alert would hear: ${heard.join(' · ')}` : 'What an alert would hear: nothing yet'}
         </p>
       </header>
-      {view === 'comic' ? <StudioView server={server} sent={sentRef} sendWanted={sendWanted} onSent={() => setSent(true)} /> : <SettingsView />}
+      {view === 'comic' ? (
+        <StudioView
+          server={server}
+          asked={askedRef}
+          sendWanted={sendWanted}
+          noteWanted={noteWanted && canFinish}
+          addWanted={step === 'added' && canFinish}
+          onSent={() => setSent(true)}
+        />
+      ) : (
+        <SettingsView />
+      )}
     </main>
   );
-}
+};
 
 const scene: QaAppScene = { id: 'live-turn', title: 'Director turn: leave mid-turn and come back', Scene: LiveTurnScene };
 export default scene;

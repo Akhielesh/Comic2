@@ -442,7 +442,10 @@ describe('guard: every card type has a settle rule', () => {
       doc: { pages: base.pages.map((p, i) => (i === 0 ? { ...p, render: { ...p.render, status: 'rendering' as const } } : p)) }
     },
     translation: { card: { type: 'translation', id: 'k_tr', languages: ['te'] }, opts: { working: true } },
-    model_outage: { card: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never }, opts: { retrying: ['k_out'] } },
+    model_outage: {
+      card: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never, blockedAction: { type: 'render_cover' }, wait: { state: 'waiting', runAt: 5 } },
+      plain: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never, blockedAction: { type: 'render_cover' }, wait: { state: 'started', runAt: 5, at: 9 } }
+    },
     work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } },
     style_check: { card: { type: 'style_check', id: 'k_sc3', pageId: p1.id }, doc: { style: { ...base.style, pilot: { pageId: p1.id, verdict: 'miss', at: 5 } } } }
   };

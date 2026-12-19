@@ -472,7 +472,9 @@ const lastStateBytesLogged = new Map<string, number>();
 export const PROJECT_CARD_STATE_KEYS = ['studioVersion', 'studioPages', 'studioRendered', 'pipelineMode', 'shareSlug',
   'publicCover', 'publishedAt', 'isFeatured', 'step', 'overview', 'generationStatus', 'comments', 'coverImageId',
   'coverImageUrl', 'coverFit', 'coverTone', 'coverTemplateImageId', 'panels', 'styleVariants', 'scenes', 'script', 'layoutType', 'textLayout',
-  'styleCategory', 'styleAspectRatio', 'imageResolution', 'pricingConfig', 'characters', 'items', 'locations'] as const;
+  'styleCategory', 'styleAspectRatio', 'imageResolution', 'pricingConfig', 'characters', 'items', 'locations',
+  // dr-chatlink: a private v4 row's status for Chat (shared/comic/chatLink.ts): stage counts and keys only, a few dozen bytes.
+  'studioStatus'] as const;
 const PROJECT_CARD_STATE_SELECT = [
   ...PROJECT_CARD_STATE_KEYS.map((k) => `${k}:state->${k}`),
   'pageStudioPages:state->pageStudio->pages,pageStudioActivePageId:state->pageStudio->activePageId'

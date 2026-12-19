@@ -14,7 +14,7 @@
 
 import { newId, type Card, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type RankOptions } from '../../../../shared/comic/stylePresets.js';
-import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { firstComicOf, styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import { samplesLed } from '../../../../shared/comic/style/sampleSet.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import type { DirectorTurn } from '../tools.js';
@@ -87,7 +87,9 @@ function suggestPresetsTool(ctx: StudioContext, turn: DirectorTurn): DirectorToo
       if (ask) throw toolArgError(drawnLooksRedirect(ask));
       const doc = ctx.session.doc;
       const v = turn.voice;
-      const pictures = !!v && (v.young || v.voice === 'young' || v.voice === 'simple');
+      // A young or simple voice sees pictures, not names; so does a first comic (fn-coach: the free looks with their
+      // sample art, first-comic-coach.md), through the same ranker's withSampleArt filter.
+      const pictures = (!!v && (v.young || v.voice === 'young' || v.voice === 'simple')) || firstComicOf(ctx.caps);
       // The book this turn is for (a kids audience in the brief or the words, or a young creator): ranked by its
       // audience, as the draft's own look is (pickDefaultPreset), so both lead with the same kid looks.
       const audience = v ? turnBookShape(ctx, doc, v, turn.userText || '')?.audience : undefined;

@@ -94,6 +94,14 @@ describe('needsYouOf', () => {
     expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [done])] }))).toBeNull();
     const outage: Card = { type: 'model_outage', id: 'mo', modelId: 'm', options: [] };
     expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [outage])] }))).toEqual({ why: 'question', key: 'card:a1:mo' });
+    // dr-resume: a waiting (or started) "Wait and retry" waits on the model, not the person — even after they moved on,
+    // when the waiting card stays live; one that did not start asks again.
+    const withWait = (state: string): Card => ({ ...outage, blockedAction: { type: 'render_cover' }, wait: { state, runAt: 1 } }) as unknown as Card;
+    for (const state of ['waiting', 'started']) {
+      expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [withWait(state)])] })), state).toBeNull();
+      expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [withWait(state)]), msg('u2', 'user')] })), state).toBeNull();
+    }
+    expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [withWait('refused')])] }))).toEqual({ why: 'question', key: 'card:a1:mo' });
   });
 
   it('an unanswered draft offer waits on the person (the stage strip says "answer the Director"); an answered one does not', () => {

@@ -175,6 +175,15 @@ describe('keyboard, focus order and the phone drawer', () => {
     expect(names.filter((n) => ['Story', 'Cast', 'Style', 'Read'].includes(n ?? ''))).toEqual([]);
   });
 
+  it('inside a comic the Studio guide opens there instead of leaving for the tour (fn-coach)', () => {
+    const onGuide = vi.fn();
+    render(<ComicSidePanel place="comic" links={links({ activeView: undefined })} onMyComics={vi.fn()} onGuide={onGuide} comic={{ id: doc.id, title: doc.brief.title, facts: stageFacts(doc) }} />);
+    const goTo = within(panel()).getByRole('list', { name: 'Go to' });
+    expect(within(goTo).queryByRole('link', { name: 'Studio guide' })).toBeNull();
+    fireEvent.click(within(goTo).getByRole('button', { name: 'Studio guide' }));
+    expect(onGuide).toHaveBeenCalledTimes(1);
+  });
+
   it('arrow keys, Home and End move along the board’s parts without opening them; a click opens one', () => {
     const onSelect = vi.fn();
     comicPanel(onSelect);

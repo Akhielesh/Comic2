@@ -7,7 +7,8 @@
 // un-re-measured textareas; balloons inside the page and not colliding; the editor aside inside its
 // dialog; the phone board ≥ 45 % of the height; one <main>. Known failures live in allowlist.json.
 //
-// Composer (fx-composer), `@composer`: idle, queued, the error banner and the phone "Ask the Director" sheet with `clip`
+// Composer (fx-composer), `@composer`: idle, queued, the error banner and the phone "Ask the Director" sheet (opened from the
+// Director Dock since dr-dock) with `clip`
 // added, every composer control whole on screen (44 px on touch), and a mouse wheel reaching every option chip — on the
 // smoke viewports and smoke-320x568 (devices.ts smokeTags).
 //
@@ -41,6 +42,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, type QaHarness, type QaQuery } from './helpers/harness';
 import { deviceByName, type ComicDevice } from './devices';
 import { setSafeAreas } from './helpers/safeArea';
+import { closeKeyboard, openKeyboard } from './helpers/keyboard';
 import type { CheckId } from './helpers/allowlist';
 import { markConversationScroller, openComposerOptions, openMoreMenu, openQuality, openSettings, openSpend, closeTopLayer, scrollEditorTools } from './helpers/scenes';
 import { SHORT_PHONE_PX } from '../../components/comicstudio/conversation/composerFit';
@@ -390,15 +392,61 @@ test.describe('composer fits @smoke @composer', () => {
 
   test('the Ask the Director sheet (phones)', async ({ qa, page, device }) => {
     test.skip(device.kind !== 'phone', 'the Ask sheet is the phone board’s');
-    await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'pages' });
+    await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'pages' }, { keyboardStub: true });
     await qa.toBoard();
-    const ask = page.locator('[data-ask]').first();
-    await expect(ask, 'the phone board offers Ask the Director').toBeVisible();
+    // dr-dock: the Director Dock (above the tab bar, or at the foot of the rail held sideways) opens the sheet.
+    const ask = page.locator('[data-director-dock] button').first();
+    await expect(ask, 'the phone board offers the Director Dock').toBeVisible();
+    // Where a thumb finds it with nothing scrolled first: in portrait the 52 px row sits right on the tab bar; held
+    // sideways the pill sits whole inside the rail (which scrolls, with a hidden scrollbar, on a short phone).
+    const place = await page.evaluate(() => {
+      const box = (el: Element | null | undefined) => (el ? (({ top, bottom, left, right, height }) => ({ top, bottom, left, right, height }))(el.getBoundingClientRect()) : null);
+      const dock = document.querySelector('[data-director-dock]');
+      const kind = dock?.getAttribute('data-director-dock') ?? null;
+      const nav = kind === 'rail' ? dock?.closest('[data-rail]') : document.querySelector('[data-tabbar]');
+      return { kind, vw: window.innerWidth, vh: window.innerHeight, dock: box(dock), nav: box(nav) };
+    });
+    expect(place.dock, 'the dock has a box').not.toBeNull();
+    expect(place.kind, 'portrait gets the row, sideways the rail pill').toBe(device.layout === 'single-rail' ? 'rail' : 'bar');
+    if (place.dock) {
+      const d = place.dock;
+      expect.soft(d.top >= -0.5 && d.left >= -0.5 && d.bottom <= place.vh + 0.5 && d.right <= place.vw + 0.5, `the dock is whole on screen (${JSON.stringify(d)})`).toBe(true);
+      if (place.nav && place.kind === 'bar') {
+        expect.soft(Math.round(d.height), 'the dock row is 52 px').toBe(52);
+        expect.soft(Math.abs(d.bottom - place.nav.top), 'the dock row sits right on the tab bar').toBeLessThanOrEqual(1);
+      }
+      if (place.nav && place.kind === 'rail') expect.soft(d.top >= place.nav.top - 0.5 && d.bottom <= place.nav.bottom + 0.5, 'the rail pill is whole inside the rail, not scrolled out of it').toBe(true);
+    }
     await ask.click();
     await qa.settle(500);
     await expect(page.locator('[data-composer="sheet"] [data-composer-actions]')).toBeVisible();
     expect.soft(await composerProblems(page, '[data-composer="sheet"]', device.coarse), 'every control of the sheet’s composer is whole on screen (and 44 px on touch)').toEqual([]);
     await qa.check('studio', 'composer-ask-sheet', { checks: COMPOSER_CHECKS });
+    // Typing in the sheet: the keyboard comes up, the sheet takes the room left above it (the box and Send stay above
+    // the keys), and the portrait row hides as the tab bar does (the rail pill stays beside the keys, as the rail does).
+    const box = page.locator('[data-composer="sheet"] textarea').first();
+    await box.click();
+    const { visibleBottom } = await openKeyboard(page, device);
+    await qa.settle(250);
+    const typing = await page.evaluate(() => {
+      const sheet = document.querySelector('[data-sheet="bottom"]');
+      const ta = document.querySelector('[data-composer="sheet"] textarea');
+      const dock = document.querySelector('[data-director-dock]') as HTMLElement | null;
+      return {
+        kbOpen: document.documentElement.classList.contains('kb-open'),
+        detent: sheet?.getAttribute('data-detent') ?? null,
+        sheetTop: sheet ? sheet.getBoundingClientRect().top : null,
+        taBottom: ta ? ta.getBoundingClientRect().bottom : null,
+        dockShown: !!dock && getComputedStyle(dock).display !== 'none' && dock.getBoundingClientRect().height > 0
+      };
+    });
+    expect.soft(typing.kbOpen, 'html.kb-open while the keyboard is up').toBe(true);
+    if (typing.kbOpen) {
+      expect.soft(typing.taBottom ?? Infinity, 'the sheet’s box stays above the keyboard').toBeLessThanOrEqual(visibleBottom + 2);
+      expect.soft(typing.sheetTop ?? Infinity, `the ${typing.detent} sheet takes the room above the keyboard`).toBeLessThanOrEqual(80);
+      if (place.kind === 'bar') expect.soft(typing.dockShown, 'the dock row hides while the keyboard is up').toBe(false);
+    }
+    await closeKeyboard(page, device);
   });
 
   // ux-studio-chat-cards-viewport-breakpoints: the style tiles used `sm:grid-cols-3`, so the 768 px iPad's ~215 px card

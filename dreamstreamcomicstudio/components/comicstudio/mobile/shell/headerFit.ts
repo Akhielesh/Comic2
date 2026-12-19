@@ -1,13 +1,13 @@
 // The phone header's fit (comic-studio.md § Phone header): what gives way so the comic's name keeps its room.
 //
 // A phone header is the panel toggle, the comic's name (the breadcrumb's title field), then the controls: Share, the
-// wallet, the usage meter, History and the Handmade book where they show, Ask on the board, and ⋯. At 320–430 px they
-// cannot all sit beside a readable name, so the name keeps HEADER_TITLE_MIN_PX and the rest gives way in this order:
-//   1. Below ASK_ICON_ONLY_BELOW, Ask is its icon alone (its name, "Ask the Director", stays for screen readers). Below
-//      WALLET_IN_MENU_BELOW the wallet is in ⋯ already (the Spending row there is on every phone).
+// wallet, the usage meter, History and the Handmade book where they show, and ⋯. The Director is not among them: on a
+// phone it lives in the thumb zone, in the Director Dock above the tab bar (dr-dock; DirectorDock.tsx), so the header
+// is Back · Title · Share · ⋯ at heart. At 320–430 px they cannot all sit beside a readable name, so the name keeps
+// HEADER_TITLE_MIN_PX and the rest gives way in this order:
+//   1. Below WALLET_IN_MENU_BELOW the wallet is in ⋯ already (the Spending row there is on every phone).
 //   2. The wallet moves into ⋯.
 //   3. Share moves into ⋯ (a Share row; the sheet itself is unchanged).
-//   4. From ASK_ICON_ONLY_BELOW up, Ask drops its word last.
 // ⋯'s own grouped rows (KID-1's "How I talk") stay together: rows that move in go above them.
 // Widths are the controls' real sizes on touch (44 px targets, 6 px gaps; a figure or a word at 12.5 px), so the fit is
 // pure and needs no measuring pass: nothing jumps after the first paint.
@@ -16,8 +16,6 @@ import { createContext } from 'react';
 
 /** The comic's name never gets less than this on a phone header (6rem). */
 export const HEADER_TITLE_MIN_PX = 96;
-/** Below this width the phone board's Ask is icon-only. */
-export const ASK_ICON_ONLY_BELOW = 400;
 /** Below this width the wallet always lives in ⋯ (its Spending row), whatever else the header shows. */
 export const WALLET_IN_MENU_BELOW = 360;
 
@@ -25,8 +23,6 @@ const TARGET_PX = 44;
 const GAP_PX = 6;
 /** One character of a 12.5 px medium label, rounded up (tabular figures included). */
 const CHAR_PX = 7.5;
-/** Ask with its word: 14 px padding each side, the 16 px icon, a 6 px gap, the word, a 1 px border each side. */
-const askWithWord = (word: string) => Math.ceil(14 + 16 + 6 + word.length * CHAR_PX + 14 + 2);
 /** The key's balance pill where a phone header shows it (from 560 px). */
 const KEY_BALANCE_PX = 112;
 
@@ -47,12 +43,9 @@ export interface PhoneHeaderInput {
   handmade?: boolean;
   /** The own key's balance pill (phones from 560 px). */
   keyBalance?: boolean;
-  /** Ask on the board: its word ('Ask' or 'Replying'), or false where there is none. */
-  ask: 'Ask' | 'Replying' | false;
 }
 
 export interface PhoneHeaderFit {
-  askIconOnly: boolean;
   walletInMenu: boolean;
   shareInMenu: boolean;
   /** The room the name has once the controls are placed. */
@@ -74,7 +67,6 @@ export function phoneHeaderFit(input: PhoneHeaderInput): PhoneHeaderFit {
       input.history ? TARGET_PX : 0,
       input.handmade ? TARGET_PX : 0,
       input.keyBalance ? KEY_BALANCE_PX : 0,
-      input.ask ? (choice.askIconOnly ? TARGET_PX : askWithWord(input.ask)) : 0,
       TARGET_PX // ⋯
     ].filter((w) => w > 0);
     // Each control has a gap before it: the first one's is the gap after the name.
@@ -82,11 +74,9 @@ export function phoneHeaderFit(input: PhoneHeaderInput): PhoneHeaderFit {
   };
   const steps: Array<(c: Choice) => Choice> = [
     (c) => ({ ...c, walletInMenu: input.wallet !== false }),
-    (c) => ({ ...c, shareInMenu: input.share }),
-    (c) => ({ ...c, askIconOnly: !!input.ask })
+    (c) => ({ ...c, shareInMenu: input.share })
   ];
   let choice: Choice = {
-    askIconOnly: !!input.ask && input.width < ASK_ICON_ONLY_BELOW,
     walletInMenu: input.wallet !== false && input.width < WALLET_IN_MENU_BELOW,
     shareInMenu: false
   };

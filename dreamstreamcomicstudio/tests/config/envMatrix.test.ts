@@ -119,14 +119,21 @@ const wranglerVars = (): Record<string, string> => {
 describe('Comic Studio stages set in production vars (R00)', () => {
   const vars = wranglerVars();
 
-  it('COMIC_STEER is admins (P5-D3): an admin can steer a running turn, anyone else cannot', () => {
-    expect(LIVE_FLAG_DEFAULTS.steer).toBe('off');
-    expect(vars.COMIC_STEER).toBe('admins');
-    expect(liveCapsFromEnv(vars, true).liveAgent.steer).toBe(true);
-    expect(liveCapsFromEnv(vars, false).liveAgent.steer).toBe(false);
-    // The matrix row says so.
-    const row = text.split('\n').find((l) => l.startsWith('| `COMIC_STEER` |')) ?? '';
-    expect(row).toContain('**production: `admins`**');
+  it('the live agent is on for every creator (ag-queue): Up next, steering and the conflict guard are `all` in vars', () => {
+    // The code defaults stay as they were (an env without these lines keeps admins / off), so going back is one env line.
+    expect(LIVE_FLAG_DEFAULTS).toMatchObject({ queue: 'admins', steer: 'off', conflicts: 'admins' });
+    for (const name of ['COMIC_LIVE_QUEUE', 'COMIC_STEER', 'COMIC_CONFLICT_GUARD']) expect(vars[name], name).toBe('all');
+    // A creator who is not an admin gets all three, exactly as an admin does.
+    for (const admin of [false, true]) expect(liveCapsFromEnv(vars, admin).liveAgent).toEqual({ queue: true, steer: true, conflicts: true });
+    // The way back is an env change: admins again for the admin week, off for everyone.
+    expect(liveCapsFromEnv({ ...vars, COMIC_LIVE_QUEUE: 'admins', COMIC_STEER: 'admins', COMIC_CONFLICT_GUARD: 'admins' }, false).liveAgent).toEqual({ queue: false, steer: false, conflicts: false });
+    expect(liveCapsFromEnv({ ...vars, COMIC_STEER: 'off' }, true).liveAgent.steer).toBe(false);
+    // The matrix rows say so, with the way back.
+    for (const name of ['COMIC_LIVE_QUEUE', 'COMIC_STEER', 'COMIC_CONFLICT_GUARD']) {
+      const row = text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+      expect(row, name).toContain('**production: `all`**');
+      expect(row, name).toContain('Way back');
+    }
   });
 
   it('the truer-pages fixes are admins first: story fixes and the longer page check are set, scene chains are not', () => {
@@ -139,8 +146,8 @@ describe('Comic Studio stages set in production vars (R00)', () => {
     expect(rowOf('COMIC_RUN_CHAINS')).not.toContain('**production:');
   });
 
-  it('sets no other live-agent stage: the queue, conflicts, dialogue fast path and Pro editor follow their code defaults', () => {
-    for (const name of ['COMIC_LIVE_QUEUE', 'COMIC_CONFLICT_GUARD', 'COMIC_DIALOGUE_FAST', 'COMIC_PRO_EDITOR_V2']) expect(vars[name], name).toBeUndefined();
+  it('sets no other live-agent stage: the dialogue fast path and Pro editor follow their code defaults', () => {
+    for (const name of ['COMIC_DIALOGUE_FAST', 'COMIC_PRO_EDITOR_V2']) expect(vars[name], name).toBeUndefined();
     // SF-3: the recorded production value of the Pro editor flag is the code default, admins.
     expect(LIVE_FLAG_DEFAULTS.proEditorV2).toBe('admins');
     const row = text.split('\n').find((l) => l.startsWith('| `COMIC_PRO_EDITOR_V2` |')) ?? '';

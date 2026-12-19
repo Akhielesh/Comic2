@@ -64,6 +64,30 @@ import { CalendarAgenda } from './artifacts/CalendarAgenda';
 import { CalendarEventDraft } from './artifacts/CalendarEventDraft';
 import { EmailDraftCard } from './artifacts/EmailDraftCard';
 import { DeckDraftCard } from './artifacts/DeckDraftCard';
+import { ComicIdeaCard } from './artifacts/ComicIdeaCard';
+import { ComicStatusCard } from './artifacts/ComicStatusCard';
+import type { ComicIdeaArtifact, ComicStatusArtifact } from '../../apiTypes';
+
+// dr-chatlink demos (synthetic): "Make this a comic" and "How's my comic going?".
+const comicIdeaDemo: ComicIdeaArtifact = {
+  title: 'The Lantern Fox',
+  logline: 'A shy fox carries the last lantern across a frozen lake to bring the morning back to her village.',
+  format: 'Storybook',
+  pages: 8,
+  look: 'Ink wash, moonlit blues',
+  cast: [{ name: 'Wren', role: 'the fox who carries the lantern' }, { name: 'Old Moss', role: 'a heron who knows the ice' }]
+};
+const comicStatusDemo: ComicStatusArtifact = {
+  projectId: 'demo-comic',
+  title: 'The Lantern Fox',
+  logline: 'A shy fox carries the last lantern across a frozen lake.',
+  status: {
+    v: 1,
+    stage: { v: 1, stage: 'draw', done: ['story', 'style', 'plan'], pages: 8, planned: 8, drawn: 5, current: 5, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'review_estimate' },
+    needs: 'approval'
+  },
+  others: 3
+};
 import { GameCard } from './artifacts/GameCard';
 import { ModelPopularityCard } from '../models/ModelPopularityPanel';
 import type { ModelPopularity } from '../../services/modelPopularity';
@@ -1463,6 +1487,8 @@ const demoTurn = (over: Partial<ArtifactTurn>): ArtifactTurn => ({
 });
 
 export const GALLERY_DEMOS: GalleryDemo[] = [
+  { title: 'Comic idea from a chat (title · logline · format and look · cast · Open in Comic Studio fills in New comic)', type: 'comic_idea', category: 'World & media', node: <ComicIdeaCard data={comicIdeaDemo} /> },
+  { title: 'My comic status (cover · stage · pages drawn · what it waits on · Open)', type: 'comic_status', category: 'World & media', node: <ComicStatusCard data={comicStatusDemo} /> },
   { title: 'Model popularity ranking (What DreamStream users run · share bars · req/user counts)', category: 'Data & charts', node: <ModelPopularityCard data={modelPopularityDemo} /> },
   { title: 'Guided learning path (modules · tracked progress · practice prompts)', type: 'learning_path', category: 'Learning', node: <LearningPathCard data={learningPathDemo} /> },
   { title: 'Travel itinerary (day tabs · map · budget · live weather)', type: 'itinerary', category: 'World & media', node: <ItineraryCard data={itineraryDemo} /> },
@@ -1758,6 +1784,8 @@ const PinsShowcase = React.lazy(() => import('../comicstudio/layout/direct/PinGa
 const PoseShowcase = React.lazy(() => import('../comicstudio/layout/direct/PoseGallery'));
 /** Review my comic (dr-eye): the Director's notes card, wide and at 320 px (synthetic notes only). */
 const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
+// fn-coach: the first-comic coach (trail line, one-time tips) and the Studio guide inside the comic.
+const GuideShowcase = React.lazy(() => import('../comicstudio/guide/GuideGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -2019,6 +2047,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <WhenNear label="Show the review demos">
         <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the review showcase" />}>
           <ReviewShowcase />
+        </React.Suspense>
+      </WhenNear>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      The first-comic coach: one plain sentence for each step of a first comic under the header, with Skip; one-time tips at the first drawn page, the first balloon, the first Read and the first Share; and the Studio guide inside the comic.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the first-comic coach demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the first-comic coach showcase" />}>
+          <GuideShowcase />
         </React.Suspense>
       </WhenNear>
     </ShowcaseBoundary>

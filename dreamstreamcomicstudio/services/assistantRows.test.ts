@@ -104,3 +104,35 @@ describe('Chat’s DreamStream connector context', () => {
     expect(context.appSnapshot).toMatchObject({ totalProjects: 40 });
   });
 });
+
+// dr-chatlink: a private row's status mirror (shared/comic/chatLink.ts) reaches Chat as the stage key, the studio's own
+// status line and what waits; the server's allowlist keeps exactly those (enums, one short line), nothing else.
+describe('the status mirror in Chat’s rows', () => {
+  const stage = { v: 1, stage: 'draw', done: ['story', 'style', 'plan'], pages: 12, planned: 12, drawn: 6, current: 6, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'draw_rest' };
+  const withStatus = (needs: string | null) => v4({ studioStatus: { v: 1, stage, needs } });
+
+  it('a row with a status says where the comic stands and what waits', () => {
+    const row = toAssistantProjectSummary(withStatus('approval')) as Record<string, unknown>;
+    expect(row).toMatchObject({ kind: 'comic_studio', stage: 'draw', needs: 'approval', pagesPlanned: 12, pagesDrawn: 6 });
+    expect(String(row.status)).toMatch(/6 of 12 pages drawn/);
+  });
+
+  it('a malformed or missing status never guesses a stage', () => {
+    for (const bad of [undefined, { v: 1, stage: { ...stage, stage: 'publish' }, needs: null }, { v: 2 }]) {
+      const row = toAssistantProjectSummary(v4({ studioStatus: bad })) as Record<string, unknown>;
+      expect(row).not.toHaveProperty('stage');
+      expect(row).not.toHaveProperty('status');
+    }
+  });
+
+  it('the allowlist keeps the status keys and drops anything else a row might carry', () => {
+    const row = { ...toAssistantProjectSummary(withStatus('question')), script: 'SECRET SCRIPT', costUsd: 3, coverImageId: 'u/a/p.png', needs: 'question' };
+    const [kept] = sanitizeAssistantContext({ view: 'chat', allProjectsSummary: [row] }, { isAuthenticated: true }).allProjectsSummary as Record<string, unknown>[];
+    expect(kept).toMatchObject({ stage: 'draw', needs: 'question' });
+    const json = JSON.stringify(kept);
+    for (const word of ['SECRET', 'costUsd', 'u/a/p.png']) expect(json).not.toContain(word);
+    const [forged] = sanitizeAssistantContext({ view: 'chat', allProjectsSummary: [{ kind: 'comic_studio', title: 'x', stage: 'hack', needs: 'pay_now' }] }, { isAuthenticated: true }).allProjectsSummary as Record<string, unknown>[];
+    expect(forged).not.toHaveProperty('stage');
+    expect(forged).not.toHaveProperty('needs');
+  });
+});

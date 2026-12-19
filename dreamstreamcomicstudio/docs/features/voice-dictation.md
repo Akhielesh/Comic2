@@ -288,7 +288,12 @@ same-origin documents only, still denied to embedded third-party frames.
   a tap on the mic does (ignored while one runs) and moves the focus to the mic, the take's Done ("Finish
   dictation"), since the caller's control may close. Chat's "Tap to talk" sheet (a voice entry,
   `chat-models-voice.md`) calls it inside its own tap, since the browser opens the microphone only from a gesture.
-  Nothing focuses the mic on its own any more (the old `focusOnEntry` prop is gone).
+  Nothing focuses the mic on its own any more (the old `focusOnEntry` prop is gone). `start()` says whether a take
+  started: it refuses while one runs, while the mic is disabled (the box takes no words) and where there is no voice
+  input. The control is registered in a layout effect, so a caller that mounts the mic inside a `flushSync` can start
+  it in the same gesture: the phone's Director Dock (press, hold, let go) opens its ask sheet and starts the sheet
+  box's mic inside the release, through `StudioComposerHandle.dictate()` (`director-dock.md` § 3). The words land in
+  that box and wait; only Send, or Done with "Send when I tap Done" on, sends them.
 - **Where it can show at all:** `services/dictation/support.ts` (`dictationSupported`, no imports) says whether the
   browser has the microphone and Web Audio APIs; the landing asks it before offering "Talk by voice".
 - **Error:** one calm sentence and one action (Try again · Type instead), a Dismiss, and the technical detail (the

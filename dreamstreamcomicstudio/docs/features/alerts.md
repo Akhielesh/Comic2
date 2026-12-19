@@ -61,7 +61,8 @@ Every alert is a fixed phrase plus the person's own comic or chat title (folded 
 with "…"; "Your comic" / "Your chat" when untitled). No model-written text reaches an alert, so no price, no "$", no
 usage share and no credit word can either, for any user (`services/alerts/copy.test.ts` runs every kind through the
 price patterns of `tests/config/priceDetect.ts`). The only action is Open, which only navigates. The phrases live in
-`services/alerts/copy.ts`; the QA scene shows every one.
+`services/alerts/copy.ts`; the five "Needs you" titles come from `shared/comic/needsWords.ts`, the same words Chat's comic
+status uses (universal-assistant.md § Chat and Comic Studio as one). The QA scene shows every one.
 
 ## The two chimes
 

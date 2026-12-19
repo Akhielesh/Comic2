@@ -74,9 +74,10 @@ the list-price value, the headroom left in each allowance and the month-end proj
   reuse point, `signedLinkReuseMs`), so it never costs a request for the same link.
   A resync that fails stops instead of retrying in a loop. `tests/config/sleepabilityGuard.test.ts`
   fails on a new timer chain under `components/` or `services/` that reaches `/api` (a timer that
-  re-arms itself, or a React effect whose timer's own answer runs it again); the chains that remain
-  (admin consoles, the outage-only model status, idle-silent telemetry, and one-shot follow-ups
-  such as the studio's resync) are pinned there with their reasons and only shrink. Chat's live
+  re-arms itself, or a React effect whose timer's own answer runs it again); its allowlist is
+  empty since dr-resume (2026-12): the outage status reads on a return and on Check now, a "Wait
+  and retry" starts on the next request for the comic, the admin and ventures consoles read on a
+  return and on Refresh, and telemetry flushes only what a capture queued. Chat's live
   monitors and dashboards, Settings → Tools and the platform balances read on Refresh or a return
   instead (§2.0a), so they hold no pin.
 - **Verify:** Cloudflare dashboard → Workers & Pages → Containers → `dreamstream-api-backend`
@@ -333,3 +334,4 @@ Then run this once a month (or when a bill looks off):
 | 2026-11-12 | S2a (CHAT-0): §1 gains the chat sync row. A Chat Studio mount reads a key manifest and fetches only changed bodies (about 10 KB when nothing changed, from 6.3 MB for the heaviest account); one upload per chat in flight, newest only. |
 | 2026-11-26 | fx-ops: chat monitors, dashboards, Settings → Tools and platform balances read on Refresh or a return, never on a clock; lifecycle email drains on requests and boot (no 60 s RPC), and `email_lifecycle_wake.sql` stops the database wake after three wakes that changed nothing. §2.0a added; §6 gains the artwork archive's retention. |
 | 2026-11-26 | fx-sleep: an open Comic Studio tab no longer calls `/api` on a timer (the 45-60 s revision read and the ~4.5 min private-art re-sign are gone); work elsewhere arrives by an attach stream the server closes on settle; the sleepability guard pins the remaining browser timers to `/api`. §2.0 gains "The browser too". |
+| 2026-12-18 | dr-resume: no browser timer reaches `/api` any more. An outage re-reads the model status on a return and on Check now (not every 60 s); "Wait and retry" lives on the outage card and the next request for the comic starts it; the admin and ventures consoles read on a return and on Refresh; telemetry has no interval. The sleepability guard's allowlist is empty. |

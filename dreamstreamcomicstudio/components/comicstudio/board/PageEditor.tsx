@@ -145,6 +145,7 @@ import { holdsOverlaysOn, useLetteringSelection } from '../lettering/useLetterin
 import { addLineAtOps, deleteLinesOps, duplicateLineOps, fixSafeAreaOps, lockOps, outlineFractions, pinKeepingSizeOps, presetOps, resetPositionOps, tidyOps, zOrderOps } from '../lettering/styleOps';
 import { duplicateCopyOptions } from '../editor/inspector/proSwitch';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { useEditorCoachTip } from '../guide/editorTip';
 import { TouchCanvas, useZoom } from '../mobile/touch/TouchCanvas';
 import { useGestureArbiter } from '../mobile/touch/GestureArbiter';
 import { useFingerUndoOn } from '../mobile/touch/useFingerUndoOn';
@@ -913,8 +914,13 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const [inspectorBounds, setInspectorBounds] = useState<Rect | null>(null);
   const ff = useFormFactor();
   // The one-time hint (touch): remembered per account once dismissed (fx-editor; storage access in try/catch).
-  const [coach, setCoach] = useState(() => ff.coarse && !coachDismissed(account));
-  useEffect(() => setCoach(ff.coarse && !coachDismissed(account)), [account, ff.coarse]);
+  const [touchHint, setTouchHint] = useState(() => ff.coarse && !coachDismissed(account));
+  useEffect(() => setTouchHint(ff.coarse && !coachDismissed(account)), [account, ff.coarse]);
+  // The first-comic coach's balloon tip (fn-coach, guide/editorTip.ts): this editor covers the studio's coach row, so the
+  // tip shows here, in the same one-time hint slot, at the editor's layer. Where the touch hint is still up it already
+  // says how balloons move, so that one shows and its Got it settles both.
+  const coachTip = useEditorCoachTip();
+  const coach = touchHint || !!coachTip;
   const { busyKey, fire } = useClickGuard(2500);
   const byok = studio.caps ? !!studio.caps.byok : byokFromDoc(doc);
   const cost = useEditorCost(byok);
@@ -2052,10 +2058,15 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // keep it at the top of the sheet (their stage is short). Dismissed once per account (coachKeyFor).
   const coachInSide = layout.kind === 'phone-landscape' && tools.side;
   const dismissCoach = () => {
-    setCoach(false);
-    writeFlag(coachKeyFor(account), '1');
+    if (touchHint) {
+      setTouchHint(false);
+      writeFlag(coachKeyFor(account), '1');
+    }
+    coachTip?.dismiss();
   };
-  const COACH_TEXT = 'Tap a balloon to select, drag to move, pinch to zoom, long-press for more.';
+  const COACH_TEXT = touchHint || !coachTip ? 'Tap a balloon to select, drag to move, pinch to zoom, long-press for more.' : coachTip.text;
+  // The coach's tip is said as it comes (the studio row's live region is under this dialog, where a reader cannot reach).
+  const coachRole = coachTip && !touchHint ? 'status' : undefined;
   const gotIt = (
     <button
       type="button"
@@ -2069,8 +2080,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   );
   // Landscape phones: at the top of the open side sheet.
   const coachEl = (
-    <div data-testid="editor-coach" className={cx('flex min-w-0 basis-full items-center gap-2 border border-[var(--ds-hairline)] px-2.5 py-1.5', RADIUS_PANEL, ACCENT_SOFT_BG)}>
-      <p className="min-w-0 flex-1 text-[12px] leading-snug text-[var(--ds-ink)]">{COACH_TEXT}</p>
+    <div data-testid="editor-coach" data-coach-tip={coachTip?.id} className={cx('flex min-w-0 basis-full items-center gap-2 border border-[var(--ds-hairline)] px-2.5 py-1.5', RADIUS_PANEL, ACCENT_SOFT_BG)}>
+      <p role={coachRole} className="min-w-0 flex-1 text-[12px] leading-snug text-[var(--ds-ink)]">{COACH_TEXT}</p>
       {gotIt}
     </div>
   );
@@ -2148,8 +2159,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             <span className="min-w-0 truncate py-1">{canvasModeHint}</span>
           </p>
         ) : (
-          <div data-testid="editor-coach" className={cx(HINT_PILL, 'pr-1')}>
-            <p className="line-clamp-2 min-w-0 flex-1 py-1 text-[12px] leading-snug text-[var(--ds-ink)] sm:line-clamp-1">{COACH_TEXT}</p>
+          <div data-testid="editor-coach" data-coach-tip={coachTip?.id} className={cx(HINT_PILL, 'pr-1')}>
+            <p role={coachRole} className="line-clamp-2 min-w-0 flex-1 py-1 text-[12px] leading-snug text-[var(--ds-ink)] sm:line-clamp-1">{COACH_TEXT}</p>
             {gotIt}
           </div>
         )}

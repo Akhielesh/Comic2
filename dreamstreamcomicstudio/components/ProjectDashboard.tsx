@@ -36,6 +36,8 @@ import type { PreparedImage } from './comicstudio/refs/downscale';
 import { Segmented } from './ds/Segmented';
 import { useFormFactor } from './comicstudio/mobile/useFormFactor';
 import { useComicIdeaDraft } from './comicstudio/comicIdeaDraft';
+import { SavedDefaultsLine } from './comicstudio/creatorDefaults';
+import { youngCreatorOf } from '../shared/comic/capabilities';
 import { ContinueCard } from './comicstudio/home/ContinueCard';
 import { OwnKeyLimitLine } from './comicstudio/home/OwnKeyLimitLine';
 import { MyComicCard, MyComicCardPlaceholder, type MyComicCardActions } from './comicstudio/home/MyComicCard';
@@ -941,6 +943,8 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         <Segmented label="How to start" size="sm" value={simpleStart.on ? 'simple' : 'full'} onChange={(v) => simpleStart.setOn(v === 'simple')} disabled={!!createPending}
           options={[{ value: 'simple', label: 'Simple' }, { value: 'full', label: 'Full' }]} />
       </div>}
+      {/* dr-chatlink: what the next comic starts with, when the person saved defaults (never for a young creator). */}
+      {!simpleStart.pending && <SavedDefaultsLine accountId={accountId} young={youngCreatorOf(simpleStart.caps ?? undefined)} />}
       {simpleStart.pending ? <NewComicStartHold />
       : simpleStart.on ? <SimpleStart idea={draft.idea} onIdea={draft.setIdea} pending={!!createPending} error={createError} onMake={(make) => void startSimple(make)}
         ways={{ onDraft: () => void startIdea('director'), onStart: () => void startIdea(), onStartBlank: () => void startIdea('blank'), onClassic: () => setClassicForm(true),

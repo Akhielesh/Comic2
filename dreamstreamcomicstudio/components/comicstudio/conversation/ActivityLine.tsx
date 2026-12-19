@@ -18,6 +18,8 @@
 // (the plan's card then offers Resume). While a Director turn is in flight the line offers no Stop: the composer's Stop
 // is the turn's, and it leaves the plan running. One status line, never a second one.
 //
+// One rule for the words (dr-dock): activityLineLabel is what this line and the phone's Director Dock both say.
+//
 // The turn's own line (work-receipts.md): while the reply is on its way and the conversation shows it in view
 // (ConversationPane's DirectorProgress: "Updating the cast…", else "Thinking…"), this line leaves the turn's steps to it and
 // shows only other work beside the turn (a plan's run, renders landing, a job's step), else nothing: the same words are
@@ -195,31 +197,41 @@ export interface ActivityLineProps {
   turnInView?: boolean;
 }
 
-export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, onView, viewLabel = 'View the pages', turnInView = false }) => {
-  const [open, setOpen] = useState(false);
+/** The controller facts the live line reads (ActivityLine and the phone's Director Dock). */
+export type LiveLineSource = Pick<ComicStudioController, 'activity' | 'busy' | 'attachOnly' | 'renderingTotal' | 'doc' | 'messageBusy' | 'cancelling'>;
+
+/** What the live line says right now: its words, the activity they came from, and the run it belongs to. */
+export interface LiveLine {
+  label: string;
+  /** The line's own activity (the newest, or the running plan row's). */
+  latest?: ActivityItem;
+  /** The live activities the line shows (without the turn's own steps while its line is in view). */
+  active: ActivityItem[];
+  plan: WorkPlan | null;
+  /** Renders landing with no stream of this tab's own. */
+  detached: boolean;
+  /** A Stop now would pause the running plan (no Director turn in flight). */
+  pausing: boolean;
+}
+
+/**
+ * The live line's words, one rule for the chat's ActivityLine and the phone's Director Dock (dr-dock), so the two never
+ * say different things. Null while nothing is under way (or, with `turnInView`, while the turn's own line in the
+ * conversation says it all).
+ */
+export const activityLineLabel = (studio: LiveLineSource, opts: { turnInView?: boolean } = {}): LiveLine | null => {
   const all = activeActivities(studio.activity);
+  const turnInView = !!opts.turnInView;
   // The turn's steps, while its own line shows them in the conversation, are not repeated here.
   const active = turnInView ? all.filter((a) => a.source !== 'director') : all;
   // Renders landing with no stream of this tab's own: none at all, or only an attach hearing work started elsewhere
   // (a reload mid-render, another tab). Their start lines went out before the attach joined, so the doc's count speaks.
   const detached = (!studio.busy || !!studio.attachOnly) && studio.renderingTotal > 0;
   const plan = runningPlanOf(studio.doc);
-  const visible = all.length > 0 || studio.busy || detached || !!plan;
-  const savedUsd = studio.doc?.spend.savedUsd;
-  const fmt = useCostFormat(studio);
-  const ff = useFormFactor();
-  const phone = ff.layout === 'single' || ff.layout === 'single-rail';
-
-  // Baseline of "saved by software" while idle; the delta during a run is what this run saved.
-  const baseline = useRef<number | undefined>(savedUsd);
-  useEffect(() => {
-    if (!visible) baseline.current = savedUsd ?? 0;
-  }, [visible, savedUsd]);
-
+  const visible = all.length > 0 || !!studio.busy || detached || !!plan;
   if (!visible) return null;
   // Nothing beside the turn: its own line says it all (a Stop winding down still says so here).
   if (turnInView && !plan && !detached && !active.length && !studio.cancelling) return null;
-
   // The line's own activity: the newest one, or while a plan runs the newest that is its running row's (the rest,
   // a Director edit beside the run included, stay behind "+N").
   const latest = plan ? planActivityOf(plan, active) : active[active.length - 1];
@@ -239,6 +251,27 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
           : studio.messageBusy
             ? 'Thinking…'
             : 'Working…';
+  return { label, latest, active, plan, detached, pausing };
+};
+
+export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, onView, viewLabel = 'View the pages', turnInView = false }) => {
+  const [open, setOpen] = useState(false);
+  const line = activityLineLabel(studio, { turnInView });
+  // Something is under way at all (the turn's own line in view or not): the savings baseline holds while it is.
+  const visible = !!(turnInView ? activityLineLabel(studio) : line);
+  const savedUsd = studio.doc?.spend.savedUsd;
+  const fmt = useCostFormat(studio);
+  const ff = useFormFactor();
+  const phone = ff.layout === 'single' || ff.layout === 'single-rail';
+
+  // Baseline of "saved by software" while idle; the delta during a run is what this run saved.
+  const baseline = useRef<number | undefined>(savedUsd);
+  useEffect(() => {
+    if (!visible) baseline.current = savedUsd ?? 0;
+  }, [visible, savedUsd]);
+
+  if (!line) return null;
+  const { label, latest, active, plan, detached, pausing } = line;
   const rest = active.filter((a) => a !== latest);
   const others = rest.length;
   // A running plan can be paused whenever no Director turn is in flight (its run is this tab's action stream, or one

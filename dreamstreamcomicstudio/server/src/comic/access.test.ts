@@ -8,6 +8,7 @@ import {
   __resetAccessCacheForTests,
   CEILING_ON_LOOKUP_FAILURE,
   checkQualityAccess,
+  forgetFirstComic,
   PAID_PLAN_TIERS,
   PRO_QUALITY_DENIED_MESSAGE,
   PRO_QUALITY_USAGE_MESSAGE,
@@ -131,6 +132,61 @@ describe('studioCapsFor', () => {
     expect(failed.ratingCeiling).toBe('PG');
     expect(failed.youngCreator).toBeUndefined();
     warn.mockRestore();
+  });
+
+  it('marks a first comic when the person has no comic but the one asking (first-comic-coach.md)', async () => {
+    const comics: Record<string, string[]> = { f0: [], f1: ['p1'], f2: ['p1', 'p2'] };
+    const comicIdsFor = vi.fn(async (userId: string) => comics[userId] ?? ['x1', 'x2']);
+    const caps = (user: string, projectId?: string, more: Partial<Parameters<typeof studioCapsFor>[2]> = {}) =>
+      studioCapsFor(req(user), { byok: false, ...(projectId ? { projectId } : {}) }, deps({ comicIdsFor, ...more }));
+    // None yet (New comic, before it exists): a first comic.
+    expect((await caps('f0')).firstComic).toBe(true);
+    // Their only comic, open: a first comic.
+    expect((await caps('f1', 'p1')).firstComic).toBe(true);
+    // Their second comic: its first is another comic, so it is not, whichever of the two is asking or being made.
+    expect((await caps('f1', 'p9')).firstComic).toBeUndefined();
+    expect((await caps('f2', 'p1')).firstComic).toBeUndefined();
+    expect((await caps('f2', 'p2')).firstComic).toBeUndefined();
+    // With a comic and none asking (GET /caps before New comic): the next one is not a first.
+    expect((await caps('f1')).firstComic).toBeUndefined();
+    // Read once a minute per person, not on every turn.
+    expect(comicIdsFor.mock.calls.filter(([id]) => id === 'f1')).toHaveLength(1);
+    // A failed read never makes anyone a first-time creator, and nobody signed in is never read.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect((await caps('f3', 'p1', { comicIdsFor: async () => { throw new Error('db down'); } })).firstComic).toBeUndefined();
+    warn.mockRestore();
+    const anon = vi.fn(async () => []);
+    expect((await studioCapsFor(req(), { byok: false }, deps({ comicIdsFor: anon }))).firstComic).toBeUndefined();
+    expect(anon).not.toHaveBeenCalled();
+    // No service key (tests, a bare server): the answer is unknown, so no coach.
+    expect((await studioCapsFor(req('f4'), { byok: false, projectId: 'p1' }, deps())).firstComic).toBeUndefined();
+    expect((await studioCapsFor(req('f5'), { byok: false, projectId: 'p1' }, deps({ comicIdsFor: async () => null }))).firstComic).toBeUndefined();
+  });
+
+  it('reads the comics again once a comic is made, so a second comic never keeps a first comic’s cached answer', async () => {
+    const rows: string[] = [];
+    const comicIdsFor = vi.fn(async () => [...rows]);
+    const caps = (projectId?: string) => studioCapsFor(req('m1'), { byok: false, ...(projectId ? { projectId } : {}) }, deps({ comicIdsFor }));
+    // The first comic: read before its row exists (the create route's caps), then open.
+    expect((await caps('a')).firstComic).toBe(true);
+    rows.push('a');
+    expect((await caps('a')).firstComic).toBe(true);
+    // A second comic is made inside the minute: the cache still says [] until the create route forgets it.
+    forgetFirstComic('m1');
+    expect((await caps('b')).firstComic).toBeUndefined();
+    rows.push('b');
+    forgetFirstComic('m1');
+    expect((await caps('b')).firstComic).toBeUndefined();
+    expect(comicIdsFor).toHaveBeenCalledTimes(3);
+  });
+
+  it('turns the coach off from COMIC_COACH without reading the comics (off: no one; admins: admins only)', async () => {
+    const comicIdsFor = vi.fn(async () => []);
+    expect((await studioCapsFor(req('c1'), { byok: false }, deps({ comicIdsFor, env: { COMIC_COACH: 'off' } }))).firstComic).toBeUndefined();
+    expect(comicIdsFor).not.toHaveBeenCalled();
+    expect((await studioCapsFor(req('c2'), { byok: false }, deps({ comicIdsFor, env: { COMIC_COACH: 'admins' } }))).firstComic).toBeUndefined();
+    expect((await studioCapsFor(req('c3'), { byok: false }, deps({ comicIdsFor, env: { COMIC_COACH: 'admins' }, isAdminFor: async () => true }))).firstComic).toBe(true);
+    expect((await studioCapsFor(req('c4'), { byok: false }, deps({ comicIdsFor, env: {} }))).firstComic).toBe(true);
   });
 
   it('turns the voices on from COMIC_SIMPLE (unset: everyone; off: no one; admins: admins only)', async () => {

@@ -79,9 +79,13 @@
     "RATE_LIMIT_IMAGE_MAX_REQUESTS": "40",
     "RATE_LIMIT_VISION_MAX_REQUESTS": "120",
     "RATE_LIMIT_SYSTEM_MAX_REQUESTS": "240",
-    // Comic Studio rollout stages (off | admins | all; docs/infrastructure/ENV_MATRIX.md). Steering: an admin's
-    // "Send now" goes into the running director turn (about half a cent a note). Back to "off" = this line + deploy.
-    "COMIC_STEER": "admins",
+    // Comic Studio rollout stages (off | admins | all; docs/infrastructure/ENV_MATRIX.md). Keep talking while it works,
+    // for every creator (the admins stage has been live): Up next while the Director works (COMIC_LIVE_QUEUE), "Add to this"
+    // into the running turn (COMIC_STEER, the capped safety screen per note, about half a cent) and the conflict card
+    // (COMIC_CONFLICT_GUARD). Back to "admins" (or "off") = these lines + deploy.
+    "COMIC_LIVE_QUEUE": "all",
+    "COMIC_STEER": "all",
+    "COMIC_CONFLICT_GUARD": "all",
     // Truer comic pages, admins first: no fixed smile and exact colour names in what a page is told to draw
     // (COMIC_STORY_FIXES), and the longer page check, about a tenth of a cent a page (COMIC_QC_V2). Scene chains
     // (COMIC_RUN_CHAINS) stay unset. Back to "off" = these lines + deploy.

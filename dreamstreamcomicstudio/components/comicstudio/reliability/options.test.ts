@@ -102,7 +102,7 @@ describe('bannerOptions', () => {
 describe('copy', () => {
   const dollars = { governed: false, exact: (u: number) => `$${u.toFixed(2)}`, approx: (u: number) => `≈ $${u.toFixed(2)}`, badge: String, spoken: String, saved: String };
   it('option labels carry the price and the consistency cost', () => {
-    expect(optionText({ kind: 'wait_and_retry', etaHint: 'about 2 min' }, dollars)).toEqual({ label: 'Wait and retry automatically', price: 'Free', detail: 'checks again in about 2 min' });
+    expect(optionText({ kind: 'wait_and_retry', etaHint: 'about 2 min' }, dollars)).toEqual({ label: 'Wait and retry automatically', price: 'Free', detail: 'starts once it is back, even if you close this page' });
     expect(
       optionText({ kind: 'switch_model', modelId: 'x', nickname: 'X', usdPerImage: 0.17, consistency: 'different', redrawCount: 1, redrawUsd: 0.2 }, dollars)
     ).toEqual({ label: 'Try X instead', price: '≈ $0.17 per image', detail: 'a different look · redraw 1 drawn image ≈ $0.20 to keep the book consistent' });

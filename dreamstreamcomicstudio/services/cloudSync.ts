@@ -57,7 +57,7 @@ import { getChatMemory, setChatMemory, isChatMemoryConnected, markChatMemoryConn
 import { listCustomAgents, replaceCustomAgents, parseMemoryItems, formatMemoryItems } from './chatAgents';
 import type { CustomAgentDef } from '../apiTypes';
 import { isLocalOwner } from './localOwner';
-import { loadComicVoicePrefs, normalizeComicVoicePrefs, replaceComicVoicePrefs, type ComicVoicePrefs } from './comicVoicePrefs';
+import { loadComicVoicePrefs, mergeComicVoicePrefs, replaceComicVoicePrefs, type ComicVoicePrefs } from './comicVoicePrefs';
 
 interface CloudSnapshot {
   version: 1 | 2;
@@ -314,8 +314,8 @@ export const reconcileOnLogin = async (userId: string): Promise<LoginSyncOutcome
       },
       // Cloud wins per-provider; local explicit choices not yet synced fill the gaps.
       sourceGovernance: { ...local.sourceGovernance, ...cloud.sourceGovernance },
-      // The account's copy wins field by field; a field only this device has fills the gap.
-      studios: { comic: { ...normalizeComicVoicePrefs(local.studios?.comic), ...normalizeComicVoicePrefs(cloud.studios?.comic) } },
+      // The account's copy wins field by field; a field only this device has fills the gap (the coach's seen tips join).
+      studios: { comic: mergeComicVoicePrefs(local.studios?.comic, cloud.studios?.comic) },
     };
 
     applySnapshot(merged, userId);

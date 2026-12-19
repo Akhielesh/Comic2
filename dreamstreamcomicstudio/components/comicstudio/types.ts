@@ -14,7 +14,7 @@ import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { AttachmentTarget, StudioFocus } from '../../shared/comic/events';
 import type { StudioCaps, StudioMode } from '../../shared/comic/capabilities';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
-import type { QueuedNote, QueueHold } from './messageQueue';
+import type { QueueEventHold, QueuedNote, QueueHold } from './messageQueue';
 
 export type { StudioTab };
 /** Alias kept for existing imports (contract §1: `BoardTab = StudioTab`). */
@@ -54,16 +54,6 @@ export interface StudioActOutcome extends StreamOutcome {
    * action and from servers that don't send it.
    */
   beforeVersionId?: string;
-}
-
-/** How `act` sends an action (its optional second argument). */
-export interface ActOptions {
-  /**
-   * When the person confirmed this action (Date.now() then), for an action sent later than that: a "wait and retry"
-   * re-sent once the model is back. The request says how long ago (StreamRequest.confirmedAgoMs), and what the action
-   * posts never closes a question the Director asked since.
-   */
-  confirmedAt?: number;
 }
 
 export interface ActivityItem {
@@ -266,7 +256,7 @@ export interface StudioController {
    * action's StudioActOutcome (`ok`, `aborted`, `gated`, …) so card sequences can stop on a refusal or an
    * open gate; `void` stays allowed for test fakes and older controllers (read it with `actOutcomeOf`).
    */
-  act(action: StudioAction, opts?: ActOptions): Promise<StudioActOutcome | void>;
+  act(action: StudioAction): Promise<StudioActOutcome | void>;
   /** Instant local+server content edit (dialogue text, names, settings). Undo defaults to true for user edits. */
   patch(ops: DocOp[], opts?: PatchOptions): Promise<void>;
   /** Resolves once every edit queued so far is saved (or refused), sending the queue now. Optional for test fakes. */
@@ -353,6 +343,12 @@ export interface StudioController {
   queueRetriesLeft?: boolean;
   /** "Send now" adds a text note to the director's running step (steering on and wired) instead of stopping it. */
   queueSteers?: boolean;
+  /**
+   * The device says it is offline (ag-queue; components/ds/useOnline.ts reason 'offline', never a sleeping server): Up
+   * next waits for the network and Send now only puts a note first. Read with messageQueue.sendNowAction for the
+   * button's words, the same rule useStudio.sendNow follows.
+   */
+  queueOffline?: boolean;
   /** The server's turn lock is (or may be) held — a director turn, or a plan_pages run: a message now goes to Up next. */
   turnLocked?: boolean;
   /** Replace a queued note's text (an empty edit changes nothing). */
@@ -362,6 +358,11 @@ export interface StudioController {
   /** Move a queued note to a position (drag and drop). */
   moveQueuedTo?(id: string, index: number): void;
   removeQueued?(id: string): void;
+  /**
+   * Undo a removal (ag-queue): put the note back at `index`. `held` is the Stop or reload hold Up next had when the note
+   * left, so an Undo of its last note never sends what the person held.
+   */
+  restoreQueued?(note: QueuedNote, index: number, held?: QueueEventHold | null): void;
   /** Remove every queued note. */
   clearQueue?(): void;
   /** "Send anyway" / "Send" / "Try again": lift the hold; the queue drains as soon as the turn is free. */

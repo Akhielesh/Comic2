@@ -13,6 +13,7 @@
 // (codes and ids only — never user text, file names or secrets), so "it still fails"
 // reports can be checked against the server log.
 
+import { rememberComicDefaults, savedComicDefaults, type CreatorPrefDeps } from '../comic/creatorPrefs.js';
 import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { storyboardBlock } from '../../../shared/comic/handmade/planBlock.js';
@@ -74,7 +75,7 @@ import { refreshOfferedBook } from '../comic/workPlan.js';
 import { bookChangeAbout, logPickedChange, pickedWhileBookOffered } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
 import { consumeAllowanceNotices } from '../services/usageEnforcer.js';
-import { checkQualityAccess, studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
+import { checkQualityAccess, forgetFirstComic, studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
 import { searchComicResearch } from '../comic/research.js';
 import { translateComicLineWithSarvam } from '../comic/i18n/sarvam.js';
 import { createSupabaseAssetStore, isOwnedAssetPath } from '../comic/assets.js';
@@ -105,6 +106,7 @@ import {
 import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
+import { hasWaitingOutage, tryOutageWaits, waitingCards } from '../comic/outageWait.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
@@ -259,6 +261,18 @@ function stopSessionWork(session: StudioSession): 'turn' | 'drawing' {
   return 'drawing';
 }
 
+/**
+ * The usage notices (30/70/90% of an allowance) this request's spends raised, drained and committed as one assistant
+ * message carrying `runAt` (Msg.runAt: when the work was asked for, so it never moves the chat past a question asked
+ * since). Never an empty bubble (G7): no text, no message.
+ */
+function commitAllowanceNotices(req: Request, session: StudioSession, runAt: number): void {
+  const notices = consumeAllowanceNotices(req);
+  if (!notices.length) return;
+  const text = notices.map((n) => String(n.message || '').trim()).filter(Boolean).join(' ');
+  if (text) session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text, at: Date.now(), runAt } }]);
+}
+
 // ── Dependencies ─────────────────────────────────────────────────────────────
 
 /** The safety seams the routes call (P1-SAFETY). Injectable for tests. */
@@ -269,6 +283,8 @@ export interface RouteSafetyDeps {
 }
 
 export interface ComicRouterDeps {
+  /** dr-chatlink: the creator-preferences store (tests pass fakes); default: user_memories. */
+  creatorPrefs?: CreatorPrefDeps;
   store?: DocStore;
   assets?: AssetStore;
   /** Per-request overrides for the context (keys, llm, images, billing). */
@@ -1245,11 +1261,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   };
 
   const usageFor = deps.usageFor ?? (deps.capsDeps ? undefined : defaultUsageFor);
-  /** Plan, key, role, ceiling and the server flags: everything but the usage read. */
-  const baseCapsFor = async (req: Request, byok: boolean): Promise<StudioCaps> => {
+  /**
+   * Plan, key, role, ceiling and the server flags: everything but the usage read. `projectId` is the comic asking (by
+   * default the route's own :id, every studio route's comic; the create route names the one it makes): the first-comic
+   * coach's cap is about that comic (access.ts firstComicFor).
+   */
+  const baseCapsFor = async (req: Request, byok: boolean, projectId?: string): Promise<StudioCaps> => {
     let caps: StudioCaps;
+    const comic = projectId ?? (typeof req.params?.id === 'string' && req.params.id ? req.params.id : undefined);
     try {
-      caps = await studioCapsFor(req, { byok }, deps.capsDeps);
+      caps = await studioCapsFor(req, { byok, ...(comic ? { projectId: comic } : {}) }, deps.capsDeps);
     } catch (err) {
       // studioCapsFor never throws by design; this is the belt to its braces.
       logger.warn('comic_caps_failed', { userId: req.user?.id, message: (err as Error)?.message });
@@ -1286,6 +1307,21 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const caps = await capsFor(req, keysFor(req).keys);
     res.set('Cache-Control', 'private, no-store');
     res.json({ caps });
+  }));
+
+  // dr-chatlink: "Remember for my next comics" (Comic settings) and New comic's "Starts with" line. Free; never for a
+  // young creator; the rows are built here from the owner's doc (server/src/comic/creatorPrefs.ts).
+  router.post('/projects/:id/remember-defaults', requireActive, owned(async (req, res) => {
+    const session = await sessionFor(req);
+    const caps = await capsFor(req, keysFor(req).keys);
+    const out = await rememberComicDefaults({ userId: requireUser(req), doc: session.doc, caps }, deps.creatorPrefs);
+    res.set('Cache-Control', 'private, no-store').json(out);
+  }));
+
+  router.get('/preferences', owned(async (req, res) => {
+    const userId = requireUser(req);
+    const caps = await capsFor(req, keysFor(req).keys);
+    res.set('Cache-Control', 'private, no-store').json({ items: await savedComicDefaults({ userId, caps }, deps.creatorPrefs) });
   }));
 
   router.post(
@@ -1353,9 +1389,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         doc = applyOps(doc, kindOps);
       }
       const { byok, contextDeps, keys } = keysFor(req);
+      // A comic is being made: the person's cached comic ids (the first-comic coach) are out of date from here on, so
+      // this read and the next count again (and this comic is the one asking, so a second comic never reads as a first).
+      forgetFirstComic(userId);
       /** This person's caps, read once for the whole request: the doc's start waits only for the base caps, and the
        *  usage read runs beside the store write. */
-      const baseP = baseCapsFor(req, byok);
+      const baseP = baseCapsFor(req, byok, projectId);
       const capsP = baseP.then((base) => withUsage(req, base, keys));
       // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
@@ -1404,6 +1443,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           throw err;
         });
       const [caps] = await Promise.all([capsP, created]);
+      // The new row exists now: the next read (the studio's load right after) counts it.
+      forgetFirstComic(userId);
       // The comic exists: its look is adopted now, free and with Undo, before the first message. A refusal (a comic
       // whose limit is below the book's) or a failure never blocks creation; the answer says what happened.
       let lookOutcome: { ok: true; title: string } | { ok: false; words: string } | undefined;
@@ -1434,6 +1475,70 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     })
   );
 
+  /**
+   * A "Wait and retry" tried on opening the comic (dr-resume): only for an account that may spend now (the same moderation
+   * gate a stream request passes: not suspended or restricted) and is not in a safety cooldown. Resolves with the caps it
+   * read, for the answer to reuse; never throws (a failed check leaves the wait waiting).
+   */
+  async function tryWaitsOnOpen(req: Request, session: StudioSession): Promise<StudioCaps | undefined> {
+    try {
+      const status = await new Promise<'active' | 'restricted' | 'suspended'>((resolve) => {
+        // The gate answers a suspended account itself; anything else goes on with res.locals.moderationStatus set.
+        const probe = { locals: {} as Record<string, unknown>, status: () => ({ json: () => resolve('suspended') }) } as unknown as Response;
+        moderationGate(req, probe, () => resolve(moderationOf(probe)));
+      });
+      if (status !== 'active') return undefined;
+      const userId = requireUser(req);
+      const cooldown = await safety.cooldownFor(userId).catch(() => null);
+      if (cooldown && cooldown.until > Date.now()) return undefined;
+      // A Stop pressed with no turn running ("Stop drawing") leaves the session's controller aborted until the next stream
+      // request resets it (streamRequest). A run started here would capture it and stop before it draws, so it gets a
+      // fresh one first, as a stream request does. While a stream request is open, a Stop since its start was meant for
+      // this session's work now: the wait is left for a later request.
+      if (session.abort.signal.aborted) {
+        if (stopScopeOf(session).open) return undefined;
+        session.resetAbort();
+      }
+      const { contextDeps, keys } = keysFor(req);
+      const caps = await capsFor(req, keys);
+      const ctx = createStudioContext({
+        req,
+        session,
+        deps: { ...contextDeps, keys, assets: contextDeps.assets || assets() },
+        caps,
+        rating: turnRating(effectiveRating(session.doc, caps.ratingCeiling).rating, session.doc)
+      });
+      // Its messages carry the moment the person asked (Msg.runAt); the closing notice below does too.
+      const runAt = waitingCards(session.doc)[0]?.wait?.runAt ?? Date.now();
+      // The run captures the session's controller, so this request stays in the Stop scope until it settles, as a stream
+      // request does (StopScope): a message turn sent meanwhile swaps in its own controller and keeps this one among the
+      // earlier ones after its own request ends, so Stop and stopping the account still reach the run.
+      const stops = openStopScope(session, false);
+      let started = 0;
+      try {
+        started = await tryOutageWaits(ctx, { caps });
+      } catch (err) {
+        stops.close();
+        throw err;
+      }
+      // The run's usage notices (30/70/90% of an allowance) land on this request, which has answered long before the run
+      // settles: once it has, they close it as one message, as they close a stream request (commitAllowanceNotices).
+      void ctx
+        .settled()
+        .then(() => {
+          if (started > 0) commitAllowanceNotices(req, session, runAt);
+        })
+        .catch((err: unknown) => {
+          logger.warn('comic_wait_notice_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });
+        })
+        .finally(() => stops.close());
+      return caps;
+    } catch (err) {
+      logger.warn('comic_wait_open_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });
+      return undefined;
+    }
+  }
+
   router.get('/projects/:id/revision', owned(async (req, res) => {
     const session = await sessionFor(req);
     res.set('Cache-Control', 'private, no-store').json({ rev: session.doc.rev });
@@ -1449,13 +1554,17 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       // or older after a restart) gets the whole comic as always.
       const since = typeof req.query.since === 'string' && /^\d{1,12}$/.test(req.query.since) ? Number(req.query.since) : undefined;
       const { keys } = keysFor(req);
+      // Opening the comic is a natural request for it (dr-resume; reliability.md § Outages): a "Wait and retry" waiting
+      // on it is tried now, after one health read, before the answer is built, so a wait that started reads as a newer
+      // revision (the whole comic) with its run in `live`, and the tab attaches to it.
+      const opened = hasWaitingOutage(session.doc) ? await tryWaitsOnOpen(req, session) : undefined;
       if (since !== undefined && since === session.doc.rev) {
-        const caps = await capsFor(req, keys);
+        const caps = opened ?? (await capsFor(req, keys));
         res.set('Cache-Control', 'private, no-store');
         res.json({ unchanged: true, rev: session.doc.rev, caps, live: session.live });
         return;
       }
-      const [caps, urls] = await Promise.all([capsFor(req, keys), signDisplay(session.doc, session.userId)]);
+      const [caps, urls] = await Promise.all([opened ?? capsFor(req, keys), signDisplay(session.doc, session.userId)]);
       // Older images get their 480w/1080w variants in the background (≤ 40, one at a time; once per session).
       if (backfill) {
         void scheduleVariantBackfill(session, assets(), {
@@ -1607,7 +1716,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
   async function streamRequest(req: Request, res: Response, turn: { release: () => void }) {
     const userId = requireUser(req);
     const request = parseStreamRequest(req.body);
-    // A re-sent action ("wait and retry") was confirmed earlier: its messages say when (Msg.runAt), on this clock.
+    // An action confirmed earlier and sent now: its messages say when (Msg.runAt), on this clock. No current client sends
+    // it (the server keeps "Wait and retry" itself: comic/outageWait.ts); it is kept so a tab opened before that change,
+    // whose page-memory retry re-sends the blocked action with `confirmedAgoMs`, still posts it as confirmed back then.
     const confirmedAt = request.kind === 'action' && request.confirmedAgoMs ? Date.now() - request.confirmedAgoMs : undefined;
     const session = await sessionFor(req);
     // PUB-2: a series page has no Director turn, draft or action (sets/guard.ts).
@@ -1755,6 +1866,28 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         return;
       }
       const turnCtx = ctx;
+      // A request that does work (a message, a paid or approving action) is a natural request for the comic (dr-resume;
+      // reliability.md § Outages): a "Wait and retry" waiting on it is tried first, after one health read; its run is this
+      // request's like any it starts. A quick free edit never waits on one. Two are tried AFTER their own action starts
+      // (in `run`, below): arming a wait (a model already back starts it now), and answering an approval (a retry that
+      // re-gates would otherwise take that approval's slot first, and the person's Approve would find it closed).
+      const triesAfter =
+        request.kind === 'action' &&
+        ((request.action.type === 'outage_wait' && request.action.stop !== true) || request.action.type === 'approve_gate' || request.action.type === 'approve_work_plan');
+      const triesWaits = !triesAfter && isCostlyRequest(request) && hasWaitingOutage(session.doc);
+      if (triesWaits) {
+        await tryOutageWaits(turnCtx, { ...(turnCtx.caps ? { caps: turnCtx.caps } : {}), ...(request.kind === 'action' ? { asked: request.action } : {}) });
+      }
+      /** The waits tried after this request's own action (`triesAfter`); `asked` = the work it started, if any. */
+      const tryWaitsAfter = async (asked?: StudioAction): Promise<void> => {
+        if (!hasWaitingOutage(session.doc)) return;
+        // Arming is free, so a safety cooldown did not refuse it (an approval's was refused above); the spend would be.
+        if (!isCostlyRequest(request)) {
+          const cooling = await safety.cooldownFor(userId).catch(() => null);
+          if (cooling && cooling.until > Date.now()) return;
+        }
+        await tryOutageWaits(turnCtx, { ...(turnCtx.caps ? { caps: turnCtx.caps } : {}), ...(asked ? { asked } : {}) });
+      };
       try {
         if (request.kind === 'message') {
           try {
@@ -1812,6 +1945,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             const runnable = action;
             // A `cancel` action is the same Stop as POST /cancel (scoped; see StopScope).
             if (runnable.type === 'cancel') stopSessionWork(session);
+            // The work an Approve answers, read before it runs: a wait for that same work stops (it is running now).
+            const approving = runnable.type === 'approve_gate' && session.doc.gate?.id === runnable.gateId ? (session.doc.gate.action as StudioAction) : undefined;
             // A click on a spend button IS the confirmation; the budget cap still applies.
             const run = async () => {
               const started = await startAction(turnCtx, runnable, {
@@ -1828,6 +1963,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
                 refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
               }
+              // Its own action has started (or settled): now this request tries the waits it held back (`triesAfter`).
+              // An approval that re-gated or was refused is open again, so a wait keeps waiting behind it.
+              if (triesAfter) await tryWaitsAfter(approving && outcome.status === 'started' ? approving : undefined);
               await started.done;
             };
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
@@ -1855,12 +1993,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       }
       // Keep the stream open until every render this request started has settled.
       await turnCtx.settled();
-      const notices = consumeAllowanceNotices(req);
-      if (notices.length) {
-        // Never an empty assistant bubble (G7): the notice IS the message.
-        const text = notices.map((n) => String(n.message || '').trim()).filter(Boolean).join(' ');
-        if (text) session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text, at: Date.now(), runAt: requestAt } }]);
-      }
+      commitAllowanceNotices(req, session, requestAt);
     } finally {
       tail();
       sessionSignal.removeEventListener('abort', onSessionAbort);

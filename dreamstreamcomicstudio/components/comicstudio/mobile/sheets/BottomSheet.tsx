@@ -6,6 +6,15 @@
 //  - Detents (peek / half / full / content / px / fraction). A release snaps by velocity: a flick
 //    (> 600 px/s) moves one detent in its direction, otherwise the nearest; dragging well below the
 //    lowest detent dismisses (when dismissible).
+//  - Half (dr-dock; snap.ts halfHeight): half the room, at least 280 px. With `fitHalf` (the ask sheet, the picture
+//    pickers) it rests at what the sheet holds when that is shorter, measured with a ResizeObserver while the sheet is
+//    open, and it only grows while open: a block that gets shorter never pulls the sheet down under the finger. Other
+//    half sheets (tabbed ones whose tabs differ in height) keep a fixed half. While the on-screen keyboard is up
+//    (html.kb-open) and focus is inside a half sheet, it takes the whole visible height, so typing never squeezes the
+//    box. `detent` makes the detent controlled (the host knows half from full).
+//  - `footer` (the ask sheet's box): a fixed foot under the scrolling content. It never covers what scrolls, carries
+//    the bottom safe area, and the half detent gives the content half of the room it leaves. Only when the sheet cannot
+//    hold the header and the whole foot (sideways, keyboard up) does the foot shrink and scroll inside itself.
 //  - The content scroller and the sheet drag are arbitrated like iOS: the sheet only follows a
 //    finger moving DOWN while the content is scrolled to the top.
 //  - Modal: scrim, aria-modal, focus trap + restore, Esc, and the back gesture closes it.
@@ -36,6 +45,18 @@ export interface BottomSheetProps {
   detents?: SheetDetent[];
   /** Index into `detents` to open at (default 0). */
   initialDetent?: number;
+  /** Controlled: the detent to show (an index into `detents`); a drag or the grabber reports through onDetentChange. */
+  detent?: number;
+  /**
+   * The half detent fits a content shorter than half the room (and grows with it while open, never shrinking). For a
+   * sheet whose content does not change height under the finger: the ask sheet, a picker. Default false: half is half.
+   */
+  fitHalf?: boolean;
+  /**
+   * A fixed foot below the scrolling content (the ask sheet's box): it never scrolls, so what scrolls never passes under
+   * it, and it carries the bottom safe area. With one, the half detent is half the room it leaves plus the foot.
+   */
+  footer?: React.ReactNode;
   /** Default true. */
   modal?: boolean;
   /** Drag-down / scrim / Esc may close it (default true). */
@@ -51,6 +72,15 @@ const HEADER_PX = 52;
 const DRAG_SLOP = 6;
 
 type Pair = { detent: SheetDetent; h: number; index: number };
+
+/** Scroll `box` (the content scroller, or a foot that had to shrink) just enough that `el` shows inside it. */
+const revealIn = (box: HTMLElement, el: HTMLElement) => {
+  if (typeof el.getBoundingClientRect !== 'function') return;
+  const b = box.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  if (r.top < b.top) box.scrollTop -= b.top - r.top + 8;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 8;
+};
 
 const availableHeight = (el: HTMLElement | null): number => {
   if (typeof window === 'undefined') return 600;
@@ -69,6 +99,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
   detents,
   initialDetent = 0,
+  detent,
+  fitHalf = false,
+  footer,
   modal = true,
   dismissible = true,
   anchorRef,
@@ -79,6 +112,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const ff = useFormFactor();
   const sheetRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const list = useMemo<SheetDetent[]>(() => (detents && detents.length ? detents : ['content']), [detents]);
   const [index, setIndex] = useState(() => Math.min(Math.max(0, initialDetent), list.length - 1));
@@ -92,6 +126,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   useEffect(() => {
     if (open) setIndex(Math.min(Math.max(0, initialDetent), list.length - 1));
   }, [open, initialDetent, list.length]);
+  // Controlled: the host's detent wins whenever it changes (and on open).
+  useEffect(() => {
+    if (open && typeof detent === 'number' && Number.isFinite(detent)) setIndex(Math.min(Math.max(0, Math.round(detent)), list.length - 1));
+  }, [open, detent, list.length]);
 
   const close = useCallback(() => {
     if (dismissible) onClose();
@@ -119,12 +157,92 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     return (header?.offsetHeight || HEADER_PX) + (scroller?.scrollHeight || 0);
   };
 
+  /**
+   * What a half sheet holds at its natural height: the header, the span of the content's own blocks and the scroller's
+   * padding (the safe area at its foot). Read from the blocks, not the scroller's scrollHeight, which is never less than
+   * the scroller itself (a half sheet would otherwise never fit a short content). 0 where nothing is laid out: the half
+   * detent is then simply half the room.
+   */
+  const naturalHeight = (): number => {
+    const scroller = scrollerRef.current;
+    const header = sheetRef.current?.querySelector<HTMLElement>('[data-sheet-header]');
+    let inner = 0;
+    if (scroller) {
+      const blocks = Array.from(scroller.children) as HTMLElement[];
+      if (blocks.length) {
+        const span = blocks[blocks.length - 1].getBoundingClientRect().bottom - blocks[0].getBoundingClientRect().top;
+        inner = span > 0 ? span : blocks.reduce((sum, b) => sum + (b.offsetHeight || 0), 0);
+      }
+      if (inner > 0 && typeof window !== 'undefined') {
+        try {
+          const cs = getComputedStyle(scroller);
+          inner += (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+        } catch {
+          /* no layout */
+        }
+      }
+    }
+    return inner > 0 ? (header?.offsetHeight || HEADER_PX) + inner + (footerRef.current?.scrollHeight || 0) : 0;
+  };
+
+  // The fixed foot's height (the half detent leaves the content half of the rest), kept current while open.
+  const hasFooter = footer !== undefined && footer !== null && footer !== false;
+  const [footH, setFootH] = useState(0);
+  useLayoutEffect(() => {
+    const foot = footerRef.current;
+    if (!open || !hasFooter || !foot) return;
+    // Its whole height (scrollHeight), even while it has shrunk to fit a sheet with no room; a field focused in a foot
+    // that just shrank (the keyboard came up) stays in view inside it.
+    const measure = () => {
+      setFootH(foot.scrollHeight || 0);
+      const active = typeof document === 'undefined' ? null : document.activeElement;
+      if (active instanceof HTMLElement && foot.contains(active) && foot.scrollHeight > foot.clientHeight + 1) revealIn(foot, active);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(foot);
+    return () => {
+      ro.disconnect();
+      setFootH(0);
+    };
+  }, [open, hasFooter]);
+
+  // fitHalf: a half detent fits a content shorter than half the room: the tallest natural height it has had since it
+  // opened (it grows with what it holds and never shrinks under the finger; it starts afresh on each open).
+  const fitsHalf = fitHalf && list.includes('half');
+  const [fitH, setFitH] = useState(0);
+  useLayoutEffect(() => {
+    if (!open || !fitsHalf || typeof ResizeObserver === 'undefined') return;
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    let tallest = 0;
+    const ro = new ResizeObserver(() => measure());
+    // Blocks that mount later are watched too (observing one already watched is a no-op).
+    const measure = () => {
+      Array.from(scroller.children).forEach((child) => ro.observe(child));
+      tallest = Math.max(tallest, naturalHeight());
+      setFitH(tallest);
+    };
+    ro.observe(scroller);
+    if (footerRef.current) ro.observe(footerRef.current);
+    measure();
+    return () => {
+      ro.disconnect();
+      setFitH(0);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, fitsHalf]);
+
   /** Detents as px, sorted, de-duplicated (a 'content' detent wins a tie: it stays auto-sized). */
   const pairs = (): Pair[] => {
     const content = contentHeight();
+    const natural = fitsHalf ? Math.max(fitH, naturalHeight()) : 0;
     const out: Pair[] = [];
     list.forEach((d, i) => {
-      const [h] = detentHeights([d], avail, content);
+      // 'content' reads the scroller's own measure, as it always has; a fitted 'half' the content's natural height (it
+      // fits a short content); any other 'half' is half the room.
+      const [h] = detentHeights([d], avail, d === 'half' ? natural : content, footH);
       if (!h) return;
       const same = out.find((p) => Math.abs(p.h - h) < 1);
       if (same) {
@@ -137,7 +255,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   };
 
   const current = list[index];
-  const restingHeight = current === 'content' ? undefined : detentHeights([current], avail, 0)[0];
+  const restingHeight = current === 'content' ? undefined : detentHeights([current], avail, current === 'half' && fitsHalf ? fitH : 0, footH)[0];
 
   const go = (i: number) => {
     setIndex(i);
@@ -243,13 +361,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   // A focused field scrolls into view inside the sheet, never the document.
   const onFocusCapture = (e: React.FocusEvent) => {
-    const scroller = scrollerRef.current;
     const target = e.target as HTMLElement;
-    if (!scroller || !scroller.contains(target) || !target.getBoundingClientRect) return;
-    const s = scroller.getBoundingClientRect();
-    const r = target.getBoundingClientRect();
-    if (r.top < s.top) scroller.scrollTop -= s.top - r.top + 8;
-    else if (r.bottom > s.bottom) scroller.scrollTop += r.bottom - s.bottom + 8;
+    const box = [scrollerRef.current, footerRef.current].find((el) => !!el && el.contains(target));
+    if (box) revealIn(box, target);
   };
 
   const cycle = () => {
@@ -278,6 +392,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         // Under reduced motion the sheet is simply there: no slide and no fade (the fade-in also lifts 10 px).
         !ff.reducedMotion && 'studio-reveal',
         motion,
+        // Typing in a half sheet: the keyboard took the room, so the sheet takes all that is left.
+        current === 'half' && '[html.kb-open_&:focus-within]:!h-[calc(var(--app-h,100dvh)-var(--sa-top,0px)-12px)]',
         className
       )}
       style={{
@@ -331,9 +447,16 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           </button>
         )}
       </div>
-      <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" style={{ paddingBottom: 'var(--sa-bottom-eff, 0px)' }}>
+      <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" style={hasFooter ? undefined : { paddingBottom: 'var(--sa-bottom-eff, 0px)' }}>
         {children}
       </div>
+      {hasFooter && (
+        // Shrinks (and scrolls inside) only when the sheet cannot hold the header and the whole foot: a phone held
+        // sideways with the keyboard up, where the content above has already given all its room.
+        <div ref={footerRef} data-sheet-footer className="min-h-0 shrink overflow-y-auto overscroll-contain" style={{ paddingBottom: 'var(--sa-bottom-eff, 0px)' }}>
+          {footer}
+        </div>
+      )}
     </div>
   );
 

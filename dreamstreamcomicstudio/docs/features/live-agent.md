@@ -6,13 +6,17 @@
   - A1 QUEUE: the "Up next" queue;
   - A2 TURN: the turn reservation, `POST …/steer` and the director's steer rounds;
   - A3 CONFLICT: the conflict guard, the conflict card, the DECIDED line and the contradiction questions.
-- **Each part sits behind its flag (§1).** Flag defaults are unchanged, so steering stays off. The queue and the conflict guard are on for admins only.
+- **Each part sits behind its flag (§1).** Flag defaults are unchanged, so steering stays off. The queue and the conflict guard are on for admins only (in code; production sets all three to `all` since ag-queue, §1).
 - **Wave 2 (S2), A4 STEER-UI + PRESENCE (`live/a4`):** presence, set from `activity.where` and shown on the activity line
   and to the editor (§3.1); the "Send now" steer path checked against A2's refusal table (§3.2). It has no flag of its
   own and stays invisible until a server sends `where`.
 - **Wave 2 (S2), B-TOOL (`live/b-tool`):** the dialogue writers call the guard (§5), and the director's tool activity
   carries `where` (§3.1). PE-SHELL and PE-INSPECT build the editor outline and the Layers badge that read presence.
 - **Plan:** the agent-editor plan, Track A (§3), waves (§4), flags (§5).
+- **Studio-reach, ag-queue (2026-12-18): on for every creator.** Production sets the queue, steering and the conflict
+  guard to `all`, so every creator keeps talking while the Director works: the box never locks, phones get a compact
+  Up next stack with "Add to this", notes wait while the device is offline, and a note never cancels a paid step
+  (§21). The code defaults are unchanged; the way back is an env change (§1).
 
 **What it is for:** the creator keeps working while the director works.
 - Notes typed during a turn are queued, not lost.
@@ -27,11 +31,16 @@ studio caps (`studioCapsFor` → `liveCapsFromEnv`, `shared/comic/capabilities.t
 (`liveQueueOn`, `steerOn`, `conflictGuardOn`), never env. Parsing, synonyms and rollout criteria are in
 `docs/infrastructure/ENV_MATRIX.md`, under "Comic Studio: live agent, dialogue, Pro editor v2".
 
-| Env var | Cap | Default (unset) | Turns on |
-|---|---|---|---|
-| `COMIC_LIVE_QUEUE` | `caps.liveAgent.queue` | `admins` | The visible "Up next" queue (A1, §4) |
-| `COMIC_STEER` | `caps.liveAgent.steer` | `off` | `POST …/steer`, so "Send now" joins the running turn (A2, §3). Off: the route answers 501 `NOT_AVAILABLE`, whatever the body |
-| `COMIC_CONFLICT_GUARD` | `caps.liveAgent.conflicts` | `admins` | The conflict guard, the conflict card's answers, the DECIDED line and the contradiction questions (A3, §5) |
+| Env var | Cap | Default (unset) | Production | Turns on |
+|---|---|---|---|---|
+| `COMIC_LIVE_QUEUE` | `caps.liveAgent.queue` | `admins` | `all` (ag-queue) | The visible "Up next" queue (A1, §4) |
+| `COMIC_STEER` | `caps.liveAgent.steer` | `off` | `all` (ag-queue) | `POST …/steer`, so "Send now" joins the running turn (A2, §3). Off: the route answers 501 `NOT_AVAILABLE`, whatever the body |
+| `COMIC_CONFLICT_GUARD` | `caps.liveAgent.conflicts` | `admins` | `all` (ag-queue) | The conflict guard, the conflict card's answers, the DECIDED line and the contradiction questions (A3, §5) |
+
+- **Production (since ag-queue, 2026-12-18):** the three are `all` in `api-proxy/wrangler.jsonc` `vars` (before, only
+  `COMIC_STEER` was set there, to `admins`). The code defaults above are unchanged. **The way back is an env change:**
+  set `admins` (or `off`) on that line and redeploy the API Worker. `tests/config/envMatrix.test.ts` holds the vars, the
+  rows in `docs/infrastructure/ENV_MATRIX.md` and what a creator who is not an admin gets from them.
 
 - A bare switch (`on`, `true`, `1`, `yes`) means admins only. Everyone needs an explicit `all`.
 - An older server sends no `liveAgent` caps, which reads as off.
@@ -223,10 +232,12 @@ slice, the logic in `useStudio.ts`, and the UI in `conversation/QueuedMessages.t
   says why (`BUSY_REFUSED_COPY`: "The director is still working on your last message, so this one is waiting in the
   message box. Send it when it finishes.").
 - Three board call sites hand a refused text back to the message box with `keepRefusedInComposer`
-  (`conversation/composerBus.ts`): the page editor's Ask AI, and "Write page N" in Pages and in the timeline. These
-  are the only senders that reach the refusal: the composer's own Send is disabled while the director works. Before
+  (`conversation/composerBus.ts`): the page editor's Ask AI, and "Write page N" in Pages and in the timeline. Before
   S1 those words were dropped without a word; on a phone the studio now switches to the chat, and the notice says
-  why.
+  why. The composer's own box is different: with the queue switched off (the kill switch), Stop takes Send's place
+  while the director works and Enter does nothing, so the draft simply stays in the box until the turn ends (no
+  notice). With the queue on (production since ag-queue), the box never locks and a send while the director works
+  queues.
 
 **The drain (D1).** When the reply lands, the notes go as ONE message: `(Sent while you were working:) 1. … 2. …`.
 - A batch is split only by differing focus, or where it would pass a cap:
@@ -249,6 +260,7 @@ slice, the logic in `useStudio.ts`, and the UI in `conversation/QueuedMessages.t
 | `plan_pages` | "Planning the pages — these go once the plan is in." | — |
 | An open question or spend gate | "Answer the question above first, or" | Send anyway |
 | BUSY from another tab or device | "The director is busy in another tab or on another device. Trying again shortly." | Try again |
+| The device is offline (ag-queue) | "You’re offline. These go when you’re back online." | — (they go once the browser is back online) |
 
 - **Reloads.** A restored queue is held and never auto-sent.
 - **A failed message.** Try again goes before the notes, and Dismiss releases them. Send anyway, or Send now, first
@@ -295,9 +307,13 @@ back in its box.
 without the queue. While a run holds the turn with nothing sent (`plan_pages`), a text chip tapped goes to Up next and
 the row reads "You chose: … · Up next"; an action chip waits for the turn lock.
 
-**Controller members:** `queue`, `editQueued`, `moveQueued`, `removeQueued`, `sendNow` and `queueSteers`.
+**Controller members:** `queue`, `editQueued`, `moveQueued`, `removeQueued`, `restoreQueued` (an Undo of a removal,
+ag-queue), `sendNow`, `queueSteers` and `queueOffline` (ag-queue: the device says it is offline).
 - `queueSteers` is true when the queue is on, `caps.liveAgent.steer` is on and a steer call exists. `useStudio`
   defaults that call to `studioApi.steerStudio`.
+- What Send now does is one rule, `messageQueue.sendNowAction(note, { offline, locked, busy, steer })`: `wait_online`,
+  `send`, `steer`, `next` (too long for a step), `stop_then_send` (D2) or `after_plan`. `useStudio.sendNow` acts on it
+  and `QueuedMessages` reads it for the pill's words and tooltip ("Add to this" exactly for `steer`).
 - The QA harness has a `queued` state (`testing/qaController.ts`) for screenshots of Up next, and a `conflict` state:
   a two-item conflict card (a balloon both sides changed, and a panel description too big to keep, "…and 2 more") on
   the last reply, with the conflict guard on (`qaConflictCard`). S1 measured it, with `share=live` and
@@ -324,9 +340,16 @@ the row reads "You chose: … · Up next"; an action chip waits for the turn loc
 
 **The card (D3).** The creator's edit always wins. The director applies the rest of its edit and asks with one
 conflict card per turn.
-- The card reads "We both changed page 2 · panel 1", shows Yours vs the director's, and offers [Keep mine]
-  [Use the director's] [Show me]. Here `mine` is the creator's current version and `theirs` the director's held-back
-  version.
+- The card reads "We both changed page 2 · panel 1". Since ag-queue it asks like every other question (the OptionsCard
+  v2 `TextOption` recipe): **Keep mine** and **Use the Director’s**, each with that version as the line under it,
+  side by side when the card is wide enough (a container query, never the window), stacked when not; then one line
+  that says what differs (`conflictDiff`: the words both sides share are trimmed, "Yours “…at dawn.” · Director’s
+  “…at midnight.”", the whole versions in its title), and Show me. The diff line shows only when it leaves shared words
+  out (`diffTrims`) or when a whole version is not shown below it (a too-big item offers Keep mine only); the line under
+  each answer is the version alone, since the label already says whose it is. Here `mine` is the creator's current
+  version and `theirs` the director's held-back version. Every version sits in a `bdi` (in the diff, under each answer,
+  and in the read-only tiles), so right-to-left lettering reads in its own direction inside the English chrome; the
+  choices are a grid in reading order.
 - An entity held twice in one turn is ONE item. Its Yours / The director's describe all its held ops, so the card
   shows everything "Use the director's" applies.
 - Lettering items are labelled from what the creator changed ("the shout lettering … which drops your look for
@@ -457,6 +480,7 @@ conflict card per turn.
   - `conversation/cards/ConflictCard.test.tsx`;
   - `OptionsCard.visuals.test.tsx`;
   - `board/PageEditor.showMe.test.tsx`.
+- **Studio-reach ag-queue (every creator):** §21 lists them.
 
 ## 9. S1 wave summary (integ/s1)
 
@@ -525,8 +549,10 @@ The Director's turn now keeps running in the browser while the person is away, a
   turn. Since fx-sleep the studio hears the rest by an attach stream as soon as it reads the comic again (on load, on the
   person's return, or the resync after the break): §11.
 - **QA scene:** `/qa/comic-qa.html?surface=app&scene=live-turn` runs the real `useStudio` over a scripted fake transport
-  (`?step=start`, `away` or `back` to open on a step). Tests: `live/studioStreams.test.ts`,
-  `useStudio.live.test.tsx`, `studioReducer.adopt.test.ts`.
+  (`?step=start`, `away` or `back` to open on a step). "Who is signed in" (ag-queue): "Live agent off" loads no caps;
+  "A creator" (`&who=member`) is a creator who is not an admin on production's stages, with "Add a note while it
+  works" and `?step=queued` / `added` (§21). Tests: `live/studioStreams.test.ts`, `useStudio.live.test.tsx`,
+  `studioReducer.adopt.test.ts`, `qa/app/scenes/live-turn.test.tsx`.
 
 ## 11. Live work without polling (fx-sleep)
 
@@ -534,7 +560,9 @@ The backend container sleeps 15 minutes after the last request (docs/infrastruct
 comic reads nothing on a timer. Before this release a visible studio read `GET …/revision` every 45 to 60 s (every 8 s
 while something drew or a draft was planning or "ready"), and five-minute private art was re-signed about every
 4.5 minutes, so one open tab kept the container awake all day. Both are gone, and
-`tests/config/sleepabilityGuard.test.ts` fails on any new timer chain that reaches /api.
+`tests/config/sleepabilityGuard.test.ts` fails on any new timer chain that reaches /api (its allowlist is empty since
+dr-resume: an outage no longer re-checks every minute, and a "Wait and retry" is started by the next request for the
+comic, never by a timer; reliability.md §6).
 
 **What the studio reads, and when.**
 - On load, and once when the person comes back: `GET /projects/:id`. Never on a timer. Since RES-1 the return is the one
@@ -734,7 +762,10 @@ card the creator approves once; the server then runs every step itself, one afte
   `single-rail`), a stepper of the rows on tablets and desktops. The line names the running row's own work (a drawing
   for a drawing row, the writer for the plan row); a Director edit beside the run waits behind "+1". Its Stop pauses
   the plan ("Pausing the plan…") when no Director turn is running; during a turn the composer's Stop is the turn's own
-  and stops only the turn, so the line offers none. On the card the running row is a still ink dot, so the line stays
+  and stops only the turn, so the line offers none. Every step runs under the plan's own Stop (the Approve or Resume
+  request's controller; `RunActionOptions.signal`, ag-queue), never the session's abort as it is when the step starts:
+  before, a note sent while the plan drew, once its turn was stopped, left the next step to start under that stopped
+  controller and the plan paused. On the card the running row is a still ink dot, so the line stays
   the run's one live mark.
 - **"Never ask" and the allowance:** on DreamStream's allowance (young creators included) approvals cannot be turned
   off. Settings offers only "Always ask" and "Ask for big spends only"; a stored "never" reads as big spends
@@ -1047,3 +1078,87 @@ its cost in the reply; "try" stages it for the Redraw tray, and a second panel i
 tray's one Approve. Neither tool runs on a handmade book. ask_user can
 show shot, mood, pose and face pictures (`{kind, id}`, vocabulary ids only; an unknown one is dropped and its option
 stays). A redraw the Director started lands with the chat's Change card on its run's message.
+
+## 21. Keep talking while it works, for every creator (studio-reach ag-queue)
+
+Production turns the live agent on for everyone (§1): `COMIC_LIVE_QUEUE`, `COMIC_STEER` and `COMIC_CONFLICT_GUARD` are
+`all`, read once per request into the caps for admins and creators alike. The client still reads only the caps. Nothing
+here spends: a note is words, the steer screen is the capped safety classifier a chat message also gets, and every paid
+step still waits for its own Approve.
+
+**What the person sees, state by state:**
+
+| State | What happens |
+|---|---|
+| Idle | Send sends. Nothing waits. |
+| Busy, queue on | The box never locks (`StudioComposer` `canSend` reads no lock). Send, Enter or Queue puts the note in Up next; it goes as the next message when the reply lands (D1). |
+| Busy, steering on | The first note's pill reads **Add to this** exactly when pressing it adds the note to the step the Director is on (§3): a director turn running, steering on and wired, a text note (no photos) of at most 6,000 characters (`STEER_LIMITS.noteChars`), and the device online. One rule decides both the words and what the press does (`messageQueue.sendNowAction`, read by `QueuedMessages` and `useStudio.sendNow`), so they never drift. Otherwise the pill reads Send now: D2 (the Director stops, then it goes), a plain send on a free turn, a note too long for a step (it goes first, as its own message, when the step ends; nothing stops), or offline (it goes first once back). |
+| Conflict | The card asks like any other question: Keep mine / Use the Director’s, one-line diff, Show me (§5). Answers wait while the Director works ("You can answer once the Director finishes this step."). |
+| Paid step running | A note never cancels it. A steered note joins the running turn and the drawing it started goes on; a note sent as the next message during an approved plan of work is its own turn, and its Stop leaves the plan running (§13: every plan step runs under the plan's own Stop). |
+| Offline | Notes wait with the line "You’re offline. These go when you’re back online." and go by themselves once the browser is back online (`holdReason` `offline`, from `useConnectivity`; the controller's `queueOffline`). A note typed offline waits too; one typed on a free turn with nothing waiting (it would have gone at once online) goes by itself and exactly as typed, never under "(Sent while you were working:)" (`QueuedNote.asTyped`). A message that continues a stopped reply (`resume`, Try again) or opens a Simple start (`start`) is never turned into a note: it goes, and its failure bubble's Try again keeps every option. Send now while offline puts the note first ("You’re offline — it goes first when you’re back online."); it never steers or stops anything, and a Stop or reload hold stays on the other notes (`queue_express` `keepHold`), so once back online only that note goes. |
+| Governed and own key | The same. Up next shows no price, money word or colour; a note never spends on its own. |
+
+**Phones (`single`, `single-rail`):** Up next is a compact stack docked above the message box, never a sheet. Folded it
+is ONE row, the height the old "Up next · 2" chip was (44 px on touch; its frame is a ring, which takes no room), so the
+message list keeps its share of a 360 × 740 phone (the layout smoke's 45 % floor, `@composer`): "Up next · N", one
+truncated line (what holds the queue when something does, such as "Stopped. 3 notes are waiting.", otherwise the note
+that goes next) and the first note's **Add to this** / Send now pill. A tap on the row (`aria-expanded`; its tooltip
+"Show all N") opens the full line with the hold's one tap out and every note with its edit, move and Remove controls;
+the pill stays on the row, once. While the on-screen keyboard is up (`html.kb-open`) and the person is typing elsewhere,
+the open part folds away, leaving the one row (`[html.kb-open_&:not(:focus-within)]:hidden`; editing a note inside it
+keeps it open). The line is the stack's one live region. On a touch pointer the folded row (its first note) and each
+open row can be swiped sideways to remove that note (`swipeRemoves`: at least 80 px or a third of the row, whichever is
+more, and well more sideways than down, so vertical scrolling stays the browser's; a mouse, or a press that starts on a
+control other than the row itself, is never a swipe, and a swipe never also counts as a tap). Remove stays as a button
+for keyboards and screen readers. Every removal shows "Removed from Up next" with **Undo** in the app toast, which puts
+the note back where it was (`StudioController.restoreQueued`; after a Stop the Undo keeps the Stop hold, so it never
+sends what the person held). Targets are 44 px on touch; a swipe's removal and the Undo are felt through `feel()`
+(`commit`, `undo`). The phone ask sheet keeps the plain list (`variant="inline"`).
+
+**On the phone's Board (dr-dock):** the Director Dock above the tab bar says the chat's live line word for word while
+the Director works (the same `activityLineLabel` the ActivityLine reads), "Waiting for your OK" while an approval
+waits (no price, no colour, no Approve on the dock), and "Up next · N" while notes wait; a tap opens the ask sheet
+with this Up next under its box ([`director-dock.md`](director-dock.md)).
+
+**Tablets and split views:** Up next sits under the activity line as the full list (`data-up-next`), so the line that
+says what the Director is doing stays the first thing in view.
+
+**The way back:** set `admins` (or `off`) on the `api-proxy/wrangler.jsonc` line and redeploy the API Worker
+(`docs/infrastructure/ENV_MATRIX.md`). With the queue off, Stop takes Send's place in the composer while the Director
+works and Enter does nothing there, so the draft stays in the box until the turn ends; a send from the board, the
+timeline or the lettering inspector is refused and says why (`BUSY_REFUSED_COPY`, §4).
+
+**Left as it was, on purpose:**
+- The code defaults (`LIVE_FLAG_DEFAULTS`) stay `admins` / `off`, so a local server or a new environment starts dark.
+- Send now on a note with photos still means Stop the director, then send (D2); a steer carries text only, and the
+  tooltip says the director stops first.
+- An Approve or Draw tapped while a Director turn is running starts under that turn's Stop, as any action does; the
+  composer's Stop during that turn reaches it.
+- The server's Undo label for "Use the Director’s" stays "Use the director's version".
+
+**QA scene:** `?surface=app&scene=live-turn&who=member` (§10): "Add a note while it works", then the note's "Add to
+this"; `&step=queued` and `&step=added` open on each state.
+
+**Tests:**
+- `tests/config/envMatrix.test.ts`: production's vars are `all`; a creator who is not an admin gets the queue, steering
+  and the guard; the way back.
+- `components/comicstudio/conversation/StudioComposer.queue.test.tsx` ("every creator keeps talking while it works"):
+  the real `useStudio` with a non-admin's production caps; Queue and Stop while the Director works, Enter queues, Add to
+  this steers once and starts no second turn.
+- `components/comicstudio/messageQueue.test.ts` (`sendNowAction`, an `asTyped` note) and `useStudio.queue.test.tsx`
+  (offline: the drain waits, a typed note joins, the notes go once back online; a message typed offline on a free turn
+  goes as typed; `resume` / `start` are never queued offline; Send now offline after a Stop or a reload sends only that
+  note; Undo of a removal); `studioReducer.queue.test.ts` (`queue_express` `keepHold`).
+- `conversation/QueuedMessages.test.tsx`: the phone stack folded to one row (no header, list or second row of controls;
+  a ring, no border or vertical padding), a hold's words on the row, opening it, the `html.kb-open` fold, swipe on the
+  folded and the open rows with Undo, a press on a control is no swipe, Add to this vs Send now (a note too long for a
+  step and offline under a Stop read Send now), the offline line, the tablet placement.
+- `conversation/cards/ConflictCard.test.tsx`: the options recipe, the one-line diff (only when it trims), the version
+  alone under each answer, the container query, right to left (Arabic versions in `bdi` in the diff and under each
+  answer, option order, no left/right classes), busy.
+- Layout smoke `@composer` (`tests/e2e/layout.smoke.spec.ts`, "composer fits", queued) on smoke-360x740,
+  smoke-360x740-atlas, smoke-320x568 and smoke-852x393, with no new allowlist entry.
+- `server/src/routes/comic.steer.test.ts` ("a note that arrives while a paid step runs never cancels it"): a steered
+  note during the Director's drawings is screened and read and every page draws; a note turn and its Stop during an
+  approved plan of work leave the plan running to done.
+- `qa/app/scenes/live-turn.test.tsx`.
