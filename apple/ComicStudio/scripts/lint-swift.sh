@@ -44,11 +44,15 @@ TAB_APIS = [(r"\bTab\s*\(|\bTabSection\b|\.sidebarAdaptable\b",
              "Tab, TabSection and sidebarAdaptable (iOS 18) belong in Shell/AppShell.swift's iOS 18 branch")]
 TAB_FILES = {"Shell/AppShell.swift", "ComicStudioApp.swift"}
 
-# R6: the privacy manifest declares only UserDefaults (CA92.1) and system boot time (35F9.1).
+# R6: the privacy manifest declares only UserDefaults (CA92.1) and system boot time (35F9.1). These cover Apple's
+# file-timestamp, disk-space and active-keyboard lists: the resource and attribute keys, statfs, statvfs, fstatfs,
+# fstatvfs, stat, lstat, fstat, fstatat, getattrlist, fgetattrlist, getattrlistat and getattrlistbulk.
 REASON_APIS = [
     (r"(?i)creationdate|modificationdate|accessdate", "file timestamps (a required-reason API the manifest does not declare)"),
-    (r"volumeAvailableCapacity|systemFreeSize|\bstatv?fs\s*\(", "disk space (a required-reason API the manifest does not declare)"),
-    (r"\b[lf]?stat\s*\(|\bgetattrlist\s*\(", "file metadata (a required-reason API the manifest does not declare)"),
+    (r"volume(?:Available|Total)Capacity|\bsystem(?:Free)?Size\b|\bf?statv?fs\s*\(",
+     "disk space (a required-reason API the manifest does not declare)"),
+    (r"\b[lf]?stat(?:at)?\s*\(|\bf?getattrlist(?:bulk|at)?\s*\(",
+     "file metadata (a required-reason API the manifest does not declare)"),
     (r"activeInputModes", "active keyboards (a required-reason API the manifest does not declare)"),
     (r"UserDefaults\s*\(\s*suiteName\s*:", "an App Group defaults suite (needs reason 1C8F.1); use a file in the group container"),
 ]
@@ -233,6 +237,12 @@ BROKEN = [
     ({"ComicStudio/Library/Cache.swift": "let d = attributes[.modificationDate]\n"}, "file timestamps"),
     ({"ComicStudio/Library/Cache.swift": "let k = URLResourceKey.volumeAvailableCapacityForImportantUsageKey\n"},
      "disk space"),
+    ({"ComicStudio/Library/Cache.swift": "let k = URLResourceKey.volumeTotalCapacityKey\n"}, "disk space"),
+    ({"ComicStudio/Library/Cache.swift": "let n = try FileManager.default.attributesOfFileSystem(forPath: p)[.systemSize]\n"},
+     "disk space"),
+    ({"ComicStudio/Library/Cache.swift": "let r = fstatfs(fd, &buffer)\n"}, "disk space"),
+    ({"ComicStudio/Library/Cache.swift": "let r = fstatat(dir, name, &s, 0)\n"}, "file metadata"),
+    ({"ComicStudio/Library/Cache.swift": "let r = getattrlistbulk(fd, &list, buffer, size, 0)\n"}, "file metadata"),
     ({"ComicStudio/Library/Cache.swift": "let d = UserDefaults(suiteName: \"group.x\")\n"}, "App Group defaults"),
     ({"ComicStudio/Library/Cache.swift": "let m = UITextInputMode.activeInputModes\n"}, "active keyboards"),
     ({"ComicStudio/Account/Vault.swift": "func f() { print(token) }\n"}, "Account/Vault.swift:1: no print"),
