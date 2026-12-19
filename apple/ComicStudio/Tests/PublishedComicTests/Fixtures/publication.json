@@ -1,0 +1,26 @@
+{
+  "publication": {
+    "slug": "Ab3dEf6hIj9kLm2nP",
+    "visibility": "unlisted",
+    "languages": ["en", "hi"],
+    "defaultLang": "en",
+    "startPage": null,
+    "allowDownload": false,
+    "allowEmbed": true,
+    "publishedAt": 10,
+    "updatedAt": 11,
+    "rating": "PG",
+    "card": {
+      "v": 1,
+      "title": "Spice Run",
+      "description": "A courier races.",
+      "kindLabel": "Comic",
+      "pageCount": 2,
+      "aspect": "2:3",
+      "og": {},
+      "i18n": { "hi": { "title": "मसाले की दौड़", "description": "" } }
+    }
+  },
+  "doc": {"id": "pub-1", "pages": [{"id": "pg_1", "n": 1}, {"id": "pg_2", "n": 2}]},
+  "urls": {}
+}
