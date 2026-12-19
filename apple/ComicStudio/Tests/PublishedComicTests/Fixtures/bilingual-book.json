@@ -1,0 +1,226 @@
+{
+  "publication": {
+    "slug": "Ab3dEf6hIj9kLm2nP",
+    "visibility": "unlisted",
+    "languages": [
+      "en",
+      "hi"
+    ],
+    "defaultLang": "en",
+    "startPage": 1,
+    "allowDownload": false,
+    "allowEmbed": true,
+    "publishedAt": 10,
+    "updatedAt": 11,
+    "rating": "PG",
+    "card": {
+      "v": 1,
+      "title": "Spice Run",
+      "description": "A courier races.",
+      "kindLabel": "Comic",
+      "pageCount": 2,
+      "aspect": "2:3",
+      "og": {},
+      "i18n": {
+        "hi": {
+          "title": "मसाले की दौड़",
+          "description": ""
+        }
+      }
+    }
+  },
+  "doc": {
+    "id": "pub-1",
+    "brief": {
+      "title": "Spice Run"
+    },
+    "format": {
+      "language": "en",
+      "readingDirection": "rtl",
+      "lettering": "overlay"
+    },
+    "cover": {
+      "title": "Spice Run",
+      "tagline": "A courier races.",
+      "render": {
+        "status": "ready",
+        "asset": {
+          "path": "pub/K1234567890abcdefghijk/cover-0123456789ab.webp",
+          "source": "generated",
+          "at": 0
+        },
+        "history": []
+      },
+      "readerAlt": "A cyclist races the rain."
+    },
+    "cast": [
+      {
+        "id": "c_1",
+        "name": "Maya"
+      }
+    ],
+    "pages": [
+      {
+        "id": "pg_1",
+        "n": 1,
+        "readerAlt": "Two stalls at the spice market.",
+        "render": {
+          "status": "ready",
+          "asset": {
+            "path": "pub/K1234567890abcdefghijk/page-0123456789ab.webp",
+            "source": "generated",
+            "at": 0
+          },
+          "history": [],
+          "qc": {
+            "panelBoxes": [
+              {
+                "x": 0,
+                "y": 0,
+                "w": 0.45,
+                "h": 0.8
+              },
+              {
+                "x": 0.55,
+                "y": 0,
+                "w": 0.45,
+                "h": 0.8
+              }
+            ]
+          }
+        },
+        "panels": [
+          {
+            "id": "pn_1_1",
+            "n": 1,
+            "size": "medium",
+            "shot": "medium",
+            "action": "",
+            "castIds": [
+              "c_1"
+            ],
+            "lines": [
+              {
+                "id": "ln_sound",
+                "kind": "sfx",
+                "text": "KRAK",
+                "noTranslate": true
+              }
+            ]
+          },
+          {
+            "id": "pn_1_2",
+            "n": 2,
+            "size": "medium",
+            "shot": "medium",
+            "action": "",
+            "castIds": [
+              "c_1"
+            ],
+            "lines": [
+              {
+                "id": "ln_go",
+                "kind": "speech",
+                "text": "Let’s go!",
+                "speakerId": "c_1"
+              },
+              {
+                "id": "ln_caption",
+                "kind": "caption",
+                "text": "At dawn."
+              }
+            ]
+          }
+        ],
+        "balloons": []
+      },
+      {
+        "id": "pg_2",
+        "n": 2,
+        "render": {
+          "status": "ready",
+          "asset": {
+            "path": "pub/K1234567890abcdefghijk/p2-0123456789ab.webp",
+            "source": "generated",
+            "at": 0
+          },
+          "history": []
+        },
+        "panels": [
+          {
+            "id": "pn_1_1",
+            "n": 1,
+            "size": "medium",
+            "shot": "medium",
+            "action": "",
+            "castIds": [
+              "c_1"
+            ],
+            "lines": [
+              {
+                "id": "ln_end",
+                "kind": "caption",
+                "text": "The end."
+              },
+              {
+                "id": "ln_missing",
+                "kind": "caption",
+                "text": "Come back tomorrow."
+              }
+            ]
+          }
+        ],
+        "balloons": []
+      }
+    ],
+    "i18n": {
+      "editions": {
+        "hi": {
+          "lang": "hi",
+          "cover": {
+            "title": {
+              "text": "मसाले की दौड़",
+              "status": "reviewed",
+              "sourceHash": "",
+              "at": 0
+            }
+          },
+          "lines": {
+            "ln_go": {
+              "text": "चलो!",
+              "status": "reviewed",
+              "sourceHash": "",
+              "at": 0
+            },
+            "ln_caption": {
+              "text": "भोर में।",
+              "status": "reviewed",
+              "sourceHash": "",
+              "at": 0
+            },
+            "ln_sound": {
+              "text": "unused",
+              "status": "reviewed",
+              "sourceHash": "",
+              "at": 0
+            },
+            "ln_end": {
+              "text": "कहानी पूरी हुई।",
+              "status": "reviewed",
+              "sourceHash": "",
+              "at": 0
+            }
+          },
+          "balloons": {},
+          "register": "neutral"
+        }
+      },
+      "glossary": []
+    }
+  },
+  "urls": {
+    "pub/K1234567890abcdefghijk/cover-0123456789ab.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/K1234567890abcdefghijk/cover-0123456789ab.webp",
+    "pub/K1234567890abcdefghijk/page-0123456789ab.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/K1234567890abcdefghijk/page-0123456789ab.webp",
+    "pub/K1234567890abcdefghijk/p2-0123456789ab.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/K1234567890abcdefghijk/p2-0123456789ab.webp"
+  }
+}

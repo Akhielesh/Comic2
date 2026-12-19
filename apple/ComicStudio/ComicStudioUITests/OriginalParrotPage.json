@@ -1,0 +1,59 @@
+{
+  "publication": {
+    "slug": "DSOriginalBird001",
+    "visibility": "public",
+    "languages": [
+      "en"
+    ],
+    "defaultLang": "en",
+    "rating": "PG",
+    "card": {
+      "v": 1,
+      "title": "The Weaver and the Seventh Parrot",
+      "description": "Kamali has one day to mend a festival hanging. Six parrots are still there. Everyone remembers the seventh, and nobody agrees on its colour. An old weaver, a quiet neighbour and a child with a white scarf help Kamali discover what her loom can leave open.",
+      "pageCount": 20
+    }
+  },
+  "doc": {
+    "brief": {
+      "title": "The Weaver and the Seventh Parrot"
+    },
+    "format": {
+      "language": "en",
+      "readingDirection": "ltr",
+      "lettering": "in_art",
+      "kind": "comic"
+    },
+    "pages": [
+      {
+        "id": "page-2",
+        "n": 2,
+        "readerAlt": "A rust-coloured courtyard shows through a bird-shaped opening beside two small woven parrots. Kamali lifts another part of the cloth in front of Ammu.",
+        "render": {
+          "asset": {
+            "path": "pub/K1234567890abcdefghijk/page-ce31ffb41cb3.webp"
+          }
+        },
+        "panels": [
+          {
+            "lines": [
+              {
+                "id": "page-2-line-1",
+                "kind": "caption",
+                "text": "“Six parrots. And a place where somebody has taken a seventh.”"
+              },
+              {
+                "id": "page-2-line-2",
+                "kind": "caption",
+                "text": "“Taken?” Ammu peered through its wing. “What a tidy thief.”"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "urls": {
+    "pub/K1234567890abcdefghijk/page-ce31ffb41cb3.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/K1234567890abcdefghijk/page-ce31ffb41cb3.webp"
+  }
+}
