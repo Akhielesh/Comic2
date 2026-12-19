@@ -114,7 +114,10 @@ final class PublishedReaderTests: XCTestCase {
     @MainActor
     private func assertStoryTranscript(in app: XCUIApplication, contains caption: String) {
         let disclosure = app.buttons["Transcript"]
-        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        guard disclosure.waitForExistence(timeout: 5) else {
+            XCTFail("The Transcript control is missing. Accessibility tree:\n" + app.debugDescription)
+            return
+        }
         let text = app.descendants(matching: .any).matching(identifier: "reader.transcriptText").firstMatch
         if !text.exists { disclosure.tap() }
         XCTAssertTrue(text.waitForExistence(timeout: 5))
