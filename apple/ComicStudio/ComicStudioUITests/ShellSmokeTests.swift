@@ -45,7 +45,7 @@ final class ShellSmokeTests: XCTestCase {
         XCTAssertTrue(close.isHittable)
         XCTAssertEqual(app.buttons.firstMatch.identifier, "workspace.close", "Close Studio comes first.")
         XCTAssertEqual(close.label, "Close Studio")
-        XCTAssertFalse(myComics.isHittable, "The workspace covers the tabs.")
+        XCTAssertTrue(waitUntil(myComics, isHittable: false), "The workspace covers the tabs.")
         attachDesignScreenshot(app, named: "workspace")
 
         close.tap()
