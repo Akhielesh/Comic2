@@ -16,7 +16,7 @@
 
 import { LEAVE_SETTLE_MS } from '../components/comicstudio/mobile/layerHandoff';
 import { backStackSettling } from '../components/comicstudio/mobile/backStack';
-import { isOpenDismissable, onDismissablesChange, topDismissable, type Dismissable } from '../components/ds/dismissStack';
+import { isOpenDismissable, onDismissablesChange, openDismissables, topDismissable, type Dismissable } from '../components/ds/dismissStack';
 
 export type StudioBackStatus = 'consumed' | 'root' | 'busy';
 export interface StudioBackResult {
@@ -116,16 +116,17 @@ const finiteRunning = (a: Animation): boolean => {
   }
 };
 
-/** The surface's own element is still running a finite animation or transition (a sheet sliding in or snapping). */
-const animating = (entry: Dismissable): boolean => {
-  const el = entry.el?.();
-  if (!el || typeof el.getAnimations !== 'function') return false;
-  try {
-    return el.getAnimations().some(finiteRunning);
-  } catch {
-    return false;
-  }
-};
+/** A sheet's own panel is still running a finite animation or transition (sliding in, snapping to a detent). */
+const animating = (): boolean =>
+  openDismissables().some((entry) => {
+    const el = entry.el?.();
+    if (!el || typeof el.getAnimations !== 'function') return false;
+    try {
+      return el.getAnimations().some(finiteRunning);
+    } catch {
+      return false;
+    }
+  });
 
 /** The topmost modal no registry knows (a surface built on none of the shared primitives), or null. */
 const unregisteredModal = (): HTMLElement | null => {
@@ -148,11 +149,11 @@ const hostBusy = (): boolean => {
 
 const settling = (): boolean => (backStackSettling() && Date.now() - lastChangeAt < STALE_MS) || hostBusy();
 
-/** What a Back would do now. `motion`: a surface still animating in counts as busy (a Back; nav.state ignores it). */
+/** What a Back would do now. `motion`: a sheet still animating counts as busy (a Back; nav.state ignores it). */
 const plan = (motion: boolean): Step => {
   if (running || settling()) return { kind: 'busy' };
   const top = topDismissable();
-  if (top) return motion && animating(top) ? { kind: 'busy' } : { kind: 'close', entry: top };
+  if (top) return motion && animating() ? { kind: 'busy' } : { kind: 'close', entry: top };
   const modal = unregisteredModal();
   if (modal) return { kind: 'escape', el: modal };
   return canGoBackRoute() ? { kind: 'route' } : { kind: 'root' };

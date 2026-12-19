@@ -366,17 +366,22 @@ let navQueued = false;
 let navRecheck: ReturnType<typeof setTimeout> | null = null;
 let navWatching: (() => void) | null = null;
 
-/** Tell the app where Back stands, when it changed (one request per change, never on a timer). */
-const tellNavState = (): void => {
+/**
+ * Tell the app where Back stands, when it changed (one request per change, never on a timer). While a step is landing
+ * the state is read once more after the settle time (`again`); a step that still has not landed then waits for the next
+ * change, which its landing is.
+ */
+const tellNavState = (again = false): void => {
   navQueued = false;
   if (!bridgeOffers('nav.state')) return;
   const now = studioNavState();
   if (!now) {
-    // A step is landing: look once more after it has had time to land (one timer, not a poll).
-    navRecheck ??= setTimeout(() => {
-      navRecheck = null;
-      queueNavState();
-    }, NAV_RECHECK_MS);
+    if (!again && !navRecheck) {
+      navRecheck = setTimeout(() => {
+        navRecheck = null;
+        tellNavState(true);
+      }, NAV_RECHECK_MS);
+    }
     return;
   }
   const key = `${Number(now.canGoBack)}${Number(now.modalOpen)}`;
@@ -389,7 +394,7 @@ const tellNavState = (): void => {
 const queueNavState = (): void => {
   if (navQueued) return;
   navQueued = true;
-  void Promise.resolve().then(tellNavState);
+  void Promise.resolve().then(() => tellNavState());
 };
 /** How long a nav.state that could not be read waits before it is read once more. */
 const NAV_RECHECK_MS = 900;

@@ -48,6 +48,9 @@ export const topDismissable = (): Dismissable | null => {
   return entries[entries.length - 1] ?? null;
 };
 
+/** Every open surface, oldest first (a copy). */
+export const openDismissables = (): readonly Dismissable[] => entries.slice();
+
 /** True while `entry` is still open. */
 export const isOpenDismissable = (entry: Dismissable): boolean => entries.includes(entry);
 

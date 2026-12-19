@@ -150,17 +150,27 @@ describe('the four agreed states', () => {
     const getAnimations = vi.fn(() => [running]);
     (HTMLElement.prototype as unknown as { getAnimations: unknown }).getAnimations = getAnimations;
     try {
-      render(
-        <FormFactorProvider value={PHONE}>
-          <BottomSheet open onClose={() => undefined} label="Ask" title="Ask">
+      function Sliding() {
+        const [open, setOpen] = useState(true);
+        return (
+          <BottomSheet open={open} onClose={() => setOpen(false)} label="Ask" title="Ask">
             <p>Waiting for you</p>
           </BottomSheet>
+        );
+      }
+      render(
+        <FormFactorProvider value={PHONE}>
+          <Sliding />
         </FormFactorProvider>
       );
       expect(await back()).toBe('busy');
       expect(screen.getByRole('dialog')).toBeTruthy();
-      // An endless spinner inside is not a transition.
+      // nav.state says what is open all the same.
+      expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });
+      // An endless animation (a spinner) is not a transition: once the slide has ended, the same Back closes it.
       getAnimations.mockReturnValue([{ ...running, effect: { getComputedTiming: () => ({ iterations: Infinity, endTime: Infinity }) } }]);
+      expect(await back()).toBe('consumed');
+      expect(screen.queryByRole('dialog')).toBeNull();
     } finally {
       delete (HTMLElement.prototype as unknown as { getAnimations?: unknown }).getAnimations;
     }
