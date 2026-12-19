@@ -1397,3 +1397,44 @@ describe('StudioComposer — phones and the sheet variant', () => {
     expect(onSent).toHaveBeenCalled();
   });
 });
+
+// ios2-media: a photo the iPhone app handed over is acknowledged (bridge v2 media.ack) only once its upload is stored,
+// and a photo whose upload failed is never acknowledged.
+describe('StudioComposer — the app’s temporary copies (media.ack)', () => {
+  it('acks a stored photo once, and never one whose upload failed', async () => {
+    const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const RED_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const sent: Array<{ type: string } & Record<string, unknown>> = [];
+    const postMessage = vi.fn((m: { id: string; type: string }) => {
+      sent.push(m);
+      return Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 2, actions: ['media.pick', 'media.ack'] }
+          : m.type === 'media.pick'
+            ? { v: 1, id: m.id, status: 'success', files: [{ name: 'hero.png', type: 'image/png', data: PNG_1PX, id: 'd-hero' }, { name: 'lost.png', type: 'image/png', data: RED_1PX, id: 'd-lost' }] }
+            : { v: 1, id: m.id, status: 'success' }
+      );
+    });
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    try {
+      await bridge.startAppBridge();
+      const uploadRef = vi.fn(async (_blob: Blob, _owner: unknown, opts: { name?: string }) => {
+        if (opts?.name === 'lost.png') throw Object.assign(new Error('Not allowed'), { code: 'CONTENT_POLICY', kind: 'content_policy' });
+        return { ref: { path: 'u/1/ref/inbox/hero.webp' } };
+      });
+      const studio = makeFakeStudio({ uploadRef: uploadRef as never });
+      renderAt(PHONE, studio);
+      fireEvent.click(screen.getByRole('button', { name: 'Add images, a script or research' }));
+      fireEvent.click(within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('menuitem', { name: /Photo library/ }));
+      await waitFor(() => expect(uploadRef).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(sent.filter((m) => m.type === 'media.ack')).toHaveLength(1));
+      expect(sent.find((m) => m.type === 'media.ack')).toMatchObject({ mediaId: 'd-hero' });
+      expect(sent.some((m) => m.type === 'media.ack' && m.mediaId === 'd-lost')).toBe(false);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+    }
+  });
+});

@@ -85,6 +85,7 @@ import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { BLOCKED_COPY, type UploadItem } from '../refs/useRefUpload';
 import { AssignMenu, targetLabel } from './AssignMenu';
 import { DictationButton, type DictationControl } from '../../chat/DictationButton';
+import { useAppDictation } from '../../../hooks/appDictation';
 import { loadDictationSettings, voiceInputSupported, webSpeechSupported, type DictationEngine, type FinalInfo } from '../../../hooks/useDictation';
 import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
 import { stopSpeaking } from '../../../services/speech';
@@ -114,7 +115,8 @@ import { useTypingHelp } from '../typing/useTypingHelp';
 import { useTypingHelpOn } from '../typing/useTypingHelpOn';
 import { protectedWordsOf } from '../typing/typingHelp';
 import { TypingHelpRow } from '../typing/TypingHelpRow';
-import { bridgeOffers, pickImagesFromApp, pickRefusedLine } from '../../../services/appBridge';
+import { ackAppMedia, bridgeOffers, pickImagesFromApp, pickRefusedLine } from '../../../services/appBridge';
+import { PendingMediaRow } from '../media/PendingMediaRow';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
 
@@ -592,13 +594,18 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [autoSend, setAutoSend] = useState<boolean>(() => (typeof window === 'undefined' ? false : readVoiceAutoSend()));
-  const [voiceOk] = useState<boolean>(() => {
+  // Inside the iOS app that takes dictation itself (bridge v2), the mic is the app's ('app'), or the app says it cannot
+  // now ('keyboard', the mic then says so in one line): the browser's own dictation choice never shows there.
+  const appDictation = useAppDictation();
+  const appOwnsVoice = appDictation === 'app' || appDictation === 'keyboard';
+  const [pageVoiceOk] = useState<boolean>(() => {
     try {
       return voiceInputSupported();
     } catch {
       return false;
     }
   });
+  const voiceOk = pageVoiceOk || appOwnsVoice;
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /** The composer box (text area and toolbar): the mic's boxes open above it, never over the words. */
@@ -1013,6 +1020,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           return;
         }
         if (pathTaken(path, id)) {
+          // Stored all the same (the message already holds that copy).
+          ackAppMedia(rt.file);
           forget(id);
           showNoticeRef.current(`${rt.name} is already in this message.`);
           return;
@@ -1020,6 +1029,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         rt.inboxPath = path;
         rt.owned = !!stored && !res?.duplicateOf;
         patchAtt(id, { upload: 'done', inboxPath: path, progress: 1, near: !!stored && res?.notice?.kind === 'near_duplicate', owned: rt.owned });
+        // Stored: a photo the iOS app handed over can go from its temporary copies (bridge v2 `media.ack`).
+        ackAppMedia(rt.file);
       } catch (err) {
         if (!runtime.current.has(id)) return;
         const e = errorInfo(err);
@@ -1082,6 +1093,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           if (known && !pathTaken(known.path, id)) {
             rt.inboxPath = known.path;
             patchAtt(id, { upload: 'done', inboxPath: known.path, progress: 1, previewUrl: preview, mimeType: img.mimeType });
+            // Already stored in this comic: the app's copy can go.
+            ackAppMedia(rt.file);
             continue;
           }
           if (typeof studioRef.current.uploadRef !== 'function') {
@@ -1432,7 +1445,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       return 'whisper';
     }
   });
-  const voiceSendOk = voiceSendPossible && voiceEngine === 'webspeech';
+  // Never with the app's dictation: its takes wait in the box (voiceAutoSend sends browser dictation only).
+  const voiceSendOk = voiceSendPossible && voiceEngine === 'webspeech' && !appOwnsVoice;
 
   const onDictationFinal = (spoken: string, info: FinalInfo) => {
     const said = (spoken || '').trim();
@@ -2086,6 +2100,20 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
             onRemoveNew={(item) => removeAttachment(item.id)}
           />
         )}
+
+        {/* Photos the iPhone app still holds after a quiet reload (bridge v2 pendingMedia): Add brings them here. */}
+        <PendingMediaRow
+          words={voice === 'young' ? 'young' : 'photos'}
+          room={MAX_IMAGES - imageAttachments.length}
+          disabled={!ready}
+          onNotice={showNotice}
+          onPicked={(picked) => {
+            const refused = pickRefusedLine(picked.refused);
+            if (refused) showNotice(refused);
+            if (picked.files.length) void addFiles(picked.files);
+          }}
+          className="mb-2"
+        />
 
         {attachments.length > 0 && (
           <div className="mb-2 min-w-0 pt-1">
