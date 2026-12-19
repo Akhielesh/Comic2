@@ -1,13 +1,14 @@
 import XCTest
 
+/// The Library's Open shared link form (`library.toolbar.openShared`, ⌘⇧O): it validates what is typed, closes, opens
+/// again empty, and the three tabs keep the Library as it was. The Library reads a scripted catalog, never the network.
 final class SharedComicLinkTests: XCTestCase {
     @MainActor
-    func testLibrarySharedLinkValidationDismissalAndTabNavigation() {
+    func testLibrarySharedLinkValidationDismissalAndTabNavigation() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
 
-        let libraryTab = app.tabBars.buttons["Library"]
+        let libraryTab = app.tab("Library")
         XCTAssertTrue(libraryTab.waitForExistence(timeout: 15))
         libraryTab.tap()
 
@@ -41,20 +42,14 @@ final class SharedComicLinkTests: XCTestCase {
         app.buttons["sharedLink.close"].tap()
         waitForDismissal(of: field)
 
-        let studioTab = app.tabBars.buttons["Studio"]
-        studioTab.tap()
-        XCTAssertTrue(studioTab.isSelected)
-        let myComicsTab = app.tabBars.buttons["My comics"]
+        let myComicsTab = app.tab("My comics")
         myComicsTab.tap()
         XCTAssertTrue(myComicsTab.isSelected)
+        let searchTab = app.tab("Search")
+        searchTab.tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5), "The Search tab shows its field.")
         libraryTab.tap()
         XCTAssertTrue(openLink.waitForExistence(timeout: 5))
         XCTAssertTrue(openLink.isHittable)
-    }
-
-    @MainActor
-    private func waitForDismissal(of element: XCUIElement) {
-        let dismissed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
-        wait(for: [dismissed], timeout: 5)
     }
 }

@@ -1,24 +1,22 @@
 import XCTest
 
+/// An on-device draft from My comics' "On this iPhone" (Debug builds only: New draft is the prototype, R1): make one,
+/// save it, relaunch, and it reopens with its words, keeping its local id. The network is scripted away.
 final class LocalStudioTests: XCTestCase {
     @MainActor
     func testSaveAndReopenComicAfterRelaunch() throws {
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
-        app.launch()
-        let onDevice = app.tabBars.buttons["On device"]
-        XCTAssertTrue(onDevice.waitForExistence(timeout: 10))
-        onDevice.tap()
+        let app = launchApp()
+        let myComics = app.tab("My comics")
+        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        myComics.tap()
 
-        XCTAssertTrue(app.buttons["localLibrary.create"].waitForExistence(timeout: 5))
+        let newDraft = app.buttons["myComics.newDraft"]
+        XCTAssertTrue(newDraft.waitForExistence(timeout: 5))
         let name = "Paper Harbor"
         let newestCopy = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
         let priorID = newestCopy.exists ? newestCopy.identifier : nil
-        app.tabBars.buttons["Library"].tap()
-        let create = app.buttons["library.create"]
-        XCTAssertTrue(create.waitForExistence(timeout: 5))
-        create.tap()
+        newDraft.tap()
         let title = app.textFields["localEditor.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         let originalTitle = try XCTUnwrap(title.value as? String)
@@ -33,7 +31,7 @@ final class LocalStudioTests: XCTestCase {
         app.typeText(line)
         app.buttons["localEditor.save"].tap()
         XCTAssertTrue(newestCopy.waitForExistence(timeout: 5))
-        XCTAssertTrue(onDevice.isSelected)
+        XCTAssertTrue(myComics.isSelected)
         let savedID = newestCopy.identifier
         XCTAssertTrue(savedID.hasPrefix("localLibrary.comic."))
         XCTAssertNotEqual(savedID, priorID)
@@ -41,8 +39,8 @@ final class LocalStudioTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(onDevice.waitForExistence(timeout: 10))
-        onDevice.tap()
+        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        myComics.tap()
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         saved.tap()
         XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 5))
