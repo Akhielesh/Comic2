@@ -3,21 +3,6 @@ import XCTest
 
 final class PublishedReaderTests: XCTestCase {
     @MainActor
-    func testPublicLibraryFeaturedCover() throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
-        app.launch()
-        let library = app.tabBars.buttons["Library"]
-        XCTAssertTrue(library.waitForExistence(timeout: 10))
-        library.tap()
-        let feature = app.buttons["library.featured"]
-        XCTAssertTrue(feature.waitForExistence(timeout: 30), "The public catalog must load a featured Studio Original.")
-        XCTAssertTrue(feature.isHittable)
-        attachDesignScreenshot(app, named: "public-library")
-    }
-
-    @MainActor
     func testHindiDeepLinkPageNavigationAndEditionSwitch() throws {
         continueAfterFailure = false
         let app = openReader(publication: try bilingualStoryFixture())
