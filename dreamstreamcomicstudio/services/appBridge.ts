@@ -23,6 +23,7 @@ import { appBridgePort as handlerPort, signedOutInApp, type AppBridgePort } from
 import { SIGN_IN_NONCE_PARAM, markSignInStarted } from './pendingSignIn';
 import { comicsHandoffPathFor, parseComicsHandoffPath } from '../shared/comicsHandoff';
 import { installStudioGlobal, onStudioNavChange, resetStudioBackForTests, studioAtRoot, studioNavState } from './studioBack';
+import { applyTextScale, markAppChrome, resetAppChromeForTests } from './appChrome';
 
 /** The wire format's version: every request's and reply's `v` (unchanged since v1). */
 export const BRIDGE_ENVELOPE = 1;
@@ -267,6 +268,8 @@ const emit = () => listeners.forEach((fn) => fn());
 export const startAppBridge = (): Promise<AppBridgeState> => {
   if (!appBridgePort()) return Promise.resolve(OUTSIDE_APP);
   installStudioGlobal(receiveFromApp);
+  // No browser feel inside the app, from the first moment (services/appChrome.ts): never on the web, /c/ or /share/.
+  markAppChrome();
   started ??= (async () => {
     const hello = await bridgeRequest('bridge.hello', { version: APP_BRIDGE_VERSION, actions: [...BRIDGE_ACTIONS] });
     const parsed = hello.status === 'success' ? parseHello(hello.data) : null;
@@ -278,6 +281,8 @@ export const startAppBridge = (): Promise<AppBridgeState> => {
       if (reply.status === 'success') context = parseAppContext(reply.data, version);
     }
     state = { ...state, inApp: true, ready: true, version, actions, context, pendingMedia: parsed?.pendingMedia ?? null };
+    // The person's text size (a v2 field; a v1 context never carries one, so a v1 app changes nothing).
+    applyTextScale(context.textScale);
     emit();
     if (version === 2) keepAppToldOfBack();
     return state;
@@ -355,6 +360,8 @@ const receiveFromApp = async (raw: unknown): Promise<{ status: 'success' | 'unav
   const message = state.version === 2 ? parseAppMessage(raw) : null;
   if (!message) return { status: 'unavailable' };
   state = message.type === 'app.context' ? { ...state, context: message.context } : { ...state, alertsMuted: message.muted };
+  // A fresh context (the text size changed while the studio is open) applies at once.
+  if (message.type === 'app.context') applyTextScale(message.context.textScale);
   emit();
   return { status: 'success' };
 };
@@ -530,11 +537,59 @@ export const parseDictation = (data: Record<string, unknown>): string | null => 
 /** `media.ack`: the delivery the studio has stored (the id the app put on it), or null. */
 export const mediaAckPayload = (id: unknown): { id: string } | null => (typeof id === 'string' && TOKEN.test(id) ? { id } : null);
 
+// ── Buying (README § 3.4; EXPERIENCE.md § 8.6) ───────────────────────────────────────────────────────────────────
+
 /**
- * Whether buy and top-up links may show here: always outside the app (the web as today), and inside only when the app
- * says its storefront allows buying on the web. Governed people never get one anywhere (callers never offer them one).
+ * Whether buy and top-up links may show here, the one rule every such link follows:
+ * - outside the app always (the web as today; each surface keeps its own rules);
+ * - inside the app never for a governed viewer (`governed`: the money on that surface is DreamStream's allowance, or not
+ *   yet known), whatever the app says;
+ * - otherwise a v2 app's `canBuyLink === true`, a v1 app's `buyOnWeb === true`, and nothing before `app.context` answers.
+ * The app's flags already carry its storefront (§ 8.4); the web never decides that it may sell, it only narrows.
  */
-export const buyLinksAllowed = (bridge: AppBridgeState): boolean => !bridge.inApp || bridge.context?.buyOnWeb === true;
+export const buyLinksAllowed = (bridge: AppBridgeState, viewer: { governed: boolean }): boolean => {
+  if (!bridge.inApp) return true;
+  if (viewer.governed) return false;
+  const context = bridge.context;
+  if (!context) return false;
+  return bridge.version === 2 ? context.canBuyLink === true : context.buyOnWeb === true;
+};
+
+/** buyLinksAllowed for a component (re-renders when the app answers). */
+export const useBuyLinks = (governed: boolean): boolean => buyLinksAllowed(useAppBridge(), { governed });
+
+// ── The account lives in the app (v2 `embedded`; README § 3.4; EXPERIENCE.md § 6.1 b) ──────────────────────────────
+
+/**
+ * True when the app owns the account: a v2 app that says `embedded` and offers `nav.account`. Then the studio hides its
+ * own Sign out, account settings and Delete my account, and their remaining links open the app's Account sheet. False
+ * outside the app, with a v1 app, and once `nav.account` has failed on this page (the studio's own controls come back).
+ */
+export const appOwnsAccount = (bridge: AppBridgeState): boolean =>
+  bridge.inApp && bridge.ready && bridge.version === 2 && bridge.context?.embedded === true && bridge.actions.has('nav.account');
+
+/** appOwnsAccount for a component. */
+export const useAppOwnsAccount = (): boolean => appOwnsAccount(useAppBridge());
+
+let accountFlight: Promise<'app' | 'web'> | null = null;
+
+/**
+ * Open the app's Account sheet (`nav.account {}`) for a link to Sign out, account settings or Delete my account.
+ * `app`: the sheet is up. `web`: the app could not (or does not own the account): the caller opens the studio's own
+ * page, and for the rest of the page the studio shows its own account controls again, so nobody is left without a way
+ * to sign out. A second tap while one is out shares its answer.
+ */
+export const openAppAccount = (): Promise<'app' | 'web'> => {
+  if (accountFlight) return accountFlight;
+  if (!appOwnsAccount(appBridgeState())) return Promise.resolve('web');
+  accountFlight = bridgeRequest('nav.account', {}).then((reply) => {
+    accountFlight = null;
+    if (reply.status === 'success') return 'app' as const;
+    giveUp('nav.account');
+    return 'web' as const;
+  });
+  return accountFlight;
+};
 
 // ── auth.handoff ─────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -601,13 +656,23 @@ export type AppSignInResult = 'navigating' | 'skipped' | 'failed';
  * sign-in in place.
  */
 export const signInFromApp = async (
-  opts: { location?: Pick<Location, 'origin' | 'pathname' | 'search'>; navigate?: (url: string) => void; now?: number } = {}
+  opts: {
+    location?: Pick<Location, 'origin' | 'pathname' | 'search'>;
+    navigate?: (url: string) => void;
+    now?: number;
+    /**
+     * The person has just signed in in the app's own sheet, at the studio's request (`auth.required` answered success,
+     * requireSignInFromApp): this one hand-off is theirs, not automatic, so the sign-out hold and the ten-minute pause
+     * do not stop it. Everything else is as below (the stamp, the nonce, the exact URL checks).
+     */
+    afterAppSignIn?: boolean;
+  } = {}
 ): Promise<AppSignInResult> => {
   const location = opts.location ?? (typeof window === 'undefined' ? undefined : window.location);
   const now = opts.now ?? Date.now();
   if (!location || location.origin !== COMICS_ORIGIN || !appBridgePort()) return 'skipped';
   // The person signed out of the Studio in this web view: it stays signed out until they sign in here.
-  if (signedOutInApp() || triedRecently(now)) return 'skipped';
+  if (!opts.afterAppSignIn && (signedOutInApp() || triedRecently(now))) return 'skipped';
   const bridge = await startAppBridge();
   if (!bridge.actions.has('auth.handoff')) return 'skipped';
   // Without a stamp a failure could ask again on every load: no stamp, no automatic hand-off.
@@ -619,6 +684,53 @@ export const signInFromApp = async (
   if (!url) return 'failed';
   (opts.navigate ?? ((to: string) => window.location.replace(to)))(url);
   return 'navigating';
+};
+
+// ── auth.required (v2 `embedded`; README § 3.4; EXPERIENCE.md § 6.1 a) ───────────────────────────────────────────
+
+let authRequiredAsked = false;
+let authRequiredFlight: Promise<'navigating' | 'form'> | null = null;
+
+/**
+ * Whether the studio asks the app to sign the person in instead of showing its own sign-in page (sync, for the render
+ * that would show it): a v2 app that says `embedded` and offers `auth.required`, and not asked yet on this page.
+ * Before hello has answered it says no; requireSignInFromApp waits for hello itself.
+ */
+export const appSignsIn = (bridge: AppBridgeState = appBridgeState()): boolean =>
+  !authRequiredAsked && bridge.inApp && bridge.ready && bridge.version === 2 && bridge.context?.embedded === true && bridge.actions.has('auth.required');
+
+/** True while an `auth.required` is out (the app's sign-in sheet is up): the studio keeps "Signing you in…". */
+export const appSignInPending = (): boolean => authRequiredFlight !== null;
+
+/**
+ * Where the studio would show its sign-in page inside a v2 app that is `embedded`: send `auth.required { path }` (the
+ * page the person was going to, the hand-off's allowlist) once per page. On `success` (the person signed in in the
+ * app's own sheet) one fresh hand-off follows (signInFromApp, afterAppSignIn). `navigating`: on the way to the one-time
+ * link. `form`: show the studio's own sign-in page, now and for the rest of the page — a v1 app, no `embedded`, no
+ * `auth.required`, already asked, any answer but success, or a hand-off that then did not work (its own checks and
+ * pause, unchanged). A second call while one is out shares its answer.
+ */
+export const requireSignInFromApp = (
+  opts: { location?: Pick<Location, 'origin' | 'pathname' | 'search'>; navigate?: (url: string) => void; now?: number } = {}
+): Promise<'navigating' | 'form'> => {
+  if (authRequiredFlight) return authRequiredFlight;
+  if (!appBridgePort()) return Promise.resolve('form');
+  authRequiredFlight = (async () => {
+    const bridge = await startAppBridge();
+    if (!appSignsIn(bridge)) return 'form' as const;
+    authRequiredAsked = true;
+    const location = opts.location ?? window.location;
+    const reply = await bridgeRequest('auth.required', authRequiredPayload(location));
+    if (reply.status !== 'success') {
+      if (reply.status === 'unavailable') giveUp('auth.required');
+      return 'form' as const;
+    }
+    const handoff = await signInFromApp({ ...opts, location, afterAppSignIn: true });
+    return handoff === 'navigating' ? ('navigating' as const) : ('form' as const);
+  })().finally(() => {
+    authRequiredFlight = null;
+  });
+  return authRequiredFlight;
 };
 
 // ── media.pick ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -757,4 +869,8 @@ export const resetAppBridgeForTests = (): void => {
   navRecheck = null;
   leavingToApp = false;
   resetStudioBackForTests();
+  accountFlight = null;
+  authRequiredAsked = false;
+  authRequiredFlight = null;
+  resetAppChromeForTests();
 };

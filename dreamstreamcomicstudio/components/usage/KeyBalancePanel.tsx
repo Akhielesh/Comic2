@@ -13,7 +13,8 @@ import { ExternalLink, RefreshCw, Wallet } from 'lucide-react';
 import { formatUsd } from '../../shared/comic/models';
 import { getProviderDef } from '../../shared/providers';
 import { keyBalanceView, useKeyBalance } from '../../services/keyBalance';
-import { buyLinksAllowed, useAppBridge } from '../../services/appBridge';
+import { useBuyLinks } from '../../services/appBridge';
+import { useGovernedViewer } from './useUsageAllowance';
 import { cn } from '../../lib/utils';
 import { Button } from '../ds';
 import { FOCUS_RING, INK, MUTED, SECTION_CARD, TEXT_2XL } from '../chat/studioDesign';
@@ -22,8 +23,9 @@ const FUNDS_URL = getProviderDef('openrouter')?.fundsUrl ?? 'https://openrouter.
 
 export function KeyBalancePanel({ ownerId }: { ownerId: string }) {
   const balance = useKeyBalance(ownerId);
-  // Inside the iOS app, Add funds shows only where the app's storefront allows buying on the web (owner decision 27).
-  const buyLinks = buyLinksAllowed(useAppBridge());
+  // Inside the iOS app, Add funds shows only where the app allows a link out to buy (owner decision 27), and never to a
+  // governed person (services/appBridge buyLinksAllowed). On the web nothing changes.
+  const buyLinks = useBuyLinks(useGovernedViewer());
   if (!balance.scope) return null;
   const report = balance.report;
   const view = keyBalanceView(report);

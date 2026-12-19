@@ -75,6 +75,9 @@ describe('provider account activity and limits', () => {
 
   it('inside the iOS app the dashboard link is a billing page only where the storefront allows buying on the web', async () => {
     const bridge = await import('../../services/appBridge');
+    const allowance = await import('../../services/usageAllowance');
+    const governed = false;
+    allowance.publishAllowanceStatus({ enabled: true, governed, pctUsed: 10, pctLeft: 90, exhausted: false, crossed: [], resetsAt: null, friendlyUnits: null, usePlatformAllowance: true, byokFallbackMode: 'ask' as const, byokAvailable: true });
     const installApp = (buyOnWeb: boolean) => {
       bridge.resetAppBridgeForTests();
       const postMessage = (m: { id: string; type: string }) =>
@@ -98,6 +101,40 @@ describe('provider account activity and limits', () => {
     } finally {
       delete (window as unknown as { webkit?: unknown }).webkit;
       bridge.resetAppBridgeForTests();
+      allowance.__resetAllowanceStore();
+    }
+  });
+
+  it('a v2 app decides by canBuyLink, and a governed person always gets the key console, whatever the app says', async () => {
+    const bridge = await import('../../services/appBridge');
+    const allowance = await import('../../services/usageAllowance');
+    const BILLING = 'https://platform.openai.com/settings/organization/billing/overview';
+    const CONSOLE = 'https://platform.openai.com/api-keys';
+    const dashboard = async (governed: boolean | null, version: number, context: Record<string, unknown>) => {
+      allowance.__resetAllowanceStore();
+      if (governed !== null) allowance.publishAllowanceStatus({ enabled: true, governed, pctUsed: 10, pctLeft: 90, exhausted: false, crossed: [], resetsAt: null, friendlyUnits: null, usePlatformAllowance: true, byokFallbackMode: 'ask' as const, byokAvailable: true });
+      bridge.resetAppBridgeForTests();
+      const postMessage = (m: { id: string; type: string }) =>
+        Promise.resolve(m.type === 'bridge.hello' ? { v: 1, id: m.id, status: 'success', version, actions: ['app.context'] } : { v: 1, id: m.id, status: 'success', surface: 'studio', ...context });
+      (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+      await act(async () => {
+        await bridge.startAppBridge();
+      });
+      const view = render(<PersonalProviderBalance {...props} provider="openai" />);
+      const href = screen.getByRole('link', { name: 'Open provider dashboard' }).getAttribute('href');
+      view.unmount();
+      return href;
+    };
+    try {
+      expect(await dashboard(false, 2, { canBuyLink: true })).toBe(BILLING);
+      expect(await dashboard(false, 2, { buyOnWeb: true })).toBe(CONSOLE);
+      expect(await dashboard(true, 2, { canBuyLink: true, buyOnWeb: true })).toBe(CONSOLE);
+      expect(await dashboard(true, 1, { buyOnWeb: true })).toBe(CONSOLE);
+      expect(await dashboard(null, 2, { canBuyLink: true })).toBe(CONSOLE);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+      allowance.__resetAllowanceStore();
     }
   });
 

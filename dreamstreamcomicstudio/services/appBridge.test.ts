@@ -81,7 +81,7 @@ describe('outside the app', () => {
     await expect(signInFromApp({ location: { origin: COMICS, pathname: '/', search: '' } })).resolves.toBe('skipped');
     const { result } = renderHook(() => useAppBridge());
     expect(result.current).toBe(OUTSIDE_APP);
-    expect(buyLinksAllowed(result.current)).toBe(true);
+    expect(buyLinksAllowed(result.current, { governed: false })).toBe(true);
     expect(Object.keys(window).length).toBe(before);
     expect(window.sessionStorage.length).toBe(0);
   });
@@ -175,23 +175,23 @@ describe('hello and app.context', () => {
     const { result } = renderHook(() => useAppBridge());
     expect(result.current).toMatchObject({ inApp: true, ready: false, context: null });
     // Until the app says so, no buy link shows inside it.
-    expect(buyLinksAllowed(result.current)).toBe(false);
+    expect(buyLinksAllowed(result.current, { governed: false })).toBe(false);
     await act(async () => {
       await startAppBridge();
     });
     expect(result.current).toMatchObject({ inApp: true, ready: true });
-    expect(buyLinksAllowed(result.current)).toBe(true);
+    expect(buyLinksAllowed(result.current, { governed: false })).toBe(true);
   });
 
   it('inside the app with no app.context, or a storefront that does not allow it, buy links stay hidden', async () => {
     app(['media.pick']);
-    expect(buyLinksAllowed(await startAppBridge())).toBe(false);
+    expect(buyLinksAllowed(await startAppBridge(), { governed: false })).toBe(false);
     resetAppBridgeForTests();
     app(['app.context'], {}, { buyOnWeb: false });
-    expect(buyLinksAllowed(await startAppBridge())).toBe(false);
+    expect(buyLinksAllowed(await startAppBridge(), { governed: false })).toBe(false);
     resetAppBridgeForTests();
     app(['app.context'], {}, { buyOnWeb: 'yes' });
-    expect(buyLinksAllowed(await startAppBridge())).toBe(false);
+    expect(buyLinksAllowed(await startAppBridge(), { governed: false })).toBe(false);
   });
 
   it('a public comic or shared link in the app never asks the app anything', async () => {
