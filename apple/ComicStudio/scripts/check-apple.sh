@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds and tests the Apple app. One mode per CI cell (README, Verification):
-#   package         ui_plan self-test and the Swift package tests
+#   package         the source lint and its self-test, the ui_plan self-test, and the Swift package tests (ComicKit,
+#                   the published-comic contract and the fold recognizer)
 #   iphone          the full offline UI suite on the newest iPhone runtime; UI_SHARD=k/n runs one shard of it
 #   iphone-xcode16  the smoke UI tests with Xcode 16.4 on iOS 18.5
 #   iphone-ios17    the smoke UI tests on an iOS 17 runtime (Xcode 16)
@@ -8,7 +9,8 @@
 #   duo             build and launch on iPhone Duo (Xcode and SDK 27.1 or later)
 #   ipad            build and launch on iPad, then the *iPadTests classes if any
 #   catalyst        compile for Mac Catalyst
-#   release         an unsigned Release build for devices, with its settings and Info.plist checked
+#   release         an unsigned Release build for devices, with its settings, Info.plist, privacy manifest, signing
+#                   switch and binary checked
 #   nightly         the *LiveTests classes, which use the network, on the newest iPhone runtime
 #   all             package, iphone, duo, ipad, catalyst and release
 # scripts/ui_plan.py picks the UI test classes and the number of tests that must pass.
@@ -24,9 +26,16 @@ case "$mode" in
     ;;
 esac
 
+# The source rules (scripts/lint-swift.sh) and the UI test plan's self-test, before any build.
+static_checks() {
+  bash scripts/lint-swift.sh --self-test
+  bash scripts/lint-swift.sh
+  python3 scripts/ui_plan.py --self-test
+}
+
 if [[ "$(uname -s)" != Darwin ]]; then
   if [[ "$mode" == package ]]; then
-    python3 scripts/ui_plan.py --self-test
+    static_checks
     exec swift test
   fi
   echo "Run the Apple app checks on a Mac with Xcode 16 or later. The Duo check needs Xcode 27.1 or later." >&2
@@ -34,7 +43,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 
 if [[ "$mode" == package ]]; then
-  python3 scripts/ui_plan.py --self-test
+  static_checks
   exec xcrun swift test
 fi
 at_least() {
@@ -214,46 +223,76 @@ check_duo() {
 }
 
 # Release: the reattached project configuration, the Home Screen name, the launch colour, the export flag, the purpose
-# strings, no DEBUG, the icon set name, no UI test seams in the binary, and no third-party packages (R8).
+# strings, no DEBUG and no prototype (R1), the signing switch (D4), the icon set name, the privacy manifest (R6), no UI
+# test seams in the binary (D6), and no third-party packages (R8). Debug keeps DEBUG and the prototype.
 check_release() {
-  local app="$work/Build/Products/Release-iphoneos/ComicStudio.app" target
+  local app="$work/Build/Products/Release-iphoneos/ComicStudio.app" signing=unsigned check target configuration
   if grep -q XCRemoteSwiftPackageReference ComicStudio.xcodeproj/project.pbxproj || grep -q '\.package(' Package.swift; then
     echo "The app takes no third-party packages (R8): remove the package reference from the project or Package.swift." >&2
     exit 1
   fi
-  for target in ComicStudio ComicStudioUITests; do
-    xcodebuild -project ComicStudio.xcodeproj -target "$target" -configuration Release -showBuildSettings -json |
+  # A local Signing.xcconfig turns the signing switch on; CI never has one.
+  if [[ -f Signing.xcconfig ]]; then signing=signed; fi
+  echo "Signing switch: $signing"
+  for check in "ComicStudio Release" "ComicStudioUITests Release" "ComicStudio Debug"; do
+    read -r target configuration <<< "$check"
+    xcodebuild -project ComicStudio.xcodeproj -target "$target" -configuration "$configuration" -showBuildSettings -json |
       python3 -c '
 import json
 import sys
 
-target = sys.argv[1]
+target, configuration, signing = sys.argv[1:4]
 settings = next(entry["buildSettings"] for entry in json.load(sys.stdin) if entry.get("target") == target)
-expected = {"IPHONEOS_DEPLOYMENT_TARGET": "17.0"}
-if target == "ComicStudio":
-    expected.update({
-        "SWIFT_COMPILATION_MODE": "wholemodule",
-        "VALIDATE_PRODUCT": "YES",
-        "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
-        "PLATFORM_NAME": "iphoneos",
-    })
+conditions = settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
+expected = {}
+if configuration == "Release":
+    expected["IPHONEOS_DEPLOYMENT_TARGET"] = "17.0"
+    if target == "ComicStudio":
+        expected.update({
+            "SWIFT_COMPILATION_MODE": "wholemodule",
+            "VALIDATE_PRODUCT": "YES",
+            "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+            "PLATFORM_NAME": "iphoneos",
+        })
 problems = ["%s is %r, expected %r" % (key, settings.get(key), value)
             for key, value in expected.items() if settings.get(key) != value]
-if target == "ComicStudio" and "DEBUG" in settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split():
-    problems.append("SWIFT_ACTIVE_COMPILATION_CONDITIONS includes DEBUG")
+if target == "ComicStudio":
+    present = {"DEBUG", "COMIC_STUDIO_PROTOTYPE"} if configuration == "Debug" else set()
+    for flag in ("DEBUG", "COMIC_STUDIO_PROTOTYPE"):
+        if (flag in conditions) != (flag in present):
+            problems.append("SWIFT_ACTIVE_COMPILATION_CONDITIONS %s %s" % ("lacks" if flag in present else "includes", flag))
+    entitlements = settings.get("CODE_SIGN_ENTITLEMENTS", "")
+    if signing == "signed":
+        if "COMIC_STUDIO_SIGNED" not in conditions:
+            problems.append("Signing.xcconfig exists but COMIC_STUDIO_SIGNED is not set")
+        if entitlements != "ComicStudio.entitlements":
+            problems.append("CODE_SIGN_ENTITLEMENTS is %r, expected ComicStudio.entitlements" % entitlements)
+        if not settings.get("DEVELOPMENT_TEAM"):
+            problems.append("Signing.xcconfig exists but DEVELOPMENT_TEAM is empty")
+    else:
+        if "COMIC_STUDIO_SIGNED" in conditions:
+            problems.append("COMIC_STUDIO_SIGNED is set without Signing.xcconfig")
+        if entitlements:
+            problems.append("CODE_SIGN_ENTITLEMENTS is %r without Signing.xcconfig" % entitlements)
 if problems:
-    sys.exit("Release settings for %s: %s." % (target, "; ".join(problems)))
-print("Release settings for %s: checked." % target)
-' "$target"
+    sys.exit("%s settings for %s: %s." % (configuration, target, "; ".join(problems)))
+print("%s settings for %s: checked." % (configuration, target))
+' "$target" "$configuration" "$signing"
   done
+  plutil -lint ComicStudio.entitlements
   xcodebuild -project ComicStudio.xcodeproj -scheme ComicStudio -configuration Release -derivedDataPath "$work" \
     -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build
-  python3 - "$app" <<'PYTHON'
+  if [[ ! -f "$app/PrivacyInfo.xcprivacy" ]]; then
+    echo "The Release app has no PrivacyInfo.xcprivacy (R6)." >&2
+    exit 1
+  fi
+  plutil -lint "$app/PrivacyInfo.xcprivacy"
+  python3 - "$app" ComicStudio.entitlements <<'PYTHON'
 import plistlib
 import sys
 from pathlib import Path
 
-app = Path(sys.argv[1])
+app, entitlements_path = Path(sys.argv[1]), Path(sys.argv[2])
 with open(app / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
 problems = []
@@ -270,11 +309,54 @@ for key in ("NSPhotoLibraryAddUsageDescription", "NSSpeechRecognitionUsageDescri
     if not str(info.get(key) or "").strip():
         problems.append(key + " is missing")
 binary = (app / info.get("CFBundleExecutable", "ComicStudio")).read_bytes()
-if b"COMIC_UI_TEST_" in binary:
-    problems.append("the Release binary still holds the UI test hooks (COMIC_UI_TEST_)")
+for seam in (b"COMIC_UI_TEST_", b"ScriptedTransport"):
+    if seam in binary:
+        problems.append("the Release binary still holds the UI test seam %s (D6)" % seam.decode())
+
+# R6: the manifest declares no tracking, the M1 collected types (linked, not tracking, app functionality only) and
+# exactly the two required-reason APIs the app uses.
+with open(app / "PrivacyInfo.xcprivacy", "rb") as handle:
+    manifest = plistlib.load(handle)
+if manifest.get("NSPrivacyTracking") is not False:
+    problems.append("NSPrivacyTracking must be false")
+if manifest.get("NSPrivacyTrackingDomains") != []:
+    problems.append("NSPrivacyTrackingDomains must be empty")
+collected = {"Name", "EmailAddress", "UserID", "PhotosorVideos", "OtherUserContent", "CustomerSupport",
+             "OtherDataTypes", "ProductInteraction"}
+declared = {}
+for entry in manifest.get("NSPrivacyCollectedDataTypes", []):
+    kind = str(entry.get("NSPrivacyCollectedDataType", "")).replace("NSPrivacyCollectedDataType", "", 1)
+    declared[kind] = entry
+    if (entry.get("NSPrivacyCollectedDataTypeLinked") is not True
+            or entry.get("NSPrivacyCollectedDataTypeTracking") is not False
+            or entry.get("NSPrivacyCollectedDataTypePurposes") != ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]):
+        problems.append("collected type %s must be linked, not tracking, for app functionality only" % kind)
+if set(declared) != collected:
+    problems.append("collected types are %s, expected %s" % (sorted(declared), sorted(collected)))
+reasons = {str(entry.get("NSPrivacyAccessedAPIType", "")): entry.get("NSPrivacyAccessedAPITypeReasons")
+           for entry in manifest.get("NSPrivacyAccessedAPITypes", [])}
+expected_reasons = {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
+                    "NSPrivacyAccessedAPICategorySystemBootTime": ["35F9.1"]}
+if reasons != expected_reasons:
+    problems.append("required-reason APIs are %r, expected %r" % (reasons, expected_reasons))
+
+# D4: the entitlements a signed build uses.
+with open(entitlements_path, "rb") as handle:
+    entitlements = plistlib.load(handle)
+if entitlements.get("com.apple.developer.applesignin") != ["Default"]:
+    problems.append("ComicStudio.entitlements lacks Sign in with Apple")
+if set(entitlements.get("com.apple.developer.associated-domains", [])) != {
+        "applinks:comics.dreamstreamstudio.ai", "webcredentials:comics.dreamstreamstudio.ai",
+        "webcredentials:dreamstreamstudio.ai"}:
+    problems.append("ComicStudio.entitlements has the wrong associated domains")
+if "aps-environment" not in entitlements:
+    problems.append("ComicStudio.entitlements lacks aps-environment")
+if entitlements.get("com.apple.security.application-groups") != ["group.ai.dreamstreamstudio.comicstudio"]:
+    problems.append("ComicStudio.entitlements has the wrong App Group")
 if problems:
     sys.exit("Release app: " + "; ".join(problems) + ".")
-print("Release app: name, launch screen, export flag, purpose strings and test hooks checked.")
+print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, entitlements and test seams "
+      "checked.")
 PYTHON
 }
 
@@ -290,7 +372,7 @@ case "$mode" in
   release) check_release ;;
   *)
     if [[ "$mode" == all ]]; then
-      python3 scripts/ui_plan.py --self-test
+      static_checks
       xcrun swift test
     fi
     if [[ "$mode" == all || "$mode" == iphone ]]; then check_iphone "" full "${UI_SHARD:-}"; fi
