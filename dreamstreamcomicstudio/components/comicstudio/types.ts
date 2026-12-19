@@ -97,6 +97,8 @@ export interface ReaderRequest {
   storyboard?: boolean;
   /** The premiere (fn-premiere): the immersive reader on its cover intro, ending on the owner's next steps. */
   premiere?: boolean;
+  /** "Your comic is ready" once more (a Studio path's premiere on a comic that premiered before; nothing is written). */
+  premiereAgain?: boolean;
   /** The cast Table read (TR-1): open the Read tab's Table read sheet (the Director's chip, the run's end message). */
   tableRead?: boolean;
 }

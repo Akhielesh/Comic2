@@ -61,6 +61,7 @@ import {
   type StudioDeepLinkView
 } from './services/studioDeepLink';
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
+import { holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
 import { useChatComicRequests } from './services/chatComicLink';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
@@ -323,8 +324,12 @@ const App: React.FC = () => {
   const [libraryPicks, setLibraryPicks] = useState<LibraryPicks>(() => libraryPicksFrom(pendingOriginalPick()));
   const libraryPick = libraryPicks.pick;
   const [newComicRequested, setNewComicRequested] = useState(!!libraryPick);
+  // A Studio path's words for New comic (services/studioPaths.ts: an idea, a starter, a style preset's art direction),
+  // given to New comic with the request that opens it; they wait there for the person's own tap.
+  const [newComicIdea, setNewComicIdea] = useState<string | undefined>(undefined);
   const consumeNewComicRequest = useCallback(() => {
     setNewComicRequested(false);
+    setNewComicIdea(undefined);
     rememberOriginalLook();
     const url = new URL(window.location.href);
     if (url.pathname === '/' && (url.searchParams.has('look') || url.searchParams.has('design'))) {
@@ -349,6 +354,19 @@ const App: React.FC = () => {
     setFirstIdea((idea) => idea?.accountId === user?.id ? idea : null);
   }, [user?.id, authLoading]);
   const consumeFirstIdea = useCallback((id: string) => setFirstIdea((idea) => idea?.id === id ? null : idea), []);
+
+  // Studio paths (services/studioPaths.ts, docs/ios/README.md § 3.5): the address this page was opened at, read once. Its
+  // one-time parts (an idea, a starter, a preset) leave the address at once; signed out, the path waits in this tab for
+  // the sign-in (the iOS app's hand-off returns to an allowlisted page, so they ride in sessionStorage, never the
+  // hand-off), and it is applied once, signed in.
+  const [studioPath] = useState<StudioPath>(() =>
+    typeof window === 'undefined' ? { newComic: null, task: null } : parseStudioPath(window.location)
+  );
+  useEffect(() => {
+    const clean = withoutSeeds(window.location.href);
+    if (clean) window.history.replaceState(window.history.state, '', clean);
+  }, []);
+  const studioPathApplied = useRef(false);
 
   // Simple routing state. A /c/<slug> share link is decided before the first paint (no flash of the
   // home page under the reader's boot card).
@@ -1077,6 +1095,45 @@ const App: React.FC = () => {
     return true;
   });
 
+  // A Studio path, once someone is signed in (held in this tab while signed out, with a Library pick, which
+  // rememberOriginalLook keeps). New comic opens with the path's words in it (never sent: Draft it for me or Make my comic
+  // is the person's tap); a comic's step held over the sign-in opens when that comic does.
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      holdStudioPath(studioPath);
+      if (libraryPick) rememberOriginalLook(libraryPick.slug, libraryPick.kind);
+      return;
+    }
+    if (studioPathApplied.current) return;
+    studioPathApplied.current = true;
+    const accountId = user.id;
+    const held = takeHeldStudioPath();
+    const seed = studioPath.newComic ?? held.newComic;
+    const params = new URLSearchParams(window.location.search);
+    const heldTask = !studioPath.task && held.task && params.get('id') === held.task.id && !params.has('task') ? held.task : null;
+    if (heldTask) {
+      void import('./components/comicstudio/home/workspaceTaskTarget')
+        .then(({ requestTaskTarget }) => {
+          if (accountRef.current === accountId) requestTaskTarget(accountId, heldTask.id, heldTask.task as never);
+        })
+        .catch(() => undefined);
+    }
+    if (!seed) return;
+    void import('./services/studioPathSeed')
+      .then(({ newComicIdea }) => newComicIdea(seed))
+      .then((idea) => {
+        if (!idea || accountRef.current !== accountId) return;
+        // The comic workspace for this New comic trip (as Chat's Make this a comic and a Library pick do).
+        setChatIdeaPick(true);
+        handleNavigate('dashboard');
+        setNewComicIdea(idea);
+        setNewComicRequested(true);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, user?.id]);
+
   const handleStartChatWithModel = (model: { id: string; name: string; source: 'openrouter' | 'nvidia' }) => {
     setPendingChatModel(model);
     clearReaderUrlParams();
@@ -1681,6 +1738,7 @@ const App: React.FC = () => {
               accountId={user?.id}
               comicWorkspace={comicsHost.active || !!libraryPick || chatIdeaPick}
               initialLookBrief={libraryPick && newComicRequested ? lookBriefOf(libraryPick.slug, libraryPick.kind) : undefined}
+              initialIdea={newComicRequested ? newComicIdea : undefined}
               projects={projects}
               projectsLoaded={projectsLoaded}
               openNewComic={newComicRequested}

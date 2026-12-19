@@ -2079,6 +2079,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             ...(action.storyboard ? { storyboard: true } : {}),
             // The premiere's Read it (fn-premiere): the cover intro, then the owner's next steps at The End.
             ...(action.premiere ? { premiere: true } : {}),
+            // A Studio path's premiere on a comic that premiered before: "Your comic is ready" again (no write).
+            ...(action.premiereAgain ? { premiereAgain: true } : {}),
             // The cast Table read (TR-1): the Read tab opens its sheet (cost and Approve live there).
             ...(action.tableRead ? { tableRead: true } : {})
           }));

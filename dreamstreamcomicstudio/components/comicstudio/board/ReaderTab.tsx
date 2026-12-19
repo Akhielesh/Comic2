@@ -362,6 +362,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         setStoryboard(true);
       }
     } else if (request.premiere) openPremiere();
+    else if (request.premiereAgain) setReplay(true);
     else if (request.immersive || request.guided) {
       // Read to me (a done chip, offered where this device has a voice for the comic's language) on an edition this
       // device cannot voice: the book opens in its own language instead, so the tap reads aloud as it promised.

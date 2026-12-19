@@ -218,7 +218,8 @@ const DESTINATION_HINT: Readonly<Record<TaskDestination, string>> = {
   pages: 'Opens the comic’s Pages tab',
   cast: 'Opens the comic’s Cast tab',
   languages: 'Opens the comic’s Languages tab',
-  read: 'Opens the comic’s Read tab'
+  read: 'Opens the comic’s Read tab',
+  premiere: 'Opens the comic’s premiere'
 };
 
 /**
