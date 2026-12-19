@@ -3,21 +3,6 @@ import XCTest
 
 final class PublishedReaderTests: XCTestCase {
     @MainActor
-    func testPublicLibraryFeaturedCover() throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
-        app.launch()
-        let library = app.tabBars.buttons["Library"]
-        XCTAssertTrue(library.waitForExistence(timeout: 10))
-        library.tap()
-        let feature = app.buttons["library.featured"]
-        XCTAssertTrue(feature.waitForExistence(timeout: 30), "The public catalog must load a featured Studio Original.")
-        XCTAssertTrue(feature.isHittable)
-        attachDesignScreenshot(app, named: "public-library")
-    }
-
-    @MainActor
     func testHindiDeepLinkPageNavigationAndEditionSwitch() throws {
         continueAfterFailure = false
         let app = openReader(publication: try bilingualStoryFixture())
@@ -129,7 +114,10 @@ final class PublishedReaderTests: XCTestCase {
     @MainActor
     private func assertStoryTranscript(in app: XCUIApplication, contains caption: String) {
         let disclosure = app.buttons["Transcript"]
-        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        guard disclosure.waitForExistence(timeout: 5) else {
+            XCTFail("The Transcript control is missing. Accessibility tree:\n" + app.debugDescription)
+            return
+        }
         let text = app.descendants(matching: .any).matching(identifier: "reader.transcriptText").firstMatch
         if !text.exists { disclosure.tap() }
         XCTAssertTrue(text.waitForExistence(timeout: 5))

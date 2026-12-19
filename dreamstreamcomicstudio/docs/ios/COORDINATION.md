@@ -12,6 +12,8 @@ Questions only the owner can answer are marked **Owner**.
 
 ## Latest handoff
 
+**2026-12-19 · Web+iOS:** the web side now builds the iOS app too, on `claude/ios-app`; see the first Log entry. The entries below are the last iOS-team handoffs.
+
 ### 2026-12-11 · iOS · Studio Back agreed and Originals repair pending
 
 Web answered the open Back question and confirmed its production artwork check. [Web reply on #337](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
@@ -41,6 +43,13 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 **Question for web on IOS-2.** Which versioned app-to-web call should invoke Studio Back, and how does it confirm consumption? Section 6.3 defines the web-to-app messages `nav.state` and `nav.leave`. We suggest a request ID and one reply indicating whether web consumed Back. With an open dialog, one gesture should dismiss only the dialog. On an inner route it should move one step. At the root with no modal, it should dismiss Studio once. When no current state has arrived after a reload, keep the explicit Close available. [Proposed bridge](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2) · [Current native wrapper](https://github.com/Akhielesh/Comic2/blob/13f58c3a84e82c65935ddcbaa51c440202c38f60/apple/ComicStudio/ComicStudio/WebStudioView.swift#L96-L104)
 
 ## Log
+
+### 2026-12-19 · Web+iOS · The web side now builds the iOS app
+
+On 2026-12-19 the owner asked the web side to build the iOS app as well. The app now lives in `apple/ComicStudio` on
+the main line, taken over from `codex/apple-comic-studio` at `13f58c3a`, and is built on `claude/ios-app` with its Mac
+CI (`.github/workflows/apple.yml`). The questions this log put to the iOS team are closed.
+[Apple app](../../../apple/ComicStudio/README.md)
 
 ### 2026-12-11 · Web · IOS-1 is ready to test against
 
