@@ -141,6 +141,55 @@ describe('useDictation: the app’s own dictation (bridge v2)', () => {
     expect(result.current.status).toBe('idle');
   });
 
+  it('“Don’t add the words” while the app listens: the mic waits for the app, never sends a second dictate, and drops the words', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    dictateReply = (m) => new Promise((resolve) => (answer = () => resolve({ v: 1, id: m.id, status: 'success', text: 'not wanted' })));
+    install({ dictation: 'native' });
+    await startAppBridge();
+    const { result, onFinal } = setup();
+    act(() => result.current.start());
+    await settle();
+    act(() => result.current.cancel());
+    // The app still owns its take: the bar says it is finishing there, and the mic cannot start another.
+    expect(result.current.status).toBe('recording');
+    expect(result.current.liveEngine).toBe('app');
+    expect(result.current.appDropping).toBe(true);
+    act(() => result.current.start());
+    await settle();
+    expect(sent.filter((m) => m.type === 'dictate')).toHaveLength(1);
+    answer(undefined);
+    await settle();
+    expect(onFinal).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+    expect(result.current.appDropping).toBe(false);
+    // Free again: the next tap asks the app.
+    dictateReply = (m) => Promise.resolve({ v: 1, id: m.id, status: 'success', text: 'wanted' });
+    act(() => result.current.start());
+    await settle();
+    expect(sent.filter((m) => m.type === 'dictate')).toHaveLength(2);
+    expect(onFinal).toHaveBeenCalledWith('wanted', { end: 'user', engine: 'app' });
+  });
+
+  it('another mic’s take still out in the app: this tap asks nothing, shows no error and gives nothing up', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    dictateReply = (m) => new Promise((resolve) => (answer = () => resolve({ v: 1, id: m.id, status: 'success', text: 'from the dock' })));
+    install({ dictation: 'native' });
+    await startAppBridge();
+    const dock = setup();
+    const composer = setup();
+    act(() => dock.result.current.start());
+    await settle();
+    act(() => composer.result.current.start());
+    await settle();
+    expect(sent.filter((m) => m.type === 'dictate')).toHaveLength(1);
+    expect(composer.result.current.status).toBe('idle');
+    expect(composer.result.current.errorInfo).toBeNull();
+    answer(undefined);
+    await settle();
+    expect(dock.onFinal).toHaveBeenCalledWith('from the dock', { end: 'user', engine: 'app' });
+    expect(composer.onFinal).not.toHaveBeenCalled();
+  });
+
   it('Done and Escape on the web never end the app’s take (it ends in the app)', async () => {
     let answer: (v: unknown) => void = () => undefined;
     dictateReply = (m) => new Promise((resolve) => (answer = () => resolve({ v: 1, id: m.id, status: 'success', text: 'kept' })));

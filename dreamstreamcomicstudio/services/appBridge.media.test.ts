@@ -9,8 +9,10 @@ import {
   claimPendingMedia,
   dictateFromApp,
   dismissPendingMedia,
+  MAX_PICK_BYTES,
   onPendingMediaFree,
   pendingMediaCount,
+  pendingMediaPlace,
   pickImagesFromApp,
   releasePendingMedia,
   resetAppBridgeForTests,
@@ -43,11 +45,13 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const ofType = (sent: Message[], type: string) => sent.filter((m) => m.type === type);
 
 beforeEach(() => {
+  sessionStorage.clear();
   resetAppBridgeForTests();
   window.history.replaceState(null, '', '/?view=dashboard');
 });
 afterEach(() => {
   delete (window as unknown as { webkit?: unknown }).webkit;
+  sessionStorage.clear();
   resetAppBridgeForTests();
 });
 
@@ -113,6 +117,28 @@ describe('dictate', () => {
     expect(appDictationWay()).toBe('keyboard');
   });
 
+  it('one take at a time: a second dictate while the first is out is busy, asks nothing and gives nothing up', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    const { sent } = app(
+      2,
+      ['app.context', 'dictate'],
+      { dictate: (m) => new Promise((resolve) => (answer = () => resolve({ v: 1, id: m.id, status: 'success', text: 'first take' }))) },
+      { dictation: 'native' }
+    );
+    await startAppBridge();
+    const first = dictateFromApp();
+    await flush();
+    expect(await dictateFromApp()).toEqual({ status: 'busy' });
+    expect(ofType(sent, 'dictate')).toHaveLength(1);
+    expect(appDictationWay()).toBe('app');
+    answer(undefined);
+    expect(await first).toEqual({ status: 'text', text: 'first take' });
+    // Once it has answered, the next tap asks again.
+    void dictateFromApp();
+    await flush();
+    expect(ofType(sent, 'dictate')).toHaveLength(2);
+  });
+
   it('never asks a v1 app or no app', async () => {
     expect(await dictateFromApp()).toEqual({ status: 'unavailable' });
     const { sent } = app(1, ['app.context', 'dictate']);
@@ -152,6 +178,19 @@ describe('media.ack', () => {
     expect(ofType(sent, 'media.ack')).toEqual([expect.objectContaining({ mediaId: 'd-9' })]);
   });
 
+  it('a photo the studio can never take (too big, not a JPEG, PNG or WebP) lets the app’s copy go at once', async () => {
+    const big = { name: 'big.png', type: 'image/png', data: 'A'.repeat(Math.ceil((MAX_PICK_BYTES * 4) / 3) + 64), id: 'd-big' };
+    const heic = { name: 'scan.heic', type: 'image/heic', data: PNG_1PX, id: 'd-heic' };
+    const { sent } = app(2, ['media.pick', 'media.ack'], { 'media.pick': reply('success', { files: [photo('a.png', 'd-ok'), big, heic] }) });
+    await startAppBridge();
+    const picked = await pickImagesFromApp({ source: 'library', max: 5 });
+    if (picked.status !== 'picked') throw new Error('expected photos');
+    expect(picked.files).toHaveLength(1);
+    expect(picked.refused).toEqual(['too_big', 'unreadable']);
+    await flush();
+    expect(ofType(sent, 'media.ack').map((m) => m.mediaId)).toEqual(['d-big', 'd-heic']);
+  });
+
   it('a v1 app’s ids are never read, and nothing is acknowledged to it', async () => {
     const { sent } = app(1, ['media.pick', 'media.ack'], { 'media.pick': reply('success', { files: [photo('a.png', 'd-1')] }) });
     await startAppBridge();
@@ -182,6 +221,64 @@ describe('pendingMedia', () => {
     expect(outcome.status).toBe('picked');
     expect(ofType(sent, 'media.pick')[0]).toMatchObject({ source: 'pending', max: 2, accept: ['image/jpeg', 'image/png', 'image/webp'] });
     expect(pendingMediaCount()).toBe(10);
+  });
+
+  it('a second Add after a partial take brings the next held photos, never the ones already here', async () => {
+    // The app keeps every photo until media.ack, and answers a pending pick with the ones it has not yet handed to this
+    // page (README § 3.4).
+    const held = Array.from({ length: 8 }, (_, i) => photo(`p${i + 1}.png`, `p-${i + 1}`));
+    const handed = new Set<string>();
+    const { sent } = app(
+      2,
+      ['media.pick', 'media.ack'],
+      {
+        'media.pick': (m) => {
+          const next = held.filter((f) => !handed.has(f.id as string)).slice(0, Number(m.max));
+          next.forEach((f) => handed.add(f.id as string));
+          return reply('success', { files: next })(m);
+        }
+      },
+      {},
+      { pendingMedia: 8 }
+    );
+    await startAppBridge();
+    const first = await takePendingMedia(6);
+    if (first.status !== 'picked') throw new Error('expected photos');
+    expect(first.files.map((f) => appDeliveryOf(f))).toEqual(['p-1', 'p-2', 'p-3', 'p-4', 'p-5', 'p-6']);
+    expect(pendingMediaCount()).toBe(2);
+    const second = await takePendingMedia(1);
+    if (second.status !== 'picked') throw new Error('expected a photo');
+    expect(second.files.map((f) => appDeliveryOf(f))).toEqual(['p-7']);
+    expect(ofType(sent, 'media.pick').map((m) => m.max)).toEqual([6, 1]);
+    expect(pendingMediaCount()).toBe(1);
+  });
+
+  it('an app that hands over a held photo this page already has: it is skipped, and with nothing new the offer ends', async () => {
+    app(2, ['media.pick'], { 'media.pick': reply('success', { files: [photo('a.png', 'p-1')] }) }, {}, { pendingMedia: 3 });
+    await startAppBridge();
+    const first = await takePendingMedia(1);
+    expect(first.status === 'picked' && first.files).toHaveLength(1);
+    expect(pendingMediaCount()).toBe(2);
+    expect((await takePendingMedia(1)).status).toBe('none');
+    expect(pendingMediaCount()).toBe(0);
+  });
+
+  it('where the photos were going is kept in this tab for the next page (a v2 pick with photos only)', async () => {
+    app(2, ['media.pick'], { 'media.pick': reply('success', { files: [photo('a.png', 'd-1')] }) });
+    await startAppBridge();
+    expect(pendingMediaPlace()).toBeNull();
+    await pickImagesFromApp({ source: 'camera', max: 1, place: 'drawings' });
+    // This page keeps what it found when it loaded; the next one reads the new place.
+    expect(pendingMediaPlace()).toBeNull();
+    resetAppBridgeForTests();
+    expect(pendingMediaPlace()).toBe('drawings');
+    sessionStorage.clear();
+    resetAppBridgeForTests();
+    app(1, ['media.pick'], { 'media.pick': reply('success', { files: [photo('a.png')] }) });
+    await startAppBridge();
+    await pickImagesFromApp({ source: 'library', max: 1, place: 'message' });
+    resetAppBridgeForTests();
+    expect(pendingMediaPlace()).toBeNull();
   });
 
   it('Not now hides it for the visit; nothing held, or an app that cannot, ends it', async () => {

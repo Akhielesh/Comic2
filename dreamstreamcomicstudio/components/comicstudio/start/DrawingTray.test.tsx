@@ -258,3 +258,91 @@ describe('DrawingTray inside the DreamStream app', () => {
     expect(click).toHaveBeenCalledTimes(1);
   });
 });
+
+// ios2-media: with a v2 app, a drawing it handed over keeps its delivery id through the tray (its upload acknowledges
+// it), the app's copy is let go when the drawing is taken out on purpose or is already here, and photos the app still
+// holds after a reload are offered where they were going.
+describe('DrawingTray with a v2 app (media.ack, pending photos)', () => {
+  const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const install = (files: Array<Record<string, unknown>>, pendingMedia = 0) => {
+    const sent: Array<Record<string, unknown>> = [];
+    const postMessage = vi.fn((m: Record<string, unknown> & { id: string; type: string }) => {
+      sent.push(m);
+      if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 2, actions: ['media.pick', 'media.ack'], pendingMedia });
+      if (m.type === 'media.pick') return Promise.resolve({ v: 1, id: m.id, status: 'success', files });
+      return Promise.resolve({ v: 1, id: m.id, status: 'success' });
+    });
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    return sent;
+  };
+  const acks = (sent: Array<Record<string, unknown>>) => sent.filter((m) => m.type === 'media.ack').map((m) => m.mediaId);
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    delete (window as unknown as { webkit?: unknown }).webkit;
+    sessionStorage.clear();
+    (await import('../../../services/appBridge')).resetAppBridgeForTests();
+  });
+
+  it('a drawing from the app reaches Make my comic’s upload with its delivery id; only the stored one is acknowledged', async () => {
+    const bridge = await import('../../../services/appBridge');
+    const { uploadDrawingsToInbox } = await import('./uploadDrawings');
+    bridge.resetAppBridgeForTests();
+    const sent = install([
+      { name: 'cat.png', type: 'image/png', data: PNG_1PX, id: 'd-cat' },
+      { name: 'dog.png', type: 'image/png', data: PNG_1PX, id: 'd-dog' }
+    ]);
+    await bridge.startAppBridge();
+    let tray: ReturnType<typeof useDrawingTray> | null = null;
+    const Probe = () => {
+      tray = useDrawingTray(deps());
+      return <DrawingTray tray={tray} />;
+    };
+    render(<Probe />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(tray!.ready.map((r) => r.name)).toEqual(['cat.png', 'dog.png']));
+    // Nothing is acknowledged while the drawings only wait in the tray.
+    expect(acks(sent)).toEqual([]);
+    const upload = vi.fn(async (_id: string, _blob: Blob, params: { name?: string }) => {
+      if (params.name === 'dog.png') throw new Error('offline');
+      return { ref: { path: `u/x/inbox/${params.name}` } as never, ops: [], urls: {} };
+    });
+    await uploadDrawingsToInbox('proj_1', tray!.ready, upload as never);
+    await act(async () => undefined);
+    expect(acks(sent)).toEqual(['d-cat']);
+  });
+
+  it('taking a drawing out lets the app’s copy go; the same drawing twice lets the second copy go', async () => {
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const sent = install([
+      { name: 'cat.png', type: 'image/png', data: PNG_1PX, id: 'd-cat' },
+      { name: 'cat-again.png', type: 'image/png', data: PNG_1PX, id: 'd-again' }
+    ]);
+    await bridge.startAppBridge();
+    // Both files are the same picture to the tray (one hash).
+    render(<Harness d={deps({ prepare: async (f) => prepared(f, 'same-picture') })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add my drawings/ }));
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('cat.png'));
+    await waitFor(() => expect(acks(sent)).toEqual(['d-again']));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove drawing 1' }));
+    await waitFor(() => expect(acks(sent)).toEqual(['d-again', 'd-cat']));
+  });
+
+  it('held photos picked for the tray are offered as drawings; when the tab cannot tell, as the photos picked', async () => {
+    const bridge = await import('../../../services/appBridge');
+    sessionStorage.setItem('ds.appPickPlace', 'drawings');
+    bridge.resetAppBridgeForTests();
+    install([], 3);
+    await bridge.startAppBridge();
+    const first = render(<Harness d={deps()} />);
+    expect(await screen.findByRole('group', { name: 'Add your 3 drawings?' })).toBeInTheDocument();
+    first.unmount();
+    sessionStorage.clear();
+    bridge.resetAppBridgeForTests();
+    install([], 3);
+    await bridge.startAppBridge();
+    render(<Harness d={deps()} />);
+    expect(await screen.findByRole('group', { name: 'Add the 3 photos you picked?' })).toBeInTheDocument();
+  });
+});
+

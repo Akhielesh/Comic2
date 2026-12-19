@@ -14,7 +14,9 @@
 //
 // Signed out, the New comic parts and the task are kept in this tab (sessionStorage, 30 minutes) and applied once the
 // person is signed in: the iOS app's hand-off returns to the hand-off's own allowlisted page (shared/comicsHandoff.ts,
-// unchanged), and the web's sign-in keeps the page. Dependency-free and small: App reads it on first load.
+// unchanged), and the web's sign-in keeps the page. Only a path opened signed out is held, and only until it is used:
+// a sign-out after that holds nothing (and clears this tab's hold), so the next account on the tab never gets it.
+// Dependency-free and small: App reads it on first load.
 
 /** Story starters New comic shows (the Full form's three and Simple start's three picture seeds). */
 export const STUDIO_PATH_STARTERS: readonly string[] = ['last-tram', 'hello-europa', 'a-small-giant', 'smallest-rescuer', 'paper-boat', 'robot-friend'];
@@ -115,6 +117,18 @@ export const holdStudioPath = (path: StudioPath, now = Date.now()): void => {
     store()?.setItem(STUDIO_PATH_KEY, JSON.stringify({ at: now, newComic: path.newComic, task: path.task }));
   } catch {
     /* storage unavailable: the path still works on this page once signed in here */
+  }
+};
+
+/**
+ * A sign-out after the path was used: nothing of it may wait in this tab for whoever signs in next (a held path is only
+ * ever the one opened signed out, before any sign-in on this page).
+ */
+export const forgetHeldStudioPath = (): void => {
+  try {
+    store()?.removeItem(STUDIO_PATH_KEY);
+  } catch {
+    /* storage unavailable: nothing was held */
   }
 };
 

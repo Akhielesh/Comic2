@@ -61,7 +61,7 @@ import {
   type StudioDeepLinkView
 } from './services/studioDeepLink';
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
-import { holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
+import { forgetHeldStudioPath, holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
 import { useChatComicRequests } from './services/chatComicLink';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
@@ -1097,10 +1097,20 @@ const App: React.FC = () => {
 
   // A Studio path, once someone is signed in (held in this tab while signed out, with a Library pick, which
   // rememberOriginalLook keeps). New comic opens with the path's words in it (never sent: Draft it for me or Make my comic
-  // is the person's tap); a comic's step held over the sign-in opens when that comic does.
+  // is the person's tap); a comic's step held over the sign-in opens when that comic does. Only a path not yet used is
+  // held: a sign-out after it was applied holds nothing and clears this tab's hold, so a shared device's next account
+  // (a new page after Google's redirect, or this one) never gets the last person's idea, look or step.
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
+      if (studioPathApplied.current) {
+        // A sign-out (someone was signed in on this page): the path's words and a Library pick go with them.
+        forgetHeldStudioPath();
+        rememberOriginalLook();
+        setLibraryPicks({});
+        setNewComicIdea(undefined);
+        return;
+      }
       holdStudioPath(studioPath);
       if (libraryPick) rememberOriginalLook(libraryPick.slug, libraryPick.kind);
       return;

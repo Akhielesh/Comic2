@@ -43,7 +43,8 @@ import { columnBounds, placeVoiceBox, placeVoiceBoxClearOf, visibleBoundsOf } fr
 //
 // Inside the DreamStream iOS app that takes dictation itself (bridge v2, `app.context.dictation` "native"), the mic
 // asks the app: its settings caret (how it listens, the model's size) is gone, the bar only says it is listening with
-// Discard (the app shows its own controls and hands the words back), and a "no" or "not now" is one line with Type
+// "Don't add the words" (the app shows its own controls and hands the words back; that keeps them out of the box, and
+// the mic waits, "Finishing in the app", until the app's take ends), and a "no" or "not now" is one line with Type
 // instead. Everywhere else nothing changes.
 
 interface DictationButtonProps {
@@ -285,7 +286,7 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   // offered (browser dictation could send the voice off the device).
   const way = useAppDictation();
   const appOwns = way === 'app' || way === 'keyboard';
-  const { status, level, elapsed, errorInfo, download, openingMic, settings, setSettings, liveEngine, start, stop, cancel, dismissError } = useDictation({
+  const { status, level, elapsed, errorInfo, download, openingMic, settings, setSettings, liveEngine, appDropping, start, stop, cancel, dismissError } = useDictation({
     onPartial: (text) => {
       if (showHeard) setHeard(text);
       onPartial?.(text);
@@ -399,7 +400,9 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   // Done sends only for browser dictation the caller will send (never the private model): then it says Send.
   const doneSends = sendsOnDone && liveEngine === 'browser-cloud';
   const micLabel = appTake
-    ? 'Listening in the app'
+    ? appDropping
+      ? 'Finishing in the app'
+      : 'Listening in the app'
     : status === 'starting'
       ? 'Cancel voice dictation'
       : busy
@@ -408,7 +411,9 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
           : 'Finish dictation'
         : 'Start voice dictation';
   const micTitle = appTake
-    ? 'Listening · finish in the app'
+    ? appDropping
+      ? 'Finishing in the app · the words won’t be added'
+      : 'Listening · finish in the app'
     : status === 'starting'
       ? 'Cancel'
       : busy
@@ -544,6 +549,12 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </>
+            ) : appTake && appDropping ? (
+              // Discarded here: the app ends its own take, and the mic waits for it (one take in the app at a time).
+              <>
+                <Loader2 className={`h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none ${MUTED}`} aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ds-ink)]">Finishing in the app</span>
+              </>
             ) : appTake ? (
               <>
                 <span className={`flex shrink-0 items-center gap-1.5 text-[12px] font-semibold ${STATUS_INK.active}`}>
@@ -551,8 +562,17 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
                   Listening
                 </span>
                 <span className={`min-w-0 flex-1 truncate text-[11px] ${MUTED}`}>on this device</span>
-                {/* Drops the words when the app hands them back (the app ends its own take). */}
-                <button type="button" onClick={cancel} className={`${RECORD_BTN} ${MUTED} hover:bg-[var(--ds-hover)]`} title="Discard what you say" aria-label="Discard recording">
+                {/* The app ends its own take: this only keeps its words out of the box. Focus goes to the mic (this goes). */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancel();
+                    micRef.current?.focus();
+                  }}
+                  className={`${RECORD_BTN} ${MUTED} hover:bg-[var(--ds-hover)]`}
+                  title="Don’t add the words"
+                  aria-label="Don’t add the words"
+                >
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </>

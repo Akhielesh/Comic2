@@ -1,8 +1,10 @@
 // ios2-media: "Add the 12 photos you picked?" after a quiet reload inside the iPhone app (bridge v2 pendingMedia).
+import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PENDING_MEDIA_GONE, PendingMediaRow, pendingMediaLine } from './PendingMediaRow';
 import { resetAppBridgeForTests, startAppBridge } from '../../../services/appBridge';
+import { announcedText, resetAnnouncer } from '../../ds/announce';
 
 type Message = { id: string; type: string; v: number } & Record<string, unknown>;
 const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -23,11 +25,15 @@ const settle = async () => {
 
 beforeEach(() => {
   sent.length = 0;
+  sessionStorage.clear();
+  resetAnnouncer();
   resetAppBridgeForTests();
   pickReply = (m) => ({ v: 1, id: m.id, status: 'success', files: [{ name: 'a.png', type: 'image/png', data: PNG_1PX, id: 'p-1' }] });
 });
 afterEach(() => {
   delete (window as unknown as { webkit?: unknown }).webkit;
+  sessionStorage.clear();
+  resetAnnouncer();
   resetAppBridgeForTests();
 });
 
@@ -47,7 +53,7 @@ describe('PendingMediaRow', () => {
     install(2, 12);
     await startAppBridge();
     const onPicked = vi.fn();
-    render(<PendingMediaRow words="photos" room={20} onPicked={onPicked} />);
+    render(<PendingMediaRow place="message" words="photos" room={20} onPicked={onPicked} />);
     await settle();
     expect(screen.getByRole('group', { name: 'Add the 12 photos you picked?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -62,19 +68,19 @@ describe('PendingMediaRow', () => {
   it('asks for no more than the place has room for, and hides when it has none', async () => {
     install(2, 12);
     await startAppBridge();
-    const { rerender } = render(<PendingMediaRow words="drawings" room={3} onPicked={vi.fn()} />);
+    const { rerender } = render(<PendingMediaRow place="drawings" words="drawings" room={3} onPicked={vi.fn()} />);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await settle();
     expect(sent.find((m) => m.type === 'media.pick')).toMatchObject({ source: 'pending', max: 3 });
-    rerender(<PendingMediaRow words="drawings" room={0} onPicked={vi.fn()} />);
+    rerender(<PendingMediaRow place="drawings" words="drawings" room={0} onPicked={vi.fn()} />);
     expect(screen.queryByRole('group')).toBeNull();
   });
 
   it('one photo reads as one; Not now hides it for the visit and asks nothing', async () => {
     install(2, 1);
     await startAppBridge();
-    render(<PendingMediaRow words="young" room={6} onPicked={vi.fn()} />);
+    render(<PendingMediaRow place="message" words="young" room={6} onPicked={vi.fn()} />);
     await settle();
     expect(screen.getByRole('group', { name: 'Add your picture?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
@@ -88,7 +94,7 @@ describe('PendingMediaRow', () => {
     pickReply = (m) => ({ v: 1, id: m.id, status: 'unavailable' });
     await startAppBridge();
     const onNotice = vi.fn();
-    render(<PendingMediaRow words="photos" room={20} onPicked={vi.fn()} onNotice={onNotice} />);
+    render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} onNotice={onNotice} />);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await settle();
@@ -99,8 +105,8 @@ describe('PendingMediaRow', () => {
   it('one place at a time shows it; the next takes it when that one goes', async () => {
     install(2, 2);
     await startAppBridge();
-    const first = render(<PendingMediaRow words="photos" room={20} onPicked={vi.fn()} />);
-    const second = render(<PendingMediaRow words="drawings" room={6} onPicked={vi.fn()} />);
+    const first = render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} />);
+    const second = render(<PendingMediaRow place="drawings" words="drawings" room={6} onPicked={vi.fn()} />);
     await settle();
     expect(screen.getAllByRole('group')).toHaveLength(1);
     expect(screen.getByRole('group', { name: 'Add the 2 photos you picked?' })).toBeInTheDocument();
@@ -111,12 +117,83 @@ describe('PendingMediaRow', () => {
   });
 
   it('a v1 app or no app never shows it', async () => {
-    render(<PendingMediaRow words="photos" room={20} onPicked={vi.fn()} />);
+    render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} />);
     await settle();
     expect(screen.queryByRole('group')).toBeNull();
     install(1, 5);
     await startAppBridge();
-    render(<PendingMediaRow words="photos" room={20} onPicked={vi.fn()} />);
+    render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} />);
+    await settle();
+    expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it('says itself once to a screen reader when it appears', async () => {
+    install(2, 3);
+    await startAppBridge();
+    render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} />);
+    await settle();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(announcedText()).toBe('Add the 3 photos you picked?');
+  });
+
+  it('Not now from the keyboard puts the focus on the place’s own control, never the page', async () => {
+    install(2, 2);
+    await startAppBridge();
+    const Host = () => {
+      const box = React.useRef<HTMLTextAreaElement>(null);
+      return (
+        <>
+          <PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} returnFocusRef={box} />
+          <textarea ref={box} aria-label="Message" />
+        </>
+      );
+    };
+    render(<Host />);
+    await settle();
+    const notNow = screen.getByRole('button', { name: 'Not now' });
+    notNow.focus();
+    fireEvent.click(notNow);
+    await settle();
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
+  });
+
+  it('a tap that focused nothing (a phone) moves no focus when the row goes', async () => {
+    install(2, 2);
+    await startAppBridge();
+    const box = { current: document.createElement('textarea') };
+    document.body.appendChild(box.current);
+    const focus = vi.spyOn(box.current, 'focus');
+    render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} returnFocusRef={box} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    await settle();
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(focus).not.toHaveBeenCalled();
+    box.current.remove();
+  });
+
+  it('photos picked for a message wait for the message box; photos picked for the tray wait for the tray', async () => {
+    sessionStorage.setItem('ds.appPickPlace', 'message');
+    resetAppBridgeForTests();
+    install(2, 3);
+    await startAppBridge();
+    const tray = render(<PendingMediaRow place="drawings" words="drawings" room={6} onPicked={vi.fn()} />);
+    await settle();
+    expect(screen.queryByRole('group')).toBeNull();
+    tray.unmount();
+    const box = render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} />);
+    await settle();
+    expect(screen.getByRole('group', { name: 'Add the 3 photos you picked?' })).toBeInTheDocument();
+    box.unmount();
+
+    sessionStorage.setItem('ds.appPickPlace', 'drawings');
+    resetAppBridgeForTests();
+    install(2, 3);
+    await startAppBridge();
+    render(<PendingMediaRow place="message" words="photos" room={20} onPicked={vi.fn()} />);
     await settle();
     expect(screen.queryByRole('group')).toBeNull();
   });

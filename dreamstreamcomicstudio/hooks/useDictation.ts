@@ -136,6 +136,12 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
   const takeRef = useRef(0);
   /** The take the iOS app is running (its `dictate` request is out), or null. It ends in the app, never here. */
   const appTakeRef = useRef<number | null>(null);
+  /**
+   * Discard during the app's take: the app still owns its take (no message stops it), so the mic waits for the app's
+   * answer, whose words are then dropped; never a second `dictate` while the first is out.
+   */
+  const [appDropping, setAppDropping] = useState(false);
+  const appDropRef = useRef(false);
   const mountedRef = useRef(true);
   const recorderRef = useRef<PcmRecorder | null>(null);
   const recognitionRef = useRef<{ stop: () => void; abort: () => void } | null>(null);
@@ -201,10 +207,12 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     setElapsed(0);
   };
 
-  /** Discard the take entirely: nothing is delivered, and anything it opened is closed. */
-  const cancel = useCallback(() => {
+  /** End the take here: nothing is delivered, and anything it opened is closed. */
+  const reset = useCallback(() => {
     takeRef.current += 1;
     release();
+    appDropRef.current = false;
+    setAppDropping(false);
     setStatus('idle');
     setErrorInfo(null);
     setDownload(null);
@@ -212,6 +220,19 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     setLiveEngine(null);
     resetMeters();
   }, [release, setStatus]);
+
+  /**
+   * Discard the take entirely: nothing is delivered. The app's take ends in the app, so there it only drops the words the
+   * app hands back, and the take stays open (the bar says it is finishing in the app) until that answer comes.
+   */
+  const cancel = useCallback(() => {
+    if (appTakeRef.current !== null && appTakeRef.current === takeRef.current) {
+      appDropRef.current = true;
+      setAppDropping(true);
+      return;
+    }
+    reset();
+  }, [reset]);
 
   const fail = (take: number, info: DictationErrorInfo) => {
     if (!isLive(take)) return;
@@ -363,14 +384,18 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     setStatus('recording');
     void bridge.dictateFromApp().then((outcome) => {
       if (appTakeRef.current === take) appTakeRef.current = null;
-      if (!isLive(take)) return; // discarded (or replaced, or unmounted) meanwhile: the words are dropped
+      if (!isLive(take)) return; // replaced or unmounted meanwhile: the words are dropped
+      // Discarded here while the app listened (whatever it answers, nothing lands), the person stopped it in the app, or
+      // another mic's take is still out in the app: back to the mic, nothing to say.
+      if (appDropRef.current || outcome.status === 'cancelled' || outcome.status === 'busy') {
+        reset();
+        return;
+      }
       if (outcome.status === 'text') {
         takeRef.current += 1;
         setStatus('idle');
         setLiveEngine(null);
         cbRef.current.onFinal(outcome.text, { end: 'user', engine: 'app' });
-      } else if (outcome.status === 'cancelled') {
-        cancel(); // the person stopped it in the app: nothing to say
       } else {
         fail(take, dictationError(outcome.status === 'empty' ? 'no-speech' : outcome.status === 'denied' ? 'app-denied' : 'app-unavailable'));
       }
@@ -583,6 +608,8 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     settings,
     setSettings,
     liveEngine,
+    /** Discarded during the app's take: the app is finishing it, and its words will be dropped (the mic waits). */
+    appDropping,
     start,
     stop,
     cancel,

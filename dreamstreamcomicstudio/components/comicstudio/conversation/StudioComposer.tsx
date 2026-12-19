@@ -1037,6 +1037,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         if (e.aborted) return;
         // Refused by the content rules: out of the message, with an honest row (never re-sent inline to fail later).
         if (e.kind === 'content_policy' || e.code === 'CONTENT_POLICY' || e.code === 'SAFETY_BLOCKED') {
+          // It would be refused again: the iOS app need not keep its copy to offer it back (bridge v2 `media.ack`).
+          ackAppMedia(rt.file);
           forget(id);
           addRow({ id, name: rt.name, state: 'rejected', message: e.message ? `Not added — ${e.message.replace(/^./, (c) => c.toLowerCase())}` : BLOCKED_COPY });
           return;
@@ -1073,8 +1075,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         try {
           const img = await prepareImageFile(rt.file);
           if (!runtime.current.has(id)) continue;
-          // The same picture twice in one message: keep the first.
+          // The same picture twice in one message: keep the first (the iOS app's second copy is not needed).
           if (img.hash && [...runtime.current].some(([other, r]) => other !== id && r.hash === img.hash)) {
+            ackAppMedia(rt.file);
             forget(id);
             showNoticeRef.current(`${rt.name} is already in this message.`);
             continue;
@@ -1222,6 +1225,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const removeAttachment = (id: string) => {
     const att = attachmentsRef.current.find((a) => a.id === id);
     const rt = forget(id);
+    // Taken out on purpose: the iOS app need not keep its copy to offer it back after a reload (bridge v2 `media.ack`).
+    ackAppMedia(rt?.file);
     // Only the copy this composer uploaded: a reused inbox copy is someone else's to keep. A photo back from a draft
     // (the pipeline that uploaded it went with the old box) carries that on itself, unless another photo of this
     // message still uses the same copy.
@@ -1748,7 +1753,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       input.current?.click();
       return;
     }
-    void pickImagesFromApp({ source, max: MAX_IMAGES }).then((picked) => {
+    void pickImagesFromApp({ source, max: MAX_IMAGES, place: 'message' }).then((picked) => {
       if (picked.status === 'fallback') {
         input.current?.click();
         return;
@@ -2103,7 +2108,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
 
         {/* Photos the iPhone app still holds after a quiet reload (bridge v2 pendingMedia): Add brings them here. */}
         <PendingMediaRow
+          place="message"
           words={voice === 'young' ? 'young' : 'photos'}
+          returnFocusRef={textareaRef}
           room={MAX_IMAGES - imageAttachments.length}
           disabled={!ready}
           onNotice={showNotice}

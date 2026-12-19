@@ -269,7 +269,7 @@ the rest of the page and the web fallback takes over. Outside the app nothing is
 | `run.state` | `comicId` (uuid), `runId`, `kind` (`pages` \| `cover` \| `table_read` \| `translate`), `state` (`started` \| `progress` \| `settled`), `done`, `total` (whole, `done` ≤ `total`), `needsYou` | nothing | 3 s | none needed (a note) |
 | `reader.open` | `comicId`, `mode` (`read` \| `tableRead`), `page?` (the `?p=` locator), `lang?` | nothing, once the reader is on screen | 10 s | the web's own reader |
 | `dictate` | `lang?` (BCP 47; left out today) | `text` (trimmed, at most 4000 characters) | 5 min | with `dictation: "native"`: the keyboard and one line; otherwise the studio's own dictation |
-| `media.ack` | `mediaId` (the `id` the app put on the delivered file) | nothing | 3 s | none needed (the app clears it after 24 h) |
+| `media.ack` | `mediaId` (the `id` the app put on the delivered file) | nothing; the app deletes its copy and never offers it again | 3 s | none needed (the app clears it after 24 h) |
 
 The v2 fields the page reads, each as absent (null or false) when missing or malformed: `bridge.hello` `pendingMedia`
 (a whole number, held at 100); `app.context` `storefront` (three capital letters, `USA`, or null), `canBuyLink`
@@ -286,17 +286,26 @@ messages and their payloads do not change without an entry in COORDINATION.md.
   Settings, or type) and asks again on the next tap; `unavailable` shows "Dictation isn't available here; you can type
   instead." and stops asking for the page. With `native`, the page never falls back to browser speech or its own model,
   and hides that choice. With `keyboard`, nothing said, a v1 app or outside the app, the studio's own dictation stays
-  (IOS-1's `mic.request` with a v1 app).
+  (IOS-1's `mic.request` with a v1 app). One `dictate` at a time: the page never sends a second while one is out. The
+  web's "Don't add the words" during a take sends nothing (the app ends its own take); the page drops whatever that
+  take hands back and keeps its mic off ("Finishing in the app") until the answer comes.
 - `media.pick` replies from a v2 app may carry `id` on each file (`[A-Za-z0-9._:-]{1,128}`); a v1 reply's `id` is not
-  read. Once the studio has stored a delivered photo (its upload answered a path, or the server already held the same
-  picture), it sends `media.ack {mediaId}` with that `id`, once per item, never for a failed, refused, removed or inline
-  photo. The field is `mediaId` because every request's envelope already carries `id` (the request's own).
-- `pendingMedia: n` in a v2 hello, with `media.pick` offered: the studio offers the held items once, in one row, where
-  photos come in (the message box or New comic's drawing tray, whichever is on screen first): "Add the 12 photos you
-  picked?" (one: "Add the photo you picked?"; young creators: "Add your 12 pictures?"; the tray: "Add your 12
-  drawings?") with **Add** and **Not now**. Add sends `media.pick {source: "pending", max, accept}` (`max` is the room
-  that place has, at most 20): return the held items without a picker, each with its `id`, as for any pick. The rest
-  stays offered while there is room. `cancelled`, `denied` or no files ends the offer for the visit; `unavailable` ends
+  read. `media.ack {mediaId}` means "the studio no longer needs your copy": the app deletes it and never offers it again.
+  The studio sends it, once per item, when a delivered photo is stored (its upload answered a path, or the server
+  already held the same picture), when the person takes it out of the message or the drawing tray on purpose, when the
+  content rules refuse it, when the same picture is already there, and at once for a file it can never take (over the
+  size limit, not a JPEG, PNG or WebP). Never for a failure that may pass (the network, a busy server, a full inbox, a
+  photo that went with the message inline), so that photo is still offered after a reload. The field is `mediaId`
+  because every request's envelope already carries `id` (the request's own).
+- `pendingMedia: n` in a v2 hello, with `media.pick` offered: the studio offers the held items once, in one row, back
+  where they were going: the message box or New comic's drawing tray (the tab remembers where its last photos from the
+  app were going; when it cannot tell, the first of the two on screen offers them): "Add the 12 photos you picked?"
+  (one: "Add the photo you picked?"; young creators: "Add your 12 pictures?"; the tray, for photos picked for it: "Add
+  your 12 drawings?") with **Add** and **Not now**. Add sends `media.pick {source: "pending", max, accept}` (`max` is
+  the room that place has, at most 20). **`source: "pending"` returns, oldest first and without a picker, at most `max`
+  held items that the app has not yet handed to this page since its `bridge.hello`, each with its `id`** (so a second
+  Add brings the next ones, never the ones already here; the page also skips an `id` it already has). The rest stays
+  offered while there is room. `cancelled`, `denied` or no new files ends the offer for the visit; `unavailable` ends
   it with "Those photos couldn’t come across. Add them again." and the file picker from then on. Not now hides it for
   the visit. Nothing is uploaded without Add.
 
@@ -354,7 +363,8 @@ The app opens the studio by loading one of these addresses on the comics origin 
 web too). Anything unknown or malformed is dropped and the plain studio (or the plain New comic) opens; nothing in a
 path spends, publishes, shares or sends. Signed out, the app's `auth.handoff` returns to the hand-off's own allowlisted
 page (§ 2, unchanged); the path's New comic parts and its task wait in that tab (sessionStorage, 30 minutes) and are
-applied once signed in.
+applied once signed in. Only a path not yet used waits: once applied, a sign-out holds nothing and clears the tab's
+hold, so the next account to sign in on a shared device never gets it.
 
 | Path | Opens |
 | --- | --- |
