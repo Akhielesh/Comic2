@@ -41,7 +41,8 @@ final class PresentationStackTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp(environment: [UITestLaunch.presentationDemoKey: root])
         let lower = app.staticTexts["demo.0.title"]
-        XCTAssertTrue(lower.waitForExistence(timeout: 15), "The demo's \(root) layer never appeared.", file: file, line: line)
+        XCTAssertTrue(lower.waitForExistence(timeout: 15), "The demo's \(root) layer never appeared.",
+                      file: file, line: line)
 
         let present = app.buttons["demo.0.present.\(over)"]
         XCTAssertTrue(present.waitForExistence(timeout: 5), file: file, line: line)

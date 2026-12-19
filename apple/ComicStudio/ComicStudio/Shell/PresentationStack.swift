@@ -115,15 +115,17 @@ extension View {
     /// Presents the stack's layer at `level` from this view, as a sheet or a full-screen cover by its style. The shell
     /// does this for level 0; every presented layer does it for the level above its own.
     func presentsLayers(of stack: PresentationStack, from level: Int) -> some View {
-        modifier(PresentationHost(stack: stack, level: level))
+        PresentationHost(content: self, stack: stack, level: level)
     }
 }
 
-private struct PresentationHost: ViewModifier {
+/// A view rather than a view modifier, so its body is where SwiftUI tracks the stack it reads.
+private struct PresentationHost<Content: View>: View {
+    let content: Content
     let stack: PresentationStack
     let level: Int
 
-    func body(content: Content) -> some View {
+    var body: some View {
         // Read here, inside body, so a change to the stack updates this host.
         let current = stack.layer(at: level)
         return content

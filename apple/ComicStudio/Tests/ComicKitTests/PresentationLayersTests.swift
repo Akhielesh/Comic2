@@ -47,7 +47,8 @@ final class PresentationLayersTests: XCTestCase {
         XCTAssertTrue(layers.isGateShown)
         XCTAssertEqual(layers.present(layer("account", .formSheet)), .refused)
         XCTAssertEqual(ids(layers), ["sheet", "gate"])
-        XCTAssertEqual(layers.present(layer("code", .gate)), .shown, "A gate can follow a gate (welcome back, then a code).")
+        XCTAssertEqual(layers.present(layer("code", .gate)), .shown,
+                       "A gate can follow a gate (welcome back, then a code).")
         XCTAssertNil(layers.commandCloseLevel, "⌘W and Escape never close a gate.")
         XCTAssertEqual(layers.entry(at: 1)?.linkPolicy, .hold, "A gate holds links even if asked to close for them.")
         XCTAssertFalse(layers.entry(at: 1)?.closesOnCommand ?? true)

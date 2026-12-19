@@ -64,7 +64,8 @@ final class ShellSmokeTests: XCTestCase {
         XCTAssertTrue(signIn.waitForExistence(timeout: 5))
 
         // A comic on this device to push; a Debug build can make one when the simulator has none.
-        let item = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "localLibrary.comic.")).firstMatch
+        let item = app.buttons
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "localLibrary.comic.")).firstMatch
         if !item.waitForExistence(timeout: 3) {
             app.buttons["myComics.newDraft"].tap()
             let save = app.buttons["localEditor.save"]

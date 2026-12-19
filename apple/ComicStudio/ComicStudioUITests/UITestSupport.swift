@@ -13,7 +13,9 @@ enum UITestLaunch {
     /// The presentation demo's root layer kind (Shell/DebugLaunchRoute.swift).
     static let presentationDemoKey = "COMIC_UI_TEST_PRESENTATION_DEMO"
     /// The largest accessibility text size (AX5).
-    static let largestTextArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    static let largestTextArguments = [
+        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+    ]
 }
 
 extension XCUIApplication {
@@ -133,8 +135,10 @@ extension XCTestCase {
     /// system draws, which the app cannot change, are skipped: the tab bar (also the floating tab bar on iOS 26) and
     /// the search field `.searchable` draws. A caller may skip more, each with its reason at the call site.
     @MainActor
-    func auditAccessibility(of app: XCUIApplication,
-                            alsoSkipping skip: @escaping (XCUIAccessibilityAuditIssue) -> Bool = { _ in false }) throws {
+    func auditAccessibility(
+        of app: XCUIApplication,
+        alsoSkipping skip: @escaping (XCUIAccessibilityAuditIssue) -> Bool = { _ in false }
+    ) throws {
         let tabBar = app.tabBars.firstMatch
         let tabBarFrame = tabBar.exists ? tabBar.frame : .null
         try app.performAccessibilityAudit { issue in

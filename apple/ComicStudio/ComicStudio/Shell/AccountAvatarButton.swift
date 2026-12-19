@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// R22, EXPERIENCE § 2.6: the account avatar in the top bar of the Library and My comics. Until native sign-in, everyone
-/// is signed out here, so it shows a person symbol and opens the stub Account sheet; the initials and the real sheet
-/// come with the account packages.
+/// R22, EXPERIENCE § 2.6: the account avatar in the top bar of the Library and My comics. Until native sign-in,
+/// everyone is signed out here, so it shows a person symbol and opens the stub Account sheet; the initials and the real
+/// sheet come with the account packages.
 struct AccountAvatarButton: View {
     @Environment(PresentationStack.self) private var presentations
 

@@ -11,10 +11,11 @@ final class PresentationRouteTests: XCTestCase {
         let route = PresentationRoute.readerRoute(
             for: try url("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi"))
         XCTAssertEqual(route, .reader(try url("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?lang=hi")))
-        XCTAssertEqual(PresentationRoute.readerRoute(for: try url("https://COMICS.dreamstreamstudio.ai:443/c/DSOriginalBird001?p=7#top")),
+        let mixedCase = try url("https://COMICS.dreamstreamstudio.ai:443/c/DSOriginalBird001?p=7#top")
+        XCTAssertEqual(PresentationRoute.readerRoute(for: mixedCase),
                        .reader(try url("https://comics.dreamstreamstudio.ai/c/DSOriginalBird001")))
-        XCTAssertEqual(PresentationRoute.readerRoute(for: try url("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP/embed")),
-                       .reader(try url("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP/embed")))
+        let embed = try url("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP/embed")
+        XCTAssertEqual(PresentationRoute.readerRoute(for: embed), .reader(embed))
     }
 
     func testOnlyAPublicComicLinkIsARoute() throws {

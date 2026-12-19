@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// R21, R27, EXPERIENCE § 2.1–2.2: the app's shell. Three tabs, Library, My comics and Search, built once from
-/// `AppSection`: on iOS 18 and later with `Tab` (sidebar-adaptable, Search in the system's search role), on iOS 17 with
-/// `tabItem`. Each tab keeps its own navigation stack, kept in scene storage; tapping the shown tab pops it to its root,
-/// and tapping it again at the root scrolls to the top. On iOS 26 the tab bar minimises while the content scrolls down
-/// (R21 asks this of the Library; the Design wrapper has no per-tab setting yet, so the short My comics and Search
-/// screens share it). The shell presents the presentation stack's root layer, takes links from outside (universal
-/// links, Handoff), and offers the keyboard commands that act on it.
+/// `AppSection`: on iOS 18 and later with `Tab` (sidebar-adaptable, Search in the system's search role), on iOS 17
+/// with `tabItem`. Each tab keeps its own navigation stack, kept in scene storage; tapping the shown tab pops it to its
+/// root, and tapping it again at the root scrolls to the top. On iOS 26 the tab bar minimises while the content
+/// scrolls down (R21 asks this of the Library; the Design wrapper has no per-tab setting yet, so the short My comics
+/// and Search screens share it). The shell presents the presentation stack's root layer, takes links from outside
+/// (universal links, Handoff), and offers the keyboard commands that act on it.
 struct AppShell: View {
     @Environment(PresentationStack.self) private var presentations
     @Environment(TabBadges.self) private var badges
@@ -79,7 +79,7 @@ struct AppShell: View {
             switch section {
             case .library:
                 DreamStreamLibrary(
-                    onOpen: { url in presentations.present(ReaderLayer(url: url)) },
+                    onOpen: { url in _ = presentations.present(ReaderLayer(url: url)) },
                     onPaste: { openSharedLinkForm() },
                     onCreate: { openWorkspace(from: .library) }
                 )
@@ -171,9 +171,14 @@ struct AppShell: View {
         let restores = true
         #endif
         if restores {
-            for (section, data) in SectionPathCodec.decode(savedPaths, as: AppSection.self) {
-                if let stored = try? JSONDecoder().decode(NavigationPath.CodableRepresentation.self, from: data) {
-                    paths[section] = NavigationPath(stored)
+            // The stacks come back as they were left, without pushing each screen again in front of the person.
+            var quietly = Transaction()
+            quietly.disablesAnimations = true
+            withTransaction(quietly) {
+                for (section, data) in SectionPathCodec.decode(savedPaths, as: AppSection.self) {
+                    if let stored = try? JSONDecoder().decode(NavigationPath.CodableRepresentation.self, from: data) {
+                        paths[section] = NavigationPath(stored)
+                    }
                 }
             }
             switch PresentationRoute(restoring: savedRoute) {

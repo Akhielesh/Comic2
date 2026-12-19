@@ -8,7 +8,9 @@ final class SectionPathCodecTests: XCTestCase {
     }
 
     /// The JSON SwiftUI writes for a `NavigationPath` holding one pushed screen (type name, then the value's JSON).
-    private let onePushed = Data(#"["ComicStudio.OnDeviceComicRoute","{\"id\":\"0F7C1B9E-1D5A-4C1E-9B7A-2D8E5F6A7B8C\"}"]"#.utf8)
+    private let onePushed = Data(
+        #"["ComicStudio.OnDeviceComicRoute","{\"id\":\"0F7C1B9E-1D5A-4C1E-9B7A-2D8E5F6A7B8C\"}"]"#.utf8
+    )
 
     func testPathsSurviveARoundTrip() {
         let deeper = Data(#"["A","{}","B","{}"]"#.utf8)
@@ -45,13 +47,17 @@ final class SectionPathCodecTests: XCTestCase {
             Data(#"{"v":1,"paths":"library"}"#.utf8)
         ]
         for value in unreadable {
-            XCTAssertEqual(SectionPathCodec.decode(value, as: Section.self), [:], String(decoding: value, as: UTF8.self))
+            XCTAssertEqual(SectionPathCodec.decode(value, as: Section.self), [:],
+                           String(decoding: value, as: UTF8.self))
         }
     }
 
     func testAGoneTabAndAnOversizedPathAreDropped() {
         let big = Data(repeating: 0x41, count: SectionPathCodec.maxBytesPerSection + 1)
-        let stored = Data(#"{"v":1,"paths":{"studio":"QQ==","onDevice":"QQ==","search":"\#(big.base64EncodedString())","myComics":"QQ=="}}"#.utf8)
+        let oversized = big.base64EncodedString()
+        let stored = Data(
+            #"{"v":1,"paths":{"studio":"QQ==","onDevice":"QQ==","search":"\#(oversized)","myComics":"QQ=="}}"#.utf8
+        )
         XCTAssertEqual(SectionPathCodec.decode(stored, as: Section.self), [.myComics: Data("A".utf8)])
         XCTAssertEqual(SectionPathCodec.encode([Section.search: big]), Data(), "An oversized path is never written.")
         let largest = Data(repeating: 0x41, count: SectionPathCodec.maxBytesPerSection)

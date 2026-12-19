@@ -9,8 +9,8 @@ struct WorkspaceLayer: Presentable {
     var origin: AppSection = .myComics
 
     var style: PresentationStyle { .cover }
-    /// R75: ⌘W and Escape belong to the studio's own dialogs and pages until bridge v2 reports that the studio is at its
-    /// root; until then only Close closes the workspace.
+    /// R75: ⌘W and Escape belong to the studio's own dialogs and pages until bridge v2 reports that the studio is at
+    /// its root; until then only Close closes the workspace.
     var closesOnCommand: Bool { false }
     var route: PresentationRoute? { .workspace }
 

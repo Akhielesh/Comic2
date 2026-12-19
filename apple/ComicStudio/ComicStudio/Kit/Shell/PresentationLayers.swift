@@ -13,9 +13,9 @@ public enum PresentationStyle: String, Sendable, CaseIterable {
     /// Full screen over everything, closed only by its own buttons (the welcome-back gate, the two-step code).
     case gate
 
-    /// Whether SwiftUI shows it with `fullScreenCover` rather than `sheet`. A layer of one kind cannot take the place of
-    /// a layer of the other kind at the same level in one step: SwiftUI drops a second presentation from a view that is
-    /// still presenting (app-map bug 15), so that replacement waits for the first layer to leave.
+    /// Whether SwiftUI shows it with `fullScreenCover` rather than `sheet`. A layer of one kind cannot take the place
+    /// of a layer of the other kind at the same level in one step: SwiftUI drops a second presentation from a view that
+    /// is still presenting (app-map bug 15), so that replacement waits for the first layer to leave.
     public var isFullScreen: Bool { self == .cover || self == .gate }
 }
 

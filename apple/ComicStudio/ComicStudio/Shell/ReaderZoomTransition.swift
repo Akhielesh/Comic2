@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// D3, R52: the zoom from a cover into the reader. The shell declares one namespace for the whole scene and hands it
-/// down in the environment (presented layers inherit it). A cover marks itself with `readerZoomSource(id:)` (P5) and the
-/// reader marks its destination with `readerZoomDestination(id:)` (P4b), with the same id. Both go through the
+/// down in the environment (presented layers inherit it). A cover marks itself with `readerZoomSource(id:)` (P5) and
+/// the reader marks its destination with `readerZoomDestination(id:)` (P4b), with the same id. Both go through the
 /// `Design/Availability.swift` wrappers, so iOS 17 and Reduce Motion keep the system's own transition. Without the
 /// shell's namespace (a preview, a test host) both do nothing.
 extension View {
