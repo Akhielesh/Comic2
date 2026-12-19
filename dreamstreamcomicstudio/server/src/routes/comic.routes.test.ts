@@ -13,7 +13,7 @@ import { NON_SPEND_ACTION_TYPES, SPEND_ACTION_TYPES, type StudioAction } from '.
 import type { PublicComicPayload, PublicPublicationInfo } from '../../../shared/comic/publication.js';
 import type { StudioUsage } from '../../../shared/comic/capabilities.js';
 import { SAFE_TAKE_LINE, type ContentRating, type SafetyVerdict } from '../../../shared/comic/safety.js';
-import { __resetSessionsForTests, drainStudioSessions, peekStudioSession } from '../comic/session.js';
+import { __resetSessionsForTests, drainStudioSessions, peekStudioSession, stopStudioWorkFor } from '../comic/session.js';
 import { __resetAccessCacheForTests } from '../comic/access.js';
 import { runDirectorDraft } from '../comic/directorDraft.js';
 import { recoveryOps, DIRECTOR_DRAFT_LEASE_MS, StudioSession } from '../comic/session.js';
@@ -2835,6 +2835,53 @@ describe('a waiting "Wait and retry" (dr-resume; reliability.md § Outages)', ()
     expect(waitOf(opened).wait).toMatchObject({ state: 'started' });
     await vi.waitFor(() => expect(pageDrawn(live())).toBe(true));
     expect(images.calls.length).toBeGreaterThan(0);
+  });
+
+  /**
+   * Opening the comic starts the wait for every page while the first image is held; a note then goes as a message turn
+   * (the box never locks while drawing) and ends. Resolves with a release for the held image.
+   */
+  const openThenTalk = async () => {
+    const doc = waitingDoc();
+    const card = waitOf(doc);
+    card.blockedAction = { type: 'render_pages', pageIds: doc.pages.map((p) => p.id) };
+    seed(doc);
+    let releaseImages!: () => void;
+    const held = new Promise<void>((r) => (releaseImages = r));
+    images.behave = async () => {
+      await held;
+      return undefined;
+    };
+    const opened = (await (await api('/api/comic/projects/proj-1', { user: 'user-1' })).json()).doc as ComicDoc;
+    expect(waitOf(opened).wait).toMatchObject({ state: 'started' });
+    await vi.waitFor(() => expect(images.calls.length).toBeGreaterThan(0));
+    llm.script.director = [{ text: 'Sure.' }];
+    const talk = await stream('proj-1', { kind: 'message', text: 'Make Maya taller.' });
+    expect(talk.events.filter((e) => e.type === 'error')).toEqual([]);
+    return { releaseImages };
+  };
+  /** Lets the held image go and waits for the run to end; resolves with how many images were asked for after `at`. */
+  const drawnAfter = async (at: number, releaseImages: () => void) => {
+    releaseImages();
+    await vi.waitFor(() => expect(peekStudioSession('proj-1')!.busy).toBe(false));
+    return images.calls.length - at;
+  };
+
+  it('Stop reaches the run an open started, after a message turn came and went', async () => {
+    const { releaseImages } = await openThenTalk();
+    // The turn swapped in its own controller and ended, while the run kept the one it started under.
+    expect(await (await api('/api/comic/projects/proj-1/cancel', { user: 'user-1', body: {} })).json()).toEqual({ ok: true });
+    const at = images.calls.length;
+    // The images already drawing finish and are kept; nothing queued behind them starts.
+    expect(await drawnAfter(at, releaseImages)).toBe(0);
+    expect(live().pages.some((p) => p.render.status === 'queued' || p.render.status === 'rendering')).toBe(false);
+  });
+
+  it('stopping the whole account (Delete my account) reaches it the same way', async () => {
+    const { releaseImages } = await openThenTalk();
+    expect(stopStudioWorkFor('user-1')).toBe(1);
+    const at = images.calls.length;
+    expect(await drawnAfter(at, releaseImages)).toBe(0);
   });
 
   it('usage notices the started run raises on the open close it as one message, carrying the moment the person asked', async () => {

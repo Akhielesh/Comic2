@@ -29,6 +29,7 @@ import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noti
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
 import { lookCallSent, lookCostLine, takeLookImages, turnLookOf } from './tools/look.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
+import { creatorPrefsCanApply } from '../../../shared/comic/creatorPrefs.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style/traits.js';
@@ -1019,8 +1020,9 @@ async function directorTurnBody(
   // summary's page and planning prices are the chips' and the gate's. A cold catalog never holds a turn long.
   const pricesSoon = priceBookWithin(ctx, DIRECTOR_PRICES_WAIT_MS);
   // dr-chatlink: the person's saved comic defaults, once per turn, time-boxed and fail-open; never on a young creator's
-  // turn (owner decision 6) or a side question.
-  const prefsSoon = !tv.young && !side && ctx.creatorPrefs ? ctx.creatorPrefs().catch(() => null) : Promise.resolve(null);
+  // turn (owner decision 6) or a side question, and only while they can still apply (no look yet, or no page planned
+  // yet): an established comic's turn reads nothing and its prompt carries no block.
+  const prefsSoon = !tv.young && !side && ctx.creatorPrefs && creatorPrefsCanApply(doc) ? ctx.creatorPrefs().catch(() => null) : Promise.resolve(null);
   const modelLines = await modelFactLines(ctx, doc, userText, { drawIntent: turn.drawIntent });
   const prices = await pricesSoon;
   const creatorPrefs = await prefsSoon;

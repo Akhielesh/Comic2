@@ -55,8 +55,9 @@ One line, first match wins (`dockViewOf`):
   well; the button's name says "N notes up next".
 - **Money never shows on the dock.** No price, no money word, no share of usage, no Approve and no colour sits on or
   beside "Waiting for your OK" (the mark stays ink; the live dot shows only while working). A reply sentence that names
-  a price, a percentage, cents, dollars, credits or "of your usage" is skipped; when every sentence of the latest reply
-  is like that, the dock says "The Director replied. Open to read it." The price is stated once, in the person's own
+  a price, a percentage, cents, dollars, credits or "of your usage", or carries a money word (charged, cost, paid,
+  spent, price, free, allowance: an outage reply's "nothing was charged" and "free to wait" among them), is skipped; when
+  every sentence of the latest reply is like that, the dock says "The Director replied. Open to read it." The price is stated once, in the person's own
   format (a share of usage for a governed person, never $), on the approval card in the sheet.
 - **No stale Approve.** A sentence that asks for an Approve ("Approve to start, or change anything first.", "Tap
   Approve.") is skipped too. While an approval waits the dock says "Waiting for your OK"; once none does, such a
@@ -163,6 +164,9 @@ into ⋯ (`comic-studio.md` § Phone header).
 - `mobile/shell/dockModel.test.ts`: the four states and their order, the money sentences skipped, a declined gate's
   "Approve to start" line never shown, the replied line, markdown and the Source tail out, the clock key, the
   announcement, the swipe and hold rules, `formatElapsed`.
+- `mobile/shell/dockModel.outage.test.ts`: the server's real outage reply (`outageReplyLine`: a preflight pause, a
+  wait-only one and a part-way stop, in dollars and in a governed person's usage words) never puts a money sentence on
+  the dock, and each money word is skipped while look-alikes ("costume", "freedom") are kept.
 - `mobile/shell/DirectorDock.test.tsx`: the dock working (live line, live dot, clock), held (plain words, no $, no
   Approve, no dot), queued ("Up next · 2" and its words), idle; tap, swipe up, hold and let go, slide away, a second
   finger, a later Enter after a swipe or a hold that sent no click; the rail pill; the sheet at half with the last three entries, "Show the whole chat", full, focus on a held

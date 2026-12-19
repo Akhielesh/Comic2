@@ -1510,18 +1510,28 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       });
       // Its messages carry the moment the person asked (Msg.runAt); the closing notice below does too.
       const runAt = waitingCards(session.doc)[0]?.wait?.runAt ?? Date.now();
-      const started = await tryOutageWaits(ctx, { caps });
+      // The run captures the session's controller, so this request stays in the Stop scope until it settles, as a stream
+      // request does (StopScope): a message turn sent meanwhile swaps in its own controller and keeps this one among the
+      // earlier ones after its own request ends, so Stop and stopping the account still reach the run.
+      const stops = openStopScope(session, false);
+      let started = 0;
+      try {
+        started = await tryOutageWaits(ctx, { caps });
+      } catch (err) {
+        stops.close();
+        throw err;
+      }
       // The run's usage notices (30/70/90% of an allowance) land on this request, which has answered long before the run
       // settles: once it has, they close it as one message, as they close a stream request (commitAllowanceNotices).
-      if (started > 0) {
-        void ctx.settled().then(() => {
-          try {
-            commitAllowanceNotices(req, session, runAt);
-          } catch (err) {
-            logger.warn('comic_wait_notice_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });
-          }
-        });
-      }
+      void ctx
+        .settled()
+        .then(() => {
+          if (started > 0) commitAllowanceNotices(req, session, runAt);
+        })
+        .catch((err: unknown) => {
+          logger.warn('comic_wait_notice_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });
+        })
+        .finally(() => stops.close());
       return caps;
     } catch (err) {
       logger.warn('comic_wait_open_failed', { requestId: req.requestId, projectId: session.projectId, message: (err as Error)?.message });

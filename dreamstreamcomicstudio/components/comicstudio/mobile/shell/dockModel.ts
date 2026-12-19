@@ -8,9 +8,9 @@
 //   working  the Director's turn, a job, a plan run or renders still drawing: the chat's live line, word for word
 //            (ActivityLine.tsx activityLineLabel).
 //   idle     a message of this tab that did not go, else the last sentence of the Director's latest reply, else the
-//            prompt. A sentence that carries a price or a share of usage is never shown on the dock, nor one that asks
-//            for an Approve: while idle nothing waits for one (held would show), so such a sentence is stale (a gate
-//            declined with Not now, one that expired or was replaced: none of them posts a new message).
+//            prompt. A sentence that carries a price, a share of usage or a money word is never shown on the dock, nor
+//            one that asks for an Approve: while idle nothing waits for one (held would show), so such a sentence is
+//            stale (a gate declined with Not now, one that expired or was replaced: none of them posts a new message).
 
 import type { ComicDoc, Msg } from '../../../../shared/comic/doc';
 import { needsYouOf } from '../../../../shared/comic/attention';
@@ -42,8 +42,14 @@ export interface DockView {
 
 export type DockSource = LiveLineSource & Pick<ComicStudioController, 'queue' | 'pendingMessage'>;
 
-/** A price, a share of usage or a money word: such a sentence never shows on the dock. */
-const MONEY = /[$€£¥]\s?\d|\d\s?(?:%|percent\b)|\bcents?\b|\bdollars?\b|\bof your usage\b|\bcredits?\b/i;
+/**
+ * A price, a share of usage or a money word (charged, cost, paid, spent, price, free, allowance…): such a sentence never
+ * shows on the dock. The outage reply's "nothing was charged" and "(free to wait)" are such words: the dock says what the
+ * comic is doing, never money. A story sentence that only sounds like one ("Maya charges the gate") falls back to the
+ * sentence before it, or to the replied line.
+ */
+const MONEY =
+  /[$€£¥]\s?\d|\d\s?(?:%|percent\b)|\bcents?\b|\bdollars?\b|\bof your usage\b|\bcredits?\b|\b(?:charg(?:e|ed|es|ing)|costs?|costing|paid|pay(?:s|ing|ment)?|spen(?:d|ds|ding|t)|prices?|priced|free|allowance)\b/i;
 /**
  * A sentence about approving ("Approve to start, or change anything first.", "Tap Approve."): never on the dock. The dock
  * never shows an Approve, and once nothing waits (a declined, expired or replaced gate leaves its line the latest reply)

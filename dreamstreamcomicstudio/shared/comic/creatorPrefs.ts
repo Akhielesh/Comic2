@@ -61,6 +61,14 @@ export const isCreatorPrefRow = (row: { product?: unknown; kind?: unknown; conte
 const HEADER =
   'CREATOR PREFERENCES (defaults this person saved with "Remember for my next comics"; their words in this comic always win). On a comic with no look or format chosen yet, start from these with the free tools and say so in one line:';
 
+/**
+ * Whether the block can still change anything on this comic (the header's condition): while it has no look yet, or no
+ * page planned yet (a plan settles the format). Once it has both, the Director's turn reads no preferences and its
+ * prompt carries no block. A missing style or page list (an older comic) counts as not chosen.
+ */
+export const creatorPrefsCanApply = (doc: Pick<ComicDoc, 'style' | 'pages'> | null | undefined): boolean =>
+  !doc?.style || doc.style.status === 'empty' || !(Array.isArray(doc.pages) && doc.pages.length > 0);
+
 /** The Director's block from the stored rows: at most CREATOR_PREFS_BLOCK_MAX characters, or null when nothing fits. */
 export function creatorPreferencesBlock(rows: readonly { product?: unknown; kind?: unknown; content?: unknown }[]): string | null {
   const lines: string[] = [];

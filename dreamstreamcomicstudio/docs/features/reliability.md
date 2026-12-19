@@ -170,6 +170,9 @@ a closed tab ran nothing later. Now:
 - **On open**, the run is the session's like any other: an earlier "Stop drawing" pressed with nothing running left the
   session's Stop signal tripped until the next stream request reset it, so the open resets it first (as a stream request
   does) and the run is not stopped before it draws; while a stream request is open the wait is left for a later one. The
+  open then stays in the session's Stop scope until its run settles, as a stream request does: a note sent while it draws
+  runs as a message turn under its own Stop and, once that turn ends, Stop ("Stop drawing") and stopping the whole
+  account still reach the run. The
   run's usage notices (30/70/90% of an allowance) land on the open's request, which has answered by then: once the run
   settles they close it as one message carrying the wait's `runAt`, exactly as they close a stream request.
 - **What the card says**, by the wait: waiting ("Waiting for {Model}. {What} will start once, by itself (by themselves
@@ -213,8 +216,8 @@ a closed tab ran nothing later. Now:
   § a waiting "Wait and retry" (nothing tries it between requests; opening the comic starts it once and answers with
   `live`; the `since` read; a restricted or cooling-down account; expiry; arming with the model back starts it, arming in
   a cooldown only waits; a message tries it, a free patch and a restricted message do not; an open Approve is never
-  replaced and its Approve runs before the wait is tried; an earlier Stop does not stop a run started on open; the open's
-  usage notices close it as one message), `reliability/useModelStatus.test.tsx` (no timer in a day of fake time, a
+  replaced and its Approve runs before the wait is tried; an earlier Stop does not stop a run started on open; Stop and stopping the account still reach it after a message turn
+  came and went; the open's usage notices close it as one message), `reliability/useModelStatus.test.tsx` (no timer in a day of fake time, a
   re-read per return only in trouble, Check now), `reliability/OutageCard.test.tsx`, `ModelStatusBanner.test.tsx` (its
   Check now starts an armed wait),
   `conversation/ConversationPane.live.test.tsx` (the waiting card stays live from the doc), the shared settle and

@@ -258,7 +258,9 @@ young creator, by account or by an age said in the comic: owner decision 6). The
 look and format only (`shared/comic/creatorPrefs.ts`; never a voice, an age, an audience, a rating or the story) and
 stores them as memory rows (product `comic_studio`, kinds `style`/`preference`, no embedding call), replacing the earlier
 set: the new rows are written first and only then the old ones removed, so a failed save keeps the earlier defaults. The Director reads them once per turn, time-boxed (300 ms) and fail-open, as a CREATOR PREFERENCES block of at most
-600 characters (never on a young turn), starts a new comic on them with free tools and says so. New comic shows "Starts
+600 characters (never on a young turn), starts a new comic on them with free tools and says so. It reads them only while
+they can still apply (`creatorPrefsCanApply`: the comic has no look yet, or no page planned yet); once it has both, a
+turn makes no memory read and its prompt carries no block. New comic shows "Starts
 with your saved defaults" exactly when the Director will read them (not for a young creator, not while memory is off).
 Chat Settings → Memory lists what is saved in the account (All | Comic Studio) with Remove on every row; the server
 always includes the comic defaults however many newer memories there are (`listMemoriesForSettings`), and removing one
