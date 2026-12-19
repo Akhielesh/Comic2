@@ -1,9 +1,9 @@
-# The web Studio inside the iOS app (IOS-1)
+# The web Studio inside the iOS app (IOS-1, IOS-2)
 
 The DreamStream iOS app runs the Comic Studio and, for some books, the public reader in a `WKWebView` on
 `https://comics.dreamstreamstudio.ai` (owner decision 30). This doc is the web half: what the page does differently
 inside the app, how it talks to the app, and what never changes. The shared contract both teams build against is
-[docs/ios/README.md](../ios/README.md) § 2, § 3.1 and § 3.2; questions and checks go in
+[docs/ios/README.md](../ios/README.md) § 2 and § 3.1-3.4; questions and checks go in
 [docs/ios/COORDINATION.md](../ios/COORDINATION.md).
 
 ## 1. Knowing it is inside the app
@@ -34,7 +34,8 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
   3 s for `bridge.hello` and `app.context`, 2 s for `haptics.play`, 30 s for `auth.handoff` (the backend may be waking),
   2 min for `mic.request`, 10 min for `media.pick` and `share.open` (a person is choosing). Nothing calls `/api` on a
   timer.
-- **Hello once per page.** `bridge.hello` (`{version:1, actions:[…]}` sent; `{version:1, actions:[…]}` back) says
+- **Hello once per page.** `bridge.hello` (`{version:2, actions:[…]}` sent, the highest the page speaks; a v1 app's
+  `{version:1, actions:[…]}` back, § 6 for v2) says
   which of the seven actions this app build serves; unknown names are ignored. Then `app.context` once, when offered.
   A control decides in its own tap, from what hello said (`bridgeOffers(action)`), whether to use the app; an action
   that answers `unavailable` is dropped for the rest of the visit, so the next tap goes straight to the web way.
@@ -45,7 +46,7 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
 
 | Action | Page sends | App answers (`success`) | Web side |
 | --- | --- | --- | --- |
-| `bridge.hello` | `version`, `actions` | `version: 1`, `actions` | Once per page (App starts it in the app). |
+| `bridge.hello` | `version` (2), `actions` | `version: 1` (or 2, § 6), `actions` | Once per page (App starts it in the app). |
 | `app.context` | nothing | `surface` (`studio` \| `reader`), `buyOnWeb` (boolean) | Once per page. `buyOnWeb` true only where the storefront allows buying on the web (the US, owner decision 27). |
 | `auth.handoff` | `sn` (the Studio's own nonce), `path` (allowlisted Studio path) | `url` (the one-time link) | § 3. |
 | `media.pick` | `source` (`library` \| `camera`), `max` (1-20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` base64 | JPEG, PNG or WebP only (send HEIC as JPEG), 15 MB each decoded, never more than `max`; anything else is refused before it is decoded, and the person is told (below). |
@@ -147,7 +148,53 @@ it `window.dsReader` is undefined. The app runs `return await window.dsReader.ne
 - A turn that never lands answers `busy` after 5 s; a scrolling reader (Scroll, webtoon) answers from where the scroll
   comes to rest. The only timer is that call's own.
 
-## 6. Tests
+## 6. Bridge v2 and Studio Back
+
+The page speaks bridge v2 and still works with a v1 app (README § 3.4). It says hello with `version: 2` and every
+action it knows; what the app answers decides everything after:
+
+| The app | What the page does |
+| --- | --- |
+| Not there (a browser) | Nothing new: no hello, no `window.dsStudio`, no listener, Back is the browser's. |
+| v1 (`version: 1`) | Exactly IOS-1: the seven v1 actions only, no v2 field read, no `nav.state`, the studio's Back leaves for My comics. `window.dsStudio` exists but its `receive` answers `unavailable` (a v1 app never calls it). |
+| v2 (`version: 2`) | The v2 actions it lists, the v2 hello and context fields (`pendingMedia`, `storefront`, `canBuyLink`, `textScale`, `embedded`, `dictation`, typed and clamped), `window.dsStudio.receive` for a fresh context and `alerts.mute`, `nav.state` kept in sync, and the studio's Back at its root sends `nav.leave`. |
+
+Every v2 message is declared once in `services/appBridge.ts`, with its payload builder (which refuses or clamps a
+malformed one), its deadline and, for `dictate`, its reply parser. `bridgeOffers(action)` stays the one gate. Which
+controls send `nav.account`, `auth.required`, `notify.ask`, `run.state`, `reader.open`, `dictate` and `media.ack`, and
+what `textScale`, `embedded`, `canBuyLink`, `pendingMedia` and `alerts.mute` change, is described with those controls.
+
+**Studio Back** (`window.dsStudio.back()`, `services/studioBack.ts`). The studio's open surfaces report to one list,
+`components/ds/dismissStack.ts`: the ds overlays (Dialog, AlertDialog, Menu, Popover; a Tooltip never) through their
+overlay layer, the modal sheets (BottomSheet, SideSheet, PopSheet, and with them the Director Dock's ask sheet, the
+Panel sheet, the picture pickers, the ⋯ menu) through `useSheetBehaviour`, and every back stack layer through
+`useBackLayer` (the share and publish sheet, the review screen, the owner's reader, the page editor). The studio's own
+modals that were on none of them (the versions dialog, the pose sheet, the sketch pad, the pin card) now use
+`useBackLayer`, which also gives them the phone's own Back. A ds overlay always counts as the topmost, as it is drawn.
+
+One Back reads the studio as it is:
+
+1. `busy` while a step is landing (the back stack's own history pop, App's traversal), another Back is running, or the
+   topmost sheet's panel is still running a finite animation (sliding in, snapping to a detent); an endless spinner
+   inside does not count.
+2. The topmost surface closes through its own close, the one its Close button or Escape uses: a dialog's
+   `onEscapeKeyDown` runs first, focus goes back to what opened it, the pin card keeps its words. `consumed` once it
+   has gone and its history step has landed; `busy` when it refused (a sheet that cannot be dismissed).
+3. A modal built on none of the primitives (`[aria-modal="true"]`) gets the Escape key it already answers.
+4. An entry App pushed over another view (`dsNav.below`, a comic opened from the web's My comics) goes back one step;
+   App's popstate routing shows the view under it. An entry that turns out to have nothing under it answers `root`
+   and never claims a step again.
+5. Otherwise `root`, also before App has registered (nothing mounted). The web does nothing else.
+
+Back never types an Escape into a focused field: with the composer focused and the keyboard up, the words stay and the
+answer is that of the state under it. `nav.state` is the same reading (`modalOpen` for 2 and 3, `canGoBack` for an
+inner screen and 4, both false for 5), sent right after a v2 hello and then whenever it changes (a surface opening or
+closing, a popstate, App's view changing), de-duplicated, never on a timer; while a step lands it is read once more
+after the settle time. The studio's own Back (`leaveComicStudio` in App: the header's Back, the error screen's Back,
+the panel's All comics) sends `nav.leave` with a v2 app at the studio's root and leaves for My comics otherwise or when
+the app cannot.
+
+## 7. Tests
 
 `services/appBridge.test.ts` (inert outside the app, envelope, resolve-once, timeouts cleared, hello once, context,
 public pages never asking, the hand-off's nonce, loop guard, sign-out hold and URL checks, refused photos, each action's
@@ -158,4 +205,8 @@ and edge branding), `components/comicstudio/reader/readerCommand.test.tsx` and t
 `PublicComicReader.test.tsx`, and the in-app cases in `AuthPage.atlas.test.tsx`, `CreditCard.test.tsx`,
 `KeyBalancePanel.test.tsx`, `ProviderActivity.test.tsx`, `ApiConfiguration.validation.test.tsx`,
 `StudioComposer.test.tsx`, `DrawingTray.test.tsx`, `useDictation.test.ts`, `touch.test.tsx` and
-`services/fullscreen.test.ts`.
+`services/fullscreen.test.ts`. Bridge v2: `services/appBridge.v2.test.ts` (negotiation with a v1 app, a v2 app, a
+malformed hello and outside the app; the parsed fields; the payload builders; `window.dsStudio.receive`; `nav.leave`
+with each kind of app) and `services/studioBack.test.tsx` (the four agreed states, dialog then route, the composer
+focused, nothing mounted, a stale route, each overlay primitive and the studio's named surfaces, `nav.state` to v1 and
+v2 apps).

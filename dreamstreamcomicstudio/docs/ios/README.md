@@ -175,7 +175,7 @@ and `/share/` never post to `dsBridge`.
 
 | Message | Page sends | App replies with `success` |
 | --- | --- | --- |
-| `bridge.hello` | `version: 1`, `actions` (the seven it knows) | `version: 1`, `actions` (those this build serves) |
+| `bridge.hello` | `version: 1`, `actions` (the seven it knows); since IOS-2 `version: 2` and the v2 names too (§ 3.4) | `version: 1`, `actions` (those this build serves) |
 | `app.context` | nothing | `surface` (`studio` or `reader`), `buyOnWeb` (true only where the storefront allows buying on the web) |
 | `auth.handoff` | `sn`, `path` | `url` (the `comics` hand-off URL, § 2) |
 | `media.pick` | `source` (`library` or `camera`), `max` (1 to 20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` in base64; HEIC sent as JPEG; 15 MB each at most |
@@ -225,7 +225,7 @@ scrolling reader (Scroll, webtoon) answers from where the scroll comes to rest. 
 
 ### 3.3 IOS-2 Studio Back agreement
 
-Both teams have agreed on the following interface for IOS-2. Implementation is pending on web and iOS. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
+Both teams have agreed on the following interface for IOS-2. The web half is built (§ 3.4); the iOS half is pending. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
 
 | Result | Web action | Native action |
 | --- | --- | --- |
@@ -234,6 +234,80 @@ Both teams have agreed on the following interface for IOS-2. Implementation is p
 | `{status:"busy"}` | Report that a transition is in progress. | Ignore this gesture. |
 
 Web sends `nav.state {canGoBack, modalOpen}` to keep the native edge-swipe affordance in sync. Web sends `nav.leave` when the person uses Studio’s own Close. With v2 active, disable WebKit’s history swipe so a single gesture triggers one action. Keep an explicit Close available for older Studio versions. [Navigation plan](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2)
+
+### 3.4 Studio bridge v2 (web built in IOS-2)
+
+The web half is in `services/appBridge.ts` (the messages) and `services/studioBack.ts` (Back); how the page behaves is
+in [features/ios-app-bridge.md](../features/ios-app-bridge.md#6-bridge-v2-and-studio-back). The § 3.3 table stands as
+agreed; this section is the wire detail.
+
+**Versions.** The envelope does not change: every request is `{v:1, id, type, ...payload}` and every reply
+`{v:1, id, status, ...data}`; `v` is the wire format and stays `1`. The protocol version is agreed in `bridge.hello`:
+the page sends `version: 2` (the highest it speaks) and `actions`, every web → app message it knows (the seven of
+§ 3.1 and the nine below). The app answers `version: 1` or `version: 2`, never above the page's, and the actions it
+serves.
+
+- `version: 1`: the page keeps the seven v1 actions it lists, ignores any v2 name, reads no v2 field and installs no
+  app → web handling. Everything behaves exactly as with IOS-1.
+- `version: 2`: the page keeps the v1 and v2 actions it lists and reads the v2 fields of `bridge.hello` and
+  `app.context`.
+- Any other answer (no `actions` list, `version` missing or 3): no actions at all, as a malformed hello is today.
+
+A v2 message goes out only when the hello said `version: 2` and listed it. Each completes once with `success`,
+`cancelled`, `unavailable` or `denied` within its deadline; `unavailable` (or no answer in time) stops that action for
+the rest of the page and the web fallback takes over. Outside the app nothing is sent and no global exists.
+
+| Message | Page sends | App replies with `success` | Deadline | Web fallback (anything but `success`) |
+| --- | --- | --- | --- | --- |
+| `nav.state` | `canGoBack`, `modalOpen` (booleans) | nothing | 3 s | none needed (a note) |
+| `nav.leave` | nothing | nothing; the app closes the workspace | 3 s | Back leaves for the web's My comics, as with v1 |
+| `nav.account` | nothing | nothing, once the Account sheet is up | 5 s | the studio's own account page |
+| `auth.required` | `path` (a § 2 hand-off path) | nothing; signed in, a fresh `auth.handoff` follows | 10 min | the web's sign-in form and IOS-1's ten-minute pause |
+| `notify.ask` | `reason: "approved_run"` | nothing (`cancelled`: declined; `unavailable`: already answered) | 10 min | nothing asked |
+| `run.state` | `comicId` (uuid), `runId`, `kind` (`pages` \| `cover` \| `table_read` \| `translate`), `state` (`started` \| `progress` \| `settled`), `done`, `total` (whole, `done` ≤ `total`), `needsYou` | nothing | 3 s | none needed (a note) |
+| `reader.open` | `comicId`, `mode` (`read` \| `tableRead`), `page?` (the `?p=` locator), `lang?` | nothing, once the reader is on screen | 10 s | the web's own reader |
+| `dictate` | `lang?` (BCP 47) | `text` (trimmed, at most 4000 characters) | 5 min | the studio's own dictation |
+| `media.ack` | `id` (the delivery the studio stored) | nothing | 3 s | none needed (the app clears it after 24 h) |
+
+The v2 fields the page reads, each as absent (null or false) when missing or malformed: `bridge.hello` `pendingMedia`
+(a whole number, held at 100); `app.context` `storefront` (three capital letters, `USA`, or null), `canBuyLink`
+(boolean), `textScale` (a number, held between 0.8 and 3.2), `embedded` (true only when said), `dictation` (`native` or
+`keyboard`). `surface` and `buyOnWeb` are read as in v1. Which control uses which message is the web's concern; the
+messages and their payloads do not change without an entry in COORDINATION.md.
+
+**App → web.** On a Studio page inside the app (never on `/c/` or `/share/`, never outside the app) the page defines a
+frozen `window.dsStudio = {version: 2, back(), receive(message)}` once it starts. Both are called with
+`callAsyncJavaScript` in the page content world and resolve once; neither throws.
+
+- `return await window.dsStudio.receive(message)` with `message` in the envelope, `{v:1, type, ...payload}` (no `id`):
+  `app.context` with the context's fields (send it again whenever one changes, for example the text size while the
+  studio is open; it replaces the earlier one) and `alerts.mute` with `muted` (boolean; `true` while the app's own
+  notifications are on). The answer is `{status:"success"}`, or `{status:"unavailable"}` for an unknown type, a
+  malformed field, or a page whose hello was not v2.
+- `return await window.dsStudio.back()`: Studio Back, below.
+
+**Studio Back.** One call, one result, resolved once and only after what it did has landed (so two calls in a row
+close a dialog, then go back a route):
+
+| Result | When | What the web did |
+| --- | --- | --- |
+| `{status:"consumed"}` | a dialog, sheet or menu is open, or the studio can go back one step | closed the topmost one through its own close (the one its Close button or Escape uses: focus goes back where it was, words typed are kept), or went back one step: an inner screen (the page editor, the owner's reader) or a view App opened over another (a comic opened from the web's My comics) |
+| `{status:"root"}` | nothing open and nothing to go back to | nothing; the app dismisses the studio once. Also the answer before the studio has started, and for a step that found nothing under it |
+| `{status:"busy"}` | a sheet still sliding in, a history step still landing, another `back()` still running, or a surface that refused to close | nothing; ignore the gesture |
+
+`nav.state {canGoBack, modalOpen}` comes from the same reading as `back()`: `modalOpen` is true exactly when `back()`
+would close a dialog, sheet or menu, `canGoBack` exactly when it would go back a step, and both are false exactly when
+it would answer `root` (never both true). Run `back()` for the edge swipe, Escape and ⌘W whenever either is true; close
+the workspace when both are false. The page sends it right after a v2 hello (so a reload starts correct), then on every
+route change and every open or close, only when the value changed, never on a timer; while a step is landing it waits
+and sends the settled value. With v2 the web relies on the app turning WebKit's history swipe off
+(`allowsBackForwardNavigationGestures = false`): the studio's own steps already live in its history, so a WebKit swipe
+would skip the studio's sheets.
+
+**`nav.leave`.** The studio's own Back (the header's Back to My comics, the Back on a studio that could not load, the
+panel's All comics) sends `nav.leave` when the hello offered it and the studio is at its root, instead of leaving for
+the web's My comics behind it. A second tap while it is out does nothing. Anything but `success` leaves for My comics
+as with v1 and stops asking. On an inner route the Back goes there as today.
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
