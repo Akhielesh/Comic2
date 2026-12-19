@@ -81,6 +81,8 @@ const speechCtor = (): (new () => any) | undefined => {
 
 export const webSpeechSupported = (): boolean => !!speechCtor();
 
+export const voiceInputSupported = dictationSupported;
+
 /** An audio context made inside the person's tap, held quiet until the recorder takes it over. */
 const quietContext = (): AudioContext | null => {
   const context = createAudioContext();
