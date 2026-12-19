@@ -192,8 +192,10 @@ Panel sheet, the picture pickers, the ⋯ menu) through `useSheetBehaviour`, and
 modals that were on none of them (the versions dialog, the pose sheet, the sketch pad, the pin card) now use
 `useBackLayer`, which also gives them the phone's own Back. The reader's pop-ups over the reader (its settings sheet,
 keyboard shortcuts, language list, ⋯ menu and "Their page") report with `useDismissable`, which adds no history entry,
-so a Back closes them before the reader. A ds overlay always counts as the topmost, as it is drawn. A sheet that cannot
-be dismissed (`BottomSheet dismissible={false}`) stays open on any Back.
+so a Back closes them before the reader; so does every mic's settings menu (private model or browser dictation), which
+closes before the sheet it sits in (the Director Dock's ask sheet, say), with focus back on its caret. A ds overlay
+always counts as the topmost, as it is drawn. A sheet that cannot be dismissed (`BottomSheet dismissible={false}`)
+stays open on any Back.
 
 One Back reads the studio as it is:
 
@@ -327,8 +329,11 @@ answers `busy` without asking while one is out, and gives nothing up), so a seco
 DreamStream in Settings, or type instead." and asks again next time; `unavailable` (or no answer in 5 min) shows
 "Dictation isn't available here; you can type instead." and stops asking; `cancelled` is quiet; an empty answer is
 "Didn't catch anything that time." With `app` or `keyboard` the settings caret (private model, browser dictation) and
-Comic Studio's "Send when I tap Done" are hidden, and neither page engine ever runs. Before the hello has answered, the
-tap waits for it (the private model's audio context is still made in the tap). No `lang` is sent.
+Comic Studio's "Send when I tap Done" are hidden, and neither page engine ever runs. Before the hello has answered, a
+tap on the private model waits for it (its audio context is still made in the tap); a tap on browser dictation starts it
+inside the tap, exactly as IOS-1 did, because WebKit may refuse it after the gesture and report a blocked microphone. So
+a v1 app, or a v2 app that does not say `native`, keeps today's behaviour from the first tap; in a `native` app only
+that first take, chosen as browser dictation on an earlier visit, runs on it. No `lang` is sent.
 
 **Photos the app hands over.** A v2 `media.pick` reply's `files[].id` rides on the File (`appDeliveryOf`, carried to
 the drawing tray's prepared copy with `carryAppDelivery`). `ackAppMedia` sends `media.ack {mediaId}` once per id, only
@@ -391,8 +396,9 @@ malformed hello and outside the app; the parsed fields; the payload builders; `w
 with each kind of app and each answer, `leaveStudio`), `services/studioBack.test.tsx` (the four agreed states, dialog
 then route, the composer focused, nothing mounted, a stale route, each overlay primitive, a sheet that cannot be
 dismissed, the studio's named surfaces, `nav.state` to v1 and v2 apps) and `services/studioBack.surfaces.test.tsx` (the
-pin card keeping its words, the pose sheet over the Panel sheet, the sketch pad over the page editor, and the reader's
-settings, shortcuts, language list and ⋯ menu each closing before the reader). The context fields: `services/appBridge.ctx.test.ts` (the
+pin card keeping its words, the pose sheet over the Panel sheet, the sketch pad over the page editor, the reader's
+settings, shortcuts, language list and ⋯ menu each closing before the reader, and the mic's settings menu closing before
+the Director Dock's ask sheet). The context fields: `services/appBridge.ctx.test.ts` (the
 buying rule for outside, v1, v2, no context and governed people, `canBuyLink: true` included; the text size with v1,
 v2, a fresh context and outside the app; no browser feel with each kind of app and on public pages; `nav.account` and
 `auth.required` with every answer, the form exactly once after a failed `auth.required`), `services/appChrome.test.ts`
@@ -413,7 +419,8 @@ reader when the app cannot, a v1 app and a browser) and the muted rows in `servi
 `services/appBridge.media.test.ts` (where dictation comes from for each app, `dictate`'s answers, ids and `media.ack`
 with v1/v2/no app, pending photos), `hooks/useDictation.app.test.ts` (the words wait and never send, the hello not yet
 answered, denied, unavailable, cancelled and a late answer, Done and Escape, keyboard, v1 and `keyboard` keep the
-page's engines), `components/comicstudio/media/PendingMediaRow.test.tsx` (1 and 12, young and tray words, Add, room,
+page's engines, browser dictation started inside a tap made before the hello with a v1 app, a v2 app and a `native`
+one), `components/comicstudio/media/PendingMediaRow.test.tsx` (1 and 12, young and tray words, Add, room,
 Not now, one place at a time, v1 and no app, the place a pick was going, the announcement, the focus on Not now), the
 ack cases in `StudioComposer.test.tsx` (stored, refused, removed; never a failure that may pass), `DrawingTray.test.tsx`
 (a drawing's delivery id through Make my comic's upload, removed and duplicate drawings, the tray's words) and

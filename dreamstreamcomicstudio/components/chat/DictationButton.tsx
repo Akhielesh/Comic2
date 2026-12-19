@@ -11,6 +11,7 @@ import {
 import { downloadMb, type WhisperModelSize } from '../../services/dictation/whisperEngine';
 import { DICTATION_ACTION_LABEL } from '../../services/dictation/errors';
 import { Button } from '../ds/Button';
+import { useDismissable } from '../ds/dismissStack';
 import { LiveDot } from '../ds/LiveDot';
 import { cn } from '../../lib/utils';
 import {
@@ -321,6 +322,13 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
       window.removeEventListener('keydown', onKey, true);
     };
   }, [menuOpen]);
+
+  // The settings are a pop-up of their own: the iOS app's Studio Back closes them first, through the close their Esc
+  // runs (focus back on the caret), before the sheet under them (components/ds/dismissStack). No history entry.
+  useDismissable(menuOpen && !appOwns, () => {
+    setMenuOpen(false);
+    caretRef.current?.focus();
+  });
 
   // Esc belongs to the take while it runs: it stops listening and keeps the words (never sends, never discards).
   // A window listener in the capture phase runs before a sheet's own Esc, so the sheet under the composer stays.

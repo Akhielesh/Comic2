@@ -28,6 +28,8 @@ import { dictationBridge, dictationWayNow, loadDictationBridge } from './appDict
 // records and transcribes on the device with its own controls, and hands back the words, which arrive here as a
 // final take (end 'user', engine 'app'; nothing sends by itself: voiceAutoSend sends only browser dictation). Neither of
 // the page's engines runs in such an app: when the app says no or cannot, the take ends with one line and the keyboard.
+// The one exception is a tap before the app's hello has answered with browser dictation chosen (on an earlier visit,
+// before the app took dictation): that take starts in the tap on browser dictation, because it cannot start later.
 //
 // The microphone is on only while the take is recording:
 //  - One take = one id. Every async step checks the id when it resumes; a step from a
@@ -403,12 +405,12 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
   };
 
   /**
-   * Inside the app before its hello has answered (the first seconds of a page): wait for it, then take the way it says.
-   * The private model's audio context is still made in the tap (the gesture is spent once the hello answers).
+   * Inside the app before its hello has answered (the first seconds of a page), for the private model: wait for the
+   * hello, then take the way it says. Its audio context is still made in the tap (the gesture is spent once the hello
+   * answers). Browser dictation never waits here: it must start inside the tap (start()).
    */
   const startWhenKnown = (take: number) => {
-    const engine = settingsRef.current.engine;
-    if (engine === 'whisper') contextRef.current = quietContext();
+    contextRef.current = quietContext();
     setStatus('starting');
     void loadDictationBridge()
       .then((module) => module?.startAppBridge())
@@ -419,8 +421,7 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
         if (way === 'app' || way === 'keyboard') {
           release(); // the audio context made in the tap is not needed
           startApp(take, way);
-        } else if (engine === 'webspeech') startWebSpeech(take);
-        else startWhisper(take, true);
+        } else startWhisper(take, true);
       });
   };
 
@@ -574,7 +575,9 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     if (inAppWebView()) {
       const way = dictationWayNow();
       if (way === 'app' || way === 'keyboard') return startApp(take, way);
-      if (way === null) return startWhenKnown(take);
+      // Before the hello has answered, only the private model waits for it. Browser dictation starts here, inside the
+      // tap, exactly as IOS-1 did: started after the gesture, WebKit may refuse it and report a blocked microphone.
+      if (way === null && settingsRef.current.engine !== 'webspeech') return startWhenKnown(take);
     }
     if (settingsRef.current.engine === 'webspeech') startWebSpeech(take);
     else startWhisper(take);

@@ -18,6 +18,7 @@ vi.mock('../services/dictation/whisperEngine', () => ({
 import { useDictation, type FinalInfo } from './useDictation';
 import { voiceAutoSend } from '../services/dictation/autoSend';
 import { resetAppBridgeForTests, startAppBridge } from '../services/appBridge';
+import { loadDictationBridge } from './appDictation';
 
 type Message = { id: string; type: string; v: number } & Record<string, unknown>;
 const sent: Message[] = [];
@@ -76,9 +77,11 @@ describe('useDictation: the app’s own dictation (bridge v2)', () => {
     expect(sent.some((m) => m.type === 'mic.request')).toBe(false);
   });
 
-  it('the hello not answered yet: the tap waits for it, then asks the app', async () => {
+  it('the hello not answered yet: a tap on the private model waits for it, then asks the app', async () => {
     install({ dictation: 'native' });
     const { result, onFinal } = setup();
+    // No browser dictation here (jsdom has none), so the stored choice reads as the private model.
+    expect(result.current.settings.engine).toBe('whisper');
     act(() => result.current.start());
     await settle();
     expect(sent.filter((m) => m.type === 'dictate')).toHaveLength(1);
@@ -217,6 +220,103 @@ describe('useDictation: the app’s own dictation (bridge v2)', () => {
     expect(result.current.errorInfo).toMatchObject({ code: 'app-unavailable' });
     expect(sent.some((m) => m.type === 'dictate' || m.type === 'mic.request')).toBe(false);
     expect(model.loads).toBe(0);
+  });
+
+  describe('a tap before the hello has answered, with browser dictation chosen', () => {
+    // The browser's dictation, which must start inside the person's tap (WebKit refuses it later as a blocked mic).
+    const recognisers: FakeRecognition[] = [];
+    class FakeRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = '';
+      onresult: ((e: unknown) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      constructor() {
+        recognisers.push(this);
+      }
+      start = vi.fn();
+      stop = vi.fn(() => queueMicrotask(() => this.onend?.()));
+      abort = vi.fn(() => queueMicrotask(() => this.onend?.()));
+    }
+    /** An app whose hello answers only when the test says so. */
+    const installSlow = (opts: { version: number; dictation?: string }) => {
+      let answerHello: () => void = () => undefined;
+      const hello = new Promise<void>((resolve) => (answerHello = resolve));
+      const postMessage = vi.fn((m: Message) => {
+        sent.push(m);
+        if (m.type === 'bridge.hello')
+          return hello.then(() => ({ v: 1, id: m.id, status: 'success', version: opts.version, actions: ['app.context', 'dictate', 'mic.request'] }));
+        if (m.type === 'app.context') return Promise.resolve({ v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb: false, ...(opts.dictation ? { dictation: opts.dictation } : {}) });
+        if (m.type === 'dictate') return dictateReply(m);
+        return Promise.resolve({ v: 1, id: m.id, status: 'success' });
+      });
+      (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+      return () => answerHello();
+    };
+    /** Taps the mic and counts the recognisers made inside the tap itself (before any promise settles). */
+    const tap = (start: () => void): number => {
+      let made = -1;
+      act(() => {
+        start();
+        made = recognisers.length;
+      });
+      return made;
+    };
+    beforeEach(() => {
+      recognisers.length = 0;
+      vi.stubGlobal('SpeechRecognition', FakeRecognition);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('a v1 app: the browser’s dictation starts inside the tap, as IOS-1 did, and the hello changes nothing', async () => {
+      const answerHello = installSlow({ version: 1 });
+      const { result, onFinal } = setup();
+      expect(result.current.settings.engine).toBe('webspeech');
+      expect(tap(result.current.start)).toBe(1);
+      expect(recognisers[0].start).toHaveBeenCalledTimes(1);
+      expect(result.current.status).toBe('recording');
+      expect(result.current.liveEngine).toBe('browser-cloud');
+      answerHello();
+      await startAppBridge();
+      await settle();
+      expect(result.current.liveEngine).toBe('browser-cloud');
+      expect(sent.some((m) => m.type === 'dictate' || m.type === 'mic.request')).toBe(false);
+      act(() => result.current.stop());
+      await settle();
+      expect(onFinal).toHaveBeenCalledWith('', { end: 'user', engine: 'browser-cloud' });
+      expect(model.loads).toBe(0);
+    });
+
+    it('a v2 app whose context does not say native: the same, inside the tap', async () => {
+      const answerHello = installSlow({ version: 2 });
+      const { result } = setup();
+      expect(tap(result.current.start)).toBe(1);
+      expect(result.current.liveEngine).toBe('browser-cloud');
+      answerHello();
+      await startAppBridge();
+      await settle();
+      expect(sent.some((m) => m.type === 'dictate')).toBe(false);
+      act(() => result.current.cancel());
+      expect(result.current.status).toBe('idle');
+    });
+
+    it('a native v2 app: that first take is the browser’s (it cannot wait); once the hello has answered, the next tap asks the app', async () => {
+      const answerHello = installSlow({ version: 2, dictation: 'native' });
+      const { result, onFinal } = setup();
+      expect(tap(result.current.start)).toBe(1);
+      expect(sent.some((m) => m.type === 'dictate')).toBe(false);
+      act(() => result.current.cancel());
+      answerHello();
+      await startAppBridge();
+      await loadDictationBridge(); // what the mic's own control loads on the page (useAppDictation)
+      await settle();
+      // No second recogniser: the app takes this one.
+      expect(tap(result.current.start)).toBe(1);
+      await settle();
+      expect(sent.filter((m) => m.type === 'dictate')).toHaveLength(1);
+      expect(onFinal).toHaveBeenCalledWith('a dragon who sings', { end: 'user', engine: 'app' });
+    });
   });
 
   it('a v2 app that says keyboard, and a v1 app, keep the page’s own dictation', async () => {

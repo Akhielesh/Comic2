@@ -328,7 +328,9 @@ pinch on them still zooms the page, which stays zoomable for accessibility. Ever
   Settings, or type) and asks again on the next tap; `unavailable` shows "Dictation isn't available here; you can type
   instead." and stops asking for the page. With `native`, the page never falls back to browser speech or its own model,
   and hides that choice. With `keyboard`, nothing said, a v1 app or outside the app, the studio's own dictation stays
-  (IOS-1's `mic.request` with a v1 app). One `dictate` at a time: the page never sends a second while one is out. The
+  (IOS-1's `mic.request` with a v1 app). A mic tap before the hello has answered waits for it on the private model; on
+  browser speech (chosen on an earlier visit) it starts in the tap, as it must inside a gesture, so the very first take
+  in a `native` app can be the browser's. One `dictate` at a time: the page never sends a second while one is out. The
   web's "Don't add the words" during a take sends nothing (the app ends its own take); the page drops whatever that
   take hands back and keeps its mic off ("Finishing in the app") until the answer comes.
 - `media.pick` replies from a v2 app may carry `id` on each file (`[A-Za-z0-9._:-]{1,128}`); a v1 reply's `id` is not

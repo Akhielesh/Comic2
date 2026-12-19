@@ -6,7 +6,7 @@
  * One surface may report through two of them (a modal sheet is a sheet and a back layer): both entries close it.
  *
  * A pop-up built on none of them (the reader's settings sheet, its shortcuts, its language list, its ⋯ menu, "Their
- * page") reports itself with `useDismissable`.
+ * page", a mic's settings menu) reports itself with `useDismissable`.
  *
  * The iOS app's Studio Back (`window.dsStudio.back()`, services/studioBack.ts) closes the newest entry through its own
  * close (the one its Close button or Escape uses) and reads `nav.state` from it. Nothing here touches the DOM or adds a

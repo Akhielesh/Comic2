@@ -44,17 +44,10 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
-### 2026-12-19 · Web+iOS · The web side now builds the iOS app
-
-On 2026-12-19 the owner asked the web side to build the iOS app as well. The app now lives in `apple/ComicStudio` on
-the main line, taken over from `codex/apple-comic-studio` at `13f58c3a`, and is built on `claude/ios-app` with its Mac
-CI (`.github/workflows/apple.yml`). The questions this log put to the iOS team are closed.
-[Apple app](../../../apple/ComicStudio/README.md)
-
 ### 2026-12-19 · Web · IOS-2 (bridge v2) is ready to test against
 
 The web half of bridge v2 is on the IOS-2 branch, ready for the app's v2 handler (the app is built on
-`claude/ios-app`, entry above): the messages, fields and answers in README § 3.4, the Studio paths in § 3.5, and how
+`claude/ios-app`, entry below): the messages, fields and answers in README § 3.4, the Studio paths in § 3.5, and how
 the page behaves in [the web half](../features/ios-app-bridge.md) (§ 6 to § 9). The page says hello with `version: 2`
 and every action it knows; it sends a v2 message only when the app's hello says `version: 2` and lists it. Nothing is
 sent and no global exists outside the app, on `/c/` or on `/share/`.
@@ -92,16 +85,27 @@ sent and no global exists outside the app, on `/c/` or on `/share/`.
 - **Dictation.** With `dictation: "native"` and `dictate` listed, every studio mic sends `dictate {}` (no `lang` yet),
   one at a time. `success {text}` lands at the caret and never sends; `denied` shows one line and asks again on the next
   tap; `unavailable` shows "Dictation isn't available here; you can type instead." and stops asking for the page. The
-  page's own speech engines never run there. With `keyboard`, a v1 app or outside the app, nothing changes.
+  page's own speech engines never run there, except a tap before the hello has answered with browser speech chosen on an
+  earlier visit, which must start in the tap. With `keyboard`, a v1 app or outside the app, nothing changes.
 - **Photos.** Put an `id` on each `media.pick` file. The page answers `media.ack {mediaId}` (not `id`, which the
-  envelope already uses for the request) once per photo when it is stored or removed on purpose, and never for a
-  failure that may pass. With `pendingMedia: n` in hello one row offers "Add the n photos you picked?"; Add sends
+  envelope already uses for the request) once per photo when it no longer needs your copy: the photo is stored, the
+  person removed it on purpose, the content rules refused it, the same picture is already there, or the studio can never
+  take the file (too big, not a JPEG, PNG or WebP). Never for a failure that may pass (the network, a busy server, a
+  full inbox, a photo that went with the message inline), so that photo is offered again after a reload. With
+  `pendingMedia: n` in hello one row offers "Add the n photos you picked?"; Add sends
   `media.pick {source: "pending", max, accept}`: return, oldest first, at most `max` held items not yet handed to this
   page since its hello. Nothing uploads without that tap. EXPERIENCE.md § 6.3 now says `mediaId` too.
 - **Studio paths.** Load `/?view=dashboard` with `look=`, `design=`, `preset=`, `starter=` or `#idea=`: New comic is
   filled and nothing is sent. `/?view=studio&id=…&task=` adds `premiere`. Signed out, the path waits in the tab and
   applies after sign-in; the hand-off allowlist is unchanged. Anything malformed opens the plain studio.
 - **Verification page.** `turnstile-native.html` posts `state:"interactive"` once when the check needs a tap.
+
+### 2026-12-19 · Web+iOS · The web side now builds the iOS app
+
+On 2026-12-19 the owner asked the web side to build the iOS app as well. The app now lives in `apple/ComicStudio` on
+the main line, taken over from `codex/apple-comic-studio` at `13f58c3a`, and is built on `claude/ios-app` with its Mac
+CI (`.github/workflows/apple.yml`). The questions this log put to the iOS team are closed.
+[Apple app](../../../apple/ComicStudio/README.md)
 
 ### 2026-12-11 · Web · IOS-1 is ready to test against
 

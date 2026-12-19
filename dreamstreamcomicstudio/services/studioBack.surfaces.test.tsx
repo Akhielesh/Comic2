@@ -1,10 +1,11 @@
 // Studio Back (services/studioBack.ts) on the studio's own surfaces that are built on no shared primitive: the pin card,
 // the pose sheet and the sketch pad (each closes with one back() through the close its Esc uses, leaving what is under
-// it), and the reader's pop-ups over the reader (its settings sheet, keyboard shortcuts, language list and ⋯ menu),
-// which close before the reader does. Synthetic comic only; nothing is drawn, uploaded or spent.
-import React, { useState } from 'react';
+// it), the reader's pop-ups over the reader (its settings sheet, keyboard shortcuts, language list and ⋯ menu), which
+// close before the reader does, and the mic's settings menu inside the Director Dock's ask sheet, which closes before
+// the sheet. Synthetic comic only; nothing is drawn, uploaded, recorded or spent.
+import React, { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../shared/comic/capabilities';
 import { presetFigure } from '../shared/comic/direct/pose/skeleton';
 import { makeStudio } from '../components/comicstudio/board/__fixtures__/sampleDoc';
@@ -21,6 +22,9 @@ import { DEFAULT_PREFS } from '../components/comicstudio/immersive/readerPrefs';
 import { ReaderLanguagePicker } from '../components/comicstudio/i18n/ReaderLanguagePicker';
 import { ReaderMenu } from '../components/comicstudio/reader/ComicReaderView';
 import { resetDismissablesForTests } from '../components/ds/dismissStack';
+import { DirectorSheet } from '../components/comicstudio/mobile/shell/DirectorDock';
+import type { StudioComposerHandle } from '../components/comicstudio/conversation/StudioComposer';
+import { makeFakeStudio, makeSampleDoc } from '../components/comicstudio/conversation/testing/fixtures';
 import { provideStudioHost, resetStudioBackForTests, studioBack, studioNavState } from './studioBack';
 
 const PHONE = formFactorFor({ w: 390, h: 844, coarse: true });
@@ -251,5 +255,53 @@ describe('the reader’s pop-ups close before the reader', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(more);
     expect(screen.getByRole('region', { name: 'reader' })).toBeTruthy();
+  });
+});
+
+describe('the mic’s settings menu closes before the sheet it sits in', () => {
+  it('the Director Dock’s ask sheet: one back() closes only the menu, focus returns to its caret, and the sheet stays', async () => {
+    // A browser that can take voice input (the mic and its caret show); nothing is ever recorded here.
+    vi.stubGlobal('AudioContext', class {});
+    const hadMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn() } });
+    try {
+      const studio = makeFakeStudio({ doc: makeSampleDoc() });
+      function Dock() {
+        const [open, setOpen] = useState(true);
+        const [detent, setDetent] = useState(0);
+        const composerRef = useRef<StudioComposerHandle | null>(null);
+        return open ? (
+          <DirectorSheet studio={studio} open onClose={() => setOpen(false)} detent={detent} onDetent={setDetent} composerRef={composerRef} />
+        ) : (
+          <p>Board</p>
+        );
+      }
+      render(
+        <FormFactorProvider value={PHONE}>
+          <Dock />
+        </FormFactorProvider>
+      );
+      const sheet = screen.getByRole('dialog', { name: 'Ask the Director' });
+      expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });
+      const caret = within(sheet).getByRole('button', { name: 'Dictation settings' });
+      fireEvent.click(caret);
+      expect(screen.getByRole('group', { name: 'Dictation settings' })).toBeTruthy();
+      expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });
+
+      expect(await back()).toBe('consumed');
+      expect(screen.queryByRole('group', { name: 'Dictation settings' })).toBeNull();
+      expect(document.activeElement).toBe(caret);
+      expect(screen.getByRole('dialog', { name: 'Ask the Director' })).toBeTruthy();
+      // The sheet is still open: the app keeps its swipe for it.
+      expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });
+
+      // The next Back closes the sheet.
+      expect(await back()).toBe('consumed');
+      expect(screen.getByText('Board')).toBeTruthy();
+      expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: false });
+    } finally {
+      if (hadMediaDevices) Object.defineProperty(navigator, 'mediaDevices', hadMediaDevices);
+      else delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices;
+    }
   });
 });
