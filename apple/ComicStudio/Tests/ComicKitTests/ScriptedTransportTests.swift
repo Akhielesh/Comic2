@@ -172,7 +172,8 @@ final class ScriptedTransportTests: XCTestCase {
         XCTAssertEqual(x.mimeType, "application/json")
         XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? [Int], [1, 2])
         let (_, y) = try await transport.send(request("GET", "https://a.example/y"))
-        XCTAssertEqual(y.mimeType, "text/csv")
+        XCTAssertEqual(APIFailure.header("Content-Type", in: y), "text/csv")
+        XCTAssertEqual(y.allHeaderFields.count, 1, "no second Content-Type is added")
     }
 }
 #endif
