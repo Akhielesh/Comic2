@@ -161,9 +161,11 @@ describe('hello and app.context', () => {
     const first = await startAppBridge();
     await startAppBridge();
     expect(sent.filter((m) => m.type === 'bridge.hello')).toHaveLength(1);
-    expect(sent.find((m) => m.type === 'bridge.hello')).toMatchObject({ version: 1, actions: expect.arrayContaining(['auth.handoff', 'share.open']) });
+    // The page says the highest version it speaks; a v1 app answers 1 and keeps exactly the v1 behaviour.
+    expect(sent.find((m) => m.type === 'bridge.hello')).toMatchObject({ v: 1, version: 2, actions: expect.arrayContaining(['auth.handoff', 'share.open', 'nav.state']) });
     expect([...first.actions].sort()).toEqual(['app.context', 'auth.handoff', 'media.pick']);
-    expect(first.context).toEqual({ embedded: true, surface: 'studio', buyOnWeb: true });
+    expect(first.context).toEqual({ surface: 'studio', buyOnWeb: true, embedded: false, storefront: null, canBuyLink: null, textScale: null, dictation: null });
+    expect(first.version).toBe(1);
     expect(bridgeOffers('media.pick')).toBe(true);
     expect(bridgeOffers('share.open')).toBe(false);
   });

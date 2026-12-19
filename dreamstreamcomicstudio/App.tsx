@@ -501,9 +501,22 @@ const App: React.FC = () => {
   // pages in this web view do not ask either, until someone signs in here again. Outside the app: nothing.
   const [appSignIn, setAppSignIn] = useState<'idle' | 'asking'>('idle');
   const appSignInAsked = useRef(false);
+  // The bridge once it has loaded (inside the app only). App tells it about its own views for the app's Studio Back
+  // (bridge v2, services/studioBack.ts): an entry App pushed over another view can go back; App's own step still landing
+  // is busy.
+  const appBridgeRef = useRef<Awaited<ReturnType<typeof loadAppBridge>> | null>(null);
   useEffect(() => {
     if (!inAppWebView()) return;
-    void loadAppBridge().then((bridge) => bridge.startAppBridge()).catch(() => undefined);
+    void loadAppBridge()
+      .then((bridge) => {
+        appBridgeRef.current = bridge;
+        bridge.provideStudioHost({
+          canGoBack: () => !!appHistory && !!appHistory.navMetaOf(window.history.state).below,
+          busy: () => !!navRef.current.traversal
+        });
+        return bridge.startAppBridge();
+      })
+      .catch(() => undefined);
   }, []);
   useEffect(() => {
     if (authLoading || !inAppWebView()) return;
@@ -746,6 +759,8 @@ const App: React.FC = () => {
       layerMark: layerMarkRef.current,
       again: (again) => syncUrlRef.current(again)
     }, force);
+    // Inside a v2 app: the app's Back affordance follows the route (nav.state, sent only when it changed).
+    appBridgeRef.current?.notifyStudioNav();
   };
   useEffect(() => {
     syncUrlRef.current();
@@ -1085,7 +1100,18 @@ const App: React.FC = () => {
     setCurrentView(view);
     void reloadProjects();
   };
-  const leaveComicStudio = () => leaveStudioTo('dashboard');
+  // Inside a v2 app, the studio's own Back at its root closes the app's workspace instead (`nav.leave`); anything else,
+  // or an app that cannot, leaves for My comics as before.
+  const leaveComicStudio = () => {
+    const bridge = appBridgeRef.current;
+    if (!bridge?.studioLeavesToApp()) {
+      leaveStudioTo('dashboard');
+      return;
+    }
+    void bridge.leaveStudioToApp().then((outcome) => {
+      if (outcome === 'web') leaveStudioTo('dashboard');
+    });
+  };
 
   // System Back and Forward (Android Back, an iOS edge swipe, the browser's buttons): App follows the entry the browser
   // landed on (services/appHistory.ts entryRoute). A sheet's entry keeps the studio's address, so Back over a sheet

@@ -1,4 +1,4 @@
-// The Studio's side of Studio bridge v1 (docs/ios/README.md § 3.1-3.2; docs/features/ios-app-bridge.md).
+// The Studio's side of the Studio bridge, v1 and v2 (docs/ios/README.md § 3.1-3.4; docs/features/ios-app-bridge.md).
 //
 // Inside the DreamStream iOS app the Comic Studio runs in a WKWebView. The app registers one message handler, `dsBridge`
 // (services/appHost.ts), as a WKScriptMessageHandlerWithReply: the page posts `{v:1, id, type, ...payload}` and
@@ -6,6 +6,11 @@
 // once with `success`, `cancelled`, `unavailable` or `denied`: a reply that is not a Promise, a rejection, a reply of
 // the wrong shape or for another id, and a request the app never answers (a local timer, cleared on the answer) are all
 // `unavailable`, and the caller falls back to what the web Studio does today.
+//
+// Versions (README § 3.4). The envelope's `v` is the wire format and stays 1. The protocol version is agreed in
+// `bridge.hello`: the page says the highest it speaks (2) and every action it knows; the app answers the version it
+// uses (1 or 2) and the actions it serves. A v1 answer keeps exactly what v1 did (v2 names and fields are not read); a
+// v2 answer adds the v2 actions it lists, the v2 `app.context` fields and the app → web channel (`window.dsStudio`).
 //
 // Outside the app this module does nothing: every function answers at once without a timer, a listener or a global,
 // and the React hook returns a constant. The Studio owns the Director, prices and approvals; the app only lends what
@@ -16,12 +21,23 @@ import { useSyncExternalStore } from 'react';
 import { COMICS_ORIGIN } from './productHost';
 import { appBridgePort as handlerPort, signedOutInApp, type AppBridgePort } from './appHost';
 import { SIGN_IN_NONCE_PARAM, markSignInStarted } from './pendingSignIn';
-import { comicsHandoffPathFor } from '../shared/comicsHandoff';
+import { comicsHandoffPathFor, parseComicsHandoffPath } from '../shared/comicsHandoff';
+import { installStudioGlobal, onStudioNavChange, resetStudioBackForTests, studioAtRoot, studioNavState } from './studioBack';
 
-export const APP_BRIDGE_VERSION = 1;
+/** The wire format's version: every request's and reply's `v` (unchanged since v1). */
+export const BRIDGE_ENVELOPE = 1;
+/** The highest protocol version the web speaks (said in `bridge.hello`). */
+export const APP_BRIDGE_VERSION = 2;
+/** The versions a hello may answer with. */
+export type BridgeVersion = 1 | 2;
 
 /** The seven messages of bridge v1. */
-export const BRIDGE_ACTIONS = ['bridge.hello', 'auth.handoff', 'media.pick', 'mic.request', 'haptics.play', 'share.open', 'app.context'] as const;
+export const BRIDGE_V1_ACTIONS = ['bridge.hello', 'auth.handoff', 'media.pick', 'mic.request', 'haptics.play', 'share.open', 'app.context'] as const;
+/** The web → app messages bridge v2 adds (EXPERIENCE.md § 6.3; README § 3.4). Sent only when a v2 hello lists them. */
+export const BRIDGE_V2_ACTIONS = ['nav.leave', 'nav.state', 'nav.account', 'auth.required', 'notify.ask', 'run.state', 'reader.open', 'dictate', 'media.ack'] as const;
+/** Every web → app message the web knows (said in hello). */
+export const BRIDGE_ACTIONS = [...BRIDGE_V1_ACTIONS, ...BRIDGE_V2_ACTIONS] as const;
+export type BridgeV2Action = (typeof BRIDGE_V2_ACTIONS)[number];
 export type BridgeAction = (typeof BRIDGE_ACTIONS)[number];
 export type BridgeStatus = 'success' | 'cancelled' | 'unavailable' | 'denied';
 const STATUSES: ReadonlySet<string> = new Set<BridgeStatus>(['success', 'cancelled', 'unavailable', 'denied']);
@@ -57,7 +73,19 @@ export const BRIDGE_TIMEOUT_MS: Record<BridgeAction, number> = {
   'auth.handoff': 30_000,
   'mic.request': 120_000,
   'media.pick': 600_000,
-  'share.open': 600_000
+  'share.open': 600_000,
+  // v2. Notes to the app, answered at once:
+  'nav.leave': 3_000,
+  'nav.state': 3_000,
+  'run.state': 3_000,
+  'media.ack': 3_000,
+  // answered once the native sheet or reader is on screen:
+  'nav.account': 5_000,
+  'reader.open': 10_000,
+  // a person answers (dictation, the soft ask, signing in):
+  dictate: 300_000,
+  'notify.ask': 600_000,
+  'auth.required': 600_000
 };
 
 let sequence = 0;
@@ -80,7 +108,7 @@ export const readReply = (value: unknown, id: string): BridgeResult => {
   const { v, id: replyId, status, ...data } = reply as Record<string, unknown>;
   // The wire format (README § 3.1): `{v:1, id, status, ...}`, with this request's own id. A reply without either is
   // not one, whatever its status says.
-  if (v !== APP_BRIDGE_VERSION || replyId !== id) return UNAVAILABLE;
+  if (v !== BRIDGE_ENVELOPE || replyId !== id) return UNAVAILABLE;
   if (typeof status !== 'string' || !STATUSES.has(status)) return UNAVAILABLE;
   return { status: status as BridgeStatus, data };
 };
@@ -109,7 +137,7 @@ export const bridgeRequest = (
     timer = setTimeout(() => finish(UNAVAILABLE), opts.timeoutMs ?? BRIDGE_TIMEOUT_MS[type]);
     let reply: unknown;
     try {
-      reply = port.postMessage({ ...payload, v: APP_BRIDGE_VERSION, id, type });
+      reply = port.postMessage({ ...payload, v: BRIDGE_ENVELOPE, id, type });
     } catch {
       finish(UNAVAILABLE);
       return;
@@ -128,14 +156,19 @@ export const bridgeRequest = (
 // ── hello and app.context: asked once per page ───────────────────────────────────────────────────────────────────
 
 export interface BridgeHello {
-  version: number;
-  /** The actions this app build serves (of the seven the web knows). */
+  version: BridgeVersion;
+  /** The actions this app build serves (of those the web knows for that version). */
   actions: ReadonlySet<BridgeAction>;
+  /** v2: photos and pages the app still holds from before a reload, waiting for the studio (0-100); null when unsaid. */
+  pendingMedia: number | null;
 }
 
+/** A storefront as the app reports it (ISO 3166-1 alpha-3, `USA`), or null when the app does not say. */
+export type Storefront = string;
+/** Where the studio's dictation comes from inside a v2 app: Apple's on-device speech (`native`) or the keyboard's. */
+export type AppDictation = 'native' | 'keyboard';
+
 export interface AppContext {
-  /** Always true when the app answered: this page is in its web view. */
-  embedded: true;
   /** Which of the app's web views this is (`studio`, or `reader` for an embedded public reader). */
   surface: string;
   /**
@@ -143,36 +176,83 @@ export interface AppContext {
    * does not say so: then no buy or top-up link shows in the app at all.
    */
   buyOnWeb: boolean;
+  /**
+   * v2: the app hosts the studio as its workspace and owns the account (Sign out, account settings, Delete my account
+   * live in its Account sheet, EXPERIENCE.md § 6.1 b). False for a v1 app and whenever a v2 context does not say true.
+   */
+  embedded: boolean;
+  /** v2: the App Store storefront (`USA`, …), or null. */
+  storefront: Storefront | null;
+  /** v2: whether a "Buy on the web" link may show (EXPERIENCE.md § 8.6); null when the app does not say. */
+  canBuyLink: boolean | null;
+  /** v2: the person's Dynamic Type as a scale of the default text size (0.8-3.2, two decimals); null when unsaid. */
+  textScale: number | null;
+  /** v2: how dictation works in this app; null when unsaid. */
+  dictation: AppDictation | null;
 }
 
+const V1_ACTIONS: ReadonlySet<string> = new Set(BRIDGE_V1_ACTIONS);
 const KNOWN_ACTIONS: ReadonlySet<string> = new Set(BRIDGE_ACTIONS);
+/** The most pending photos a hello may report (the studio offers them in one row). */
+export const MAX_PENDING_MEDIA = 100;
+export const TEXT_SCALE_MIN = 0.8;
+export const TEXT_SCALE_MAX = 3.2;
 
+/** A whole number in [0, max] (a fraction rounds down, a larger one is held at max), else null. */
+const count = (value: unknown, max: number): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.min(max, Math.floor(value)) : null;
+
+/**
+ * The app's hello: version 1 keeps only the seven v1 actions and reads nothing else (exactly what v1 did); version 2
+ * keeps every action the web knows and `pendingMedia`. Any other version, or no actions list, is no hello at all.
+ */
 export const parseHello = (data: Record<string, unknown>): BridgeHello | null => {
-  if (data.version !== APP_BRIDGE_VERSION || !Array.isArray(data.actions)) return null;
+  const version = data.version;
+  if ((version !== 1 && version !== 2) || !Array.isArray(data.actions)) return null;
+  const known = version === 2 ? KNOWN_ACTIONS : V1_ACTIONS;
   const actions = new Set<BridgeAction>();
-  for (const a of data.actions) if (typeof a === 'string' && KNOWN_ACTIONS.has(a)) actions.add(a as BridgeAction);
-  return { version: APP_BRIDGE_VERSION, actions };
+  for (const a of data.actions) if (typeof a === 'string' && known.has(a)) actions.add(a as BridgeAction);
+  return { version, actions, pendingMedia: version === 2 ? count(data.pendingMedia, MAX_PENDING_MEDIA) : null };
 };
 
-export const parseAppContext = (data: Record<string, unknown> | null): AppContext => ({
-  embedded: true,
-  surface: typeof data?.surface === 'string' && /^[a-z]{1,16}$/.test(data.surface) ? data.surface : 'studio',
-  buyOnWeb: data?.buyOnWeb === true
-});
+/**
+ * The app's context (the answer to `app.context`, or a fresh one it sends with `window.dsStudio.receive`). v1 fields
+ * always; the v2 fields only from a v2 app, each read as absent (null, false) when missing or malformed.
+ */
+export const parseAppContext = (data: Record<string, unknown> | null, version: number = 1): AppContext => {
+  const v2 = version === 2 && !!data;
+  const scale = v2 ? data.textScale : undefined;
+  return {
+    surface: typeof data?.surface === 'string' && /^[a-z]{1,16}$/.test(data.surface) ? data.surface : 'studio',
+    buyOnWeb: data?.buyOnWeb === true,
+    embedded: v2 && data.embedded === true,
+    storefront: v2 && typeof data.storefront === 'string' && /^[A-Z]{3}$/.test(data.storefront) ? data.storefront : null,
+    canBuyLink: v2 && typeof data.canBuyLink === 'boolean' ? data.canBuyLink : null,
+    textScale:
+      typeof scale === 'number' && Number.isFinite(scale) ? Math.round(Math.min(TEXT_SCALE_MAX, Math.max(TEXT_SCALE_MIN, scale)) * 100) / 100 : null,
+    dictation: v2 && (data.dictation === 'native' || data.dictation === 'keyboard') ? data.dictation : null
+  };
+};
 
 export interface AppBridgeState {
   /** This page is in the app's web view (known at once, from the handler's presence). */
   inApp: boolean;
   /** hello and app.context have answered (or given up). */
   ready: boolean;
+  /** The version hello agreed: 1 or 2; 0 outside the app, before hello and when it did not answer. */
+  version: 0 | BridgeVersion;
   actions: ReadonlySet<BridgeAction>;
   /** null outside the app, and inside it until app.context answers. */
   context: AppContext | null;
+  /** v2: what hello said the app still holds (null when unsaid). */
+  pendingMedia: number | null;
+  /** v2: the app notifies, so the studio's own chime and toast stay quiet (`alerts.mute`). */
+  alertsMuted: boolean;
 }
 
 const NO_ACTIONS: ReadonlySet<BridgeAction> = new Set();
-export const OUTSIDE_APP: AppBridgeState = Object.freeze({ inApp: false, ready: true, actions: NO_ACTIONS, context: null });
-const STARTING: AppBridgeState = Object.freeze({ inApp: true, ready: false, actions: NO_ACTIONS, context: null });
+export const OUTSIDE_APP: AppBridgeState = Object.freeze({ inApp: false, ready: true, version: 0, actions: NO_ACTIONS, context: null, pendingMedia: null, alertsMuted: false });
+const STARTING: AppBridgeState = Object.freeze({ inApp: true, ready: false, version: 0, actions: NO_ACTIONS, context: null, pendingMedia: null, alertsMuted: false });
 
 let state: AppBridgeState = STARTING;
 let started: Promise<AppBridgeState> | null = null;
@@ -181,21 +261,25 @@ const emit = () => listeners.forEach((fn) => fn());
 
 /**
  * Say hello and read app.context, once per page (the second call returns the first's answer). Outside the app it
- * resolves the outside state at once.
+ * resolves the outside state at once. Inside it (on a Studio page) it also installs `window.dsStudio`, the app → web
+ * entry point, and once a v2 hello offers `nav.state` it tells the app where Back stands and keeps it told.
  */
 export const startAppBridge = (): Promise<AppBridgeState> => {
   if (!appBridgePort()) return Promise.resolve(OUTSIDE_APP);
+  installStudioGlobal(receiveFromApp);
   started ??= (async () => {
     const hello = await bridgeRequest('bridge.hello', { version: APP_BRIDGE_VERSION, actions: [...BRIDGE_ACTIONS] });
     const parsed = hello.status === 'success' ? parseHello(hello.data) : null;
     const actions = parsed?.actions ?? NO_ACTIONS;
+    const version = parsed?.version ?? 0;
     let context: AppContext = parseAppContext(null);
     if (actions.has('app.context')) {
       const reply = await bridgeRequest('app.context');
-      if (reply.status === 'success') context = parseAppContext(reply.data);
+      if (reply.status === 'success') context = parseAppContext(reply.data, version);
     }
-    state = { inApp: true, ready: true, actions, context };
+    state = { ...state, inApp: true, ready: true, version, actions, context, pendingMedia: parsed?.pendingMedia ?? null };
     emit();
+    if (version === 2) keepAppToldOfBack();
     return state;
   })();
   return started;
@@ -211,13 +295,14 @@ export const bridgeOffers = (action: BridgeAction): boolean => {
 };
 
 /** An offered action that answered `unavailable`: the web way takes over for the rest of the visit. */
-const giveUp = (action: BridgeAction): void => {
+export const bridgeGiveUp = (action: BridgeAction): void => {
   if (!state.actions.has(action)) return;
   const actions = new Set(state.actions);
   actions.delete(action);
   state = { ...state, actions };
   emit();
 };
+const giveUp = bridgeGiveUp;
 
 const subscribe = (onChange: () => void): (() => void) => {
   listeners.add(onChange);
@@ -235,6 +320,187 @@ export const useAppBridge = (): AppBridgeState => {
   const inApp = appBridgePort() !== null;
   return useSyncExternalStore(inApp ? subscribe : noSubscribe, inApp ? appBridgeState : outside, outside);
 };
+
+// ── app → web (v2): window.dsStudio.receive(message) ──────────────────────────────────────────────────────────────
+
+/** A message the app sends the studio, parsed. */
+export type AppMessage = { type: 'app.context'; context: AppContext } | { type: 'alerts.mute'; muted: boolean };
+
+/**
+ * The app's message as the studio reads it, or null (not `{v:1, type, ...}`, an unknown type, a malformed field). The
+ * app sends `app.context` again whenever it changes (text size while the studio is open) and `alerts.mute` when its
+ * notifications turn on or off.
+ */
+export const parseAppMessage = (raw: unknown): AppMessage | null => {
+  let message = raw;
+  if (typeof message === 'string') {
+    try {
+      message = JSON.parse(message);
+    } catch {
+      return null;
+    }
+  }
+  if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
+  const { v, type, ...data } = message as Record<string, unknown>;
+  if (v !== BRIDGE_ENVELOPE) return null;
+  if (type === 'app.context') return { type, context: parseAppContext(data, 2) };
+  if (type === 'alerts.mute' && typeof data.muted === 'boolean') return { type, muted: data.muted };
+  return null;
+};
+
+/** What `window.dsStudio.receive` does: only after a v2 hello; anything it cannot read is `unavailable`. */
+const receiveFromApp = async (raw: unknown): Promise<{ status: 'success' | 'unavailable' }> => {
+  if (!appBridgePort()) return { status: 'unavailable' };
+  await startAppBridge();
+  const message = state.version === 2 ? parseAppMessage(raw) : null;
+  if (!message) return { status: 'unavailable' };
+  state = message.type === 'app.context' ? { ...state, context: message.context } : { ...state, alertsMuted: message.muted };
+  emit();
+  return { status: 'success' };
+};
+
+// ── Studio Back (v2): nav.state and nav.leave ─────────────────────────────────────────────────────────────────────
+
+let navTold: string | null = null;
+let navQueued = false;
+let navRecheck: ReturnType<typeof setTimeout> | null = null;
+let navWatching: (() => void) | null = null;
+
+/** Tell the app where Back stands, when it changed (one request per change, never on a timer). */
+const tellNavState = (): void => {
+  navQueued = false;
+  if (!bridgeOffers('nav.state')) return;
+  const now = studioNavState();
+  if (!now) {
+    // A step is landing: look once more after it has had time to land (one timer, not a poll).
+    navRecheck ??= setTimeout(() => {
+      navRecheck = null;
+      queueNavState();
+    }, NAV_RECHECK_MS);
+    return;
+  }
+  const key = `${Number(now.canGoBack)}${Number(now.modalOpen)}`;
+  if (key === navTold) return;
+  navTold = key;
+  void bridgeRequest('nav.state', navStatePayload(now)).then((reply) => {
+    if (reply.status === 'unavailable') giveUp('nav.state');
+  });
+};
+const queueNavState = (): void => {
+  if (navQueued) return;
+  navQueued = true;
+  void Promise.resolve().then(tellNavState);
+};
+/** How long a nav.state that could not be read waits before it is read once more. */
+const NAV_RECHECK_MS = 900;
+
+/** After a v2 hello: the current state at once (a reload starts correct), then on every change. */
+const keepAppToldOfBack = (): void => {
+  if (!bridgeOffers('nav.state') || navWatching) return;
+  navWatching = onStudioNavChange(queueNavState);
+  queueNavState();
+};
+
+let leavingToApp = false;
+
+/** `app`: the app is closing the workspace. `pending`: a leave is already out (a second tap). `web`: do what Back did. */
+export type LeaveOutcome = 'app' | 'pending' | 'web';
+
+/** Sync, for the control's own tap: whether its Back goes to the app (v2 offers `nav.leave` and the studio is at its root). */
+export const studioLeavesToApp = (): boolean => leavingToApp || (bridgeOffers('nav.leave') && studioAtRoot());
+
+/**
+ * The studio's own Back or Close at its root, inside a v2 app that offers `nav.leave`: the app closes the workspace and
+ * the web stays where it is (`app`). `web` at once with a v1 app, outside the app or on an inner route (the Back goes
+ * there as today), and after an answer other than `success`, which also stops asking for the rest of the visit; the
+ * control then does what it did before. A second tap while the first is out is `pending` and does nothing.
+ */
+export const leaveStudioToApp = async (): Promise<LeaveOutcome> => {
+  if (leavingToApp) return 'pending';
+  if (!bridgeOffers('nav.leave') || !studioAtRoot()) return 'web';
+  leavingToApp = true;
+  try {
+    const reply = await bridgeRequest('nav.leave', {});
+    if (reply.status === 'success') return 'app';
+    if (reply.status === 'unavailable') giveUp('nav.leave');
+    return 'web';
+  } finally {
+    leavingToApp = false;
+  }
+};
+
+export { provideStudioHost, notifyStudioNav, studioAtRoot, studioBack, studioNavState, type StudioHost } from './studioBack';
+
+// ── v2 payloads: one builder per message (validated here, so a caller can never send a malformed one) ─────────────
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TOKEN = /^[A-Za-z0-9._:-]{1,128}$/;
+const LANG = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+const int = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.min(100_000, Math.floor(n)) : 0);
+
+/** `nav.state`: what back() would do now (both false: it would answer root). */
+export const navStatePayload = (now: { canGoBack: boolean; modalOpen: boolean }): { canGoBack: boolean; modalOpen: boolean } => ({
+  canGoBack: now.canGoBack === true,
+  modalOpen: now.modalOpen === true
+});
+
+/** `auth.required`: the Studio page to come back to (the hand-off's own allowlist; anything else is `/`). */
+export const authRequiredPayload = (location: { pathname: string; search: string }): { path: string } => ({
+  path: parseComicsHandoffPath(comicsHandoffPathFor(location)) ?? '/'
+});
+
+/** `notify.ask`: the one reason the web asks (after the first approved run). */
+export const notifyAskPayload = (): { reason: 'approved_run' } => ({ reason: 'approved_run' });
+
+export type RunKind = 'pages' | 'cover' | 'table_read' | 'translate';
+export type RunPhase = 'started' | 'progress' | 'settled';
+export interface RunStatePayload {
+  comicId: string;
+  runId: string;
+  kind: RunKind;
+  state: RunPhase;
+  done: number;
+  total: number;
+  needsYou: boolean;
+}
+const RUN_KINDS: ReadonlySet<string> = new Set<RunKind>(['pages', 'cover', 'table_read', 'translate']);
+const RUN_PHASES: ReadonlySet<string> = new Set<RunPhase>(['started', 'progress', 'settled']);
+
+/** `run.state`, or null when it is not one (a comic that is not a uuid, an unknown kind). Counts are whole, done ≤ total. */
+export const runStatePayload = (run: { comicId: unknown; runId: unknown; kind: unknown; state: unknown; done?: unknown; total?: unknown; needsYou?: unknown }): RunStatePayload | null => {
+  if (typeof run.comicId !== 'string' || !UUID.test(run.comicId) || typeof run.runId !== 'string' || !TOKEN.test(run.runId)) return null;
+  if (typeof run.kind !== 'string' || !RUN_KINDS.has(run.kind) || typeof run.state !== 'string' || !RUN_PHASES.has(run.state)) return null;
+  const total = int(run.total);
+  return { comicId: run.comicId, runId: run.runId, kind: run.kind as RunKind, state: run.state as RunPhase, done: Math.min(total, int(run.done)), total, needsYou: run.needsYou === true };
+};
+
+export interface ReaderOpenPayload {
+  comicId: string;
+  mode: 'read' | 'tableRead';
+  page?: number;
+  lang?: string;
+}
+/** `reader.open`, or null when it is not one. `page` is the reader's `?p=` locator (0 for the cover). */
+export const readerOpenPayload = (open: { comicId: unknown; mode: unknown; page?: unknown; lang?: unknown }): ReaderOpenPayload | null => {
+  if (typeof open.comicId !== 'string' || !UUID.test(open.comicId) || (open.mode !== 'read' && open.mode !== 'tableRead')) return null;
+  const page = typeof open.page === 'number' && Number.isFinite(open.page) && open.page >= 0 ? Math.floor(open.page) : undefined;
+  const lang = typeof open.lang === 'string' && LANG.test(open.lang) ? open.lang : undefined;
+  return { comicId: open.comicId, mode: open.mode, ...(page !== undefined ? { page } : {}), ...(lang ? { lang } : {}) };
+};
+
+/** `dictate`: the language to listen for, when the studio knows it (a BCP 47 tag). */
+export const dictatePayload = (lang?: unknown): { lang?: string } => (typeof lang === 'string' && LANG.test(lang) ? { lang } : {});
+
+/** The words `dictate` heard (its `success` reply), trimmed and at most MAX_DICTATION characters, or null. */
+export const MAX_DICTATION = 4000;
+export const parseDictation = (data: Record<string, unknown>): string | null => {
+  if (typeof data.text !== 'string') return null;
+  const text = data.text.replace(/\s+/g, ' ').trim().slice(0, MAX_DICTATION);
+  return text || null;
+};
+
+/** `media.ack`: the delivery the studio has stored (the id the app put on it), or null. */
+export const mediaAckPayload = (id: unknown): { id: string } | null => (typeof id === 'string' && TOKEN.test(id) ? { id } : null);
 
 /**
  * Whether buy and top-up links may show here: always outside the app (the web as today), and inside only when the app
@@ -450,9 +716,17 @@ export const shareFromApp = async (data: { title: string; text?: string; url: st
   return 'fallback';
 };
 
-/** Tests only: forget this page's hello, context and failures. */
+/** Tests only: forget this page's hello, context and failures, the Back state told the app, and `window.dsStudio`. */
 export const resetAppBridgeForTests = (): void => {
   state = STARTING;
   started = null;
   listeners.clear();
+  navWatching?.();
+  navWatching = null;
+  navTold = null;
+  navQueued = false;
+  if (navRecheck) clearTimeout(navRecheck);
+  navRecheck = null;
+  leavingToApp = false;
+  resetStudioBackForTests();
 };
