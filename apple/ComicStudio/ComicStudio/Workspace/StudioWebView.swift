@@ -52,6 +52,8 @@ final class StudioWebController: NSObject, ObservableObject {
     let destination: WebStudioDestination
     @Published private(set) var loading = true
     @Published private(set) var loadError: String?
+    /// Whether the first page has loaded and drawn itself; until then the web view is see-through.
+    @Published private(set) var painted = false
     /// The page outside DreamStream shown in an in-app Safari sheet, if any.
     @Published var safariLink: SafariSheet.Link?
     /// Set by `StudioWebView` from its owner.
@@ -63,7 +65,6 @@ final class StudioWebController: NSObject, ObservableObject {
     var isInTestSheet = false
     #endif
     private var started = false
-    private var painted = false
 
     var surface: StudioWebSurface {
         if case .publication = destination { return .publication }

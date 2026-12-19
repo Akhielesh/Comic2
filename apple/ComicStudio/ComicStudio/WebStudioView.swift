@@ -20,12 +20,20 @@ enum WebStudioDestination {
         case .publication: return "Comic reader"
         }
     }
+
+    /// Whether this destination opens over a placeholder of its own until its first page has loaded: the Studio opens
+    /// in the workspace cover (P2a), whose placeholder (the studio's name, "Opening…", progress after 2 s, and one
+    /// VoiceOver announcement) shows through the see-through web view. The other destinations open over nothing.
+    var opensOverPlaceholder: Bool {
+        if case .studio = self { return true }
+        return false
+    }
 }
 
-/// A destination in a web view with nothing of a browser around it (R77): links follow `StudioNavigationPolicy`, pages
-/// outside DreamStream open in an in-app Safari sheet, the page's alerts are native, and there is no back-forward swipe
-/// or link preview (`StudioWebController`). The view itself is see-through until the page has loaded, so the workspace's
-/// placeholder shows through it. P3b moves the Studio to one warm session; this view and its initializer stay.
+/// A destination in a web view with nothing of a browser around it (R77): links follow `StudioNavigationPolicy`, tapped
+/// pages outside DreamStream open in an in-app Safari sheet, the page's alerts are native, and there is no back-forward
+/// swipe or link preview (`StudioWebController`). The view itself is see-through until the page has loaded, so the
+/// workspace's placeholder shows through it. P3b moves the Studio to one warm session; this view and its initializer stay.
 @MainActor
 struct WebStudioView: View {
     @StateObject private var web: StudioWebController
@@ -57,7 +65,7 @@ struct WebStudioView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.background)
-            } else if web.loading && showsProgress {
+            } else if showsLoadingIndicator {
                 ProgressView()
                     .padding(8)
                     .background(.regularMaterial, in: Capsule())
@@ -65,7 +73,6 @@ struct WebStudioView: View {
             }
         }
         .task(id: web.loading) {
-            // Progress shows only after 2 s of loading (D15), like the workspace's own placeholder.
             showsProgress = false
             guard web.loading else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -75,5 +82,13 @@ struct WebStudioView: View {
             SafariSheet(url: link.url) { web.safariLink = nil }
                 .ignoresSafeArea()
         }
+    }
+
+    /// Progress shows only after 2 s of loading (D15), like the workspace's own placeholder, and never during the first
+    /// load of a destination that opens over a placeholder (`opensOverPlaceholder`): that placeholder already shows its
+    /// own progress and announcement through the see-through web view, so a second indicator would only repeat it. Once
+    /// the page has painted over the placeholder, later loads show this one.
+    private var showsLoadingIndicator: Bool {
+        web.loading && showsProgress && (web.painted || !web.destination.opensOverPlaceholder)
     }
 }
