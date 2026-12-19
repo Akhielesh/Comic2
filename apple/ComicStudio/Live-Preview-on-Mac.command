@@ -136,7 +136,7 @@ import time
 from urllib.parse import urlencode
 
 url = "https://github.com/Akhielesh/Comic2.git"
-branch = "codex/apple-comic-studio"
+branch = "claude/ios-app"
 remote_ref = "refs/remotes/origin/" + branch
 project_path = Path("apple/ComicStudio")
 bundle_id = "ai.dreamstreamstudio.comicstudio"
