@@ -223,8 +223,9 @@ check_duo() {
 }
 
 # Release: the reattached project configuration, the Home Screen name, the launch colour, the export flag, the purpose
-# strings, no DEBUG and no prototype (R1), the signing switch (D4), the icon set name, the privacy manifest (R6), no UI
-# test seams in the binary (D6), and no third-party packages (R8). Debug keeps DEBUG and the prototype.
+# strings, no DEBUG and no prototype (R1) in the settings or the binary, the signing switch (D4), the icon set name, the
+# privacy manifest (R6), no UI test seams in the binary (D6), and no third-party packages (R8). Debug keeps DEBUG and
+# the prototype.
 check_release() {
   local app="$work/Build/Products/Release-iphoneos/ComicStudio.app" signing=unsigned check target configuration
   if grep -q XCRemoteSwiftPackageReference ComicStudio.xcodeproj/project.pbxproj || grep -q '\.package(' Package.swift; then
@@ -312,6 +313,12 @@ binary = (app / info.get("CFBundleExecutable", "ComicStudio")).read_bytes()
 for seam in (b"COMIC_UI_TEST_", b"ScriptedTransport"):
     if seam in binary:
         problems.append("the Release binary still holds the UI test seam %s (D6)" % seam.decode())
+# R1: creating, importing, editing and exporting comics on the device compile out of Release; opening and removing
+# what is already there stay. Swift can fold a literal of 15 bytes or fewer into instructions, so the editor's longer
+# accessibility identifiers carry this check as much as the two button titles do.
+for marker in (b"Import PDF", b"Export PDF", b"localEditor.", b"localReader.edit", b"localLibrary.create"):
+    if marker in binary:
+        problems.append("the Release binary still holds the on-device prototype (%s, R1)" % marker.decode())
 
 # R6: the manifest declares no tracking, the M1 collected types and exactly the two required-reason APIs the app
 # uses. Each collected type is for app functionality only, never tracking, and linked to the account as the privacy
@@ -361,8 +368,8 @@ if entitlements.get("com.apple.security.application-groups") != ["group.ai.dream
     problems.append("ComicStudio.entitlements has the wrong App Group")
 if problems:
     sys.exit("Release app: " + "; ".join(problems) + ".")
-print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, entitlements and test seams "
-      "checked.")
+print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, entitlements, test seams and "
+      "the on-device prototype checked.")
 PYTHON
 }
 
