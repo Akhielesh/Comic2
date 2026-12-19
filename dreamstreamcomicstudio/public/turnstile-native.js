@@ -8,6 +8,10 @@
  *   it failed   {v:1, t:"turnstile", action:"native_signin", error:"failed"}    (widget, script or key failure)
  * After an expiry or a failure nothing more is posted: the app reloads the page for a fresh check. The widget never
  * retries or refreshes by itself, so the app never gets a result it did not ask for.
+ * Before any result, when the check needs the person (Turnstile's interactive mode), it also posts, at most once,
+ *   needs a tap {v:1, t:"turnstile", action:"native_signin", state:"interactive"}
+ * so the app can reveal the area it keeps at zero height (EXPERIENCE.md § 3.4). It is never a result: the token, the
+ * expiry or the failure still follows, exactly once each as above.
  * Any other `action` shows a plain line, loads nothing and posts nothing. No globals of its own, no storage, no
  * analytics, and the token is never written anywhere but the one message.
  */
@@ -64,6 +68,13 @@
 
   // waiting → issued (a token went to the app) → over (it expired); waiting → over (it failed).
   var state = 'waiting';
+  var toldInteractive = false;
+  /** The check needs the person: tell the app once, and only while no result has gone. */
+  function interactive() {
+    if (state !== 'waiting' || toldInteractive) return;
+    toldInteractive = true;
+    post({ v: 1, t: 'turnstile', action: ACTION, state: 'interactive' });
+  }
   function result(kind, token) {
     if (state === 'over') return;
     if (kind === 'success') {
@@ -115,6 +126,9 @@
         },
         'expired-callback': function () {
           result('expired');
+        },
+        'before-interactive-callback': function () {
+          interactive();
         },
         'error-callback': function () {
           result('failed');
