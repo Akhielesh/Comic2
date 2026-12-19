@@ -1,0 +1,249 @@
+import Foundation
+import XCTest
+@testable import ComicKit
+
+/// The web views' navigation table (R77 (c), R91, app-map bugs 3 and 5): one row per case, frame kind, navigation type,
+/// storefront and scheme.
+final class StudioNavigationPolicyTests: XCTestCase {
+    private enum Source {
+        /// The main frame of a page on the comics site.
+        case comicsMain
+        /// A frame inside a comics page.
+        case comicsFrame
+        /// Turnstile's frame inside the sign-in page.
+        case turnstileFrame
+        /// The app's own load or a redirect of it: the main frame before any page, with an empty origin.
+        case appLoad
+        /// WebKit named no source frame.
+        case none
+    }
+
+    private struct Row {
+        let line: UInt
+        let surface: StudioWebSurface
+        let url: String
+        let target: WebNavigationTarget
+        let cause: WebNavigationCause
+        let source: Source
+        let storefront: String?
+        let download: Bool
+        let expected: StudioNavigationDecision
+    }
+
+    private static let comics = "https://comics.dreamstreamstudio.ai"
+    private static let slug = "Ab3dEf6hIj9kLm2nP"
+
+    private static func row(_ surface: StudioWebSurface, _ url: String, _ target: WebNavigationTarget,
+                            _ cause: WebNavigationCause, from source: Source = .comicsMain, storefront: String? = nil,
+                            download: Bool = false, _ expected: Expected, line: UInt = #line) -> Row {
+        let decision: StudioNavigationDecision
+        let parsed = URL(string: url)!
+        switch expected {
+        case .allow: decision = .allow
+        case .cancel: decision = .cancel
+        case .inPlace: decision = .loadInPlace(parsed)
+        case .reader: decision = .openPublication(parsed)
+        case .sheet: decision = .showInSafariSheet(parsed)
+        case .outside: decision = .openOutside(parsed)
+        }
+        return Row(line: line, surface: surface, url: url, target: target, cause: cause, source: source,
+                   storefront: storefront, download: download, expected: decision)
+    }
+
+    private enum Expected { case allow, cancel, inPlace, reader, sheet, outside }
+
+    private static let rows: [Row] = [
+        // The Studio's main frame stays on the comics site.
+        row(.studio, comics + "/", .mainFrame, .other, from: .appLoad, .allow),
+        row(.studio, comics + "/?view=dashboard", .mainFrame, .other, from: .none, .allow),
+        row(.studio, comics + "/auth/callback?token_hash=t&type=magiclink&next=%2F&sn=n", .mainFrame, .other, .allow),
+        row(.studio, comics + "/?view=gallery", .mainFrame, .linkTap, .allow),
+        row(.studio, comics + "/?view=studio", .mainFrame, .history, .allow),
+        row(.studio, comics + "/", .mainFrame, .reload, from: .appLoad, .allow),
+        // ... except a comic's reader and share links, which open the reader over the workspace.
+        row(.studio, comics + "/c/\(slug)?p=2&lang=hi", .mainFrame, .linkTap, .reader),
+        row(.studio, comics + "/share/token123", .mainFrame, .linkTap, .reader),
+        row(.studio, comics + "/C/\(slug)", .mainFrame, .other, .reader),
+        row(.studio, comics + "//c/\(slug)", .mainFrame, .linkTap, .reader),
+        row(.studio, comics + "/c/\(slug)", .mainFrame, .linkTap, from: .comicsFrame, .cancel),
+        row(.studio, comics + "/c/\(slug)", .mainFrame, .history, .cancel),
+        // Other sites: an in-app Safari sheet, only when the comics page's main frame asks.
+        row(.studio, "https://example.com/guide", .mainFrame, .linkTap, .sheet),
+        row(.studio, "https://dreamstreamstudio.ai/models", .mainFrame, .other, .sheet),
+        row(.studio, "https://example.com/form", .mainFrame, .formSubmit, .sheet),
+        row(.studio, "http://example.com/", .mainFrame, .linkTap, .sheet),
+        row(.studio, "https://example.com/redirected", .mainFrame, .other, from: .appLoad, .cancel),
+        row(.studio, "https://example.com/", .mainFrame, .linkTap, from: .comicsFrame, .cancel),
+        row(.studio, "https://example.com/", .mainFrame, .linkTap, from: .turnstileFrame, .cancel),
+        row(.studio, "https://example.com/", .mainFrame, .linkTap, from: .none, .cancel),
+        row(.studio, "https://example.com/", .mainFrame, .history, .cancel),
+        row(.studio, "https://example.com/", .mainFrame, .reload, .cancel),
+        // Look-alikes of the comics site are other sites.
+        row(.studio, "http://comics.dreamstreamstudio.ai/", .mainFrame, .linkTap, .sheet),
+        row(.studio, "https://comics.dreamstreamstudio.ai:8443/", .mainFrame, .linkTap, .sheet),
+        row(.studio, "https://user@comics.dreamstreamstudio.ai/", .mainFrame, .linkTap, .sheet),
+        row(.studio, "https://comics.dreamstreamstudio.ai.example.com/", .mainFrame, .linkTap, .sheet),
+        // Top-up pages: Safari on the United States storefront, silently nothing anywhere else.
+        row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, storefront: "USA", .outside),
+        row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, storefront: "GBR", .cancel),
+        row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, storefront: nil, .cancel),
+        row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, from: .comicsFrame,
+            storefront: "USA", .cancel),
+        row(.studio, "https://platform.openai.com/settings/organization/billing/overview", .mainFrame, .linkTap,
+            storefront: "USA", .outside),
+        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .mainFrame, .other, storefront: "USA", .outside),
+        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .mainFrame, .other, storefront: "IND", .cancel),
+        row(.studio, "https://checkout.stripe.com/c/pay/cs_test", .newWindow, .other, storefront: "usa", .outside),
+        row(.studio, "https://openrouter.ai/models", .newWindow, .linkTap, storefront: "GBR", .sheet),
+        // Google sign-in never runs in a web view or a browser sheet.
+        row(.studio, "https://accounts.google.com/o/oauth2/v2/auth?client_id=x", .mainFrame, .other, .cancel),
+        row(.studio, "https://accounts.google.com/o/oauth2/v2/auth?client_id=x", .newWindow, .linkTap, .cancel),
+        row(.studio, "https://accounts.google.com/", .mainFrame, .linkTap, .cancel),
+        // Mail, Phone and Messages leave the app.
+        row(.studio, "mailto:help@example.com?subject=Top-up", .mainFrame, .linkTap, .outside),
+        row(.studio, "tel:+15555550100", .mainFrame, .linkTap, .outside),
+        row(.studio, "sms:+15555550100", .mainFrame, .linkTap, .outside),
+        row(.studio, "MAILTO:help@example.com", .newWindow, .other, .outside),
+        row(.studio, "mailto:help@example.com", .mainFrame, .linkTap, from: .comicsFrame, .cancel),
+        // Downloads (P3b), other schemes and blank pages are dropped.
+        row(.studio, "blob:https://comics.dreamstreamstudio.ai/9b2f", .mainFrame, .linkTap, .cancel),
+        row(.studio, "data:image/png;base64,AAAA", .mainFrame, .linkTap, .cancel),
+        row(.studio, comics + "/files/page.png", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "javascript:alert(1)", .mainFrame, .linkTap, .cancel),
+        row(.studio, "itms-apps://apps.apple.com/app/id1", .mainFrame, .linkTap, .cancel),
+        row(.studio, "file:///tmp/page.html", .mainFrame, .linkTap, .cancel),
+        row(.studio, "about:blank", .mainFrame, .other, .cancel),
+        row(.studio, "https:///nohost", .mainFrame, .linkTap, .cancel),
+        // Frames inside a page: the comics site, Turnstile and blank frames only.
+        row(.studio, comics + "/c/\(slug)/embed", .subframe, .other, .allow),
+        row(.studio, "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2", .subframe,
+            .other, .allow),
+        row(.studio, "about:blank", .subframe, .other, .allow),
+        row(.studio, "about:srcdoc", .subframe, .other, .allow),
+        row(.studio, "https://www.youtube.com/embed/x", .subframe, .other, .cancel),
+        row(.studio, "http://challenges.cloudflare.com/x", .subframe, .other, .cancel),
+        row(.studio, "https://challenges.cloudflare.com:8443/x", .subframe, .other, .cancel),
+        row(.studio, "blob:https://comics.dreamstreamstudio.ai/9b2f", .subframe, .other, .cancel),
+        row(.studio, "https://openrouter.ai/settings/credits", .subframe, .other, storefront: "USA", .cancel),
+        row(.studio, comics + "/", .subframe, .other, download: true, .cancel),
+        // New windows never open: comics pages load in place, the rest is a link off the site.
+        row(.studio, comics + "/?view=settings", .newWindow, .linkTap, .inPlace),
+        row(.studio, comics + "/c/\(slug)", .newWindow, .linkTap, .reader),
+        row(.studio, "https://example.com/guide", .newWindow, .linkTap, .sheet),
+        row(.studio, "https://example.com/guide", .newWindow, .other, .sheet),
+        row(.studio, "https://www.cloudflare.com/privacypolicy/", .newWindow, .linkTap, from: .turnstileFrame, .cancel),
+        row(.studio, comics + "/", .newWindow, .linkTap, from: .comicsFrame, .cancel),
+        row(.studio, "about:blank", .newWindow, .other, .cancel),
+        // A publication (the reader's original layout) loads only the reader route.
+        row(.publication, comics + "/c/\(slug)?p=2&lang=hi", .mainFrame, .other, from: .appLoad, .allow),
+        row(.publication, comics + "/c/\(slug)/embed", .mainFrame, .other, from: .none, .allow),
+        row(.publication, comics + "/c/Zz9yXx8wVv7uTt6sR/", .mainFrame, .linkTap, .allow),
+        row(.publication, comics + "/c/short", .mainFrame, .linkTap, .cancel),
+        row(.publication, comics + "/c/\(slug)/Bad_Segment", .mainFrame, .linkTap, .cancel),
+        row(.publication, comics + "/", .mainFrame, .linkTap, .cancel),
+        row(.publication, comics + "/?view=dashboard", .mainFrame, .other, .cancel),
+        row(.publication, comics + "/share/token123", .mainFrame, .linkTap, .cancel),
+        row(.publication, "https://example.com/", .mainFrame, .linkTap, .sheet),
+        row(.publication, "https://example.com/", .mainFrame, .other, .cancel),
+        row(.publication, "https://example.com/", .mainFrame, .formSubmit, .cancel),
+        row(.publication, "mailto:help@example.com", .mainFrame, .linkTap, .outside),
+        row(.publication, "mailto:help@example.com", .mainFrame, .other, .cancel),
+        row(.publication, "https://buy.stripe.com/x", .mainFrame, .linkTap, storefront: "USA", .outside),
+        row(.publication, "https://buy.stripe.com/x", .mainFrame, .linkTap, storefront: "CAN", .cancel),
+        row(.publication, comics + "/c/Zz9yXx8wVv7uTt6sR", .newWindow, .linkTap, .inPlace),
+        row(.publication, comics + "/", .newWindow, .linkTap, .cancel),
+        row(.publication, "https://example.com/", .newWindow, .linkTap, .sheet),
+        row(.publication, comics + "/c/\(slug)/embed", .subframe, .other, .allow),
+        row(.publication, "https://example.com/", .subframe, .other, .cancel)
+    ]
+
+    func testEveryRowOfTheNavigationTable() {
+        XCTAssertGreaterThanOrEqual(Self.rows.count, 45)
+        for row in Self.rows {
+            let request = WebNavigationRequest(url: URL(string: row.url)!, target: row.target, cause: row.cause,
+                                               sourceIsMainFrame: Self.isMainFrame(row.source),
+                                               sourceOrigin: Self.origin(row.source), isDownload: row.download)
+            let decision = StudioNavigationPolicy.decide(request, surface: row.surface, storefront: row.storefront)
+            XCTAssertEqual(decision, row.expected, "\(row.surface) \(row.target) \(row.cause) \(row.url)",
+                           line: row.line)
+        }
+    }
+
+    func testOnlyTopUpPagesAskForTheStorefront() {
+        XCTAssertTrue(StudioNavigationPolicy.needsStorefront(URL(string: "https://openrouter.ai/settings/credits")!))
+        XCTAssertTrue(StudioNavigationPolicy.needsStorefront(URL(string: "https://billing.stripe.com/p/session")!))
+        for url in [Self.comics + "/", "https://example.com/", "mailto:a@example.com", "https://openrouter.ai/models"] {
+            XCTAssertFalse(StudioNavigationPolicy.needsStorefront(URL(string: url)!), url)
+        }
+    }
+
+    func testPanelsShowOnlyForTheComicsMainFrame() {
+        let comicsOrigin = WebFrameOrigin(scheme: "https", host: "comics.dreamstreamstudio.ai", port: 0)
+        XCTAssertTrue(StudioNavigationPolicy.showsPanels(frameIsMain: true, origin: comicsOrigin))
+        XCTAssertFalse(StudioNavigationPolicy.showsPanels(frameIsMain: false, origin: comicsOrigin))
+        XCTAssertFalse(StudioNavigationPolicy.showsPanels(
+            frameIsMain: true, origin: WebFrameOrigin(scheme: "https", host: "challenges.cloudflare.com", port: 0)))
+        XCTAssertFalse(StudioNavigationPolicy.showsPanels(
+            frameIsMain: true, origin: WebFrameOrigin(scheme: "", host: "", port: 0)))
+    }
+
+    func testCaptureIsGrantedOnlyToTheStudioMainFrameAfterTheSystemSaysYes() {
+        let comicsOrigin = WebFrameOrigin(scheme: "https", host: "comics.dreamstreamstudio.ai", port: 0)
+        func decide(_ access: WebCaptureAccess, surface: StudioWebSurface = .studio, main: Bool = true,
+                    origin: WebFrameOrigin? = nil) -> WebCaptureDecision {
+            StudioNavigationPolicy.capture(surface: surface, frameIsMain: main, origin: origin ?? comicsOrigin,
+                                           access: access)
+        }
+        XCTAssertEqual(decide(.granted), .grant)
+        XCTAssertEqual(decide(.notDetermined), .askSystem)
+        XCTAssertEqual(decide(.denied), .deny)
+        XCTAssertEqual(decide(.granted, main: false), .deny)
+        XCTAssertEqual(decide(.granted, surface: .publication), .deny)
+        XCTAssertEqual(decide(.notDetermined, surface: .publication), .deny)
+        XCTAssertEqual(decide(.granted, origin: WebFrameOrigin(scheme: "https", host: "challenges.cloudflare.com", port: 0)),
+                       .deny)
+        XCTAssertEqual(decide(.granted, origin: WebFrameOrigin(scheme: "http", host: "comics.dreamstreamstudio.ai", port: 0)),
+                       .deny)
+        XCTAssertEqual(decide(.granted,
+                              origin: WebFrameOrigin(scheme: "https", host: "comics.dreamstreamstudio.ai", port: 8443)),
+                       .deny)
+        XCTAssertEqual(decide(.granted,
+                              origin: WebFrameOrigin(scheme: "HTTPS", host: "Comics.DreamStreamStudio.ai", port: 443)),
+                       .grant)
+    }
+
+    func testCameraAndMicrophoneTogetherNeedBoth() {
+        XCTAssertEqual(WebCaptureAccess.combined([.granted, .granted]), .granted)
+        XCTAssertEqual(WebCaptureAccess.combined([.granted, .notDetermined]), .notDetermined)
+        XCTAssertEqual(WebCaptureAccess.combined([.notDetermined, .denied]), .denied)
+        XCTAssertEqual(WebCaptureAccess.combined([.granted]), .granted)
+        XCTAssertEqual(WebCaptureAccess.combined([]), .denied)
+    }
+
+    func testFirstPartyNeedsTheMainFrameOfTheComicsOrigin() {
+        let url = URL(string: "https://example.com/")!
+        let comicsOrigin = WebFrameOrigin(scheme: "https", host: "comics.dreamstreamstudio.ai", port: 0)
+        XCTAssertTrue(WebNavigationRequest(url: url, target: .mainFrame, cause: .linkTap, sourceIsMainFrame: true,
+                                           sourceOrigin: comicsOrigin).isFromFirstPartyMainFrame)
+        XCTAssertFalse(WebNavigationRequest(url: url, target: .mainFrame, cause: .linkTap, sourceIsMainFrame: false,
+                                            sourceOrigin: comicsOrigin).isFromFirstPartyMainFrame)
+        XCTAssertFalse(WebNavigationRequest(url: url, target: .mainFrame, cause: .linkTap, sourceIsMainFrame: true,
+                                            sourceOrigin: nil).isFromFirstPartyMainFrame)
+    }
+
+    private static func isMainFrame(_ source: Source) -> Bool {
+        switch source {
+        case .comicsMain, .appLoad: return true
+        case .comicsFrame, .turnstileFrame, .none: return false
+        }
+    }
+
+    private static func origin(_ source: Source) -> WebFrameOrigin? {
+        switch source {
+        case .comicsMain, .comicsFrame: return WebFrameOrigin(scheme: "https", host: "comics.dreamstreamstudio.ai", port: 0)
+        case .turnstileFrame: return WebFrameOrigin(scheme: "https", host: "challenges.cloudflare.com", port: 0)
+        case .appLoad: return WebFrameOrigin(scheme: "", host: "", port: 0)
+        case .none: return nil
+        }
+    }
+}
