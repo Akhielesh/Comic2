@@ -16,7 +16,9 @@
 // selector, the same media and in the same order, so the cascade is unchanged and only the sizes grow. Stylesheets that
 // load later (a lazy screen's CSS) are restated when they land. Inline styles are never touched: comic lettering (SVG
 // attributes and inline sizes) and art are content and keep their size. Relative sizes (em, %, unitless line heights)
-// already follow their parent. A new scale (the app's fresh `app.context`) is one property change.
+// already follow their parent. A new scale (the app's fresh `app.context`) is one property change. The studio's bars
+// (its header, the Chat · Board · Read tab bar or rail, the Director Dock's row) keep their size, as an iOS app's own
+// navigation and tab bars do: their rows are fixed, and everything they open (menus, sheets, the Director) scales.
 
 /** The root attribute the in-app chrome rules key on. */
 export const APP_CHROME_ATTR = 'data-ds-app';
@@ -24,7 +26,7 @@ export const APP_CHROME_ATTR = 'data-ds-app';
 export const TYPE_SCALE_PROP = '--ds-type-scale';
 /** The smallest and largest scale the studio's chrome takes (the app may say 0.8–3.2; § 3.4). */
 export const STUDIO_TYPE_MIN = 0.85;
-export const STUDIO_TYPE_MAX = 1.6;
+export const STUDIO_TYPE_MAX = 1.5;
 
 const STYLE_ID = 'ds-app-chrome';
 const RESTATED_ATTR = 'data-ds-type-scale';
@@ -66,6 +68,17 @@ export const APP_CHROME_CSS = [
   // After the chrome rule: a field inside a header or a label keeps selection, its callout and typing.
   `:where(html[${APP_CHROME_ATTR}]) :where(${FIELDS}){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}`
 ].join('\n');
+
+/** The studio's bars: fixed rows that keep their type at its own size (see the header). */
+export const TYPE_SCALE_BARS = '[data-header],[data-tabbar],[data-rail],[data-director-dock]';
+/** Put the bars back on the default scale (zero specificity: a property set on the bar itself beats inheritance). */
+export const TYPE_SCALE_BARS_CSS = `:where(${TYPE_SCALE_BARS}){${TYPE_SCALE_PROP}:1}`;
+/** On <html> only while a new scale lands: nothing transitions then (a new text size is not a motion). */
+export const TYPE_SCALING_ATTR = 'data-ds-type-scaling';
+const TYPE_SCALING_CSS = [':where(html[ATTR]) *', ':where(html[ATTR]) *::before', ':where(html[ATTR]) *::after']
+  .map((selector) => selector.replace('ATTR', TYPE_SCALING_ATTR))
+  .join(',')
+  .concat('{transition:none!important}');
 
 /** The scale the studio applies for the app's `textScale` (1 when the app says nothing). */
 export const studioTypeScale = (textScale: number | null | undefined): number => {
@@ -145,10 +158,17 @@ const restateNode = (node: Node): void => {
   else node.addEventListener('load', () => restateSheet(node.sheet as CSSStyleSheet | null), { once: true });
 };
 
-/** Restate every stylesheet on the page now, and each one that lands later. Once per page. */
+let restating = false;
+
+/** Restate every stylesheet on the page now, and each one that lands later, and keep the bars at size. Once per page. */
 const restateAll = (): void => {
-  if (observer || typeof document === 'undefined') return;
+  if (restating || typeof document === 'undefined') return;
+  restating = true;
   for (const sheet of Array.from(document.styleSheets)) restateSheet(sheet);
+  const bars = document.createElement('style');
+  bars.setAttribute(RESTATED_ATTR, 'bars');
+  bars.textContent = `${TYPE_SCALE_BARS_CSS}\n${TYPE_SCALING_CSS}`;
+  document.head.appendChild(bars);
   if (typeof MutationObserver !== 'function') return;
   observer = new MutationObserver((records) => {
     for (const record of records) record.addedNodes.forEach(restateNode);
@@ -174,18 +194,23 @@ export const markAppChrome = (): void => {
 
 /**
  * Apply the app's text size: `textScale` held to the studio's range. 1 (or none) clears the property, so every size is
- * its own again; anything else sets it and restates the page's sizes the first time.
+ * its own again; anything else sets it and restates the page's sizes the first time. The same size again does nothing.
+ * A new size lands at once, with transitions held off while the page takes it: a control that transitions everything
+ * would otherwise animate its words to the new size, which reduced motion forbids and nobody asked for.
  */
 export const applyTextScale = (textScale: number | null | undefined): number => {
   const scale = studioTypeScale(textScale);
   if (typeof document === 'undefined') return scale;
   const root = document.documentElement;
-  if (scale === 1) {
-    root.style.removeProperty(TYPE_SCALE_PROP);
-    return scale;
-  }
-  restateAll();
-  root.style.setProperty(TYPE_SCALE_PROP, String(scale));
+  const value = scale === 1 ? '' : String(scale);
+  if (root.style.getPropertyValue(TYPE_SCALE_PROP) === value) return scale;
+  if (scale !== 1) restateAll();
+  root.setAttribute(TYPE_SCALING_ATTR, '');
+  if (scale === 1) root.style.removeProperty(TYPE_SCALE_PROP);
+  else root.style.setProperty(TYPE_SCALE_PROP, value);
+  // Take the new sizes now, while nothing may transition; afterwards nothing has changed, so nothing starts.
+  void root.offsetWidth;
+  root.removeAttribute(TYPE_SCALING_ATTR);
   return scale;
 };
 
@@ -193,9 +218,11 @@ export const applyTextScale = (textScale: number | null | undefined): number => 
 export const resetAppChromeForTests = (): void => {
   observer?.disconnect();
   observer = null;
+  restating = false;
   restatedSheets = new WeakSet<Node>();
   if (typeof document === 'undefined') return;
   document.documentElement.removeAttribute(APP_CHROME_ATTR);
+  document.documentElement.removeAttribute(TYPE_SCALING_ATTR);
   document.documentElement.style.removeProperty(TYPE_SCALE_PROP);
   chromeStyle = null;
   for (const el of Array.from(document.head.children)) if (ownRule(el)) el.remove();

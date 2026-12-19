@@ -328,6 +328,17 @@
       "removeBy": "wave3"
     },
     {
+      "id": "parts-tree-count-names",
+      "check": "axe",
+      "owner": "P1-SHELL",
+      "match": {
+        "sig": "^label-content-name-mismatch$",
+        "ctx": "^<div id=\"board-tab-(cast|pages)\" role=\"treeitem\""
+      },
+      "reason": "Side panel PartsTree (desktop and wide tablet): the Cast and Pages rows are named by aria-label ('Cast', 'Pages') while they show a count ('2', '1/1'), so the visible text is not in the name (label-content-name-mismatch, WCAG 2.5.3). Same at the default text size; first measured by the text-size app scene, the only scene that mounts the whole studio shell.",
+      "removeBy": "wave3"
+    },
+    {
       "id": "board-inline-fields",
       "check": "hit-target",
       "owner": "P2-BOARD",

@@ -1,12 +1,14 @@
 // The Studio inside the iOS app, as chrome (services/appChrome.ts; docs/features/ios-app-bridge.md § 7): the in-app
 // stylesheet keyed to one root attribute, and the person's text size restating every absolute font size and line
 // height of the page's stylesheets through `--ds-type-scale`, beside each sheet and in its order, inline styles untouched.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   APP_CHROME_ATTR,
   APP_CHROME_CSS,
   STUDIO_TYPE_MAX,
   STUDIO_TYPE_MIN,
+  TYPE_SCALE_BARS_CSS,
+  TYPE_SCALING_ATTR,
   TYPE_SCALE_PROP,
   applyTextScale,
   markAppChrome,
@@ -85,8 +87,36 @@ describe('restating a stylesheet', () => {
     expect(restatedAfter(first)).toContain('.x{font-size:calc(12px * var(--ds-type-scale, 1))}');
     expect(restatedAfter(second)).toContain('.y{font-size:calc(20px * var(--ds-type-scale, 1))}');
     applyTextScale(1.5);
-    expect(headStyles((el) => el.hasAttribute('data-ds-type-scale'))).toHaveLength(2);
+    expect(headStyles((el) => el.getAttribute('data-ds-type-scale') === '')).toHaveLength(2);
     expect(document.documentElement.style.getPropertyValue(TYPE_SCALE_PROP)).toBe('1.5');
+  });
+
+  it('the studio’s bars (header, tab bar or rail, the Director Dock’s row) keep the default size, once', () => {
+    applyTextScale(1.4);
+    applyTextScale(1.2);
+    const bars = headStyles((el) => el.getAttribute('data-ds-type-scale') === 'bars');
+    expect(bars).toHaveLength(1);
+    expect(bars[0].textContent).toContain(TYPE_SCALE_BARS_CSS);
+    expect(TYPE_SCALE_BARS_CSS).toBe(':where([data-header],[data-tabbar],[data-rail],[data-director-dock]){--ds-type-scale:1}');
+    // That the bars' type really stays put (and the rest grows) is measured in a browser: tests/e2e/studio.textscale.spec.ts.
+  });
+
+  it('a new size lands with transitions held off for that moment only; the same size again does nothing', () => {
+    const root = document.documentElement;
+    const held: boolean[] = [];
+    const setProperty = root.style.setProperty.bind(root.style);
+    const spy = vi.spyOn(root.style, 'setProperty').mockImplementation((name: string, value: string | null, priority?: string) => {
+      held.push(root.hasAttribute(TYPE_SCALING_ATTR));
+      setProperty(name, value, priority);
+    });
+    applyTextScale(1.4);
+    applyTextScale(1.4);
+    expect(held).toEqual([true]);
+    expect(root.hasAttribute(TYPE_SCALING_ATTR)).toBe(false);
+    spy.mockRestore();
+    const bars = headStyles((el) => el.getAttribute('data-ds-type-scale') === 'bars')[0];
+    expect(bars.textContent).toContain(`:where(html[${TYPE_SCALING_ATTR}]) *`);
+    expect(bars.textContent).toContain('{transition:none!important}');
   });
 
   it('a stylesheet that lands later (a lazy screen) is restated when it arrives', async () => {
