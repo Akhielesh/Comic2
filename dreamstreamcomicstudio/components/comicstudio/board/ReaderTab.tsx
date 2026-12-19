@@ -40,6 +40,7 @@ import { languageName } from '../../../shared/appLanguage';
 import { tableReadMessage } from '../../../shared/comic/reviewNotes';
 import { unlockSpeech, useHasVoice } from '../../../services/speech';
 import { useTableReadFlags } from '../../../services/tableReadFlags';
+import { openReaderInApp, readerOpensInApp } from '../../../services/appBridge';
 import { composeInStudio } from '../conversation/composerBus';
 import type { ReaderRequest, StudioController } from '../types';
 import { useIsAdmin } from '../../../hooks/useIsAdmin';
@@ -343,6 +344,19 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     setReaderRun((n) => n + 1);
   };
 
+  // Inside a v2 iPhone app that offers it (bridge `reader.open`), the owner's reader and the cast Table read's Listen open
+  // in the app's own reader (it keeps reading on the lock screen); the web reader opens only if the app could not. With
+  // a v1 app or outside the app the web reader opens in the tap, as before. Only this comic, the person's own.
+  const readInApp = (open: { mode: 'read' | 'tableRead'; page?: number }, web: () => void) => {
+    if (!readerOpensInApp()) {
+      web();
+      return;
+    }
+    void openReaderInApp({ comicId: doc.id, lang: L.lang, ...open }).then((outcome) => {
+      if (outcome === 'web' && mounted.current) web();
+    });
+  };
+
   // Older action cards with guided=true still open the full-screen reader; "Publish…", the stage strip's and My comics'
   // "Publish your changes" open the Share sheet.
   const request = studio.readerRequest;
@@ -366,7 +380,9 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       // Read to me (a done chip, offered where this device has a voice for the comic's language) on an edition this
       // device cannot voice: the book opens in its own language instead, so the tap reads aloud as it promised.
       if (request.readAloud && !editionHasVoice && sourceHasVoice && !sameLanguage(L.lang, source)) L.setLang(source);
-      setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
+      // Read to me stays the web's (the device's voice); a plain read may open in the app's reader.
+      if (request.readAloud) setImmersive({ intro: false, readAloud: true });
+      else readInApp({ mode: 'read', ...(request.intro ? { page: 0 } : {}) }, () => setImmersive({ intro: !!request.intro }));
     }
     else if (request.share) setShareOpen(true);
     // The doc is read once, for this request.
@@ -511,7 +527,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
 
   const openFullScreen = (intro = false) => {
     setSheetOpen(false);
-    setImmersive({ intro });
+    // The cover intro is the reader's cover (`page: 0`, the `?p=` locator).
+    readInApp({ mode: 'read', ...(intro ? { page: 0 } : {}) }, () => setImmersive({ intro }));
   };
   // The premiere (fn-premiere): its End card offers the owner's next steps, the kids' three for a young creator or the
   // simple voice. Never a shared or public reader: only this tab passes them.
@@ -579,7 +596,13 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     if (planOffered && (castTableRead || !drawn)) {
       setStoryboardListen(true);
       setStoryboard(true);
-    } else setImmersive({ intro: false, readAloud: true, tableRead: true });
+      return;
+    }
+    const listenHere = () => setImmersive({ intro: false, readAloud: true, tableRead: true });
+    // The cast's recording of this edition, in a v2 iPhone app: the app's reader plays it (the device's own reading of a
+    // book with nothing recorded stays the web's).
+    if (castTableRead && readerOpensInApp() && tableReadStatus(doc, L.lang).current.length > 0) readInApp({ mode: 'tableRead' }, listenHere);
+    else listenHere();
   };
   const openTableRead = () => {
     if (castTableRead) {

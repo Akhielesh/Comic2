@@ -367,6 +367,49 @@ the web's My comics behind it. A second tap while it is out does nothing. The an
 
 On an inner route the Back goes there as today.
 
+**`run.state`** (the run accessory, EXPERIENCE.md § 2.5). A note: the page never waits on it and nothing else follows from
+the answer (`unavailable` stops it for the page). The page reads its runs from the comic it already holds, never on a
+timer, and only from a fresh comic (not while its first read is pending or a catch-up revalidates):
+
+| `kind` | One run is | `runId` | `done` / `total` |
+| --- | --- | --- | --- |
+| `pages` / `cover` | the pictures one Approve, Draw or plan step queued (one progress card in the studio; `cover` when it draws only the cover). Cast, place and look pictures are no run. A plan of work's pictures are one run per step | the card's id (`card_…`), the same after a reload | its pages (and cover): finished (drawn, held back by the content check, an earlier picture kept, or failed) of all |
+| `table_read` | an edition's recording while it runs | `table_read:<lang>` | lines recorded or failed, of the lines to record (the settle counts the last lines, which land with the recording's end) |
+| `translate` | a translation the person started (Translate, or an approved translate step) while the studio's stream for it is open | `translate:<id>` | translated lines of the languages that translation was asked for, and no others (a language with no edition yet starts at 0 of all its lines) |
+
+- `started` the first time the page sees the run, `progress` whenever `done`, `total` or `needsYou` changes, `settled`
+  once when it ends (finished, stopped or failed), with its last counts. A run that outlives a reload is `started` again
+  with the same `runId` and its counts so far: treat a repeated `started` as "this run, as it is now".
+- A plan of work's pages or cover row settles its run only once the plan moves on (its next row starts, the rest is
+  offered again at a checkpoint, a style check, a price or the balance, it pauses, or it is done), so a settle with
+  `needsYou: true` means the book now waits on the person. The last page landing can come a moment before that.
+- `needsYou` is the comic's: true while it waits on the person (an approval, a question, a top-up, a plan or looks to
+  pick, a plan of work held at a checkpoint, a style check, a price or the balance), the same on every run of the comic.
+  A run that settles with `needsYou` keeps the accessory ("needs you").
+- Never a price, an amount or usage. A translation leaves no record on the comic, so after a reload the app's own
+  attach (§ 3.1) is the only source for it.
+
+**`reader.open`** (EXPERIENCE.md § 5.10). From the owner's Read tab only, for the studio's own comic: Read full screen
+(and Preview as reader before publishing, `page: 0`, the cover) and a card's "read it" send `mode: "read"`; the cast
+Table read's Listen on a book whose pages are all drawn and whose edition has recordings sends `mode: "tableRead"`;
+`lang` is the edition on screen. Read to me (the device's voice), the plan reader, the premiere and the device's Table read
+stay in the web. `success` (once the native reader is on screen): the web opens nothing. Anything else, or no answer in
+10 s: the web reader opens as today, and `unavailable` sends it there for the rest of the page. A second tap while one is
+out does nothing.
+
+**`notify.ask`** (EXPERIENCE.md § 7.5). Sent when the page sees an approved paid run start: a plan of work going from
+offered to running with a paid row, a spend gate approved and then its work showing (a picture queued, a recording or a
+translation newly under way), or a Table read recording started by this page's Approve on the cast sheet. Never for a
+direct paid step without an Approve (Do these lines again is one), a free step, work that was already running when the
+page loaded or before the Approve, or work another tab started. Per account on this device: `success`, `unavailable` (already answered)
+and `denied` end it for good; `cancelled` (Not now) allows one more ask at a later approved run, then never. Young
+creators are asked too (the app words its sheet for them).
+
+**`alerts.mute`** (app → web). `{muted: true}` while the app's own notifications are on: the studio's alert core then
+makes no chime, no toast and no tab count for comic alerts (the alert's own card in the studio is unchanged), and an
+alert muted is not replayed later. `{muted: false}` restores them. Every page starts unmuted: send it after each v2
+hello and whenever it changes.
+
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 
 | Item | Decision | Who builds what |

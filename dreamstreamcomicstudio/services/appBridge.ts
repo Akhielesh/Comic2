@@ -24,6 +24,7 @@ import { SIGN_IN_NONCE_PARAM, markSignInStarted } from './pendingSignIn';
 import { comicsHandoffPathFor, parseComicsHandoffPath } from '../shared/comicsHandoff';
 import { installStudioGlobal, onStudioNavChange, resetStudioBackForTests, studioAtRoot, studioNavState } from './studioBack';
 import { applyTextScale, markAppChrome, resetAppChromeForTests } from './appChrome';
+import { appNotifies, setAppNotifies } from './alerts/appQuiet';
 
 /** The wire format's version: every request's and reply's `v` (unchanged since v1). */
 export const BRIDGE_ENVELOPE = 1;
@@ -247,7 +248,8 @@ export interface AppBridgeState {
   context: AppContext | null;
   /** v2: what hello said the app still holds (null when unsaid). */
   pendingMedia: number | null;
-  /** v2: the app notifies, so the studio's own chime and toast stay quiet (`alerts.mute`). */
+  /** v2: the app notifies, so the studio's own chime and toast stay quiet (`alerts.mute`). A mirror of
+   *  services/alerts/appQuiet.ts `appNotifies()`, the one holder the alert core reads. */
   alertsMuted: boolean;
 }
 
@@ -359,9 +361,16 @@ const receiveFromApp = async (raw: unknown): Promise<{ status: 'success' | 'unav
   await startAppBridge();
   const message = state.version === 2 ? parseAppMessage(raw) : null;
   if (!message) return { status: 'unavailable' };
-  state = message.type === 'app.context' ? { ...state, context: message.context } : { ...state, alertsMuted: message.muted };
-  // A fresh context (the text size changed while the studio is open) applies at once.
-  if (message.type === 'app.context') applyTextScale(message.context.textScale);
+  if (message.type === 'app.context') {
+    state = { ...state, context: message.context };
+    // A fresh context (the text size changed while the studio is open) applies at once.
+    applyTextScale(message.context.textScale);
+  } else {
+    // The app notifies for the studio: the alert core holds comic alerts' chime, toast and count (services/alerts).
+    // appQuiet.ts is the one holder; the state's `alertsMuted` only mirrors it.
+    setAppNotifies(message.muted);
+    state = { ...state, alertsMuted: appNotifies() };
+  }
   emit();
   return { status: 'success' };
 };
@@ -536,6 +545,63 @@ export const parseDictation = (data: Record<string, unknown>): string | null => 
 
 /** `media.ack`: the delivery the studio has stored (the id the app put on it), or null. */
 export const mediaAckPayload = (id: unknown): { id: string } | null => (typeof id === 'string' && TOKEN.test(id) ? { id } : null);
+
+// ── run.state, notify.ask and reader.open (v2): the studio's runs, its one notification ask, the native reader ─────
+
+/**
+ * `run.state`, a note to the app (fire and forget) about one of the studio's runs (components/comicstudio/live/appRuns.ts
+ * decides when). Sent only when a v2 hello offers it and the run is one (`runStatePayload`); `unavailable` stops it for
+ * the rest of the page. True when it went out.
+ */
+export const tellRunState = (run: Parameters<typeof runStatePayload>[0]): boolean => {
+  if (!bridgeOffers('run.state')) return false;
+  const payload = runStatePayload(run);
+  if (!payload) return false;
+  void bridgeRequest('run.state', { ...payload }).then((reply) => {
+    if (reply.status === 'unavailable') giveUp('run.state');
+  });
+  return true;
+};
+
+/**
+ * `notify.ask` after an approved paid run started (the caller decides when, and remembers the answer per account): the
+ * app shows its own soft ask. `success` (Notify me), `cancelled` (Not now), `unavailable` (already answered, or no
+ * answer: asked no more on this page), `denied`; `skipped` when not offered (a v1 app, outside the app, given up).
+ */
+export const askAppToNotify = async (): Promise<BridgeStatus | 'skipped'> => {
+  if (!bridgeOffers('notify.ask')) return 'skipped';
+  const reply = await bridgeRequest('notify.ask', notifyAskPayload());
+  if (reply.status === 'unavailable') giveUp('notify.ask');
+  return reply.status;
+};
+
+let readerOpening = false;
+
+/** Sync, for the control's own tap: whether its reader goes to the app (offered, or one already on its way there). */
+export const readerOpensInApp = (): boolean => readerOpening || bridgeOffers('reader.open');
+
+/**
+ * `app`: the native reader is on screen, the web opens nothing. `web`: open the web reader as today (not offered, not
+ * the person's own comic, or the app answered anything but `success`; `unavailable` or no answer in 10 s stops asking
+ * for the rest of the page). `pending`: one is already on its way (a second tap does nothing).
+ */
+export type ReaderOpenOutcome = 'app' | 'web' | 'pending';
+
+/** `reader.open` for the studio's own comic (the owner's reader or its Table read), from a tap in the studio. */
+export const openReaderInApp = async (open: Parameters<typeof readerOpenPayload>[0]): Promise<ReaderOpenOutcome> => {
+  if (readerOpening) return 'pending';
+  const payload = readerOpenPayload(open);
+  if (!payload || !bridgeOffers('reader.open')) return 'web';
+  readerOpening = true;
+  try {
+    const reply = await bridgeRequest('reader.open', { ...payload });
+    if (reply.status === 'success') return 'app';
+    if (reply.status === 'unavailable') giveUp('reader.open');
+    return 'web';
+  } finally {
+    readerOpening = false;
+  }
+};
 
 // ── Buying (README § 3.4; EXPERIENCE.md § 8.6) ───────────────────────────────────────────────────────────────────
 
@@ -873,7 +939,8 @@ export const shareFromApp = async (data: { title: string; text?: string; url: st
   return 'fallback';
 };
 
-/** Tests only: forget this page's hello, context and failures, the Back state told the app, and `window.dsStudio`. */
+/** Tests only: forget this page's hello, context and failures, the Back state told the app, a reader on its way, the
+ * app's alert mute, and `window.dsStudio`. */
 export const resetAppBridgeForTests = (): void => {
   state = STARTING;
   started = null;
@@ -885,6 +952,8 @@ export const resetAppBridgeForTests = (): void => {
   if (navRecheck) clearTimeout(navRecheck);
   navRecheck = null;
   leavingToApp = false;
+  readerOpening = false;
+  setAppNotifies(false);
   resetStudioBackForTests();
   accountFlight = null;
   authRequiredAsked = false;

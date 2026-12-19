@@ -55,6 +55,8 @@ export interface StreamInfo {
   kind: StreamKind;
   /** Action type for action streams (render_pages, pick_style, …). */
   actionType?: string;
+  /** A `translate` action stream: the languages it was asked to translate (the iPhone app's run counts them). */
+  languages?: string[];
   startedAt: number;
   /** Last `error` event this stream delivered. */
   errored?: string;
@@ -336,7 +338,7 @@ export type StudioReducerAction =
   | { type: 'refresh_success'; doc: ComicDoc; urls?: Record<string, string>; now: number; live?: StudioLive; unchanged?: true }
   /** `fullRead`: a whole-comic read ended without an answer (the page hid): the next read takes the whole comic. */
   | { type: 'refresh_error'; message?: string; fullRead?: true }
-  | { type: 'stream_start'; streamId: string; kind: StreamKind; actionType?: string; now: number }
+  | { type: 'stream_start'; streamId: string; kind: StreamKind; actionType?: string; languages?: string[]; now: number }
   | { type: 'stream_event'; streamId: string; event: StudioEvent; now: number }
   | { type: 'stream_end'; streamId: string; error?: string; code?: string; aborted?: boolean; lost?: boolean; now: number }
   /** Ops the server committed outside a stream (e.g. a ref upload answer); same revision guard. */
@@ -1159,6 +1161,7 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
             id: action.streamId,
             kind: action.kind,
             ...(action.actionType ? { actionType: action.actionType } : {}),
+            ...(action.languages?.length ? { languages: [...action.languages] } : {}),
             startedAt: action.now
           }
         }
