@@ -1,0 +1,220 @@
+import SwiftUI
+
+/// R21, R27, EXPERIENCE § 2.1–2.2: the app's shell. Three tabs, Library, My comics and Search, built once from
+/// `AppSection`: on iOS 18 and later with `Tab` (sidebar-adaptable, Search in the system's search role), on iOS 17 with
+/// `tabItem`. Each tab keeps its own navigation stack, kept in scene storage; tapping the shown tab pops it to its root,
+/// and tapping it again at the root scrolls to the top. On iOS 26 the tab bar minimises while the content scrolls down
+/// (R21 asks this of the Library; the Design wrapper has no per-tab setting yet, so the short My comics and Search
+/// screens share it). The shell presents the presentation stack's root layer, takes links from outside (universal
+/// links, Handoff), and offers the keyboard commands that act on it.
+struct AppShell: View {
+    @Environment(PresentationStack.self) private var presentations
+    @Environment(TabBadges.self) private var badges
+    @SceneStorage("shell.section") private var selection: AppSection = .library
+    @SceneStorage("shell.paths") private var savedPaths = Data()
+    @SceneStorage("shell.presented") private var savedRoute = Data()
+    @State private var paths: [AppSection: NavigationPath] = [:]
+    @State private var scrollToTopRequests: [AppSection: Int] = [:]
+    @State private var searchFocusRequested = false
+    @State private var restored = false
+    @Namespace private var readerZoom
+
+    var body: some View {
+        let commands = commandActions
+        tabs
+            .dsMinimizeTabBarOnScroll()
+            .presentsLayers(of: presentations, from: 0)
+            .readerZoomNamespace(readerZoom)
+            .environment(\.shellCommandActions, commands)
+            .focusedSceneValue(\.shellCommands, commands)
+            .onOpenURL(perform: openLink)
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                if let url = activity.webpageURL { openLink(url) }
+            }
+            .onContinueUserActivity(publishedComicActivityType) { activity in
+                if let url = activity.webpageURL { openLink(url) }
+            }
+            .task { restoreOnce() }
+            .onChange(of: paths) { _, newPaths in save(newPaths) }
+            .onChange(of: presentations.rootRoute) { _, route in
+                savedRoute = route?.encoded() ?? Data()
+            }
+    }
+
+    // MARK: Tabs
+
+    @ViewBuilder
+    private var tabs: some View {
+        if #available(iOS 18.0, macCatalyst 18.0, *) {
+            TabView(selection: tabSelection) {
+                Tab(LocalizedStringKey(AppSection.library.title), systemImage: AppSection.library.systemImage,
+                    value: AppSection.library) {
+                    root(.library)
+                }
+                Tab(LocalizedStringKey(AppSection.myComics.title), systemImage: AppSection.myComics.systemImage,
+                    value: AppSection.myComics) {
+                    root(.myComics)
+                }
+                .badge(badges.count(for: .myComics))
+                Tab(value: AppSection.search, role: .search) {
+                    root(.search)
+                }
+            }
+            .tabViewStyle(.sidebarAdaptable)
+        } else {
+            TabView(selection: tabSelection) {
+                ForEach(AppSection.allCases) { section in
+                    root(section)
+                        .tabItem { Label(section.title, systemImage: section.systemImage) }
+                        .tag(section)
+                        .badge(badges.count(for: section))
+                }
+            }
+        }
+    }
+
+    /// Each tab's root in its own navigation stack, whose path the shell keeps.
+    private func root(_ section: AppSection) -> some View {
+        NavigationStack(path: path(for: section)) {
+            switch section {
+            case .library:
+                DreamStreamLibrary(
+                    onOpen: { url in presentations.present(ReaderLayer(url: url)) },
+                    onPaste: { openSharedLinkForm() },
+                    onCreate: { openWorkspace(from: .library) }
+                )
+            case .myComics:
+                MyComicsView(
+                    onNewComic: { openWorkspace(from: .myComics) },
+                    onSignIn: { openWorkspace(from: .myComics) }
+                )
+            case .search:
+                SearchTab(focusRequested: $searchFocusRequested, onBrowseLibrary: { show(.library) })
+            }
+        }
+        .environment(\.shellScrollToTopRequests, scrollToTopRequests[section, default: 0])
+    }
+
+    /// The tab bar's selection. A tap on the shown tab arrives here too, which is how reselecting pops to the root and
+    /// then scrolls to the top (R21).
+    private var tabSelection: Binding<AppSection> {
+        Binding(get: { selection }, set: { tapped in tap(tapped) })
+    }
+
+    private func tap(_ tapped: AppSection) {
+        switch TabReselect.action(tapped: tapped, selected: selection, depth: paths[tapped]?.count ?? 0) {
+        case .select(let section):
+            selection = section
+        case .popToRoot(let section):
+            paths[section] = NavigationPath()
+        case .scrollToTop(let section):
+            scrollToTopRequests[section, default: 0] += 1
+        }
+    }
+
+    /// Shows a tab as it was left (⌘1–⌘3, links between tabs); never a reselect.
+    private func show(_ section: AppSection) {
+        selection = section
+    }
+
+    private func path(for section: AppSection) -> Binding<NavigationPath> {
+        Binding(get: { paths[section] ?? NavigationPath() }, set: { paths[section] = $0 })
+    }
+
+    // MARK: Presenting
+
+    private func openWorkspace(from section: AppSection) {
+        presentations.present(WorkspaceLayer(origin: section))
+    }
+
+    private func openSharedLinkForm() {
+        presentations.present(ReaderLayer(url: nil))
+    }
+
+    /// A link from outside the app (R32 for public comics): the reader, under R33's rules for what is already open.
+    /// Links the app does not handle yet are ignored.
+    private func openLink(_ url: URL) {
+        guard let link = PublishedComicLink(url.absoluteString) else { return }
+        if presentations.route(ReaderLayer(url: link.url)) != .held {
+            show(.library)
+        }
+    }
+
+    private var commandActions: ShellCommandActions {
+        let overTabs = !presentations.isPresenting
+        let overWorkspace = presentations.top?.route == .workspace
+        let canOpenLinkForm = presentations.acceptsPresentation && (overTabs || overWorkspace)
+        return ShellCommandActions(
+            select: overTabs ? { section in show(section) } : nil,
+            find: overTabs ? { focusSearch() } : nil,
+            newComic: overTabs ? { openWorkspace(from: selection) } : nil,
+            openSharedLink: canOpenLinkForm ? { openSharedLinkForm() } : nil,
+            close: presentations.canCloseTopmost ? { presentations.closeTopmost() } : nil
+        )
+    }
+
+    private func focusSearch() {
+        show(.search)
+        searchFocusRequested = true
+    }
+
+    // MARK: Restoration (R27)
+
+    /// Once per scene: each tab's stack and the presented workspace or reader come back from scene storage; then, in
+    /// a Debug simulator build, a UI test's launch route runs.
+    private func restoreOnce() {
+        guard !restored else { return }
+        restored = true
+        #if DEBUG && targetEnvironment(simulator)
+        let restores = !DebugLaunchRoute.isUITestLaunch
+        #else
+        let restores = true
+        #endif
+        if restores {
+            for (section, data) in SectionPathCodec.decode(savedPaths, as: AppSection.self) {
+                if let stored = try? JSONDecoder().decode(NavigationPath.CodableRepresentation.self, from: data) {
+                    paths[section] = NavigationPath(stored)
+                }
+            }
+            switch PresentationRoute(restoring: savedRoute) {
+            case .workspace?:
+                presentations.route(WorkspaceLayer(origin: selection))
+            case .reader(let url)?:
+                presentations.route(ReaderLayer(url: url))
+            case nil:
+                break
+            }
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if let kind = DebugLaunchRoute.presentationDemo {
+            presentations.route(PresentationDemoLayer(kind: kind, level: 0))
+        } else if let url = DebugLaunchRoute.openURL {
+            openLink(url)
+        }
+        #endif
+    }
+
+    private func save(_ newPaths: [AppSection: NavigationPath]) {
+        guard restored else { return }
+        var encoded: [AppSection: Data] = [:]
+        for (section, path) in newPaths {
+            if let codable = path.codable, let data = try? JSONEncoder().encode(codable) {
+                encoded[section] = data
+            }
+        }
+        savedPaths = SectionPathCodec.encode(encoded)
+    }
+}
+
+private struct ShellScrollToTopRequestsKey: EnvironmentKey {
+    static var defaultValue: Int { 0 }
+}
+
+extension EnvironmentValues {
+    /// Counts the times the person tapped this tab while it was shown at its root; a tab's root scrolls to the top
+    /// each time it changes (R21).
+    var shellScrollToTopRequests: Int {
+        get { self[ShellScrollToTopRequestsKey.self] }
+        set { self[ShellScrollToTopRequestsKey.self] = newValue }
+    }
+}
