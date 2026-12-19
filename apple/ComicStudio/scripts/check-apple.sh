@@ -313,25 +313,31 @@ for seam in (b"COMIC_UI_TEST_", b"ScriptedTransport"):
     if seam in binary:
         problems.append("the Release binary still holds the UI test seam %s (D6)" % seam.decode())
 
-# R6: the manifest declares no tracking, the M1 collected types (linked, not tracking, app functionality only) and
-# exactly the two required-reason APIs the app uses.
+# R6: the manifest declares no tracking, the M1 collected types and exactly the two required-reason APIs the app
+# uses. Each collected type is for app functionality only, never tracking, and linked to the account as the privacy
+# label says (R108): every type is linked except the verification check's diagnostics.
 with open(app / "PrivacyInfo.xcprivacy", "rb") as handle:
     manifest = plistlib.load(handle)
 if manifest.get("NSPrivacyTracking") is not False:
     problems.append("NSPrivacyTracking must be false")
 if manifest.get("NSPrivacyTrackingDomains") != []:
     problems.append("NSPrivacyTrackingDomains must be empty")
-collected = {"Name", "EmailAddress", "UserID", "PhotosorVideos", "OtherUserContent", "CustomerSupport",
-             "OtherDataTypes", "ProductInteraction"}
+collected = {"Name": True, "EmailAddress": True, "UserID": True, "PhotosorVideos": True, "OtherUserContent": True,
+             "CustomerSupport": True, "OtherDataTypes": True, "ProductInteraction": True,
+             "OtherDiagnosticData": False}
 declared = {}
 for entry in manifest.get("NSPrivacyCollectedDataTypes", []):
     kind = str(entry.get("NSPrivacyCollectedDataType", "")).replace("NSPrivacyCollectedDataType", "", 1)
     declared[kind] = entry
-    if (entry.get("NSPrivacyCollectedDataTypeLinked") is not True
+    linked = collected.get(kind)
+    if linked is None:
+        continue
+    if (entry.get("NSPrivacyCollectedDataTypeLinked") is not linked
             or entry.get("NSPrivacyCollectedDataTypeTracking") is not False
             or entry.get("NSPrivacyCollectedDataTypePurposes") != ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]):
-        problems.append("collected type %s must be linked, not tracking, for app functionality only" % kind)
-if set(declared) != collected:
+        problems.append("collected type %s must be %s, not tracking, for app functionality only"
+                        % (kind, "linked" if linked else "not linked"))
+if set(declared) != set(collected):
     problems.append("collected types are %s, expected %s" % (sorted(declared), sorted(collected)))
 reasons = {str(entry.get("NSPrivacyAccessedAPIType", "")): entry.get("NSPrivacyAccessedAPITypeReasons")
            for entry in manifest.get("NSPrivacyAccessedAPITypes", [])}
