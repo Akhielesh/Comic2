@@ -1,4 +1,8 @@
+import ComicKit
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import PublishedComicContract
 
@@ -74,4 +78,48 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertEqual(books.map(\.id), ["DSOriginalWest001"])
         XCTAssertEqual(books.first?.pages, 20)
     }
+
+    #if DEBUG
+    /// The scenario LibrarySmokeTests passes to the app (COMIC_UI_TEST_SCENARIO) answers the catalog's two reads with
+    /// the request shape PublicCatalog sends, so the UI test fails only for the UI.
+    func testTheLibraryUITestScenarioAnswersTheCatalog() async throws {
+        let scenario = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../ComicStudioUITests/LibraryOriginalsScenario.json").standardizedFileURL
+        let transport = try ScriptedTransport(json: Data(contentsOf: scenario))
+        let originals = try await PublicCatalog.originals(transport: transport)
+        XCTAssertEqual(originals.map(\.id), ["DSOriginalWest001", "DSOriginalBird001", "DSOriginalFox0001",
+                                              "DSOriginalNite001"])
+        XCTAssertEqual(originals.first?.title, "West of the Glass Hills")
+        let members = try await PublicCatalog.members(offset: 0, transport: transport)
+        XCTAssertTrue(members.books.isEmpty)
+        XCTAssertNil(members.nextOffset)
+
+        let requests = await transport.recorded()
+        XCTAssertEqual(requests.map(\.method), ["POST", "GET"])
+        XCTAssertEqual(requests.map(\.path), ["/rest/v1/rpc/comic_originals_catalog", "/rest/v1/projects"])
+        XCTAssertTrue(requests.allSatisfy(\.matched))
+        XCTAssertTrue(requests.allSatisfy { $0.headerNames.contains("apikey") && $0.headerNames.contains("authorization") })
+    }
+
+    func testTheCatalogRefusesAnAnswerThatIsNotJSONOrNotOK() async throws {
+        let host = ComicCatalogAPI.origin.host ?? ""
+        let transport = try ScriptedTransport(routes: [
+            .init(method: "POST", host: host, path: "/rest/v1/rpc/comic_originals_catalog",
+                  steps: [.respond(200, json: "[]", headers: ["Content-Type": "text/html"])]),
+            .init(method: "GET", host: host, path: "/rest/v1/projects", steps: [.respond(503, json: "{}")])
+        ])
+        do {
+            _ = try await PublicCatalog.originals(transport: transport)
+            XCTFail("An HTML answer must not read as a catalog.")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .badServerResponse)
+        }
+        do {
+            _ = try await PublicCatalog.members(offset: 0, transport: transport)
+            XCTFail("A 503 must not read as an empty catalog.")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .badServerResponse)
+        }
+    }
+    #endif
 }

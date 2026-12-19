@@ -1,13 +1,12 @@
+#if canImport(ComicKit)
+import ComicKit
+#endif
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 
-/// Public client configuration also shipped in functions/_shared/supabaseRpc.ts.
-enum ComicCatalogAPI {
-    static let origin = URL(string: "https://bdjfmxfmhqhzvgrhbbzm.supabase.co")!
-    static let anonymousKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJkamZteGZtaHFoenZncmhiYnptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA0MTMzNjgsImV4cCI6MjA4NTk4OTM2OH0.Pvv2PXaWtRt6_o5JIyis7ZZycRRDnxOce-3gciBP5Pk"
-}
+// ComicCatalogAPI (the Supabase origin and public anonymous key) lives in Kit/Core/DreamStreamHosts.swift.
 
 struct LibraryBook: Identifiable, Sendable {
     let id: String
@@ -44,7 +43,7 @@ enum PublicCatalog {
         init(from decoder: Decoder) { row = try? Row(from: decoder) }
     }
 
-    private static func fetch(_ url: URL, post: Bool = false) async throws -> Data {
+    private static func fetch(_ url: URL, post: Bool = false, transport: any HTTPTransport) async throws -> Data {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpShouldHandleCookies = false
         request.setValue(ComicCatalogAPI.anonymousKey, forHTTPHeaderField: "apikey")
@@ -55,8 +54,8 @@ enum PublicCatalog {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data("{}".utf8)
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.url == url,
+        let (data, http) = try await transport.send(request)
+        guard http.url == url,
               http.statusCode == 200 || http.statusCode == 206,
               http.mimeType == "application/json" else { throw URLError(.badServerResponse) }
         return data
@@ -69,9 +68,9 @@ enum PublicCatalog {
         return ComicCatalogAPI.origin.appendingPathComponent("storage/v1/object/public/comic-assets/" + path)
     }
 
-    static func originals() async throws -> [LibraryBook] {
+    static func originals(transport: any HTTPTransport = URLSessionTransport.shared) async throws -> [LibraryBook] {
         let url = ComicCatalogAPI.origin.appendingPathComponent("rest/v1/rpc/comic_originals_catalog")
-        return try decodeOriginals(await fetch(url, post: true))
+        return try decodeOriginals(await fetch(url, post: true, transport: transport))
     }
 
     static func decodeOriginals(_ data: Data) throws -> [LibraryBook] {
@@ -97,8 +96,8 @@ enum PublicCatalog {
         let nextOffset: Int?
     }
 
-    static func members(offset: Int) async throws -> MemberPage {
-        return try decodeMembers(await fetch(memberPageURL(offset: offset)), offset: offset)
+    static func members(offset: Int, transport: any HTTPTransport = URLSessionTransport.shared) async throws -> MemberPage {
+        return try decodeMembers(await fetch(memberPageURL(offset: offset), transport: transport), offset: offset)
     }
 
     static func memberPageURL(offset: Int) throws -> URL {

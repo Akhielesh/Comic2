@@ -1,0 +1,23 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "host": "Example.COM",
+      "path": "/api/thing",
+      "steps": [
+        { "delayMs": 250 },
+        { "status": 503, "headers": { "Retry-After": "1" }, "body": { "error": { "code": "UNAVAILABLE", "message": "Waking up." } } },
+        { "fail": "networkConnectionLost" },
+        { "status": 200, "body": { "ok": true } }
+      ]
+    },
+    {
+      "method": "post",
+      "host": "example.com",
+      "path": "/api/report",
+      "steps": [
+        { "status": 202, "text": "accepted", "headers": { "Content-Type": "text/plain" }, "delayMs": 10 }
+      ]
+    }
+  ]
+}
