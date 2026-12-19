@@ -47,6 +47,7 @@ To run one shard locally: `UI_SHARD=1/2 ./scripts/check-apple.sh iphone`. To see
 **UI test rules.** `scripts/ui_plan.py` reads `ComicStudioUITests` and picks the classes for each cell:
 
 - One `final class <Name>: XCTestCase` per file. Helpers go in files without a class and attach no screenshots.
+- Subfolders are fine: Xcode compiles every Swift file under `ComicStudioUITests`, and the plan reads them all. Class names must be unique across the whole folder.
 - The suffix decides where a class runs: `SmokeTests` on every iPhone lane and in the full suite, `LiveTests` (real network) only in the nightly job, `iPadTests` in the `ipad` cell, anything else in the full suite. While no `SmokeTests` class exists, the smoke lanes run the full offline suite.
 - The gate is 0 failed, 0 skipped and at least as many passed as the selected classes declare `func test…()`, so adding a test never touches a threshold.
 - A design screenshot is `attachDesignScreenshot(app, named: "<name>")` with a literal name inside the test class. CI requires exactly the screenshots the selected classes attach and uploads them from each iPhone cell.

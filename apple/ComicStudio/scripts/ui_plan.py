@@ -3,6 +3,7 @@
 
 Rules for ComicStudioUITests (README, Verification):
 - Each file holds at most one `final class <Name>: XCTestCase`. Files without one (helpers) attach no screenshots.
+- Files in subfolders count like the others (Xcode compiles the whole synchronized folder); class names stay unique.
 - The class name's suffix decides where it runs:
     ...LiveTests   real network; the nightly job only, never a pull-request gate
     ...iPadTests   the ipad cell
@@ -101,31 +102,36 @@ def strip_comments(source):
 
 
 def load(folder):
-    """Every XCTestCase class in the folder, keyed by name."""
+    """Every XCTestCase class in the folder and its subfolders, keyed by name. The target is a synchronized folder,
+    so Xcode compiles the Swift files of every subfolder too."""
     folder = Path(folder)
     if not folder.is_dir():
         raise PlanError(f"No UI test folder at {folder}.")
+
+    def shown(path):
+        return path.relative_to(folder).as_posix()
+
     classes = {}
-    for path in sorted(folder.glob("*.swift")):
+    for path in sorted(folder.rglob("*.swift")):
         code = strip_comments(path.read_text(encoding="utf-8"))
         names = CLASS.findall(code)
         calls = len(SCREENSHOT_CALL.findall(code))
         screenshots = sorted(set(SCREENSHOT.findall(code)))
         if len(names) > 1:
-            raise PlanError(f"{path.name} holds {len(names)} XCTestCase classes ({', '.join(names)}); "
+            raise PlanError(f"{shown(path)} holds {len(names)} XCTestCase classes ({', '.join(names)}); "
                             "keep one class per file.")
         if calls != len(SCREENSHOT.findall(code)):
-            raise PlanError(f"{path.name} attaches a design screenshot without a literal name; write "
+            raise PlanError(f"{shown(path)} attaches a design screenshot without a literal name; write "
                             'attachDesignScreenshot(app, named: "<name>") with letters, digits and hyphens only, '
                             "so CI knows which screens to expect.")
         if not names:
             if calls:
-                raise PlanError(f"{path.name} attaches a design screenshot but holds no XCTestCase class; "
+                raise PlanError(f"{shown(path)} attaches a design screenshot but holds no XCTestCase class; "
                                 "attach it from the test class that takes it.")
             continue
         name = names[0]
         if name in classes:
-            raise PlanError(f"{name} is declared in both {classes[name].path.name} and {path.name}.")
+            raise PlanError(f"{name} is declared in both {shown(classes[name].path)} and {shown(path)}.")
         tests = [test for modifiers, test in TEST.findall(code) if not NOT_TESTS & set(modifiers.split())]
         classes[name] = TestClass(name, path, len(tests), screenshots)
     return classes
@@ -178,6 +184,7 @@ def _folder(files):
     root = Path(tempfile.mkdtemp(prefix="ui-plan-"))
     _TEMPORARY.append(root)
     for name, body in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(body, encoding="utf-8")
     return root
 
@@ -258,6 +265,18 @@ def _self_test():
           [c.name for c in select(pool, "smoke")] == ["LibrarySmokeTests"])
     check("full includes smoke classes", "LibrarySmokeTests" in everything)
 
+    nested = load(_folder({
+        "LocalStudioTests.swift": _case("LocalStudioTests"),
+        "Reader/ReaderEditionTests.swift": _case("ReaderEditionTests", 2, ("reader-edition",)),
+        "Reader/Fold/FoldSmokeTests.swift": _case("FoldSmokeTests"),
+        "Support/ReaderSupport.swift": "import XCTest\n\nextension XCTestCase {}\n",
+    }))
+    check("classes in subfolders are selected and counted", plan_lines(select(nested, "full")) == [
+        "-only-testing:ComicStudioUITests/FoldSmokeTests -only-testing:ComicStudioUITests/LocalStudioTests "
+        "-only-testing:ComicStudioUITests/ReaderEditionTests", "4", "reader-edition"])
+    check("a smoke class in a subfolder runs on the smoke lanes",
+          [c.name for c in select(nested, "smoke")] == ["FoldSmokeTests"])
+
     tricky = '''import XCTest
 
 // final class OldTests: XCTestCase {}
@@ -297,6 +316,9 @@ extension TrickyTests {
             "throws {\n", "throws {\n        attachDesignScreenshot(app, named: name)\n", 1)}, "without a literal name"),
         ({"OddNameTests.swift": _case("OddNameTests", 1, ("odd_name",))}, "without a literal name"),
         ({"A.swift": _case("SameTests"), "B.swift": _case("SameTests")}, "declared in both"),
+        ({"SameTests.swift": _case("SameTests"), "Reader/SameTests.swift": _case("SameTests")},
+         "declared in both Reader/SameTests.swift and SameTests.swift"),
+        ({"Reader/TwoTests.swift": _case("FirstTests") + _case("SecondTests")}, "Reader/TwoTests.swift holds 2"),
     ]
     for files, fragment in errors:
         try:
