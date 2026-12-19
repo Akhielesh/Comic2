@@ -21,8 +21,8 @@ Standard library only; runs on Linux and macOS.
 """
 
 import argparse
-import os
 import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -37,7 +37,7 @@ CLASS = re.compile(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))?\s+)*(?:(?:final|public|inter
 TEST = re.compile(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))?\s+)*((?:[a-z]+\s+)*)func\s+(test\w*)\s*\(\s*\)", re.M)
 NOT_TESTS = {"private", "fileprivate", "static", "class"}
 SCREENSHOT_CALL = re.compile(r"(?<!func )\battachDesignScreenshot\s*\(")
-SCREENSHOT = re.compile(r"\battachDesignScreenshot\s*\(\s*[A-Za-z_]\w*\s*,\s*named:\s*\"([A-Za-z0-9-]+)\"\s*\)")
+SCREENSHOT = re.compile(r"\battachDesignScreenshot\s*\(\s*[^,\n]+?\s*,\s*named:\s*\"([A-Za-z0-9-]+)\"\s*\)")
 
 
 class PlanError(Exception):
@@ -115,8 +115,9 @@ def load(folder):
             raise PlanError(f"{path.name} holds {len(names)} XCTestCase classes ({', '.join(names)}); "
                             "keep one class per file.")
         if calls != len(SCREENSHOT.findall(code)):
-            raise PlanError(f"{path.name} attaches a design screenshot without a literal name; "
-                            'write attachDesignScreenshot(app, named: "<name>") so CI knows which screens to expect.')
+            raise PlanError(f"{path.name} attaches a design screenshot without a literal name; write "
+                            'attachDesignScreenshot(app, named: "<name>") with letters, digits and hyphens only, '
+                            "so CI knows which screens to expect.")
         if not names:
             if calls:
                 raise PlanError(f"{path.name} attaches a design screenshot but holds no XCTestCase class; "
@@ -170,8 +171,12 @@ def describe(selection, shard, chosen):
 # ---------------------------------------------------------------------------------------------------------------
 # Self-test: runs the selection rules on built-in folders, then checks that the real folder parses.
 
+_TEMPORARY = []
+
+
 def _folder(files):
     root = Path(tempfile.mkdtemp(prefix="ui-plan-"))
+    _TEMPORARY.append(root)
     for name, body in files.items():
         (root / name).write_text(body, encoding="utf-8")
     return root
@@ -197,6 +202,14 @@ def _expect_error(files, fragment):
 
 
 def self_test():
+    try:
+        return _self_test()
+    finally:
+        for root in _TEMPORARY:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def _self_test():
     checks = []
 
     def check(label, condition):
@@ -264,7 +277,7 @@ final class TrickyTests: XCTestCase {
     func testWithArgument(_ value: Int) {}
     private func testPrivateHelper() {}
     static func testFactory() {}
-    func helper() { attachDesignScreenshot(app, named: "tricky-screen") }
+    func helper() { attachDesignScreenshot(XCUIApplication(), named: "tricky-screen") }
 }
 
 extension TrickyTests {
@@ -282,6 +295,7 @@ extension TrickyTests {
         ({"Helper.swift": 'func f() { attachDesignScreenshot(app, named: "x") }\n'}, "holds no XCTestCase class"),
         ({"DynamicTests.swift": _case("DynamicTests").replace(
             "throws {\n", "throws {\n        attachDesignScreenshot(app, named: name)\n", 1)}, "without a literal name"),
+        ({"OddNameTests.swift": _case("OddNameTests", 1, ("odd_name",))}, "without a literal name"),
         ({"A.swift": _case("SameTests"), "B.swift": _case("SameTests")}, "declared in both"),
     ]
     for files, fragment in errors:
