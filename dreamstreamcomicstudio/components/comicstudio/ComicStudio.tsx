@@ -1280,7 +1280,7 @@ export const ComicStudioShell: React.FC<
     setTab('read');
     showBoard();
   }, [phone, canRead, setTab, showBoard]);
-  useBackLayer(readerOpen, () => setReaderOpen(false), 'reader');
+  useBackLayer(readerOpen, () => setReaderOpen(false), 'reader', 'route');
   // A page image that fails (an expired signed URL) asks for fresh URLs — at most once per
   // READER_REFRESH_MS. A genuinely broken image must never become an error → refresh → reload →
   // error loop that hammers /api and keeps the sleeping backend awake.

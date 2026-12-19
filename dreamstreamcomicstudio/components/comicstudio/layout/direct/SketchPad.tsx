@@ -13,6 +13,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eraser, Undo2, X } from 'lucide-react';
+import { useBackLayer } from '../../mobile/backStack';
 import { cn } from '../../../../lib/utils';
 import type { Page, PagePin } from '../../../../shared/comic/doc';
 import { pageArtAspect, pinBox, pinNumber } from '../../../../shared/comic/direct/pins';
@@ -124,6 +125,8 @@ export const SketchPad: React.FC<SketchPadProps> = ({ studio, page, pin, pose, i
   // back to where it was.
   const cancelRef = useRef(cancel);
   cancelRef.current = cancel;
+  // The phone's Back (and the iOS app's Studio Back) closes the pad first, the same way, before the editor under it.
+  useBackLayer(true, () => cancelRef.current(), 'sketch-pad');
   useEffect(() => {
     const before = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     const onKey = (e: KeyboardEvent) => {

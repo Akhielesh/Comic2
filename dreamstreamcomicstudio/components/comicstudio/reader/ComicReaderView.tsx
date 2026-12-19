@@ -736,7 +736,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   useEffect(() => onFullscreenChange(() => setNativeFullscreen(isFullscreenActive(rootRef.current))), []);
   // The viewport mode is a layer on the Back stack: Back leaves it (the comic stays open); leaving it with a control
   // (Exit, Esc) or unmounting in it pops its entry, so Back is never dead and never lands on a stale entry.
-  useBackLayer(viewportFullscreen, () => setViewportFullscreen(false), 'fullscreen');
+  useBackLayer(viewportFullscreen, () => setViewportFullscreen(false), 'fullscreen', 'route');
 
   // The viewport mode locks the page behind the reader (no rubber-band scrolling of the site underneath).
   useEffect(() => {

@@ -10,6 +10,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FlipHorizontal2, X } from 'lucide-react';
+import { useBackLayer } from '../../mobile/backStack';
 import { cn } from '../../../../lib/utils';
 import type { Box, PoseFacing } from '../../../../shared/comic/doc';
 import { bendLimb, faceFigure, flipFigure, KID_PRESET_IDS, LIMB_NAMES, LIMBS, limbSpeech, liftLimb, poseWords, presetFigure, presetOf, PRESET_IDS, type Figure, type Limb } from '../../../../shared/comic/direct/pose/skeleton';
@@ -69,6 +70,8 @@ export const PoseSheet: React.FC<PoseSheetProps> = ({ name, panelN, start, art, 
   // Esc closes the sheet only (taken at the window before the Panel sheet's own Esc), and focus goes back.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // The phone's Back (and the iOS app's Studio Back) closes the sheet first, the same way, before the Panel sheet.
+  useBackLayer(true, () => closeRef.current(), 'pose-sheet');
   useEffect(() => {
     const before = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     const onKey = (e: KeyboardEvent) => {

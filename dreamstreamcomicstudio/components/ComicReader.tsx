@@ -240,7 +240,7 @@ const SAFE_FRAME: React.CSSProperties = {
 const StudioComicReader: React.FC<{ projectId: string; isReadOnly?: boolean; onClose: () => void }> = ({ projectId, isReadOnly, onClose }) => {
   // Back closes the comic; the v4 view's own full-viewport fallback is a 'fullscreen' layer above this one, so Back
   // leaves that first. Closing from the reader pops the entries before onClose runs.
-  const leave = useBackLayer(true, onClose, readerLayerKey(projectId));
+  const leave = useBackLayer(true, onClose, readerLayerKey(projectId), 'route');
   // data-no-quickfinder: the comic's pages keep the browser's own right-click menu (Save image, Copy image) here too,
   // as in the classic reader and the studio board; a text selection still gets QuickFinder's pill.
   return (
@@ -370,7 +370,7 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
   const chromeHidden = phoneUi && !chromeVisible;
   // Back closes the comic (no review prompt in the way of a Back gesture); in the reading mode Back leaves the reading
   // mode first (its controls come back), then closes the comic.
-  const leaveReader = useBackLayer(true, onClose, readerLayerKey(project.id));
+  const leaveReader = useBackLayer(true, onClose, readerLayerKey(project.id), 'route');
   useBackLayer(
     readingMode,
     () => {
@@ -378,7 +378,8 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
       setChromeVisible(true);
       setChromeTick((n) => n + 1);
     },
-    'fullscreen'
+    'fullscreen',
+    'route'
   );
   /**
    * Navigation out of the reader pops the reader's history entries first. Not final: if the app keeps the reader open
