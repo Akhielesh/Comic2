@@ -204,7 +204,7 @@ describe('the payload builders and reply parser', () => {
     expect(readerOpenPayload({ comicId: COMIC, mode: 'listen' })).toBeNull();
     expect(dictatePayload('pt-BR')).toEqual({ lang: 'pt-BR' });
     expect(dictatePayload('<script>')).toEqual({});
-    expect(mediaAckPayload('d-1.2:3')).toEqual({ id: 'd-1.2:3' });
+    expect(mediaAckPayload('d-1.2:3')).toEqual({ mediaId: 'd-1.2:3' });
     expect(mediaAckPayload('../x y')).toBeNull();
     expect(mediaAckPayload(7)).toBeNull();
   });

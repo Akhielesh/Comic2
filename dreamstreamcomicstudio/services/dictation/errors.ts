@@ -7,6 +7,8 @@
 export type DictationErrorCode =
   | 'mic-blocked'
   | 'mic-blocked-app'
+  | 'app-denied'
+  | 'app-unavailable'
   | 'no-mic'
   | 'mic-busy'
   | 'mic-off-here'
@@ -47,6 +49,10 @@ export const DICTATION_ERROR_COPY: Record<DictationErrorCode, Pick<DictationErro
   'mic-blocked': { message: "To talk, allow the microphone for this site in your browser's settings, then try again.", tone: 'error', action: 'retry' },
   // Inside the DreamStream iOS app, which asks for the microphone itself (Studio bridge mic.request).
   'mic-blocked-app': { message: 'To talk, turn on the microphone for DreamStream in Settings, then try again.', tone: 'error', action: 'retry' },
+  // Inside a DreamStream app that takes dictation itself (Studio bridge v2 `dictate`): it said no, or it cannot now. The
+  // keyboard stays; the studio never falls back to the browser's dictation there.
+  'app-denied': { message: 'To talk, allow the microphone and speech recognition for DreamStream in Settings, or type instead.', tone: 'attention', action: 'type' },
+  'app-unavailable': { message: "Dictation isn't available here; you can type instead.", tone: 'attention', action: 'type' },
   'no-mic': { message: 'No microphone was found on this device.', tone: 'error', action: 'retry' },
   'mic-busy': { message: 'Another app is using the microphone right now.', tone: 'error', action: 'retry' },
   'mic-off-here': { message: 'Voice typing is turned off on this page.', tone: 'error', action: 'type' },

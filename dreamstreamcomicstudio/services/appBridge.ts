@@ -313,6 +313,12 @@ const noSubscribe = (): (() => void) => () => undefined;
 const outside = (): AppBridgeState => OUTSIDE_APP;
 
 /**
+ * Hear every change of the bridge (hello, a fresh context, an action given up), for code outside React's tree or a hook
+ * that loads this module lazily (the dictation hook). Starts the bridge like the hook does. Inside the app only.
+ */
+export const subscribeAppBridge = (onChange: () => void): (() => void) => (appBridgePort() ? subscribe(onChange) : () => undefined);
+
+/**
  * The bridge for a component: outside the app a constant and no subscription at all; inside, it says hello on first use
  * and re-renders once the app has answered.
  */
@@ -527,8 +533,12 @@ export const parseDictation = (data: Record<string, unknown>): string | null => 
   return text || null;
 };
 
-/** `media.ack`: the delivery the studio has stored (the id the app put on it), or null. */
-export const mediaAckPayload = (id: unknown): { id: string } | null => (typeof id === 'string' && TOKEN.test(id) ? { id } : null);
+/**
+ * `media.ack`: the delivery the studio has stored (the `id` the app put on the delivered file), as `mediaId`, or null.
+ * Not `id`: every request's envelope carries its own `id` (the request's), which a payload field of that name would
+ * overwrite on the wire.
+ */
+export const mediaAckPayload = (id: unknown): { mediaId: string } | null => (typeof id === 'string' && TOKEN.test(id) ? { mediaId: id } : null);
 
 /**
  * Whether buy and top-up links may show here: always outside the app (the web as today), and inside only when the app
@@ -633,11 +643,52 @@ const EXTENSION: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'p
 /** Why a photo the app sent did not come along: larger than MAX_PICK_BYTES, or not a JPEG, PNG or WebP it could read. */
 export type PickRefusal = 'too_big' | 'unreadable';
 
+// ── media.ack (v2): the app's temporary copies, acknowledged once stored ─────────────────────────────────────────
+
+/** The delivery id a v2 app put on what it handed over (`files[].id`), kept on the File and what is made from it. */
+const deliveries = new WeakMap<object, string>();
+/** Delivery ids already acknowledged on this page: one `media.ack` per item, ever. */
+const acked = new Set<string>();
+
+/** The app's delivery id of a picked photo (or of what was made from it, carryAppDelivery), else undefined. */
+export const appDeliveryOf = (item: object | null | undefined): string | undefined => (item ? deliveries.get(item) : undefined);
+
+/** What is made from a delivered photo (the drawing tray's prepared copy) keeps its delivery id. */
+export const carryAppDelivery = (from: object | null | undefined, to: object | null | undefined): void => {
+  const id = appDeliveryOf(from);
+  if (id && to) deliveries.set(to, id);
+};
+
 /**
- * A picked photo from the app's reply (`{name, type, data: base64}`) as a File, or why the Studio does not take it. An
- * oversized photo is refused before it is decoded.
+ * The Studio has stored this photo (its upload answered with a path, or the server already held the same picture): tell
+ * a v2 app that offers `media.ack`, so it deletes its temporary copy (README § 3.4, EXPERIENCE.md § 6.7). Never before
+ * the store succeeds (callers ask only then), once per delivered item, and nothing for a photo that did not come from
+ * the app. True when an ack went out.
  */
-export const fileFromPick = (entry: unknown, index: number): File | PickRefusal => {
+export const ackAppMedia = (item: object | null | undefined): boolean => {
+  const id = appDeliveryOf(item);
+  const payload = mediaAckPayload(id);
+  if (!payload || acked.has(payload.mediaId) || !bridgeOffers('media.ack')) return false;
+  acked.add(payload.mediaId);
+  void bridgeRequest('media.ack', payload).then((reply) => {
+    if (reply.status === 'unavailable') giveUp('media.ack');
+  });
+  return true;
+};
+
+/**
+ * A picked photo from the app's reply (`{name, type, data: base64}`, and from a v2 app `id`) as a File, or why the Studio
+ * does not take it. An oversized photo is refused before it is decoded. `withId` (a v2 app): the delivery id is kept on
+ * the File for `media.ack`; a v1 reply's id is never read.
+ */
+export const fileFromPick = (entry: unknown, index: number, withId = false): File | PickRefusal => {
+  const file = readPick(entry, index);
+  const id = withId && typeof file !== 'string' ? mediaAckPayload((entry as Record<string, unknown>).id)?.mediaId : undefined;
+  if (id && typeof file !== 'string') deliveries.set(file, id);
+  return file;
+};
+
+const readPick = (entry: unknown, index: number): File | PickRefusal => {
   if (!entry || typeof entry !== 'object') return 'unreadable';
   const { name, type, data } = entry as Record<string, unknown>;
   if (typeof type !== 'string' || !PICK_TYPES.has(type) || typeof data !== 'string' || !data) return 'unreadable';
@@ -680,7 +731,7 @@ export type PickOutcome = { status: 'picked'; files: File[]; refused: PickRefusa
  * tap. `none`: nothing more happens; `picked`: the control adds `files` and says `pickRefusedLine(refused)` when there
  * is one; `fallback`: the control opens today's file picker (and does so from now on).
  */
-export const pickImagesFromApp = async (opts: { source: 'library' | 'camera'; max: number }): Promise<PickOutcome> => {
+export const pickImagesFromApp = async (opts: { source: 'library' | 'camera' | 'pending'; max: number }): Promise<PickOutcome> => {
   const max = Math.max(1, Math.min(20, Math.floor(opts.max)));
   const reply = await bridgeRequest('media.pick', { source: opts.source, max, accept: [...PICK_TYPES] });
   if (reply.status === 'cancelled' || reply.status === 'denied') return { status: 'none' };
@@ -690,14 +741,81 @@ export const pickImagesFromApp = async (opts: { source: 'library' | 'camera'; ma
   }
   const entries = Array.isArray(reply.data.files) ? reply.data.files.slice(0, max) : [];
   if (!entries.length) return { status: 'none' };
+  const withId = state.version === 2;
   const files: File[] = [];
   const refused: PickRefusal[] = [];
   entries.forEach((entry, index) => {
-    const read = fileFromPick(entry, index);
+    const read = fileFromPick(entry, index, withId);
     if (typeof read === 'string') refused.push(read);
     else files.push(read);
   });
   return { status: 'picked', files, refused };
+};
+
+// ── pendingMedia (v2): what the app still holds after a quiet reload ───────────────────────────────────────────
+
+/** Photos the app said it holds (hello's pendingMedia) less those handed over since; null until a v2 hello says so. */
+let pendingLeft: number | null = null;
+/** Not now: the offer stays hidden for the rest of this visit. */
+let pendingHidden = false;
+/** The one surface showing the offer (the composer or the drawing tray, whichever claimed it first). */
+let pendingOwner: object | null = null;
+
+/**
+ * How many held photos the studio may offer now (0: none). Only with a v2 hello that reported some and offers
+ * `media.pick`, until Not now or until they have all come. Sync, for a render.
+ */
+export const pendingMediaCount = (): number => {
+  if (pendingHidden || !bridgeOffers('media.pick') || state.version !== 2) return 0;
+  return Math.max(0, pendingLeft ?? state.pendingMedia ?? 0);
+};
+
+/** Surfaces waiting for the offer while another one shows it. */
+const pendingWaiters = new Set<() => void>();
+
+/**
+ * One surface at a time shows the offer: the first to claim it (false: another one has it; `onPendingMediaFree` says
+ * when it goes). `release` on unmount hands it on.
+ */
+export const claimPendingMedia = (owner: object): boolean => {
+  if (pendingOwner && pendingOwner !== owner) return false;
+  pendingOwner = owner;
+  return true;
+};
+export const releasePendingMedia = (owner: object): void => {
+  if (pendingOwner !== owner) return;
+  pendingOwner = null;
+  for (const wake of [...pendingWaiters]) wake();
+};
+export const onPendingMediaFree = (wake: () => void): (() => void) => {
+  pendingWaiters.add(wake);
+  return () => pendingWaiters.delete(wake);
+};
+
+/** Not now: hidden for the rest of this visit (the app keeps them; a later visit offers them again). */
+export const dismissPendingMedia = (): void => {
+  pendingHidden = true;
+  pendingChanged();
+};
+/** The offer's count or visibility changed: a new snapshot, so every surface reading it renders again. */
+const pendingChanged = (): void => {
+  state = { ...state };
+  emit();
+};
+
+/**
+ * Add: the held photos through the existing hand-back (`media.pick` with `source: "pending"`, no picker), at most `max`.
+ * What came is taken off the count (the rest stays offered); `none` (the app holds nothing now) or `fallback` (the app
+ * cannot) ends the offer for this visit.
+ */
+export const takePendingMedia = async (max: number): Promise<PickOutcome> => {
+  const count = pendingMediaCount();
+  if (!count) return { status: 'none' };
+  const outcome = await pickImagesFromApp({ source: 'pending', max: Math.min(count, max) });
+  if (outcome.status === 'picked') pendingLeft = Math.max(0, count - outcome.files.length - outcome.refused.length);
+  else pendingHidden = true;
+  pendingChanged();
+  return outcome;
 };
 
 // ── mic.request ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -715,6 +833,47 @@ export const requestMicFromApp = async (): Promise<'granted' | 'denied' | 'unkno
   if (reply.status === 'denied') return 'denied';
   if (reply.status === 'unavailable') giveUp('mic.request');
   return 'unknown';
+};
+
+// ── dictate (v2) ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Where the studio's dictation comes from here (EXPERIENCE.md § 6.6):
+ * - `page`: the studio's own (on-device Whisper or browser dictation): outside the app, with a v1 app, or a v2 app whose
+ *   context does not say `dictation: "native"`. Exactly as before (IOS-1's `mic.request` inside a v1 app).
+ * - `app`: a v2 app that says `native` and offers `dictate`: the mic asks the app (Apple's on-device recognition).
+ * - `keyboard`: the app says `native` but cannot take dictation now (`dictate` not offered, or given up): the keyboard,
+ *   with one line where the mic is; never the page's engines inside such an app.
+ * - null: inside the app before its hello has answered.
+ */
+export type AppDictationWay = 'page' | 'app' | 'keyboard';
+export const appDictationWay = (): AppDictationWay | null => {
+  const now = appBridgeState();
+  if (!now.inApp) return 'page';
+  if (!now.ready) return null;
+  if (now.version !== 2 || now.context?.dictation !== 'native') return 'page';
+  return now.actions.has('dictate') ? 'app' : 'keyboard';
+};
+
+/** `text`: the words heard. `empty`: it heard nothing. `cancelled`: the person stopped it. */
+export type DictateOutcome = { status: 'text'; text: string } | { status: 'empty' } | { status: 'cancelled' } | { status: 'denied' } | { status: 'unavailable' };
+
+/**
+ * One take of the app's dictation (`dictate`), for a mic tap when appDictationWay() is `app`. `unavailable` (or no
+ * answer within the deadline) gives the action up for the visit, so the next tap reads `keyboard`. `lang` only when the
+ * studio knows the language the person speaks (it is left out otherwise; the app follows the device).
+ */
+export const dictateFromApp = async (lang?: string): Promise<DictateOutcome> => {
+  if (!bridgeOffers('dictate')) return { status: 'unavailable' };
+  const reply = await bridgeRequest('dictate', dictatePayload(lang));
+  if (reply.status === 'success') {
+    const text = parseDictation(reply.data);
+    return text ? { status: 'text', text } : { status: 'empty' };
+  }
+  if (reply.status === 'cancelled') return { status: 'cancelled' };
+  if (reply.status === 'denied') return { status: 'denied' };
+  giveUp('dictate');
+  return { status: 'unavailable' };
 };
 
 // ── haptics.play ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -756,5 +915,10 @@ export const resetAppBridgeForTests = (): void => {
   if (navRecheck) clearTimeout(navRecheck);
   navRecheck = null;
   leavingToApp = false;
+  pendingLeft = null;
+  pendingHidden = false;
+  pendingOwner = null;
+  pendingWaiters.clear();
+  acked.clear();
   resetStudioBackForTests();
 };

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Check, X, Loader2, ChevronDown, ShieldCheck, Globe, CircleAlert, ArrowUp } from 'lucide-react';
+import { useAppDictation } from '../../hooks/appDictation';
 import {
   useDictation,
   voiceInputSupported,
@@ -39,6 +40,11 @@ import { columnBounds, placeVoiceBox, placeVoiceBoxClearOf, visibleBoundsOf } fr
 // clamped inside what the person can see — never off screen (dictationPlacement.ts). A caller whose mic sits
 // under its text box (Comic Studio) names that box (`stackAboveRef`), and the boxes open above it, so the words
 // and the caret stay in view during a take. The boxes come after the mic in the DOM, so Tab reaches them next.
+//
+// Inside the DreamStream iOS app that takes dictation itself (bridge v2, `app.context.dictation` "native"), the mic
+// asks the app: its settings caret (how it listens, the model's size) is gone, the bar only says it is listening with
+// Discard (the app shows its own controls and hands the words back), and a "no" or "not now" is one line with Type
+// instead. Everywhere else nothing changes.
 
 interface DictationButtonProps {
   disabled?: boolean;
@@ -275,6 +281,10 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   // says expanded/collapsed and which element it controls, never aria-haspopup (that announces a menu).
   const menuId = useId();
   const detailsId = useId();
+  // The app takes dictation itself ('app'), or says it cannot now ('keyboard'): the page's own engine choice is not
+  // offered (browser dictation could send the voice off the device).
+  const way = useAppDictation();
+  const appOwns = way === 'app' || way === 'keyboard';
   const { status, level, elapsed, errorInfo, download, openingMic, settings, setSettings, liveEngine, start, stop, cancel, dismissError } = useDictation({
     onPartial: (text) => {
       if (showHeard) setHeard(text);
@@ -327,6 +337,11 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [status, stop]);
 
+  // The settings close if the app takes over dictation while they are open (a fresh context from the app).
+  useEffect(() => {
+    if (appOwns) setMenuOpen(false);
+  }, [appOwns]);
+
   useEffect(() => {
     if (status === 'starting') setHeard('');
     if (status !== 'error') setDetailsOpen(false);
@@ -344,13 +359,15 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   busyRef.current = busy;
   const disabledRef = useRef(!!disabled);
   disabledRef.current = !!disabled;
+  const appOwnsRef = useRef(appOwns);
+  appOwnsRef.current = appOwns;
   // A layout effect: the control is there as soon as the mic is on the page, also inside a flushSync that mounts it in
   // the same gesture that wants to start a take (the phone's Director Dock opens its sheet and starts the mic in one go).
   useLayoutEffect(() => {
     if (!controlRef) return;
     controlRef.current = {
       start: () => {
-        if (busyRef.current || disabledRef.current || !voiceInputSupported()) return false;
+        if (busyRef.current || disabledRef.current || !(voiceInputSupported() || appOwnsRef.current)) return false;
         startTakeRef.current();
         // Keyboard and screen-reader focus lands on the take's own control (it reads "Finish dictation" while
         // listening), never on the page body when the control that asked (the "Tap to talk" sheet, the phone's
@@ -364,7 +381,7 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
     };
   }, [controlRef]);
 
-  if (!voiceInputSupported()) return null;
+  if (!voiceInputSupported() && !appOwns) return null;
 
   const onErrorAction = () => {
     if (!errorInfo) return;
@@ -377,19 +394,32 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   };
 
   const onDevice = (liveEngine ?? settings.engine) === 'whisper';
+  // The app's take: it records with its own controls, so the bar has no timer, level or Done here.
+  const appTake = liveEngine === 'app';
   // Done sends only for browser dictation the caller will send (never the private model): then it says Send.
   const doneSends = sendsOnDone && liveEngine === 'browser-cloud';
-  const micLabel = status === 'starting' ? 'Cancel voice dictation' : busy ? (doneSends ? 'Finish and send' : 'Finish dictation') : 'Start voice dictation';
-  const micTitle =
-    status === 'starting'
+  const micLabel = appTake
+    ? 'Listening in the app'
+    : status === 'starting'
+      ? 'Cancel voice dictation'
+      : busy
+        ? doneSends
+          ? 'Finish and send'
+          : 'Finish dictation'
+        : 'Start voice dictation';
+  const micTitle = appTake
+    ? 'Listening · finish in the app'
+    : status === 'starting'
       ? 'Cancel'
       : busy
         ? doneSends
           ? 'Send the message'
           : 'Finish and add the words'
-        : settings.engine === 'webspeech'
-          ? 'Voice typing · browser dictation, online'
-          : 'Voice typing · private, on this device';
+        : appOwns
+          ? 'Voice typing · on this device'
+          : settings.engine === 'webspeech'
+            ? 'Voice typing · browser dictation, online'
+            : 'Voice typing · private, on this device';
   const tone = errorInfo?.tone ?? 'error';
   // The caret stretches to the mic's height (items-stretch), so a large mic needs nothing more on it.
   const large = size === 'large';
@@ -403,6 +433,7 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
           ref={micRef}
           type="button"
           onClick={() => {
+            if (appTake) return; // the app's take ends in the app (Discard in the bar drops it here)
             if (busy) stop(); // Done while listening; while preparing this cancels, so the mic never opens later
             else startTake();
           }}
@@ -415,6 +446,7 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
         >
           <Mic className={large ? 'h-6 w-6' : 'h-4 w-4'} aria-hidden />
         </button>
+        {!appOwns && (
         <button
           ref={caretRef}
           type="button"
@@ -429,10 +461,11 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
         >
           <ChevronDown className="h-3 w-3" aria-hidden />
         </button>
+        )}
       </div>
 
       {/* Engine / model settings */}
-      {menuOpen && (
+      {menuOpen && !appOwns && (
         <div
           ref={menuRef}
           id={menuId}
@@ -508,6 +541,18 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
                 <span className="flex-1 truncate text-[12px] font-medium text-[var(--ds-ink)]">Writing down what you said…</span>
                 {/* Drops the words when this step finishes (the mic is already off). */}
                 <button type="button" onClick={cancel} className={`${RECORD_BTN} ${MUTED} hover:bg-[var(--ds-hover)]`} title="Discard what you said" aria-label="Discard what you said">
+                  <X className="h-4 w-4" aria-hidden />
+                </button>
+              </>
+            ) : appTake ? (
+              <>
+                <span className={`flex shrink-0 items-center gap-1.5 text-[12px] font-semibold ${STATUS_INK.active}`}>
+                  <LiveDot className="h-2 w-2" />
+                  Listening
+                </span>
+                <span className={`min-w-0 flex-1 truncate text-[11px] ${MUTED}`}>on this device</span>
+                {/* Drops the words when the app hands them back (the app ends its own take). */}
+                <button type="button" onClick={cancel} className={`${RECORD_BTN} ${MUTED} hover:bg-[var(--ds-hover)]`} title="Discard what you say" aria-label="Discard recording">
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </>
