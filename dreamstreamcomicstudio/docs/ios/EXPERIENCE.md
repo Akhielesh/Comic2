@@ -1749,7 +1749,7 @@ Same envelope as v1: each request has an ID and completes once with `success`, `
 | `nav.account` | web → app | `{}` | A link to Sign out, account settings or Delete inside the studio opens the native Account sheet |
 | `auth.required` | web → app | `{ path }` | The studio has no session (or a handoff failed): the native sign-in sheet, then a fresh `auth.handoff` for that path |
 | `dictate` | web → app | `{ lang? }`; answers `{ text }` | Dictation by Apple's on-device speech recognition (§ 6.6) |
-| `media.ack` | web → app | `{ id }` after the web has stored what `media.pick` delivered | The app deletes its temporary copy (§ 6.7) |
+| `media.ack` | web → app | `{ mediaId }` (the `id` the app put on the delivered file; the envelope's own `id` is the request's) after the web has stored what `media.pick` delivered, or no longer needs it | The app deletes its temporary copy (§ 6.7) |
 | `bridge.hello` (extended) | app → web | adds `{ pendingMedia: n }` | After a quiet reload, the studio offers "Add the 12 pages you scanned?" (§ 6.7) |
 | `notify.ask` | web → app | `{ reason: "approved_run" }`, after the first successful Approve | The native soft ask (§ 7.5); the app answers `success` / `cancelled` / `unavailable` (already answered) |
 | `run.state` | web → app | `{ comicId, runId, kind: "pages" \| "cover" \| "table_read" \| "translate", state: "started" \| "progress" \| "settled", done, total, needsYou }` | The run accessory (§ 2.5) and, in M3, starting a Live Activity on `started` while the app is visible (§ 7.6) |
