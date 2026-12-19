@@ -268,14 +268,37 @@ the rest of the page and the web fallback takes over. Outside the app nothing is
 | `notify.ask` | `reason: "approved_run"` | nothing (`cancelled`: declined; `unavailable`: already answered) | 10 min | nothing asked |
 | `run.state` | `comicId` (uuid), `runId`, `kind` (`pages` \| `cover` \| `table_read` \| `translate`), `state` (`started` \| `progress` \| `settled`), `done`, `total` (whole, `done` ≤ `total`), `needsYou` | nothing | 3 s | none needed (a note) |
 | `reader.open` | `comicId`, `mode` (`read` \| `tableRead`), `page?` (the `?p=` locator), `lang?` | nothing, once the reader is on screen | 10 s | the web's own reader |
-| `dictate` | `lang?` (BCP 47) | `text` (trimmed, at most 4000 characters) | 5 min | the studio's own dictation |
-| `media.ack` | `id` (the delivery the studio stored) | nothing | 3 s | none needed (the app clears it after 24 h) |
+| `dictate` | `lang?` (BCP 47; left out today) | `text` (trimmed, at most 4000 characters) | 5 min | with `dictation: "native"`: the keyboard and one line; otherwise the studio's own dictation |
+| `media.ack` | `mediaId` (the `id` the app put on the delivered file) | nothing | 3 s | none needed (the app clears it after 24 h) |
 
 The v2 fields the page reads, each as absent (null or false) when missing or malformed: `bridge.hello` `pendingMedia`
 (a whole number, held at 100); `app.context` `storefront` (three capital letters, `USA`, or null), `canBuyLink`
 (boolean), `textScale` (a number, held between 0.8 and 3.2), `embedded` (true only when said), `dictation` (`native` or
 `keyboard`). `surface` and `buyOnWeb` are read as in v1. Which control uses which message is the web's concern; the
 messages and their payloads do not change without an entry in COORDINATION.md.
+
+**Dictation, photos and pending photos (v2).**
+
+- `dictate`: sent from a mic tap (the composer's, the Director Dock's press-and-hold, every studio mic) only when the
+  hello was v2, offered `dictate`, and `app.context` says `dictation: "native"`. No `lang` is sent (the studio does not
+  know the language the person speaks). `success` puts the words at the caret and never sends them; an empty `text` is
+  "heard nothing"; `cancelled` is quiet; `denied` shows one line (allow the microphone and speech recognition in
+  Settings, or type) and asks again on the next tap; `unavailable` shows "Dictation isn't available here; you can type
+  instead." and stops asking for the page. With `native`, the page never falls back to browser speech or its own model,
+  and hides that choice. With `keyboard`, nothing said, a v1 app or outside the app, the studio's own dictation stays
+  (IOS-1's `mic.request` with a v1 app).
+- `media.pick` replies from a v2 app may carry `id` on each file (`[A-Za-z0-9._:-]{1,128}`); a v1 reply's `id` is not
+  read. Once the studio has stored a delivered photo (its upload answered a path, or the server already held the same
+  picture), it sends `media.ack {mediaId}` with that `id`, once per item, never for a failed, refused, removed or inline
+  photo. The field is `mediaId` because every request's envelope already carries `id` (the request's own).
+- `pendingMedia: n` in a v2 hello, with `media.pick` offered: the studio offers the held items once, in one row, where
+  photos come in (the message box or New comic's drawing tray, whichever is on screen first): "Add the 12 photos you
+  picked?" (one: "Add the photo you picked?"; young creators: "Add your 12 pictures?"; the tray: "Add your 12
+  drawings?") with **Add** and **Not now**. Add sends `media.pick {source: "pending", max, accept}` (`max` is the room
+  that place has, at most 20): return the held items without a picker, each with its `id`, as for any pick. The rest
+  stays offered while there is room. `cancelled`, `denied` or no files ends the offer for the visit; `unavailable` ends
+  it with "Those photos couldn’t come across. Add them again." and the file picker from then on. Not now hides it for
+  the visit. Nothing is uploaded without Add.
 
 **App → web.** On a Studio page inside the app (never on `/c/` or `/share/`, never outside the app) the page defines a
 frozen `window.dsStudio = {version: 2, back(), receive(message)}` once it starts. Both are called with
@@ -324,6 +347,28 @@ the web's My comics behind it. A second tap while it is out does nothing. The an
 | `unavailable`, or no answer in 3 s | leaves for My comics as with v1, and stops asking for the rest of the page |
 
 On an inner route the Back goes there as today.
+
+### 3.5 Studio paths (web built in IOS-2)
+
+The app opens the studio by loading one of these addresses on the comics origin (they are plain URLs and work on the
+web too). Anything unknown or malformed is dropped and the plain studio (or the plain New comic) opens; nothing in a
+path spends, publishes, shares or sends. Signed out, the app's `auth.handoff` returns to the hand-off's own allowlisted
+page (§ 2, unchanged); the path's New comic parts and its task wait in that tab (sessionStorage, 30 minutes) and are
+applied once signed in.
+
+| Path | Opens |
+| --- | --- |
+| `/?view=dashboard&look=<Original slug>` | New comic in that Studio Original's look (its look comes with the comic while the idea keeps its Art direction line) |
+| `/?view=dashboard&design=<Original slug>` | New comic with that Original's page design |
+| `/?view=dashboard&preset=<style preset id>` | New comic with the preset's Art direction line (`noir-ink`, `ligne-claire`, …) |
+| `/?view=dashboard&starter=<id>` | New comic filled with a story starter's words: `last-tram`, `hello-europa`, `a-small-giant`, `smallest-rescuer`, `paper-boat`, `robot-friend` |
+| `/?view=dashboard#idea=<text>` | New comic filled with the text (URL-encoded, at most 4000 characters), as Chat's Make this a comic does. Only in the fragment, so it never reaches a server; read once and taken out of the address |
+| `/?view=studio&id=<id>&task=<task>` | The comic on that step: `conversation` (the newest message, where an approval waits), `pages`, `cast`, `style`, `story`, `languages`, `read`, `share` (the Share sheet; nothing is shared), `bench` (a handmade book's Book bench), `premiere` |
+| `/?view=studio&id=<id>&task=premiere` | A finished comic's "Your comic is ready": played for the first time, or again (nothing written) for one that premiered before; the plain studio for a comic still being drawn |
+
+The New comic parts combine (`?view=dashboard&starter=paper-boat&preset=noir-ink#idea=…`): the idea, then the
+starter's words, then the preset's line, with words already in New comic kept under them. The words wait for the
+person's own Draft it for me, Work step by step or Make my comic.
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 

@@ -202,7 +202,54 @@ panel's All comics) sends `nav.leave` with a v2 app at the studio's root. `succe
 no answer in 3 s: it leaves for My comics and stops asking. With a v1 app, outside the app or on an inner route it does
 what it always did, in the tap.
 
-## 7. Tests
+## 7. Dictation and photos with a v2 app (ios2-media)
+
+**Dictation.** `appDictationWay()` (services/appBridge.ts, read through `hooks/appDictation.ts`) says where a take comes
+from: `page` (outside the app, a v1 app, a v2 app whose context does not say `dictation: "native"`), `app` (native and
+`dictate` offered) or `keyboard` (native, but `dictate` is not offered or was given up). `useDictation` runs an `app`
+take for every studio mic (the composer, the Director Dock's press-and-hold through the sheet's mic, Simple start, the
+Book card, the pin composer, the assistant): it sends `dictate {}` and the words come back once as a finished take
+(`end: 'user'`, engine `app`), so callers put them at the caret and `voiceAutoSend` never sends them. The bar says
+"Listening · on this device" with Discard (a late answer is dropped); the app owns its own controls, so Done, Escape and
+a hidden page never end the take here. `denied` shows "To talk, allow the microphone and speech recognition for
+DreamStream in Settings, or type instead." and asks again next time; `unavailable` (or no answer in 5 min) shows
+"Dictation isn't available here; you can type instead." and stops asking; `cancelled` is quiet; an empty answer is
+"Didn't catch anything that time." With `app` or `keyboard` the settings caret (private model, browser dictation) and
+Comic Studio's "Send when I tap Done" are hidden, and neither page engine ever runs. Before the hello has answered, the
+tap waits for it (the private model's audio context is still made in the tap). No `lang` is sent.
+
+**Photos the app hands over.** A v2 `media.pick` reply's `files[].id` rides on the File (`appDeliveryOf`, carried to
+the drawing tray's prepared copy with `carryAppDelivery`). `ackAppMedia` sends `media.ack {mediaId}` once per id, only
+when offered: the message box acks when an inbox upload answers a path (stored, or the server's exact duplicate) or
+reuses a copy already in the inbox; Make my comic acks each drawing its upload stored. A failed, refused, removed or
+inline photo is never acknowledged.
+
+**Pending photos.** With a v2 hello's `pendingMedia` and `media.pick` offered, `PendingMediaRow`
+(components/comicstudio/media) shows one row in the message box (above the box) or the drawing tray, whichever mounts
+first (one at a time; the next takes over when it goes): "Add the 12 photos you picked?" / "Add the photo you
+picked?", young creators "Add your 12 pictures?", the tray "Add your 12 drawings?", with Add and Not now (44 px on
+touch). Add sends `media.pick {source: "pending"}` for as many as the place has room for; they go the way picked photos
+go (refused ones named); the rest stays offered while there is room. `cancelled`/`denied`/nothing held ends it,
+`unavailable` ends it with "Those photos couldn’t come across. Add them again.", Not now hides it for the visit. The
+hello does not say what the items are, and today they come from the photo picker and the camera, so the row says
+photos (drawings in the tray).
+
+## 8. Studio paths (ios2-media)
+
+`services/studioPaths.ts` (small, App's first load) reads the address once: `/?view=dashboard` with `preset=`,
+`starter=` or `#idea=` (beside the existing `look=` and `design=`), and `/?view=studio&id=…&task=…` (the existing
+tasks and `premiere`). The one-time parts leave the address at once (`withoutSeeds`). Signed out, the New comic parts
+and the task wait in this tab (`ds.studioPath`, 30 minutes; a Library pick through `rememberOriginalLook`) and are
+applied once signed in: the iOS hand-off returns to its own allowlisted page, unchanged. Signed in, App loads
+`services/studioPathSeed.ts` (the starters' words and the presets, never in the first load), and New comic opens with
+the words (`ProjectDashboard`'s `initialIdea`: the path's words first, words already there kept under them, a look's
+lines then replacing theirs). A held task opens when that comic does (`requestTaskTarget`). `task=premiere` plays "Your
+comic is ready" on a finished comic that never premiered (the board's premiere host), shows it again for one that
+did (`open_reader {premiereAgain}`, the Read tab's Replay, nothing written), and opens the plain studio otherwise
+(`premiereTaskOf`). Nothing in a path spends, publishes, shares or sends; the paths and their parameters are in README
+§ 3.5.
+
+## 9. Tests
 
 `services/appBridge.test.ts` (inert outside the app, envelope, resolve-once, timeouts cleared, hello once, context,
 public pages never asking, the hand-off's nonce, loop guard, sign-out hold and URL checks, refused photos, each action's
@@ -219,4 +266,11 @@ with each kind of app and each answer, `leaveStudio`), `services/studioBack.test
 then route, the composer focused, nothing mounted, a stale route, each overlay primitive, a sheet that cannot be
 dismissed, the studio's named surfaces, `nav.state` to v1 and v2 apps) and `services/studioBack.surfaces.test.tsx` (the
 pin card keeping its words, the pose sheet over the Panel sheet, the sketch pad over the page editor, and the reader's
-settings, shortcuts, language list and ⋯ menu each closing before the reader).
+settings, shortcuts, language list and ⋯ menu each closing before the reader). ios2-media:
+`services/appBridge.media.test.ts` (where dictation comes from for each app, `dictate`'s answers, ids and `media.ack`
+with v1/v2/no app, pending photos), `hooks/useDictation.app.test.ts` (the words wait and never send, the hello not yet
+answered, denied, unavailable, cancelled and a late answer, Done and Escape, keyboard, v1 and `keyboard` keep the
+page's engines), `components/comicstudio/media/PendingMediaRow.test.tsx` (1 and 12, young and tray words, Add, room,
+Not now, one place at a time, v1 and no app), the ack cases in `StudioComposer.test.tsx` and `uploadDrawings.test.ts`,
+and `services/studioPaths.test.ts` (every path and malformed ones, the hold across sign-in, New comic's words, the
+premiere task).
