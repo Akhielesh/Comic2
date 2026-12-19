@@ -16,6 +16,7 @@ import {
   openAppAccount,
   requireSignInFromApp,
   resetAppBridgeForTests,
+  signInFormNow,
   signInFromApp,
   startAppBridge,
   useAppOwnsAccount,
@@ -153,15 +154,18 @@ describe('no browser feel', () => {
     expect(Array.from(document.head.children).filter((el) => el.id === 'ds-app-chrome')).toHaveLength(1);
   });
 
-  it('never in a browser, and never on a public comic or a shared link inside the app', async () => {
+  it('never in a browser, and never on a public comic or a shared link inside the app (nor the app’s text size)', async () => {
     await startAppBridge();
     expect(root().hasAttribute(APP_CHROME_ATTR)).toBe(false);
-    app(2, []);
+    const { sent } = app(2, ['app.context'], { textScale: 1.4 });
     for (const path of ['/c/AbCdEfGhIjKlMnOpQ', '/share/abc']) {
       window.history.replaceState(null, '', path);
       await startAppBridge();
       expect(root().hasAttribute(APP_CHROME_ATTR), path).toBe(false);
+      expect(scale(), path).toBe('');
     }
+    // Those pages never even say hello, so no context (and no size) ever reaches them.
+    expect(sent).toHaveLength(0);
     expect(Array.from(document.head.children).some((el) => el.id === 'ds-app-chrome')).toBe(false);
   });
 });
@@ -286,6 +290,32 @@ describe('signing in natively instead of the studio’s form (embedded + auth.re
     });
     await expect(requireSignInFromApp({ location, navigate })).resolves.toBe('form');
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('whether the sign-in page shows at once (signInFormNow): not before hello or while the app is asked', async () => {
+    // A v2 app that hosts the studio: not before hello has answered, not while auth.required is out, then (asked) yes.
+    let answer: (status: string) => void = () => undefined;
+    app(2, ['app.context', 'auth.required', 'auth.handoff'], { embedded: true }, {
+      'auth.required': (m) => new Promise((resolve) => (answer = (status) => resolve({ v: 1, id: m.id, status })))
+    });
+    expect(signInFormNow()).toBe(false);
+    await startAppBridge();
+    expect(signInFormNow()).toBe(false);
+    const asked = requireSignInFromApp({ location });
+    await vi.waitFor(() => expect(appSignInPending()).toBe(true));
+    expect(signInFormNow()).toBe(false);
+    answer('cancelled');
+    await expect(asked).resolves.toBe('form');
+    expect(signInFormNow()).toBe(true);
+    // A v1 app that has answered, and a web view signed out on purpose: at once.
+    resetAppBridgeForTests();
+    app(1, ['app.context', 'auth.handoff']);
+    await startAppBridge();
+    expect(signInFormNow()).toBe(true);
+    resetAppBridgeForTests();
+    window.localStorage.setItem(APP_SIGNED_OUT_KEY, '1');
+    app(2, ['app.context', 'auth.required'], { embedded: true });
+    expect(signInFormNow()).toBe(true);
   });
 
   it('a v1 app, a v2 app that is not embedded or does not offer it, and the browser: the form at once, nothing sent', async () => {

@@ -92,6 +92,23 @@ const settle = async () => {
 
 const SLOW = { timeout: 15_000 };
 
+/**
+ * Whether the text is ever put on the page from now on, a loader that shows for a single frame included (the added
+ * nodes are read from the mutation records, so one already taken away again still counts). Returns the reader.
+ */
+const watchFor = (text: string): (() => boolean) => {
+  let seen = false;
+  const observer = new MutationObserver((records) => {
+    for (const record of records) record.addedNodes.forEach((node) => (seen ||= !!node.textContent?.includes(text)));
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    for (const record of observer.takeRecords()) record.addedNodes.forEach((node) => (seen ||= !!node.textContent?.includes(text)));
+    observer.disconnect();
+    return seen;
+  };
+};
+
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));
   sent.length = 0;
@@ -112,33 +129,22 @@ afterEach(() => {
 });
 
 describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 30_000 }, () => {
-  it('a page that starts signed out asks the app once, saying so while it asks', async () => {
-    auth.user = null;
-    render(<App />);
-    await waitFor(() => expect(handoffs()).toHaveLength(1), SLOW);
-    expect(handoffs()[0]).toMatchObject({ v: 1, path: '/' });
-    expect(screen.getByText('Signing you in…')).toBeInTheDocument();
-    // The app says no: the Studio's own sign-in, and no second ask.
-    await act(async () => {
-      refuseHandoff();
-    });
-    await waitFor(() => expect(screen.queryByText('Signing you in…')).toBeNull());
-    await settle();
-    expect(handoffs()).toHaveLength(1);
-  });
-
+  // First in the file: the in-app sign-in code (a lazy chunk) has not loaded yet on this page, as after a real sign-out.
   it('Sign out in the web Studio stays signed out: no hand-off on this page or the next, until someone signs in here', async () => {
     auth.user = USER;
     window.history.replaceState({}, '', '/?view=dashboard');
     const page = render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Account and settings' }, SLOW));
     const dialog = await screen.findByRole('dialog', { name: 'Account and settings' });
+    const signingIn = watchFor('Signing you in…');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(localStorage.getItem(APP_SIGNED_OUT_KEY)).toBe('1'));
     await settle();
     expect(handoffs()).toHaveLength(0);
-    expect(screen.queryByText('Signing you in…')).toBeNull();
+    // The sign-in page at once: never "Signing you in…", not even while the in-app sign-in code loads.
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).not.toBeNull());
+    expect(signingIn()).toBe(false);
     page.unmount();
 
     // The next page in this web view (the app reopened it): still signed out, still no hand-off, no stamp spent.
@@ -155,6 +161,24 @@ describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 
     auth.user = USER;
     next.rerender(<App />);
     await waitFor(() => expect(localStorage.getItem(APP_SIGNED_OUT_KEY)).toBeNull());
+  });
+
+  it('a page that starts signed out asks the app once, saying so while it asks', async () => {
+    auth.user = null;
+    render(<App />);
+    await waitFor(() => expect(handoffs()).toHaveLength(1), SLOW);
+    expect(handoffs()[0]).toMatchObject({ v: 1, path: '/' });
+    expect(screen.getByText('Signing you in…')).toBeInTheDocument();
+    // The app says no: the Studio's own sign-in at once (a v1 app is never asked anything else), and no second ask.
+    const askedAgain = watchFor('Signing you in…');
+    await act(async () => {
+      refuseHandoff();
+    });
+    await waitFor(() => expect(screen.queryByText('Signing you in…')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).not.toBeNull());
+    expect(askedAgain()).toBe(false);
+    await settle();
+    expect(handoffs()).toHaveLength(1);
   });
 
   it('a session that ends on a page that was signed in never asks the app to sign it straight back in', async () => {

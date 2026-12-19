@@ -118,6 +118,9 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
     if (inAppWebView()) noteAppSignOut();
   };
 
+  // While the app's Account sheet is being opened nothing signs out yet, so the button says what is happening.
+  const leaving = appAccount ? 'Opening your account…' : 'Signing out…';
+
   return (
     // Controlled and never closed from inside: Esc, the scrim and the back gesture leave the choice on screen.
     <Dialog open onOpenChange={() => undefined}>
@@ -142,7 +145,7 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
           {scheduled ? (
             <>
               <Button variant="outline" onClick={() => void leave()} disabled={busy !== null}>
-                {busy === 'leave' ? 'Signing out…' : 'Continue deleting'}
+                {busy === 'leave' ? leaving : 'Continue deleting'}
               </Button>
               <Button onClick={() => void keep()} disabled={busy !== null} autoFocus>
                 {busy === 'keep' ? 'Keeping your account…' : 'Keep my account'}
@@ -150,7 +153,7 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
             </>
           ) : (
             <Button onClick={() => void leave()} disabled={busy !== null} autoFocus>
-              {busy === 'leave' ? 'Signing out…' : 'Sign out'}
+              {busy === 'leave' ? leaving : 'Sign out'}
             </Button>
           )}
         </DialogFooter>

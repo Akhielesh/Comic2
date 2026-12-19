@@ -19,8 +19,7 @@ type Bridge = Awaited<ReturnType<typeof loadAppBridge>>;
 export const signInGateStart = (bridge: Bridge | null, inApp: boolean = inAppWebView()): 'form' | 'asking' => {
   if (!inApp || signedOutInApp()) return 'form';
   if (!bridge) return 'asking';
-  if (bridge.appSignInPending()) return 'asking';
-  return bridge.appBridgeState().ready && !bridge.appSignsIn() ? 'form' : 'asking';
+  return bridge.signInFormNow() ? 'form' : 'asking';
 };
 
 export interface AppSignInGateProps {

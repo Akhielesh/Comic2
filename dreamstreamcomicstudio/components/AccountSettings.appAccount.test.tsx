@@ -55,6 +55,8 @@ vi.mock('./admin/AdminConsole', () => ({ AdminConsole: () => null }));
 vi.mock('./ApiConfiguration', () => ({ ApiConfiguration: () => null }));
 vi.mock('./account/StudiosAccess', () => ({ StudiosAccess: () => null }));
 vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => null }));
+// The server can delete accounts, so Delete my account shows wherever Profile is allowed to hold it.
+vi.mock('../services/accountDeletion', () => ({ fetchDeletionStatus: vi.fn(async () => ({ available: true, status: 'active' })) }));
 
 const { AccountSettings } = await import('./AccountSettings');
 
@@ -140,6 +142,55 @@ describe('Settings in an app that owns the account', () => {
     expect(names).not.toContain('Account');
   });
 
+  it('adding a date of birth (App opens Profile for it): Profile shows, with its reason, but never Delete or Sign out', async () => {
+    installApp(2, { embedded: true });
+    await act(async () => {
+      await startAppBridge();
+    });
+    render(<AccountSettings onClose={() => undefined} initialTab="profile" requireDobCompletion />);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Profile' })).toBeInTheDocument());
+    expect(screen.getByText(/Please add your date of birth/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Date of Birth/)).toBeInTheDocument();
+    const names = navNames();
+    for (const kept of ['Account', 'Profile', 'Preferences']) expect(names, kept).toContain(kept);
+    for (const gone of ['Security', 'Sign Out']) expect(names, gone).not.toContain(gone);
+    // Give the deletion check its turn: Delete my account still lives in the app's sheet.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByText(/Delete my account/i)).toBeNull();
+  });
+
+  it('once the date is saved (the requirement goes), Profile stays for the rest of the visit', async () => {
+    installApp(2, { embedded: true });
+    await act(async () => {
+      await startAppBridge();
+    });
+    const view = render(<AccountSettings onClose={() => undefined} initialTab="profile" requireDobCompletion />);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Profile' })).toBeInTheDocument());
+    view.rerender(<AccountSettings onClose={() => undefined} initialTab="profile" requireDobCompletion={false} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Profile' })).toBeInTheDocument();
+  });
+
+  it('a password recovery link opens Security with its new password form; Sign out stays in the app', async () => {
+    installApp(2, { embedded: true });
+    await act(async () => {
+      await startAppBridge();
+    });
+    const handled = vi.fn();
+    render(<AccountSettings onClose={() => undefined} initialTab="security" openPasswordReset onPasswordResetHandled={handled} />);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Security' })).toBeInTheDocument());
+    expect(handled).toHaveBeenCalled();
+    expect(screen.getByText(/Recovery link verified/)).toBeInTheDocument();
+    expect(screen.getByLabelText('New Password')).toBeInTheDocument();
+    // Signing this device out lives in the app's sheet; signing the others out stays.
+    expect(screen.queryByRole('button', { name: /Sign Out Everywhere/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Sign Out Other Devices/ })).toBeInTheDocument();
+    const names = navNames();
+    for (const kept of ['Account', 'Security']) expect(names, kept).toContain(kept);
+    for (const gone of ['Profile', 'Sign Out']) expect(names, gone).not.toContain(gone);
+  });
+
   it('a v1 app, a v2 app that is not embedded, and the browser see Settings as before', async () => {
     for (const setup of [() => installApp(1, { embedded: true }), () => installApp(2, { embedded: false }), () => undefined]) {
       resetAppBridgeForTests();
@@ -153,6 +204,7 @@ describe('Settings in an app that owns the account', () => {
       const names = navNames();
       for (const kept of ['Profile', 'Security', 'Sign Out']) expect(names, kept).toContain(kept);
       expect(names).not.toContain('Account');
+      expect(await screen.findByText('Delete my account')).toBeInTheDocument();
       view.unmount();
     }
     expect(sent.filter((m) => m.type === 'nav.account')).toHaveLength(0);

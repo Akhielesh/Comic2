@@ -712,6 +712,14 @@ export const appSignsIn = (bridge: AppBridgeState = appBridgeState()): boolean =
 export const appSignInPending = (): boolean => authRequiredFlight !== null;
 
 /**
+ * Whether the studio's sign-in page shows at once inside the app (sync, for the render that would show it): this web
+ * view was signed out on purpose (the sign-out hold), or hello has answered and the app will not be asked (a v1 app,
+ * no `embedded`, no `auth.required`, already asked on this page). False while an `auth.required` is out and before
+ * hello has answered: then the app may yet sign the person in.
+ */
+export const signInFormNow = (): boolean => signedOutInApp() || (!appSignInPending() && appBridgeState().ready && !appSignsIn());
+
+/**
  * Where the studio would show its sign-in page inside a v2 app that is `embedded`: send `auth.required { path }` (the
  * page the person was going to, the hand-off's allowlist) once per page. On `success` (the person signed in in the
  * app's own sheet) one fresh hand-off follows (signInFromApp, afterAppSignIn). `navigating`: on the way to the one-time

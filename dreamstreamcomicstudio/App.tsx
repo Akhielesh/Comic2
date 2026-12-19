@@ -221,6 +221,23 @@ export const AppLoader: React.FC<{ label?: string }> = ({ label }) => (
   </div>
 );
 
+// The sign-in page inside the iOS app. When the app will not be asked (signed out on purpose here, or a bridge that has
+// answered: a v1 app, no `embedded`, asked already) it shows at once, without waiting for the gate's chunk, so a v1 app
+// and a sign-out never see "Signing you in…". Otherwise the gate asks a v2 app that hosts the studio first, under that
+// loader. Decided once, when the page first shows, so the sign-in page never remounts under the person.
+const InAppSignIn: React.FC<{ bridge: Awaited<ReturnType<typeof loadAppBridge>> | null; children: React.ReactNode }> = ({ bridge, children }) => {
+  const [atOnce] = useState(() => signedOutInApp() || !!bridge?.signInFormNow());
+  if (atOnce) return <>{children}</>;
+  const signingIn = <AppLoader label="Signing you in…" />;
+  return (
+    <Suspense fallback={signingIn}>
+      <AppSignInGate bridge={bridge} loading={signingIn}>
+        {children}
+      </AppSignInGate>
+    </Suspense>
+  );
+};
+
 // A page that could not open (a private or missing comic, a broken editor link): the DS error state on
 // the canvas, the reason in plain words, Try again (a reload) and Dismiss (back to the app as it was).
 export const SystemErrorScreen: React.FC<{ message: string; onRetry: () => void; onDismiss: () => void }> = ({ message, onRetry, onDismiss }) => (
@@ -1604,16 +1621,9 @@ const App: React.FC = () => {
             />
             );
             // On the web the sign-in page, as always. Inside the app a v2 app that hosts the studio signs in natively
-            // first (auth.required, components/auth/AppSignInGate); a v1 app gets the page at once.
+            // first (auth.required, components/auth/AppSignInGate); a v1 app and a sign-out get the page at once.
             if (!inAppWebView()) return authPage;
-            const signingIn = <AppLoader label="Signing you in…" />;
-            return (
-              <Suspense fallback={signingIn}>
-                <AppSignInGate bridge={appBridgeRef.current} loading={signingIn}>
-                  {authPage}
-                </AppSignInGate>
-              </Suspense>
-            );
+            return <InAppSignIn bridge={appBridgeRef.current}>{authPage}</InAppSignIn>;
           })()}
 
           {effectiveView === 'auth-callback' && (

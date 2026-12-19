@@ -230,7 +230,14 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     // and Sign out live in the app's Account sheet: the section on screen is Preferences, and one Account row opens the
     // sheet (`nav.account`). If the app cannot, Profile opens here and every section comes back for the rest of the page.
     const appAccount = useAppOwnsAccount();
-    const shownTab: SettingsTab = appAccount && APP_ACCOUNT_TABS.has(activeTab) ? 'preferences' : activeTab;
+    // Two flows the app's sheet cannot finish keep their section here all the same, for the rest of this visit: adding a
+    // date of birth (App opens Profile for it; the sheet has none, and the young-creator protections need it) and a
+    // password recovery link (Security's new password form). Delete my account and Sign out stay in the app's sheet.
+    const [dobFlow, setDobFlow] = useState(requireDobCompletion);
+    if (requireDobCompletion && !dobFlow) setDobFlow(true);
+    const [recoveryFlow, setRecoveryFlow] = useState(openPasswordReset);
+    const keptHere = (tab: SettingsTab) => (tab === 'profile' && dobFlow) || (tab === 'security' && recoveryFlow);
+    const shownTab: SettingsTab = appAccount && APP_ACCOUNT_TABS.has(activeTab) && !keptHere(activeTab) ? 'preferences' : activeTab;
     const openAccount = () => {
         void openAppAccount().then((where) => {
             if (where === 'web') setActiveTab('profile');
@@ -302,6 +309,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
 
     useEffect(() => {
         if (!openPasswordReset) return;
+        setRecoveryFlow(true);
         setActiveTab('security');
         setSecurityMessage({ type: 'success', text: 'Recovery link verified. Set a new password below.' });
         onPasswordResetHandled?.();
@@ -800,8 +808,10 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                 <InviteFriends />
             </div>
 
-            {/* Last in the account section, away from anything that spends; shown once the server can delete accounts. */}
-            <DeleteAccountRow onDeleted={onSignedOut} />
+            {/* Last in the account section, away from anything that spends; shown once the server can delete accounts.
+                Inside an app that owns the account it lives in the app's Account sheet (Profile shows here only to add a
+                date of birth). */}
+            {!appAccount && <DeleteAccountRow onDeleted={onSignedOut} />}
         </div>
     );
 
@@ -1032,6 +1042,9 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                             </Button>
                         </div>
 
+                        {/* Signs this device out too: inside an app that owns the account, signing out lives in its Account
+                            sheet (Security shows here then only for a password recovery link). */}
+                        {!appAccount && (
                         <div className={cn('space-y-2 border bg-[var(--ds-canvas)] p-4', RADIUS_CONTROL, STATUS_EDGE.error)}>
                             <p className={cn('text-[length:var(--ds-text-base)] font-semibold', TONE_TEXT.danger)}>Sign out everywhere</p>
                             <p className={cn('text-[length:var(--ds-text-sm)]', MUTED)}>Invalidates ALL sessions including this one. You will be logged out now.</p>
@@ -1044,6 +1057,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                                 <LogOut size={16} /> <span className={WRAP_LABEL}>{sessionBusy ? 'Signing out…' : 'Sign Out Everywhere'}</span>
                             </Button>
                         </div>
+                        )}
                     </div>
                 </div>
             </div>
@@ -1122,8 +1136,8 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
         {
             label: 'Account',
             items: [
-                { id: 'profile', label: 'Profile', icon: <UserIcon size={17} />, show: !appAccount },
-                { id: 'security', label: 'Security', icon: <ShieldCheck size={17} />, show: !appAccount },
+                { id: 'profile', label: 'Profile', icon: <UserIcon size={17} />, show: !appAccount || keptHere('profile') },
+                { id: 'security', label: 'Security', icon: <ShieldCheck size={17} />, show: !appAccount || keptHere('security') },
                 { id: 'preferences', label: 'Preferences', icon: <Bell size={17} /> }
             ]
         },
