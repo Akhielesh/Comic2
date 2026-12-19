@@ -14,6 +14,8 @@ const PublicProfile = lazyImportWithRetry(() => import('./components/PublicProfi
 const AccountSettings = lazyImportWithRetry(() => import('./components/AccountSettings').then(module => ({ default: module.AccountSettings })));
 // Signing back in during a deletion's 30 days: the Keep my account / Continue deleting screen (loaded only when signed in).
 const AccountDeletionGate = lazyImportWithRetry(() => import('./components/account/AccountDeletionGate'));
+// Inside the iOS app only: the sign-in page asks a v2 app that hosts the studio to sign in natively first (auth.required).
+const AppSignInGate = lazyImportWithRetry(() => import('./components/auth/AppSignInGate'));
 const PrivacyPolicy = lazyImportWithRetry(() => import('./components/PrivacyPolicy').then(module => ({ default: module.PrivacyPolicy })));
 const TermsOfService = lazyImportWithRetry(() => import('./components/TermsOfService').then(module => ({ default: module.TermsOfService })));
 const SharedViewer = lazyImportWithRetry(() => import('./components/SharedViewer').then(module => ({ default: module.SharedViewer })));
@@ -61,6 +63,7 @@ import {
   type StudioDeepLinkView
 } from './services/studioDeepLink';
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
+import { forgetHeldStudioPath, holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
 import { useChatComicRequests } from './services/chatComicLink';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
@@ -219,6 +222,23 @@ export const AppLoader: React.FC<{ label?: string }> = ({ label }) => (
   </div>
 );
 
+// The sign-in page inside the iOS app. When the app will not be asked (signed out on purpose here, or a bridge that has
+// answered: a v1 app, no `embedded`, asked already) it shows at once, without waiting for the gate's chunk, so a v1 app
+// and a sign-out never see "Signing you in…". Otherwise the gate asks a v2 app that hosts the studio first, under that
+// loader. Decided once, when the page first shows, so the sign-in page never remounts under the person.
+const InAppSignIn: React.FC<{ bridge: Awaited<ReturnType<typeof loadAppBridge>> | null; children: React.ReactNode }> = ({ bridge, children }) => {
+  const [atOnce] = useState(() => signedOutInApp() || !!bridge?.signInFormNow());
+  if (atOnce) return <>{children}</>;
+  const signingIn = <AppLoader label="Signing you in…" />;
+  return (
+    <Suspense fallback={signingIn}>
+      <AppSignInGate bridge={bridge} loading={signingIn}>
+        {children}
+      </AppSignInGate>
+    </Suspense>
+  );
+};
+
 // A page that could not open (a private or missing comic, a broken editor link): the DS error state on
 // the canvas, the reason in plain words, Try again (a reload) and Dismiss (back to the app as it was).
 export const SystemErrorScreen: React.FC<{ message: string; onRetry: () => void; onDismiss: () => void }> = ({ message, onRetry, onDismiss }) => (
@@ -323,8 +343,12 @@ const App: React.FC = () => {
   const [libraryPicks, setLibraryPicks] = useState<LibraryPicks>(() => libraryPicksFrom(pendingOriginalPick()));
   const libraryPick = libraryPicks.pick;
   const [newComicRequested, setNewComicRequested] = useState(!!libraryPick);
+  // A Studio path's words for New comic (services/studioPaths.ts: an idea, a starter, a style preset's art direction),
+  // given to New comic with the request that opens it; they wait there for the person's own tap.
+  const [newComicIdea, setNewComicIdea] = useState<string | undefined>(undefined);
   const consumeNewComicRequest = useCallback(() => {
     setNewComicRequested(false);
+    setNewComicIdea(undefined);
     rememberOriginalLook();
     const url = new URL(window.location.href);
     if (url.pathname === '/' && (url.searchParams.has('look') || url.searchParams.has('design'))) {
@@ -349,6 +373,19 @@ const App: React.FC = () => {
     setFirstIdea((idea) => idea?.accountId === user?.id ? idea : null);
   }, [user?.id, authLoading]);
   const consumeFirstIdea = useCallback((id: string) => setFirstIdea((idea) => idea?.id === id ? null : idea), []);
+
+  // Studio paths (services/studioPaths.ts, docs/ios/README.md § 3.5): the address this page was opened at, read once. Its
+  // one-time parts (an idea, a starter, a preset) leave the address at once; signed out, the path waits in this tab for
+  // the sign-in (the iOS app's hand-off returns to an allowlisted page, so they ride in sessionStorage, never the
+  // hand-off), and it is applied once, signed in.
+  const [studioPath] = useState<StudioPath>(() =>
+    typeof window === 'undefined' ? { newComic: null, task: null } : parseStudioPath(window.location)
+  );
+  useEffect(() => {
+    const clean = withoutSeeds(window.location.href);
+    if (clean) window.history.replaceState(window.history.state, '', clean);
+  }, []);
+  const studioPathApplied = useRef(false);
 
   // Simple routing state. A /c/<slug> share link is decided before the first paint (no flash of the
   // home page under the reader's boot card).
@@ -501,9 +538,22 @@ const App: React.FC = () => {
   // pages in this web view do not ask either, until someone signs in here again. Outside the app: nothing.
   const [appSignIn, setAppSignIn] = useState<'idle' | 'asking'>('idle');
   const appSignInAsked = useRef(false);
+  // The bridge once it has loaded (inside the app only). App tells it about its own views for the app's Studio Back
+  // (bridge v2, services/studioBack.ts): an entry App pushed over another view can go back; App's own step still landing
+  // is busy.
+  const appBridgeRef = useRef<Awaited<ReturnType<typeof loadAppBridge>> | null>(null);
   useEffect(() => {
     if (!inAppWebView()) return;
-    void loadAppBridge().then((bridge) => bridge.startAppBridge()).catch(() => undefined);
+    void loadAppBridge()
+      .then((bridge) => {
+        appBridgeRef.current = bridge;
+        bridge.provideStudioHost({
+          canGoBack: () => !!appHistory && !!appHistory.navMetaOf(window.history.state).below,
+          busy: () => !!navRef.current.traversal
+        });
+        return bridge.startAppBridge();
+      })
+      .catch(() => undefined);
   }, []);
   useEffect(() => {
     if (authLoading || !inAppWebView()) return;
@@ -746,6 +796,8 @@ const App: React.FC = () => {
       layerMark: layerMarkRef.current,
       again: (again) => syncUrlRef.current(again)
     }, force);
+    // Inside a v2 app: the app's Back affordance follows the route (nav.state, sent only when it changed).
+    appBridgeRef.current?.notifyStudioNav();
   };
   useEffect(() => {
     syncUrlRef.current();
@@ -1062,6 +1114,55 @@ const App: React.FC = () => {
     return true;
   });
 
+  // A Studio path, once someone is signed in (held in this tab while signed out, with a Library pick, which
+  // rememberOriginalLook keeps). New comic opens with the path's words in it (never sent: Draft it for me or Make my comic
+  // is the person's tap); a comic's step held over the sign-in opens when that comic does. Only a path not yet used is
+  // held: a sign-out after it was applied holds nothing and clears this tab's hold, so a shared device's next account
+  // (a new page after Google's redirect, or this one) never gets the last person's idea, look or step.
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      if (studioPathApplied.current) {
+        // A sign-out (someone was signed in on this page): the path's words and a Library pick go with them.
+        forgetHeldStudioPath();
+        rememberOriginalLook();
+        setLibraryPicks({});
+        setNewComicIdea(undefined);
+        return;
+      }
+      holdStudioPath(studioPath);
+      if (libraryPick) rememberOriginalLook(libraryPick.slug, libraryPick.kind);
+      return;
+    }
+    if (studioPathApplied.current) return;
+    studioPathApplied.current = true;
+    const accountId = user.id;
+    const held = takeHeldStudioPath();
+    const seed = studioPath.newComic ?? held.newComic;
+    const params = new URLSearchParams(window.location.search);
+    const heldTask = !studioPath.task && held.task && params.get('id') === held.task.id && !params.has('task') ? held.task : null;
+    if (heldTask) {
+      void import('./components/comicstudio/home/workspaceTaskTarget')
+        .then(({ requestTaskTarget }) => {
+          if (accountRef.current === accountId) requestTaskTarget(accountId, heldTask.id, heldTask.task as never);
+        })
+        .catch(() => undefined);
+    }
+    if (!seed) return;
+    void import('./services/studioPathSeed')
+      .then(({ newComicIdea }) => newComicIdea(seed))
+      .then((idea) => {
+        if (!idea || accountRef.current !== accountId) return;
+        // The comic workspace for this New comic trip (as Chat's Make this a comic and a Library pick do).
+        setChatIdeaPick(true);
+        handleNavigate('dashboard');
+        setNewComicIdea(idea);
+        setNewComicRequested(true);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, user?.id]);
+
   const handleStartChatWithModel = (model: { id: string; name: string; source: 'openrouter' | 'nvidia' }) => {
     setPendingChatModel(model);
     clearReaderUrlParams();
@@ -1085,7 +1186,13 @@ const App: React.FC = () => {
     setCurrentView(view);
     void reloadProjects();
   };
-  const leaveComicStudio = () => leaveStudioTo('dashboard');
+  // Inside a v2 app, the studio's own Back at its root closes the app's workspace instead (`nav.leave`, appBridge
+  // leaveStudio); anything else, or an app that cannot, leaves for My comics as before (in the tap, outside the app).
+  const leaveComicStudio = () => {
+    const bridge = appBridgeRef.current;
+    if (bridge) bridge.leaveStudio(() => leaveStudioTo('dashboard'));
+    else leaveStudioTo('dashboard');
+  };
 
   // System Back and Forward (Android Back, an iOS edge swipe, the browser's buttons): App follows the entry the browser
   // landed on (services/appHistory.ts entryRoute). A sheet's entry keeps the studio's address, so Back over a sheet
@@ -1556,7 +1663,8 @@ const App: React.FC = () => {
             />
           ))}
 
-          {effectiveView === 'auth' && (
+          {effectiveView === 'auth' && (() => {
+            const authPage = (
             <AuthPage
               key={`auth-${authRequest}`}
               initialMode={authInitialMode}
@@ -1578,7 +1686,12 @@ const App: React.FC = () => {
               onOpenPrivacy={() => setCurrentView('privacy')}
               onOpenTerms={() => setCurrentView('terms')}
             />
-          )}
+            );
+            // On the web the sign-in page, as always. Inside the app a v2 app that hosts the studio signs in natively
+            // first (auth.required, components/auth/AppSignInGate); a v1 app and a sign-out get the page at once.
+            if (!inAppWebView()) return authPage;
+            return <InAppSignIn bridge={appBridgeRef.current}>{authPage}</InAppSignIn>;
+          })()}
 
           {effectiveView === 'auth-callback' && (
             <AuthCallbackPage
@@ -1660,6 +1773,7 @@ const App: React.FC = () => {
               accountId={user?.id}
               comicWorkspace={comicsHost.active || !!libraryPick || chatIdeaPick}
               initialLookBrief={libraryPick && newComicRequested ? lookBriefOf(libraryPick.slug, libraryPick.kind) : undefined}
+              initialIdea={newComicRequested ? newComicIdea : undefined}
               projects={projects}
               projectsLoaded={projectsLoaded}
               openNewComic={newComicRequested}

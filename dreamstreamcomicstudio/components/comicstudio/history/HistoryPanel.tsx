@@ -57,7 +57,7 @@ interface Toast {
 
 /** One view above the list: one entry on the back stack while it is shown. */
 const ViewLayer: React.FC<{ depth: number; onBack(): void; children: React.ReactNode }> = ({ depth, onBack, children }) => {
-  useBackLayer(true, onBack, `history:view:${depth}`);
+  useBackLayer(true, onBack, `history:view:${depth}`, 'route');
   return <>{children}</>;
 };
 

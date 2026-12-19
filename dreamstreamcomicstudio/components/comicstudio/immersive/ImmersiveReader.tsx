@@ -71,6 +71,7 @@ import { CreatorNote, noteStripHeight, notesForItems } from './CreatorNote';
 import { ReaderSettingsSheet } from './ReaderSettingsSheet';
 import { ReaderShortcuts } from './ReaderShortcuts';
 import { readerEntryOnTop, useImmersive } from './useImmersive';
+import { useDismissable } from '../../ds/dismissStack';
 import { IOS_FULLSCREEN_NOTE, markIosFullscreenNoteSeen, shouldShowIosFullscreenNote } from '../../../services/fullscreen';
 import { useLowPower } from './useLowPower';
 import { theirPagesHere } from '../handmade/theirHere';
@@ -794,6 +795,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     .filter((id): id is string => !!id)
     .join(',');
   const theirHere = useMemo(() => theirPagesHere(props.theirPages, herePageKey ? herePageKey.split(',') : []), [props.theirPages, herePageKey]);
+  // A Back (the iOS app's Studio Back) shuts the handwritten page before the reader, as Escape does. (The settings and
+  // the shortcuts report themselves.)
+  useDismissable(theirOpen && theirHere.length > 0, closeTheirPage);
   // A turn closes it (it belonged to the page before), keeping the focus in the reader.
   useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;

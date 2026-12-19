@@ -119,7 +119,7 @@ export const drawingsLeadHelp = (count: number): string =>
   `We'll learn the style from your ${count === 1 ? 'drawing' : `${count} drawings`} and draw every page that way.`;
 export const DRAWINGS_GETTING_READY = 'Your drawings are getting ready…';
 
-const STORY_STARTERS = [
+export const STORY_STARTERS = [
   { title: 'The night tram', story: 'last-tram', prompt: 'A night tram stops at a platform missing from every map. One passenger recognizes it.' },
   { title: 'A signal from the ice', story: 'hello-europa', prompt: 'An astronaut hears a familiar voice beneath the ice of Europa. The nearest station has been empty for years.' },
   { title: 'The smallest rescuer', story: 'a-small-giant', prompt: 'When a storm washes away the forest bridge, a mouse finds a way across that the larger animals overlooked.' }

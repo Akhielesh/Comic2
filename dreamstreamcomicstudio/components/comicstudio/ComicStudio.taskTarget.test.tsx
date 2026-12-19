@@ -30,6 +30,8 @@ import { synthBook } from '../../shared/comic/handmade/__fixtures__/synthBook';
 import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import { requestTaskTarget } from './home/workspaceTaskTarget';
+import { PREMIERE_SINCE } from '../../shared/comic/finish';
+import type { ComicDoc } from '../../shared/comic/doc';
 
 const PHONE = formFactorFor({ w: 360, h: 740, coarse: true });
 
@@ -132,3 +134,44 @@ describe('opening a comic from AI activity lands on the task’s tab (the real s
     expect(await board()).toBe('Board · pages');
   });
 });
+
+// ios2-media: a Studio path's premiere (`task=premiere`) lands on the right step of the comic, and never writes or spends.
+describe('the premiere, from a Studio path', () => {
+  const drawnAfterCutoff = (premieredAt?: number): ComicDoc => {
+    const doc = makeSampleDoc();
+    doc.pages = doc.pages.map((p) => ({ ...p, render: { status: 'ready', history: [], asset: { path: `u/x/p/${p.id}.webp`, source: 'generated', at: PREMIERE_SINCE + 1000 }, updatedAt: PREMIERE_SINCE + 1000 } }));
+    if (premieredAt !== undefined) doc.book = { ...doc.book, premieredAt };
+    return doc;
+  };
+
+  it('a finished comic that never premiered opens on the Read tab (its premiere host plays it)', () => {
+    const studio = makeFakeStudio({ doc: drawnAfterCutoff() });
+    requestTaskTarget('author-1', 'proj_1', 'premiere');
+    mount(studio);
+    expect(studio.setTab).toHaveBeenCalledWith('read');
+    expect(studio.runClientAction).not.toHaveBeenCalled();
+    expect(pane('board')).not.toHaveAttribute('inert');
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.patch).not.toHaveBeenCalled();
+  });
+
+  it('one that premiered before shows “Your comic is ready” again (the Read tab’s replay, nothing written)', () => {
+    const studio = makeFakeStudio({ doc: drawnAfterCutoff(PREMIERE_SINCE + 5000) });
+    requestTaskTarget('author-1', 'proj_1', 'premiere');
+    mount(studio);
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_reader', premiereAgain: true });
+    expect(pane('board')).not.toHaveAttribute('inert');
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.patch).not.toHaveBeenCalled();
+  });
+
+  it('an unfinished comic opens the plain studio', () => {
+    const studio = makeFakeStudio({ doc: makeSampleDoc() });
+    requestTaskTarget('author-1', 'proj_1', 'premiere');
+    mount(studio);
+    expect(studio.setTab).not.toHaveBeenCalledWith('read');
+    expect(studio.runClientAction).not.toHaveBeenCalled();
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+});
+

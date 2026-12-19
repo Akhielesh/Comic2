@@ -175,7 +175,7 @@ and `/share/` never post to `dsBridge`.
 
 | Message | Page sends | App replies with `success` |
 | --- | --- | --- |
-| `bridge.hello` | `version: 1`, `actions` (the seven it knows) | `version: 1`, `actions` (those this build serves) |
+| `bridge.hello` | `version: 1`, `actions` (the seven it knows); since IOS-2 `version: 2` and the v2 names too (§ 3.4) | `version: 1`, `actions` (those this build serves) |
 | `app.context` | nothing | `surface` (`studio` or `reader`), `buyOnWeb` (true only where the storefront allows buying on the web) |
 | `auth.handoff` | `sn`, `path` | `url` (the `comics` hand-off URL, § 2) |
 | `media.pick` | `source` (`library` or `camera`), `max` (1 to 20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` in base64; HEIC sent as JPEG; 15 MB each at most |
@@ -206,6 +206,7 @@ Web plans to ship the verification page, comics session handoff, Studio bridge c
 | `{v:1,t:"turnstile",action:"native_signin",token}` | Pass the fresh, single-use token to Supabase as `captchaToken` for this attempt. Keep tokens out of logs. |
 | Same envelope with `error:"expired"` | Reload the page for a fresh token. |
 | Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
+| Same envelope with `state:"interactive"` (IOS-2) | The check needs the person (a checkbox or a puzzle): reveal the area kept at zero height. Not a result: the token, `expired` or `failed` still follows. Posted at most once per page, only before the first result, never after one. |
 | User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
 
 The page is served as-is (with or without `.html`, never redirected or rebranded) under its own enforced CSP: scripts
@@ -225,7 +226,7 @@ scrolling reader (Scroll, webtoon) answers from where the scroll comes to rest. 
 
 ### 3.3 IOS-2 Studio Back agreement
 
-Both teams have agreed on the following interface for IOS-2. Implementation is pending on web and iOS. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
+Both teams have agreed on the following interface for IOS-2. The web half is built (§ 3.4); the iOS half is pending. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
 
 | Result | Web action | Native action |
 | --- | --- | --- |
@@ -234,6 +235,237 @@ Both teams have agreed on the following interface for IOS-2. Implementation is p
 | `{status:"busy"}` | Report that a transition is in progress. | Ignore this gesture. |
 
 Web sends `nav.state {canGoBack, modalOpen}` to keep the native edge-swipe affordance in sync. Web sends `nav.leave` when the person uses Studio’s own Close. With v2 active, disable WebKit’s history swipe so a single gesture triggers one action. Keep an explicit Close available for older Studio versions. [Navigation plan](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2)
+
+### 3.4 Studio bridge v2 (web built in IOS-2)
+
+The web half is in `services/appBridge.ts` (the messages) and `services/studioBack.ts` (Back); how the page behaves is
+in [features/ios-app-bridge.md](../features/ios-app-bridge.md#6-bridge-v2-and-studio-back). The § 3.3 table stands as
+agreed; this section is the wire detail.
+
+**Versions.** The envelope does not change: every request is `{v:1, id, type, ...payload}` and every reply
+`{v:1, id, status, ...data}`; `v` is the wire format and stays `1`. The protocol version is agreed in `bridge.hello`:
+the page sends `version: 2` (the highest it speaks) and `actions`, every web → app message it knows (the seven of
+§ 3.1 and the nine below). The app answers `version: 1` or `version: 2`, never above the page's, and the actions it
+serves.
+
+- `version: 1`: the page keeps the seven v1 actions it lists, ignores any v2 name and reads no v2 field. Everything
+  behaves exactly as with IOS-1. `window.dsStudio` (below) is defined on every Studio page in the app all the same, so
+  a v2 call made right after the hello never finds it missing; with a v1 hello its `receive` answers `unavailable`, and
+  `back()` is for v2 apps only.
+- `version: 2`: the page keeps the v1 and v2 actions it lists and reads the v2 fields of `bridge.hello` and
+  `app.context`.
+- Any other answer (no `actions` list, `version` missing or 3): no actions at all, as a malformed hello is today.
+
+A v2 message goes out only when the hello said `version: 2` and listed it. Each completes once with `success`,
+`cancelled`, `unavailable` or `denied` within its deadline; `unavailable` (or no answer in time) stops that action for
+the rest of the page and the web fallback takes over. Outside the app nothing is sent and no global exists.
+
+| Message | Page sends | App replies with `success` | Deadline | Web fallback (anything but `success`) |
+| --- | --- | --- | --- | --- |
+| `nav.state` | `canGoBack`, `modalOpen` (booleans) | nothing | 3 s | none needed (a note) |
+| `nav.leave` | nothing | nothing; the app closes the workspace | 3 s | Back leaves for the web's My comics, as with v1 |
+| `nav.account` | nothing | nothing, once the Account sheet is up | 5 s | the studio's own account page |
+| `auth.required` | `path` (a § 2 hand-off path) | nothing; signed in, a fresh `auth.handoff` follows | 10 min | the web's sign-in form and IOS-1's ten-minute pause |
+| `notify.ask` | `reason: "approved_run"` | nothing (`cancelled`: declined; `unavailable`: already answered) | 10 min | nothing asked |
+| `run.state` | `comicId` (uuid), `runId`, `kind` (`pages` \| `cover` \| `table_read` \| `translate`), `state` (`started` \| `progress` \| `settled`), `done`, `total` (whole, `done` ≤ `total`), `needsYou` | nothing | 3 s | none needed (a note) |
+| `reader.open` | `comicId`, `mode` (`read` \| `tableRead`), `page?` (the `?p=` locator), `lang?` | nothing, once the reader is on screen | 10 s | the web's own reader |
+| `dictate` | `lang?` (BCP 47; left out today) | `text` (trimmed, at most 4000 characters) | 5 min | with `dictation: "native"`: the keyboard and one line; otherwise the studio's own dictation |
+| `media.ack` | `mediaId` (the `id` the app put on the delivered file) | nothing; the app deletes its copy and never offers it again | 3 s | none needed (the app clears it after 24 h) |
+
+The v2 fields the page reads, each as absent (null or false) when missing or malformed: `bridge.hello` `pendingMedia`
+(a whole number, held at 100); `app.context` `storefront` (three capital letters, `USA`, or null), `canBuyLink`
+(boolean), `textScale` (a number, held between 0.8 and 3.2), `embedded` (true only when said), `dictation` (`native` or
+`keyboard`). `surface` and `buyOnWeb` are read as in v1. Which control uses which message is the web's concern; the
+messages and their payloads do not change without an entry in COORDINATION.md.
+
+**What the context changes (ios2-ctx).** Each field acts only inside the app; outside it nothing reads them.
+
+- **Buying (`canBuyLink`, `buyOnWeb`).** A buy or top-up link shows inside the app only when the app allows it: with a
+  v2 app `canBuyLink: true` (the web does not second-guess it from `storefront`), with a v1 app `buyOnWeb: true` as
+  before; until the context arrives, none show. People on DreamStream's allowance (governed) never see one, whatever
+  the app says; a surface that does not yet know whether someone is governed shows none.
+- **Text size (`textScale`).** The studio's chrome type follows it, held between 0.85 and 1.5 (the largest the studio's
+  layouts keep at 320 px and in a phone held sideways); a fresh `app.context` changes it at once. The studio's bars (its
+  header, the Chat · Board · Read tab bar or rail, the Director Dock's row) keep their size, as an iOS app's own
+  navigation and tab bars do; what they open scales. Below 1 the text fields keep their own size (16 px on touch), so
+  WebKit never zooms the page into a field. Comic lettering and art never scale. v1: no change.
+- **`embedded: true`.** With a v2 app that offers `auth.required`, the studio never shows its own sign-in form first
+  (it sends `auth.required`, below). With a v2 app that offers `nav.account`, Sign out, Profile, Security and Delete my
+  account are gone from the account menu and Settings, and one Account row in their place sends `nav.account {}`; on the
+  welcome-back screen during an account's 30 days, Continue deleting and Sign out send it too (Keep my account stays the
+  web's). Any answer but `success` brings the studio's own controls back for the rest of the page. The studio still
+  shows its own Profile while an account has no date of birth (the Account sheet has none to add), and Security after a
+  password recovery link, without Sign out or Delete my account. With `embedded` false or missing, or a v1 app,
+  everything is as before.
+
+**`auth.required`.** A signed-out studio in an embedded v2 app that offers it sends it once per page, with `path` (the
+§ 2 hand-off path of the page it is on: `/`, `/?view=…` or `/?view=studio&id=<uuid>`), and shows "Signing you in…".
+The app shows its native sign-in; on `success` the studio asks once for a fresh `auth.handoff` (the same nonce and URL
+checks as IOS-1; this one hand-off is not held back by IOS-1's ten-minute pause, since the person just signed in) and
+opens it. Anything else (`cancelled`, `denied`, `unavailable`, no answer in 10 minutes, or a hand-off that fails)
+shows the web's sign-in form, once, with IOS-1's pause unchanged; it is never asked again on that page. A web view
+signed out on purpose (IOS-1's sign-out hold, § 3.1: the studio's own Sign out, which an embedded app's studio only
+shows when the Account sheet could not open) never sends it and shows the form: signing out stays signed out. With a v1
+app, or one that is not embedded or does not offer it, the IOS-1 hand-off and the form are unchanged.
+
+**`nav.account`.** Sent `{}` from the Account row above; one request at a time (a second tap waits for the same
+answer). `success`: nothing more, the app's Account sheet is up. `cancelled`, `denied`, `unavailable` or no answer in
+5 s: the studio's own account page opens instead, and its account controls come back for the rest of the page.
+
+**No browser feel.** On every Studio page inside the app (v1 and v2; never on `/c/` or `/share/`, never outside the
+app) the page sets `data-ds-app` on `<html>` and one stylesheet keyed to it: no tap highlight; no double-tap zoom; on
+chrome (buttons, tabs, menus, headers, the dock) no text selection, no long-press callout and no pinch zoom from it.
+Fields, the conversation's words, the reader and the art keep selection, callouts and the reader's own pinch zoom; a
+pinch on them still zooms the page, which stays zoomable for accessibility. Every page already ships
+`viewport-fit=cover` and pads itself by the safe-area insets, so the app draws the web view edge to edge.
+
+**Dictation, photos and pending photos (v2).**
+
+- `dictate`: sent from a mic tap (the composer's, the Director Dock's press-and-hold, every studio mic) only when the
+  hello was v2, offered `dictate`, and `app.context` says `dictation: "native"`. No `lang` is sent (the studio does not
+  know the language the person speaks). `success` puts the words at the caret and never sends them; an empty `text` is
+  "heard nothing"; `cancelled` is quiet; `denied` shows one line (allow the microphone and speech recognition in
+  Settings, or type) and asks again on the next tap; `unavailable` shows "Dictation isn't available here; you can type
+  instead." and stops asking for the page. With `native`, the page never falls back to browser speech or its own model,
+  and hides that choice. With `keyboard`, nothing said, a v1 app or outside the app, the studio's own dictation stays
+  (IOS-1's `mic.request` with a v1 app). A mic tap before the hello has answered waits for it on the private model; on
+  browser speech (chosen on an earlier visit) it starts in the tap, as it must inside a gesture, so the very first take
+  in a `native` app can be the browser's. One `dictate` at a time: the page never sends a second while one is out. The
+  web's "Don't add the words" during a take sends nothing (the app ends its own take); the page drops whatever that
+  take hands back and keeps its mic off ("Finishing in the app") until the answer comes.
+- `media.pick` replies from a v2 app may carry `id` on each file (`[A-Za-z0-9._:-]{1,128}`); a v1 reply's `id` is not
+  read. `media.ack {mediaId}` means "the studio no longer needs your copy": the app deletes it and never offers it again.
+  The studio sends it, once per item, when a delivered photo is stored (its upload answered a path, or the server
+  already held the same picture), when the person takes it out of the message or the drawing tray on purpose, when the
+  content rules refuse it, when the same picture is already there, and at once for a file it can never take (over the
+  size limit, not a JPEG, PNG or WebP). Never for a failure that may pass (the network, a busy server, a full inbox, a
+  photo that went with the message inline), so that photo is still offered after a reload. The field is `mediaId`
+  because every request's envelope already carries `id` (the request's own).
+- `pendingMedia: n` in a v2 hello, with `media.pick` offered: the studio offers the held items once, in one row, back
+  where they were going: the message box or New comic's drawing tray (the tab remembers where its last photos from the
+  app were going; when it cannot tell, the first of the two on screen offers them): "Add the 12 photos you picked?"
+  (one: "Add the photo you picked?"; young creators: "Add your 12 pictures?"; the tray, for photos picked for it: "Add
+  your 12 drawings?") with **Add** and **Not now**. Add sends `media.pick {source: "pending", max, accept}` (`max` is
+  the room that place has, at most 20). **`source: "pending"` returns, oldest first and without a picker, at most `max`
+  held items that the app has not yet handed to this page since its `bridge.hello`, each with its `id`** (so a second
+  Add brings the next ones, never the ones already here; the page also skips an `id` it already has). The rest stays
+  offered while there is room. `cancelled`, `denied` or no new files ends the offer for the visit; `unavailable` ends
+  it with "Those photos couldn’t come across. Add them again." and the file picker from then on. Not now hides it for
+  the visit. Nothing is uploaded without Add.
+
+**App → web.** On a Studio page inside the app (never on `/c/` or `/share/`, never outside the app) the page defines a
+frozen `window.dsStudio = {version: 2, back(), receive(message)}` once it starts. Both are called with
+`callAsyncJavaScript` in the page content world and resolve once; neither throws.
+
+- `return await window.dsStudio.receive(message)` with `message` in the envelope, `{v:1, type, ...payload}` (no `id`):
+  `app.context` with the context's fields (send it again whenever one changes, for example the text size while the
+  studio is open; it replaces the earlier one) and `alerts.mute` with `muted` (boolean; `true` while the app's own
+  notifications are on). The answer is `{status:"success"}`, or `{status:"unavailable"}` for an unknown type, a
+  malformed field, or a page whose hello was not v2.
+- `return await window.dsStudio.back()`: Studio Back, below.
+
+**Studio Back.** One call, one result, resolved once and only after what it did has landed (so two calls in a row
+close a dialog, then go back a route):
+
+| Result | When | What the web did |
+| --- | --- | --- |
+| `{status:"consumed"}` | a dialog, sheet or menu is open, or the studio can go back one step | closed the topmost one through its own close (the one its Close button or Escape uses: focus goes back where it was, words typed are kept), or went back one step: an inner screen (the page editor, the owner's reader) or a view App opened over another (a comic opened from the web's My comics) |
+| `{status:"root"}` | nothing open and nothing to go back to | nothing; the app dismisses the studio once. Also the answer before the studio has started, and for a step that found nothing under it |
+| `{status:"busy"}` | a sheet still sliding in, a history step still landing, another `back()` still running, or a surface that refused to close | nothing; ignore the gesture |
+
+`nav.state {canGoBack, modalOpen}` comes from the same reading as `back()`: `modalOpen` is true exactly when `back()`
+would close a dialog, sheet or menu, `canGoBack` exactly when it would go back a step, and both are false exactly when
+it would answer `root` (never both true). The page sends it right after a v2 hello (so a reload starts correct), then
+on every route change and every open or close, only when the value changed, never on a timer; while a step is landing
+it waits and sends the settled value. The app uses it in two ways (EXPERIENCE.md § 2.4):
+
+- The edge swipe runs `back()` whenever either is true, and closes the workspace when both are false.
+- Escape and ⌘W reach the web first: the page closes its own sheet, menu or dialog, and a field keeps its own Escape (a
+  title's revert, a keyboard's composition). Native closes the workspace on them only when the last `nav.state` had
+  both false. They never run `back()`.
+
+With v2 the web relies on the app turning WebKit's history swipe off
+(`allowsBackForwardNavigationGestures = false`): the studio's own steps already live in its history, so a WebKit swipe
+would skip the studio's sheets.
+
+**`nav.leave`.** The studio's own Back (the header's Back to My comics, the Back on a studio that could not load, the
+panel's All comics) sends `nav.leave` when the hello offered it and the studio is at its root, instead of leaving for
+the web's My comics behind it. A second tap while it is out does nothing. The answers:
+
+| Answer | What the web does |
+| --- | --- |
+| `success` | nothing more: the app closes the workspace |
+| `cancelled` | nothing: the person chose to stay (the app asked first); the next tap asks again |
+| `denied` | leaves for My comics as with v1; the next tap asks again |
+| `unavailable`, or no answer in 3 s | leaves for My comics as with v1, and stops asking for the rest of the page |
+
+On an inner route the Back goes there as today.
+
+**`run.state`** (the run accessory, EXPERIENCE.md § 2.5). A note: the page never waits on it and nothing else follows from
+the answer (`unavailable` stops it for the page). The page reads its runs from the comic it already holds, never on a
+timer, and only from a fresh comic (not while its first read is pending or a catch-up revalidates):
+
+| `kind` | One run is | `runId` | `done` / `total` |
+| --- | --- | --- | --- |
+| `pages` / `cover` | the pictures one Approve, Draw or plan step queued (one progress card in the studio; `cover` when it draws only the cover). Cast, place and look pictures are no run. A plan of work's pictures are one run per step | the card's id (`card_…`), the same after a reload | its pages (and cover): finished (drawn, held back by the content check, an earlier picture kept, or failed) of all |
+| `table_read` | an edition's recording while it runs | `table_read:<lang>` | lines recorded or failed, of the lines to record (the settle counts the last lines, which land with the recording's end) |
+| `translate` | a translation the person started (Translate, or an approved translate step) while the studio's stream for it is open | `translate:<id>` | translated lines of the languages that translation was asked for, and no others (a language with no edition yet starts at 0 of all its lines) |
+
+- `started` the first time the page sees the run, `progress` whenever `done`, `total` or `needsYou` changes, `settled`
+  once when it ends (finished, stopped or failed), with its last counts. A run that outlives a reload is `started` again
+  with the same `runId` and its counts so far: treat a repeated `started` as "this run, as it is now".
+- A plan of work's pages or cover row settles its run only once the plan moves on (its next row starts, the rest is
+  offered again at a checkpoint, a style check, a price or the balance, it pauses, or it is done), so a settle with
+  `needsYou: true` means the book now waits on the person. The last page landing can come a moment before that.
+- `needsYou` is the comic's: true while it waits on the person (an approval, a question, a top-up, a plan or looks to
+  pick, a plan of work held at a checkpoint, a style check, a price or the balance), the same on every run of the comic.
+  A run that settles with `needsYou` keeps the accessory ("needs you").
+- Never a price, an amount or usage. A translation leaves no record on the comic, so after a reload the app's own
+  attach (§ 3.1) is the only source for it.
+
+**`reader.open`** (EXPERIENCE.md § 5.10). From the owner's Read tab only, for the studio's own comic: Read full screen
+(and Preview as reader before publishing, `page: 0`, the cover) and a card's "read it" send `mode: "read"`; the cast
+Table read's Listen on a book whose pages are all drawn and whose edition has recordings sends `mode: "tableRead"`;
+`lang` is the edition on screen. Read to me (the device's voice), the plan reader, the premiere and the device's Table read
+stay in the web. `success` (once the native reader is on screen): the web opens nothing. Anything else, or no answer in
+10 s: the web reader opens as today, and `unavailable` sends it there for the rest of the page. A second tap while one is
+out does nothing.
+
+**`notify.ask`** (EXPERIENCE.md § 7.5). Sent when the page sees an approved paid run start: a plan of work going from
+offered to running with a paid row, a spend gate approved and then its work showing (a picture queued, a recording or a
+translation newly under way), or a Table read recording started by this page's Approve on the cast sheet. Never for a
+direct paid step without an Approve (Do these lines again is one), a free step, work that was already running when the
+page loaded or before the Approve, or work another tab started. Per account on this device: `success`, `unavailable` (already answered)
+and `denied` end it for good; `cancelled` (Not now) allows one more ask at a later approved run, then never. Young
+creators are asked too (the app words its sheet for them).
+
+**`alerts.mute`** (app → web). `{muted: true}` while the app's own notifications are on: the studio's alert core then
+makes no chime, no toast and no tab count for comic alerts (the alert's own card in the studio is unchanged), and an
+alert muted is not replayed later. `{muted: false}` restores them. Every page starts unmuted: send it after each v2
+hello and whenever it changes.
+
+### 3.5 Studio paths (web built in IOS-2)
+
+The app opens the studio by loading one of these addresses on the comics origin (they are plain URLs and work on the
+web too). Anything unknown or malformed is dropped and the plain studio (or the plain New comic) opens; nothing in a
+path spends, publishes, shares or sends. Signed out, the app's `auth.handoff` returns to the hand-off's own allowlisted
+page (§ 2, unchanged); the path's New comic parts and its task wait in that tab (sessionStorage, 30 minutes) and are
+applied once signed in. Only a path not yet used waits: once applied, a sign-out holds nothing and clears the tab's
+hold, so the next account to sign in on a shared device never gets it.
+
+| Path | Opens |
+| --- | --- |
+| `/?view=dashboard&look=<Original slug>` | New comic in that Studio Original's look (its look comes with the comic while the idea keeps its Art direction line) |
+| `/?view=dashboard&design=<Original slug>` | New comic with that Original's page design |
+| `/?view=dashboard&preset=<style preset id>` | New comic with the preset's Art direction line (`noir-ink`, `ligne-claire`, …) |
+| `/?view=dashboard&starter=<id>` | New comic filled with a story starter's words: `last-tram`, `hello-europa`, `a-small-giant`, `smallest-rescuer`, `paper-boat`, `robot-friend` |
+| `/?view=dashboard#idea=<text>` | New comic filled with the text (URL-encoded, at most 4000 characters), as Chat's Make this a comic does. Only in the fragment, so it never reaches a server; read once and taken out of the address |
+| `/?view=studio&id=<id>&task=<task>` | The comic on that step: `conversation` (the newest message, where an approval waits), `pages`, `cast`, `style`, `story`, `languages`, `read`, `share` (the Share sheet; nothing is shared), `bench` (a handmade book's Book bench), `premiere` |
+| `/?view=studio&id=<id>&task=premiere` | A finished comic's "Your comic is ready": played for the first time, or again (nothing written) for one that premiered before; the plain studio for a comic still being drawn |
+
+The New comic parts combine (`?view=dashboard&starter=paper-boat&preset=noir-ink#idea=…`): the idea, then the
+starter's words, then the preset's line, with words already in New comic kept under them. The words wait for the
+person's own Draft it for me, Work step by step or Make my comic.
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 

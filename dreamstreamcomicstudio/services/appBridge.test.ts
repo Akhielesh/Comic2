@@ -81,7 +81,7 @@ describe('outside the app', () => {
     await expect(signInFromApp({ location: { origin: COMICS, pathname: '/', search: '' } })).resolves.toBe('skipped');
     const { result } = renderHook(() => useAppBridge());
     expect(result.current).toBe(OUTSIDE_APP);
-    expect(buyLinksAllowed(result.current)).toBe(true);
+    expect(buyLinksAllowed(result.current, { governed: false })).toBe(true);
     expect(Object.keys(window).length).toBe(before);
     expect(window.sessionStorage.length).toBe(0);
   });
@@ -161,9 +161,11 @@ describe('hello and app.context', () => {
     const first = await startAppBridge();
     await startAppBridge();
     expect(sent.filter((m) => m.type === 'bridge.hello')).toHaveLength(1);
-    expect(sent.find((m) => m.type === 'bridge.hello')).toMatchObject({ version: 1, actions: expect.arrayContaining(['auth.handoff', 'share.open']) });
+    // The page says the highest version it speaks; a v1 app answers 1 and keeps exactly the v1 behaviour.
+    expect(sent.find((m) => m.type === 'bridge.hello')).toMatchObject({ v: 1, version: 2, actions: expect.arrayContaining(['auth.handoff', 'share.open', 'nav.state']) });
     expect([...first.actions].sort()).toEqual(['app.context', 'auth.handoff', 'media.pick']);
-    expect(first.context).toEqual({ embedded: true, surface: 'studio', buyOnWeb: true });
+    expect(first.context).toEqual({ surface: 'studio', buyOnWeb: true, embedded: false, storefront: null, canBuyLink: null, textScale: null, dictation: null });
+    expect(first.version).toBe(1);
     expect(bridgeOffers('media.pick')).toBe(true);
     expect(bridgeOffers('share.open')).toBe(false);
   });
@@ -173,23 +175,23 @@ describe('hello and app.context', () => {
     const { result } = renderHook(() => useAppBridge());
     expect(result.current).toMatchObject({ inApp: true, ready: false, context: null });
     // Until the app says so, no buy link shows inside it.
-    expect(buyLinksAllowed(result.current)).toBe(false);
+    expect(buyLinksAllowed(result.current, { governed: false })).toBe(false);
     await act(async () => {
       await startAppBridge();
     });
     expect(result.current).toMatchObject({ inApp: true, ready: true });
-    expect(buyLinksAllowed(result.current)).toBe(true);
+    expect(buyLinksAllowed(result.current, { governed: false })).toBe(true);
   });
 
   it('inside the app with no app.context, or a storefront that does not allow it, buy links stay hidden', async () => {
     app(['media.pick']);
-    expect(buyLinksAllowed(await startAppBridge())).toBe(false);
+    expect(buyLinksAllowed(await startAppBridge(), { governed: false })).toBe(false);
     resetAppBridgeForTests();
     app(['app.context'], {}, { buyOnWeb: false });
-    expect(buyLinksAllowed(await startAppBridge())).toBe(false);
+    expect(buyLinksAllowed(await startAppBridge(), { governed: false })).toBe(false);
     resetAppBridgeForTests();
     app(['app.context'], {}, { buyOnWeb: 'yes' });
-    expect(buyLinksAllowed(await startAppBridge())).toBe(false);
+    expect(buyLinksAllowed(await startAppBridge(), { governed: false })).toBe(false);
   });
 
   it('a public comic or shared link in the app never asks the app anything', async () => {

@@ -130,4 +130,15 @@ describe('ReaderTab: the premiere', () => {
     expect(seen.props.at(-1)?.premiere).toBeTruthy();
     expect(studio.patch).not.toHaveBeenCalled();
   });
+
+  // ios2-media: a Studio path's premiere on a comic that premiered before (`open_reader {premiereAgain}`).
+  it('a request for the premiere again shows “Your comic is ready” once more and writes nothing', async () => {
+    const doc = makeSampleDoc((d) => (d.book = { ...d.book!, premieredAt: SAMPLE_NOW - 1000 }));
+    const studio = renderTab(doc, { readerRequest: { seq: 1, immersive: false, guided: false, premiereAgain: true } });
+    expect(await screen.findByRole('dialog', { name: PREMIERE_HEADING })).toBeInTheDocument();
+    expect(screen.queryByTestId('immersive')).toBeNull();
+    expect(studio.patch).not.toHaveBeenCalled();
+    expect(studio.act).not.toHaveBeenCalled();
+  });
 });
+

@@ -273,6 +273,84 @@ describe('welcome back during the 30 days', () => {
     }
   });
 
+  it('inside an app that owns the account, Continue deleting opens its Account sheet instead; if it cannot, it signs out here', async () => {
+    const { resetAppBridgeForTests, startAppBridge } = await import('../../services/appBridge');
+    const install = (account: string) => {
+      const sent: string[] = [];
+      const postMessage = (m: { id: string; type: string }) => {
+        sent.push(m.type);
+        if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 2, actions: ['app.context', 'nav.account'] });
+        if (m.type === 'app.context') return Promise.resolve({ v: 1, id: m.id, status: 'success', surface: 'studio', embedded: true });
+        return Promise.resolve({ v: 1, id: m.id, status: account });
+      };
+      (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+      return sent;
+    };
+    try {
+      resetAppBridgeForTests();
+      let sent = install('success');
+      await act(async () => {
+        await startAppBridge();
+      });
+      const first = render(<AccountDeletionGate initialStatus={SCHEDULED as never} />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Continue deleting' }));
+      });
+      expect(sent.filter((t) => t === 'nav.account')).toHaveLength(1);
+      expect(auth.signOutAll).not.toHaveBeenCalled();
+      // The choice stays on screen until the app's sheet has done its work; Keep my account still works here.
+      expect(screen.getByRole('button', { name: 'Keep my account' })).toBeEnabled();
+      first.unmount();
+
+      resetAppBridgeForTests();
+      sent = install('unavailable');
+      await act(async () => {
+        await startAppBridge();
+      });
+      render(<AccountDeletionGate initialStatus={SCHEDULED as never} />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Continue deleting' }));
+      });
+      expect(sent.filter((t) => t === 'nav.account')).toHaveLength(1);
+      expect(auth.signOutAll).toHaveBeenCalledTimes(1);
+      expect(signedOutInApp()).toBe(true);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      resetAppBridgeForTests();
+    }
+  });
+
+  it('while the app’s Account sheet opens the button says so, never "Signing out…" (nothing signs out)', async () => {
+    const { resetAppBridgeForTests, startAppBridge } = await import('../../services/appBridge');
+    let answer: (status: string) => void = () => undefined;
+    const postMessage = (m: { id: string; type: string }) => {
+      if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 2, actions: ['app.context', 'nav.account'] });
+      if (m.type === 'app.context') return Promise.resolve({ v: 1, id: m.id, status: 'success', surface: 'studio', embedded: true });
+      return new Promise((resolve) => (answer = (status) => resolve({ v: 1, id: m.id, status })));
+    };
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    try {
+      resetAppBridgeForTests();
+      await act(async () => {
+        await startAppBridge();
+      });
+      render(<AccountDeletionGate initialStatus={SCHEDULED as never} />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Continue deleting' }));
+      });
+      expect(screen.getByRole('button', { name: 'Opening your account…' })).toBeDisabled();
+      expect(screen.queryByText('Signing out…')).toBeNull();
+      await act(async () => {
+        answer('success');
+      });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Continue deleting' })).toBeEnabled());
+      expect(auth.signOutAll).not.toHaveBeenCalled();
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      resetAppBridgeForTests();
+    }
+  });
+
   it('says when it is too late, and only offers Sign out', async () => {
     api.post.mockRejectedValue(Object.assign(new ApiError('already being deleted', 409), { code: 'PURGING' }));
     render(<AccountDeletionGate initialStatus={SCHEDULED as never} />);

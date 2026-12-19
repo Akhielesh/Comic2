@@ -10,12 +10,17 @@
 // still owed: this screen is the one thing that tells a person their account is going, so the read is tried again at
 // the next moment the person does something (the tab or app shown again, the window focused, the connection back, a
 // move to another view) until an answer arrives. Never on a timer; once answered, it listens no more.
+//
+// Inside an iOS app that owns the account (bridge v2 `embedded`; services/appBridge appOwnsAccount), Continue deleting
+// and Sign out open the app's own Account sheet (`nav.account`), where signing out lives; if the app cannot, they sign
+// out here as before. Keep my account is the web's own call and stays.
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiError } from '../../services/apiClient';
 import { fetchDeletionStatus, keepAccount } from '../../services/accountDeletion';
 import { inAppWebView, noteAppSignOut } from '../../services/appHost';
+import { openAppAccount, useAppOwnsAccount } from '../../services/appBridge';
 import { deletionDateLabel, keepAccountCopy, welcomeBackCopy, type DeletionStatus } from '../../shared/accountDeletion';
 import { cn } from '../../lib/utils';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, toast } from '../ds';
@@ -35,6 +40,7 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
   const [error, setError] = useState<string | null>(null);
   /** Reads again while no answer has arrived (null once one has, or when there is nothing to read). */
   const readAgain = useRef<(() => void) | null>(null);
+  const appAccount = useAppOwnsAccount();
 
   useEffect(() => {
     if (!user || initialStatus !== undefined) return;
@@ -101,11 +107,19 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
 
   const leave = async () => {
     setBusy('leave');
+    // The app's Account sheet, where signing out lives when the app owns the account; this screen stays until then.
+    if (appAccount && (await openAppAccount()) === 'app') {
+      setBusy(null);
+      return;
+    }
     await signOutAll();
     // Inside the iOS app this is a sign-out on purpose, like Sign out and Delete my account (App's handleSignedOut): the
     // web view stays signed out on its next pages instead of asking the app to sign it straight back in (appHost).
     if (inAppWebView()) noteAppSignOut();
   };
+
+  // While the app's Account sheet is being opened nothing signs out yet, so the button says what is happening.
+  const leaving = appAccount ? 'Opening your account…' : 'Signing out…';
 
   return (
     // Controlled and never closed from inside: Esc, the scrim and the back gesture leave the choice on screen.
@@ -131,7 +145,7 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
           {scheduled ? (
             <>
               <Button variant="outline" onClick={() => void leave()} disabled={busy !== null}>
-                {busy === 'leave' ? 'Signing out…' : 'Continue deleting'}
+                {busy === 'leave' ? leaving : 'Continue deleting'}
               </Button>
               <Button onClick={() => void keep()} disabled={busy !== null} autoFocus>
                 {busy === 'keep' ? 'Keeping your account…' : 'Keep my account'}
@@ -139,7 +153,7 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
             </>
           ) : (
             <Button onClick={() => void leave()} disabled={busy !== null} autoFocus>
-              {busy === 'leave' ? 'Signing out…' : 'Sign out'}
+              {busy === 'leave' ? leaving : 'Sign out'}
             </Button>
           )}
         </DialogFooter>

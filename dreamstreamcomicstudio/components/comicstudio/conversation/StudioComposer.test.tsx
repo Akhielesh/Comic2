@@ -1397,3 +1397,86 @@ describe('StudioComposer — phones and the sheet variant', () => {
     expect(onSent).toHaveBeenCalled();
   });
 });
+
+// ios2-media: a photo the iPhone app handed over is acknowledged (bridge v2 media.ack) once the studio no longer needs
+// the app's copy: stored, taken out on purpose, or refused by the content rules; never for a failure that may pass.
+describe('StudioComposer — the app’s temporary copies (media.ack)', () => {
+  it('acks a stored photo once, a refused one and one taken out on purpose; never one whose upload failed', async () => {
+    const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const photo = (name: string) => ({ name: `${name}.png`, type: 'image/png', data: PNG_1PX, id: `d-${name}` });
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const sent: Array<{ type: string } & Record<string, unknown>> = [];
+    const postMessage = vi.fn((m: { id: string; type: string }) => {
+      sent.push(m);
+      return Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 2, actions: ['media.pick', 'media.ack'] }
+          : m.type === 'media.pick'
+            ? { v: 1, id: m.id, status: 'success', files: ['hero', 'lost', 'flaky', 'slow'].map(photo) }
+            : { v: 1, id: m.id, status: 'success' }
+      );
+    });
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    const acks = () => sent.filter((m) => m.type === 'media.ack').map((m) => m.mediaId);
+    try {
+      await bridge.startAppBridge();
+      const uploadRef = vi.fn((_blob: Blob, _owner: unknown, opts: { name?: string }) => {
+        if (opts?.name === 'lost.png') return Promise.reject(Object.assign(new Error('Not allowed'), { code: 'CONTENT_POLICY', kind: 'content_policy' }));
+        // A failure that may pass: the photo goes inline with the message, and the app keeps its copy.
+        if (opts?.name === 'flaky.png') return Promise.reject(new Error('Upload failed'));
+        if (opts?.name === 'slow.png') return new Promise<never>(() => undefined);
+        return Promise.resolve({ ref: { path: 'u/1/ref/inbox/hero.webp' } });
+      });
+      const studio = makeFakeStudio({ uploadRef: uploadRef as never });
+      renderAt(PHONE, studio);
+      fireEvent.click(screen.getByRole('button', { name: 'Add images, a script or research' }));
+      fireEvent.click(within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('menuitem', { name: /Photo library/ }));
+      await waitFor(() => expect(uploadRef).toHaveBeenCalledTimes(4));
+      await waitFor(() => expect(acks()).toEqual(['d-hero', 'd-lost']));
+      // Taken out while it was still on its way: the person does not want it, so the app need not offer it back.
+      fireEvent.click(screen.getByRole('button', { name: 'Remove slow.png' }));
+      await waitFor(() => expect(acks()).toEqual(['d-hero', 'd-lost', 'd-slow']));
+      // Taking out a stored photo sends no second ack.
+      fireEvent.click(screen.getByRole('button', { name: 'Remove hero.png' }));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(acks()).toEqual(['d-hero', 'd-lost', 'd-slow']);
+      expect(acks()).not.toContain('d-flaky');
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+    }
+  });
+});
+
+// ios2-media: inside the iPhone app that takes dictation itself (bridge v2), "Send when I tap Done" is hidden: the app's
+// words always wait in the box.
+describe('StudioComposer — the app’s own dictation', () => {
+  it('hides "Send when I tap Done" and never arms the mic to send', async () => {
+    window.localStorage.setItem(VOICE_AUTOSEND_KEY, 'true');
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const postMessage = vi.fn((m: { id: string; type: string }) =>
+      Promise.resolve(
+        m.type === 'bridge.hello'
+          ? { v: 1, id: m.id, status: 'success', version: 2, actions: ['app.context', 'dictate'] }
+          : m.type === 'app.context'
+            ? { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb: false, dictation: 'native' }
+            : { v: 1, id: m.id, status: 'success' }
+      )
+    );
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    try {
+      await bridge.startAppBridge();
+      render(<StudioComposer studio={makeFakeStudio()} />);
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Send when I tap Done' })).toBeNull());
+      expect(mic.props?.sendsOnDone).toBe(false);
+      expect(screen.getByRole('button', { name: 'mock-mic' })).toBeInTheDocument();
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+    }
+  });
+});

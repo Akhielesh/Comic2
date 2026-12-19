@@ -30,7 +30,7 @@ import { costFormat, useCostFormat } from '../conversation/cost';
 import { DOLLAR_CONTEXT } from '../../../services/costDisplay';
 import { useAction } from '../conversation/cards/useAction';
 import { CardShell, GhostButton } from '../conversation/ui';
-import { buyLinksAllowed, useAppBridge } from '../../../services/appBridge';
+import { useBuyLinks } from '../../../services/appBridge';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -160,9 +160,10 @@ export const CreditCardView: React.FC<CardProps<CreditCardData>> = ({ card, stud
   // Own-key amounts are the person's own money: dollars. The allowance's prices follow the viewer (governed: usage words).
   const viewerCost = useCostFormat(studio);
   const ownCost = useCostFormat({ byok: true });
-  // Inside the iOS app a top-up link shows only where its storefront allows buying on the web (the US, owner decision
-  // 27); the app opens it in the browser. On the web nothing changes.
-  const buyLinks = buyLinksAllowed(useAppBridge());
+  // Inside the iOS app a top-up link shows only where the app allows a link out to buy (a v2 app's canBuyLink, a v1
+  // app's buyOnWeb; owner decision 27), and never to a viewer on DreamStream's allowance, whatever the app says; the app
+  // opens it in the browser. On the web nothing changes.
+  const buyLinks = useBuyLinks(viewerCost.governed);
   const { run, isPending } = useAction(studio.act);
   const youngCreator = youngCreatorOf(studio.caps);
   const young = useMemo(() => !own && youngPersonIn(youngCreator, studio.doc), [own, youngCreator, studio.doc]);

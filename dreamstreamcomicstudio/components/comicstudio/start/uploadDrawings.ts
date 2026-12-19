@@ -10,6 +10,7 @@
 import type { ComicDoc, RefOwner } from '../../../shared/comic/doc';
 import type { PreparedImage } from '../refs/downscale';
 import type { RefUploadParams, RefUploadResponse } from '../studioApi';
+import { ackAppMedia } from '../../../services/appBridge';
 
 export type UploadRef = (projectId: string, file: Blob, params: RefUploadParams) => Promise<RefUploadResponse>;
 
@@ -41,6 +42,8 @@ export async function uploadDrawingsTo(projectId: string, drawings: readonly Pre
       try {
         const res = await upload(projectId, d.blob, { to, name: d.name, ...(d.hash ? { hash: d.hash } : {}) });
         paths[i] = res?.ref?.path || res?.duplicateOf || null;
+        // Stored: a drawing the iOS app handed over can go from its temporary copies (bridge v2 `media.ack`).
+        if (paths[i]) ackAppMedia(d);
       } catch {
         paths[i] = null;
       }

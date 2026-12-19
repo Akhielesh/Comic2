@@ -30,6 +30,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS, provideLayerHandoff } from './layerHandoff';
+import { trackDismissable, type DismissKind } from '../../ds/dismissStack';
 
 export { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS };
 
@@ -428,11 +429,19 @@ export interface LeaveOptions {
 }
 
 /**
- * While `open`, the back gesture calls `onClose` (topmost layer first). `key` names the layer
- * (e.g. 'page-editor', 'sheet:settings'). Returns `leave(action, opts)`: leave the layer from the UI and run
- * `action` once its history entry is gone (see leaveLayer); without an open layer `action` runs at once.
+ * A traversal of the back stack's own is still landing (a close's history pop, a leave, an adoption): Back waits for
+ * it (the iOS app's Studio Back answers `busy`, services/studioBack.ts).
  */
-export function useBackLayer(open: boolean, onClose: () => void, key: string): (action: () => void, opts?: LeaveOptions) => void {
+export const backStackSettling = (): boolean => !!leaving || !!adopting || popping.size > 0 || closing.size > 0;
+
+/**
+ * While `open`, the back gesture calls `onClose` (topmost layer first). `key` names the layer
+ * (e.g. 'page-editor', 'sheet:settings'). `kind` says what it is to a Back (components/ds/dismissStack): a dialog,
+ * sheet or menu (`overlay`, the default) or one of the studio's inner screens (`route`: the page editor, a reader).
+ * Returns `leave(action, opts)`: leave the layer from the UI and run `action` once its history entry is gone (see
+ * leaveLayer); without an open layer `action` runs at once.
+ */
+export function useBackLayer(open: boolean, onClose: () => void, key: string, kind: DismissKind = 'overlay'): (action: () => void, opts?: LeaveOptions) => void {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const idRef = useRef<string | null>(null);
@@ -457,11 +466,14 @@ export function useBackLayer(open: boolean, onClose: () => void, key: string): (
     else id = pushLayer(key, close);
     idRef.current = id;
     const mine = id;
+    // The iOS app's Studio Back closes it with the same close the back gesture runs.
+    const untrack = trackDismissable({ kind, close });
     return () => {
+      untrack();
       // Deferred one tick: a StrictMode re-run revives it; a real close or unmount lets it finish.
       popLayer(mine);
     };
-  }, [open, key, armed]);
+  }, [open, key, armed, kind]);
 
   useEffect(() => {
     if (!open) idRef.current = null;

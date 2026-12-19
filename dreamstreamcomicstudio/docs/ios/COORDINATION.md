@@ -44,6 +44,62 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-19 · Web · IOS-2 (bridge v2) is ready to test against
+
+The web half of bridge v2 is on the IOS-2 branch, ready for the app's v2 handler (the app is built on
+`claude/ios-app`, entry below): the messages, fields and answers in README § 3.4, the Studio paths in § 3.5, and how
+the page behaves in [the web half](../features/ios-app-bridge.md) (§ 6 to § 9). The page says hello with `version: 2`
+and every action it knows; it sends a v2 message only when the app's hello says `version: 2` and lists it. Nothing is
+sent and no global exists outside the app, on `/c/` or on `/share/`.
+
+- **Version check.** Answer hello with `version: 1`: everything behaves exactly as IOS-1 (buy links follow `buyOnWeb`,
+  `window.dsStudio.receive` answers `unavailable`). Answer `version: 2` and leave an action out: the page never sends
+  it. Answer `unavailable` to any request: the page stops that action for the rest of the page and uses its fallback.
+- **Studio Back.** Turn WebKit's history swipe off and run `window.dsStudio.back()` in the four agreed states (§ 3.3):
+  `consumed` closes the topmost dialog, sheet, menu or pin card (focus returns, typed words stay) or goes back one inner
+  step; `root` at the root; `busy` while a sheet slides in or a step lands. Two calls in a row close a dialog, then go
+  back a route. `nav.state {canGoBack, modalOpen}` arrives right after a v2 hello and then only when it changes. The
+  studio's own Back at its root sends `nav.leave`; with no answer in 3 s the web opens its own My comics.
+- **Context.** `textScale` reaches the studio's chrome, held between 0.85x and 1.5x; send a fresh `app.context` through
+  `receive` when the text size changes and it applies at once, with no animation. The header, the Chat · Board · Read
+  bar or rail and the Director Dock's row keep their size; comic lettering and art never scale. Buy and top-up links
+  show only with `canBuyLink: true` (a v1 app: `buyOnWeb: true`), none before the context, and never to someone on
+  DreamStream's allowance whatever the context says.
+- **Embedded.** With `embedded: true` and `auth.required` listed, a signed-out studio shows "Signing you in…" and sends
+  `auth.required {path}` once; after `success` it asks for one fresh `auth.handoff`, and any other answer shows the web
+  sign-in form, once. After a Sign out in the web view it shows the form and never asks. With `nav.account` listed, the
+  account menu, Settings and the welcome-back screen show one Account row that sends `nav.account {}`; any answer but
+  `success` brings the web's own account controls back for the rest of the page.
+- **No browser feel.** Every Studio page in the app (v1 and v2) sets `data-ds-app` on `<html>`: no tap highlight, no
+  double-tap zoom, no selection, callout or pinch zoom on chrome. Fields, the conversation and the reader keep theirs.
+- **Runs.** `run.state` for `pages`, `cover`, `table_read` and `translate`: `started` once, `progress` when the counts
+  or `needsYou` change, `settled` once with the final counts, including after a Stop. After a reload a run still going
+  is `started` again with the same `runId`. Never a price or usage.
+- **Notifications.** `notify.ask {reason:"approved_run"}` once, after the first approved paid run actually starts; never
+  for a direct small paid step, a free step or work already running at load. The answer is kept per account on the
+  device. Send `receive({v:1, type:"alerts.mute", muted:true})` after each v2 hello while your notifications are on: the
+  studio then plays no chime, shows no toast and adds no tab count for comic alerts, and never replays one later.
+- **Reader.** `reader.open {comicId, mode, page?, lang?}` from Read full screen, Preview as reader (`page: 0`), a card's
+  "read it" and the cast Table read's Listen on a drawn, recorded book. Answer `success` only once the native reader is
+  on screen; anything else, or no answer in 10 s, opens the web reader. A second tap while one is out does nothing.
+- **Dictation.** With `dictation: "native"` and `dictate` listed, every studio mic sends `dictate {}` (no `lang` yet),
+  one at a time. `success {text}` lands at the caret and never sends; `denied` shows one line and asks again on the next
+  tap; `unavailable` shows "Dictation isn't available here; you can type instead." and stops asking for the page. The
+  page's own speech engines never run there, except a tap before the hello has answered with browser speech chosen on an
+  earlier visit, which must start in the tap. With `keyboard`, a v1 app or outside the app, nothing changes.
+- **Photos.** Put an `id` on each `media.pick` file. The page answers `media.ack {mediaId}` (not `id`, which the
+  envelope already uses for the request) once per photo when it no longer needs your copy: the photo is stored, the
+  person removed it on purpose, the content rules refused it, the same picture is already there, or the studio can never
+  take the file (too big, not a JPEG, PNG or WebP). Never for a failure that may pass (the network, a busy server, a
+  full inbox, a photo that went with the message inline), so that photo is offered again after a reload. With
+  `pendingMedia: n` in hello one row offers "Add the n photos you picked?"; Add sends
+  `media.pick {source: "pending", max, accept}`: return, oldest first, at most `max` held items not yet handed to this
+  page since its hello. Nothing uploads without that tap. EXPERIENCE.md § 6.3 now says `mediaId` too.
+- **Studio paths.** Load `/?view=dashboard` with `look=`, `design=`, `preset=`, `starter=` or `#idea=`: New comic is
+  filled and nothing is sent. `/?view=studio&id=…&task=` adds `premiere`. Signed out, the path waits in the tab and
+  applies after sign-in; the hand-off allowlist is unchanged. Anything malformed opens the plain studio.
+- **Verification page.** `turnstile-native.html` posts `state:"interactive"` once when the check needs a tap.
+
 ### 2026-12-19 · Web+iOS · The web side now builds the iOS app
 
 On 2026-12-19 the owner asked the web side to build the iOS app as well. The app now lives in `apple/ComicStudio` on

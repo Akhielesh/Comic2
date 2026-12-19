@@ -9,6 +9,7 @@ import {
 } from '../services/dictation/whisperEngine';
 import { dictationError, fromMediaError, fromSpeechError, type DictationErrorInfo } from '../services/dictation/errors';
 import { inAppWebView, loadAppBridge } from '../services/appHost';
+import { dictationBridge, dictationWayNow, loadDictationBridge } from './appDictation';
 
 // Voice dictation state machine. Two engines:
 //
@@ -21,6 +22,14 @@ import { inAppWebView, loadAppBridge } from '../services/appHost';
 //  - 'webspeech': the browser's built-in SpeechRecognition. Instant and streamed,
 //    but the browser may send the audio to its speech service (Google in Chrome,
 //    Apple in Safari) — offered as the online option, not the default.
+//
+// Inside the DreamStream iOS app with bridge v2, when the app says it takes dictation itself (`app.context.dictation`
+// "native" and the `dictate` action), a take is the app's instead (LiveEngine 'app', EXPERIENCE.md § 6.6): the app
+// records and transcribes on the device with its own controls, and hands back the words, which arrive here as a
+// final take (end 'user', engine 'app'; nothing sends by itself: voiceAutoSend sends only browser dictation). Neither of
+// the page's engines runs in such an app: when the app says no or cannot, the take ends with one line and the keyboard.
+// The one exception is a tap before the app's hello has answered with browser dictation chosen (on an earlier visit,
+// before the app took dictation): that take starts in the tap on browser dictation, because it cannot start later.
 //
 // The microphone is on only while the take is recording:
 //  - One take = one id. Every async step checks the id when it resumes; a step from a
@@ -36,8 +45,8 @@ import { inAppWebView, loadAppBridge } from '../services/appHost';
 
 export type DictationEngine = 'whisper' | 'webspeech';
 export type DictationStatus = 'idle' | 'starting' | 'recording' | 'transcribing' | 'error';
-/** The engine a take actually ran on: Whisper on this device, or the browser's online dictation. */
-export type LiveEngine = 'whisper' | 'browser-cloud';
+/** The engine a take actually ran on: Whisper on this device, the browser's online dictation, or the iOS app's own. */
+export type LiveEngine = 'whisper' | 'browser-cloud' | 'app';
 /**
  * Why a take ended. 'user' is Done (the mic tapped again, or the finish button); 'escape' is Esc; 'hidden' is
  * the tab going to the background; 'limit' is the take limit; 'device' is the browser ending the microphone
@@ -75,6 +84,17 @@ const speechCtor = (): (new () => any) | undefined => {
 export const webSpeechSupported = (): boolean => !!speechCtor();
 
 export const voiceInputSupported = dictationSupported;
+
+/** An audio context made inside the person's tap, held quiet until the recorder takes it over. */
+const quietContext = (): AudioContext | null => {
+  const context = createAudioContext();
+  try {
+    void context?.suspend?.().catch(() => undefined);
+  } catch {
+    /* not every context can suspend; it stays idle without a source */
+  }
+  return context;
+};
 
 export const loadDictationSettings = (): DictationSettings => {
   try {
@@ -116,6 +136,14 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
 
   /** The live take's id. Bumped by start and cancel, so a continuation from an older take knows it is stale. */
   const takeRef = useRef(0);
+  /** The take the iOS app is running (its `dictate` request is out), or null. It ends in the app, never here. */
+  const appTakeRef = useRef<number | null>(null);
+  /**
+   * Discard during the app's take: the app still owns its take (no message stops it), so the mic waits for the app's
+   * answer, whose words are then dropped; never a second `dictate` while the first is out.
+   */
+  const [appDropping, setAppDropping] = useState(false);
+  const appDropRef = useRef(false);
   const mountedRef = useRef(true);
   const recorderRef = useRef<PcmRecorder | null>(null);
   const recognitionRef = useRef<{ stop: () => void; abort: () => void } | null>(null);
@@ -181,10 +209,12 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     setElapsed(0);
   };
 
-  /** Discard the take entirely: nothing is delivered, and anything it opened is closed. */
-  const cancel = useCallback(() => {
+  /** End the take here: nothing is delivered, and anything it opened is closed. */
+  const reset = useCallback(() => {
     takeRef.current += 1;
     release();
+    appDropRef.current = false;
+    setAppDropping(false);
     setStatus('idle');
     setErrorInfo(null);
     setDownload(null);
@@ -192,6 +222,19 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     setLiveEngine(null);
     resetMeters();
   }, [release, setStatus]);
+
+  /**
+   * Discard the take entirely: nothing is delivered. The app's take ends in the app, so there it only drops the words the
+   * app hands back, and the take stays open (the bar says it is finishing in the app) until that answer comes.
+   */
+  const cancel = useCallback(() => {
+    if (appTakeRef.current !== null && appTakeRef.current === takeRef.current) {
+      appDropRef.current = true;
+      setAppDropping(true);
+      return;
+    }
+    reset();
+  }, [reset]);
 
   const fail = (take: number, info: DictationErrorInfo) => {
     if (!isLive(take)) return;
@@ -250,17 +293,13 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
 
   // ---- Whisper engine -------------------------------------------------------
 
-  const startWhisper = (take: number) => {
+  /** `madeInTap`: the audio context was already made in the tap (startWhenKnown), so it is kept. */
+  const startWhisper = (take: number, madeInTap = false) => {
     const model = settingsRef.current.model;
     setStatus('starting');
     setLiveEngine('whisper');
     // Made inside the tap so it may run after the download (iOS starts audio only from a gesture); quiet until then.
-    contextRef.current = createAudioContext();
-    try {
-      void contextRef.current?.suspend?.().catch(() => undefined);
-    } catch {
-      /* not every context can suspend; it stays idle without a source */
-    }
+    if (!madeInTap) contextRef.current = quietContext();
     watchTake(take);
     if (!whisperReady(model)) setDownload({ progress: 0, status: 'downloading' });
     void (async () => {
@@ -328,6 +367,62 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
         }, PARTIAL_INTERVAL_MS)
       );
     })();
+  };
+
+  // ---- The iOS app's dictation (Studio bridge v2 `dictate`) ----------------
+
+  /**
+   * The app records and transcribes with its own controls; the words come back once. `keyboard` (the app said it cannot
+   * take dictation now) ends at once with one line. The page's engines never run in its place.
+   */
+  const startApp = (take: number, way: 'app' | 'keyboard') => {
+    const bridge = dictationBridge();
+    if (way === 'keyboard' || !bridge) {
+      fail(take, dictationError('app-unavailable'));
+      return;
+    }
+    appTakeRef.current = take;
+    setLiveEngine('app');
+    setStatus('recording');
+    void bridge.dictateFromApp().then((outcome) => {
+      if (appTakeRef.current === take) appTakeRef.current = null;
+      if (!isLive(take)) return; // replaced or unmounted meanwhile: the words are dropped
+      // Discarded here while the app listened (whatever it answers, nothing lands), the person stopped it in the app, or
+      // another mic's take is still out in the app: back to the mic, nothing to say.
+      if (appDropRef.current || outcome.status === 'cancelled' || outcome.status === 'busy') {
+        reset();
+        return;
+      }
+      if (outcome.status === 'text') {
+        takeRef.current += 1;
+        setStatus('idle');
+        setLiveEngine(null);
+        cbRef.current.onFinal(outcome.text, { end: 'user', engine: 'app' });
+      } else {
+        fail(take, dictationError(outcome.status === 'empty' ? 'no-speech' : outcome.status === 'denied' ? 'app-denied' : 'app-unavailable'));
+      }
+    });
+  };
+
+  /**
+   * Inside the app before its hello has answered (the first seconds of a page), for the private model: wait for the
+   * hello, then take the way it says. Its audio context is still made in the tap (the gesture is spent once the hello
+   * answers). Browser dictation never waits here: it must start inside the tap (start()).
+   */
+  const startWhenKnown = (take: number) => {
+    contextRef.current = quietContext();
+    setStatus('starting');
+    void loadDictationBridge()
+      .then((module) => module?.startAppBridge())
+      .catch(() => undefined)
+      .then(() => {
+        if (!isLive(take)) return;
+        const way = dictationWayNow();
+        if (way === 'app' || way === 'keyboard') {
+          release(); // the audio context made in the tap is not needed
+          startApp(take, way);
+        } else startWhisper(take, true);
+      });
   };
 
   const finishWhisper = (take: number, end: TakeEnd) => {
@@ -454,6 +549,8 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
 
   finishRef.current = (take: number, end: TakeEnd) => {
     if (!isLive(take)) return;
+    // The app's take ends in the app (its own Done, or the app going to the background hands back what it heard).
+    if (appTakeRef.current === take) return;
     if (statusRef.current === 'starting') {
       cancel();
       return;
@@ -474,6 +571,14 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     release();
     setErrorInfo(null);
     resetMeters();
+    // Inside the iOS app the app may take dictation itself (bridge v2): its way, decided in the tap.
+    if (inAppWebView()) {
+      const way = dictationWayNow();
+      if (way === 'app' || way === 'keyboard') return startApp(take, way);
+      // Before the hello has answered, only the private model waits for it. Browser dictation starts here, inside the
+      // tap, exactly as IOS-1 did: started after the gesture, WebKit may refuse it and report a blocked microphone.
+      if (way === null && settingsRef.current.engine !== 'webspeech') return startWhenKnown(take);
+    }
     if (settingsRef.current.engine === 'webspeech') startWebSpeech(take);
     else startWhisper(take);
   }, [release]);
@@ -506,6 +611,8 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
     settings,
     setSettings,
     liveEngine,
+    /** Discarded during the app's take: the app is finishing it, and its words will be dropped (the mic waits). */
+    appDropping,
     start,
     stop,
     cancel,

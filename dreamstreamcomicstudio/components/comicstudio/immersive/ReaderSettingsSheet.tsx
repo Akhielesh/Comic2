@@ -10,6 +10,7 @@ import { PAGE_TURN_OPTIONS, pageTurnLabel, readRateOf, turnStyleFor, type Reader
 import type { ReadRate } from './narration';
 import { HudButton } from './ReaderHud';
 import { lighterOnLowPower } from './turnPlan';
+import { useDismissable } from '../../ds/dismissStack';
 
 export interface ReaderSettingsSheetProps {
   open: boolean;
@@ -78,6 +79,8 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = (p) => {
   React.useEffect(() => {
     if (p.open) ref.current?.querySelector<HTMLElement>('button, input')?.focus({ preventScroll: true });
   }, [p.open]);
+  // A Back (the iOS app's Studio Back) closes the settings before the reader under them, as Escape does.
+  useDismissable(p.open, p.onClose);
   if (!p.open) return null;
   const { prefs } = p;
   const reduced = prefs.reduceMotion || p.osReducedMotion;

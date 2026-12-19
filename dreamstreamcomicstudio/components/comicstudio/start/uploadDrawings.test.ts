@@ -141,3 +141,41 @@ describe('bringDrawingsToStyle: the Full form after the comic exists (STY-2)', (
     expect(d.opened).toBe(0);
   });
 });
+
+// ios2-media: a drawing the iPhone app handed over is acknowledged (bridge v2 media.ack) once it is stored, never before
+// and never when the upload failed.
+describe('uploadDrawingsTo: the app’s temporary copies', () => {
+  it('acks each stored drawing that came from the app, and none that failed', async () => {
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const sent: Array<Record<string, unknown>> = [];
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const postMessage = vi.fn((m: { id: string; type: string }) => {
+      sent.push(m);
+      if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 2, actions: ['media.pick', 'media.ack'] });
+      if (m.type === 'media.pick') return Promise.resolve({ v: 1, id: m.id, status: 'success', files: [{ name: 'a.png', type: 'image/png', data: PNG, id: 'd-a' }, { name: 'b.png', type: 'image/png', data: PNG, id: 'd-b' }] });
+      return Promise.resolve({ v: 1, id: m.id, status: 'success' });
+    });
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    try {
+      await bridge.startAppBridge();
+      const picked = await bridge.pickImagesFromApp({ source: 'library', max: 2 });
+      if (picked.status !== 'picked') throw new Error('expected drawings');
+      const ready = picked.files.map((f) => {
+        const d = drawing(f.name);
+        bridge.carryAppDelivery(f, d);
+        return d;
+      });
+      const upload = vi.fn<UploadRef>(async (_id, _blob, params) => {
+        if (params.name === 'b.png') throw new Error('offline');
+        return { ref: { path: `u/x/inbox/${params.name}` } as never, ops: [], urls: {} };
+      });
+      await uploadDrawingsToInbox('proj_1', ready, upload);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sent.filter((m) => m.type === 'media.ack')).toEqual([expect.objectContaining({ mediaId: 'd-a' })]);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+    }
+  });
+});

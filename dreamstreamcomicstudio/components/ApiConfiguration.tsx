@@ -30,7 +30,8 @@ import type { McpServerConfig } from '../apiTypes';
 import { ModelSelectionPanel } from './ModelSelectionPanel';
 import { PersonalProviderBalance, ProviderActivityPanel, useProviderActivity } from './usage/ProviderActivity';
 import { KeyBalancePanel } from './usage/KeyBalancePanel';
-import { buyLinksAllowed, useAppBridge } from '../services/appBridge';
+import { useBuyLinks } from '../services/appBridge';
+import { useGovernedViewer } from './usage/useUsageAllowance';
 import type { ProviderBalanceReport } from '../shared/providerBalances';
 import { useAuth } from '../contexts/AuthContext';
 import { reconcileProviderMirror } from '../services/byokSync';
@@ -592,9 +593,10 @@ const ProviderCard: React.FC<{
   const hasKey = providerKeys.length > 0 || accountMeta.some((m) => m.provider === provider);
   const overLimit = active ? isOverLimit(active) : false;
   const accountSuffix = accountMeta.find((entry) => entry.provider === provider)?.suffix;
-  // Inside the iOS app a top-up link shows only where the app's storefront allows buying on the web (owner decision
-  // 27): the one rule every top-up link follows (services/appBridge buyLinksAllowed). On the web nothing changes.
-  const buyLinks = buyLinksAllowed(useAppBridge());
+  // Inside the iOS app a top-up link shows only where the app allows a link out to buy, and never to a governed person
+  // (owner decision 27): the one rule every top-up link follows (services/appBridge buyLinksAllowed). On the web nothing
+  // changes.
+  const buyLinks = useBuyLinks(useGovernedViewer());
 
   // A new local credential, account mirror, or governance selection invalidates in-flight readings.
   const balanceScope = useMemo(() => ({}), [active?.key, accountSuffix, enabled]);

@@ -25,6 +25,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useSheetBehaviour } from '../comicstudio/conversation/PopSheet';
+import { trackDismissable } from './dismissStack';
 
 interface Layer {
   escape(event: KeyboardEvent): void;
@@ -57,7 +58,7 @@ export const openOverlayLayers = (): number => layers.length;
 
 const NO_SHEET: RefObject<HTMLElement | null> = { current: null };
 const NOOP = () => undefined;
-const JOIN_ONLY = { closeOnOutside: false, trapFocus: false, autoFocus: false };
+const JOIN_ONLY = { closeOnOutside: false, trapFocus: false, autoFocus: false, dismissable: false };
 
 export interface OverlayLayerOptions {
   /** The caller's `onEscapeKeyDown`: runs first; `event.preventDefault()` keeps the overlay open. */
@@ -75,15 +76,23 @@ export function useOverlayLayer(open: boolean, close: () => void, { onEscapeKeyD
   latest.current = { close, onEscapeKeyDown };
   useLayoutEffect(() => {
     if (!open || typeof window === 'undefined') return;
-    return addLayer({
+    const layer: Layer = {
       escape(event) {
         latest.current.onEscapeKeyDown?.(event);
         if (event.defaultPrevented) return;
         event.preventDefault();
         latest.current.close();
       }
-    });
-  }, [open]);
+    };
+    const remove = addLayer(layer);
+    // A Back (the iOS app's Studio Back) closes it the way Esc does, the caller's onEscapeKeyDown first. The Tooltip,
+    // which takes no press or focus, is never what a Back closes.
+    const untrack = joinSheets ? trackDismissable({ kind: 'overlay', top: true, close: () => layer.escape(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })) }) : null;
+    return () => {
+      untrack?.();
+      remove();
+    };
+  }, [open, joinSheets]);
   const join = open && joinSheets;
   const [joined, setJoined] = useState(false);
   useEffect(() => setJoined(join), [join]);

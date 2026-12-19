@@ -5,12 +5,15 @@ import { X } from 'lucide-react';
 import { DIALOG_TITLE } from '../../chat/studioDesign';
 import { SHORTCUTS } from './readerInput';
 import { HudButton } from './ReaderHud';
+import { useDismissable } from '../../ds/dismissStack';
 
 export const ReaderShortcuts: React.FC<{ open: boolean; onClose(): void }> = ({ open, onClose }) => {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (open) ref.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   }, [open]);
+  // A Back (the iOS app's Studio Back) closes the shortcuts before the reader under them, as Escape does.
+  useDismissable(open, onClose);
   if (!open) return null;
   return (
     <div className="pointer-events-auto absolute inset-0 z-[70] grid place-items-center bg-black/40 p-4" data-no-turn onClick={onClose}>

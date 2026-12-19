@@ -40,6 +40,7 @@ import { useCostFormat } from '../../board/costFormat';
 import { GhostButton, useClickGuard } from '../../board/ui';
 import { actOutcomeOf } from '../../actOutcome';
 import { useKeyboardInset } from '../../mobile/useKeyboardInset';
+import { useBackLayer } from '../../mobile/backStack';
 import { feel } from '../../mobile/feedback';
 import type { StudioController } from '../../types';
 import { stopWords } from './RedrawTray';
@@ -190,6 +191,10 @@ export const PinComposer: React.FC<PinComposerProps> = ({ studio, doc, page, pin
     if (save && words !== pin.text) await saveWords();
     onClose();
   };
+  // The phone's Back (and the iOS app's Studio Back) closes the card first, keeping its words, as Esc does.
+  const closeLatest = useRef(close);
+  closeLatest.current = close;
+  useBackLayer(!inline, () => void closeLatest.current(), 'pin-card');
   // The host (the page editor) saves these words first when another pin is picked or dropped, or the mode changes.
   const saveIfChanged = async () => {
     if (words !== pin.text) await saveWords();

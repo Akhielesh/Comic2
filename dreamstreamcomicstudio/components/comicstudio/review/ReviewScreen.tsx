@@ -64,7 +64,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
   const wide = ff.widthClass === 'large';
   const swipe = ff.widthClass === 'compact' || ff.widthClass === 'medium';
 
-  useBackLayer(true, onClose, 'review-my-comic');
+  useBackLayer(true, onClose, 'review-my-comic', 'route');
   useFocusTrap(rootRef, true);
   useEffect(() => {
     const opener = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;

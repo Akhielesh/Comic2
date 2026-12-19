@@ -232,10 +232,11 @@ like this". It is presented full screen (`fullScreenCover`). A native placeholde
 **Closes** three ways:
 
 1. The studio's own back control at its root sends `nav.leave` (bridge v2, § 6.3).
-2. A swipe from the leading edge: when the studio says it can go back (`nav.state { canGoBack: true }`), the app runs the
-   web's own Back; when it cannot, the swipe closes the workspace interactively, the way a pushed screen leaves. WebKit's
-   own back-forward swipe stays off: it shows page snapshots, which is a browser's feel and fights the studio's own
-   gestures.
+2. A swipe from the leading edge: when the studio says it can go back or has something open (`nav.state` with
+   `canGoBack` or `modalOpen` true), the app runs the web's own Back (`window.dsStudio.back()`, which closes the sheet,
+   menu or dialog first); when both are false, the swipe closes the workspace interactively, the way a pushed screen
+   leaves. WebKit's own back-forward swipe stays off: it shows page snapshots, which is a browser's feel and fights the
+   studio's own gestures.
 3. ⌘W or Escape with a keyboard. Both reach the web first, so they close the studio's own sheet, menu or dialog. Native
    closes the workspace only when the last `nav.state` reported `canGoBack: false` and `modalOpen: false` (§ 6.3).
 
@@ -1748,7 +1749,7 @@ Same envelope as v1: each request has an ID and completes once with `success`, `
 | `nav.account` | web → app | `{}` | A link to Sign out, account settings or Delete inside the studio opens the native Account sheet |
 | `auth.required` | web → app | `{ path }` | The studio has no session (or a handoff failed): the native sign-in sheet, then a fresh `auth.handoff` for that path |
 | `dictate` | web → app | `{ lang? }`; answers `{ text }` | Dictation by Apple's on-device speech recognition (§ 6.6) |
-| `media.ack` | web → app | `{ id }` after the web has stored what `media.pick` delivered | The app deletes its temporary copy (§ 6.7) |
+| `media.ack` | web → app | `{ mediaId }` (the `id` the app put on the delivered file; the envelope's own `id` is the request's) after the web has stored what `media.pick` delivered, or no longer needs it | The app deletes its temporary copy (§ 6.7) |
 | `bridge.hello` (extended) | app → web | adds `{ pendingMedia: n }` | After a quiet reload, the studio offers "Add the 12 pages you scanned?" (§ 6.7) |
 | `notify.ask` | web → app | `{ reason: "approved_run" }`, after the first successful Approve | The native soft ask (§ 7.5); the app answers `success` / `cancelled` / `unavailable` (already answered) |
 | `run.state` | web → app | `{ comicId, runId, kind: "pages" \| "cover" \| "table_read" \| "translate", state: "started" \| "progress" \| "settled", done, total, needsYou }` | The run accessory (§ 2.5) and, in M3, starting a Live Activity on `started` while the app is visible (§ 7.6) |

@@ -5,7 +5,8 @@ import { getProviderDef } from '../../shared/providers';
 import { PROVIDER_BALANCE_CAPABILITIES, type ProviderBalanceReport } from '../../shared/providerBalances';
 import { fetchAccountProviderUsage, checkPersonalProviderBalance } from '../../services/accountProviderUsage';
 import { keyBalanceFor, seedKeyBalance, subscribeKeyBalance, useOwnKeyScope } from '../../services/keyBalance';
-import { buyLinksAllowed, useAppBridge } from '../../services/appBridge';
+import { useBuyLinks } from '../../services/appBridge';
+import { useGovernedViewer } from './useUsageAllowance';
 import { ALL_PROVIDERS, PROVIDER_META, type ApiKeyProvider } from '../../services/apiKeys';
 import { Button } from '../ds';
 import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, SECTION_CARD } from '../chat/studioDesign';
@@ -122,9 +123,10 @@ export function PersonalProviderBalance({ ownerId, provider, hasKey, enabled, sc
   }, [scope]);
   const capability = PROVIDER_BALANCE_CAPABILITIES[provider];
   const dashboardOnly = capability === 'dashboard';
-  // The dashboard link goes to the provider's billing page, a top-up page: inside the iOS app only where its storefront
-  // allows buying on the web (owner decision 27); elsewhere in the app it opens the provider's own console instead.
-  const buyLinks = buyLinksAllowed(useAppBridge());
+  // The dashboard link goes to the provider's billing page, a top-up page: inside the iOS app only where the app allows a
+  // link out to buy and never for a governed person (owner decision 27); elsewhere in the app it opens the provider's
+  // own console instead.
+  const buyLinks = useBuyLinks(useGovernedViewer());
   const dashboardUrl = (buyLinks ? getProviderDef(provider)?.fundsUrl : null) ?? PROVIDER_META[provider].keysUrl;
   // OpenRouter: the one reading the balance panel above and the studio header share (services/keyBalance.ts), so a
   // "Check now" there shows here too instead of an older saved figure beside a newer one.

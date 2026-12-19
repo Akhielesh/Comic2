@@ -9,6 +9,13 @@ import { isSettingsTab, type SettingsTab } from '../settingsTabs';
 
 export const ACCOUNT_SETTINGS_EVENT = 'ds:open-account-settings';
 
+/**
+ * The Settings sections an iOS app that owns the account holds in its own Account sheet (bridge v2 `embedded`;
+ * services/appBridge appOwnsAccount): Profile (Delete my account is on it) and Security. The account menu and Settings
+ * show one Account row in their place.
+ */
+export const APP_ACCOUNT_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>(['profile', 'security']);
+
 /** Where Back from Settings resumes inside the view it left (beyond the view itself): the New comic form. */
 export type AccountResume = 'new-comic';
 

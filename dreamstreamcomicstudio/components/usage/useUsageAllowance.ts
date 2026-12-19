@@ -3,7 +3,7 @@
 // shortly after something was spent (`refreshKey` changes — e.g. a comic's spend total). The backend container sleeps
 // when idle; nothing here may poll it.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { onReturn } from '../../services/resume';
 import {
   getLastAllowanceStatus,
@@ -45,4 +45,14 @@ export const useUsageAllowance = (opts: { refreshKey?: unknown; enabled?: boolea
   }, [opts.refreshKey, enabled]);
 
   return enabled ? status : null;
+};
+
+/**
+ * Whether the signed-in person is on DreamStream's allowance (governed), from the shared status this page already
+ * reads; a status not read yet counts as governed (fail closed). Reads nothing itself: the Settings page and the studio
+ * read the status. Used by the buy-link rule inside the iOS app (services/appBridge buyLinksAllowed).
+ */
+export const useGovernedViewer = (): boolean => {
+  const status = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, getLastAllowanceStatus);
+  return status?.governed !== false;
 };

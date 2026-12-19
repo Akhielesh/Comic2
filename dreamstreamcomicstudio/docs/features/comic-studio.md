@@ -146,6 +146,12 @@ opened from), never just change the address under an open studio.
   on the view's own entry (`returnOver`), so a reader's back layer, pushed as it opens, sits on the reader's entry and
   the reader stays open. A comic opened from a deep link has nothing of ours under it: its Back rewrites the entry as
   My comics.
+- **Inside the iOS app** (bridge v2) the app's edge swipe runs the same steps through `window.dsStudio.back()`: the
+  topmost dialog, sheet, menu or card first (every one the studio shows on a phone is on the back stack or the overlay
+  layer; the versions dialog, the pose sheet, the sketch pad and the pin card joined the back stack for it, so Android
+  Back closes them first too; the reader's settings, shortcuts, language list, ⋯ menu and "Their page" report with
+  `useDismissable`, without a history entry), then an inner screen, then an entry App pushed; at the studio's root the
+  studio's Back closes the app's workspace (`nav.leave`). [features/ios-app-bridge.md § 6](ios-app-bridge.md#6-bridge-v2-and-studio-back).
 - **App's views live at `/`.** A view reached from the catalog's `/models` or a `/share/<token>` link is written at
   `/` (`/?view=gallery`, never `/models?view=gallery`), so a reload shows that view; App's first write leaves the
   page's own path alone while it settles.
