@@ -19,7 +19,8 @@ def matches(device_type, family):
     return "ipad" in model
 
 
-def select(family, preferred_id=None):
+def select(family, preferred_id=None, exact_os=None):
+    """exact_os, e.g. (18, 5), limits the choice to runtimes of that iOS version (the Xcode 16.4 compatibility check)."""
     inventory = json.loads(simctl("list", "-j", check=True).stdout)
     runtimes = []
     candidates = []
@@ -27,6 +28,8 @@ def select(family, preferred_id=None):
         if not runtime["isAvailable"] or not runtime["name"].startswith("iOS "):
             continue
         version = tuple(map(int, re.findall(r"\d+", runtime["version"])))
+        if exact_os is not None and version[:len(exact_os)] != exact_os:
+            continue
         if version < ((27, 1) if family == "duo" else (17,)):
             continue
         runtimes.append((version, runtime))
@@ -53,9 +56,16 @@ def select(family, preferred_id=None):
             failures.append(result.stderr.strip())
     for failure in failures:
         print(failure, file=sys.stderr)
-    sys.exit(f"Install a compatible iOS Simulator runtime in Xcode Settings > Components, "
+    wanted = f"the iOS {'.'.join(map(str, exact_os))} Simulator runtime" if exact_os else "a compatible iOS Simulator runtime"
+    sys.exit(f"Install {wanted} in Xcode Settings > Components, "
              f"then create an {family_label} simulator in Device Hub and rerun.")
 
 
 if __name__ == "__main__":
-    print(*select(*sys.argv[1:]))
+    arguments = sys.argv[1:]
+    exact_os = None
+    if "--os" in arguments:
+        at = arguments.index("--os")
+        exact_os = tuple(int(part) for part in arguments[at + 1].split("."))
+        del arguments[at:at + 2]
+    print(*select(*arguments, exact_os=exact_os))

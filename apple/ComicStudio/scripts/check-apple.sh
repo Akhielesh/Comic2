@@ -96,8 +96,8 @@ if json.load(sys.stdin)["passedTests"] < 6:
 }
 
 check_simulator() {
-  local family="$1" selection device state app bundle
-  selection=$(python3 scripts/select-simulator.py "$family")
+  local family="$1" os="${2:-}" selection device state app bundle
+  selection=$(python3 scripts/select-simulator.py "$family" ${os:+--os "$os"})
   read -r device state <<< "$selection"
   if [[ "$state" != Booted ]]; then
     booted_by_script="$device"
@@ -119,7 +119,9 @@ check_simulator() {
 }
 
 if [[ "$mode" == iphone-xcode16 ]]; then
-  test_iphone "platform=iOS Simulator,name=iPhone 16,OS=18.5"
+  # Any iPhone on the iOS 18.5 runtime (created if the runner has none), not one fixed device name:
+  # runner images change which simulators they ship.
+  check_simulator iphone 18.5
   exit 0
 fi
 if [[ "$mode" == all ]]; then xcrun swift test; fi

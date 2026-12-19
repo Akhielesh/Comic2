@@ -60,6 +60,23 @@ jobs:
           if has_duo != (version >= (27, 1)):
               sys.exit("The Duo compile flag does not match the selected simulator SDK.")
           '
+      - name: Install the iOS 18.5 simulator runtime if this runner lacks it
+        if: matrix.check == 'iphone-xcode16'
+        run: |
+          has_runtime() {
+            xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["runtimes"]
+          sys.exit(0 if any(r["isAvailable"] and r["name"].startswith("iOS ") and r["version"].startswith("18.5")
+                            for r in runtimes) else 1)
+          '
+          }
+          if ! has_runtime; then
+            echo "No iOS 18.5 simulator runtime on this runner; downloading the one Xcode 16.4 pairs with."
+            xcodebuild -downloadPlatform iOS
+            has_runtime
+          fi
+          xcrun simctl list runtimes
       - name: Run Apple check
         if: "!startsWith(matrix.check, 'live-preview')"
         env:
