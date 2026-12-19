@@ -1,98 +1,6 @@
 import SwiftUI
 import PhotosUI
-import ImageIO
 import UIKit
-
-@MainActor
-struct StudioView: View {
-    @EnvironmentObject private var store: ComicStore
-    @State private var editing: Comic?
-
-    private var works: [Comic] {
-        store.comics.filter { !$0.isImported }.sorted { $0.updatedAt > $1.updatedAt }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    Button {
-                        editing = store.newComic()
-                    } label: {
-                        HStack {
-                            Label("Create a comic", systemImage: "pencil.and.outline")
-                                .font(.headline)
-                            Spacer()
-                            Image(systemName: "plus")
-                        }
-                        .foregroundStyle(.white)
-                        .padding()
-                        .background(StudioTheme.ink, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Your comics")
-                            .font(.title2.bold())
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.bottom, 10)
-                        if works.isEmpty {
-                            Text("The comics you create will appear here.")
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(works) { comic in
-                            Button {
-                                editing = comic
-                            } label: {
-                                HStack(spacing: 14) {
-                                    thumbnail(for: comic)
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(comic.title)
-                                            .font(.headline)
-                                        Text(comic.pages.count == 1 ? "1 page" : "\(comic.pages.count) pages")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "pencil")
-                                        .foregroundStyle(StudioTheme.accent)
-                                        .accessibilityHidden(true)
-                                }
-                                .padding(.vertical, 12)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Opens the comic in the editor")
-                            Divider()
-                        }
-                    }
-                }
-                .padding()
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
-            }
-            .background(StudioTheme.paper)
-            .foregroundStyle(StudioTheme.ink)
-            .navigationTitle("Studio")
-            .comicEditor(item: $editing)
-        }
-    }
-
-    private func thumbnail(for comic: Comic) -> some View {
-        let panel = comic.pages.first?.panels.first
-        return Group {
-            if let data = panel?.imageData, let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                PanelArt(artwork: panel?.artwork ?? 0, palette: comic.palette)
-            }
-        }
-        .frame(width: 66, height: 80)
-        .clipped()
-        .overlay(Rectangle().strokeBorder(StudioTheme.ink, lineWidth: 1))
-        .accessibilityHidden(true)
-    }
-}
 
 extension View {
     @MainActor @ViewBuilder
@@ -578,9 +486,7 @@ private struct ArtworkPicker: View {
             do {
                 guard let source = try await selection.loadTransferable(type: Data.self) else { throw PhotoError.invalidImage }
                 try Task.checkCancellation()
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try panelPhoto(from: source)
-                }.value
+                let data = try await PhotoTranscoder.jpeg(from: source, longEdge: 1600, quality: 0.82)
                 try Task.checkCancellation()
                 onPhoto(data)
             } catch {
@@ -597,17 +503,3 @@ private struct ArtworkPicker: View {
 }
 
 private enum PhotoError: Error { case invalidImage }
-
-private func panelPhoto(from data: Data) throws -> Data {
-    let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: 1600
-    ]
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-          let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-          let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.82) else {
-        throw PhotoError.invalidImage
-    }
-    return jpeg
-}
