@@ -55,46 +55,41 @@ Last updated: 2026-12-17, with the Studio Originals' artwork fix, after the iPho
 | #349 | The web side of the iPhone app: the Studio bridge (the phone's own photo picker, microphone, haptics and share sheet, and signing in from the app's own sign-in), a verification page for the app's email sign-in, fold-to-turn in the embedded reader, and Continue with Google on the app's own sign-in screen through a secure browser sheet, with Google hidden inside the app's web view and the web's own sign-in unchanged. |
 | #350 | Customization release 7, publishing and editions: a designed cover and link card before the first share; a comic becomes issue 1 of a series and the next issue starts free with the same cast and look; collections (a magazine, an anthology, a treasury, a zine, a family shelf); Print and keep (a print-shop PDF, a fold-and-staple booklet, keepsake cards) and an Extras section; and a comic scheduled to come out later with a teaser on its link. Scheduling's SQL (`server/sql/comic_release_schedule.sql`) was applied to production on 2026-12-18. |
 | #351 | Customization release 6, point, sketch and pose: Point & say (up to three numbered pins on the art, words or a doodle, and a send button that says where the words go); Pose the figure, a 13-joint stick figure whose pose words steer the next redraw; Layout mode's Draw it, which turns rough boxes into frames; Studio feel, one motion and one short vibration for each small moment with a Haptics switch in Preferences; and a character inspector that pages through the whole cast. Pose guide pictures stay behind `COMIC_DRAW_GUIDES`. No SQL. |
+| #354 | Customization release 8, Studio reach: every creator can keep talking while the Director works (notes go to Up next or join the running step, never cancel a paid step, with Undo); the Director Dock on a phone's Board with one live line and Ask the Director at half height; a first-comic coach with Skip (`COMIC_COACH`, never in a young or simple voice); Check now and a server-kept Wait and retry during a model outage, with no timer; and Chat and Comic Studio together (a comic's status in Chat, Make this a comic, From a chat, For my next comics). No SQL. |
+| #355, #356, #357 | The native iPhone and iPad app on the main line with its own Mac CI: honest builds checked on iOS 17, 18 and 26, a Release build and an iPad and Mac (Catalyst) run, the app named DreamStream, then one tested kit for talking to the site, design tokens, test seams kept out of Release, a privacy manifest and a signing switch for TestFlight. Simulator only until the Apple developer account is set up. |
 
-## In this release (Customization release 8: Studio reach)
+## In this release (iPhone bridge v2, the web side of IOS-2)
 
-The last planned release of the customization programme. **Keep talking while it works**: every creator, not only
-admins, can talk while the Director works; a note goes to **Up next** (or **Add to this** joins the running step), never
-cancels a paid step, waits while the device is offline, and each removal has Undo; the conflict card asks **Keep mine**
-or **Use the Director's**. **The Director Dock**: on a phone's Board a 52 px dock above the tab bar shows one live line
-(the chat's own live line, "Waiting for your OK" with no price or Approve, or the Director's last sentence without any
-money words) and opens Ask the Director at a new half height, which every sheet now uses. **A first-comic coach**: one
-plain sentence for where a first comic stands with Skip, four one-time tips that follow the account, and a Studio guide
-sheet inside the comic; never in a young or simple voice (`COMIC_COACH`). **Outages without polling**: Check now on the
-outage card, and Wait and retry kept by the server, tried once on the next ordinary request after one health read with
-every price and approval check still in place; the app has no timer that calls the server. **Chat and Comic Studio
-together**: Chat can say where a comic stands from an owner-only status, **Make this a comic** fills in New comic,
-**From a chat** brings a chat into the studio, and **For my next comics** remembers a look and a format (never for young
-creators). No SQL.
+Inside the iPhone app the web Studio now speaks the bridge's second version; with an older app, or in a browser,
+nothing changes. **Back like an app**: a swipe from the edge closes the topmost dialog, sheet, menu or pin card through
+its own close (focus and typed words kept), otherwise goes back one inner step, and at the studio's root the app closes
+the workspace; the app is told whether Back would close something only when that changes, never on a timer.
+**The app's settings**: the studio's words follow the iPhone's text size (bars, lettering and art keep theirs); a buy
+link shows only when the app allows it and never to people on DreamStream's allowance; a signed-out studio lets the
+app's own sign-in do the work; one Account row opens the app's account sheet; no grey tap flash or zoom on controls.
+**The app knows the work**: page, cover, Table read and translation runs feed the app's run accessory with counts and
+no prices; one offer to turn on notifications right after the first approved paid run starts; Read full screen and
+Listen on a finished book open the app's own reader; no double alerts while the app's notifications are on.
+**Talking and photos**: every studio mic uses the app's on-device dictation where offered, and never sends by itself;
+each photo the app hands over is acknowledged only when the studio no longer needs the app's copy, and photos still
+waiting after a reload are offered once with Add and Not now; Studio paths open New comic filled in or a comic at a
+given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **The iPhone app's web side, IOS-2**: the bridge's second version (`dsStudio.back`, `nav.state` and `nav.leave`, so
-  the app's own Back and navigation follow the studio) and a signed-out My comics that keeps local drafts.
+- **The native iPhone and iPad app, M1** (the app's own work, simulator only in CI until the Apple developer account
+  is set up): the app's shell with Library, My comics and Search; on-device drafts kept in the shipped app; the studio
+  web view's navigation rules and panels; and the reader split into its parts. Then the reader's chrome, Library and
+  Search on Discover, the account core and Read to me on the lock screen.
 
-Next for the iPhone app, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list (IOS-3),
-Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12), then push
-notifications (IOS-5).
+Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list
+(IOS-3), Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12),
+then push notifications (IOS-5).
 
 ## Next
 
-Releases 1 to 7 have shipped and 8 ships in this release. The earlier Wave 2 items (the
-agent and Approve; the Director sees and finishes; finish and feel) are placed inside these releases.
-
-5. **Direct it with pictures.** A Panel sheet to change a panel by pointing at it, sound words and effects by tap or by
-   asking, and the Director looks at the art when asked.
-6. **Point, sketch and pose.** One motion and haptics grammar, then sketching over a panel and posing figures to guide
-   a redraw.
-7. **Publishing and editions.** Series and collections, issue and set covers with lettered titles, magazine-style
-   editions, a keepsake print edition (handmade books included), and scheduled releases.
-8. **Studio reach.** Talking to the Director while it works, a Director dock in the thumb zone on phones, a first-comic
-   coach, waiting out a model outage without polling, and Chat and Comic Studio as one. (Picking a running turn back up
-   after a reload shipped in "Read, languages and coming back".)
+All eight customization releases have shipped (#332 to #354 above). The earlier Wave 2 items (the agent and Approve;
+the Director sees and finishes; finish and feel) were placed inside those releases.
 
 **After the customization releases**
 
