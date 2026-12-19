@@ -2,6 +2,14 @@ name: Comic Studio Apple app
 
 on:
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: Run only the nightly UI tests that use the network
+        type: boolean
+        default: false
+  schedule:
+    # Scheduled runs use the default branch's copy of this file.
+    - cron: '17 9 * * *'
   push:
     branches: [Dreamstrream-v1]
     paths:
@@ -15,23 +23,44 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: apple-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.nightly) && 'nightly' || 'checks' }}
+  cancel-in-progress: true
+
 jobs:
   apple:
-    name: ${{ matrix.check }}
+    if: github.event_name != 'schedule' && !inputs.nightly
+    name: "${{ matrix.check }}${{ matrix.part && format(' {0}/2', matrix.part) || '' }}"
     runs-on: ${{ matrix.runner || 'xcode-27' }}
-    timeout-minutes: 35
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode || '27.2' }}.app/Contents/Developer
     strategy:
       fail-fast: false
       matrix:
-        check: [package, iphone, duo, ipad, catalyst, live-preview]
+        check: [package, duo, ipad, catalyst, release]
         include:
-          # The macos-15 ARM64 runner ships Xcode 16.4 and the iPhone 16 / iOS 18.5 simulator.
+          # The full offline UI suite on Xcode 27.2, split by scripts/ui_plan.py into two shards.
+          - check: iphone
+            part: '1'
+            shard: '1/2'
+          - check: iphone
+            part: '2'
+            shard: '2/2'
+          # The macos-15 ARM64 runner ships Xcode 16.4 with the iOS 18.5 SDK. The smoke UI tests run on an
+          # iOS 18.5 runtime and on an iOS 17 runtime (the deployment target), each installed below if missing.
           - check: iphone-xcode16
             runner: macos-15
             xcode: '16.4'
+            runtime: '18.5'
             artifactSuffix: '-Xcode16'
+          - check: iphone-ios17
+            runner: macos-15
+            xcode: '16.4'
+            runtime: '17'
+            runtimeDownload: '17.5'
+            artifactSuffix: '-iOS17'
+          # The owner's launcher on Xcode 26.6, then the smoke UI tests on iOS 26.5.
           - check: live-preview-26
             runner: macos-26
             xcode: '26.6'
@@ -60,26 +89,43 @@ jobs:
           if has_duo != (version >= (27, 1)):
               sys.exit("The Duo compile flag does not match the selected simulator SDK.")
           '
-      - name: Install the iOS 18.5 simulator runtime if this runner lacks it
-        if: matrix.check == 'iphone-xcode16'
+      - name: Install the iOS ${{ matrix.runtime }} simulator runtime if this runner lacks it
+        if: matrix.runtime
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+          RUNTIME_DOWNLOAD: ${{ matrix.runtimeDownload }}
         run: |
+          # RUNTIME is an iOS version prefix: 18.5 means 18.5, 17 means any 17.x.
           has_runtime() {
             xcrun simctl list runtimes -j | python3 -c '
-          import json, sys
+          import json, os, re, sys
+          wanted = tuple(int(part) for part in os.environ["RUNTIME"].split("."))
           runtimes = json.load(sys.stdin)["runtimes"]
-          sys.exit(0 if any(r["isAvailable"] and r["name"].startswith("iOS ") and r["version"].startswith("18.5")
+          sys.exit(0 if any(r["isAvailable"] and r["name"].startswith("iOS ")
+                            and tuple(int(n) for n in re.findall(r"\d+", r["version"]))[:len(wanted)] == wanted
                             for r in runtimes) else 1)
           '
           }
           if ! has_runtime; then
-            echo "No iOS 18.5 simulator runtime on this runner; downloading the one Xcode 16.4 pairs with."
-            xcodebuild -downloadPlatform iOS
-            has_runtime
+            if [[ -z "$RUNTIME_DOWNLOAD" ]]; then
+              echo "No iOS $RUNTIME simulator runtime on this runner; downloading the one this Xcode pairs with."
+              xcodebuild -downloadPlatform iOS
+            else
+              echo "No iOS $RUNTIME simulator runtime on this runner; downloading iOS $RUNTIME_DOWNLOAD."
+              xcodebuild -downloadPlatform iOS -buildVersion "$RUNTIME_DOWNLOAD" ||
+                xcodes runtimes install "iOS $RUNTIME_DOWNLOAD" ||
+                echo "Neither xcodebuild nor xcodes could install iOS $RUNTIME_DOWNLOAD."
+            fi
+            if ! has_runtime; then
+              echo "::error::No iOS $RUNTIME simulator runtime could be installed with Xcode $(xcodebuild -version | head -1)."
+              exit 1
+            fi
           fi
           xcrun simctl list runtimes
       - name: Run Apple check
         if: "!startsWith(matrix.check, 'live-preview')"
         env:
+          UI_SHARD: ${{ matrix.shard }}
           COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-iPhone-Screens
           COMIC_SIMULATOR_ARCHIVE: ${{ runner.temp }}/ComicStudio-Simulator.zip
         run: ./scripts/check-apple.sh "${{ matrix.check }}"
@@ -87,7 +133,7 @@ jobs:
         if: startsWith(matrix.check, 'live-preview')
         run: |
           # Point the launcher's public branch at this job's exact checkout.
-          git update-ref refs/heads/codex/apple-comic-studio HEAD
+          git update-ref refs/heads/claude/ios-app HEAD
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="url.file://$GITHUB_WORKSPACE/.git.insteadOf"
           export GIT_CONFIG_VALUE_0=https://github.com/Akhielesh/Comic2.git
@@ -108,6 +154,11 @@ jobs:
             [[ "$build_id" == 17F113 && "$sdk" == iphonesimulator26.5 ]]
             ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ComicStudio-Simulator.zip"
           fi
+      - name: Run the smoke UI tests on iOS 26
+        if: matrix.check == 'live-preview-26'
+        env:
+          COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-iPhone-Screens
+        run: ./scripts/check-apple.sh iphone-26
       - name: Save the live preview's iPhone screen
         if: startsWith(matrix.check, 'live-preview')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -119,13 +170,46 @@ jobs:
         if: matrix.check == 'iphone' || matrix.check == 'iphone-xcode16' || matrix.check == 'live-preview-26'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ComicStudio-Simulator${{ matrix.artifactSuffix }}
+          name: "ComicStudio-Simulator${{ matrix.artifactSuffix }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
           path: ${{ runner.temp }}/ComicStudio-Simulator.zip
           if-no-files-found: error
       - name: Save iPhone design screenshots
-        if: matrix.check == 'iphone' || matrix.check == 'iphone-xcode16'
+        # check-apple.sh already requires exactly the screenshots the selected test classes attach.
+        if: >-
+          matrix.check == 'iphone' || matrix.check == 'iphone-xcode16' || matrix.check == 'iphone-ios17' ||
+          matrix.check == 'live-preview-26'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ComicStudio-iPhone-Screens${{ matrix.artifactSuffix }}
+          name: "ComicStudio-iPhone-Screens${{ matrix.artifactSuffix }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
           path: ${{ runner.temp }}/ComicStudio-iPhone-Screens/*.png
+          if-no-files-found: warn
+
+  nightly:
+    # UI test classes named *LiveTests read production data, so they run here, never as a pull-request gate.
+    if: github.event_name == 'schedule' || inputs.nightly
+    name: nightly
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: apple/ComicStudio
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Show selected Xcode and simulator SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Run the live UI tests
+        env:
+          COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-Nightly-Screens
+        run: ./scripts/check-apple.sh nightly
+      - name: Save the live Library screenshot
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ComicStudio-Nightly-Screens
+          path: ${{ runner.temp }}/ComicStudio-Nightly-Screens/*.png
           if-no-files-found: error
