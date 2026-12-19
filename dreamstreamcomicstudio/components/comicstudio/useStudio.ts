@@ -998,7 +998,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     async (
       kind: StreamKind,
       request: StreamRequest | StreamAttachRequest,
-      opts: { streamId?: string; actionType?: string; onEvent?: (event: StudioEvent) => void; pending?: PendingUserMessage } = {}
+      opts: { streamId?: string; actionType?: string; languages?: string[]; onEvent?: (event: StudioEvent) => void; pending?: PendingUserMessage } = {}
     ): Promise<StreamOutcome> => {
       // Live turns: a studio that has unmounted starts no Director turn and no action. Its running streams were handed
       // to the registry; a card's next step ("approve, then draw") must not start a paid step after the person left
@@ -1013,12 +1013,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const liveKind: LiveStreamKind | null = kind === 'patch' ? null : kind;
       const liveKey = liveKeyRef.current;
       controllersRef.current.set(streamId, { ctrl, kind });
-      d({ type: 'stream_start', streamId, kind, ...(opts.actionType ? { actionType: opts.actionType } : {}), now: Date.now() });
+      const languages = opts.languages?.length ? { languages: opts.languages } : {};
+      d({ type: 'stream_start', streamId, kind, ...(opts.actionType ? { actionType: opts.actionType } : {}), ...languages, now: Date.now() });
       if (liveKind) {
         liveBegin(liveKey, {
           streamId,
           kind: liveKind,
           ...(opts.actionType ? { actionType: opts.actionType } : {}),
+          ...languages,
           ctrl,
           before: stateRef.current.base,
           // This load's sink; between loads, whichever studio holds the comic (or nobody, and the next one adopts it).
@@ -1710,6 +1712,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           { kind: 'action', action: sent },
           {
             actionType: action.type,
+            // A translation's languages: the iPhone app's run counts only those editions (live/appRuns.ts).
+            ...(action.type === 'translate' && Array.isArray(action.languages) ? { languages: action.languages.filter((l) => typeof l === 'string') } : {}),
             onEvent: (event) => {
               if (opensGate(event)) gated = true;
               const before = doneBeforeVersionId(event);

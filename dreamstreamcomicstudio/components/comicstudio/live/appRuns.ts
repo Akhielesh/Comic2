@@ -10,10 +10,12 @@
 //  - a picture run: one `renders` card (what one Approve, Draw or plan step queued; its id is the card's), live while it
 //    is the newest card holding a picture still queued or drawing (settle.ts's rule, so a redraw never revives older
 //    cards). It counts its pages and cover: done once drawn, withheld, kept or failed. Cast, place and look pictures
-//    have no run kind in the contract and are left out;
-//  - a Table read recording: an edition's `tableRead.run` while its lease holds (`table_read:<lang>`);
-//  - a translation: an open `translate` action stream, or an approved translate gate's stream (`translate:<stream>`),
-//    counting the translated lines of the languages it works on.
+//    have no run kind in the contract and are left out. A plan of work's pages or cover row settles its run only once
+//    the plan moves on (the next row, offered again, paused or done), so the settle says whether the book waits on them;
+//  - a Table read recording: an edition's `tableRead.run` while its lease holds (`table_read:<lang>`). Its last lines
+//    land with the run's end in one change, so its settle counts the recordings that change brought;
+//  - a translation: an open `translate` action stream (the languages it was asked for), or an approved translate gate's
+//    stream (the gate's languages), as `translate:<stream>`, counting the translated lines of those languages only.
 // `needsYou` is the comic's: what waits on the person (attention.ts needsYouOf) or a plan of work held for them.
 //
 // `started` the first time a run is seen live (a reload starts afresh, so a run that outlived the page is `started`
@@ -110,12 +112,21 @@ const tableReadsLive = (doc: ComicDoc, now: number): RunView[] => {
   return out;
 };
 
+/** One run as last told to the app, with what its settle needs. */
+interface Told extends Omit<RunView, 'runId'> {
+  needsYou: boolean;
+  /** A picture run a plan of work's row draws: `<plan>:<step>` (it settles once the plan moves on). */
+  row?: string;
+  /** A recording: the edition's clips (line → file) as they were with these counts. */
+  clips?: Record<string, string>;
+}
+
 /** What the page remembers of one comic's runs. */
 interface ComicRuns {
   /** Each run told to the app, as last told. */
-  told: Map<string, Omit<RunView, 'runId'> & { needsYou: boolean }>;
-  /** A translate stream's languages, and the editions there were when it was first seen. */
-  translating: Map<string, { langs: string[]; before: string[] }>;
+  told: Map<string, Told>;
+  /** A translate stream's languages, fixed when it is first seen. */
+  translating: Map<string, string[]>;
 }
 
 const MAX_COMICS = 24;
@@ -130,23 +141,20 @@ const memoryOf = (comicId: string): ComicRuns => {
   return m;
 };
 
-const editionLangs = (doc: ComicDoc): string[] => Object.keys(doc.i18n?.editions ?? {});
-const incomplete = (doc: ComicDoc, lang: string): boolean => {
-  try {
-    const p = editionProgress(doc, lang);
-    return p.total === 0 || p.done < p.total;
-  } catch {
-    return false;
-  }
-};
+const strings = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((l): l is string => typeof l === 'string' && !!l))] : []);
 
-/** A stream that translates: a translate action, or the approve of a translate gate once the gate is approved. */
-const translateGateLangs = (doc: ComicDoc, s: StreamInfo): string[] | null => {
+/**
+ * The languages a stream translates: a translate action's own (carried on its stream), or an approved translate gate's
+ * for its approve. Never the comic's other editions: a complete edition or another draft is not this run's work. Null
+ * for any other stream, or one whose languages are unknown (it is no run the app can count).
+ */
+const translateLangs = (doc: ComicDoc, s: StreamInfo): string[] | null => {
+  if (s.actionType === 'translate') return strings(s.languages);
   if (s.actionType !== 'approve_gate') return null;
   const gate = doc.gate;
   const action = gate?.action as { type?: unknown; languages?: unknown } | undefined;
   if (!gate || gate.status !== 'approved' || action?.type !== 'translate') return null;
-  return Array.isArray(action.languages) ? action.languages.filter((l): l is string => typeof l === 'string') : [];
+  return strings(action.languages);
 };
 
 /** The translations under way, from the streams this studio has open (a translation keeps no record on the comic). */
@@ -155,19 +163,15 @@ const translationsLive = (doc: ComicDoc, streams: Record<string, StreamInfo>, me
   const open = new Set<string>();
   for (const s of Object.values(streams)) {
     if (!s || s.kind !== 'action') continue;
-    let known = mem.translating.get(s.id);
-    if (!known) {
-      const gateLangs = translateGateLangs(doc, s);
-      if (s.actionType !== 'translate' && !gateLangs) continue;
-      const before = editionLangs(doc);
-      const langs = gateLangs && gateLangs.length ? gateLangs : before.filter((lang) => incomplete(doc, lang));
-      known = { langs: langs.length ? langs : before, before };
-      mem.translating.set(s.id, known);
+    let langs = mem.translating.get(s.id);
+    if (!langs) {
+      const asked = translateLangs(doc, s);
+      if (!asked?.length) continue;
+      langs = asked;
+      mem.translating.set(s.id, langs);
     }
     open.add(s.id);
-    // A language this run adds appears as a new edition after it started.
-    const langs = new Set(known.langs);
-    for (const lang of editionLangs(doc)) if (!known.before.includes(lang)) langs.add(lang);
+    // A language the comic has no edition of yet counts all its lines, none translated.
     let done = 0;
     let total = 0;
     for (const lang of langs) {
@@ -207,6 +211,45 @@ const finalPictureCounts = (doc: ComicDoc, runId: string): RunView | null => {
   return null;
 };
 
+/** The plan of work's pages or cover row drawing now, as `<plan>:<step>`, or undefined. */
+const pictureRowOf = (doc: ComicDoc): string | undefined => {
+  const plan = doc.workPlan;
+  if (plan?.status !== 'running') return undefined;
+  const step = list(plan.steps).find((s) => s?.status === 'running');
+  return step && (step.kind === 'pages' || step.kind === 'cover') ? `${plan.id}:${step.id}` : undefined;
+};
+
+/**
+ * The plan of work whose row drew a picture run has not moved on yet: still running, on that row or between rows (the
+ * server marks the row, then starts the next one, offers the rest again or pauses: separate changes). Its run settles
+ * once it moves on, so the settle carries whether the book then waits on the person.
+ */
+const rowNotOver = (doc: ComicDoc, row: string): boolean => {
+  const plan = doc.workPlan;
+  if (plan?.status !== 'running' || !row.startsWith(`${plan.id}:`)) return false;
+  const running = list(plan.steps).filter((s) => s?.status === 'running');
+  return !running.length || running.some((s) => `${plan.id}:${s.id}` === row);
+};
+
+/** An edition's recorded lines (line key → file). */
+const clipsOf = (doc: ComicDoc, lang: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const [key, clip] of Object.entries(doc.tableRead?.editions?.[lang]?.clips ?? {})) if (clip && typeof clip.path === 'string') out[key] = clip.path;
+  return out;
+};
+
+/**
+ * A recording's final count. The server commits its lines a few at a time with the counts, and the last lines with the
+ * run's end in one change (no counts then): the lines recorded, new or again, since the counts were last told add to
+ * them. Never below them, never past the total.
+ */
+const finalRecordingDone = (doc: ComicDoc, runId: string, was: Told): number => {
+  if (!was.clips) return was.done;
+  let added = 0;
+  for (const [key, path] of Object.entries(clipsOf(doc, runId.slice(TABLE_READ.length)))) if (was.clips[key] !== path) added += 1;
+  return Math.max(was.done, Math.min(was.total, was.done + added));
+};
+
 /**
  * Tell the app what changed in this comic's runs since it was last told: `started`, `progress`, `settled` (each run's
  * own moment, once). `send` is the bridge (tellRunState) in the studio, a recorder in tests.
@@ -225,15 +268,21 @@ export const reportRuns = (
   for (const run of live) {
     seen.add(run.runId);
     const was = mem.told.get(run.runId);
-    const next = { kind: run.kind, done: run.done, total: run.total, needsYou };
-    if (was && was.done === next.done && was.total === next.total && was.needsYou === next.needsYou && was.kind === next.kind) continue;
-    send({ comicId, runId: run.runId, ...next, state: was ? 'progress' : 'started' });
-    mem.told.set(run.runId, next);
+    // The plan of work's row drawing it as last seen live (a Stop that paused the plan while it finishes clears it).
+    const row = run.kind === 'pages' || run.kind === 'cover' ? pictureRowOf(doc) : undefined;
+    const told = { kind: run.kind, done: run.done, total: run.total, needsYou };
+    // Kept on every look (what the settle needs), but said only when the counts or needsYou change.
+    mem.told.set(run.runId, { ...told, ...(row ? { row } : {}), ...(run.kind === 'table_read' ? { clips: clipsOf(doc, run.runId.slice(TABLE_READ.length)) } : {}) });
+    if (was && was.done === told.done && was.total === told.total && was.needsYou === told.needsYou && was.kind === told.kind) continue;
+    send({ comicId, runId: run.runId, ...told, state: was ? 'progress' : 'started' });
   }
   for (const [runId, was] of [...mem.told]) {
     if (seen.has(runId)) continue;
-    // A picture run's card stays in the comic: its last counts. A recording's or translation's run leaves no trace.
-    const last = finalPictureCounts(doc, runId) ?? was;
+    // A plan of work's row that drew it has not moved on: the settle waits for the plan's next state.
+    if (was.row && rowNotOver(doc, was.row)) continue;
+    // A picture run's card stays in the comic: its last counts. A recording counts the lines its end brought; a
+    // translation's stream leaves no trace (its last counts).
+    const last = finalPictureCounts(doc, runId) ?? (was.kind === 'table_read' ? { done: finalRecordingDone(doc, runId, was), total: was.total } : was);
     send({ comicId, runId, kind: was.kind, state: 'settled', done: last.done, total: last.total, needsYou });
     mem.told.delete(runId);
   }
@@ -246,8 +295,18 @@ export interface ApprovalWatch {
   prev: ComicDoc | null;
   /** A spend gate approved in this page whose work has not shown yet. */
   gate: string | null;
+  /** The translations (`translate:<stream>` runs) under way in the last state. */
+  translations: ReadonlySet<string>;
 }
-export const createApprovalWatch = (): ApprovalWatch => ({ prev: null, gate: null });
+export const createApprovalWatch = (): ApprovalWatch => ({ prev: null, gate: null, translations: new Set() });
+
+/** What approvedRunStarted reads beside the comic: the studio's open streams and the translations under way. */
+export interface ApprovalLook {
+  now: number;
+  streams: Record<string, StreamInfo>;
+  /** The `translate:<stream>` runs live now (liveRunsOf). */
+  translations: readonly string[];
+}
 
 /** Pictures queued or drawing (every kind: a gate may draw cast pictures too). */
 const busyKeys = (doc: ComicDoc): Set<string> => {
@@ -265,36 +324,43 @@ const recording = (doc: ComicDoc, now: number): Set<string> => new Set(tableRead
 /**
  * Whether, between the last fresh state of this comic and this one, an Approve the person tapped started paid work:
  *  - a plan of work went from proposed to running, with a paid row;
- *  - a spend gate went from open to approved, and then new work showed (a picture newly queued or drawing, a recording,
- *    a translation) while that gate stayed approved (the server reopens a gate whose spend never started; the watch
- *    ends there, or once no stream is open any more);
- *  - a Table read recording started (it is only ever made after its own Approve).
- * Never a direct small paid step (no Approve), a free step, or work already running when the page loaded.
+ *  - a spend gate went from open to approved, and then new work showed (a picture newly queued or drawing, a recording
+ *    or a translation newly under way) while that gate stayed approved (the server reopens a gate whose spend never
+ *    started; the watch ends there, or once no stream is open any more);
+ *  - a Table read recording started from the sheet's Approve (this page's `table_read` action; never "Do these lines
+ *    again", a small paid step asked for directly).
+ * Never a direct small paid step (no Approve), a free step, or work already running when the page loaded or before the
+ * Approve.
  */
-export const approvedRunStarted = (watch: ApprovalWatch, doc: ComicDoc, opts: { now: number; streamsOpen: boolean; translating: boolean }): boolean => {
+export const approvedRunStarted = (watch: ApprovalWatch, doc: ComicDoc, look: ApprovalLook): boolean => {
   const prev = watch.prev;
+  const translationsBefore = watch.translations;
   watch.prev = doc;
+  watch.translations = new Set(look.translations);
   if (!prev || prev.id !== doc.id) {
     watch.gate = null;
     return false;
   }
+  const streams = Object.values(look.streams).filter((s): s is StreamInfo => !!s);
   let started = false;
   const plan = doc.workPlan;
   const was = prev.workPlan;
   if (plan?.status === 'running' && was?.id === plan.id && was.status === 'proposed' && list(plan.steps).some((s) => isPaidStep(s))) started = true;
-  const before = recording(prev, opts.now);
-  for (const run of recording(doc, opts.now)) if (!before.has(run)) started = true;
+  const before = recording(prev, look.now);
+  const newRecording = [...recording(doc, look.now)].some((run) => !before.has(run));
+  if (newRecording && streams.some((s) => s.kind === 'action' && s.actionType === 'table_read')) started = true;
   const gate = doc.gate;
   if (gate && prev.gate && gate.id === prev.gate.id && prev.gate.status === 'open' && gate.status === 'approved') watch.gate = gate.id;
   if (watch.gate) {
     if (!gate || gate.id !== watch.gate || gate.status !== 'approved') watch.gate = null;
     else {
       const busyBefore = busyKeys(prev);
-      const newWork = [...busyKeys(doc)].some((k) => !busyBefore.has(k)) || opts.translating;
+      const newWork =
+        [...busyKeys(doc)].some((k) => !busyBefore.has(k)) || newRecording || look.translations.some((id) => !translationsBefore.has(id));
       if (newWork) {
         started = true;
         watch.gate = null;
-      } else if (!opts.streamsOpen) watch.gate = null;
+      } else if (!streams.some((s) => s.kind !== 'patch')) watch.gate = null;
     }
   }
   return started;
@@ -381,8 +447,8 @@ export function useAppRuns(projectId: string, accountId: string, state: Pick<Stu
     const now = Date.now();
     if (runs) reportRuns(projectId, doc, streams, now);
     if (!ask) return;
-    const translating = translationsLive(doc, streams, memoryOf(projectId)).length > 0;
-    if (approvedRunStarted(watch.current, doc, { now, streamsOpen: open, translating })) void askToNotifyOnce(accountId);
+    const translations = translationsLive(doc, streams, memoryOf(projectId)).map((r) => r.runId);
+    if (approvedRunStarted(watch.current, doc, { now, streams, translations })) void askToNotifyOnce(accountId);
   }, [runs, ask, projectId, accountId, doc, streams, loading, refreshing]);
 }
 

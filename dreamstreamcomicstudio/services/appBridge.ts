@@ -23,7 +23,7 @@ import { appBridgePort as handlerPort, signedOutInApp, type AppBridgePort } from
 import { SIGN_IN_NONCE_PARAM, markSignInStarted } from './pendingSignIn';
 import { comicsHandoffPathFor, parseComicsHandoffPath } from '../shared/comicsHandoff';
 import { installStudioGlobal, onStudioNavChange, resetStudioBackForTests, studioAtRoot, studioNavState } from './studioBack';
-import { setAppNotifies } from './alerts/appQuiet';
+import { appNotifies, setAppNotifies } from './alerts/appQuiet';
 
 /** The wire format's version: every request's and reply's `v` (unchanged since v1). */
 export const BRIDGE_ENVELOPE = 1;
@@ -247,7 +247,8 @@ export interface AppBridgeState {
   context: AppContext | null;
   /** v2: what hello said the app still holds (null when unsaid). */
   pendingMedia: number | null;
-  /** v2: the app notifies, so the studio's own chime and toast stay quiet (`alerts.mute`). */
+  /** v2: the app notifies, so the studio's own chime and toast stay quiet (`alerts.mute`). A mirror of
+   *  services/alerts/appQuiet.ts `appNotifies()`, the one holder the alert core reads. */
   alertsMuted: boolean;
 }
 
@@ -355,9 +356,13 @@ const receiveFromApp = async (raw: unknown): Promise<{ status: 'success' | 'unav
   await startAppBridge();
   const message = state.version === 2 ? parseAppMessage(raw) : null;
   if (!message) return { status: 'unavailable' };
-  state = message.type === 'app.context' ? { ...state, context: message.context } : { ...state, alertsMuted: message.muted };
-  // The app notifies for the studio: the alert core holds comic alerts' chime, toast and count (services/alerts).
-  if (message.type === 'alerts.mute') setAppNotifies(message.muted);
+  if (message.type === 'app.context') state = { ...state, context: message.context };
+  else {
+    // The app notifies for the studio: the alert core holds comic alerts' chime, toast and count (services/alerts).
+    // appQuiet.ts is the one holder; the state's `alertsMuted` only mirrors it.
+    setAppNotifies(message.muted);
+    state = { ...state, alertsMuted: appNotifies() };
+  }
   emit();
   return { status: 'success' };
 };

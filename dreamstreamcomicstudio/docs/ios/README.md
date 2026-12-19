@@ -332,12 +332,15 @@ timer, and only from a fresh comic (not while its first read is pending or a cat
 | `kind` | One run is | `runId` | `done` / `total` |
 | --- | --- | --- | --- |
 | `pages` / `cover` | the pictures one Approve, Draw or plan step queued (one progress card in the studio; `cover` when it draws only the cover). Cast, place and look pictures are no run. A plan of work's pictures are one run per step | the card's id (`card_…`), the same after a reload | its pages (and cover): finished (drawn, held back by the content check, an earlier picture kept, or failed) of all |
-| `table_read` | an edition's recording while it runs | `table_read:<lang>` | lines recorded or failed, of the lines to record |
-| `translate` | a translation the person started (Translate, or an approved translate step) while the studio's stream for it is open | `translate:<id>` | translated lines of the languages it works on |
+| `table_read` | an edition's recording while it runs | `table_read:<lang>` | lines recorded or failed, of the lines to record (the settle counts the last lines, which land with the recording's end) |
+| `translate` | a translation the person started (Translate, or an approved translate step) while the studio's stream for it is open | `translate:<id>` | translated lines of the languages that translation was asked for, and no others (a language with no edition yet starts at 0 of all its lines) |
 
 - `started` the first time the page sees the run, `progress` whenever `done`, `total` or `needsYou` changes, `settled`
   once when it ends (finished, stopped or failed), with its last counts. A run that outlives a reload is `started` again
   with the same `runId` and its counts so far: treat a repeated `started` as "this run, as it is now".
+- A plan of work's pages or cover row settles its run only once the plan moves on (its next row starts, the rest is
+  offered again at a checkpoint, a style check, a price or the balance, it pauses, or it is done), so a settle with
+  `needsYou: true` means the book now waits on the person. The last page landing can come a moment before that.
 - `needsYou` is the comic's: true while it waits on the person (an approval, a question, a top-up, a plan or looks to
   pick, a plan of work held at a checkpoint, a style check, a price or the balance), the same on every run of the comic.
   A run that settles with `needsYou` keeps the accessory ("needs you").
@@ -353,9 +356,10 @@ stay in the web. `success` (once the native reader is on screen): the web opens 
 out does nothing.
 
 **`notify.ask`** (EXPERIENCE.md § 7.5). Sent when the page sees an approved paid run start: a plan of work going from
-offered to running with a paid row, a spend gate approved and then its work showing (a picture queued, a recording, a
-translation), or a Table read recording starting. Never for a direct paid step without an Approve, a free step, or work
-that was already running when the page loaded. Per account on this device: `success`, `unavailable` (already answered)
+offered to running with a paid row, a spend gate approved and then its work showing (a picture queued, a recording or a
+translation newly under way), or a Table read recording started by this page's Approve on the cast sheet. Never for a
+direct paid step without an Approve (Do these lines again is one), a free step, work that was already running when the
+page loaded or before the Approve, or work another tab started. Per account on this device: `success`, `unavailable` (already answered)
 and `denied` end it for good; `cancelled` (Not now) allows one more ask at a later approved run, then never. Young
 creators are asked too (the app words its sheet for them).
 

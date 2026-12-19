@@ -213,10 +213,16 @@ run accessory is right when the person closes the workspace:
 
 - a picture run is one progress (`renders`) card: live while it is the newest card holding a picture still queued or
   drawing (settle.ts's rule, so a redraw never revives an older card). It counts its pages and cover with the card's own
-  rule (renderOutcome `progressState`): drawn, held back, kept or failed is done; a picture put back by Stop is not;
-- a Table read recording is an edition's `tableRead.run` while its lease holds;
-- a translation is an open `translate` stream, or an approved translate gate's stream, counting the translated lines of
-  the languages it works on;
+  rule (renderOutcome `progressState`): drawn, held back, kept or failed is done; a picture put back by Stop is not. A
+  plan of work's pages or cover row settles its run only once the plan moves on (next row, offered again, paused or
+  done): the server lands the last page, marks the row and then decides, in separate changes, so the settle waits for
+  the decision and says whether the book now needs the person;
+- a Table read recording is an edition's `tableRead.run` while its lease holds. The server commits lines a few at a time
+  with the counts and the last ones with the run's end, so the settle adds the recordings that end brought (the
+  edition's clips, new or changed since the counts were last told);
+- a translation is an open `translate` stream (the action's languages ride on its stream: `StreamInfo.languages`,
+  through the live registry), or an approved translate gate's stream (the gate's languages), counting the translated
+  lines of those languages only, never another edition beside them;
 - `needsYou` is the comic's (`needsYouOf`, or a plan of work held for the person).
 
 `started` once, `progress` on a change, `settled` once at the end with its last counts. The memory is per comic for the
@@ -225,8 +231,10 @@ reload starts afresh, and only a fresh comic counts (not while the first read is
 a catch-up with no stream open), so the app hears `started` again with the real counts once the read lands.
 
 **The notification ask (`notify.ask`).** After the person's first approved paid run in this page (a plan of work
-approved, a spend gate approved and its work showing, a Table read recording starting), the studio asks the app once to
-offer its notifications. Never for a direct small paid step, a free step, or work already running at load. The answer is
+approved, a spend gate approved and its work newly showing, a Table read recording started from the cast sheet's
+Approve, the page's own `table_read` action), the studio asks the app once to offer its notifications. Never for a
+direct small paid step (Do these lines again, `table_read_redo`, has no Approve), a free step, work already running at
+load (a translation running when a gate is approved is not that gate's work), or work another tab started. The answer is
 kept per account on this device (`localStorage` `ds.notifyAsk.<account>`, counted before it goes so a page that ends
 mid-ask never asks twice): Notify me, an earlier answer or a refusal end it; Not now allows one more ask at a later
 approved run (EXPERIENCE.md § 7.5).
@@ -237,7 +245,8 @@ for this comic and the edition on screen (it keeps reading on the lock screen). 
 web reader opens only when the app answers anything but `success`, and from then on at once when it said `unavailable`.
 Read to me, the plan reader, the premiere and the device's Table read stay the web's.
 
-**Muted alerts (`alerts.mute`).** `window.dsStudio.receive` sets `services/alerts/appQuiet.ts`; the alert core
+**Muted alerts (`alerts.mute`).** `window.dsStudio.receive` sets `services/alerts/appQuiet.ts`, the one holder of the
+mute (the bridge state's `alertsMuted` mirrors it); the alert core
 (`services/alerts/bus.ts`, the rules' `held`) then makes no chime, toast or tab count for comic alerts, keeps their keys
 (so nothing replays when the mute ends) and drops ones that waited from before. Comic Studio's alert sources are not
 wired yet (alerts.md), so the hold applies to every comic alert the core receives, now and once they are.
@@ -263,7 +272,8 @@ settings, shortcuts, language list and ⋯ menu each closing before the reader).
 (§ 7): `services/appBridge.runs.test.ts` (each message with a v2 app, a v1 app and outside the app; reader.open's
 answers, its deadline and a second tap; alerts.mute reaching the alert core), `components/comicstudio/live/appRuns.test.ts`
 (a picture run's started, progress and settled with needsYou and a Stop, a redraw, a reload, a cover, cast pictures left
-out, a recording, a translation, a held plan; the ask after a plan or gate Approve and a recording, never for a direct
-step, and its per-account memory), `appRuns.hook.test.tsx` (fresh states only; v1 and outside send nothing),
+out, a plan of work's row settling once the plan moves on, a recording whose last lines land with its end, a translation
+of the languages asked for only; the ask after a plan or gate Approve and the cast sheet's recording, never for Do these
+lines again, another tab or a translation already running, and its per-account memory), `appRuns.hook.test.tsx` (fresh states only; v1 and outside send nothing),
 `components/comicstudio/board/ReaderTab.appReader.test.tsx` (Read full screen and Listen in the app's reader, the web
 reader when the app cannot, a v1 app and a browser) and the muted rows in `services/alerts/rules.test.ts`.

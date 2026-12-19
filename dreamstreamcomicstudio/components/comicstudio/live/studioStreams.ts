@@ -87,6 +87,8 @@ export interface BeginInput {
   streamId: string;
   kind: LiveStreamKind;
   actionType?: string;
+  /** A `translate` action: the languages it translates (StreamInfo.languages). */
+  languages?: string[];
   ctrl: AbortController;
   /** The doc the studio had when the stream started (server-confirmed): the moments' `before`. */
   before: ComicDoc | null;
@@ -159,6 +161,7 @@ interface StreamRec {
   id: string;
   kind: LiveStreamKind;
   actionType?: string;
+  languages?: string[];
   ctrl: AbortController;
   before: ComicDoc | null;
   sink: StudioSink | null;
@@ -444,6 +447,7 @@ export const begin = (key: string, input: BeginInput): void => {
     id: input.streamId,
     kind: input.kind,
     ...(input.actionType ? { actionType: input.actionType } : {}),
+    ...(input.languages?.length ? { languages: [...input.languages] } : {}),
     ctrl: input.ctrl,
     before: input.before ?? null,
     sink: input.sink ?? entry.sink,
@@ -452,7 +456,14 @@ export const begin = (key: string, input: BeginInput): void => {
   };
   entry.streams.set(rec.id, rec);
   let mirror = entry.mirror ? withNewerBase(entry.mirror, input.before) : freshMirror(input.before ?? null);
-  mirror = fold(mirror, { type: 'stream_start', streamId: rec.id, kind: rec.kind, ...(rec.actionType ? { actionType: rec.actionType } : {}), now: now() });
+  mirror = fold(mirror, {
+    type: 'stream_start',
+    streamId: rec.id,
+    kind: rec.kind,
+    ...(rec.actionType ? { actionType: rec.actionType } : {}),
+    ...(rec.languages ? { languages: rec.languages } : {}),
+    now: now()
+  });
   if (rec.kind === 'message' && input.pending && input.pending.streamId === rec.id) mirror = fold(mirror, { type: 'message_pending', message: input.pending });
   entry.mirror = mirror;
   sayReplies(entry);
