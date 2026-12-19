@@ -206,6 +206,7 @@ Web plans to ship the verification page, comics session handoff, Studio bridge c
 | `{v:1,t:"turnstile",action:"native_signin",token}` | Pass the fresh, single-use token to Supabase as `captchaToken` for this attempt. Keep tokens out of logs. |
 | Same envelope with `error:"expired"` | Reload the page for a fresh token. |
 | Same envelope with `error:"failed"` | Show a retry for widget or network failure. |
+| Same envelope with `state:"interactive"` (IOS-2) | The check needs the person (a checkbox or a puzzle): reveal the area kept at zero height. Not a result: the token, `expired` or `failed` still follows. Posted at most once per page, only before the first result, never after one. |
 | User closes the sheet | Discard the WebKit view and return without a Supabase attempt. |
 
 The page is served as-is (with or without `.html`, never redirected or rebranded) under its own enforced CSP: scripts
@@ -276,6 +277,44 @@ The v2 fields the page reads, each as absent (null or false) when missing or mal
 (boolean), `textScale` (a number, held between 0.8 and 3.2), `embedded` (true only when said), `dictation` (`native` or
 `keyboard`). `surface` and `buyOnWeb` are read as in v1. Which control uses which message is the web's concern; the
 messages and their payloads do not change without an entry in COORDINATION.md.
+
+**What the context changes (ios2-ctx).** Each field acts only inside the app; outside it nothing reads them.
+
+- **Buying (`canBuyLink`, `buyOnWeb`).** A buy or top-up link shows inside the app only when the app allows it: with a
+  v2 app `canBuyLink: true` (the web does not second-guess it from `storefront`), with a v1 app `buyOnWeb: true` as
+  before; until the context arrives, none show. People on DreamStream's allowance (governed) never see one, whatever
+  the app says; a surface that does not yet know whether someone is governed shows none.
+- **Text size (`textScale`).** The studio's chrome type follows it, held between 0.85 and 1.5 (the largest the studio's
+  layouts keep at 320 px and in a phone held sideways); a fresh `app.context` changes it at once. The studio's bars (its
+  header, the Chat · Board · Read tab bar or rail, the Director Dock's row) keep their size, as an iOS app's own
+  navigation and tab bars do; what they open scales. Comic lettering and art never scale. v1: no change.
+- **`embedded: true`.** With a v2 app that offers `auth.required`, the studio never shows its own sign-in form first
+  (it sends `auth.required`, below). With a v2 app that offers `nav.account`, Sign out, Profile, Security and Delete my
+  account are gone from the account menu and Settings, and one Account row in their place sends `nav.account {}`; on the
+  welcome-back screen during an account's 30 days, Continue deleting and Sign out send it too (Keep my account stays the
+  web's). Any answer but `success` brings the studio's own controls back for the rest of the page. With `embedded` false
+  or missing, or a v1 app, everything is as before.
+
+**`auth.required`.** A signed-out studio in an embedded v2 app that offers it sends it once per page, with `path` (the
+§ 2 hand-off path of the page it is on: `/`, `/?view=…` or `/?view=studio&id=<uuid>`), and shows "Signing you in…".
+The app shows its native sign-in; on `success` the studio asks once for a fresh `auth.handoff` (the same nonce and URL
+checks as IOS-1; this one hand-off is not held back by IOS-1's ten-minute pause, since the person just signed in) and
+opens it. Anything else (`cancelled`, `denied`, `unavailable`, no answer in 10 minutes, or a hand-off that fails)
+shows the web's sign-in form, once, with IOS-1's pause unchanged; it is never asked again on that page. A web view
+signed out on purpose (IOS-1's sign-out hold, § 3.1: the studio's own Sign out, which an embedded app's studio only
+shows when the Account sheet could not open) never sends it and shows the form: signing out stays signed out. With a v1
+app, or one that is not embedded or does not offer it, the IOS-1 hand-off and the form are unchanged.
+
+**`nav.account`.** Sent `{}` from the Account row above; one request at a time (a second tap waits for the same
+answer). `success`: nothing more, the app's Account sheet is up. `cancelled`, `denied`, `unavailable` or no answer in
+5 s: the studio's own account page opens instead, and its account controls come back for the rest of the page.
+
+**No browser feel.** On every Studio page inside the app (v1 and v2; never on `/c/` or `/share/`, never outside the
+app) the page sets `data-ds-app` on `<html>` and one stylesheet keyed to it: no tap highlight; no double-tap zoom; on
+chrome (buttons, tabs, menus, headers, the dock) no text selection, no long-press callout and no pinch zoom from it.
+Fields, the conversation's words, the reader and the art keep selection, callouts and the reader's own pinch zoom; a
+pinch on them still zooms the page, which stays zoomable for accessibility. Every page already ships
+`viewport-fit=cover` and pads itself by the safe-area insets, so the app draws the web view edge to edge.
 
 **App → web.** On a Studio page inside the app (never on `/c/` or `/share/`, never outside the app) the page defines a
 frozen `window.dsStudio = {version: 2, back(), receive(message)}` once it starts. Both are called with

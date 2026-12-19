@@ -73,13 +73,17 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
   and approvals; `comic-studio-motion.md`) plays the app's selection tick inside the app and vibrates on Android
   elsewhere. Reduced motion, Save-Data or Haptics off stays silent everywhere.
 - **Share.** `useShareCapabilities().share` opens the app's share sheet first in the Studio, then Web Share, then copy.
-- **Top-up links.** One rule, `buyLinksAllowed(useAppBridge())`, for every top-up link: on the web they show as
-  before; inside the app only when `app.context` says `buyOnWeb: true` (until it answers, none show). That covers a
-  credit card's own-key "Top up" links, Settings → API keys' "Add funds" pill on each provider and "Add funds" under
-  the OpenRouter balance, and a dashboard-only provider's "Open provider dashboard" link, which goes to the provider's
-  billing page on the web and to its own key console in the app without `buyOnWeb`. They are `target="_blank"` links,
-  which the app opens in Safari. Governed people never had a buy link and still have none; their "Ask for a top-up" is
-  a `mailto:` link, which the app hands to Mail (a web view does not open one by itself).
+- **Top-up links.** One rule, `buyLinksAllowed(bridge, { governed })` (`useBuyLinks(governed)`), for every top-up
+  link: on the web they show as before; inside the app only when the app allows buying (a v2 app's `canBuyLink: true`,
+  which the web does not second-guess from `storefront`; a v1 app's `buyOnWeb: true`), and until `app.context` answers,
+  none show. Governed people (DreamStream's allowance) never see one inside the app, whatever the app says: the credit
+  card reads it from its own cost context, and Settings' and the usage panels' surfaces from the last allowance status
+  (`useGovernedViewer`, which counts "not known yet" as governed). That covers a credit card's own-key "Top up" links,
+  Settings → API keys' "Add funds" pill on each provider and "Add funds" under the OpenRouter balance, and a
+  dashboard-only provider's "Open provider dashboard" link, which goes to the provider's billing page where buying is
+  allowed and to its own key console otherwise. They are `target="_blank"` links, which the app opens in Safari.
+  Governed people never had a buy link on the web either; their "Ask for a top-up" is a `mailto:` link, which the app
+  hands to Mail (a web view does not open one by itself).
 
 ## 3. Signing the Studio in
 
@@ -100,6 +104,17 @@ A signed-out Studio inside the app does not show the landing. `App.tsx` (comics 
 
 Anything else (the app does not offer the action, says no, times out, or returns another URL) leaves the normal
 sign-in page, never the landing. Access and refresh tokens never cross the bridge.
+
+**An app that signs people in itself** (bridge v2 with `embedded: true` and `auth.required` offered;
+`components/auth/AppSignInGate.tsx`, lazy, only inside the app). The signed-out studio never shows its own form
+first: it shows "Signing you in…" and `requireSignInFromApp()` sends `auth.required {path}` once per page (the same
+hand-off path as above). On `success` the app has signed the person in natively; the studio then asks for one fresh
+`auth.handoff` exactly as above (nonce, URL checks), which IOS-1's ten-minute pause does not block, because the person
+has just signed in on purpose. Any other answer, a hand-off that fails, or a v1 app, an app that is not embedded or does
+not offer it: the web's sign-in form, once, with the IOS-1 pause unchanged. A web view under the sign-out hold (below)
+shows the form at once and never asks: an embedded app's studio only offers its own Sign out when the app's Account
+sheet could not open, and signing out stays signed out. The sign-in logic itself (the callback, the session) is
+untouched.
 
 **Signing out stays signed out.** Only a page that started signed out asks. Once someone is signed in on a page, a
 signed-out Studio there is their own doing (Sign out, Delete my account, a session that ended), and the page never asks
@@ -126,6 +141,9 @@ build time (`services/turnstileNative.ts`, the Vite plugin in `vite.config.ts`).
 - It posts to `window.webkit.messageHandlers.dsTurnstile` exactly once per widget outcome:
   `{v:1,t:"turnstile",action:"native_signin",token}`, then `{…, error:"expired"}` only after a token, or
   `{…, error:"failed"}` (widget error, script load failure, or no site key). After `expired` or `failed` it is silent.
+- Before any result, when the check needs the person (Turnstile's `before-interactive-callback`), it also posts
+  `{v:1,t:"turnstile",action:"native_signin",state:"interactive"}` at most once, so the app can show the area it keeps
+  at zero height. It is never a result and never follows one.
 - No globals of its own, no storage, no analytics, no console output, never the token anywhere but the one post.
 - Headers (`functions/_middleware.ts`): its own enforced CSP (`default-src 'none'`; scripts from itself and
   `https://challenges.cloudflare.com`, frames and connections to that host only; inline styles; no base, form or
@@ -202,6 +220,37 @@ panel's All comics) sends `nav.leave` with a v2 app at the studio's root. `succe
 no answer in 3 s: it leaves for My comics and stops asking. With a v1 app, outside the app or on an inner route it does
 what it always did, in the tap.
 
+### The context fields: text size, no browser feel, account
+
+- **Text size** (`services/appChrome.ts`, loaded with the bridge). `textScale` from a v2 app is held between
+  `STUDIO_TYPE_MIN` 0.85 and `STUDIO_TYPE_MAX` 1.5 and set as `--ds-type-scale` on `<html>`; a fresh `app.context`
+  changes it at once (with transitions held off for that moment, `data-ds-type-scaling`, so no control animates its
+  words to the new size), the same size again does nothing, and 1 (or none) takes it away. The first time it is not 1, every rule of the page's stylesheets that
+  sets an absolute `font-size` or `line-height` (px, rem, pt, a `--ds-text-*` token) is restated once, in a `<style>`
+  right after its own sheet, as `calc(<value> * var(--ds-type-scale, 1))`, same selector, same media, same order;
+  sheets that land later (a lazy screen's CSS) are restated when they arrive. Relative sizes already follow; inline
+  sizes (comic lettering, the art) never change. The bars keep their size, as an iOS app's own bars do: the studio
+  header (`[data-header]`), the tab bar and rail (`[data-tabbar]`, `[data-rail]`) and the Director Dock's row
+  (`[data-director-dock]`) put the scale back to 1, and what they open scales. 1.5 is the largest the studio's layouts
+  keep at 320, 375 and 430 px and in a phone held sideways (852 × 393): at 1.6 the composer leaves the conversation too
+  little room sideways. Nothing here runs outside the app, so the web's first load and stylesheets are unchanged. QA:
+  the `text-size` app scene and `tests/e2e/studio.textscale.spec.ts`.
+- **No browser feel** (`markAppChrome`, from `startAppBridge` on every Studio page inside the app, v1 and v2; never on
+  `/c/` or `/share/`, never outside the app). One attribute, `data-ds-app` on `<html>`, and one stylesheet keyed to it,
+  every rule inside `:where()` so it weighs nothing and a component's own choice wins: no tap highlight; no double-tap
+  zoom (`touch-action: manipulation` on the body); on chrome (buttons, tabs, menus and their items, switches, sliders,
+  labels, headers, navs, footers, the Director Dock) no text selection, no long-press callout and no pinch zoom from
+  there; fields keep selection, callouts and typing. The conversation's words, the reader and the art are not chrome
+  and keep everything, the reader's own pinch included; the page stays zoomable for accessibility. `viewport-fit=cover`
+  was already on every page (`index.html`).
+- **The account** (`appOwnsAccount`: a v2 app, `embedded: true` and `nav.account` offered). The account menu
+  (`AccountPanel`) and Settings (`AccountSettings`) drop Sign out, Profile, Security and Delete my account and show one
+  Account row; the welcome-back screen's Continue deleting and Sign out (`AccountDeletionGate`) open it too, and Keep my
+  account stays. Account sends `nav.account {}` (`openAppAccount`, one request at a time). `success`: the app's Account
+  sheet is up and nothing else happens. Anything else: the studio's own account page opens (Settings → Profile; the
+  welcome-back screen signs out here as before), `nav.account` is given up for the page, and the web's own controls
+  come back.
+
 ## 7. Tests
 
 `services/appBridge.test.ts` (inert outside the app, envelope, resolve-once, timeouts cleared, hello once, context,
@@ -219,4 +268,12 @@ with each kind of app and each answer, `leaveStudio`), `services/studioBack.test
 then route, the composer focused, nothing mounted, a stale route, each overlay primitive, a sheet that cannot be
 dismissed, the studio's named surfaces, `nav.state` to v1 and v2 apps) and `services/studioBack.surfaces.test.tsx` (the
 pin card keeping its words, the pose sheet over the Panel sheet, the sketch pad over the page editor, and the reader's
-settings, shortcuts, language list and ⋯ menu each closing before the reader).
+settings, shortcuts, language list and ⋯ menu each closing before the reader). The context fields: `services/appBridge.ctx.test.ts` (the
+buying rule for outside, v1, v2, no context and governed people, `canBuyLink: true` included; the text size with v1,
+v2, a fresh context and outside the app; no browser feel with each kind of app and on public pages; `nav.account` and
+`auth.required` with every answer, the form exactly once after a failed `auth.required`), `services/appChrome.test.ts`
+(the range, what is restated and where, late sheets, the bars, the chrome stylesheet's weight), each buy surface's own
+test (`CreditCard`, `KeyBalancePanel`, `ProviderActivity`, `ApiConfiguration.validation`), `AccountPanel.test.tsx`,
+`AccountSettings.appAccount.test.tsx`, `DeleteAccount.test.tsx`, `components/auth/AppSignInGate.test.tsx`, the
+`auth.required` block in `App.appSignIn.test.tsx`, `tests/edge/turnstileNative.test.ts` (`state:"interactive"`) and
+`tests/e2e/studio.textscale.spec.ts` (the layout at the largest size).
