@@ -178,13 +178,22 @@ export interface ClipMenuProps {
 
 export const ClipMenu: React.FC<ClipMenuProps> = ({ open, onClose, clip, anchor, items, onAction }) => {
   const listRef = useRef<HTMLDivElement>(null);
+  // What the menu is placed against: the opener's box as it shows on screen, fixed in the viewport and taking no taps
+  // (a tap on the card behind it closes the menu, as any tap outside does). Given an anchor, the popover is placed by
+  // PopSheet's placeSheet: on the side asked for, flipped when the other side has clearly more room, and never taller
+  // than the room it has (it scrolls inside), so a tall page card near the foot of the screen never sends its menu
+  // past the bottom edge. Phones present the same menu as a bottom sheet, which this does not change.
+  const anchorRef = useRef<HTMLDivElement>(null);
   if (!open || !clip || typeof document === 'undefined') return null;
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
   const rect = anchor ?? ({ left: 8, top: vh - 8, bottom: vh - 8 } as DOMRect);
   const width = Math.min(MENU_W, vw - 16);
   const left = Math.max(8, Math.min(rect.left, vw - width - 8));
-  const above = rect.top > Math.min(360, vh * 0.5);
+  // The part of the opener on screen: a card scrolled partly out of view offers only the room beside what shows.
+  const top = Math.max(0, Math.min(rect.top, vh));
+  const bottom = Math.max(top, Math.min(rect.bottom, vh));
+  const above = top > Math.min(360, vh * 0.5);
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
     const els = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []);
@@ -195,8 +204,21 @@ export const ClipMenu: React.FC<ClipMenuProps> = ({ open, onClose, clip, anchor,
     els[next]?.focus();
   };
   return createPortal(
-    <div className="fixed z-[58]" style={{ left, width, top: above ? rect.top : rect.bottom, height: 0 }}>
-      <AdaptiveSheet open onClose={onClose} label={`${clip.label} actions`} title={clip.label} placement={above ? 'above' : 'below'} align="stretch" presentation="auto" detents={['content']}>
+    <>
+      {/* A sibling before the sheet, never its parent: React sets a parent's ref only after its children's layout
+          effects have run, and the sheet places itself in one. Empty, so nothing in it is read or tapped. */}
+      <div ref={anchorRef} data-clip-menu-anchor="" aria-hidden className="pointer-events-none fixed" style={{ left, width, top, height: bottom - top }} />
+      <AdaptiveSheet
+        open
+        onClose={onClose}
+        label={`${clip.label} actions`}
+        title={clip.label}
+        anchorRef={anchorRef}
+        placement={above ? 'above' : 'below'}
+        align="stretch"
+        presentation="auto"
+        detents={['content']}
+      >
         <div ref={listRef} role="menu" aria-label={`${clip.label} actions`} className="p-1.5" onKeyDown={onKey}>
           {items.map((it, i) => (
             <button
@@ -226,7 +248,7 @@ export const ClipMenu: React.FC<ClipMenuProps> = ({ open, onClose, clip, anchor,
           ))}
         </div>
       </AdaptiveSheet>
-    </div>,
+    </>,
     document.body
   );
 };
