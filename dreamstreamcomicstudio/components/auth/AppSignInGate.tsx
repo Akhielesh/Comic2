@@ -1,4 +1,4 @@
-// The studio's sign-in page, inside the iOS app (docs/features/ios-app-bridge.md § 7; README § 3.4 auth.required).
+// The studio's sign-in page, inside the iOS app (docs/features/ios-app-bridge.md § 6; README § 3.4 auth.required).
 //
 // Wherever App would show its sign-in page (a page that started signed out once the hand-off did not work, a session
 // that ended, a header's Sign in), a v2 app that hosts the studio (`embedded`) and offers `auth.required` shows its own

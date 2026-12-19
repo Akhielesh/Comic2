@@ -18,6 +18,9 @@ const state = vi.hoisted(() => ({
   engine: 'whisper' as string,
   liveEngine: null as null | string,
   openingMic: false,
+  /** Where dictation comes from (hooks/appDictation): the page's own, or the iOS app's ('app' / 'keyboard'). */
+  way: 'page' as string | null,
+  appDropping: false,
   /** The options the button gave the hook (its onPartial feeds the words heard). */
   opts: null as null | { onPartial?: (t: string) => void; onFinal: (t: string, i: unknown) => void },
   start: null as unknown as ReturnType<typeof vi.fn>,
@@ -42,6 +45,7 @@ vi.mock('../../hooks/useDictation', () => ({
       settings: { engine: state.engine, model: 'base' },
       setSettings: state.setSettings,
       liveEngine: state.liveEngine,
+      appDropping: state.appDropping,
       start: state.start,
       stop: state.stop,
       cancel: state.cancel,
@@ -49,6 +53,8 @@ vi.mock('../../hooks/useDictation', () => ({
     };
   }
 }));
+
+vi.mock('../../hooks/appDictation', () => ({ useAppDictation: () => state.way }));
 
 import { DictationButton, type DictationControl } from './DictationButton';
 import { placeVoiceBox, placeVoiceBoxClearOf } from './dictationPlacement';
@@ -68,6 +74,8 @@ beforeEach(() => {
   state.engine = 'whisper';
   state.liveEngine = null;
   state.openingMic = false;
+  state.way = 'page';
+  state.appDropping = false;
   state.opts = null;
   state.setSettings = vi.fn();
   state.start = vi.fn();
@@ -526,3 +534,53 @@ describe('placeVoiceBoxClearOf: above the box the words go into, when it fits', 
     expect(placeVoiceBoxClearOf(mic, null, { width: 336, height: 72 }, viewport, 'start')).toEqual(placeVoiceBox(mic, { width: 336, height: 72 }, viewport, 'start'));
   });
 });
+
+// ios2-media: inside the iPhone app that takes dictation itself (bridge v2 `dictate`), the mic asks the app: no engine
+// choice, a bar that only says it is listening, and a way to keep the words out that never pretends to stop the app.
+describe('DictationButton: the app’s own dictation', () => {
+  it('the settings caret is gone with the app’s dictation, and with the app saying keyboard', () => {
+    state.way = 'app';
+    const { unmount } = render(<DictationButton onFinal={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Dictation settings' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start voice dictation' })).toHaveAttribute('title', 'Voice typing · on this device');
+    unmount();
+    state.way = 'keyboard';
+    render(<DictationButton onFinal={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Dictation settings' })).toBeNull();
+  });
+
+  it('while the app listens: “Listening · on this device”, no clock or Done, and the mic does not end the app’s take', () => {
+    state.way = 'app';
+    state.status = 'recording';
+    state.liveEngine = 'app';
+    render(<DictationButton onFinal={vi.fn()} />);
+    const bar = document.querySelector('[data-voice-bar]') as HTMLElement;
+    expect(bar).toHaveTextContent('Listening');
+    expect(bar).toHaveTextContent('on this device');
+    expect(bar).not.toHaveTextContent('0:03');
+    expect(screen.queryByRole('button', { name: 'Finish and insert text' })).toBeNull();
+    const mic = screen.getByRole('button', { name: 'Listening in the app' });
+    fireEvent.click(mic);
+    expect(state.stop).not.toHaveBeenCalled();
+    expect(state.start).not.toHaveBeenCalled();
+    // It says what it does: the words are kept out of the box, and the focus goes to the mic (this button goes).
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t add the words' }));
+    expect(state.cancel).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(mic);
+  });
+
+  it('after “Don’t add the words” the bar says the app is finishing, and offers nothing until it has', () => {
+    state.way = 'app';
+    state.status = 'recording';
+    state.liveEngine = 'app';
+    state.appDropping = true;
+    render(<DictationButton onFinal={vi.fn()} />);
+    const bar = document.querySelector('[data-voice-bar]') as HTMLElement;
+    expect(bar).toHaveTextContent('Finishing in the app');
+    expect(screen.queryByRole('button', { name: 'Don’t add the words' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Finishing in the app' }));
+    expect(state.start).not.toHaveBeenCalled();
+    expect(state.stop).not.toHaveBeenCalled();
+  });
+});
+

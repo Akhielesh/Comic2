@@ -269,8 +269,8 @@ the rest of the page and the web fallback takes over. Outside the app nothing is
 | `notify.ask` | `reason: "approved_run"` | nothing (`cancelled`: declined; `unavailable`: already answered) | 10 min | nothing asked |
 | `run.state` | `comicId` (uuid), `runId`, `kind` (`pages` \| `cover` \| `table_read` \| `translate`), `state` (`started` \| `progress` \| `settled`), `done`, `total` (whole, `done` ≤ `total`), `needsYou` | nothing | 3 s | none needed (a note) |
 | `reader.open` | `comicId`, `mode` (`read` \| `tableRead`), `page?` (the `?p=` locator), `lang?` | nothing, once the reader is on screen | 10 s | the web's own reader |
-| `dictate` | `lang?` (BCP 47) | `text` (trimmed, at most 4000 characters) | 5 min | the studio's own dictation |
-| `media.ack` | `id` (the delivery the studio stored) | nothing | 3 s | none needed (the app clears it after 24 h) |
+| `dictate` | `lang?` (BCP 47; left out today) | `text` (trimmed, at most 4000 characters) | 5 min | with `dictation: "native"`: the keyboard and one line; otherwise the studio's own dictation |
+| `media.ack` | `mediaId` (the `id` the app put on the delivered file) | nothing; the app deletes its copy and never offers it again | 3 s | none needed (the app clears it after 24 h) |
 
 The v2 fields the page reads, each as absent (null or false) when missing or malformed: `bridge.hello` `pendingMedia`
 (a whole number, held at 100); `app.context` `storefront` (three capital letters, `USA`, or null), `canBuyLink`
@@ -318,6 +318,38 @@ chrome (buttons, tabs, menus, headers, the dock) no text selection, no long-pres
 Fields, the conversation's words, the reader and the art keep selection, callouts and the reader's own pinch zoom; a
 pinch on them still zooms the page, which stays zoomable for accessibility. Every page already ships
 `viewport-fit=cover` and pads itself by the safe-area insets, so the app draws the web view edge to edge.
+
+**Dictation, photos and pending photos (v2).**
+
+- `dictate`: sent from a mic tap (the composer's, the Director Dock's press-and-hold, every studio mic) only when the
+  hello was v2, offered `dictate`, and `app.context` says `dictation: "native"`. No `lang` is sent (the studio does not
+  know the language the person speaks). `success` puts the words at the caret and never sends them; an empty `text` is
+  "heard nothing"; `cancelled` is quiet; `denied` shows one line (allow the microphone and speech recognition in
+  Settings, or type) and asks again on the next tap; `unavailable` shows "Dictation isn't available here; you can type
+  instead." and stops asking for the page. With `native`, the page never falls back to browser speech or its own model,
+  and hides that choice. With `keyboard`, nothing said, a v1 app or outside the app, the studio's own dictation stays
+  (IOS-1's `mic.request` with a v1 app). One `dictate` at a time: the page never sends a second while one is out. The
+  web's "Don't add the words" during a take sends nothing (the app ends its own take); the page drops whatever that
+  take hands back and keeps its mic off ("Finishing in the app") until the answer comes.
+- `media.pick` replies from a v2 app may carry `id` on each file (`[A-Za-z0-9._:-]{1,128}`); a v1 reply's `id` is not
+  read. `media.ack {mediaId}` means "the studio no longer needs your copy": the app deletes it and never offers it again.
+  The studio sends it, once per item, when a delivered photo is stored (its upload answered a path, or the server
+  already held the same picture), when the person takes it out of the message or the drawing tray on purpose, when the
+  content rules refuse it, when the same picture is already there, and at once for a file it can never take (over the
+  size limit, not a JPEG, PNG or WebP). Never for a failure that may pass (the network, a busy server, a full inbox, a
+  photo that went with the message inline), so that photo is still offered after a reload. The field is `mediaId`
+  because every request's envelope already carries `id` (the request's own).
+- `pendingMedia: n` in a v2 hello, with `media.pick` offered: the studio offers the held items once, in one row, back
+  where they were going: the message box or New comic's drawing tray (the tab remembers where its last photos from the
+  app were going; when it cannot tell, the first of the two on screen offers them): "Add the 12 photos you picked?"
+  (one: "Add the photo you picked?"; young creators: "Add your 12 pictures?"; the tray, for photos picked for it: "Add
+  your 12 drawings?") with **Add** and **Not now**. Add sends `media.pick {source: "pending", max, accept}` (`max` is
+  the room that place has, at most 20). **`source: "pending"` returns, oldest first and without a picker, at most `max`
+  held items that the app has not yet handed to this page since its `bridge.hello`, each with its `id`** (so a second
+  Add brings the next ones, never the ones already here; the page also skips an `id` it already has). The rest stays
+  offered while there is room. `cancelled`, `denied` or no new files ends the offer for the visit; `unavailable` ends
+  it with "Those photos couldn’t come across. Add them again." and the file picker from then on. Not now hides it for
+  the visit. Nothing is uploaded without Add.
 
 **App → web.** On a Studio page inside the app (never on `/c/` or `/share/`, never outside the app) the page defines a
 frozen `window.dsStudio = {version: 2, back(), receive(message)}` once it starts. Both are called with
@@ -409,6 +441,29 @@ creators are asked too (the app words its sheet for them).
 makes no chime, no toast and no tab count for comic alerts (the alert's own card in the studio is unchanged), and an
 alert muted is not replayed later. `{muted: false}` restores them. Every page starts unmuted: send it after each v2
 hello and whenever it changes.
+
+### 3.5 Studio paths (web built in IOS-2)
+
+The app opens the studio by loading one of these addresses on the comics origin (they are plain URLs and work on the
+web too). Anything unknown or malformed is dropped and the plain studio (or the plain New comic) opens; nothing in a
+path spends, publishes, shares or sends. Signed out, the app's `auth.handoff` returns to the hand-off's own allowlisted
+page (§ 2, unchanged); the path's New comic parts and its task wait in that tab (sessionStorage, 30 minutes) and are
+applied once signed in. Only a path not yet used waits: once applied, a sign-out holds nothing and clears the tab's
+hold, so the next account to sign in on a shared device never gets it.
+
+| Path | Opens |
+| --- | --- |
+| `/?view=dashboard&look=<Original slug>` | New comic in that Studio Original's look (its look comes with the comic while the idea keeps its Art direction line) |
+| `/?view=dashboard&design=<Original slug>` | New comic with that Original's page design |
+| `/?view=dashboard&preset=<style preset id>` | New comic with the preset's Art direction line (`noir-ink`, `ligne-claire`, …) |
+| `/?view=dashboard&starter=<id>` | New comic filled with a story starter's words: `last-tram`, `hello-europa`, `a-small-giant`, `smallest-rescuer`, `paper-boat`, `robot-friend` |
+| `/?view=dashboard#idea=<text>` | New comic filled with the text (URL-encoded, at most 4000 characters), as Chat's Make this a comic does. Only in the fragment, so it never reaches a server; read once and taken out of the address |
+| `/?view=studio&id=<id>&task=<task>` | The comic on that step: `conversation` (the newest message, where an approval waits), `pages`, `cast`, `style`, `story`, `languages`, `read`, `share` (the Share sheet; nothing is shared), `bench` (a handmade book's Book bench), `premiere` |
+| `/?view=studio&id=<id>&task=premiere` | A finished comic's "Your comic is ready": played for the first time, or again (nothing written) for one that premiered before; the plain studio for a comic still being drawn |
+
+The New comic parts combine (`?view=dashboard&starter=paper-boat&preset=noir-ink#idea=…`): the idea, then the
+starter's words, then the preset's line, with words already in New comic kept under them. The words wait for the
+person's own Draft it for me, Work step by step or Make my comic.
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 

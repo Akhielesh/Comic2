@@ -532,3 +532,14 @@ through the Pages Function per browser per engine version; the Function reads th
 chunk still carries onnxruntime-web's own fallback copy of the asyncify `.wasm` under `/assets/` (Vite emits it from
 the bundle's `new URL(…, import.meta.url)`); it is never requested while `wasmPaths` is set, and dropping it is a
 later, separate change.
+
+## Inside the iPhone app (bridge v2)
+
+When the DreamStream iPhone app says it takes dictation itself (`app.context.dictation` "native" with the `dictate`
+action), every mic asks the app instead: Apple's on-device recognition hears the person, and the words come back once
+into the box at the caret, never sent by themselves. The engine choice (private model, browser dictation) is hidden
+there, and a "no" or "not now" from the app is one line with Type instead; neither of this page's engines runs in such
+an app. The app ends its own take: the bar's "Don't add the words" keeps that take's words out of the box, and the mic
+waits ("Finishing in the app") until the app has answered, one take at a time. With an older app, an app that keeps dictation to the keyboard, or outside the app, everything above stands.
+Details: [ios-app-bridge.md § 8](ios-app-bridge.md#8-dictation-and-photos-with-a-v2-app-ios2-media).
+

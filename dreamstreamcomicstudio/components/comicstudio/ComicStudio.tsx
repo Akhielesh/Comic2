@@ -26,7 +26,7 @@
 // Keyboard-safe: the root follows the visible height (--app-h from useKeyboardInset), safe areas are
 // tokens (--sa-*), and the back gesture closes the top layer (reader, sheets) before the studio.
 
-import { consumeTaskTarget, TASK_TARGET_EVENT } from './home/workspaceTaskTarget';
+import { consumeTaskTarget, premiereTaskOf, TASK_TARGET_EVENT } from './home/workspaceTaskTarget';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
 import { DraftOwnerContext } from '../../services/composerDrafts';
@@ -1210,6 +1210,9 @@ export const ComicStudioShell: React.FC<
     if (phone) setView('chat');
     else if (paneMode === 'board') setPaneModeState('both');
   }, [phone, paneMode]);
+  // A Studio path's premiere (services/studioPaths.ts): played by the board's premiere host when due, shown again when the
+  // comic premiered before; the plain studio otherwise.
+  const premiereHow = doc ? premiereTaskOf(doc) : null;
   useEffect(() => {
     if (!doc?.id) return;
     const openTask = () => {
@@ -1221,11 +1224,17 @@ export const ComicStudioShell: React.FC<
       else if (target === 'share') { runClientAction({ type: 'open_share' }); showBoard(); }
       // A handmade book's next step: the Book bench, on the step the book is at (the header's slot opens it).
       else if (target === 'bench') openHandmadeBench();
-      else { setTab(target); showBoard(); }
+      else if (target === 'premiere') {
+        if (!premiereHow) return;
+        if (premiereHow === 'again') runClientAction({ type: 'open_reader', premiereAgain: true });
+        else setTab('read');
+        showBoard();
+      } else { setTab(target); showBoard(); }
     };
     openTask();
     window.addEventListener(TASK_TARGET_EVENT, openTask);
     return () => window.removeEventListener(TASK_TARGET_EVENT, openTask);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.id, user?.id, setTab, showBoard, showChat, runClientAction]);
 
   const chatStudio = useMemo<ComicStudioController>(

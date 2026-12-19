@@ -1,4 +1,4 @@
-// The embedded studio (ios2-ctx; docs/ios/README.md § 3.4; docs/features/ios-app-bridge.md § 7): what the v2
+// The embedded studio (ios2-ctx; docs/ios/README.md § 3.4; docs/features/ios-app-bridge.md § 6): what the v2
 // `app.context` fields change, with a v1 app, a v2 app and outside the app. Buy links (one rule, governed never), the
 // person's text size, no browser feel, the account living in the app (`nav.account`) and signing in natively
 // (`auth.required`). Driven by a fake `dsBridge` port, as IOS-1's tests are.

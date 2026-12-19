@@ -1,4 +1,4 @@
-// QA scene `text-size` (ios2-ctx; the scene contract is in qa/app/index.tsx; docs/features/ios-app-bridge.md § 7): the
+// QA scene `text-size` (ios2-ctx; the scene contract is in qa/app/index.tsx; docs/features/ios-app-bridge.md § 6): the
 // real studio at the largest text size the iPhone app can give it. Inside the app a v2 `app.context` carries the
 // person's Dynamic Type as `textScale`; the studio holds it to its own range and applies it through one property
 // (services/appChrome.ts applyTextScale: every absolute font size and line height of the page's stylesheets restated

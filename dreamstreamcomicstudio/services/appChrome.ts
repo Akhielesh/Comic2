@@ -1,4 +1,4 @@
-// The Studio inside the iOS app, as chrome (docs/ios/README.md § 3.4; docs/features/ios-app-bridge.md § 7): no browser
+// The Studio inside the iOS app, as chrome (docs/ios/README.md § 3.4; docs/features/ios-app-bridge.md § 6): no browser
 // feel, and the person's text size. Loaded with services/appBridge.ts (never in a page's first load) and run only
 // inside the app on a Studio page (startAppBridge): outside the app nothing here is ever called, so the web is untouched.
 //

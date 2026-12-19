@@ -1,4 +1,4 @@
-// The Studio inside the iOS app, as chrome (services/appChrome.ts; docs/features/ios-app-bridge.md § 7): the in-app
+// The Studio inside the iOS app, as chrome (services/appChrome.ts; docs/features/ios-app-bridge.md § 6): the in-app
 // stylesheet keyed to one root attribute, and the person's text size restating every absolute font size and line
 // height of the page's stylesheets through `--ds-type-scale`, beside each sheet and in its order, inline styles untouched.
 import { afterEach, describe, expect, it, vi } from 'vitest';

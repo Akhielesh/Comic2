@@ -17,7 +17,8 @@ import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, RADIUS_ROUND, SHADOW_SOFT, TRAN
 import { Button } from '../../ds/Button';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { PREPARE_COPY, PrepareError, RASTER_ACCEPT_ATTR, prepareImageFile, quickReject, type PreparedImage } from '../refs/downscale';
-import { bridgeOffers, pickImagesFromApp, pickRefusedLine } from '../../../services/appBridge';
+import { ackAppMedia, bridgeOffers, carryAppDelivery, pendingMediaPlace, pickImagesFromApp, pickRefusedLine } from '../../../services/appBridge';
+import { PendingMediaRow } from '../media/PendingMediaRow';
 
 /** At most this many drawings come along with the Simple start's first message (the tray's default). */
 export const MAX_DRAWINGS = 6;
@@ -142,8 +143,12 @@ export function useDrawingTray(deps: DrawingTrayDeps = {}): DrawingTrayApi {
           const refused = await reject(file);
           if (refused) return fail(refused, false);
           const prepared = await prepare(file);
+          // A drawing the iOS app handed over keeps its delivery id, so its upload can tell the app (media.ack).
+          carryAppDelivery(file, prepared);
           if (!files.current.has(id) || !live.current) return;
           if (prepared.hash && list.current.some((d) => d.id !== id && d.prepared?.hash === prepared.hash)) {
+            // Already here: the iOS app need not keep this second copy to offer it back (bridge v2 `media.ack`).
+            ackAppMedia(file);
             files.current.delete(id);
             commit((cur) => cur.filter((d) => d.id !== id));
             setNotice(DUPLICATE_COPY);
@@ -184,6 +189,8 @@ export function useDrawingTray(deps: DrawingTrayDeps = {}): DrawingTrayApi {
 
   const remove = useCallback(
     (id: string) => {
+      // Taken out on purpose: the iOS app need not keep its copy to offer it back after a reload (bridge v2 `media.ack`).
+      ackAppMedia(files.current.get(id));
       files.current.delete(id);
       const gone = list.current.find((d) => d.id === id);
       if (gone?.previewUrl) {
@@ -266,7 +273,7 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
       input.current?.click();
       return;
     }
-    void pickImagesFromApp({ source, max: Math.max(1, tray.max - tray.drawings.length) }).then((picked) => {
+    void pickImagesFromApp({ source, max: Math.max(1, tray.max - tray.drawings.length), place: 'drawings' }).then((picked) => {
       if (picked.status === 'picked') tray.add(picked.files, { refused: pickRefusedLine(picked.refused) });
       else if (picked.status === 'fallback') input.current?.click();
     });
@@ -296,6 +303,19 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
         tray.add(images);
       }}
     >
+      {/* Drawings the iPhone app still holds after a quiet reload (bridge v2 pendingMedia): Add brings them here. Photos
+          picked for a message wait for the message box; when this tab cannot tell where they were going, they are
+          offered here as the photos picked, never called drawings. */}
+      <PendingMediaRow
+        place="drawings"
+        words={pendingMediaPlace() === 'drawings' ? 'drawings' : 'photos'}
+        returnFocusRef={addButton}
+        room={tray.max - count}
+        disabled={disabled}
+        onNotice={(line) => tray.add([], { refused: line })}
+        onPicked={(picked) => tray.add(picked.files, { refused: pickRefusedLine(picked.refused) })}
+        className="mb-2"
+      />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           ref={addButton}
