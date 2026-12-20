@@ -153,13 +153,19 @@ extension XCTestCase {
     ) throws {
         let tabBar = app.tabBars.firstMatch
         let tabBarFrame = tabBar.exists ? tabBar.frame : .null
+        // Where the tab bar's glass is drawn: on iOS 27 the tab bar element's own frame does not cover the floating
+        // glass around its buttons, so the buttons' frames, with the glass's margin, mark it too.
+        let glass = tabBar.exists
+            ? tabBar.buttons.allElementsBoundByIndex.map(\.frame).reduce(tabBarFrame) { $0.union($1) }
+                .insetBy(dx: -12, dy: -12)
+            : .null
         try app.performAccessibilityAudit { issue in
             if let element = issue.element {
                 if element.elementType == .searchField { return true }
                 if !tabBarFrame.isNull && tabBarFrame.contains(element.frame) { return true }
                 let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
                     || issue.auditType == .textClipped
-                if readsPixels && !tabBarFrame.isNull && tabBarFrame.intersects(element.frame) { return true }
+                if readsPixels && !glass.isNull && glass.intersects(element.frame) { return true }
             }
             return skip(issue)
         }

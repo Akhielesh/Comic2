@@ -187,6 +187,13 @@ boot_simulator() {
     booted_by_script="$device"
   fi
   xcrun simctl bootstatus "$device" -b
+  # A simulator just booted can still be settling once it reports booted, and the first app launched then can time out
+  # acquiring its launch assertion before a test has run: launch and close a system app once first.
+  if [[ -n "$booted_by_script" ]]; then
+    xcrun simctl launch "$device" com.apple.Preferences >/dev/null 2>&1 || true
+    sleep 5
+    xcrun simctl terminate "$device" com.apple.Preferences >/dev/null 2>&1 || true
+  fi
 }
 
 shutdown_simulator() {
