@@ -8,7 +8,8 @@ import SwiftUI
 /// and Search screens share it). The shell presents the presentation stack's root layer, takes links from outside
 /// (universal links, Handoff), and offers the keyboard commands that act on it.
 struct AppShell: View {
-    @Environment(PresentationStack.self) private var presentations
+    /// This window's own stack: what one window presents never shows in another, and each window restores its own.
+    @State private var presentations = PresentationStack()
     @Environment(TabBadges.self) private var badges
     @SceneStorage("shell.section") private var selection: AppSection = .library
     @SceneStorage("shell.paths") private var savedPaths = Data()
@@ -39,6 +40,8 @@ struct AppShell: View {
             .onChange(of: presentations.rootRoute) { _, route in
                 savedRoute = route?.encoded() ?? Data()
             }
+            // Tab content reads the stack from here; each presented layer passes it on to what it presents.
+            .environment(presentations)
     }
 
     // MARK: Tabs

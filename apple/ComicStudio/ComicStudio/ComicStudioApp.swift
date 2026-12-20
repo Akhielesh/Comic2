@@ -3,14 +3,15 @@ import SwiftUI
 @main
 struct ComicStudioApp: App {
     @StateObject private var localComics = ComicStore()
-    @State private var presentations = PresentationStack()
     @State private var badges = TabBadges()
 
     var body: some Scene {
+        // Each window (iPad Split View and Stage Manager, File > New Window on the Mac) gets its own shell, and with
+        // it its own presentation stack and saved state (R24, R27); the comics on this device and the badges are
+        // the app's.
         WindowGroup {
             AppShell()
                 .environmentObject(localComics)
-                .environment(presentations)
                 .environment(badges)
         }
         .commands {
