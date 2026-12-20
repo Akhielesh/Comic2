@@ -106,6 +106,8 @@ final class StudioPanelTests: XCTestCase {
         let fixture = try XCTUnwrap(Bundle(for: StudioPanelTests.self).url(forResource: "studio-fixture",
                                                                            withExtension: "html"))
         let app = XCUIApplication()
+        // The workspace opens from the Library, which would otherwise ask production for its comics.
+        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
         app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
         if inSheet {
             app.launchEnvironment["COMIC_UI_TEST_STUDIO_SHEET"] = "1"

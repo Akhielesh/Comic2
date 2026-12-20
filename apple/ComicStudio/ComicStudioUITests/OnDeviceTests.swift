@@ -13,6 +13,8 @@ final class OnDeviceTests: XCTestCase {
         // Fresh ids each run: saved places live in UserDefaults under the comic's id.
         let draft = UUID().uuidString, kept = UUID().uuidString
         let app = XCUIApplication()
+        // The shelf is reached through the tabs, whose Library would otherwise ask production for its comics.
+        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
         // The record says the first page; the saved place, kept where the app has always kept it (the comic's
         // UserDefaults key), says the third. Only reading that key opens the draft on page 3.
         app.launchEnvironment["COMIC_UI_TEST_ON_DEVICE"] = try records([
@@ -70,6 +72,7 @@ final class OnDeviceTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let first = UUID().uuidString, second = UUID().uuidString
         let app = XCUIApplication()
+        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launchEnvironment["COMIC_UI_TEST_ON_DEVICE"] = try records([
             record(id: first, title: "High Tide", captions: ["The sea comes in."], savedAt: 200),
