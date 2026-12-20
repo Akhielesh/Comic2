@@ -102,10 +102,18 @@ struct OnThisDeviceSection: View {
 
     #if COMIC_STUDIO_PROTOTYPE
     private var prototypeActions: some View {
-        // Stacked and full width at every text size, so each label has the whole row to wrap in.
         VStack(alignment: .leading, spacing: 8) {
-            newDraftButton
-            importButton
+            // Side by side, each half the row, so the shelf stays near the top; stacked at the accessibility sizes.
+            // Either way each label wraps in its own width instead of being cut short.
+            if textSize.isAccessibilitySize {
+                newDraftButton
+                importButton
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    newDraftButton
+                    importButton
+                }
+            }
             if importingPDF {
                 ProgressView("Adding the PDF…")
             }
