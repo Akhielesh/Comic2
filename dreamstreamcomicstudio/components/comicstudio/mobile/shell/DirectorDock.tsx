@@ -27,6 +27,7 @@ import { cn } from '../../../../lib/utils';
 import { FOCUS_RING, INK_TILE, LIFTED, MUTED, RADIUS_CONTROL, TRANSITION } from '../../../chat/studioDesign';
 import { LiveDot } from '../../../ds/LiveDot';
 import { voiceInputSupported } from '../../../../hooks/useDictation';
+import { useAppDictation } from '../../../../hooks/appDictation';
 import { needsYouOf } from '../../../../shared/comic/attention';
 import type { ComicDoc, Msg } from '../../../../shared/comic/doc';
 import type { ComicStudioController } from '../../useStudio';
@@ -232,7 +233,9 @@ export const DirectorDock: React.FC<DirectorDockProps> = ({ studio, variant, ope
       return false;
     }
   });
-  const canHold = voice && !!onDictate;
+  // Inside the iOS app that takes dictation itself (bridge v2), the hold asks the app's dictation through the sheet's mic.
+  const appVoice = useAppDictation() === 'app';
+  const canHold = (voice || appVoice) && !!onDictate;
   const gesture = useDockGesture({ canHold, onOpen, onDictate: onDictate ?? onOpen });
   const clock = useDockClock(variant === 'bar' && view.kind === 'working' ? view.clockKey : undefined, view.since);
   useToastLift(variant === 'bar');

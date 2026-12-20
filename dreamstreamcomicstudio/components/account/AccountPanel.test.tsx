@@ -238,3 +238,73 @@ describe('AccountMenu with its real panel', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Account and settings' })).toBeNull());
   });
 });
+
+describe('AccountPanel inside an iOS app that owns the account (bridge v2 embedded + nav.account)', () => {
+  type Message = { id: string; type: string };
+  const sent: Message[] = [];
+  const installApp = (version: number, context: Record<string, unknown>, account = 'success') => {
+    sent.length = 0;
+    const postMessage = (m: Message) => {
+      sent.push(m);
+      if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version, actions: ['app.context', 'nav.account'] });
+      if (m.type === 'app.context') return Promise.resolve({ v: 1, id: m.id, status: 'success', surface: 'studio', ...context });
+      return Promise.resolve({ v: 1, id: m.id, status: m.type === 'nav.account' ? account : 'success' });
+    };
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+  };
+  const start = async () => {
+    const bridge = await import('../../services/appBridge');
+    await act(async () => {
+      await bridge.startAppBridge();
+    });
+  };
+  afterEach(async () => {
+    delete (window as unknown as { webkit?: unknown }).webkit;
+    (await import('../../services/appBridge')).resetAppBridgeForTests();
+  });
+
+  it('one Account row replaces Profile and Security, and Sign out is gone', async () => {
+    installApp(2, { embedded: true });
+    await start();
+    render(<Harness value={ctx({ staff: true })} />);
+    expect(rowNames()).toEqual(['Account', 'Usage and API keys', 'Preferences', 'Help', 'Admin console']);
+  });
+
+  it('Account closes the panel and opens the app’s Account sheet, with no Settings request', async () => {
+    installApp(2, { embedded: true });
+    await start();
+    render(<Harness value={ctx()} />);
+    await act(async () => {
+      fireEvent.click(within(panel()).getByRole('button', { name: 'Account' }));
+    });
+    await waitFor(() => expect(sent.filter((m) => m.type === 'nav.account')).toHaveLength(1));
+    expect(screen.queryByRole('dialog', { name: 'Account and settings' })).toBeNull();
+    expect(requests).toEqual([]);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('if the app cannot, Settings opens at Profile and the panel’s own rows come back', async () => {
+    installApp(2, { embedded: true }, 'unavailable');
+    await start();
+    const { unmount } = render(<Harness value={ctx()} panel={{ resume: 'new-comic' }} />);
+    await act(async () => {
+      fireEvent.click(within(panel()).getByRole('button', { name: 'Account' }));
+    });
+    await waitFor(() => expect(requests.at(-1)).toEqual({ tab: 'profile', resume: 'new-comic' }));
+    unmount();
+    render(<Harness value={ctx()} />);
+    expect(rowNames()).toEqual(['Profile', 'Usage and API keys', 'Preferences', 'Security', 'Help', 'Sign out']);
+  });
+
+  it('a v1 app and a v2 app that is not embedded keep today’s rows and Sign out', async () => {
+    for (const [version, context] of [[1, { embedded: true }], [2, { embedded: false }]] as const) {
+      (await import('../../services/appBridge')).resetAppBridgeForTests();
+      installApp(version, context);
+      await start();
+      const { unmount } = render(<Harness value={ctx()} />);
+      expect(rowNames(), `v${version}`).toEqual(['Profile', 'Usage and API keys', 'Preferences', 'Security', 'Help', 'Sign out']);
+      unmount();
+    }
+  });
+});
+

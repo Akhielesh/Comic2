@@ -126,6 +126,11 @@ same alerts. The studio sources themselves (the mounted hook and holding a comic
 are not wired yet; until they are, no comic moment in the table above (`reply` through `failed`) reaches anyone, and
 the "drawn" rule is ready for the day they are.
 
+**Inside the iPhone app.** While the app says its own notifications are on (bridge v2 `alerts.mute`,
+[ios-app-bridge.md](ios-app-bridge.md) § 7), the core holds every comic alert (`services/alerts/appQuiet.ts`, the rules'
+`held`): no chime, no toast, no "(n) " count, nothing shown on return, and its key is spent, so turning the mute off never
+replays it. Chat alerts never run there. Every page starts unmuted.
+
 ## Chat
 
 An answer that is saved calls `chatAnswered` (never on Stop, never for a connected-data notice). While the person is not

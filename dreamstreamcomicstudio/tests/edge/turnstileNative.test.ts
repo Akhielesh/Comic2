@@ -129,6 +129,7 @@ interface Widget {
   callback(token: unknown): void;
   'expired-callback'(): void;
   'error-callback'(): unknown;
+  'before-interactive-callback'(): void;
   [key: string]: unknown;
 }
 
@@ -228,6 +229,31 @@ describe('the page’s script', () => {
     expect(noKey.appended).toHaveLength(0);
     expect(noKey.posts).toEqual([{ ...ENVELOPE, error: 'failed' }]);
     expect(noKey.els.get('ds-lead')!.textContent).toBe('Verification isn’t available right now.');
+  });
+
+  it('tells the app once, before any result, that the check needs the person (state "interactive")', () => {
+    const page = loadPage();
+    const w = page.loadTurnstile()!;
+    w['before-interactive-callback']();
+    w['before-interactive-callback']();
+    expect(page.posts).toEqual([{ ...ENVELOPE, state: 'interactive' }]);
+    // The result still follows exactly once, and nothing about the state comes after it.
+    w.callback('tok-1');
+    w['before-interactive-callback']();
+    expect(page.posts).toEqual([{ ...ENVELOPE, state: 'interactive' }, { ...ENVELOPE, token: 'tok-1' }]);
+  });
+
+  it('a check that never needs the person posts no state; after a result or a failure it never does', () => {
+    const quiet = loadPage();
+    quiet.loadTurnstile()!.callback('tok-1');
+    expect(quiet.posts).toEqual([{ ...ENVELOPE, token: 'tok-1' }]);
+    const failed = loadPage();
+    const w = failed.loadTurnstile()!;
+    w['error-callback']();
+    w['before-interactive-callback']();
+    expect(failed.posts).toEqual([{ ...ENVELOPE, error: 'failed' }]);
+    // Other pages never load the widget, so never post it.
+    expect(loadPage({ search: '?action=other' }).posts).toHaveLength(0);
   });
 
   it('expiry before any token is not a result', () => {

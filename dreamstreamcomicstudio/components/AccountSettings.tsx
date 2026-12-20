@@ -77,6 +77,8 @@ import { fetchAccountAccess } from '../services/studioAccessApi';
 import { resolveName, splitName } from '../shared/accountName';
 import { AlertSettingsCard } from './alerts/AlertSettingsCard';
 import { DeleteAccountRow } from './account/DeleteAccount';
+import { APP_ACCOUNT_TABS } from './account/accountNav';
+import { openAppAccount, useAppOwnsAccount } from '../services/appBridge';
 
 // The photo button fills a round overflow-hidden frame, so the shared ring (drawn 2 px outside the element) would be
 // clipped away entirely. This one is drawn 4 px inside the button, where the frame cannot clip it.
@@ -224,6 +226,23 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
         resolveInitialUiState<SettingsTab>('settings.tab', 'tab', (v): v is SettingsTab => isSettingsTab(v), initialTab)
     );
+    // Inside an iOS app that owns the account (bridge v2 `embedded`), Profile and Security (Delete my account is on Profile)
+    // and Sign out live in the app's Account sheet: the section on screen is Preferences, and one Account row opens the
+    // sheet (`nav.account`). If the app cannot, Profile opens here and every section comes back for the rest of the page.
+    const appAccount = useAppOwnsAccount();
+    // Two flows the app's sheet cannot finish keep their section here all the same, for the rest of this visit: adding a
+    // date of birth (App opens Profile for it; the sheet has none, and the young-creator protections need it) and a
+    // password recovery link (Security's new password form). Delete my account and Sign out stay in the app's sheet.
+    const [dobFlow, setDobFlow] = useState(requireDobCompletion);
+    if (requireDobCompletion && !dobFlow) setDobFlow(true);
+    const [recoveryFlow, setRecoveryFlow] = useState(openPasswordReset);
+    const keptHere = (tab: SettingsTab) => (tab === 'profile' && dobFlow) || (tab === 'security' && recoveryFlow);
+    const shownTab: SettingsTab = appAccount && APP_ACCOUNT_TABS.has(activeTab) && !keptHere(activeTab) ? 'preferences' : activeTab;
+    const openAccount = () => {
+        void openAppAccount().then((where) => {
+            if (where === 'web') setActiveTab('profile');
+        });
+    };
     const [previewAvatar, setPreviewAvatar] = useState<string | null>(null);
     const avatarInputRef = useRef<HTMLInputElement>(null);
     const [loading, setLoading] = useState(true);
@@ -290,6 +309,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
 
     useEffect(() => {
         if (!openPasswordReset) return;
+        setRecoveryFlow(true);
         setActiveTab('security');
         setSecurityMessage({ type: 'success', text: 'Recovery link verified. Set a new password below.' });
         onPasswordResetHandled?.();
@@ -788,8 +808,10 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                 <InviteFriends />
             </div>
 
-            {/* Last in the account section, away from anything that spends; shown once the server can delete accounts. */}
-            <DeleteAccountRow onDeleted={onSignedOut} />
+            {/* Last in the account section, away from anything that spends; shown once the server can delete accounts.
+                Inside an app that owns the account it lives in the app's Account sheet (Profile shows here only to add a
+                date of birth). */}
+            {!appAccount && <DeleteAccountRow onDeleted={onSignedOut} />}
         </div>
     );
 
@@ -867,7 +889,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
         const thisDeviceId = currentDeviceId();
 
         // Load devices when this tab first renders
-        if (activeTab === 'security' && !devicesLoading && devices.length === 0 && !devicesError) {
+        if (shownTab === 'security' && !devicesLoading && devices.length === 0 && !devicesError) {
             void loadDevices();
         }
 
@@ -1020,6 +1042,9 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                             </Button>
                         </div>
 
+                        {/* Signs this device out too: inside an app that owns the account, signing out lives in its Account
+                            sheet (Security shows here then only for a password recovery link). */}
+                        {!appAccount && (
                         <div className={cn('space-y-2 border bg-[var(--ds-canvas)] p-4', RADIUS_CONTROL, STATUS_EDGE.error)}>
                             <p className={cn('text-[length:var(--ds-text-base)] font-semibold', TONE_TEXT.danger)}>Sign out everywhere</p>
                             <p className={cn('text-[length:var(--ds-text-sm)]', MUTED)}>Invalidates ALL sessions including this one. You will be logged out now.</p>
@@ -1032,6 +1057,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                                 <LogOut size={16} /> <span className={WRAP_LABEL}>{sessionBusy ? 'Signing out…' : 'Sign Out Everywhere'}</span>
                             </Button>
                         </div>
+                        )}
                     </div>
                 </div>
             </div>
@@ -1110,8 +1136,8 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
         {
             label: 'Account',
             items: [
-                { id: 'profile', label: 'Profile', icon: <UserIcon size={17} /> },
-                { id: 'security', label: 'Security', icon: <ShieldCheck size={17} /> },
+                { id: 'profile', label: 'Profile', icon: <UserIcon size={17} />, show: !appAccount || keptHere('profile') },
+                { id: 'security', label: 'Security', icon: <ShieldCheck size={17} />, show: !appAccount || keptHere('security') },
                 { id: 'preferences', label: 'Preferences', icon: <Bell size={17} /> }
             ]
         },
@@ -1183,7 +1209,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                         </IconButton>
                         <div className="min-w-0">
                             <h1 className={cn(HEADING, TEXT_XL, 'leading-tight')}>Settings</h1>
-                            <p className={cn('truncate text-[11px]', MUTED)}>{tabMeta[activeTab].description}</p>
+                            <p className={cn('truncate text-[11px]', MUTED)}>{tabMeta[shownTab].description}</p>
                         </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -1217,8 +1243,24 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                             <div key={group.label} className="contents md:block">
                                 <div className={cn('hidden px-4 pb-1.5 md:block', OVERLINE)}>{group.label}</div>
                                 <div className="contents md:block md:space-y-1">
+                                    {group.label === 'Account' && appAccount && (
+                                        // The app's own Account sheet: Profile, Security, Sign out and Delete my account live there.
+                                        <button
+                                            type="button"
+                                            onClick={openAccount}
+                                            data-slot="app-account"
+                                            className={cn(
+                                                'relative flex min-h-11 shrink-0 items-center gap-3 px-4 py-2.5 text-[length:var(--ds-text-base)] font-medium transition-colors duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] md:w-full',
+                                                RADIUS_CONTROL,
+                                                FOCUS_RING,
+                                                `${MUTED} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`
+                                            )}
+                                        >
+                                            <span className="relative flex items-center gap-3"><UserIcon size={17} /> Account</span>
+                                        </button>
+                                    )}
                                     {items.map((item) => {
-                                        const active = activeTab === item.id;
+                                        const active = shownTab === item.id;
                                         return (
                                             <button
                                                 key={item.id}
@@ -1247,6 +1289,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                         );
                     })}
 
+                    {!appAccount && (
                     <div className="contents md:block md:pt-2 md:border-t md:border-[var(--ds-hairline)]">
                         <button
                             onClick={async () => {
@@ -1258,6 +1301,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                             <LogOut size={17} /> Sign Out
                         </button>
                     </div>
+                    )}
                 </nav>
 
                 <div className={cn('min-w-0 min-h-[600px] border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-5 md:col-span-3 md:p-8', RADIUS_PANEL, SHADOW_SOFT)}>
@@ -1271,15 +1315,15 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                     ) : (
                         <>
                             {/* The section rises in on the shared entrance (tokens; still under reduced motion). */}
-                            <div key={activeTab} className={RISE_IN}>
-                                <h2 className={cn(HEADING, TEXT_2XL, 'mb-6')}>{tabMeta[activeTab].title}</h2>
-                                {activeTab === 'profile' && renderProfile()}
-                                {activeTab === 'settings' && renderSettings()}
-                                {activeTab === 'preferences' && renderPreferences()}
-                                {activeTab === 'security' && renderSecurity()}
-                                {activeTab === 'legal' && renderLegal()}
-                                {activeTab === 'contact' && <ContactSection />}
-                                {activeTab === 'admin' && renderAdmin()}
+                            <div key={shownTab} className={RISE_IN}>
+                                <h2 className={cn(HEADING, TEXT_2XL, 'mb-6')}>{tabMeta[shownTab].title}</h2>
+                                {shownTab === 'profile' && renderProfile()}
+                                {shownTab === 'settings' && renderSettings()}
+                                {shownTab === 'preferences' && renderPreferences()}
+                                {shownTab === 'security' && renderSecurity()}
+                                {shownTab === 'legal' && renderLegal()}
+                                {shownTab === 'contact' && <ContactSection />}
+                                {shownTab === 'admin' && renderAdmin()}
                             </div>
                         </>
                     )}

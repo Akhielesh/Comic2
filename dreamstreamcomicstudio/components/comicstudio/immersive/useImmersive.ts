@@ -100,7 +100,7 @@ export function useImmersive(root: RefObject<HTMLElement | null>, opts: Immersiv
     closing.current = true;
     onExitRef.current();
   }, []);
-  useBackLayer(active, exitOnBack, IMMERSIVE_LAYER);
+  useBackLayer(active, exitOnBack, IMMERSIVE_LAYER, 'route');
 
   // theme-color follows the room, held so a change of look (an OS switch on System, another tab) leaves it; on exit
   // the look's own metas take the current canvas, not the colour saved on open.

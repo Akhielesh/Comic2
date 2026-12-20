@@ -7,6 +7,7 @@ import { checkPersonalProviderBalance } from '../../services/accountProviderUsag
 import { getProviderKeyValue } from '../../services/apiKeys';
 import { __resetKeyBalanceForTests, seedKeyBalance } from '../../services/keyBalance';
 import { resetAppBridgeForTests, startAppBridge } from '../../services/appBridge';
+import { __resetAllowanceStore, publishAllowanceStatus } from '../../services/usageAllowance';
 import { KeyBalancePanel } from './KeyBalancePanel';
 import { PersonalProviderBalance } from './ProviderActivity';
 
@@ -93,19 +94,23 @@ describe('the OpenRouter balance in Settings', () => {
 // IOS-1 (owner decision 27): inside the DreamStream iOS app, Add funds shows only where the app says its storefront
 // allows buying on the web; outside the app it always shows (the test above).
 describe('Add funds inside the DreamStream iOS app', () => {
-  const installApp = (context: Record<string, unknown> | null) => {
+  const installApp = (context: Record<string, unknown> | null, version = 1) => {
     resetAppBridgeForTests();
     const postMessage = (m: { id: string; type: string }) =>
       Promise.resolve(
         m.type === 'bridge.hello'
-          ? { v: 1, id: m.id, status: 'success', version: 1, actions: context ? ['app.context'] : [] }
+          ? { v: 1, id: m.id, status: 'success', version, actions: context ? ['app.context'] : [] }
           : { v: 1, id: m.id, status: 'success', ...context }
       );
     (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
   };
+  /** Who is looking: an account no usage limit applies to (governed false), or one on DreamStream's allowance. */
+  const viewer = (governed: boolean) => publishAllowanceStatus({ enabled: true, governed, pctUsed: 10, pctLeft: 90, exhausted: false, crossed: [], resetsAt: null, friendlyUnits: null, usePlatformAllowance: true, byokFallbackMode: 'ask' as const, byokAvailable: true });
+  beforeEach(() => viewer(false));
   afterEach(() => {
     delete (window as unknown as { webkit?: unknown }).webkit;
     resetAppBridgeForTests();
+    __resetAllowanceStore();
   });
 
   it('is hidden without buyOnWeb (or before the app has said), and shows where the storefront allows it', async () => {
@@ -129,6 +134,29 @@ describe('Add funds inside the DreamStream iOS app', () => {
     });
     expect(screen.getByRole('link', { name: /Add funds/ })).toHaveAttribute('href', 'https://openrouter.ai/settings/credits');
     unmount();
+  });
+
+  it('a v2 app decides by canBuyLink; a governed person never sees it, whatever the app says', async () => {
+    seedKeyBalance(reading());
+    const addFunds = async (context: Record<string, unknown>, version: number) => {
+      installApp({ surface: 'studio', ...context }, version);
+      await act(async () => {
+        await startAppBridge();
+      });
+      const { unmount } = render(<KeyBalancePanel ownerId="owner-synthetic" />);
+      const link = screen.queryByRole('link', { name: /Add funds/ });
+      unmount();
+      return link;
+    };
+    expect(await addFunds({ canBuyLink: true }, 2)).not.toBeNull();
+    expect(await addFunds({ buyOnWeb: true }, 2)).toBeNull();
+    expect(await addFunds({ buyOnWeb: true, canBuyLink: false }, 2)).toBeNull();
+    viewer(true);
+    expect(await addFunds({ canBuyLink: true, buyOnWeb: true }, 2)).toBeNull();
+    expect(await addFunds({ buyOnWeb: true }, 1)).toBeNull();
+    // Not read yet counts as governed (fail closed).
+    __resetAllowanceStore();
+    expect(await addFunds({ canBuyLink: true }, 2)).toBeNull();
   });
 });
 

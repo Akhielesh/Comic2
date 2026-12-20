@@ -8,6 +8,9 @@
  *      person was, New comic included (`resume`);
  *   4. after a hairline, Sign out: `await signOut()` from useAuth, then App's signed-out handler, the same two calls
  *      Settings makes (nothing about sign-in, sessions or roles changes here);
+ *   Inside an iOS app that owns the account (bridge v2 `embedded`, services/appBridge appOwnsAccount), Profile, Security
+ *   and Sign out give way to one Account row that opens the app's own Account sheet (`nav.account`); if the app cannot,
+ *   Settings opens at Profile and the panel's own rows come back for the rest of the page.
  *
  * Presentation: an anchored panel under the trigger from 600 px (OVERLAY on the popover layer, portalled and kept
  * inside the viewport); the studio's bottom sheet below 600 px, on a short landscape phone, and when the host asks for
@@ -31,7 +34,8 @@ import type { SettingsTab } from '../settingsTabs';
 import { AppearanceSegmented } from './AppearanceControl';
 import { AccountFace } from './AccountFace';
 import { rememberProfileRow, useAccount, usePersonWithProfile } from './AccountContext';
-import { requestAccountSettings, type AccountResume } from './accountNav';
+import { APP_ACCOUNT_TABS, requestAccountSettings, type AccountResume } from './accountNav';
+import { openAppAccount, useAppOwnsAccount } from '../../services/appBridge';
 
 /** The panel's accessible name (also the sheet's, which keys its history layer). */
 export const ACCOUNT_PANEL_LABEL = 'Account and settings';
@@ -119,8 +123,16 @@ function PanelBody({ paper, resume, leave, firstRowRef }: {
         onSignedOut();
       })();
     });
+  // Inside an iOS app that owns the account: its Account sheet, or the studio's own Profile when it cannot.
+  const appAccount = useAppOwnsAccount();
+  const openAccount = () =>
+    leave(() => {
+      void openAppAccount().then((where) => {
+        if (where === 'web') requestAccountSettings('profile', resume ? { resume } : {});
+      });
+    });
 
-  const rows = ACCOUNT_ROWS.filter((row) => !row.staffOnly || staff);
+  const rows = ACCOUNT_ROWS.filter((row) => (!row.staffOnly || staff) && !(appAccount && APP_ACCOUNT_TABS.has(row.tab)));
   return (
     <div className="flex flex-col gap-1" data-slot="account-panel-body">
       {person && (
@@ -143,9 +155,17 @@ function PanelBody({ paper, resume, leave, firstRowRef }: {
           Settings
         </p>
         <ul aria-labelledby={settingsId} className="flex flex-col">
+          {appAccount && (
+            <li>
+              <button type="button" ref={firstRowRef} className={ROW} onClick={openAccount} data-slot="app-account">
+                <UserIcon aria-hidden className={ROW_ICON} />
+                Account
+              </button>
+            </li>
+          )}
           {rows.map(({ tab, label, Icon }, i) => (
             <li key={tab}>
-              <button type="button" ref={i === 0 ? firstRowRef : undefined} className={ROW} onClick={() => open(tab)}>
+              <button type="button" ref={i === 0 && !appAccount ? firstRowRef : undefined} className={ROW} onClick={() => open(tab)}>
                 <Icon aria-hidden className={ROW_ICON} />
                 {label}
               </button>
@@ -153,12 +173,15 @@ function PanelBody({ paper, resume, leave, firstRowRef }: {
           ))}
         </ul>
       </div>
-      <div className="mt-1 border-t border-[var(--ds-hairline)] pt-1">
-        <button type="button" className={ROW} onClick={signOutNow}>
-          <LogOut aria-hidden className={ROW_ICON} />
-          Sign out
-        </button>
-      </div>
+      {/* Inside an app that owns the account, Sign out lives in its Account sheet. */}
+      {!appAccount && (
+        <div className="mt-1 border-t border-[var(--ds-hairline)] pt-1">
+          <button type="button" className={ROW} onClick={signOutNow}>
+            <LogOut aria-hidden className={ROW_ICON} />
+            Sign out
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -127,6 +127,34 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     expect(first.props.onCreateProject).not.toHaveBeenCalled();
   });
 
+  // ios2-media: a Studio path's words (services/studioPaths.ts) fill New comic: they go first, the words already there are
+  // kept under them, a look's lines then replace theirs, and nothing is created or sent.
+  it('a Studio path’s idea goes first, keeps the draft under it, and a look’s lines replace the path’s own', () => {
+    sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: 'Keeper', idea: 'Half an idea of my own.' }));
+    const look = originalLook('DSOriginalWest001')!.brief;
+    const pathWords = 'A lighthouse keeper finds a map.\n\nArt direction: Noir ink. Heavy blacks.';
+    const { props } = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialIdea: pathWords, initialLookBrief: look });
+    const idea = (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
+    expect(idea.startsWith('A lighthouse keeper finds a map.')).toBe(true);
+    expect(idea).toContain('Half an idea of my own.');
+    expect(idea.indexOf('A lighthouse keeper')).toBeLessThan(idea.indexOf('Half an idea of my own.'));
+    // One Art direction line: the look's, never the path's beside it.
+    expect(idea.match(/^Art direction:/gm)).toHaveLength(1);
+    expect(idea).not.toContain('Art direction: Noir ink. Heavy blacks.');
+    expect(idea.match(/^Format:/gm)).toHaveLength(1);
+    expect(props.onCreateProject).not.toHaveBeenCalled();
+  });
+
+  it('the same path opened twice does not stack its words', () => {
+    sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: '', idea: 'A fox who paints.' }));
+    const first = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialIdea: 'A fox who paints.' });
+    const idea = () => (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
+    expect(idea()).toBe('A fox who paints.');
+    first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialIdea={undefined} />);
+    first.rerender(<ProjectDashboard {...first.props} openNewComic initialIdea="A fox who paints." />);
+    expect(idea()).toBe('A fox who paints.');
+  });
+
   it('from the idea form, the brand shows My comics when comics exist and never leaves for the landing', () => {
     const { props } = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true, openNewComic: true });
     expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();

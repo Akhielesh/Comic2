@@ -170,6 +170,8 @@ interface ProjectDashboardProps {
   /** One-shot navigation intent: show the existing creation form without creating a draft. */
   openNewComic?: boolean;
   initialLookBrief?: string;
+  /** A Studio path's words for New comic (services/studioPaths.ts), with the request that opens it; never sent by itself. */
+  initialIdea?: string;
   onNewComicOpened?: () => void;
   /** Whether the comics workspace shows its New comic form instead of My comics (App names the tab for it). */
   onNewComicFormChange?: (open: boolean) => void;
@@ -212,7 +214,7 @@ const NewComicStartHold: React.FC = () => (
 );
 
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
+  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
   const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projects.length));
   const ff = useFormFactor();
@@ -238,15 +240,18 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     requestOpened.current = true;
     // "Start a comic like this": the look's Format and Art direction lines (any labelled line) replace the ones an
     // earlier look wrote, so a second pick never stacks a second pair.
-    if (initialLookBrief) {
-      const idea = withLookBrief(draft.idea, initialLookBrief);
-      if (idea !== draft.idea) draft.setIdea(idea);
-    }
+    // A Studio path's words (services/studioPaths.ts) go first, with the words already here kept under them; the look's
+    // lines then replace theirs as for any idea.
+    let idea = draft.idea;
+    const seeded = initialIdea?.trim();
+    if (seeded && !idea.includes(seeded)) idea = idea.trim() ? `${seeded}\n\n${idea.trim()}` : seeded;
+    if (initialLookBrief) idea = withLookBrief(idea, initialLookBrief);
+    if (idea !== draft.idea) draft.setIdea(idea);
     initialEntryChosen.current = true;
     setIsCreating(true);
     setClassicForm(false);
     onNewComicOpened?.();
-  }, [openNewComic, initialLookBrief, onNewComicOpened, draft.idea, draft.setIdea]);
+  }, [openNewComic, initialLookBrief, initialIdea, onNewComicOpened, draft.idea, draft.setIdea]);
   const { name: newProjectName, setName: setNewProjectName } = draft;
   // New comic's Simple start (KID-4): the account's caps are read only while the New comic form shows.
   const simpleStart = useSimpleStart(comicWorkspace ? accountId : undefined, comicWorkspace && isCreating && !classicForm);

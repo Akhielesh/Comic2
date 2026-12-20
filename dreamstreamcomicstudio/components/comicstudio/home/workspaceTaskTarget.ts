@@ -1,11 +1,12 @@
 import type { FinishedKind, WorkAttention } from '../../../shared/comic/workspaceActivity';
-import type { StudioTab } from '../../../shared/comic/doc';
+import type { ComicDoc, StudioTab } from '../../../shared/comic/doc';
+import { bookComplete, premiereDue } from '../../../shared/comic/finish';
 
 /**
  * Where a list sends a comic when it opens: a board tab, the conversation, the Share sheet, or a handmade book's Book
  * bench (My comics' next steps).
  */
-export type TaskDestination = 'conversation' | 'share' | 'bench' | Extract<StudioTab, 'story' | 'pages' | 'cast' | 'style' | 'languages' | 'read'>;
+export type TaskDestination = 'conversation' | 'share' | 'bench' | 'premiere' | Extract<StudioTab, 'story' | 'pages' | 'cast' | 'style' | 'languages' | 'read'>;
 export const TASK_TARGET_EVENT = 'dreamstream:comic-task-target';
 export const WORK_CHANGED_EVENT = 'dreamstream:comic-work-changed';
 /**
@@ -14,7 +15,8 @@ export const WORK_CHANGED_EVENT = 'dreamstream:comic-work-changed';
  * the grid and the panel beside it change together.
  */
 export const WORK_FOCUS_REFRESH_MS = 30_000;
-const destinations = new Set<TaskDestination>(['conversation', 'share', 'bench', 'story', 'pages', 'cast', 'style', 'languages', 'read']);
+// `premiere` (a Studio path, services/studioPaths.ts): a finished comic's "Your comic is ready" (ComicStudio's openTask).
+const destinations = new Set<TaskDestination>(['conversation', 'share', 'bench', 'premiere', 'story', 'pages', 'cast', 'style', 'languages', 'read']);
 let pending: { accountId: string; projectId: string; destination: TaskDestination } | undefined;
 
 export function taskDestination(kind: FinishedKind | WorkAttention): TaskDestination {
@@ -27,6 +29,16 @@ export function taskDestination(kind: FinishedKind | WorkAttention): TaskDestina
     default: return 'conversation';
   }
 }
+
+/**
+ * The `premiere` task on this comic: `due` (finished and never premiered: the board's premiere host plays it), `again`
+ * (premiered before and still whole: "Your comic is ready" once more, nothing written), or null (not finished, or a
+ * handmade book, which has its own finale): the studio then opens plain.
+ */
+export const premiereTaskOf = (doc: Pick<ComicDoc, 'pages' | 'book' | 'handmade' | 'cover' | 'workPlan' | 'archive'>): 'due' | 'again' | null => {
+  if (premiereDue(doc)) return 'due';
+  return typeof doc.book?.premieredAt === 'number' && !doc.handmade && bookComplete(doc) ? 'again' : null;
+};
 
 export function requestTaskTarget(accountId: string, projectId: string, destination: TaskDestination) {
   pending = { accountId, projectId, destination };

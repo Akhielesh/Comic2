@@ -305,7 +305,7 @@ export const BoardPane: React.FC<{
   }, [studio, doc, focused]);
   // Android back / browser back closes the page editor before it leaves the studio.
   const { openPage } = studio;
-  useBackLayer(!!focused, () => openPage(null), 'page-editor');
+  useBackLayer(!!focused, () => openPage(null), 'page-editor', 'route');
 
   if (!doc) {
     return (

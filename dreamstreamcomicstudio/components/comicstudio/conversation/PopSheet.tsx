@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { HAIRLINE, SHADOW_SOFT, TRANSITION } from '../../chat/studioDesign';
 import { useBackLayer } from '../mobile/backStack';
+import { trackDismissable } from '../../ds/dismissStack';
 import { cx } from './ui';
 
 const FOCUSABLE =
@@ -40,6 +41,12 @@ export interface SheetBehaviourOptions {
   trapFocus?: boolean;
   /** Move focus into the sheet on open (default true). */
   autoFocus?: boolean;
+  /**
+   * A Back closes it (components/ds/dismissStack: the iOS app's Studio Back). Default: when it traps focus, i.e. it is
+   * modal; a sheet docked beside the work (non-modal) stays open, and an overlay that joins only to stand the sheets
+   * down reports itself.
+   */
+  dismissable?: boolean;
 }
 
 /** Shared behaviour: stack-aware Esc, outside click, focus trap + restore. */
@@ -54,6 +61,7 @@ export const useSheetBehaviour = (
   const closeOnOutside = opts.closeOnOutside !== false;
   const trapFocus = opts.trapFocus !== false;
   const autoFocus = opts.autoFocus !== false;
+  const dismissable = opts.dismissable ?? trapFocus;
   const id = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -115,7 +123,10 @@ export const useSheetBehaviour = (
 
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onPointer, true);
+    // A Back closes it the way Esc does (the same onClose).
+    const untrack = dismissable ? trackDismissable({ kind: 'overlay', close: () => onCloseRef.current(), el: () => sheetRef.current }) : null;
     return () => {
+      untrack?.();
       if (raf) cancelAnimationFrame(raf);
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onPointer, true);
@@ -131,7 +142,7 @@ export const useSheetBehaviour = (
         }
       }
     };
-  }, [open, id, sheetRef, anchorRef, closeOnOutside, trapFocus, autoFocus]);
+  }, [open, id, sheetRef, anchorRef, closeOnOutside, trapFocus, autoFocus, dismissable]);
 };
 
 // ── Viewport-safe placement (pure, tested) ──────────────────────────────────

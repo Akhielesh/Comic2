@@ -14,7 +14,8 @@
 // toast, or a summary of several, without the ones about what the person now looks at; two alert toasts within 8 s
 // become the summary; an alert toast waits while someone else's toast is on screen and shows when the slot frees (no
 // timer), unless it is older than 60 s. The only timer is the 400 ms chime window, and it exists only while a chime is
-// due.
+// due. An alert the page is told to hold (`held`: the iPhone app notifies for comic alerts, appQuiet.ts) makes nothing:
+// no chime, no toast, no count, not even on return, and its key is spent, so ending the hold never replays it.
 
 import { alertCopy, byUrgency, summaryCopy } from './copy';
 import { isFailureKind, isNeedsKind, passesLevel, tierOf, toneOf, type AlertDraft, type AlertKind, type AlertPrefs, type AlertTarget, type AlertTone, type ChimeTier } from './types';
@@ -37,6 +38,8 @@ export interface RulesEnv {
   prefs(): AlertPrefs;
   /** Someone else's toast is on screen (a non-alert app toast, a timeline Undo, a History restore). */
   slotBusy(): boolean;
+  /** Something else tells the person about this alert now (the iPhone app's own notifications): the page stays quiet. */
+  held?(draft: AlertDraft): boolean;
 }
 
 /** One toast to show: the copy, its tone, where Open goes and which alerts it stands for. */
@@ -58,7 +61,7 @@ export interface RulesOutput {
 }
 
 /** What post() did with an alert (for tests and the docs; the bus ignores it). */
-export type PostOutcome = 'duplicate' | 'level' | 'looking' | 'shown' | 'held' | 'pending';
+export type PostOutcome = 'duplicate' | 'level' | 'looking' | 'muted' | 'shown' | 'held' | 'pending';
 
 export interface AlertRules {
   post(draft: AlertDraft): PostOutcome;
@@ -137,6 +140,7 @@ export function createAlertRules(env: RulesEnv, out: RulesOutput): AlertRules {
   };
 
   const looking = (target: AlertTarget) => env.visible() && env.focused() && env.lookingAt(target);
+  const quiet = (draft: AlertDraft) => !!env.held?.(draft);
 
   const showNow = (draft: AlertDraft): PostOutcome => {
     const now = env.now();
@@ -152,6 +156,7 @@ export function createAlertRules(env: RulesEnv, out: RulesOutput): AlertRules {
       if (keys.has(draft.key)) return 'duplicate';
       remember(draft.key);
       if (!passesLevel(draft.kind, env.prefs().level)) return 'level';
+      if (quiet(draft)) return 'muted';
       if (looking(draft.target)) return 'looking';
       chime(tierOf(draft.kind));
       const visible = env.visible();
@@ -169,7 +174,7 @@ export function createAlertRules(env: RulesEnv, out: RulesOutput): AlertRules {
 
     returned() {
       if (!env.visible() || !env.focused()) return;
-      const kept = pending.filter((p) => !env.lookingAt(p.draft.target));
+      const kept = pending.filter((p) => !env.lookingAt(p.draft.target) && !quiet(p.draft));
       const unshown = kept.filter((p) => !p.shown).map((p) => p.draft);
       // Alerts past the cap were never shown either; they are counted in the summary's number.
       const overflow = Math.max(0, missed - pending.length);
@@ -185,7 +190,7 @@ export function createAlertRules(env: RulesEnv, out: RulesOutput): AlertRules {
     slotFreed() {
       if (!held || env.slotBusy()) return;
       const { spec, at } = held;
-      if (env.now() - at > ALERT_RULES.holdMaxMs || spec.drafts.every((d) => looking(d.target))) {
+      if (env.now() - at > ALERT_RULES.holdMaxMs || spec.drafts.every((d) => looking(d.target) || quiet(d))) {
         held = null;
         return;
       }

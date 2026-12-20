@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useBackLayer } from '../mobile/backStack';
 import { DIALOG_TITLE_FROM_SM, FOCUS_RING as RECIPE_FOCUS_RING, FOCUS_RING_FLUSH as RECIPE_FOCUS_RING_FLUSH, TONE_CHIP, TONE_CHIP_ON_ART } from '../../chat/studioDesign';
 import { useFocusTrap } from '../board/ui';
 
@@ -112,6 +113,8 @@ export const TimelineDialog: React.FC<{
   const titleId = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // The phone's Back (and the iOS app's Studio Back) closes the topmost dialog, the same way Esc does.
+  useBackLayer(open, () => onCloseRef.current(), 'timeline-dialog');
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const opener = document.activeElement as HTMLElement | null;

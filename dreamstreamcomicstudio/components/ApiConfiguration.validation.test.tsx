@@ -18,11 +18,13 @@ vi.mock('../services/accountProviderUsage', () => ({
 vi.mock('../services/modelCatalog', () => ({ fetchModelCatalog: vi.fn(async () => ({ models: [] })) }));
 vi.mock('./ModelSelectionPanel', () => ({ ModelSelectionPanel: () => null }));
 vi.mock('../services/byokSync', () => ({ reconcileProviderMirror }));
+// Who is looking (the buy-link rule inside the iOS app reads it): null until a test says.
+const allowance = vi.hoisted(() => ({ status: null as null | { governed: boolean } }));
 vi.mock('../services/usageAllowance', () => ({
   USAGE_EXHAUSTED_COPY: '',
   fetchAllowanceStatus: vi.fn(async () => null),
   formatPctLeft: () => '',
-  getLastAllowanceStatus: () => null,
+  getLastAllowanceStatus: () => allowance.status,
   patchBillingPrefs: vi.fn(async () => null),
   publishAllowanceStatus: vi.fn(),
   refreshAllowanceStatus: vi.fn(async () => null),
@@ -238,16 +240,21 @@ describe('API Configuration key validation', () => {
 // IOS-1 (owner decision 27): every top-up link follows one rule. On the web Add funds always shows; inside the DreamStream
 // iOS app it shows only where the app says its storefront allows buying on the web (services/appBridge buyLinksAllowed).
 describe('Add funds inside the DreamStream iOS app', () => {
-  const installApp = (buyOnWeb: boolean) => {
+  const installApp = (buyOnWeb: boolean, version = 1, v2: Record<string, unknown> = {}) => {
     const postMessage = (m: { id: string; type: string }) =>
       Promise.resolve(
         m.type === 'bridge.hello'
-          ? { v: 1, id: m.id, status: 'success', version: 1, actions: ['app.context'] }
-          : { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb }
+          ? { v: 1, id: m.id, status: 'success', version, actions: ['app.context'] }
+          : { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb, ...v2 }
       );
     (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
   };
+  beforeEach(() => {
+    // An admin or exempt account (no usage limit applies): only the app's flag decides.
+    allowance.status = { governed: false };
+  });
   afterEach(async () => {
+    allowance.status = null;
     delete (window as unknown as { webkit?: unknown }).webkit;
     (await import('../services/appBridge')).resetAppBridgeForTests();
   });
@@ -272,6 +279,29 @@ describe('Add funds inside the DreamStream iOS app', () => {
       // The way to a key stays either way.
       expect(screen.getAllByRole('link', { name: /Get a key/ }).length).toBeGreaterThan(0);
       view.unmount();
+    }
+  });
+
+  it('a v2 app decides by canBuyLink; a governed person (or one not known yet) never sees it, whatever the app says', async () => {
+    const bridge = await import('../services/appBridge');
+    const fundsHrefs = () => screen.queryAllByRole('link', { name: /Add funds/ }).map((a) => a.getAttribute('href'));
+    const inApp = async (buyOnWeb: boolean, version: number, v2: Record<string, unknown>) => {
+      bridge.resetAppBridgeForTests();
+      installApp(buyOnWeb, version, v2);
+      await act(async () => { await bridge.startAppBridge(); });
+      const view = render(<ApiConfiguration />);
+      if (!screen.queryByLabelText('OpenRouter API key')) await act(async () => { openProvider('openrouter'); });
+      const hrefs = fundsHrefs();
+      view.unmount();
+      return hrefs;
+    };
+    expect(await inApp(false, 2, { canBuyLink: true })).toEqual(['https://openrouter.ai/settings/credits']);
+    expect(await inApp(true, 2, { canBuyLink: false })).toEqual([]);
+    expect(await inApp(true, 2, {})).toEqual([]);
+    for (const status of [{ governed: true }, null]) {
+      allowance.status = status;
+      expect(await inApp(true, 2, { canBuyLink: true }), JSON.stringify(status)).toEqual([]);
+      expect(await inApp(true, 1, {}), JSON.stringify(status)).toEqual([]);
     }
   });
 });

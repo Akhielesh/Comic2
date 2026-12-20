@@ -185,14 +185,23 @@ describe('a young creator on DreamStream\'s allowance (owner decision #3)', () =
 });
 
 describe('inside the DreamStream iOS app (Studio bridge app.context, owner decision 27)', () => {
-  const installApp = (buyOnWeb: boolean) => {
+  const installApp = (buyOnWeb: boolean, version = 1, v2: Record<string, unknown> = {}) => {
     const answer = (m: { id: string; type: string }) =>
       Promise.resolve(
         m.type === 'bridge.hello'
-          ? { v: 1, id: m.id, status: 'success', version: 1, actions: ['app.context'] }
-          : { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb }
+          ? { v: 1, id: m.id, status: 'success', version, actions: ['app.context'] }
+          : { v: 1, id: m.id, status: 'success', surface: 'studio', buyOnWeb, ...v2 }
       );
     (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage: answer } } };
+  };
+  const topUpIn = async (card: CreditCard, studio?: ReturnType<typeof makeFakeStudio>) => {
+    await act(async () => {
+      await startAppBridge();
+    });
+    const view = renderCard(card, studio);
+    const link = within(view.section).queryByRole('link', { name: /Top up/ });
+    view.unmount();
+    return link;
   };
   afterEach(() => {
     delete (window as unknown as { webkit?: unknown }).webkit;
@@ -218,5 +227,31 @@ describe('inside the DreamStream iOS app (Studio bridge app.context, owner decis
     const top = within(section).getByRole('link', { name: /Top up/ });
     expect(top).toHaveAttribute('href', 'https://openrouter.ai/settings/credits');
     expect(top).toHaveAttribute('target', '_blank');
+  });
+
+  it('a v2 app decides by canBuyLink alone: true shows Top up; false, unsaid or only buyOnWeb shows none', async () => {
+    installApp(false, 2, { canBuyLink: true, storefront: 'USA' });
+    expect(await topUpIn(stopped)).not.toBeNull();
+    for (const [buyOnWeb, v2] of [
+      [true, { canBuyLink: false }],
+      [true, {}],
+      [false, { canBuyLink: 'yes' }]
+    ] as const) {
+      resetAppBridgeForTests();
+      installApp(buyOnWeb, 2, v2);
+      expect(await topUpIn(stopped), JSON.stringify({ buyOnWeb, v2 })).toBeNull();
+    }
+  });
+
+  it('a governed viewer never sees one, whatever the app says (canBuyLink true, buyOnWeb true)', async () => {
+    showUsagePrices(2);
+    const governed = makeFakeStudio({ caps: { ...DEFAULT_CAPS, byok: false, usage: { governed: true, pctLeft: 0, exhausted: true, pctPerStandardPage: 2 } } });
+    for (const [version, v2] of [[2, { canBuyLink: true }], [1, {}]] as const) {
+      resetAppBridgeForTests();
+      installApp(true, version, v2);
+      // The person's own key ran out in a comic on DreamStream's allowance, and the allowance's own card.
+      expect(await topUpIn(stopped, governed), `v${version} own key`).toBeNull();
+      expect(await topUpIn({ ...stopped, payer: 'allowance', provider: undefined }, governed), `v${version} allowance`).toBeNull();
+    }
   });
 });

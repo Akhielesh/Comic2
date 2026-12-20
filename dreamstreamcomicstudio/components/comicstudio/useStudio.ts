@@ -186,6 +186,8 @@ import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, qui
 import { awayLine } from './live/awayLine';
 import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
 import { openTabSync, type TabSync } from './live/tabSync';
+// --- the iPhone app (bridge v2): its run accessory and its one notification ask ---
+import { useAppRuns } from './live/appRuns';
 import { feel } from './mobile/feedback';
 // --- live turns: the module-scope stream registry (liveturn LT-2) ---
 import {
@@ -631,6 +633,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   // --- live turns (liveturn LT-2) ---
   const { user } = useAuth();
   const accountId = (user?.id ?? '').toLowerCase();
+  // Inside a v2 iPhone app (bridge `run.state`, `notify.ask`): this comic's runs for the app's accessory, read from this
+  // state as it changes, and the app's one notification ask after the first approved run. Nothing outside the app.
+  useAppRuns(projectId, accountId, state);
   /** This comic's key in the stream registry (set with each load). */
   const liveKeyRef = useRef(studioStreamKey(accountId, projectId));
   /** This load's sink: where the registry delivers the events of the comic's message and action streams. */
@@ -993,7 +998,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     async (
       kind: StreamKind,
       request: StreamRequest | StreamAttachRequest,
-      opts: { streamId?: string; actionType?: string; onEvent?: (event: StudioEvent) => void; pending?: PendingUserMessage } = {}
+      opts: { streamId?: string; actionType?: string; languages?: string[]; onEvent?: (event: StudioEvent) => void; pending?: PendingUserMessage } = {}
     ): Promise<StreamOutcome> => {
       // Live turns: a studio that has unmounted starts no Director turn and no action. Its running streams were handed
       // to the registry; a card's next step ("approve, then draw") must not start a paid step after the person left
@@ -1008,12 +1013,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const liveKind: LiveStreamKind | null = kind === 'patch' ? null : kind;
       const liveKey = liveKeyRef.current;
       controllersRef.current.set(streamId, { ctrl, kind });
-      d({ type: 'stream_start', streamId, kind, ...(opts.actionType ? { actionType: opts.actionType } : {}), now: Date.now() });
+      const languages = opts.languages?.length ? { languages: opts.languages } : {};
+      d({ type: 'stream_start', streamId, kind, ...(opts.actionType ? { actionType: opts.actionType } : {}), ...languages, now: Date.now() });
       if (liveKind) {
         liveBegin(liveKey, {
           streamId,
           kind: liveKind,
           ...(opts.actionType ? { actionType: opts.actionType } : {}),
+          ...languages,
           ctrl,
           before: stateRef.current.base,
           // This load's sink; between loads, whichever studio holds the comic (or nobody, and the next one adopts it).
@@ -1705,6 +1712,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           { kind: 'action', action: sent },
           {
             actionType: action.type,
+            // A translation's languages: the iPhone app's run counts only those editions (live/appRuns.ts).
+            ...(action.type === 'translate' && Array.isArray(action.languages) ? { languages: action.languages.filter((l) => typeof l === 'string') } : {}),
             onEvent: (event) => {
               if (opensGate(event)) gated = true;
               const before = doneBeforeVersionId(event);
@@ -2079,6 +2088,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             ...(action.storyboard ? { storyboard: true } : {}),
             // The premiere's Read it (fn-premiere): the cover intro, then the owner's next steps at The End.
             ...(action.premiere ? { premiere: true } : {}),
+            // A Studio path's premiere on a comic that premiered before: "Your comic is ready" again (no write).
+            ...(action.premiereAgain ? { premiereAgain: true } : {}),
             // The cast Table read (TR-1): the Read tab opens its sheet (cost and Approve live there).
             ...(action.tableRead ? { tableRead: true } : {})
           }));
