@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Studio test page</title>
+<style>
+  body { font: 17px -apple-system, system-ui, sans-serif; margin: 24px; }
+  button, a { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 12px 0; font: inherit; }
+</style>
+</head>
+<body>
+<h1>Studio test page</h1>
+<p id="result">Ready</p>
+<button id="alert" type="button">Show alert</button>
+<button id="confirm" type="button">Ask confirm</button>
+<button id="prompt" type="button">Ask prompt</button>
+<button id="away" type="button">Leave by script</button>
+<a href="mailto:help@example.com?subject=Top-up">Ask for a top-up</a>
+<a href="https://example.com/guide">Read the guide</a>
+<a href="https://example.com/new" target="_blank" rel="noopener">Open the guide in a new window</a>
+<script>
+  const result = document.getElementById('result');
+  const show = (text) => { result.textContent = text; };
+  document.getElementById('alert').addEventListener('click', () => {
+    alert('Saved to your comic.');
+    show('alert: done');
+  });
+  document.getElementById('confirm').addEventListener('click', () => {
+    show(confirm('Delete this page?') ? 'confirm: yes' : 'confirm: no');
+  });
+  document.getElementById('prompt').addEventListener('click', () => {
+    const answer = prompt('Name this comic', 'Harbor');
+    show(answer === null ? 'prompt: cancelled' : 'prompt: ' + answer);
+  });
+  document.getElementById('away').addEventListener('click', () => {
+    location.replace('https://example.com/away');
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+#if DEBUG && targetEnvironment(simulator)
+import SwiftUI
+
+/// The UI tests' stand-in for the studio (D6; `ComicStudioUITests/StudioPanelTests.swift`). A Debug simulator build
+/// launched with `COMIC_UI_TEST_STUDIO_PAGE` loads that HTML in the first-party web views (the Studio and its
+/// dashboard) at the comics origin, instead of the network, so the tests drive the real navigation rules and panels
+/// offline. With `COMIC_UI_TEST_STUDIO_SHEET=1` the page loads in a sheet over the studio instead, the way a web view
+/// sits in any presented sheet or cover. Release builds hold none of this; the `release` check asserts that no
+/// `COMIC_UI_TEST_` key is in the binary.
+enum StudioTestPage {
+    /// The HTML a first-party web view loads instead of its destination, or nil to load the destination.
+    static func html(inSheet: Bool) -> String? {
+        guard let page = ProcessInfo.processInfo.environment["COMIC_UI_TEST_STUDIO_PAGE"] else { return nil }
+        guard showsSheet, !inSheet else { return page }
+        return """
+            <!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width">\
+            <title>Studio</title></head><body><p>The test page is in the sheet.</p></body></html>
+            """
+    }
+
+    static var showsSheet: Bool {
+        ProcessInfo.processInfo.environment["COMIC_UI_TEST_STUDIO_SHEET"] == "1"
+    }
+}
+
+/// Presents the test page in a sheet over the studio a moment after it appears (once a covering presentation has
+/// settled), when `COMIC_UI_TEST_STUDIO_SHEET` asks.
+struct StudioTestSheet: ViewModifier {
+    let controller: StudioWebController
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $shown) {
+                StudioTestSheetPage(destination: controller.destination)
+            }
+            .task {
+                guard StudioTestPage.showsSheet, controller.surface == .studio, !controller.isInTestSheet else { return }
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { shown = true }
+            }
+    }
+}
+
+private struct StudioTestSheetPage: View {
+    @StateObject private var controller: StudioWebController
+
+    init(destination: WebStudioDestination) {
+        _controller = StateObject(wrappedValue: StudioWebController(destination: destination, inTestSheet: true))
+    }
+
+    var body: some View {
+        StudioWebView(controller: controller)
+    }
+}
+
+extension StudioWebController {
+    convenience init(destination: WebStudioDestination, inTestSheet: Bool) {
+        self.init(destination: destination)
+        isInTestSheet = inTestSheet
+    }
+}
+#endif

@@ -1,0 +1,132 @@
+import XCTest
+
+/// The studio web view with nothing of a browser around it (P3a: R77, app-map bugs 3 and 4). The studio is a test page,
+/// `studio-fixture.html`, that a Debug simulator build loads at the comics origin through `COMIC_UI_TEST_STUDIO_PAGE`
+/// (no network), so the real navigation rules and panels run: the page's alert, confirm and prompt are native alerts
+/// whose answers reach the page, also when the page sits in a sheet; a mailto: link leaves the page where it is; a link
+/// to another site opens an in-app Safari sheet, from the page and from a new window, and the app stays in front; a
+/// script that sends the page to another site does nothing at all.
+final class StudioPanelTests: XCTestCase {
+    @MainActor
+    func testAlertConfirmAndPromptAnswersReachThePage() throws {
+        let app = try launchStudioTestPage()
+
+        app.webViews.buttons["Show alert"].tap()
+        let alert = app.alerts["Saved to your comic."]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "alert() must show a native alert.")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["alert: done"].waitForExistence(timeout: 5))
+
+        app.webViews.buttons["Ask confirm"].tap()
+        let confirm = app.alerts["Delete this page?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "confirm() must show a native alert.")
+        confirm.buttons["OK"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["confirm: yes"].waitForExistence(timeout: 5))
+
+        app.webViews.buttons["Ask confirm"].tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.buttons["Cancel"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["confirm: no"].waitForExistence(timeout: 5))
+
+        app.webViews.buttons["Ask prompt"].tap()
+        let prompt = app.alerts["Name this comic"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5), "prompt() must show a native alert with a field.")
+        let field = prompt.textFields.firstMatch
+        XCTAssertEqual(field.value as? String, "Harbor", "The field starts with the page's default text.")
+        field.tap()
+        field.typeText(" Lantern")
+        prompt.buttons["OK"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["prompt: Harbor Lantern"].waitForExistence(timeout: 5))
+
+        app.webViews.buttons["Ask prompt"].tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        prompt.buttons["Cancel"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["prompt: cancelled"].waitForExistence(timeout: 5))
+    }
+
+    /// Before, confirm() answered Cancel whenever anything was presented over the app's root.
+    @MainActor
+    func testConfirmInsideASheetReachesThePage() throws {
+        let app = try launchStudioTestPage(inSheet: true)
+
+        app.webViews.buttons["Ask confirm"].tap()
+        let confirm = app.alerts["Delete this page?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "confirm() in a sheet must still ask.")
+        confirm.buttons["OK"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["confirm: yes"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMailLinkLeavesThePageInPlace() throws {
+        let app = try launchStudioTestPage()
+        let showAlert = app.webViews.buttons["Show alert"]
+
+        app.webViews.links["Ask for a top-up"].tap()
+        // Mail opens outside the app; a simulator has none, so nothing opens. The page neither moves nor fails.
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "mailto: must not ask anything in the app.")
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "The page must stay where it was.")
+        XCTAssertTrue(app.waitForHittability(of: showAlert, toBe: true), "No sheet may cover the page.")
+    }
+
+    @MainActor
+    func testOtherSitesOpenInAnInAppSafariSheet() throws {
+        let app = try launchStudioTestPage()
+        let showAlert = app.webViews.buttons["Show alert"]
+
+        for link in ["Read the guide", "Open the guide in a new window"] {
+            app.webViews.links[link].tap()
+            XCTAssertTrue(app.waitForHittability(of: showAlert, toBe: false),
+                          "\(link): another site must open in a sheet over the page.")
+            XCTAssertEqual(app.state, .runningForeground, "\(link): another site must not leave the app.")
+            XCTAssertFalse(app.alerts.firstMatch.exists, "\(link): no \"Open …?\" confirmation.")
+            closeSafariSheet(app)
+            XCTAssertTrue(app.waitForHittability(of: showAlert, toBe: true), "\(link): Done must close the sheet.")
+        }
+    }
+
+    /// Only a tap leaves the page: `location.replace` to another site opens no sheet, leaves nothing and moves nothing.
+    @MainActor
+    func testAScriptCannotSendThePageToAnotherSite() throws {
+        let app = try launchStudioTestPage()
+        let showAlert = app.webViews.buttons["Show alert"]
+
+        app.webViews.buttons["Leave by script"].tap()
+        XCTAssertFalse(app.waitForHittability(of: showAlert, toBe: false, timeout: 3),
+                       "A script's move to another site must not open a sheet over the page.")
+        XCTAssertEqual(app.state, .runningForeground, "A script's move to another site must not leave the app.")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "No \"Open …?\" confirmation.")
+        XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "The page must stay where it was.")
+    }
+
+    @MainActor
+    private func launchStudioTestPage(inSheet: Bool = false) throws -> XCUIApplication {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let fixture = try XCTUnwrap(Bundle(for: StudioPanelTests.self).url(forResource: "studio-fixture",
+                                                                           withExtension: "html"))
+        let app = XCUIApplication()
+        app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
+        if inSheet {
+            app.launchEnvironment["COMIC_UI_TEST_STUDIO_SHEET"] = "1"
+        }
+        app.launch()
+        app.openStudioWorkspace()
+        XCTAssertTrue(app.webViews.buttons["Show alert"].waitForExistence(timeout: 15),
+                      "The studio test page did not load. Accessibility tree:\n" + app.debugDescription)
+        return app
+    }
+
+    /// The Safari sheet's Done button; when a system version shows it differently, a drag down from the sheet's top
+    /// edge closes the sheet the same way.
+    @MainActor
+    private func closeSafariSheet(_ app: XCUIApplication) {
+        let done = app.buttons["Done"]
+        if done.waitForExistence(timeout: 10) {
+            done.tap()
+            return
+        }
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        top.press(forDuration: 0.2, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+    }
+}
