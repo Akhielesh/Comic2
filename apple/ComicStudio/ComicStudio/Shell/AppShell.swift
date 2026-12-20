@@ -135,8 +135,10 @@ struct AppShell: View {
     }
 
     /// A link from outside the app (R32 for public comics): the reader, under R33's rules for what is already open.
-    /// Links the app does not handle yet are ignored.
+    /// Links the app does not handle yet are ignored. A link can arrive before the shell's first `task` runs, so the
+    /// saved screens come back first; otherwise a restored workspace would take the place of the comic just asked for.
     private func openLink(_ url: URL) {
+        restoreOnce()
         guard let link = PublishedComicLink(url.absoluteString) else { return }
         if presentations.route(ReaderLayer(url: link.url)) != .held {
             show(.library)
@@ -174,7 +176,8 @@ struct AppShell: View {
         let restores = true
         #endif
         if restores {
-            // The stacks come back as they were left, without pushing each screen again in front of the person.
+            // The stacks and the presented workspace or reader come back as they were left, without pushing each
+            // screen again or sliding the cover up in front of the person.
             var quietly = Transaction()
             quietly.disablesAnimations = true
             withTransaction(quietly) {
@@ -183,14 +186,14 @@ struct AppShell: View {
                         paths[section] = NavigationPath(stored)
                     }
                 }
-            }
-            switch PresentationRoute(restoring: savedRoute) {
-            case .workspace?:
-                presentations.route(WorkspaceLayer(origin: selection))
-            case .reader(let url)?:
-                presentations.route(ReaderLayer(url: url))
-            case nil:
-                break
+                switch PresentationRoute(restoring: savedRoute) {
+                case .workspace?:
+                    presentations.route(WorkspaceLayer(origin: selection))
+                case .reader(let url)?:
+                    presentations.route(ReaderLayer(url: url))
+                case nil:
+                    break
+                }
             }
         }
         #if DEBUG && targetEnvironment(simulator)
