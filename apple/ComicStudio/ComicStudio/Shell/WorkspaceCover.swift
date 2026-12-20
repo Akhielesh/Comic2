@@ -37,9 +37,7 @@ struct WorkspaceCover: View {
         .overlay(alignment: .topLeading) { closeButton }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace")
-        // The workspace covers the tabs: VoiceOver stays on it (on iOS 17 the tabs under a SwiftUI full-screen cover
-        // otherwise stay in the accessibility tree).
-        .accessibilityAddTraits(.isModal)
+        .modalForVoiceOverOnIOS17()
         .background(DSColor.paper.ignoresSafeArea())
         .task {
             if !announced {
@@ -92,5 +90,22 @@ struct WorkspaceCover: View {
         .accessibilitySortPriority(1)
         .padding(.leading, 12)
         .padding(.top, 4)
+    }
+}
+
+private extension View {
+    /// The workspace covers the tabs, and VoiceOver must stay on it. On iOS 17 the tabs under a SwiftUI full-screen
+    /// cover stay reachable (the shell smoke test found My comics hittable under the workspace on iOS 17.5), so there
+    /// the workspace carries the modal trait. From iOS 18 the cover already keeps them out (the same test passes on
+    /// iOS 18.5 and 27.2 without the trait), and the trait would cost more than it gives: UI tests see a modal container
+    /// as an alert, and accessibility hit-testing stays inside it, so the page under a sheet presented over the
+    /// workspace (the Safari sheet, which UIKit puts outside this container) still reads as reachable.
+    @ViewBuilder
+    func modalForVoiceOverOnIOS17() -> some View {
+        if #available(iOS 18.0, macCatalyst 18.0, *) {
+            self
+        } else {
+            accessibilityAddTraits(.isModal)
+        }
     }
 }
