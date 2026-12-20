@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics // CGRect is Equatable only with CoreGraphics on Apple platforms
+#endif
 import XCTest
 @testable import ComicKit
 

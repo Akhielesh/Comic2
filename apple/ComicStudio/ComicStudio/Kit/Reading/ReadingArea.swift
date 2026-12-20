@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics // CGRect is Equatable only with CoreGraphics on Apple platforms
+#endif
 
 /// Where pages sit in the reading area (R56). Coordinates start at the leading edge, as the views place them.
 ///
