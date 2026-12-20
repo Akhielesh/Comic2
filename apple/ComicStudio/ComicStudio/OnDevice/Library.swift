@@ -1,178 +1,10 @@
 import PDFKit
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
-/// The comics on this device (R70): drafts and imported PDFs, opened at their saved place and removable in every build.
-/// Creating a draft and importing a PDF are Debug-only (`COMIC_STUDIO_PROTOTYPE`, R1).
-@MainActor
-struct LibraryView: View {
-    @EnvironmentObject private var store: ComicStore
-    @Environment(\.dynamicTypeSize) private var textSize
-    @State private var search = ""
-    @State private var filter = ShelfFilter.all
-    #if COMIC_STUDIO_PROTOTYPE
-    @State private var newDraft: Comic?
-    @State private var choosingPDF = false
-    @State private var importingPDF = false
-    #endif
-
-    private var visibleComics: [Comic] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return store.comics.filter { comic in
-            filter.includes(comic) && (query.isEmpty
-                || comic.title.localizedCaseInsensitiveContains(query)
-                || comic.author.localizedCaseInsensitiveContains(query))
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Picker("Show comics", selection: $filter) {
-                        ForEach(ShelfFilter.allCases, id: \.self) { option in
-                            Text(option.rawValue).tag(option)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    #if COMIC_STUDIO_PROTOTYPE
-                    if importingPDF {
-                        ProgressView("Adding PDF to the library…")
-                    }
-                    #endif
-
-                    if !store.isLoaded {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .accessibilityLabel("Opening comics on this \(OnDeviceWords.deviceName)")
-                    } else if visibleComics.isEmpty {
-                        emptyShelf
-                    } else {
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 260 : 145), spacing: 20)],
-                            alignment: .leading,
-                            spacing: 28
-                        ) {
-                            ForEach(visibleComics) { comic in
-                                NavigationLink(value: comic.id) {
-                                    ShelfCover(comic: comic, pdfURL: store.pdfURL(for: comic))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("localLibrary.comic.\(comic.id.uuidString)")
-                            }
-                        }
-                    }
-                }
-                .padding(20)
-            }
-            .background(StudioTheme.paper)
-            .navigationTitle("On this device")
-            .searchable(text: $search, prompt: "Search titles or authors")
-            #if COMIC_STUDIO_PROTOTYPE
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Create comic", systemImage: "square.and.pencil") { newDraft = store.newComic() }
-                        .labelStyle(.titleAndIcon)
-                        .keyboardShortcut("n")
-                        .accessibilityIdentifier("localLibrary.create")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { choosingPDF = true } label: {
-                        Label("Import PDF", systemImage: "square.and.arrow.down")
-                    }
-                    .disabled(importingPDF)
-                }
-            }
-            .comicEditor(item: $newDraft) {
-                search = ""
-                if filter == .pdfs { filter = .studio }
-            }
-            .fileImporter(isPresented: $choosingPDF, allowedContentTypes: [.pdf]) { result in
-                switch result {
-                case .success(let url):
-                    guard !importingPDF else { return }
-                    importingPDF = true
-                    Task {
-                        let imported = await store.importPDF(from: url)
-                        if imported {
-                            search = ""
-                            if filter == .studio { filter = .all }
-                        }
-                        importingPDF = false
-                    }
-                case .failure(let error):
-                    let nsError = error as NSError
-                    if !(nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) {
-                        store.errorMessage = error.localizedDescription
-                    }
-                }
-            }
-            #endif
-            .navigationDestination(for: UUID.self) { id in
-                ReaderView(comicID: id)
-            }
-            .alert("On-device library", isPresented: Binding(
-                get: { store.errorMessage != nil },
-                set: { if !$0 { store.errorMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(store.errorMessage ?? "")
-            }
-        }
-    }
-
-    @ViewBuilder private var emptyShelf: some View {
-        if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            ContentUnavailableView.search(text: search)
-        } else {
-            #if COMIC_STUDIO_PROTOTYPE
-            if filter == .studio {
-                ContentUnavailableView(
-                    "No drafts yet", systemImage: "pencil.and.outline",
-                    description: Text("Choose Create comic to start your first draft.")
-                )
-            } else {
-                ContentUnavailableView {
-                    Label(filter == .pdfs ? "No imported PDFs" : "Your shelf is empty", systemImage: "books.vertical")
-                } actions: {
-                    Button("Import a PDF") { choosingPDF = true }
-                        .buttonStyle(.bordered)
-                        .disabled(importingPDF)
-                }
-            }
-            #else
-            ContentUnavailableView(
-                filter.emptyTitle(on: OnDeviceWords.deviceName), systemImage: "books.vertical"
-            )
-            #endif
-        }
-    }
-}
-
-private enum ShelfFilter: String, CaseIterable {
-    case all = "All"
-    case studio = "Drafts"
-    case pdfs = "PDFs"
-
-    func includes(_ comic: Comic) -> Bool {
-        switch self {
-        case .all: true
-        case .studio: !comic.isImported
-        case .pdfs: comic.isImported
-        }
-    }
-
-    func emptyTitle(on device: String) -> String {
-        switch self {
-        case .all: "No comics on this \(device)"
-        case .studio: "No drafts on this \(device)"
-        case .pdfs: "No PDFs on this \(device)"
-        }
-    }
-}
+// The comics kept on this device (R70), drafts and imported PDFs, are listed in My comics' "On this iPhone"
+// section (`Shell/OnThisDeviceSection.swift`). This file draws each one's cover, with Remove from this iPhone, and the
+// reader that opens it at its saved place.
 
 /// Words that name this device in the on-device screens: "iPhone", "iPad" or "Mac", as in "Remove from this iPhone".
 enum OnDeviceWords {
@@ -328,7 +160,7 @@ struct ReaderView: View {
     let comicID: UUID
     @EnvironmentObject private var store: ComicStore
     #if COMIC_STUDIO_PROTOTYPE
-    @State private var editing: Comic?
+    @Environment(PresentationStack.self) private var presentations
     #endif
     @State private var usesSpreads = false
     @State private var jumping = false
@@ -340,9 +172,10 @@ struct ReaderView: View {
         self.comicID = comicID
     }
 
+    /// Whether the editor (Debug), or anything else the stack presents, covers the reader, so a fold turns no page.
     private var isEditing: Bool {
         #if COMIC_STUDIO_PROTOTYPE
-        return editing != nil
+        return presentations.isPresenting
         #else
         return false
         #endif
@@ -398,12 +231,15 @@ struct ReaderView: View {
                 if !comic.isImported {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ComicExportButton(comic: comic)
-                        Button("Edit", systemImage: "pencil") { editing = comic }
-                            .accessibilityIdentifier("localReader.edit")
+                        // Through the presentation stack, like New draft, so a link that arrives while the draft is
+                        // being changed waits for the editor to close (R33, app-map bug 15).
+                        Button("Edit", systemImage: "pencil") {
+                            presentations.present(OnDeviceEditorLayer(comic: comic))
+                        }
+                        .accessibilityIdentifier("localReader.edit")
                     }
                 }
             }
-            .comicEditor(item: $editing)
             #endif
             .task(id: comic.pdfFilename) {
                 guard comic.isImported, let url = store.pdfURL(for: comic) else {
