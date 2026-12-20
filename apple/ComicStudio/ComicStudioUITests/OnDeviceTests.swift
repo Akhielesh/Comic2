@@ -11,10 +11,12 @@ final class OnDeviceTests: XCTestCase {
         // Fresh ids each run: saved places live in UserDefaults under the comic's id.
         let draft = UUID().uuidString, kept = UUID().uuidString
         let app = XCUIApplication()
+        // The record says the first page; the saved place, kept where the app has always kept it (the comic's
+        // UserDefaults key), says the third. Only reading that key opens the draft on page 3.
         app.launchEnvironment["COMIC_UI_TEST_ON_DEVICE"] = try records([
             record(id: draft, title: "Harbor Proof", captions: ["The lamp is lit.", "The boat leaves.", "The harbor sleeps."],
                    savedPage: 2, savedAt: 200),
-            record(id: kept, title: "Kept Draft", captions: ["Still here."], savedPage: 0, savedAt: 100)
+            record(id: kept, title: "Kept Draft", captions: ["Still here."], savedAt: 100)
         ])
         app.launch()
 
@@ -53,14 +55,18 @@ final class OnDeviceTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    /// A draft record as earlier builds wrote it (`Comic`'s Codable form; dates are seconds since 2001).
-    private func record(id: String, title: String, captions: [String], savedPage: Int, savedAt: Double) -> [String: Any] {
+    /// A draft record as earlier builds wrote it (`Comic`'s Codable form; dates are seconds since 2001). The record
+    /// always says the first page; `savedPage` is the saved place, which the fixture keeps in UserDefaults.
+    private func record(id: String, title: String, captions: [String], savedPage: Int? = nil,
+                        savedAt: Double) -> [String: Any] {
         let pages = captions.enumerated().map { (index, caption) -> [String: Any] in
             let panel: [String: Any] = ["id": UUID().uuidString, "caption": caption, "artwork": index % 4]
             return ["id": UUID().uuidString, "panels": [panel]]
         }
-        return ["id": id, "title": title, "author": "On-device test", "pages": pages, "palette": 0,
-                "lastReadPage": savedPage, "updatedAt": savedAt]
+        var record: [String: Any] = ["id": id, "title": title, "author": "On-device test", "pages": pages,
+                                     "palette": 0, "lastReadPage": 0, "updatedAt": savedAt]
+        if let savedPage { record["savedPage"] = savedPage }
+        return record
     }
 
     private func records(_ list: [[String: Any]]) throws -> String {
