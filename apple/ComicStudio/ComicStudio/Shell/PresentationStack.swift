@@ -30,7 +30,13 @@ final class PresentationStack {
 
     /// Whether anything is shown over the tabs, or about to be, including a modal a tab shows outside the stack.
     var isPresenting: Bool {
-        !layers.entries.isEmpty || layers.waiting != nil || !layers.outsideModals.isEmpty
+        showsLayers || !layers.outsideModals.isEmpty
+    }
+
+    /// Whether a layer of the stack is shown over the tabs, or about to be. A screen in the tabs cannot show a modal of
+    /// its own meanwhile: SwiftUI drops a presentation from a view that is already presenting (app-map bug 15).
+    var showsLayers: Bool {
+        !layers.entries.isEmpty || layers.waiting != nil
     }
 
     /// Whether a new layer can be presented over the topmost one now (no gate, no replacement under way).
@@ -163,8 +169,9 @@ final class PresentationStack {
 extension View {
     /// Tells this window's presentation stack that the view shows a modal of its own outside the stack (the Files
     /// picker) while `isShown` is true. A link that arrives meanwhile waits for it to close, then opens (R33), instead
-    /// of being presented where SwiftUI would drop it (app-map bug 15). Use it only for a modal the person opens from a
-    /// screen they can see, so it can always be shown and closed.
+    /// of being presented where SwiftUI would drop it (app-map bug 15). Use it only while the modal can be shown, so it
+    /// is always shown and closed: one the person opens from a screen they can see, or one that comes up by itself and
+    /// waits until no layer is shown (`showsLayers`).
     func holdsLinks(while isShown: Bool, key: String) -> some View {
         modifier(OutsideModalHold(isShown: isShown, key: key))
     }

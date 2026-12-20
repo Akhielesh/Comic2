@@ -11,12 +11,14 @@ struct OnDeviceComicRoute: Codable, Hashable {
 /// Sign in, with their local ids and saved places, each as its on-device cover (`ShelfCover`, which also offers
 /// "Remove from this iPhone" from a long press or the VoiceOver action, R97). Opening one pushes the on-device reader
 /// at its saved page. Every build shows, opens and removes them; only Debug builds (the prototype, R1) add New draft
-/// and Import PDF. With nothing on the device a Release build shows no section at all.
+/// and Import PDF. With nothing on the device a Release build shows no section at all, unless the device's comics could
+/// not be read: then the section says so.
 struct OnThisDeviceSection: View {
     @EnvironmentObject private var store: ComicStore
     @Environment(\.dynamicTypeSize) private var textSize
-    #if COMIC_STUDIO_PROTOTYPE
     @Environment(PresentationStack.self) private var presentations
+    @State private var isOnScreen = false
+    #if COMIC_STUDIO_PROTOTYPE
     @State private var choosingPDF = false
     @State private var importingPDF = false
     #endif
@@ -47,6 +49,9 @@ struct OnThisDeviceSection: View {
             } message: {
                 Text(store.errorMessage ?? "")
             }
+            .holdsLinks(while: showsError, key: "myComics.error")
+            .onAppear { isOnScreen = true }
+            .onDisappear { isOnScreen = false }
             #if COMIC_STUDIO_PROTOTYPE
             .fileImporter(isPresented: $choosingPDF, allowedContentTypes: [.pdf]) { result in importPDF(result) }
             // The Files picker is presented from the tabs, where the shell would present a link's reader; a link that
@@ -73,16 +78,26 @@ struct OnThisDeviceSection: View {
         #endif
     }
 
+    /// Release shows the section for the comics on the device, and also when none could be read, so the shelf's error
+    /// (`ComicStore.errorMessage`) has somewhere to show instead of the comics vanishing without a word.
     private var showsSection: Bool {
         #if COMIC_STUDIO_PROTOTYPE
         return true
         #else
-        return !store.comics.isEmpty
+        return !store.comics.isEmpty || store.errorMessage != nil
         #endif
     }
 
+    /// The shelf's error shows only while the section is on screen and no layer of the stack covers the tabs: a read
+    /// that fails at launch under a restored workspace or reader, or while another tab is shown, waits until My comics
+    /// is in front again, since SwiftUI would drop an alert presented meanwhile. It is a modal outside the stack, so a
+    /// link that arrives while it is up opens once it has closed (R33).
+    private var showsError: Bool {
+        store.errorMessage != nil && isOnScreen && !presentations.showsLayers
+    }
+
     private var errorShown: Binding<Bool> {
-        Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })
+        Binding(get: { showsError }, set: { if !$0 { store.errorMessage = nil } })
     }
 
     #if COMIC_STUDIO_PROTOTYPE

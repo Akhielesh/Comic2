@@ -17,7 +17,8 @@ enum OnDeviceWords {
 
 /// A comic's cover on an on-device shelf, with its title, author and page count. A long press, or the VoiceOver
 /// action, offers "Remove from this iPhone"; a destructive confirmation comes first, because nothing else holds a copy
-/// (bug 10). Every build has it, wherever the cover is shown; the store comes from the environment.
+/// (bug 10). Every build has it, wherever the cover is shown; the store and the presentation stack come from the
+/// environment.
 @MainActor
 struct ShelfCover: View {
     let comic: Comic
@@ -71,6 +72,10 @@ struct ShelfCover: View {
             } message: {
                 Text(removalFailure ?? "")
             }
+            // Both are shown from My comics, outside the presentation stack: a link that arrives meanwhile opens once
+            // they have closed, instead of being presented where SwiftUI would drop it (R33, app-map bug 15).
+            .holdsLinks(while: confirmingRemoval || removalFailure != nil,
+                        key: "onDevice.remove.\(comic.id.uuidString)")
             .task(id: pdfURL) { await loadThumbnail() }
     }
 
@@ -263,6 +268,9 @@ struct ReaderView: View {
             } message: {
                 Text("Enter a page from 1 to \(count).")
             }
+            // Shown from My comics, outside the presentation stack: a link that arrives meanwhile opens once it has
+            // closed (R33, app-map bug 15).
+            .holdsLinks(while: jumping, key: "onDevice.goToPage")
         } else {
             ContentUnavailableView("Comic unavailable", systemImage: "books.vertical")
         }
