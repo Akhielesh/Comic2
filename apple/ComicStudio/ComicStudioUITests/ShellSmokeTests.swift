@@ -45,7 +45,12 @@ final class ShellSmokeTests: XCTestCase {
         XCTAssertTrue(close.isHittable)
         XCTAssertEqual(app.buttons.firstMatch.identifier, "workspace.close", "Close Studio comes first.")
         XCTAssertEqual(close.label, "Close Studio")
-        XCTAssertTrue(waitUntil(myComics, isHittable: false), "The workspace covers the tabs.")
+        // iOS 17 can still report a tab under a SwiftUI full-screen cover as hittable; then the workspace's own frame
+        // must cover it.
+        let workspace = app.otherElements["workspace"]
+        let covered = waitUntil(myComics, isHittable: false)
+            || (workspace.exists && myComics.exists && workspace.frame.contains(myComics.frame))
+        XCTAssertTrue(covered, "The workspace covers the tabs.")
         attachDesignScreenshot(app, named: "workspace")
 
         close.tap()

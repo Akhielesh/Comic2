@@ -254,14 +254,24 @@ private struct PresentedLayerView: View {
     @ViewBuilder
     private func styled(_ content: AnyView) -> some View {
         switch layer.style {
-        case .sheet, .cover:
+        case .sheet:
             content
+        case .cover:
+            content.fullScreenModal()
         case .largeSheet:
             content.presentationDetents([.large])
         case .formSheet:
             content.presentationDetents([.large]).dsFormSheetSizing()
         case .gate:
-            content.interactiveDismissDisabled()
+            content.interactiveDismissDisabled().fullScreenModal()
         }
+    }
+}
+
+private extension View {
+    /// A full-screen layer is modal for VoiceOver, so nothing behind it can take the focus. On iOS 17 a UI test still
+    /// found the tabs behind a SwiftUI full-screen cover, though the cover hides them.
+    func fullScreenModal() -> some View {
+        accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
     }
 }

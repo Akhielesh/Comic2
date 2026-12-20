@@ -36,6 +36,7 @@ struct WorkspaceCover: View {
         }
         .overlay(alignment: .topLeading) { closeButton }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("workspace")
         .background(DSColor.paper.ignoresSafeArea())
         .task {
             if !announced {
