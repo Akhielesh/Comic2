@@ -77,6 +77,14 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/comicstudio-build.XXXXXX")
 booted_by_script=""
 device=""
 cleanup() {
+  # CI keeps the UI test results of a failed job (screenshots of each failure included) when it names a folder.
+  if [[ -n "${COMIC_RESULTS_DIR:-}" ]]; then
+    mkdir -p "$COMIC_RESULTS_DIR"
+    for bundle in "$work"/*.xcresult; do
+      [[ -e "$bundle" ]] || continue
+      ditto -c -k --keepParent "$bundle" "$COMIC_RESULTS_DIR/$(basename "$bundle").zip" || true
+    done
+  fi
   if [[ -n "$booted_by_script" ]]; then
     xcrun simctl shutdown "$booted_by_script" || true
   fi

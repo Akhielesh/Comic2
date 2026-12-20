@@ -190,6 +190,7 @@ struct DreamStreamLibrary: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text(metadata(book)).font(.caption.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                 if !book.summary.isEmpty {
                     Text(book.summary)
                         .font(.subheadline)
@@ -236,6 +237,7 @@ struct DreamStreamLibrary: View {
                                 .font(.system(.headline, design: .serif, weight: .bold))
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(metadata(book)).font(.caption.weight(.semibold)).foregroundStyle(accent)
+                                .fixedSize(horizontal: false, vertical: true)
                             if !book.summary.isEmpty {
                                 Text(book.summary).font(.subheadline)
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
