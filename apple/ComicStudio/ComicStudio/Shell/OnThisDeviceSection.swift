@@ -125,22 +125,19 @@ struct OnThisDeviceSection: View {
         } label: {
             actionLabel("New draft", systemImage: "square.and.pencil")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .tint(DSColor.ink)
+        .buttonStyle(.plain)
         .accessibilityIdentifier("myComics.newDraft")
     }
 
     private var importButton: some View {
         Button { choosingPDF = true } label: { actionLabel("Import PDF", systemImage: "square.and.arrow.down") }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .tint(DSColor.ink)
+            .buttonStyle(.plain)
             .disabled(importingPDF)
             .accessibilityIdentifier("myComics.importPDF")
     }
 
-    /// The words wrap instead of being cut short at the largest text sizes, where the two buttons stack.
+    /// A plain button drawn here rather than the system's large bordered one, whose words stop growing before the
+    /// largest text sizes: the words use the body style at every size and wrap where the two buttons stack.
     private func actionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
         Label {
             Text(title)
@@ -150,6 +147,13 @@ struct OnThisDeviceSection: View {
         } icon: {
             Image(systemName: systemImage)
         }
+        .font(.body.weight(.semibold))
+        .foregroundStyle(DSColor.ink)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 44)
+        .background(DSColor.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func importPDF(_ result: Result<URL, Error>) {

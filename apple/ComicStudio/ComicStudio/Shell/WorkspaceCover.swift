@@ -37,6 +37,9 @@ struct WorkspaceCover: View {
         .overlay(alignment: .topLeading) { closeButton }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace")
+        // The workspace covers the tabs: VoiceOver stays on it (on iOS 17 the tabs under a SwiftUI full-screen cover
+        // otherwise stay in the accessibility tree).
+        .accessibilityAddTraits(.isModal)
         .background(DSColor.paper.ignoresSafeArea())
         .task {
             if !announced {
