@@ -6,13 +6,17 @@ import SwiftUI
 /// workspace, the reader over the workspace, a sheet over the reader or Account, a gate over a sheet. Nothing is ever
 /// presented twice from one view, which is how SwiftUI used to drop a link's reader under an open editor (app-map bug
 /// 15). The ordering rules (gates on top, links held under layers that hold them, no cover-for-sheet swap in one step)
-/// live in `Kit/Shell/PresentationLayers.swift`, tested on Linux; this class keeps the layers' views.
+/// live in `Kit/Shell/PresentationLayers.swift`, tested on Linux; this class keeps the layers' views and checks that
+/// each one reached the screen.
 @MainActor
 @Observable
 final class PresentationStack {
     private(set) var layers = PresentationLayers<UUID>()
     private var views: [UUID: PresentedLayer] = [:]
     @ObservationIgnored private var waitFallback: Task<Void, Never>?
+    /// When each shown layer joined the stack, and which of them have appeared on screen.
+    @ObservationIgnored private var shownAt: [UUID: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var appeared: Set<UUID> = []
 
     /// The shown layer at `level` (0 is the root), if any.
     func layer(at level: Int) -> PresentedLayer? {
@@ -24,9 +28,9 @@ final class PresentationStack {
         layer(at: layers.entries.count - 1)
     }
 
-    /// Whether anything is shown over the tabs, or about to be.
+    /// Whether anything is shown over the tabs, or about to be, including a modal a tab shows outside the stack.
     var isPresenting: Bool {
-        !layers.entries.isEmpty || layers.waiting != nil
+        !layers.entries.isEmpty || layers.waiting != nil || !layers.outsideModals.isEmpty
     }
 
     /// Whether a new layer can be presented over the topmost one now (no gate, no replacement under way).
@@ -45,25 +49,37 @@ final class PresentationStack {
     }
 
     /// Presents `item` over the topmost layer, as a tap inside that layer does. Returns false, and shows nothing, while
-    /// a gate is shown or a replacement is under way; a gate itself is always shown.
+    /// a gate is shown or a replacement is under way; a gate itself is always kept (shown now, or once a replacement
+    /// under way has finished).
     @discardableResult
     func present(_ item: some Presentable) -> Bool {
+        dropLayersThatNeverAppeared()
         let layer = PresentedLayer(item)
         views[layer.id] = layer
-        let shown = layers.present(layer.entry) == .shown
-        forgetHiddenViews()
-        return shown
+        let kept = layers.present(layer.entry) != .refused
+        syncViews()
+        return kept
     }
 
     /// R33: shows `item` for something that arrived from outside (a link, Handoff, a screen restored at launch). It
     /// waits while a shown layer holds links; otherwise every layer closes and `item` becomes the root.
     @discardableResult
     func route(_ item: some Presentable) -> PresentationLayers<UUID>.Outcome {
+        dropLayersThatNeverAppeared()
         let layer = PresentedLayer(item)
         views[layer.id] = layer
         let outcome = layers.route(layer.entry)
         afterChange()
         return outcome
+    }
+
+    /// A modal a screen shows outside the stack (`key` names it, such as the Files picker) came up or closed: links
+    /// wait while it is up and are routed once it has gone (R33). Use `holdsLinks(while:key:)` rather than calling
+    /// this directly.
+    func setOutsideModal(_ key: String, isShown: Bool) {
+        guard layers.outsideModals.contains(key) != isShown else { return }
+        layers.outsideModal(key, isShown: isShown)
+        afterChange()
     }
 
     /// Closes the layer at `level` and every layer above it.
@@ -83,8 +99,29 @@ final class PresentationStack {
         afterChange()
     }
 
+    /// A presented layer's view reached the screen (reported by its host).
+    func layerDidAppear(_ id: UUID) {
+        if layers.contains(id) { appeared.insert(id) }
+    }
+
+    /// SwiftUI drops a presentation from a view that is already presenting something the stack does not manage (an
+    /// alert or the Files picker from a tab, a web view's own sheet in the workspace; app-map bug 15). Such a layer
+    /// never appears, and nothing presented over it would either. So before anything new is shown, a layer that joined
+    /// the stack over a second ago and never appeared leaves it, with every layer above it, and the stack matches the
+    /// screen again. A layer still on its way in is left alone.
+    private func dropLayersThatNeverAppeared() {
+        let now = ContinuousClock.now
+        let level = layers.entries.firstIndex { entry in
+            guard !appeared.contains(entry.id), let since = shownAt[entry.id] else { return false }
+            return since.duration(to: now) > .seconds(1)
+        }
+        guard let level else { return }
+        layers.dismiss(from: level)
+        afterChange()
+    }
+
     private func afterChange() {
-        forgetHiddenViews()
+        syncViews()
         guard layers.waiting != nil else {
             waitFallback?.cancel()
             waitFallback = nil
@@ -97,17 +134,53 @@ final class PresentationStack {
             try? await Task.sleep(for: .milliseconds(900))
             guard !Task.isCancelled, let self else { return }
             self.layers.finishWaiting()
-            self.forgetHiddenViews()
+            self.syncViews()
         }
     }
 
-    private func forgetHiddenViews() {
-        var kept = Set(layers.entries.map(\.id))
-        if let waiting = layers.waiting { kept.insert(waiting.entry.id) }
+    /// Keeps the views of the layers that are shown, waiting or held, and notes when each shown layer joined.
+    private func syncViews() {
+        let shown = Set(layers.entries.map(\.id))
+        let now = ContinuousClock.now
+        for id in shown where shownAt[id] == nil {
+            shownAt[id] = now
+        }
+        shownAt = shownAt.filter { shown.contains($0.key) }
+        appeared.formIntersection(shown)
+
+        var kept = shown
+        if let waiting = layers.waiting {
+            kept.insert(waiting.entry.id)
+            kept.formUnion(waiting.gates.map(\.id))
+        }
         if let held = layers.held { kept.insert(held.id) }
         if kept.count != views.count {
             views = views.filter { kept.contains($0.key) }
         }
+    }
+}
+
+extension View {
+    /// Tells this window's presentation stack that the view shows a modal of its own outside the stack (the Files
+    /// picker) while `isShown` is true. A link that arrives meanwhile waits for it to close, then opens (R33), instead
+    /// of being presented where SwiftUI would drop it (app-map bug 15). Use it only for a modal the person opens from a
+    /// screen they can see, so it can always be shown and closed.
+    func holdsLinks(while isShown: Bool, key: String) -> some View {
+        modifier(OutsideModalHold(isShown: isShown, key: key))
+    }
+}
+
+private struct OutsideModalHold: ViewModifier {
+    let isShown: Bool
+    let key: String
+    @Environment(PresentationStack.self) private var presentations
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isShown, initial: true) { _, shown in
+                presentations.setOutsideModal(key, isShown: shown)
+            }
+            .onDisappear { presentations.setOutsideModal(key, isShown: false) }
     }
 }
 
@@ -165,6 +238,7 @@ private struct PresentedLayerView: View {
             .environment(stack)
             // The shell's commands (⌘W, Escape, ⌘⇧O) stay available while this layer has the keyboard focus.
             .focusedSceneValue(\.shellCommands, commands)
+            .onAppear { stack.layerDidAppear(layer.id) }
             .onDisappear { stack.layerDidDisappear(layer.id) }
     }
 
