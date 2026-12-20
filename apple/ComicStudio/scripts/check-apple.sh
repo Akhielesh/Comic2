@@ -314,11 +314,15 @@ for seam in (b"COMIC_UI_TEST_", b"ScriptedTransport"):
     if seam in binary:
         problems.append("the Release binary still holds the UI test seam %s (D6)" % seam.decode())
 # R1: creating, importing, editing and exporting comics on the device compile out of Release; opening and removing
-# what is already there stay. Swift can fold a literal of 15 bytes or fewer into instructions, so the editor's longer
-# accessibility identifiers carry this check as much as the two button titles do.
-for marker in (b"Import PDF", b"Export PDF", b"localEditor.", b"localReader.edit", b"localLibrary.create"):
-    if marker in binary:
-        problems.append("the Release binary still holds the on-device prototype (%s, R1)" % marker.decode())
+# what is already there stay. Swift can keep a literal of 15 UTF-8 bytes or fewer inside instructions instead of the
+# binary's strings, so only longer words can be relied on, one set for each path: the editor and Create (their
+# accessibility identifiers), import (its progress and its failure) and export (its failure). "Import PDF" and
+# "Export PDF" are 10 bytes, so they may never appear even when the code is there; they are checked as extras only.
+for marker in ("localEditor.", "localReader.edit", "localLibrary.create",
+               "Adding PDF to the library", "Couldn’t import this PDF", "Couldn’t export PDF",
+               "Import PDF", "Export PDF"):
+    if marker.encode() in binary:
+        problems.append("the Release binary still holds the on-device prototype (%s, R1)" % marker)
 
 # R6: the manifest declares no tracking, the M1 collected types and exactly the two required-reason APIs the app
 # uses. Each collected type is for app functionality only, never tracking, and linked to the account as the privacy
