@@ -34,10 +34,13 @@ enum WebStudioDestination {
 /// pages outside DreamStream open in an in-app Safari sheet, the page's alerts are native, and there is no back-forward
 /// swipe or link preview (`StudioWebController`). The view itself is see-through until the page has loaded, so the
 /// workspace's placeholder shows through it. P3b moves the Studio to one warm session; this view and its initializer stay.
+/// It reads the presentation stack from the environment, so it is shown only inside the stack's layers.
 @MainActor
 struct WebStudioView: View {
     @StateObject private var web: StudioWebController
     @State private var showsProgress = false
+    /// Names this view's Safari sheet to the presentation stack, apart from any other web view's.
+    @State private var safariSheetKey = "web.safariSheet." + UUID().uuidString
     private let onOpenPublication: ((URL) -> Void)?
 
     /// `onOpenPublication` receives a comic's reader or share link tapped in the Studio; without one, the link opens in
@@ -82,6 +85,10 @@ struct WebStudioView: View {
             SafariSheet(url: link.url) { web.safariLink = nil }
                 .ignoresSafeArea()
         }
+        // The Safari sheet is a modal outside the stack; in the workspace it comes from the controller that presents
+        // the next layer. While it is up, links wait for it to close and nothing is presented over the workspace (R33,
+        // app-map bug 15).
+        .holdsLinks(while: web.safariLink != nil, key: safariSheetKey)
     }
 
     /// Progress shows only after 2 s of loading (D15), like the workspace's own placeholder, and never during the first
