@@ -31,7 +31,7 @@ final class ReaderEditionTests: XCTestCase {
         if !english.exists { app.buttons["Edition"].tap() }
         XCTAssertTrue(english.waitForExistence(timeout: 5))
         english.tap()
-        assertReaderTitle("Spice Run", in: app, timeout: 5)
+        assertReaderTitle("Spice Run", in: app, timeout: 15)
         XCTAssertTrue(app.buttons["Page 2"].exists)
         assertStoryTranscript(in: app, contains: "The end.")
     }

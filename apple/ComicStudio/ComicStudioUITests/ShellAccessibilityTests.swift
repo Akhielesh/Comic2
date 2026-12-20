@@ -3,8 +3,6 @@ import XCTest
 /// The system accessibility audit on the three tab roots, and the largest text size (AX5) on each (M1 plan § 3.1,
 /// critique 11). Full suite only.
 final class ShellAccessibilityTests: XCTestCase {
-    /// A Library card's pages-and-rating line, as `DreamStreamLibrary.metadata(_:)` writes it.
-    private static let bookMetadata = #"^(\d+ pages? · )?Rated \S+$"#
     @MainActor
     func testTabRootsPassTheAccessibilityAudit() throws {
         continueAfterFailure = false
@@ -13,18 +11,22 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         XCTAssertTrue(app.buttons["library.featured"].waitForExistence(timeout: 10))
+        let shelves = app.staticTexts["Studio Originals"]
+        XCTAssertTrue(shelves.waitForExistence(timeout: 10))
+        let shelvesTop = shelves.frame.minY
         try auditAccessibility(of: app) { issue in
             // The masthead's "Library" scales with Dynamic Type through @ScaledMetric (a fixed design size the system
             // scales), which the audit does not recognise as a text style; shelf summaries are cut at two lines by
-            // design and each cover's VoiceOver label carries the whole summary. A card's pages-and-rating line is
-            // reported only on the shelf card just above the floating tab bar, never on the featured card's line in
-            // the same font: the audit grows the text in place, which pushes that card's line under the bar. That
-            // line is checked apart at AX5 (`testTabRootsAtTheLargestTextSize`). The Library is rebuilt on Discover
-            // next (P5), with its own audit.
+            // design and each cover's VoiceOver label carries the whole summary. The audit's Dynamic Type check
+            // reports a different line of the shelf cards each run (a card's pages, then another's, then a title),
+            // and never the featured card's lines in the same fonts: each shelf card is one combined button whose
+            // lines sit just above the floating tab bar, which the audit grows the text under. The shelf cards'
+            // lines are checked apart at AX5 (`testTabRootsAtTheLargestTextSize`). The Library is rebuilt on
+            // Discover next (P5), with its own audit.
             switch issue.auditType {
             case .dynamicType:
-                guard let label = issue.element?.label else { return false }
-                return label == "Library" || label.range(of: Self.bookMetadata, options: .regularExpression) != nil
+                guard let element = issue.element else { return false }
+                return element.label == "Library" || element.frame.minY >= shelvesTop
             case .textClipped: return issue.element?.elementType == .staticText
             default: return false
             }
@@ -67,11 +69,12 @@ final class ShellAccessibilityTests: XCTestCase {
         app.tab("Search").tap()
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
 
-        // Last, as scrolling the Library down shrinks the iOS 26 tab bar to the shown tab: a shelf card's
-        // pages-and-rating line, which the audit above leaves out, grows with the text at AX5. The fox's card is the
-        // first shelf book of 15 pages. Slow swipes carry no momentum, so none carries the line past the screen.
+        // Last, as scrolling the Library down shrinks the iOS 26 tab bar to the shown tab: a shelf card's lines, which
+        // the audit above leaves out, grow with the text at AX5. The fox's card is the first shelf book of 15 pages.
+        // Slow swipes carry no momentum, so none carries a line past the screen.
         app.tab("Library").tap()
         XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitForExistence(timeout: 5))
+        let title = app.staticTexts["The Fox Who Borrowed Tomorrow"].firstMatch
         let metadata = app.staticTexts["15 pages · Rated PG"].firstMatch
         for _ in 0..<25 {
             if metadata.exists && app.frame.contains(metadata.frame) { break }
@@ -80,5 +83,7 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertTrue(metadata.exists && app.frame.contains(metadata.frame),
                       "A shelf card's pages and rating show at AX5.")
         XCTAssertGreaterThan(metadata.frame.height, 30, "A shelf card's pages and rating grow with the text size.")
+        XCTAssertTrue(title.exists, "The fox's card shows its title at AX5.")
+        XCTAssertGreaterThan(title.frame.height, 60, "A shelf card's title grows with the text size.")
     }
 }
