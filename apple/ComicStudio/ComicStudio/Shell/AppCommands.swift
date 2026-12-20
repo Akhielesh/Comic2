@@ -11,8 +11,10 @@ struct AppCommands: Commands {
     @FocusedValue(\.transcriptCommand) private var transcript
 
     var body: some Commands {
-        // File: New comic, Open shared link, Close.
-        CommandGroup(after: .newItem) {
+        // File: New comic, Open shared link, Close. They replace the system's New Window item, which also takes ⌘N
+        // where several windows are allowed (the Mac, iPad) and would answer it before New comic did. People still open
+        // another window from the system (Stage Manager, Split View, the Dock).
+        CommandGroup(replacing: .newItem) {
             Button("New comic") { shell?.newComic?() }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(shell?.newComic == nil)
