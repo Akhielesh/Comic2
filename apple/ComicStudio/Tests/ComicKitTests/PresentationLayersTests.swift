@@ -149,16 +149,86 @@ final class PresentationLayersTests: XCTestCase {
         XCTAssertEqual(ids(layers), ["reader"])
     }
 
-    func testAGateArrivingDuringAReplacementKeepsTheNewScreenWaiting() {
+    func testAGateArrivingDuringAReplacementWaitsForTheOldRootAndHoldsTheNewScreen() {
         var layers = Layers()
         layers.route(layer("account", .formSheet))
         layers.route(layer("reader", .cover))
-        XCTAssertEqual(layers.present(layer("gate", .gate)), .shown)
+        XCTAssertEqual(layers.present(layer("gate", .gate)), .waiting,
+                       "The sheet is still leaving the root, so the gate's cover would be dropped there now.")
+        XCTAssertTrue(layers.entries.isEmpty)
+        XCTAssertEqual(layers.waiting?.entry.id, "gate")
+        XCTAssertEqual(layers.held?.id, "reader", "The replacement's screen waits for the gate as a held link.")
+        XCTAssertEqual(layers.route(layer("newer", .cover)), .held, "A waiting gate holds links too.")
+        XCTAssertEqual(layers.held?.id, "newer")
+
         layers.didDisappear("account")
         XCTAssertEqual(ids(layers), ["gate"])
-        XCTAssertEqual(layers.held?.id, "reader")
+        XCTAssertNil(layers.waiting)
+        XCTAssertEqual(layers.held?.id, "newer")
         layers.dismiss(from: 0)
         layers.didDisappear("gate")
+        XCTAssertEqual(ids(layers), ["newer"])
+    }
+
+    func testGatesArrivingDuringAReplacementAreShownInOrder() {
+        var layers = Layers()
+        layers.route(layer("account", .formSheet))
+        layers.route(layer("reader", .cover))
+        layers.present(layer("welcomeBack", .gate))
+        XCTAssertEqual(layers.present(layer("code", .gate)), .waiting)
+        XCTAssertEqual(layers.present(layer("sheet", .sheet)), .refused)
+        layers.finishWaiting()
+        XCTAssertEqual(ids(layers), ["welcomeBack", "code"], "A gate can follow a gate, in the order they came.")
+        XCTAssertEqual(layers.held?.id, "reader")
+        layers.dismiss(from: 0)
+        layers.finishWaiting()
+        XCTAssertEqual(ids(layers), ["reader"])
+    }
+
+    func testALinkWaitsForAModalShownOutsideTheStack() {
+        var layers = Layers()
+        layers.outsideModal("filesPicker", isShown: true)
+        XCTAssertTrue(layers.holdsLinks)
+        XCTAssertEqual(layers.route(layer("reader1", .cover)), .held)
+        XCTAssertEqual(layers.route(layer("reader2", .cover)), .held)
+        XCTAssertTrue(layers.entries.isEmpty, "Nothing is put where SwiftUI would drop it.")
+
+        layers.outsideModal("other", isShown: false)
+        XCTAssertEqual(layers.held?.id, "reader2", "A modal that was not shown changes nothing.")
+        layers.outsideModal("filesPicker", isShown: false)
+        XCTAssertNil(layers.held)
+        XCTAssertTrue(layers.entries.isEmpty, "The picker is still leaving.")
+        XCTAssertEqual(layers.waiting?.entry.id, "reader2")
+        XCTAssertNil(layers.waiting?.after, "No view reports the picker leaving; the pause ends the wait.")
+        layers.didDisappear("filesPicker")
+        XCTAssertTrue(layers.entries.isEmpty)
+        layers.finishWaiting()
+        XCTAssertEqual(ids(layers), ["reader2"])
+    }
+
+    func testAReplacementFinishingWhileAnOutsideModalIsUpWaitsAsTheLink() {
+        var layers = Layers()
+        layers.route(layer("account", .formSheet))
+        layers.route(layer("reader", .cover))
+        layers.outsideModal("filesPicker", isShown: true)
+        layers.didDisappear("account")
+        XCTAssertTrue(layers.entries.isEmpty)
+        XCTAssertEqual(layers.held?.id, "reader")
+        layers.outsideModal("filesPicker", isShown: false)
+        layers.finishWaiting()
+        XCTAssertEqual(ids(layers), ["reader"])
+    }
+
+    func testAnOutsideModalClosingUnderALayerThatHoldsLinksKeepsTheLinkHeld() {
+        var layers = Layers()
+        layers.present(layer("editor", .largeSheet, .hold))
+        layers.outsideModal("filesPicker", isShown: true)
+        layers.route(layer("reader", .cover))
+        layers.outsideModal("filesPicker", isShown: false)
+        XCTAssertEqual(layers.held?.id, "reader")
+        XCTAssertEqual(ids(layers), ["editor"])
+        layers.dismiss(from: 0)
+        layers.didDisappear("editor")
         XCTAssertEqual(ids(layers), ["reader"])
     }
 }
