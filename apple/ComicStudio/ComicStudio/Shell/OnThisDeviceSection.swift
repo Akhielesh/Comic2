@@ -120,8 +120,10 @@ struct OnThisDeviceSection: View {
     }
 
     private var newDraftButton: some View {
-        Button("New draft", systemImage: "square.and.pencil") {
+        Button {
             presentations.present(OnDeviceEditorLayer(comic: store.newComic()))
+        } label: {
+            actionLabel("New draft", systemImage: "square.and.pencil")
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
@@ -130,12 +132,24 @@ struct OnThisDeviceSection: View {
     }
 
     private var importButton: some View {
-        Button("Import PDF", systemImage: "square.and.arrow.down") { choosingPDF = true }
+        Button { choosingPDF = true } label: { actionLabel("Import PDF", systemImage: "square.and.arrow.down") }
             .buttonStyle(.bordered)
             .controlSize(.large)
             .tint(DSColor.ink)
             .disabled(importingPDF)
             .accessibilityIdentifier("myComics.importPDF")
+    }
+
+    /// The words wrap instead of being cut short at the largest text sizes, where the two buttons stack.
+    private func actionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        Label {
+            Text(title)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+        } icon: {
+            Image(systemName: systemImage)
+        }
     }
 
     private func importPDF(_ result: Result<URL, Error>) {
