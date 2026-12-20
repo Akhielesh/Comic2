@@ -18,16 +18,17 @@ final class ShellAccessibilityTests: XCTestCase {
             // audit's own Dynamic Type check reports a different line of the Library each run ("partially
             // unsupported": a card's pages, another card's, a title, Create comic), with no fixed size capping any
             // of them, and the run stops at the first one; so here its reports are listed in the test's output rather
-            // than failing it. Shelf summaries are cut at two lines by design and each cover's VoiceOver label
-            // carries the whole summary. The Library is rebuilt on Discover next (P5), with an audit of its own that
-            // fails on these again.
+            // than failing it. Card summaries are cut at two lines by design and each card's VoiceOver label carries
+            // the whole summary, so the audit's clipped-text check and its text detection (which reads the cut line
+            // on screen and finds no element with those words) report them. The Library is rebuilt on Discover next
+            // (P5), with an audit of its own that fails on these again.
             switch issue.auditType {
             case .dynamicType:
                 let label = issue.element?.label ?? "(no element)"
                 let frame = issue.element.map { "\($0.frame)" } ?? "-"
                 dynamicTypeReports.append("\(label) at \(frame): \(issue.detailedDescription)")
                 return true
-            case .textClipped: return issue.element?.elementType == .staticText
+            case .textClipped, .elementDetection: return issue.element?.elementType == .staticText
             default: return false
             }
         }

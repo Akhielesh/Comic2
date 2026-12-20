@@ -167,7 +167,12 @@ extension XCTestCase {
                     || issue.auditType == .textClipped
                 if readsPixels && !glass.isNull && glass.intersects(element.frame) { return true }
             }
-            return skip(issue)
+            if skip(issue) { return true }
+            // Kept in the log, so a report that fails the run says where it was.
+            let place = issue.element.map { "type \($0.elementType.rawValue) '\($0.label)' at \($0.frame)" }
+                ?? "no element"
+            print("Audit issue: \(issue.compactDescription) on \(place); tab bar \(tabBarFrame), glass \(glass)")
+            return false
         }
     }
 }
