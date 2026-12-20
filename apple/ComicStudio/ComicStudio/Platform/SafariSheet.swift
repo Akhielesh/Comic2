@@ -4,8 +4,8 @@ import UIKit
 
 /// A page outside DreamStream in an in-app Safari sheet (`SFSafariViewController`, R77 (c)): the person reads it without
 /// leaving the app and closes it with Done. Present it as a sheet's whole content, with `.ignoresSafeArea()`. The URL
-/// must be HTTP or HTTPS (`SFSafariViewController` refuses anything else); `WebLink` and `StudioNavigationPolicy` only
-/// ever send those here.
+/// must be HTTP or HTTPS (`SFSafariViewController` refuses anything else); `WebLink`, `StudioNavigationPolicy` and the
+/// reader's Open in browser (a comic's own web page) only ever send those here.
 struct SafariSheet: UIViewControllerRepresentable {
     /// One page to show, with its own identity, so the same address opened twice presents twice.
     struct Link: Identifiable, Equatable {
