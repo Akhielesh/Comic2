@@ -271,8 +271,11 @@ struct ReaderView: View {
             // Shown from My comics, outside the presentation stack: a link that arrives meanwhile opens once it has
             // closed (R33, app-map bug 15).
             .holdsLinks(while: jumping, key: "onDevice.goToPage")
-        } else {
+        } else if store.isLoaded {
             ContentUnavailableView("Comic unavailable", systemImage: "books.vertical")
+        } else {
+            // A reader restored at launch (R27) can come back before the shelf's first read has finished.
+            ProgressView("Opening comic")
         }
     }
 
