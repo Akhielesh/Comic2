@@ -5,7 +5,9 @@ import XCTest
 /// (no network), so the real navigation rules and panels run: the page's alert, confirm and prompt are native alerts
 /// whose answers reach the page, also when the page sits in a sheet; a mailto: link leaves the page where it is; a link
 /// to another site opens an in-app Safari sheet, from the page and from a new window, and the app stays in front; a
-/// script that sends the page to another site does nothing at all.
+/// script that sends the page to another site does nothing at all. The Safari sheet is found by its identifier
+/// (`SafariSheet.accessibilityIdentifier`): the system draws Safari from its own process, so on iOS 26 and later
+/// XCUITest still reads the page's buttons under the sheet as tappable.
 final class StudioPanelTests: XCTestCase {
     @MainActor
     func testAlertConfirmAndPromptAnswersReachThePage() throws {
@@ -59,29 +61,32 @@ final class StudioPanelTests: XCTestCase {
     @MainActor
     func testMailLinkLeavesThePageInPlace() throws {
         let app = try launchStudioTestPage()
-        let showAlert = app.webViews.buttons["Show alert"]
 
         app.webViews.links["Ask for a top-up"].tap()
         // Mail opens outside the app; a simulator has none, so nothing opens. The page neither moves nor fails.
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "mailto: must not ask anything in the app.")
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "The page must stay where it was.")
-        XCTAssertTrue(app.waitForHittability(of: showAlert, toBe: true), "No sheet may cover the page.")
+        XCTAssertFalse(safariSheet(in: app).waitForExistence(timeout: 2), "No sheet may cover the page.")
     }
 
     @MainActor
     func testOtherSitesOpenInAnInAppSafariSheet() throws {
         let app = try launchStudioTestPage()
-        let showAlert = app.webViews.buttons["Show alert"]
+        let sheet = safariSheet(in: app)
 
         for link in ["Read the guide", "Open the guide in a new window"] {
             app.webViews.links[link].tap()
-            XCTAssertTrue(app.waitForHittability(of: showAlert, toBe: false),
-                          "\(link): another site must open in a sheet over the page.")
+            // Safari's own process can take several seconds to start on a CI simulator.
+            XCTAssertTrue(sheet.waitForExistence(timeout: 15),
+                          "\(link): another site must open in a sheet over the page. Accessibility tree:\n"
+                              + app.debugDescription)
             XCTAssertEqual(app.state, .runningForeground, "\(link): another site must not leave the app.")
             XCTAssertFalse(app.alerts.firstMatch.exists, "\(link): no \"Open …?\" confirmation.")
             closeSafariSheet(app)
-            XCTAssertTrue(app.waitForHittability(of: showAlert, toBe: true), "\(link): Done must close the sheet.")
+            XCTAssertTrue(waitUntilGone(sheet, timeout: 10),
+                          "\(link): Done must close the sheet. Accessibility tree:\n" + app.debugDescription)
+            XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "\(link): the page must stay where it was.")
         }
     }
 
@@ -89,10 +94,9 @@ final class StudioPanelTests: XCTestCase {
     @MainActor
     func testAScriptCannotSendThePageToAnotherSite() throws {
         let app = try launchStudioTestPage()
-        let showAlert = app.webViews.buttons["Show alert"]
 
         app.webViews.buttons["Leave by script"].tap()
-        XCTAssertFalse(app.waitForHittability(of: showAlert, toBe: false, timeout: 3),
+        XCTAssertFalse(safariSheet(in: app).waitForExistence(timeout: 3),
                        "A script's move to another site must not open a sheet over the page.")
         XCTAssertEqual(app.state, .runningForeground, "A script's move to another site must not leave the app.")
         XCTAssertFalse(app.alerts.firstMatch.exists, "No \"Open …?\" confirmation.")
@@ -117,6 +121,19 @@ final class StudioPanelTests: XCTestCase {
         XCTAssertTrue(app.webViews.buttons["Show alert"].waitForExistence(timeout: 15),
                       "The studio test page did not load. Accessibility tree:\n" + app.debugDescription)
         return app
+    }
+
+    /// The Safari sheet (`SafariSheet.accessibilityIdentifier`), of whatever element type the system reports it as.
+    @MainActor
+    private func safariSheet(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "safariSheet").firstMatch
+    }
+
+    /// Whether `element` has gone within `timeout` seconds.
+    @MainActor
+    private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
     }
 
     /// The Safari sheet's Done button; when a system version shows it differently, a drag down from the sheet's top

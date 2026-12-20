@@ -83,7 +83,7 @@ struct WebStudioView: View {
         }
         .sheet(item: $web.safariLink) { link in
             SafariSheet(url: link.url) { web.safariLink = nil }
-                .ignoresSafeArea()
+                .sheetContent()
         }
         // The Safari sheet is a modal outside the stack; in the workspace it comes from the controller that presents
         // the next layer. While it is up, links wait for it to close and nothing is presented over the workspace (R33,

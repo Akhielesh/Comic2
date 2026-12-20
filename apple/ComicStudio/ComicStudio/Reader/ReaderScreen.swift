@@ -78,7 +78,7 @@ struct ReaderScreen: View {
             switch page.mode {
             case .browser:
                 SafariSheet(url: page.url) { browser = nil }
-                    .ignoresSafeArea()
+                    .sheetContent()
             case .original:
                 NavigationStack {
                     WebStudioView(destination: .publication(page.url))

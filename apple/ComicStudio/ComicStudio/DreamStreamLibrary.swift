@@ -78,27 +78,24 @@ struct DreamStreamLibrary: View {
 
     private var masthead: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Image(systemName: "books.vertical.fill")
-                    .foregroundStyle(accent)
-                    .accessibilityHidden(true)
-                Text("DreamStream Comic Studio")
-                    .font(.subheadline.weight(.bold))
-                Spacer(minLength: 4)
-                // ⌘⇧O is declared once, in AppCommands (R26).
-                Button(action: onPaste) {
-                    // A plain button takes taps only where its label draws (here the glyph); the content shape makes
-                    // the whole 44-point square the target, as the account button beside it does.
-                    Image(systemName: "link")
-                        .font(.headline)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            if typeSize.isAccessibilitySize {
+                // Beside two 44-point buttons the name had room for a few letters a line and broke inside its words;
+                // at the accessibility sizes it takes its own line under them.
+                HStack(spacing: 8) {
+                    brandMark
+                    Spacer(minLength: 4)
+                    openSharedButton
+                    AccountAvatarButton()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open shared link")
-                .accessibilityInputLabels(["Open shared link", "Open link", "Link"])
-                .accessibilityIdentifier("library.toolbar.openShared")
-                AccountAvatarButton()
+                brandName
+            } else {
+                HStack(spacing: 8) {
+                    brandMark
+                    brandName
+                    Spacer(minLength: 4)
+                    openSharedButton
+                    AccountAvatarButton()
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -113,6 +110,33 @@ struct DreamStreamLibrary: View {
             }
             Rectangle().fill(ink).frame(height: 2).padding(.top, 7)
         }
+    }
+
+    private var brandMark: some View {
+        Image(systemName: "books.vertical.fill")
+            .foregroundStyle(accent)
+            .accessibilityHidden(true)
+    }
+
+    private var brandName: some View {
+        Text("DreamStream Comic Studio")
+            .font(.subheadline.weight(.bold))
+    }
+
+    private var openSharedButton: some View {
+        // ⌘⇧O is declared once, in AppCommands (R26).
+        Button(action: onPaste) {
+            // A plain button takes taps only where its label draws (here the glyph); the content shape makes the whole
+            // 44-point square the target, as the account button beside it does.
+            Image(systemName: "link")
+                .font(.headline)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open shared link")
+        .accessibilityInputLabels(["Open shared link", "Open link", "Link"])
+        .accessibilityIdentifier("library.toolbar.openShared")
     }
 
     private var libraryTitle: some View {
