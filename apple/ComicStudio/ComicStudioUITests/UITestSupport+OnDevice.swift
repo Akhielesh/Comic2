@@ -3,10 +3,12 @@ import XCTest
 
 /// Helpers for the comics kept on this device (OnDeviceTests).
 extension XCUIApplication {
-    /// The cover of the on-device comic with this id, wherever the shelf shows it (`localLibrary.comic.<UUID>`).
+    /// The cover of the on-device comic with this id, a button on the shelf (`localLibrary.comic.<UUID>`). It is found
+    /// from one snapshot of the screen: a first-match search asks the app element by element, which on a busy CI
+    /// simulator ran past its 60-second limit just after a relaunch, before it reached the cover.
     @MainActor
     func onDeviceItem(_ id: String) -> XCUIElement {
-        descendants(matching: .any).matching(identifier: "localLibrary.comic.\(id)").firstMatch
+        buttons["localLibrary.comic.\(id)"]
     }
 
     /// Opens the shelf that lists the comics on this device, the On device tab while it exists, otherwise My comics

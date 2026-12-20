@@ -122,12 +122,19 @@ extension XCTestCase {
                        "\(element) should have gone.", file: file, line: line)
     }
 
-    /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it.
+    /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
+    /// element with no frame on the screen (a tab under the workspace's full-screen cover on iOS 27) cannot be tapped:
+    /// it is not asked whether it can, since XCUITest records that question as an error when there is no point to tap.
     @MainActor
     func waitUntil(_ element: XCUIElement, isHittable hittable: Bool, timeout: TimeInterval = 5) -> Bool {
-        let predicate = NSPredicate(format: hittable ? "exists == true AND hittable == true"
-                                                     : "exists == false OR hittable == false")
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        let screen = XCUIApplication().frame
+        let state = NSPredicate { _, _ in
+            guard element.exists else { return !hittable }
+            let frame = element.frame
+            guard !frame.isEmpty, screen.intersects(frame) else { return !hittable }
+            return element.isHittable == hittable
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: state, object: nil)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
