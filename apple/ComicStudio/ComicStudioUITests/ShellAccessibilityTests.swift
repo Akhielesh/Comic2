@@ -46,7 +46,11 @@ final class ShellAccessibilityTests: XCTestCase {
 
         app.tab("Search").tap()
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
-        try auditAccessibility(of: app)
+        try auditAccessibility(of: app) { issue in
+            // The empty search's title is drawn by the system's ContentUnavailableView, which sets its width and line
+            // breaks itself; the audit has reported that title clipped there.
+            issue.auditType == .textClipped && issue.element?.label == "Search the Library"
+        }
     }
 
     @MainActor
