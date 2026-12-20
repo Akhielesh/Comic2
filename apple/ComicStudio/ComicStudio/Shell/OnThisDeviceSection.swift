@@ -102,17 +102,10 @@ struct OnThisDeviceSection: View {
 
     #if COMIC_STUDIO_PROTOTYPE
     private var prototypeActions: some View {
+        // Stacked and full width at every text size, so each label has the whole row to wrap in.
         VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    newDraftButton
-                    importButton
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    newDraftButton
-                    importButton
-                }
-            }
+            newDraftButton
+            importButton
             if importingPDF {
                 ProgressView("Adding the PDF…")
             }
@@ -137,7 +130,7 @@ struct OnThisDeviceSection: View {
     }
 
     /// A plain button drawn here rather than the system's large bordered one, whose words stop growing before the
-    /// largest text sizes: the words use the body style at every size and wrap where the two buttons stack.
+    /// largest text sizes: the words use the body style at every size and wrap within the row.
     private func actionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
         Label {
             Text(title)
@@ -150,8 +143,8 @@ struct OnThisDeviceSection: View {
         .font(.body.weight(.semibold))
         .foregroundStyle(DSColor.ink)
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(minHeight: 44)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(DSColor.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
