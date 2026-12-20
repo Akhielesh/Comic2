@@ -325,6 +325,8 @@ struct ReaderView: View {
             .disabled(navigation.next == nil)
             .accessibilityLabel("Next page")
         }
+        // Ink, not the accent: the accent on the bar's material falls just short of the contrast the audit asks for.
+        .tint(DSColor.ink)
         .padding(.horizontal)
         .background(.bar)
     }
