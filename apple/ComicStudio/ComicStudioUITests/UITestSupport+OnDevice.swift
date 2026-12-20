@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 
 /// Helpers for the comics kept on this device (OnDeviceTests).
@@ -21,5 +22,29 @@ extension XCUIApplication {
             swipeUp()
         }
         XCTAssertTrue(item.exists && item.isHittable, "The on-device comic is not on the shelf.", file: file, line: line)
+    }
+
+    /// Runs the system accessibility audit on the on-device screen now shown (M1 plan § 3.1). Only issues on controls
+    /// the system draws are skipped, because the app cannot change how they look, size or scale:
+    /// - the tab bar, which iOS 26 also floats over the content;
+    /// - the navigation bar with its title and back button, and the search field `.searchable` draws;
+    /// - the segmented control, whose `UISegmentedControl` does not grow with Dynamic Type;
+    /// - a confirmation dialog or alert, drawn by UIKit around the app's words. `dialog` names the dialog's own
+    ///   buttons and texts, since its container type changes between iOS releases;
+    /// - the contrast of a disabled control (the reader's Next on its last page), which the system dims on purpose
+    ///   and contrast rules exempt as inactive. Every other issue on it still fails.
+    @MainActor
+    func auditOnDeviceScreen(dialog: [XCUIElement] = []) throws {
+        let systemControls = [tabBars, navigationBars, searchFields, segmentedControls, sheets, alerts]
+            .flatMap { $0.allElementsBoundByIndex }
+        var systemAreas = systemControls.filter { $0.exists }.map { $0.frame }
+        let dialogArea = dialog.filter { $0.exists }.map { $0.frame }.reduce(CGRect.null) { $0.union($1) }
+        if !dialogArea.isNull { systemAreas.append(dialogArea) }
+        try performAccessibilityAudit { issue in
+            guard let element = issue.element, element.exists else { return false }
+            if issue.auditType == .contrast && !element.isEnabled { return true }
+            let frame = element.frame
+            return systemAreas.contains { $0.contains(frame) }
+        }
     }
 }
