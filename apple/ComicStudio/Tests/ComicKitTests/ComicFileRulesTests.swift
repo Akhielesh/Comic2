@@ -76,6 +76,47 @@ final class ComicFileRulesTests: XCTestCase {
         XCTAssertEqual(savedThenRemoved, [first])
     }
 
+    // Bug 10: Remove deletes the PDF before the record, so a PDF that cannot be deleted keeps the comic listed.
+    func testRemovingDeletesThePDFBeforeTheRecord() throws {
+        let folder = URL(fileURLWithPath: "/shelf", isDirectory: true)
+        var removed: [String] = []
+        try ComicFileRules.removeFiles(of: id, in: folder) { removed.append($0.path) }
+        XCTAssertEqual(removed, ["/shelf/PDFs/0F6A2C1E-4B7D-4E59-9A3B-2D8C7E1F5A60.pdf",
+                                 "/shelf/0F6A2C1E-4B7D-4E59-9A3B-2D8C7E1F5A60.json"])
+
+        removed = []
+        XCTAssertThrowsError(try ComicFileRules.removeFiles(of: id, in: folder) { url in
+            removed.append(url.lastPathComponent)
+            if url.pathExtension == "pdf" { throw CocoaError(.fileWriteNoPermission) }
+        })
+        XCTAssertEqual(removed, ["0F6A2C1E-4B7D-4E59-9A3B-2D8C7E1F5A60.pdf"], "the record stays when the PDF stays")
+    }
+
+    func testRemovingOnDiskAcceptsFilesAlreadyGone() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ComicFileRulesTests-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pdfs = folder.appendingPathComponent(ComicFileRules.pdfFolderName, isDirectory: true)
+        try FileManager.default.createDirectory(at: pdfs, withIntermediateDirectories: true)
+        let record = folder.appendingPathComponent(ComicFileRules.documentName(for: id))
+        let pdf = pdfs.appendingPathComponent(ComicFileRules.pdfName(for: id))
+        let other = folder.appendingPathComponent(ComicFileRules.documentName(for: UUID()))
+        for file in [record, pdf, other] {
+            try Data("{}".utf8).write(to: file)
+        }
+
+        try ComicFileRules.removeFiles(of: id, in: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pdf.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path), "only this comic's files go")
+
+        // A retry after the PDF went, or a draft that never had one.
+        try Data("{}".utf8).write(to: record)
+        try ComicFileRules.removeFiles(of: id, in: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+        try ComicFileRules.removeFiles(of: id, in: folder)
+    }
+
     func testExportNamesAreSafeForFilesAndKeepTheTitle() {
         XCTAssertEqual(ComicFileRules.exportFilename(forTitle: "After the Last Light"), "After the Last Light")
         XCTAssertEqual(ComicFileRules.exportFilename(forTitle: "Cats/Dogs: \"Round*2\"?"), "Cats Dogs   Round 2")

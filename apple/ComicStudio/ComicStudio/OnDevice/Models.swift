@@ -81,14 +81,11 @@ final class ComicStore: ObservableObject {
         defaults.set(page, forKey: ComicFileRules.progressKey(for: id))
     }
 
-    /// Deletes the comic from this device: its record, its imported PDF and its saved place (bug 10). Nothing else
-    /// holds a copy, so the shelf asks first. Throws, and keeps the comic, when its record cannot be deleted.
+    /// Deletes the comic from this device: its imported PDF, then its record, then its saved place (bug 10). Nothing
+    /// else holds a copy, so the shelf asks first. Throws, and keeps the comic listed, when either file cannot be
+    /// deleted; Remove can then be tried again, and a PDF already deleted by the first try is not an error.
     func remove(_ id: UUID) throws {
-        let folder = try storageFolder()
-        try Self.removeIfPresent(folder.appendingPathComponent(ComicFileRules.documentName(for: id)))
-        // The record is gone, so the shelf no longer lists the comic. A PDF that fails to delete only takes space.
-        try? Self.removeIfPresent(folder.appendingPathComponent(ComicFileRules.pdfFolderName, isDirectory: true)
-            .appendingPathComponent(ComicFileRules.pdfName(for: id)))
+        try ComicFileRules.removeFiles(of: id, in: storageFolder())
         defaults.removeObject(forKey: ComicFileRules.progressKey(for: id))
         comics.removeAll { $0.id == id }
         if !isLoaded {
@@ -315,14 +312,6 @@ final class ComicStore: ObservableObject {
             return read
         } catch {
             return ShelfRead(problem: "The library couldn’t open. \(error.localizedDescription)")
-        }
-    }
-
-    private nonisolated static func removeIfPresent(_ url: URL) throws {
-        do {
-            try FileManager.default.removeItem(at: url)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            return
         }
     }
 }

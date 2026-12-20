@@ -44,6 +44,28 @@ public enum ComicFileRules {
         return min(max(0, page), last)
     }
 
+    /// Deletes the files of the comic with this id from the shelf folder, the imported PDF before the record (bug 10).
+    /// When the PDF cannot be deleted this throws before the record goes, so the comic stays listed and Remove can be
+    /// tried again; deleting the record first would leave a PDF that nothing lists, opens or removes. A file that is
+    /// already gone counts as deleted, so a retry, or a draft that never had a PDF, succeeds. `remove` deletes one
+    /// file; tests pass their own.
+    public static func removeFiles(
+        of id: UUID, in folder: URL, remove: (URL) throws -> Void = ComicFileRules.removeIfPresent
+    ) throws {
+        let pdfs = folder.appendingPathComponent(pdfFolderName, isDirectory: true)
+        try remove(pdfs.appendingPathComponent(pdfName(for: id)))
+        try remove(folder.appendingPathComponent(documentName(for: id)))
+    }
+
+    /// Deletes the file at `url`; a file that is not there is not an error.
+    public static func removeIfPresent(_ url: URL) throws {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        }
+    }
+
     /// The shelf order: the most recently saved first; items saved at the same moment keep one order, by id.
     public static func newestFirst<Item>(_ items: [Item], updatedAt: (Item) -> Date, id: (Item) -> UUID) -> [Item] {
         items.sorted { first, second in
