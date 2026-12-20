@@ -8,11 +8,13 @@ struct OnDeviceComicRoute: Codable, Hashable {
 }
 
 /// R70 and the COORD agreement of 2026-12-11: the drafts and imported PDFs already on this device, under My comics'
-/// Sign in, with their local ids and saved places. Opening one pushes the on-device reader at its saved page. Every
-/// build shows and opens them; only Debug builds (the prototype, R1) add New draft and Import PDF. With nothing on the
-/// device a Release build shows no section at all.
+/// Sign in, with their local ids and saved places, each as its on-device cover (`ShelfCover`, which also offers
+/// "Remove from this iPhone" from a long press or the VoiceOver action, R97). Opening one pushes the on-device reader
+/// at its saved page. Every build shows, opens and removes them; only Debug builds (the prototype, R1) add New draft
+/// and Import PDF. With nothing on the device a Release build shows no section at all.
 struct OnThisDeviceSection: View {
     @EnvironmentObject private var store: ComicStore
+    @Environment(\.dynamicTypeSize) private var textSize
     #if COMIC_STUDIO_PROTOTYPE
     @Environment(PresentationStack.self) private var presentations
     @State private var choosingPDF = false
@@ -30,14 +32,13 @@ struct OnThisDeviceSection: View {
                 #if COMIC_STUDIO_PROTOTYPE
                 prototypeActions
                 #endif
-                LazyVStack(alignment: .leading, spacing: 0) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 28) {
                     ForEach(store.comics) { comic in
                         NavigationLink(value: OnDeviceComicRoute(id: comic.id)) {
-                            OnDeviceRow(comic: comic)
+                            ShelfCover(comic: comic, pdfURL: store.pdfURL(for: comic))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("localLibrary.comic.\(comic.id.uuidString)")
-                        Divider()
                     }
                 }
             }
@@ -48,8 +49,19 @@ struct OnThisDeviceSection: View {
             }
             #if COMIC_STUDIO_PROTOTYPE
             .fileImporter(isPresented: $choosingPDF, allowedContentTypes: [.pdf]) { result in importPDF(result) }
+            // The Files picker is presented from the tabs, where the shell would present a link's reader; a link that
+            // arrives meanwhile opens once the picker has closed.
+            .holdsLinks(while: choosingPDF, key: "myComics.importPDF")
             #endif
         }
+    }
+
+    /// Covers side by side, as many as fit; one to a row at the accessibility text sizes, so each cover and its title
+    /// stay readable (R97).
+    private var columns: [GridItem] {
+        textSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 145), spacing: 20)]
     }
 
     /// "On this iPhone", "On this iPad" or "On this Mac".
@@ -128,47 +140,6 @@ struct OnThisDeviceSection: View {
         }
     }
     #endif
-}
-
-/// One comic on this device: a symbol for a draft or a PDF, the title, and the author and page count. VoiceOver reads
-/// it as one element ("Paper Harbor, Me, 3 pages").
-private struct OnDeviceRow: View {
-    let comic: Comic
-
-    private var pages: String {
-        comic.pageCount == 1 ? "1 page" : "\(comic.pageCount) pages"
-    }
-
-    private var facts: String {
-        [comic.author, pages].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: comic.isImported ? "doc.richtext" : "book.closed")
-                .font(.title3)
-                .foregroundStyle(DSColor.ink)
-                .frame(width: 44, height: 44)
-                .background(DSColor.paperRaised, in: RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(comic.title)
-                    .font(.headline)
-                    .foregroundStyle(DSColor.ink)
-                Text(facts)
-                    .font(.subheadline)
-                    .foregroundStyle(DSColor.muted)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(DSColor.muted)
-        }
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([comic.title, comic.author, pages].filter { !$0.isEmpty }.joined(separator: ", "))
-    }
 }
 
 #if COMIC_STUDIO_PROTOTYPE
