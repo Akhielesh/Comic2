@@ -87,9 +87,12 @@ struct DreamStreamLibrary: View {
                 Spacer(minLength: 4)
                 // ⌘⇧O is declared once, in AppCommands (R26).
                 Button(action: onPaste) {
+                    // A plain button takes taps only where its label draws (here the glyph); the content shape makes
+                    // the whole 44-point square the target, as the account button beside it does.
                     Image(systemName: "link")
                         .font(.headline)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open shared link")
@@ -128,6 +131,8 @@ struct DreamStreamLibrary: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .overlay { RoundedRectangle(cornerRadius: 5).stroke(ink.opacity(0.42), lineWidth: 1) }
+                // The outline is only a stroke: without this, only the words and the icon would take a tap.
+                .contentShape(RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("library.create")
