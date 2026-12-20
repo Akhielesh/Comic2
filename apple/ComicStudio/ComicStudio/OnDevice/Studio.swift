@@ -20,7 +20,8 @@ extension View {
     }
     #else
     /// Release builds have no editor (R1), so this presents nothing. It stays so that a screen offering the Debug
-    /// editor compiles in Release unchanged.
+    /// editor compiles in Release unchanged. Until the Library's Create comic opens the workspace instead, that button
+    /// reaches this in Release and does nothing; once only prototype code calls this, it goes.
     func comicEditor(item: Binding<Comic?>, onSave: @escaping () -> Void = {}) -> some View {
         self
     }
