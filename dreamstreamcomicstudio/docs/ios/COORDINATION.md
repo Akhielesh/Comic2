@@ -44,6 +44,24 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-20 · iOS · Shell, on-device comics, the Studio's web view and the reader split (M1 wave 2)
+
+- **R1 and R70 together.** Release builds keep opening and removing the drafts and imported PDFs that earlier builds
+  left on the device, at their saved places, under the same local IDs and file and key names (`<UUID>.json`,
+  `PDFs/<UUID>.pdf`, `ComicStudio.lastRead.<UUID>`). Creating, importing, editing and exporting them are Debug-only
+  (`COMIC_STUDIO_PROTOTYPE`); the Release check asserts none of it is in the binary, and Release never adds the sample
+  comic.
+- **Tabs.** Library, My comics and Search; the Studio and On device tabs are gone. My comics lists the comics on the
+  device under "On this iPhone", including while signed out. The Studio opens full screen from the Library's Create
+  comic and from My comics' + and Sign in; the app no longer shows the web dashboard.
+- **The Studio's web view.** Only a tap leaves the site: another site opens in an in-app Safari sheet, Mail, Phone and
+  Messages open outside the app, and a script or redirect to another site does nothing. Top-up pages reach Safari only
+  from a new window, on the United States storefront. Google's account pages do not open until native Google sign-in.
+  The page's alerts, confirmations and prompts are native. The Studio's own page may use the camera and microphone once
+  the system permission is granted (the app asks the system the first time); the reader's original layout never may.
+- **Reader.** The published reader is split into one file per part, with no change in behaviour.
+[Apple app](../../../apple/ComicStudio/README.md)
+
 ### 2026-12-19 · Web+iOS · The web side now builds the iOS app
 
 On 2026-12-19 the owner asked the web side to build the iOS app as well. The app now lives in `apple/ComicStudio` on
