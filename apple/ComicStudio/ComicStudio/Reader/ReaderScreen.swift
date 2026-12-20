@@ -74,29 +74,34 @@ struct ReaderScreen: View {
         }
         .environment(\.locale, Locale(identifier: "en"))
         .environment(\.layoutDirection, .leftToRight)
-        .sheet(item: $browser) { page in
-            switch page.mode {
-            case .browser:
-                SafariSheet(url: page.url) { browser = nil }
-                    .sheetContent()
-            case .original:
-                NavigationStack {
-                    WebStudioView(destination: .publication(page.url))
-                        .navigationTitle("Original layout")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { browser = nil }
-                            }
+        .sheet(item: browserPage(.original)) { page in
+            NavigationStack {
+                WebStudioView(destination: .publication(page.url))
+                    .navigationTitle("Original layout")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { browser = nil }
                         }
-                }
+                    }
             }
         }
+        .safariSheet(item: browserPage(.browser), url: \.url)
         .task(id: activeLookup) {
             guard let activeLookup else { return }
             if case .failed(let problem) = phase, problem == .inactive || problem == .denied { return }
             await load(activeLookup)
         }
+    }
+
+    /// `browser` while it is a page of `mode`: the original layout shows in a sheet, a web page in Safari.
+    private func browserPage(_ mode: BrowserPage.Mode) -> Binding<BrowserPage?> {
+        Binding(
+            get: { browser?.mode == mode ? browser : nil },
+            set: { page in
+                if page == nil && browser?.mode == mode { browser = nil }
+            }
+        )
     }
 
     private var navigationTitle: String {

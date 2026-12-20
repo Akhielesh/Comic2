@@ -146,10 +146,15 @@ final class StudioPanelTests: XCTestCase {
     @MainActor
     private func closeSafariSheet(_ app: XCUIApplication) {
         let done = app.buttons["Done"]
-        if done.waitForExistence(timeout: 10) {
+        if done.waitForExistence(timeout: 5) {
             done.tap()
             return
         }
+        // Kept with the results, to name the button on the system versions that show it differently.
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "Accessibility tree with the Safari sheet up"
+        tree.lifetime = .keepAlways
+        add(tree)
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
         top.press(forDuration: 0.2, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
     }

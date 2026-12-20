@@ -81,10 +81,7 @@ struct WebStudioView: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { showsProgress = true }
         }
-        .sheet(item: $web.safariLink) { link in
-            SafariSheet(url: link.url) { web.safariLink = nil }
-                .sheetContent()
-        }
+        .safariSheet(item: $web.safariLink, url: \.url)
         // The Safari sheet is a modal outside the stack; in the workspace it comes from the controller that presents
         // the next layer. While it is up, links wait for it to close and nothing is presented over the workspace (R33,
         // app-map bug 15).
