@@ -1,7 +1,10 @@
+#if COMIC_STUDIO_PROTOTYPE
 import CoreText
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+
+// Exporting a draft as a PDF is part of the Debug-only prototype (R1): Release builds compile none of this file.
 
 @MainActor
 struct ComicExportButton: View {
@@ -47,15 +50,7 @@ struct ComicExportButton: View {
     }
 
     private var defaultFilename: String {
-        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
-        let parts = comic.title.components(separatedBy: invalid)
-        let trimmed = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-        var name = ""
-        for character in trimmed {
-            guard name.utf8.count + String(character).utf8.count < 200 else { break }
-            name.append(character)
-        }
-        return name.isEmpty ? "Untitled comic" : name
+        ComicFileRules.exportFilename(forTitle: comic.title)
     }
 }
 
@@ -215,7 +210,6 @@ private enum ComicPrintLayout {
     }
 }
 
-
 private enum PrintError: LocalizedError {
     case unrenderableCaption, unrenderableArt
 
@@ -226,3 +220,4 @@ private enum PrintError: LocalizedError {
         }
     }
 }
+#endif
