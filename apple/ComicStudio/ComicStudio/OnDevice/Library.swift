@@ -74,10 +74,12 @@ struct ShelfCover: View {
             .task(id: pdfURL) { await loadThumbnail() }
     }
 
+    /// The cover is printed matter, the same in every appearance: its art and its title band keep the studio's paper
+    /// and ink. Its frame, its shadow and the words under it are on My comics' page, so they follow its appearance.
     private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             Rectangle()
-                .fill(StudioTheme.ink.opacity(0.08))
+                .fill(DSColor.ink.opacity(0.08))
                 .aspectRatio(0.77, contentMode: .fit)
                 .overlay {
                     GeometryReader { bounds in
@@ -98,8 +100,8 @@ struct ShelfCover: View {
                             .overlay(alignment: .top) { Rectangle().fill(StudioTheme.ink).frame(height: 2) }
                     }
                 }
-                .overlay { Rectangle().strokeBorder(StudioTheme.ink, lineWidth: 2) }
-                .shadow(color: StudioTheme.ink.opacity(0.18), radius: 0, x: 3, y: 3)
+                .overlay { Rectangle().strokeBorder(DSColor.ink, lineWidth: 2) }
+                .shadow(color: DSColor.ink.opacity(0.18), radius: 0, x: 3, y: 3)
 
             if comic.isImported && thumbnail != nil {
                 Text(comic.title).font(.headline).lineLimit(2)
@@ -109,9 +111,9 @@ struct ShelfCover: View {
             }
             Text(pageDescription)
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DSColor.muted)
         }
-        .foregroundStyle(StudioTheme.ink)
+        .foregroundStyle(DSColor.ink)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
