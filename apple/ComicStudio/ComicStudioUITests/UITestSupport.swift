@@ -113,9 +113,10 @@ extension XCTestCase {
         XCTAssertEqual(result, .completed, "The reader's title should be \(title).", file: file, line: line)
     }
 
-    /// Waits until `element` has gone (a sheet or cover closed).
+    /// Waits until `element` has gone (a sheet or cover closed). Just after a sheet or cover moves, a busy CI
+    /// simulator can take seconds over one look at the screen, so the wait is long; it ends once the element goes.
     @MainActor
-    func waitForDismissal(of element: XCUIElement, timeout: TimeInterval = 5,
+    func waitForDismissal(of element: XCUIElement, timeout: TimeInterval = 15,
                           file: StaticString = #filePath, line: UInt = #line) {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: timeout), .completed,
@@ -125,8 +126,9 @@ extension XCTestCase {
     /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
     /// element with no frame on the screen (a tab under the workspace's full-screen cover on iOS 27) cannot be tapped:
     /// it is not asked whether it can, since XCUITest records that question as an error when there is no point to tap.
+    /// Like `waitForDismissal`, the wait is long for a busy CI simulator and ends as soon as the element gets there.
     @MainActor
-    func waitUntil(_ element: XCUIElement, isHittable hittable: Bool, timeout: TimeInterval = 5) -> Bool {
+    func waitUntil(_ element: XCUIElement, isHittable hittable: Bool, timeout: TimeInterval = 15) -> Bool {
         let screen = XCUIApplication().frame
         let state = NSPredicate { _, _ in
             guard element.exists else { return !hittable }

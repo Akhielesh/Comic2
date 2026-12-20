@@ -51,13 +51,12 @@ final class PresentationStackTests: XCTestCase {
         XCTAssertTrue(upper.waitForExistence(timeout: 10), "\(overTitle) was not presented over \(root).",
                       file: file, line: line)
         XCTAssertTrue(upper.label.hasPrefix(overTitle), "Found \(upper.label).", file: file, line: line)
-        // A busy CI simulator can take several seconds over each look at the screen.
-        XCTAssertTrue(waitUntil(present, isHittable: false, timeout: 15), "\(overTitle) covers the \(root) layer.",
+        XCTAssertTrue(waitUntil(present, isHittable: false), "\(overTitle) covers the \(root) layer.",
                       file: file, line: line)
 
         app.buttons["demo.1.close"].tap()
         waitForDismissal(of: upper, file: file, line: line)
-        XCTAssertTrue(waitUntil(present, isHittable: true, timeout: 15), "The \(root) layer is back and usable.",
+        XCTAssertTrue(waitUntil(present, isHittable: true), "The \(root) layer is back and usable.",
                       file: file, line: line)
         XCTAssertTrue(lower.exists, file: file, line: line)
     }
