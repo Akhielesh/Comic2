@@ -1,0 +1,160 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+/// A comic from this device pushed on My comics' stack. Codable, so the stack comes back after the app is ended (R27).
+struct OnDeviceComicRoute: Codable, Hashable {
+    let id: UUID
+}
+
+/// R70 and the COORD agreement of 2026-12-11: the drafts and imported PDFs already on this device, under My comics'
+/// Sign in, with their local ids and saved places, each as its on-device cover (`ShelfCover`, which also offers
+/// "Remove from this iPhone" from a long press or the VoiceOver action, R97). Opening one pushes the on-device reader
+/// at its saved page. Every build shows, opens and removes them; only Debug builds (the prototype, R1) add New draft
+/// and Import PDF. With nothing on the device a Release build shows no section at all.
+struct OnThisDeviceSection: View {
+    @EnvironmentObject private var store: ComicStore
+    @Environment(\.dynamicTypeSize) private var textSize
+    #if COMIC_STUDIO_PROTOTYPE
+    @Environment(PresentationStack.self) private var presentations
+    @State private var choosingPDF = false
+    @State private var importingPDF = false
+    #endif
+
+    var body: some View {
+        if showsSection {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(DSColor.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("myComics.onThisDevice")
+                #if COMIC_STUDIO_PROTOTYPE
+                prototypeActions
+                #endif
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 28) {
+                    ForEach(store.comics) { comic in
+                        NavigationLink(value: OnDeviceComicRoute(id: comic.id)) {
+                            ShelfCover(comic: comic, pdfURL: store.pdfURL(for: comic))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("localLibrary.comic.\(comic.id.uuidString)")
+                    }
+                }
+            }
+            .alert(title, isPresented: errorShown) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.errorMessage ?? "")
+            }
+            #if COMIC_STUDIO_PROTOTYPE
+            .fileImporter(isPresented: $choosingPDF, allowedContentTypes: [.pdf]) { result in importPDF(result) }
+            // The Files picker is presented from the tabs, where the shell would present a link's reader; a link that
+            // arrives meanwhile opens once the picker has closed.
+            .holdsLinks(while: choosingPDF, key: "myComics.importPDF")
+            #endif
+        }
+    }
+
+    /// Covers side by side, as many as fit; one to a row at the accessibility text sizes, so each cover and its title
+    /// stay readable (R97).
+    private var columns: [GridItem] {
+        textSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 145), spacing: 20)]
+    }
+
+    /// "On this iPhone", "On this iPad" or "On this Mac".
+    private var title: String {
+        #if targetEnvironment(macCatalyst)
+        return "On this Mac"
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad ? "On this iPad" : "On this iPhone"
+        #endif
+    }
+
+    private var showsSection: Bool {
+        #if COMIC_STUDIO_PROTOTYPE
+        return true
+        #else
+        return !store.comics.isEmpty
+        #endif
+    }
+
+    private var errorShown: Binding<Bool> {
+        Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })
+    }
+
+    #if COMIC_STUDIO_PROTOTYPE
+    private var prototypeActions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    newDraftButton
+                    importButton
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    newDraftButton
+                    importButton
+                }
+            }
+            if importingPDF {
+                ProgressView("Adding the PDF…")
+            }
+        }
+    }
+
+    private var newDraftButton: some View {
+        Button("New draft", systemImage: "square.and.pencil") {
+            presentations.present(OnDeviceEditorLayer(comic: store.newComic()))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .tint(DSColor.ink)
+        .accessibilityIdentifier("myComics.newDraft")
+    }
+
+    private var importButton: some View {
+        Button("Import PDF", systemImage: "square.and.arrow.down") { choosingPDF = true }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .tint(DSColor.ink)
+            .disabled(importingPDF)
+            .accessibilityIdentifier("myComics.importPDF")
+    }
+
+    private func importPDF(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            guard !importingPDF else { return }
+            importingPDF = true
+            Task {
+                _ = await store.importPDF(from: url)
+                importingPDF = false
+            }
+        case .failure(let error):
+            let nsError = error as NSError
+            if !(nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) {
+                store.errorMessage = error.localizedDescription
+            }
+        }
+    }
+    #endif
+}
+
+#if COMIC_STUDIO_PROTOTYPE
+/// A new on-device draft in the editor (Debug only), presented through the stack, so a link that arrives meanwhile
+/// waits instead of colliding with it (app-map bug 15) and never discards unsaved work. The editor asks before it
+/// discards changes from its own Close, so ⌘W and Escape leave it alone.
+struct OnDeviceEditorLayer: Presentable {
+    let comic: Comic
+
+    var style: PresentationStyle { UIDevice.current.userInterfaceIdiom == .phone ? .largeSheet : .cover }
+    var linkPolicy: PresentationLinkPolicy { .hold }
+    var closesOnCommand: Bool { false }
+
+    func makeContent() -> some View {
+        EditorView(comic: comic)
+    }
+}
+#endif

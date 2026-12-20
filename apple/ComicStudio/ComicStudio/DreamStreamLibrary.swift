@@ -10,6 +10,8 @@ struct DreamStreamLibrary: View {
     @ScaledMetric(relativeTo: .largeTitle) private var mastheadSize: CGFloat = 58
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var originals: [LibraryBook] = []
     @State private var members: [LibraryBook] = []
     @State private var nextOffset: Int?
@@ -32,14 +34,16 @@ struct DreamStreamLibrary: View {
         colorScheme == .dark ? Color(red: 0.99, green: 0.69, blue: 0.51) : Color(red: 0.59, green: 0.22, blue: 0.12)
     }
 
+    /// The Library is the root of the shell's Library stack, which owns the navigation stack and keeps its path.
     var body: some View {
-        NavigationStack {
-            GeometryReader { geometry in
-                let margin: CGFloat = geometry.size.width >= 650 ? 32 : 18
-                let width = max(0, min(960, geometry.size.width - 2 * margin))
+        GeometryReader { geometry in
+            let margin: CGFloat = geometry.size.width >= 650 ? 32 : 18
+            let width = max(0, min(960, geometry.size.width - 2 * margin))
+            ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         masthead
+                            .id(Self.top)
                         catalog(width: width)
                     }
                     .frame(width: width, alignment: .leading)
@@ -47,22 +51,30 @@ struct DreamStreamLibrary: View {
                     .frame(maxWidth: .infinity)
                 }
                 .refreshable { await refresh() }
-            }
-            .background(paper.ignoresSafeArea())
-            .foregroundStyle(ink)
-            .tint(accent)
-            .navigationTitle("Library")
-            .toolbar(.hidden, for: .navigationBar)
-            .task { await refresh() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { wasBackgrounded = true }
-                if phase == .active && wasBackgrounded {
-                    wasBackgrounded = false
-                    Task { await refresh() }
+                // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
+                .onChange(of: scrollToTopRequests) { _, _ in
+                    withAnimation(reduceMotion ? nil : .default) {
+                        proxy.scrollTo(Self.top, anchor: .top)
+                    }
                 }
             }
         }
+        .background(paper.ignoresSafeArea())
+        .foregroundStyle(ink)
+        .tint(accent)
+        .navigationTitle("Library")
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasBackgrounded = true }
+            if phase == .active && wasBackgrounded {
+                wasBackgrounded = false
+                Task { await refresh() }
+            }
+        }
     }
+
+    private static let top = "library.top"
 
     private var masthead: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -73,6 +85,7 @@ struct DreamStreamLibrary: View {
                 Text("DreamStream Comic Studio")
                     .font(.subheadline.weight(.bold))
                 Spacer(minLength: 4)
+                // ⌘⇧O is declared once, in AppCommands (R26).
                 Button(action: onPaste) {
                     Image(systemName: "link")
                         .font(.headline)
@@ -80,8 +93,9 @@ struct DreamStreamLibrary: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open shared link")
+                .accessibilityInputLabels(["Open shared link", "Open link", "Link"])
                 .accessibilityIdentifier("library.toolbar.openShared")
-                .keyboardShortcut("o", modifiers: [.command, .shift])
+                AccountAvatarButton()
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {

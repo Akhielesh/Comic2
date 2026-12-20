@@ -7,14 +7,9 @@ final class LibrarySmokeTests: XCTestCase {
     @MainActor
     func testScriptedLibraryShowsTheFeaturedOriginal() throws {
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let bundle = Bundle(for: LibrarySmokeTests.self)
-        let scenario = try XCTUnwrap(bundle.url(forResource: "LibraryOriginalsScenario", withExtension: "json"))
-        let app = XCUIApplication()
-        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = try String(contentsOf: scenario, encoding: .utf8)
-        app.launch()
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
 
-        let library = app.tabBars.buttons["Library"]
+        let library = app.tab("Library")
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         let feature = app.buttons["library.featured"]
