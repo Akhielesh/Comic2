@@ -40,7 +40,7 @@ final class BillingHostsTests: XCTestCase {
         XCTAssertFalse(billing("https://platform.openai.com/api-keys"))
         XCTAssertFalse(billing("https://console.x.ai/team"))
         XCTAssertFalse(billing("https://stripe.com/pricing"))
-        XCTAssertFalse(billing("https://docs.anthropic.com/en/docs/about-claude/models"))
+        XCTAssertFalse(billing("https://docs.anthropic.com/en/home"))
     }
 
     func testOtherHostsAndSchemesAreNotBilling() {
