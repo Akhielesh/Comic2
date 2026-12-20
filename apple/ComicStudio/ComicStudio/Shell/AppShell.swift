@@ -3,9 +3,8 @@ import SwiftUI
 /// R21, R27, EXPERIENCE § 2.1–2.2: the app's shell. Three tabs, Library, My comics and Search, built once from
 /// `AppSection`: on iOS 18 and later with `Tab` (sidebar-adaptable, Search in the system's search role), on iOS 17
 /// with `tabItem`. Each tab keeps its own navigation stack, kept in scene storage; tapping the shown tab pops it to its
-/// root, and tapping it again at the root scrolls to the top. On iOS 26 the tab bar minimises while the content
-/// scrolls down (R21 asks this of the Library; the Design wrapper has no per-tab setting yet, so the short My comics
-/// and Search screens share it). The shell presents the presentation stack's root layer, takes links from outside
+/// root, and tapping it again at the root scrolls to the top. On iOS 26 the tab bar minimises while the Library
+/// scrolls down, and only there (R21). The shell presents the presentation stack's root layer, takes links from outside
 /// (universal links, Handoff), and offers the keyboard commands that act on it.
 struct AppShell: View {
     /// This window's own stack: what one window presents never shows in another, and each window restores its own.
@@ -23,7 +22,7 @@ struct AppShell: View {
     var body: some View {
         let commands = commandActions
         tabs
-            .dsMinimizeTabBarOnScroll()
+            .dsMinimizeTabBarOnScroll(selection == .library)
             .presentsLayers(of: presentations, from: 0)
             .readerZoomNamespace(readerZoom)
             .environment(\.shellCommandActions, commands)
