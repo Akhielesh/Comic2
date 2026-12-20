@@ -140,7 +140,9 @@ extension XCTestCase {
 
     /// Runs the system accessibility audit on what `app` shows (M1 plan § 3.1, critique 11). Issues on controls the
     /// system draws, which the app cannot change, are skipped: the tab bar (also the floating tab bar on iOS 26) and
-    /// the search field `.searchable` draws. A caller may skip more, each with its reason at the call site.
+    /// the search field `.searchable` draws. So is the contrast of content the floating tab bar's glass is drawn over,
+    /// as content scrolls under it by design: there the audit measures the glass, not the app's colours. A caller may
+    /// skip more, each with its reason at the call site.
     @MainActor
     func auditAccessibility(
         of app: XCUIApplication,
@@ -152,6 +154,9 @@ extension XCTestCase {
             if let element = issue.element {
                 if element.elementType == .searchField { return true }
                 if !tabBarFrame.isNull && tabBarFrame.contains(element.frame) { return true }
+                if issue.auditType == .contrast && !tabBarFrame.isNull && tabBarFrame.intersects(element.frame) {
+                    return true
+                }
             }
             return skip(issue)
         }

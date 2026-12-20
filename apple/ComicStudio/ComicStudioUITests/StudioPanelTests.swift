@@ -86,7 +86,8 @@ final class StudioPanelTests: XCTestCase {
             closeSafariSheet(app)
             XCTAssertTrue(waitUntilGone(sheet, timeout: 10),
                           "\(link): Done must close the sheet. Accessibility tree:\n" + app.debugDescription)
-            XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "\(link): the page must stay where it was.")
+            XCTAssertTrue(app.webViews.staticTexts["Ready"].waitForExistence(timeout: 5),
+                          "\(link): the page must stay where it was.")
         }
     }
 
