@@ -35,7 +35,8 @@ public enum PresentationLinkPolicy: String, Sendable, CaseIterable {
 /// keeps the views; this keeps the rules, so they are tested without a simulator:
 ///
 /// - A gate always goes on top. While a gate is shown nothing else is presented over it, and links wait. A gate that
-///   arrives while a replacement waits waits with it, and the replacement's screen becomes the held link.
+///   arrives during a replacement is shown once the old root has gone, and the replacement's screen becomes the held
+///   link.
 /// - R33: a link waits (only the newest, in memory) while any shown layer holds links, or a modal shown outside the
 ///   stack is up, and is routed as soon as neither is true; otherwise every layer closes and the link's screen becomes
 ///   the root.
