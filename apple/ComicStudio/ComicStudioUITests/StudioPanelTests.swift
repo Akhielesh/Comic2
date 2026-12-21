@@ -123,7 +123,9 @@ final class StudioPanelTests: XCTestCase {
         }
         app.launch()
         app.openStudioWorkspace()
-        XCTAssertTrue(app.webViews.buttons["Show alert"].waitForExistence(timeout: 30),
+        // The page reads Ready once its script has given every button its answer; a tap before that does nothing,
+        // which a slow simulator showed as an alert that never came.
+        XCTAssertTrue(app.webViews.staticTexts["Ready"].waitForExistence(timeout: 30),
                       "The studio test page did not load. Accessibility tree:\n" + app.debugDescription)
         return app
     }
