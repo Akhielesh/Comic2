@@ -14,6 +14,12 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var clipTask: Task<Void, Never>?
     private var player: AVAudioPlayer?
     private var utterance: AVSpeechUtterance?
+    /// The audio session's calls wait for the audio hardware, so they run on this queue, in order, never on the main
+    /// thread (Apple advises against activating a session there): on a simulator with no audio device they took
+    /// seconds, and the reader stopped answering meanwhile.
+    private static let sessionQueue = DispatchQueue(label: "ai.dreamstreamstudio.comicstudio.narrator.session")
+    /// Which `play` a session activation answers; a later play or a stop leaves an earlier activation's answer unused.
+    private var playID = UUID()
 
     override init() {
         super.init()
@@ -22,24 +28,40 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
                                                name: AVAudioSession.interruptionNotification, object: audioSession)
     }
 
+    /// Reading starts at once (the button shows Stop reading); the first line plays once the session is active.
     func play(_ pageLines: [PublishedNarrationLine], loadAudio: @escaping @Sendable (URL) async throws -> Data) {
         stop()
-        lines = pageLines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }[...]
-        guard !lines.isEmpty else { return }
-        do {
-            try audioSession.setCategory(.playback, mode: .spokenAudio)
-            try audioSession.setActive(true)
-        } catch {
-            lines = []
-            playbackError = "Audio is unavailable. Try reading this page again."
-            return
-        }
+        let queued = pageLines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }[...]
+        guard !queued.isEmpty else { return }
+        lines = queued
         self.loadAudio = loadAudio
         isPlaying = true
-        playCurrentLine()
+        let id = UUID()
+        playID = id
+        Self.sessionQueue.async { [weak self] in
+            let session = AVAudioSession.sharedInstance()
+            let active: Bool
+            do {
+                try session.setCategory(.playback, mode: .spokenAudio)
+                try session.setActive(true)
+                active = true
+            } catch {
+                active = false
+            }
+            Task { @MainActor in
+                guard let self, self.playID == id, self.isPlaying else { return }
+                if active {
+                    self.playCurrentLine()
+                } else {
+                    self.stop()
+                    self.playbackError = "Audio is unavailable. Try reading this page again."
+                }
+            }
+        }
     }
 
     func stop() {
+        playID = UUID()
         clipTask?.cancel()
         clipTask = nil
         loadAudio = nil
@@ -51,7 +73,9 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         playbackError = nil
         if isPlaying {
             isPlaying = false
-            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+            Self.sessionQueue.async {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
         }
     }
 
