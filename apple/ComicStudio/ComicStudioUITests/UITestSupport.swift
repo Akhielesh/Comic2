@@ -1,0 +1,178 @@
+import UIKit
+import XCTest
+
+/// Helpers every UI test can use (M1 plan § 3.1): find a tab whether the system draws a tab bar or a sidebar, launch
+/// with a scripted network or a Debug launch route, accept a reader title from the navigation bar or `reader.title`,
+/// and run the accessibility audit with the reason for anything it skips. Each package adds its own helpers in
+/// `UITestSupport+<Area>.swift` rather than editing this file.
+enum UITestLaunch {
+    /// A scenario (COMIC_UI_TEST_SCENARIO) that answers every request with 404, so a test never reaches production.
+    static let offlineScenario = #"{"routes":[]}"#
+    /// The Debug launch route that opens a link at launch, as a universal link would (Shell/DebugLaunchRoute.swift).
+    static let openURLKey = "COMIC_UI_TEST_OPEN_URL"
+    /// The presentation demo's root layer kind (Shell/DebugLaunchRoute.swift).
+    static let presentationDemoKey = "COMIC_UI_TEST_PRESENTATION_DEMO"
+    /// The largest accessibility text size (AX5).
+    static let largestTextArguments = [
+        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+    ]
+}
+
+extension XCUIApplication {
+    /// The tab named `name`: a tab bar button on iPhone (iOS 17 to 26), or the sidebar's row when the tab bar shows as
+    /// a sidebar. Before the app has drawn either, the tab bar button, so `waitForExistence` waits for it.
+    @MainActor
+    func tab(_ name: String) -> XCUIElement {
+        let inTabBar = tabBars.buttons[name]
+        if inTabBar.exists { return inTabBar }
+        let inSidebar = collectionViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", name)).firstMatch
+        return inSidebar.exists ? inSidebar : inTabBar
+    }
+}
+
+extension XCTestCase {
+    /// Launches the app in portrait. The network is answered by `UITestLaunch.offlineScenario` unless `environment`
+    /// passes its own COMIC_UI_TEST_SCENARIO; any COMIC_UI_TEST_ key also makes the app skip restoring the stacks and
+    /// screens an earlier test left open.
+    @MainActor
+    func launchApp(environment: [String: String] = [:], arguments: [String] = []) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
+        for (key, value) in environment {
+            app.launchEnvironment[key] = value
+        }
+        app.launchArguments += arguments
+        app.launch()
+        return app
+    }
+
+    /// The scripted Library catalog (LibraryOriginalsScenario.json): four Studio Originals and no community comics.
+    func libraryScenario() throws -> String {
+        let bundle = Bundle(for: type(of: self))
+        let url = try XCTUnwrap(bundle.url(forResource: "LibraryOriginalsScenario", withExtension: "json"))
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Opens `link` in the reader at launch through the Debug launch route, with the publication, artwork and audio
+    /// the reader's simulator source answers with (COMIC_UI_TEST_PUBLICATION, _ARTWORK, _AUDIO).
+    @MainActor
+    func launchReader(link: String, publication: String, artwork: Data? = nil, audio: Data? = nil) -> XCUIApplication {
+        let image = artwork ?? UIGraphicsImageRenderer(size: CGSize(width: 96, height: 32)).pngData { draw in
+            UIColor.systemBlue.setFill()
+            draw.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
+        }
+        var environment = [
+            UITestLaunch.openURLKey: link,
+            "COMIC_UI_TEST_PUBLICATION": publication,
+            "COMIC_UI_TEST_ARTWORK": image.base64EncodedString()
+        ]
+        if let audio {
+            environment["COMIC_UI_TEST_AUDIO"] = audio.base64EncodedString()
+        }
+        return launchApp(environment: environment)
+    }
+
+    /// The bilingual (Hindi and English) fixture the package tests read, with the story-under page design; with a cast
+    /// recording, page 2's Hindi line has a recorded clip and page 1 is withheld from the narrator.
+    func bilingualStoryFixture(withCastRecording: Bool = false) throws -> String {
+        let bundle = Bundle(for: type(of: self))
+        let url = try XCTUnwrap(bundle.url(forResource: "bilingual-book", withExtension: "json"))
+        let data = try Data(contentsOf: url)
+        var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
+        document["pageDesign"] = ["id": "story_under", "paper": "kraft", "frames": "rough"]
+        if withCastRecording {
+            let path = "pub/K1234567890abcdefghijk/audio-0123456789ab.wav"
+            document["castAudio"] = ["editions": ["hi": ["ln_end": ["path": path, "ms": 8000]]]]
+            var urls = try XCTUnwrap(fixture["urls"] as? [String: String])
+            urls[path] = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/" + path
+            fixture["urls"] = urls
+
+            var pages = try XCTUnwrap(document["pages"] as? [[String: Any]])
+            let first = try XCTUnwrap(pages.firstIndex { $0["n"] as? Int == 1 })
+            pages[first]["render"] = ["withheld": "safety"]
+            document["pages"] = pages
+        }
+        fixture["doc"] = document
+        return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
+    }
+
+    /// Asserts the reader shows `title`: today in its navigation bar, and once the reader draws its own chrome, in the
+    /// `reader.title` element. Either passes.
+    @MainActor
+    func assertReaderTitle(_ title: String, in app: XCUIApplication, timeout: TimeInterval = 10,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        let inNavigationBar = app.navigationBars[title]
+        let ownTitle = app.descendants(matching: .any).matching(identifier: "reader.title")
+            .matching(NSPredicate(format: "label == %@", title)).firstMatch
+        let shown = NSPredicate { _, _ in inNavigationBar.exists || ownTitle.exists }
+        let expectation = XCTNSPredicateExpectation(predicate: shown, object: nil)
+        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
+        XCTAssertEqual(result, .completed, "The reader's title should be \(title).", file: file, line: line)
+    }
+
+    /// Waits until `element` has gone (a sheet or cover closed). Just after a sheet or cover moves, a busy CI
+    /// simulator can take seconds over one look at the screen, so the wait is long; it ends once the element goes.
+    @MainActor
+    func waitForDismissal(of element: XCUIElement, timeout: TimeInterval = 15,
+                          file: StaticString = #filePath, line: UInt = #line) {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: timeout), .completed,
+                       "\(element) should have gone.", file: file, line: line)
+    }
+
+    /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
+    /// element with no frame on the screen (a tab under the workspace's full-screen cover on iOS 27) cannot be tapped:
+    /// it is not asked whether it can, since XCUITest records that question as an error when there is no point to tap.
+    /// Like `waitForDismissal`, the wait is long for a busy CI simulator and ends as soon as the element gets there.
+    @MainActor
+    func waitUntil(_ element: XCUIElement, isHittable hittable: Bool, timeout: TimeInterval = 15) -> Bool {
+        let screen = XCUIApplication().frame
+        let state = NSPredicate { _, _ in
+            guard element.exists else { return !hittable }
+            let frame = element.frame
+            guard !frame.isEmpty, screen.intersects(frame) else { return !hittable }
+            return element.isHittable == hittable
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: state, object: nil)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    /// Runs the system accessibility audit on what `app` shows (M1 plan § 3.1, critique 11). Issues on controls the
+    /// system draws, which the app cannot change, are skipped: the tab bar (also the floating tab bar on iOS 26) and
+    /// the search field `.searchable` draws. So are the checks that read the screen's pixels (contrast, text detection,
+    /// clipped text) on content the floating tab bar's glass is drawn over, as content scrolls under it by design:
+    /// there the audit reads the glass, not the app's text. A caller may skip more, each with its reason at the call
+    /// site.
+    @MainActor
+    func auditAccessibility(
+        of app: XCUIApplication,
+        alsoSkipping skip: @escaping (XCUIAccessibilityAuditIssue) -> Bool = { _ in false }
+    ) throws {
+        let tabBar = app.tabBars.firstMatch
+        let tabBarFrame = tabBar.exists ? tabBar.frame : .null
+        // Where the tab bar's glass is drawn: on iOS 27 the tab bar element's own frame does not cover the floating
+        // glass around its buttons, so the buttons' frames, with the glass's margin, mark it too.
+        let glass = tabBar.exists
+            ? tabBar.buttons.allElementsBoundByIndex.map(\.frame).reduce(tabBarFrame) { $0.union($1) }
+                .insetBy(dx: -12, dy: -12)
+            : .null
+        try app.performAccessibilityAudit { issue in
+            if let element = issue.element {
+                if element.elementType == .searchField { return true }
+                if !tabBarFrame.isNull && tabBarFrame.contains(element.frame) { return true }
+                let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
+                    || issue.auditType == .textClipped
+                if readsPixels && !glass.isNull && glass.intersects(element.frame) { return true }
+            }
+            if skip(issue) { return true }
+            // Kept in the log, so a report that fails the run says where it was.
+            let place = issue.element.map { "type \($0.elementType.rawValue) '\($0.label)' at \($0.frame)" }
+                ?? "no element"
+            print("Audit issue: \(issue.compactDescription) on \(place); tab bar \(tabBarFrame), glass \(glass)")
+            return false
+        }
+    }
+}

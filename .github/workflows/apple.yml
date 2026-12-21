@@ -128,7 +128,16 @@ jobs:
           UI_SHARD: ${{ matrix.shard }}
           COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-iPhone-Screens
           COMIC_SIMULATOR_ARCHIVE: ${{ runner.temp }}/ComicStudio-Simulator.zip
+          COMIC_RESULTS_DIR: ${{ runner.temp }}/ComicStudio-Results
         run: ./scripts/check-apple.sh "${{ matrix.check }}"
+      - name: Save the test results of a failed check
+        if: failure() && !startsWith(matrix.check, 'live-preview')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: "ComicStudio-Results-${{ matrix.check }}${{ matrix.artifactSuffix }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
+          path: ${{ runner.temp }}/ComicStudio-Results/*.zip
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build and launch the live preview once
         if: startsWith(matrix.check, 'live-preview')
         run: |

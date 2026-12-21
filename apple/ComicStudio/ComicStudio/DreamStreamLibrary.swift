@@ -10,6 +10,8 @@ struct DreamStreamLibrary: View {
     @ScaledMetric(relativeTo: .largeTitle) private var mastheadSize: CGFloat = 58
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var originals: [LibraryBook] = []
     @State private var members: [LibraryBook] = []
     @State private var nextOffset: Int?
@@ -32,14 +34,16 @@ struct DreamStreamLibrary: View {
         colorScheme == .dark ? Color(red: 0.99, green: 0.69, blue: 0.51) : Color(red: 0.59, green: 0.22, blue: 0.12)
     }
 
+    /// The Library is the root of the shell's Library stack, which owns the navigation stack and keeps its path.
     var body: some View {
-        NavigationStack {
-            GeometryReader { geometry in
-                let margin: CGFloat = geometry.size.width >= 650 ? 32 : 18
-                let width = max(0, min(960, geometry.size.width - 2 * margin))
+        GeometryReader { geometry in
+            let margin: CGFloat = geometry.size.width >= 650 ? 32 : 18
+            let width = max(0, min(960, geometry.size.width - 2 * margin))
+            ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         masthead
+                            .id(Self.top)
                         catalog(width: width)
                     }
                     .frame(width: width, alignment: .leading)
@@ -47,41 +51,51 @@ struct DreamStreamLibrary: View {
                     .frame(maxWidth: .infinity)
                 }
                 .refreshable { await refresh() }
-            }
-            .background(paper.ignoresSafeArea())
-            .foregroundStyle(ink)
-            .tint(accent)
-            .navigationTitle("Library")
-            .toolbar(.hidden, for: .navigationBar)
-            .task { await refresh() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { wasBackgrounded = true }
-                if phase == .active && wasBackgrounded {
-                    wasBackgrounded = false
-                    Task { await refresh() }
+                // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
+                .onChange(of: scrollToTopRequests) { _, _ in
+                    withAnimation(reduceMotion ? nil : .default) {
+                        proxy.scrollTo(Self.top, anchor: .top)
+                    }
                 }
+            }
+        }
+        .background(paper.ignoresSafeArea())
+        .foregroundStyle(ink)
+        .tint(accent)
+        .navigationTitle("Library")
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasBackgrounded = true }
+            if phase == .active && wasBackgrounded {
+                wasBackgrounded = false
+                Task { await refresh() }
             }
         }
     }
 
+    private static let top = "library.top"
+
     private var masthead: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Image(systemName: "books.vertical.fill")
-                    .foregroundStyle(accent)
-                    .accessibilityHidden(true)
-                Text("DreamStream Comic Studio")
-                    .font(.subheadline.weight(.bold))
-                Spacer(minLength: 4)
-                Button(action: onPaste) {
-                    Image(systemName: "link")
-                        .font(.headline)
-                        .frame(width: 44, height: 44)
+            if typeSize.isAccessibilitySize {
+                // Beside two 44-point buttons the name had room for a few letters a line and broke inside its words;
+                // at the accessibility sizes it takes its own line under them.
+                HStack(spacing: 8) {
+                    brandMark
+                    Spacer(minLength: 4)
+                    openSharedButton
+                    AccountAvatarButton()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open shared link")
-                .accessibilityIdentifier("library.toolbar.openShared")
-                .keyboardShortcut("o", modifiers: [.command, .shift])
+                brandName
+            } else {
+                HStack(spacing: 8) {
+                    brandMark
+                    brandName
+                    Spacer(minLength: 4)
+                    openSharedButton
+                    AccountAvatarButton()
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -96,6 +110,33 @@ struct DreamStreamLibrary: View {
             }
             Rectangle().fill(ink).frame(height: 2).padding(.top, 7)
         }
+    }
+
+    private var brandMark: some View {
+        Image(systemName: "books.vertical.fill")
+            .foregroundStyle(accent)
+            .accessibilityHidden(true)
+    }
+
+    private var brandName: some View {
+        Text("DreamStream Comic Studio")
+            .font(.subheadline.weight(.bold))
+    }
+
+    private var openSharedButton: some View {
+        // ⌘⇧O is declared once, in AppCommands (R26).
+        Button(action: onPaste) {
+            // A plain button takes taps only where its label draws (here the glyph); the content shape makes the whole
+            // 44-point square the target, as the account button beside it does.
+            Image(systemName: "link")
+                .font(.headline)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open shared link")
+        .accessibilityInputLabels(["Open shared link", "Open link", "Link"])
+        .accessibilityIdentifier("library.toolbar.openShared")
     }
 
     private var libraryTitle: some View {
@@ -114,6 +155,8 @@ struct DreamStreamLibrary: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .overlay { RoundedRectangle(cornerRadius: 5).stroke(ink.opacity(0.42), lineWidth: 1) }
+                // The outline is only a stroke: without this, only the words and the icon would take a tap.
+                .contentShape(RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("library.create")
@@ -171,6 +214,7 @@ struct DreamStreamLibrary: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text(metadata(book)).font(.caption.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                 if !book.summary.isEmpty {
                     Text(book.summary)
                         .font(.subheadline)
@@ -217,6 +261,7 @@ struct DreamStreamLibrary: View {
                                 .font(.system(.headline, design: .serif, weight: .bold))
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(metadata(book)).font(.caption.weight(.semibold)).foregroundStyle(accent)
+                                .fixedSize(horizontal: false, vertical: true)
                             if !book.summary.isEmpty {
                                 Text(book.summary).font(.subheadline)
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)

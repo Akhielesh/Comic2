@@ -77,6 +77,14 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/comicstudio-build.XXXXXX")
 booted_by_script=""
 device=""
 cleanup() {
+  # CI keeps the UI test results of a failed job (screenshots of each failure included) when it names a folder.
+  if [[ -n "${COMIC_RESULTS_DIR:-}" ]]; then
+    mkdir -p "$COMIC_RESULTS_DIR"
+    for bundle in "$work"/*.xcresult; do
+      [[ -e "$bundle" ]] || continue
+      ditto -c -k --keepParent "$bundle" "$COMIC_RESULTS_DIR/$(basename "$bundle").zip" || true
+    done
+  fi
   if [[ -n "$booted_by_script" ]]; then
     xcrun simctl shutdown "$booted_by_script" || true
   fi
@@ -179,6 +187,13 @@ boot_simulator() {
     booted_by_script="$device"
   fi
   xcrun simctl bootstatus "$device" -b
+  # A simulator just booted can still be settling once it reports booted, and the first app launched then can time out
+  # acquiring its launch assertion before a test has run: launch and close a system app once first.
+  if [[ -n "$booted_by_script" ]]; then
+    xcrun simctl launch "$device" com.apple.Preferences >/dev/null 2>&1 || true
+    sleep 5
+    xcrun simctl terminate "$device" com.apple.Preferences >/dev/null 2>&1 || true
+  fi
 }
 
 shutdown_simulator() {
@@ -223,8 +238,9 @@ check_duo() {
 }
 
 # Release: the reattached project configuration, the Home Screen name, the launch colour, the export flag, the purpose
-# strings, no DEBUG and no prototype (R1), the signing switch (D4), the icon set name, the privacy manifest (R6), no UI
-# test seams in the binary (D6), and no third-party packages (R8). Debug keeps DEBUG and the prototype.
+# strings, no DEBUG and no prototype (R1) in the settings or the binary, the signing switch (D4), the icon set name, the
+# privacy manifest (R6), no UI test seams in the binary (D6), and no third-party packages (R8). Debug keeps DEBUG and
+# the prototype.
 check_release() {
   local app="$work/Build/Products/Release-iphoneos/ComicStudio.app" signing=unsigned check target configuration
   if grep -q XCRemoteSwiftPackageReference ComicStudio.xcodeproj/project.pbxproj || grep -q '\.package(' Package.swift; then
@@ -312,6 +328,17 @@ binary = (app / info.get("CFBundleExecutable", "ComicStudio")).read_bytes()
 for seam in (b"COMIC_UI_TEST_", b"ScriptedTransport"):
     if seam in binary:
         problems.append("the Release binary still holds the UI test seam %s (D6)" % seam.decode())
+# R1: creating, importing, editing and exporting comics on the device compile out of Release; opening and removing
+# what is already there stay. Swift can keep a literal of 15 UTF-8 bytes or fewer inside instructions instead of the
+# binary's strings, so only longer words can be relied on, one set for each path: the editor, Edit and My comics' New
+# draft (their accessibility identifiers), import (My comics' Import PDF identifier, its progress and its failure) and
+# export (its failure). "Import PDF" and "Export PDF" are 10 bytes, so they may never appear even when the code is
+# there; they are checked as extras only.
+for marker in ("localEditor.", "localReader.edit", "myComics.newDraft",
+               "myComics.importPDF", "Adding the PDF…", "Couldn’t import this PDF", "Couldn’t export PDF",
+               "Import PDF", "Export PDF"):
+    if marker.encode() in binary:
+        problems.append("the Release binary still holds the on-device prototype (%s, R1)" % marker)
 
 # R6: the manifest declares no tracking, the M1 collected types and exactly the two required-reason APIs the app
 # uses. Each collected type is for app functionality only, never tracking, and linked to the account as the privacy
@@ -361,8 +388,8 @@ if entitlements.get("com.apple.security.application-groups") != ["group.ai.dream
     problems.append("ComicStudio.entitlements has the wrong App Group")
 if problems:
     sys.exit("Release app: " + "; ".join(problems) + ".")
-print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, entitlements and test seams "
-      "checked.")
+print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, entitlements, test seams and "
+      "the on-device prototype checked.")
 PYTHON
 }
 

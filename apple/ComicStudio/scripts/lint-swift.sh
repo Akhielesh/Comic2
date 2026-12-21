@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Source rules the compilers cannot enforce for the Apple app (M1 plan D1, D3, D10, R6, R8, R102, D16):
-#   - Kit (ComicStudio/Kit) imports only Foundation, and FoundationNetworking behind #if canImport; its tests may also
+#   - Kit (ComicStudio/Kit) imports only Foundation, and FoundationNetworking and CoreGraphics behind #if canImport
+#     (Apple's CGRect, CGSize and CGPoint are Equatable only with CoreGraphics imported); its tests may also
 #     import XCTest and ComicKit. Kit never imports Published, ReaderInteraction, SwiftUI, UIKit, Combine or
 #     Synchronization, so it builds the same in the app, in Swift packages and on Linux.
 #   - Every file in ComicStudio/Published starts with the guarded `import ComicKit`.
@@ -23,7 +24,8 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 
-KIT_IMPORTS = {"Foundation", "FoundationNetworking"}
+KIT_IMPORTS = {"Foundation", "FoundationNetworking", "CoreGraphics"}
+GUARDED_IMPORTS = {"FoundationNetworking", "CoreGraphics"}
 KIT_TEST_IMPORTS = KIT_IMPORTS | {"XCTest", "ComicKit"}
 PUBLISHED_HEADER = ["#if canImport(ComicKit)", "import ComicKit", "#endif"]
 NO_LOGGING_DIRS = ("Kit", "Account", "Workspace")
@@ -146,10 +148,10 @@ def lint(root):
             module, line = match.group(1), line_of(text, match.start())
             if module not in allowed:
                 report(path, line, f"imports {module}; Kit code may import only {', '.join(sorted(allowed))}")
-            elif module == "FoundationNetworking":
+            elif module in GUARDED_IMPORTS:
                 previous = next((l.strip() for l in reversed(lines[:line - 1]) if l.strip()), "")
-                if previous != "#if canImport(FoundationNetworking)":
-                    report(path, line, "import FoundationNetworking only inside #if canImport(FoundationNetworking)")
+                if previous != f"#if canImport({module})":
+                    report(path, line, f"import {module} only inside #if canImport({module})")
 
     kit = app / "Kit"
     for path in sources:
@@ -221,6 +223,8 @@ BROKEN = [
     ({"ComicStudio/Kit/Core/Bad.swift": "@preconcurrency import Synchronization\n"}, "imports Synchronization"),
     ({"ComicStudio/Kit/Core/Bad.swift": "import Foundation\nimport FoundationNetworking\n"},
      "Bad.swift:2: import FoundationNetworking only inside"),
+    ({"ComicStudio/Kit/Core/Bad.swift": "import Foundation\nimport CoreGraphics\n"},
+     "Bad.swift:2: import CoreGraphics only inside"),
     ({"ComicStudio/Kit/Core/Bad.swift": "import struct PublishedComicContract.Thing\n"}, "imports PublishedComicContract"),
     ({"Tests/ComicKitTests/BadTests.swift": "import XCTest\nimport PublishedComicContract\n"},
      "BadTests.swift:2: imports PublishedComicContract"),
