@@ -69,7 +69,7 @@ jobs:
       run:
         working-directory: apple/ComicStudio
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Show selected Xcode and simulator SDK
@@ -132,7 +132,7 @@ jobs:
         run: ./scripts/check-apple.sh "${{ matrix.check }}"
       - name: Save the test results of a failed check
         if: failure() && !startsWith(matrix.check, 'live-preview')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: "ComicStudio-Results-${{ matrix.check }}${{ matrix.artifactSuffix }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
           path: ${{ runner.temp }}/ComicStudio-Results/*.zip
@@ -170,14 +170,14 @@ jobs:
         run: ./scripts/check-apple.sh iphone-26
       - name: Save the live preview's iPhone screen
         if: startsWith(matrix.check, 'live-preview')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ComicStudio-Launch-Screen${{ matrix.artifactSuffix }}
           path: ${{ runner.temp }}/DreamStream-launch.png
           if-no-files-found: error
       - name: Save tested simulator app
         if: matrix.check == 'iphone' || matrix.check == 'iphone-xcode16' || matrix.check == 'live-preview-26'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: "ComicStudio-Simulator${{ matrix.artifactSuffix }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
           path: ${{ runner.temp }}/ComicStudio-Simulator.zip
@@ -187,7 +187,7 @@ jobs:
         if: >-
           matrix.check == 'iphone' || matrix.check == 'iphone-xcode16' || matrix.check == 'iphone-ios17' ||
           matrix.check == 'live-preview-26'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: "ComicStudio-iPhone-Screens${{ matrix.artifactSuffix }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
           path: ${{ runner.temp }}/ComicStudio-iPhone-Screens/*.png
@@ -205,7 +205,7 @@ jobs:
       run:
         working-directory: apple/ComicStudio
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Show selected Xcode and simulator SDK
@@ -217,7 +217,7 @@ jobs:
           COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-Nightly-Screens
         run: ./scripts/check-apple.sh nightly
       - name: Save the live Library screenshot
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ComicStudio-Nightly-Screens
           path: ${{ runner.temp }}/ComicStudio-Nightly-Screens/*.png
