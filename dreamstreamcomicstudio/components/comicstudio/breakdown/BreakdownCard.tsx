@@ -223,7 +223,7 @@ const TEXT_BTN = cx('inline-flex items-center gap-1 rounded text-[12px] font-med
  */
 export const paidAmount: (cost: CostFormat, usd: number, byok: boolean) => string = noticePrice;
 
-/** "Fits (18 of 32 words)" · "Tight: 30 of 32 words" · "Too full: 29 words, fits about 11" (plan §6 exact copy). */
+/** "Fits (18 of 32 words)" · "Tight (30 of 32 words)" · "Too full (29 words, fits about 11)". */
 export const fitWords = (dot: FitDot, words: number, budget: number, unit: Pick<TextUnit, 'noun'>): string => {
   const u = unit as TextUnit;
   if (dot === 'overfull') return `Too full (${unitCount(words, u)}, fits about ${budget})`;
