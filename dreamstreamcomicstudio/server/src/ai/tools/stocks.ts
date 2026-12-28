@@ -21,6 +21,7 @@ import type {
 } from '../../../../apiTypes.js';
 import { fetchNews } from './news.js';
 import { alpacaEnabled, isAlpacaSymbol, getAlpacaQuote } from './alpaca.js';
+import { candleSetsOf, evenRange, roundCandle, thinRange } from '../../../../shared/priceHistory.js';
 import { TtlCache } from '../../lib/cache.js';
 import { assertProviderBudget, noteProviderCall } from '../../lib/providerUsage.js';
 import { EGRESS_COOKIE_HEADER, egressRequestHeaders, egressUrlFor } from '../../lib/egressProxy.js';
@@ -248,6 +249,30 @@ const yfChart = async (symbol: string, range: string, interval: string, signal?:
 
 const sliceTail = (pts: StockPoint[], n: number): StockPoint[] => (pts.length > n ? pts.slice(-n) : pts);
 
+/** Points per range on a quote, and on each line of a comparison (which draws 120). */
+export const QUOTE_POINTS = 160;
+const COMPARE_POINTS = 120;
+
+type RangePoints = Partial<Record<StockRange, StockPoint[]>>;
+
+/** The ranges of one symbol, from whichever windows came back. */
+const rangesFrom = (windows: { intraday?: YfChart; week?: YfChart; daily?: YfChart; max?: YfChart }, thin: (pts: StockPoint[]) => StockPoint[]): RangePoints | undefined => {
+  const { intraday, week, daily, max } = windows;
+  const ranges: RangePoints = {};
+  const dailyPts = daily?.points ?? [];
+  const put = (range: StockRange, pts: StockPoint[] | undefined) => {
+    if (pts && pts.length > 1) ranges[range] = thin(pts);
+  };
+  put('1D', intraday?.points);
+  put('5D', week && week.points.length > 5 ? week.points : sliceTail(dailyPts, 5));
+  put('1M', sliceTail(dailyPts, 22));
+  put('6M', sliceTail(dailyPts, 126));
+  put('1Y', sliceTail(dailyPts, 252));
+  put('5Y', dailyPts);
+  put('MAX', max?.points);
+  return Object.keys(ranges).length ? ranges : undefined;
+};
+
 // Best-effort fundamentals via Yahoo quoteSummary (needs a crumb + cookie). Any
 // failure (consent walls, missing crumb) silently yields no stats. Both the
 // cookie and crumb steps retry through the egress relay — without that, stats
@@ -363,15 +388,17 @@ const yfHeadlines = async (name: string, signal?: AbortSignal): Promise<NewsItem
 const getYahooQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<StockQuoteArtifact> => {
   const symbol = yahooSymbol(rawSymbol);
 
-  // Core windows: intraday (1D) for the live tick + meta, ~5y daily for the mid
-  // ranges + candles, monthly max for the long view. Parallel, best-effort each.
-  const [intradayR, dailyR, maxR] = await Promise.allSettled([
+  // Core windows: intraday (1D) for the live tick + meta, 15-minute bars for the five days,
+  // ~5y daily for the mid ranges + candles, monthly max for the long view. Parallel, best-effort each.
+  const [intradayR, weekR, dailyR, maxR] = await Promise.allSettled([
     yfChart(symbol, '1d', '2m', signal),
+    yfChart(symbol, '5d', '15m', signal),
     yfChart(symbol, '5y', '1d', signal),
     yfChart(symbol, 'max', '1mo', signal)
   ]);
 
   const intraday = intradayR.status === 'fulfilled' ? intradayR.value : undefined;
+  const week = weekR.status === 'fulfilled' ? weekR.value : undefined;
   const daily = dailyR.status === 'fulfilled' ? dailyR.value : undefined;
   const max = maxR.status === 'fulfilled' ? maxR.value : undefined;
   const primary = intraday || daily || max;
@@ -385,16 +412,7 @@ const getYahooQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<S
   const changePercent = prevClose ? (change / prevClose) * 100 : 0;
 
   const dailyPts = daily?.points ?? [];
-  const ranges: Partial<Record<StockRange, StockPoint[]>> = {};
-  if (intraday && intraday.points.length > 1) ranges['1D'] = intraday.points;
-  if (dailyPts.length > 1) {
-    ranges['5D'] = sliceTail(dailyPts, 5);
-    ranges['1M'] = sliceTail(dailyPts, 22);
-    ranges['6M'] = sliceTail(dailyPts, 126);
-    ranges['1Y'] = sliceTail(dailyPts, 252);
-    ranges['5Y'] = dailyPts;
-  }
-  if (max && max.points.length > 1) ranges['MAX'] = max.points;
+  const ranges = rangesFrom({ intraday, week, daily, max }, (pts) => thinRange(pts, QUOTE_POINTS));
 
   const stats: StockStats = {
     week52High: num(meta.fiftyTwoWeekHigh),
@@ -422,7 +440,7 @@ const getYahooQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<S
   const mergedStats: StockStats = { ...stats, ...(fundStats || {}) };
 
   // Candlesticks from the daily series (~60 most recent sessions).
-  const candles: StockCandle[] | undefined = daily && daily.candles.length > 1 ? daily.candles.slice(-60) : undefined;
+  const candles: StockCandle[] | undefined = daily && daily.candles.length > 1 ? daily.candles.slice(-60).map(roundCandle) : undefined;
 
   return {
     symbol,
@@ -439,9 +457,10 @@ const getYahooQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<S
     currency: typeof meta.currency === 'string' ? meta.currency : undefined,
     exchange,
     marketState,
-    series: dailyPts.length ? sliceTail(dailyPts, 30) : intraday?.points,
-    ranges: Object.keys(ranges).length ? ranges : undefined,
+    series: dailyPts.length ? evenRange(sliceTail(dailyPts, 30), 30) : intraday && thinRange(intraday.points, QUOTE_POINTS),
+    ranges,
     candles,
+    candleSets: daily && candleSetsOf(daily.candles),
     stats: Object.values(mergedStats).some((v) => v !== undefined) ? mergedStats : undefined,
     headlines: headlines.status === 'fulfilled' ? headlines.value : undefined,
     related: related.status === 'fulfilled' ? related.value : undefined
@@ -578,17 +597,8 @@ const getStockRangesUncached = async (trimmed: string, signal?: AbortSignal): Pr
     if (!primary) throw new Error('Yahoo chart unavailable');
     const meta = primary.meta;
     const last = num(meta.regularMarketPrice) ?? daily?.points.at(-1)?.close ?? intraday?.points.at(-1)?.close;
-    const dailyPts = daily?.points ?? [];
-    const ranges: Partial<Record<StockRange, StockPoint[]>> = {};
-    if (intraday && intraday.points.length > 1) ranges['1D'] = intraday.points;
-    if (dailyPts.length > 1) {
-      ranges['5D'] = sliceTail(dailyPts, 5);
-      ranges['1M'] = sliceTail(dailyPts, 22);
-      ranges['6M'] = sliceTail(dailyPts, 126);
-      ranges['1Y'] = sliceTail(dailyPts, 252);
-      ranges['5Y'] = dailyPts;
-    }
-    if (max && max.points.length > 1) ranges['MAX'] = max.points;
+    // Daily closes only (no 15-minute window), and every line keeps the same days.
+    const ranges = rangesFrom({ intraday, daily, max }, (pts) => evenRange(pts, COMPARE_POINTS));
     const name =
       friendly ||
       (typeof meta.shortName === 'string' && meta.shortName) ||
@@ -599,7 +609,7 @@ const getStockRangesUncached = async (trimmed: string, signal?: AbortSignal): Pr
       name,
       currency: typeof meta.currency === 'string' ? meta.currency : undefined,
       last,
-      ranges: Object.keys(ranges).length ? ranges : undefined
+      ranges
     };
   } catch {
     // Stooq fallback: a basic quote with ~30 daily closes as `series`.
