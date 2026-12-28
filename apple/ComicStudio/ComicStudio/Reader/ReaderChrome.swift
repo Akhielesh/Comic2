@@ -260,13 +260,17 @@ struct ReaderThumbnail: View {
 /// The navigation bar's More menu.
 struct ReaderMoreMenu: View {
     let pageURL: URL
+    /// The comic's, when it can be kept offline.
+    let offlineSlug: String?
     let safety: ComicSafety
     let openSettings: () -> Void
     let openWeb: () -> Void
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
 
     var body: some View {
         Menu {
             ShareLink(item: pageURL) { Label("Share this page", systemImage: "square.and.arrow.up") }
+            if let offlineSlug { KeepOfflineMenuItem(slug: offlineSlug, ask: offlineAsk) }
             Button("Reader settings", systemImage: "textformat.size", action: openSettings)
             Button("Open in browser", systemImage: "safari", action: openWeb)
             Divider()
@@ -274,7 +278,7 @@ struct ReaderMoreMenu: View {
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
-        .accessibilityHint("Share, settings and more.")
+        .accessibilityHint("Share, keep offline, settings and more.")
         .accessibilityInputLabels(["More", "Reader options"])
         .accessibilityIdentifier("reader.more")
     }

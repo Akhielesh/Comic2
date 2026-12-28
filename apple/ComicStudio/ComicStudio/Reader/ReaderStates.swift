@@ -59,7 +59,7 @@ struct ReaderErrorState: View {
                 Label(error == .inactive ? "Comic unavailable" : "Couldn’t open comic", systemImage: "book.closed")
             }
         } description: {
-            Text(waitsForConnection ? "The comic opens by itself once you’re back online."
+            Text(waitsForConnection ? "This comic isn’t saved for offline reading. It opens by itself once you’re back online."
                  : error.localizedDescription)
         } actions: {
             if error != .inactive, let link {

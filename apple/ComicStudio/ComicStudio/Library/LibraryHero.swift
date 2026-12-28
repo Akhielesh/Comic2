@@ -7,6 +7,7 @@ struct LibraryHero: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
 
     private var place: String { "hero/" + comic.id }
@@ -28,7 +29,8 @@ struct LibraryHero: View {
     }
 
     private var actions: LibraryComicActions {
-        LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations)
+        LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
+                            offlineAsk: offlineAsk)
     }
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
@@ -117,6 +119,7 @@ struct LibraryHero: View {
         .buttonStyle(.plain)
         .accessibilityLabel("About \(comic.title)")
         .accessibilityHint("Shows the comic’s page.")
+        .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
         .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
         .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
         .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }

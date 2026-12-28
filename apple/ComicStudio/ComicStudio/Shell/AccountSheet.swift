@@ -115,10 +115,17 @@ struct AccountSheet: View {
 
     // MARK: Pages
 
-    /// The comics the person reads. Downloads and then Hidden comics belong under Reading, each once its page is here.
+    /// The comics the person reads: their places, the copies kept here and the ones they hid.
     private var comics: some View {
-        Section {
+        let hidden = HiddenComicsStore.shared.list.entries.count
+        return Section {
             AccountPageRow(title: "Reading", id: "account.reading") { AccountReadingPage() }
+            AccountPageRow(title: "Downloads", value: OfflineLibrary.shared.summary, id: "account.downloads") {
+                DownloadsPage()
+            }
+            AccountPageRow(title: "Hidden comics", value: hidden > 0 ? String(hidden) : nil, id: "account.hidden") {
+                HiddenComicsPage()
+            }
         }
     }
 
@@ -144,6 +151,8 @@ struct AccountSheet: View {
                 .confirmationDialog("Sign out?", isPresented: $asksToSignOut, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive) { signOut() }
                     Button("Cancel", role: .cancel) {}
+                } message: {
+                    if let note = OfflineLibrary.shared.signOutNote { Text(note) }
                 }
         }
         if session.canDeleteAccount {

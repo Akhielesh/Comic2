@@ -187,7 +187,7 @@ private struct ReaderPageArt: View {
         } else if let problem = image.problem {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
-                           message: problem == .offline ? "It shows by itself once you’re back online." : nil,
+                           message: problem == .offline ? "This page isn’t saved for offline reading. It shows by itself once you’re back online." : nil,
                            page: page) {
                 Button("Try again") { if let url = page.imageURL { actions.retry(url) } }
                     .accessibilityIdentifier("reader.page.retry")

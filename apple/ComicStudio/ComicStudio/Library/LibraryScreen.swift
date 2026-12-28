@@ -96,6 +96,7 @@ private struct LibraryScreenSupport: ViewModifier {
         content
             .environment(screen)
             .environment(\.openLibraryComic, open)
+            .keepsOffline()
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
                     if let notice = screen.notice {
@@ -172,6 +173,7 @@ struct LibraryComicActions {
     let screen: LibraryScreen
     let open: OpenLibraryComic
     let presentations: PresentationStack
+    let offlineAsk: OfflineAsk?
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
@@ -179,6 +181,8 @@ struct LibraryComicActions {
         guard let savedPage else { return "Read" }
         return "Continue from page \(savedPage)"
     }
+
+    var keepOffline: KeepOfflineAction { KeepOfflineAction(slug: comic.id, ask: offlineAsk) }
 
     var safety: ComicSafety {
         ComicSafety(slug: comic.id, canHide: true,
@@ -200,6 +204,7 @@ struct LibraryComicActions {
                 Label("Start from the beginning", systemImage: "arrow.counterclockwise")
             }
         }
+        KeepOfflineMenuItem(slug: comic.id, ask: offlineAsk)
         LibraryShareLink(comic: comic)
         Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
         Divider()
@@ -216,6 +221,7 @@ struct LibraryComicLink<Content: View>: View {
     @ViewBuilder let label: () -> Content
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
 
     var body: some View {
@@ -226,6 +232,7 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityHint(hint)
             .accessibilityIdentifier("library.comic." + comic.id)
             .accessibilityAction(named: actions.readTitle) { actions.read() }
+            .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
             .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
             .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
             .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
@@ -243,7 +250,8 @@ struct LibraryComicLink<Content: View>: View {
     private var hint: String { continuesReading ? "Opens the reader." : "Shows the comic’s page." }
 
     private var actions: LibraryComicActions {
-        LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations)
+        LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
+                            offlineAsk: offlineAsk)
     }
 }
 

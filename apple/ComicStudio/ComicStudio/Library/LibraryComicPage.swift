@@ -7,6 +7,8 @@ struct LibraryComicPage: View {
     let filter: LibraryFilter
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
+    @Environment(PresentationStack.self) private var presentations
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
     @State private var problem: PublishedComicError?
     @State private var attempt = 0
@@ -59,6 +61,9 @@ struct LibraryComicPage: View {
             ToolbarItem(placement: .principal) {
                 Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
             }
+            ToolbarItem(placement: .primaryAction) {
+                if let comic { more(comic) }
+            }
         }
         .task(id: attempt) { await loadDetails() }
     }
@@ -75,6 +80,17 @@ struct LibraryComicPage: View {
             problem = error as? PublishedComicError ?? .temporarilyUnavailable
             if problem == .inactive || problem == .denied { store.forgetPlace(in: id) }
         }
+    }
+
+    private func more(_ comic: LibraryComic) -> some View {
+        Menu {
+            ComicSafetyItems(safety: LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
+                                                         presentations: presentations, offlineAsk: offlineAsk).safety)
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .accessibilityHint("Report or hide this comic.")
+        .accessibilityIdentifier("comic.more")
     }
 
     // MARK: The page
@@ -97,7 +113,7 @@ struct LibraryComicPage: View {
             VStack(alignment: .leading, spacing: 20) {
                 heading(comic)
                 if problem == .inactive {
-                    Text("This comic link is no longer active.")
+                    Text("This comic is no longer available.")
                         .font(.headline)
                         .foregroundStyle(DSColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -143,6 +159,7 @@ struct LibraryComicPage: View {
                 HStack(spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
                 VStack(alignment: .leading, spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
             }
+            KeepOfflineControl(comic: comic)
         }
     }
 
@@ -240,7 +257,7 @@ struct LibraryComicPage: View {
 
     private func unavailable(_ problem: PublishedComicError) -> some View {
         ContentUnavailableView {
-            Label(problem == .inactive ? "This comic link is no longer active." : "This comic couldn’t load.",
+            Label(problem == .inactive ? "This comic is no longer available." : "This comic couldn’t load.",
                   systemImage: "book.closed")
         } actions: {
             if problem != .inactive {

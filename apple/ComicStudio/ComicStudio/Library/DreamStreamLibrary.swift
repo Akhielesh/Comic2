@@ -151,6 +151,12 @@ struct DreamStreamLibrary: View {
                 Button { filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
                     .buttonStyle(.plain)
             }
+        } else if store.hidesEverything {
+            ContentUnavailableView {
+                Label("Every comic here is hidden.", systemImage: "eye.slash")
+            } description: {
+                Text("To bring them back, open Account, then Hidden comics.")
+            }
         } else {
             ContentUnavailableView("No published comics yet", systemImage: "books.vertical")
         }

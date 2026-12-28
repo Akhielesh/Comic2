@@ -230,6 +230,13 @@ final class LibraryStore {
         noteReading()
     }
 
+    /// Clear reading history (Account, Reading): every place on this device, the hidden comics' too, and the cards kept
+    /// with them.
+    func forgetReading() {
+        ReadingHistory().clear()
+        keep(ReadingLog())
+    }
+
     func opened(_ comic: LibraryComic) {
         var next = readingLog
         next.opened(comic, now: Date())

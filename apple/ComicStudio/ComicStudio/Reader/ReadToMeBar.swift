@@ -135,6 +135,7 @@ private struct ReadToMeLifecycle: ViewModifier {
             }
             .onChange(of: skipsSoundEffects) { narrator.follow(context.reading) }
             .onChange(of: context.isReading) { narrator.cover(!context.isReading) }
+            .readToMeOnRequest(context, narrator: narrator)
             .onDisappear { narrator.stop() }
             .alert(narrator.problem?.title ?? "", isPresented: Binding(
                 get: { narrator.problem != nil },

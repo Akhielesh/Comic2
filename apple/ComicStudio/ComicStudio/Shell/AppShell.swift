@@ -29,6 +29,7 @@ struct AppShell: View {
             .environment(\.shellCommandActions, commands)
             .focusedSceneValue(\.shellCommands, commands)
             .task {
+                OfflineLibrary.shared.start()
                 restoreOnce()
                 // Somebody signed in is likely to open the Studio: its web view is made once the first screen has settled.
                 guard AccountSession.shared.phase == .signedIn, (try? await Task.sleep(for: .seconds(2))) != nil else { return }

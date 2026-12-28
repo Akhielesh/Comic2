@@ -66,20 +66,3 @@ struct AccountReadingPage: View {
         UIAccessibility.post(notification: .announcement, argument: "Reading history cleared")
     }
 }
-
-/// Forgets every comic read on this device. `LibraryStore` answers with a method of its own where it has one, which also
-/// drops the cards it holds in memory; without it they go when the app next starts.
-@MainActor
-protocol ReadingHistoryKeeping: AnyObject {
-    func forgetReading()
-}
-
-extension ReadingHistoryKeeping where Self == LibraryStore {
-    func forgetReading() {
-        ReadingHistory().clear()
-        self.noteReading()
-        LibraryFiles().write(ReadingLog(), as: .reading)
-    }
-}
-
-extension LibraryStore: ReadingHistoryKeeping {}

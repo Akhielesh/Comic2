@@ -89,6 +89,7 @@ struct ReaderScreen: View {
         .persistentSystemOverlays(showsChrome ? .automatic : .hidden)
         .sheet(item: browserPage(.original)) { page in originalLayout(page) }
         .safariSheet(item: browserPage(.browser), url: \.url)
+        .keepsOffline()
         .onAppear { images.resume() }
         .onDisappear { images.pause() }
         .task { connection.start() }
@@ -98,8 +99,18 @@ struct ReaderScreen: View {
             await load(activeLookup)
         }
         .onChange(of: connection.kind) { old, new in
+            guard old == .offline, new != .offline else { return }
+            switch phase {
             // Back online: a comic that could not open for want of a connection opens by itself.
-            if old == .offline, new != .offline, case .failed(.temporarilyUnavailable) = phase { reload() }
+            case .failed(.temporarilyUnavailable): reload()
+            // One that was read from its copy is checked, so a comic that is gone does not stay open.
+            case .ready: retryRefresh()
+            default: break
+            }
+        }
+        .onChange(of: OfflineLibrary.shared.withdrawal) { _, gone in
+            // The answer came after the copy had been opened.
+            if let gone, let link = lookup?.link, gone.slug == link.slug { fail(.inactive, link: link) }
         }
     }
 
@@ -238,7 +249,8 @@ struct ReaderScreen: View {
         phase = .ready(book)
         guard !hasChosenInitialLayout else { return }
         hasChosenInitialLayout = true
-        if let page, !page.isWithheld, page.needsWebRenderer, browser == nil {
+        if let page, !page.isWithheld, page.needsWebRenderer, browser == nil, connection.kind != .offline,
+           OfflineLibrary.shared.connection != .none {
             browser = BrowserPage(url: book.webURL(page: page.number, language: language), mode: .original)
         }
     }
@@ -400,7 +412,8 @@ struct ReaderScreen: View {
                     choose(edition: code, in: book, link: link)
                 }
             }
-            ReaderMoreMenu(pageURL: pageURL, safety: safety(for: book, link: link),
+            ReaderMoreMenu(pageURL: pageURL, offlineSlug: offlineSlug(of: book, link: link),
+                           safety: safety(for: book, link: link),
                            openSettings: { overPages { showsSettings = true } },
                            openWeb: { openBrowser(pageURL) })
         }
@@ -422,6 +435,11 @@ struct ReaderScreen: View {
                                }
                                HiddenComicNotice.announce(comic)
                            })
+    }
+
+    /// Only a comic in the Library can be kept offline.
+    private func offlineSlug(of book: PublishedBook, link: PublishedComicLink) -> String? {
+        link.isEmbed || book.isUnlisted || book.preview.rating == nil ? nil : link.slug
     }
 
     private var roomScheme: ColorScheme { room.colorScheme(following: systemScheme) }
