@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, DEFAULT_BOOK, DEFAULT_READER, type Card, type ComicDoc, type Msg } from './doc';
+import { pageStamp } from './structure/stamp';
 import { makeSampleDoc } from '../../components/comicstudio/conversation/testing/fixtures';
 import { costFormat } from '../../components/comicstudio/conversation/cost';
 import {
@@ -61,6 +62,8 @@ const workSteps = [{ id: 'pages', kind: 'pages' as const, label: 'Draw 2 pages',
 const workPlanCard: Card = { type: 'work_plan', id: 'k_wp', planId: 'wp1', kind: 'run', steps: workSteps };
 const workPlan = (status: 'proposed' | 'running' | 'paused' | 'done' | 'declined') => ({ id: 'wp1', kind: 'run' as const, status, steps: workSteps, createdAt: 1 });
 const openGate = { id: 'g1', action: { type: 'render_pages' as const }, title: 'Draw 2 pages', summary: '2 pages', estimateUsd: 0.12, imageCount: 2, model: 'Nano Banana', createdAt: 1, status: 'open' as const, reason: 'first_render' as const };
+
+const pageView = { id: p1.id, n: 1, pictures: [{ id: 'pn_view', tag: '1', box: [0, 0, 1, 1] as [number, number, number, number] }] };
 
 interface KindCase {
   type: Card['type'];
@@ -159,6 +162,26 @@ const KINDS: KindCase[] = [
   {
     type: 'layout_change',
     card: { type: 'layout_change', id: 'k_lay', changes: [{ pageId: p1.id, n: 1, before: { layout: 'One full-page splash panel (panel 1).', sizes: ['splash'] }, after: { layout: 'One full-page splash panel (panel 1).', sizes: ['splash'] } }] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  // Structure by conversation: a change that is made settles with the next turn; a proposal on a drawn page waits for its
+  // answer while its pages are as it shows them.
+  {
+    type: 'structure_change',
+    card: { type: 'structure_change', id: 'k_str', state: 'staged', words: 'Swap panels 1 and 2 on page 1', before: [], after: [pageView], stamps: { [p1.id]: pageStamp(p1) }, edits: [{ do: 'swap_panels', pageId: p1.id, a: 'a', b: 'b' }] },
+    fresh: 'live',
+    tap: { doc: { settings: { ...base.settings, notes: { snoozed: { 'structure:k_str': 'not_now' } } } }, expect: { state: 'settled', outcome: 'passed' } }
+  },
+  {
+    type: 'variations',
+    card: { type: 'variations', id: 'k_var', pageId: p1.id, n: 1, before: pageView, takes: [{ id: 't1', name: 'Big reveal', why: 'one big picture', view: pageView, edits: [{ do: 'set_layout', pageId: p1.id, layout: 'classic-trio' }] }] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  {
+    type: 'ideas',
+    card: { type: 'ideas', id: 'k_idea', ideas: [{ id: `open_ending:${p1.id}`, title: 'Give the story one last beat', why: 'It stops mid-scene.', stamps: { [p1.id]: pageStamp(p1) }, say: 'Give the story a last beat.' }] },
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },

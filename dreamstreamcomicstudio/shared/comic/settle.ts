@@ -32,6 +32,8 @@ import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarge
 import { getRender, PAGE_DESIGN_IDS } from './doc.js';
 import { designEntry } from './composition/designs.js';
 import type { DocOp } from './ops.js';
+import { stampsHold } from './structure/stamp.js';
+import { structureNoteKey } from './structure/card.js';
 import { editionProgress } from './i18n.js';
 import { languageSpec } from './languages.js';
 import { languageName } from '../appLanguage.js';
@@ -262,6 +264,10 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
       return `versions:${targetKey(card.target)}`;
     case 'translation':
       return `translation:${(Array.isArray(card.languages) ? card.languages.filter((l) => typeof l === 'string') : []).slice().sort().join(',')}`;
+    case 'structure_change':
+      return card.state === 'staged' ? 'structure_change' : null;
+    case 'variations':
+      return `variations:${str(card.pageId)}`;
     case 'history':
       return `history:${str((card as { view?: unknown }).view)}`;
     case 'options':
@@ -324,6 +330,9 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
   look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
+  structure_change: { kind: 'status', settles: 'moved past (its Undo stays on the card and on the receipt)', staysLive: 'while it is the newest proposal and its pages are as it shows them' },
+  variations: { kind: 'view', settles: 'a newer card for the same page, or moved past' },
+  ideas: { kind: 'status', settles: 'moved past (Not now keeps an idea away until its pages change)' },
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
   release_look: { kind: 'status', settles: 'moved past (its Undo stays while the comic still has the look it made; its line names the look)' },
   next_issue: { kind: 'status', settles: 'moved past (its one free tap starts the next issue or makes the series; its line says which)' },
@@ -601,6 +610,14 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       if (mine && pilot.verdict === 'miss' && latest) return OPEN;
       return view();
     }
+    case 'structure_change':
+      // A proposal waits for its answer while the pages are still the ones it shows.
+      if (card.state === 'staged' && doc.settings?.notes?.snoozed?.[structureNoteKey(card.id)]) return settled('passed');
+      if (card.state === 'staged' && latest && stampsHold(doc, card.stamps)) return LIVE;
+      return passed ? settled('passed') : LIVE;
+    case 'variations':
+      return view();
+    case 'ideas':
     case 'notice':
     case 'research':
     case 'credit':
@@ -1246,6 +1263,17 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       const words = releaseLookWords(normalizeReleaseLook(card.after));
       return { text: words ? `New release look · ${clip(words, 160)}` : 'Release look', tone: 'plain' };
     }
+    case 'structure_change': {
+      const link = BOARD_LINK;
+      if (card.state === 'done') return { text: clip(str(card.words), 200) || 'Pages changed', tone: 'plain', link };
+      const answer = doc.settings?.notes?.snoozed?.[structureNoteKey(card.id)];
+      const words = clip(str(card.words), 180) || 'a change to the pages';
+      return { text: `${answer === 'approved' ? 'Approved' : answer === 'not_now' ? 'Not now' : 'Proposed'} · ${words}`, tone: answer === 'approved' ? 'plain' : 'quiet', link };
+    }
+    case 'variations':
+      return { text: `${plural(card.takes.length, 'version')} of page ${card.n}`, tone: 'plain', link: BOARD_LINK };
+    case 'ideas':
+      return { text: card.ideas.length === 1 ? `Idea · ${clip(str(card.ideas[0]?.title), 180)}` : `${card.ideas.length} ideas for the pages`, tone: 'quiet' };
     case 'layout_change': {
       // The pages it laid out (numbers only; the layouts are on the board), or the book's family when it changed.
       const ns = (Array.isArray(card.changes) ? card.changes : []).map((c) => c?.n).filter((n): n is number => typeof n === 'number');

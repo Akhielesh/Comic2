@@ -11,15 +11,18 @@
 // Numbers in an edit are the book as it is now, before any of the edits (they are read into ids first), so "swap 1 and 2,
 // then delete page 4" means what the person sees.
 
-import type { Balloon, Box, ComicDoc, Line, Page, Panel, PanelSize, ShotType } from '../doc.js';
+import type { Balloon, Box, ComicDoc, CompositionParams, LayoutBeat, Line, Page, PageComposition, Panel, PanelSize, ShotType } from '../doc.js';
 import { artModeOf, newId as makeId, resolveCharacter } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { applyOp, type DocOp } from '../ops.js';
 import { chooseCompositions, isDrawingNow } from '../composition/choose.js';
-import { compositionById } from '../composition/catalog.js';
-import { solvedFor } from '../composition/ops.js';
+import { compositionById, drawableFor } from '../composition/catalog.js';
+import { plannedCellsFor, solvedFor } from '../composition/ops.js';
+import { compositionName } from '../composition/why.js';
+import { suitsBook } from '../composition/choose.js';
 import { drawnLayoutBoxes, panelBoxesFor, synthesizeLayout } from '../pageGeometry.js';
-import { hashString } from '../hash.js';
+
+export { pageStamp } from './stamp.js';
 
 /** One change, as the person says it: page and panel numbers as the book is now. */
 export type StructureEdit =
@@ -48,8 +51,11 @@ export type PlacedEdit =
   | { do: 'split_page'; pageId: string; panelId: string }
   | { do: 'join_pages'; pageId: string; withId: string }
   | { do: 'make_splash'; pageId: string; panelId: string; rest: 'new_page' | 'merge' }
-  | { do: 'insert_splash'; afterId: string | null; action: string; castIds: string[] };
+  | { do: 'insert_splash'; afterId: string | null; action: string; castIds: string[] }
+  /** Another layout for the page as it is after the other edits (set_page_layout, a picked version, an idea). */
+  | { do: 'set_layout'; pageId: string; layout: string; params?: CompositionParams; beat?: LayoutBeat; by?: 'person' };
 
+/** The kinds the Director's edit_structure takes (a layout goes through set_page_layout). */
 export const STRUCTURE_EDIT_KINDS = [
   'swap_panels', 'move_panel', 'add_panel', 'remove_panel', 'merge_panels', 'split_panel', 'split_page', 'join_pages', 'make_splash', 'insert_splash'
 ] as const;
@@ -73,6 +79,8 @@ export interface StructurePlan {
   draw: string[];
   /** A panel after the change → the panels it was before (none: it is new). */
   from: Record<string, string[]>;
+  /** The panels the person asked to move, by their id after the change. */
+  moved: string[];
   /** "Swapped panels 1 and 2 on page 3." */
   note: string;
   /** "Swap panels 1 and 2 on page 3" (a proposal's words). */
@@ -115,18 +123,6 @@ const clip = (s: string, max: number): string => {
 };
 const drawn = (page: Page | undefined): boolean => !!page?.render?.asset?.path;
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-
-/** What a page holds, as a short stamp: a change's Undo and a staged proposal are offered only while it still matches. */
-export const pageStamp = (page: Page | undefined): string =>
-  page
-    ? hashString(
-        JSON.stringify([
-          page.layout,
-          page.render?.asset?.path ?? '',
-          page.panels.map((p) => [p.id, p.size, p.shot, p.action, p.castIds, p.lines.map((l) => [l.id, l.kind, l.speakerId ?? '', l.text])])
-        ])
-      ).slice(0, 12)
-    : '';
 
 // ── Numbers to ids ───────────────────────────────────────────────────────────
 
@@ -256,6 +252,9 @@ interface Work {
   fresh: Set<string>;
   touched: Set<string>;
   from: Map<string, string[]>;
+  moved: Set<string>;
+  /** Layouts the person asked for by name. */
+  layouts: Map<string, Extract<PlacedEdit, { do: 'set_layout' }>>;
   /** A line's id before → its id now, when it had to be copied (its page went to Trash whole). */
   renamed: Map<string, string>;
   /** Lines the person asked to delete. */
@@ -332,6 +331,7 @@ const carryPanels = (w: Work, fromId: string, panelIds: readonly string[], toId:
       { op: 'panel_add', pageId: toId, panel: unframed(panel), index: at === undefined ? target.panels.length : at + i }
     ]);
     run(w, [...words, ...balloonOps(w.doc.pages.find((p) => p.id === toId)!, balloons, ids)]);
+    w.moved.add(id);
   });
   touch(w, fromId, toId);
 };
@@ -350,6 +350,7 @@ const foldPage = (w: Work, fromId: string, toId: string, at: number | undefined,
     run(w, [{ op: 'panel_add', pageId: toId, panel: { ...unframed(panel), id: panelId, lines }, index: at === undefined ? target.panels.length : at + i }]);
     run(w, [...translationOps(w.doc, ids), ...balloonOps(w.doc.pages.find((p) => p.id === toId)!, source.balloons, ids)]);
     w.from.set(panelId, origin(w, panel.id));
+    w.moved.add(panelId);
     for (const [a, b] of ids) w.renamed.set(a, b);
   });
   touch(w, fromId, toId);
@@ -407,6 +408,7 @@ const applyEdit = (w: Work, e: PlacedEdit, opts: StructureOptions): { done: stri
       const order = page.panels.map((p) => (p.id === a.id ? b.id : p.id === b.id ? a.id : p.id));
       run(w, [{ op: 'panels_order', pageId: page.id, order }]);
       touch(w, page.id);
+      w.moved.add(a.id).add(b.id);
       const what = `panels ${list([a.n, b.n].sort((x, y) => x - y))} on page ${page.n}`;
       return { done: `Swapped ${what}.`, ask: `Swap ${what}` };
     }
@@ -420,6 +422,7 @@ const applyEdit = (w: Work, e: PlacedEdit, opts: StructureOptions): { done: stri
         order.splice(to - 1, 0, panel.id);
         run(w, [{ op: 'panels_order', pageId: page.id, order }]);
         touch(w, page.id);
+        w.moved.add(panel.id);
         const where = to === 1 ? 'first' : to === order.length ? 'last' : `to panel ${to}`;
         return { done: `Moved panel ${panel.n} ${where} on page ${page.n}.`, ask: `Move panel ${panel.n} ${where} on page ${page.n}` };
       }
@@ -567,6 +570,17 @@ const applyEdit = (w: Work, e: PlacedEdit, opts: StructureOptions): { done: stri
       const others = at > 0 && later.length ? ', and the panels around it have their own pages' : ', and the others have their own page';
       return { done: `Panel ${panel.n} fills page ${splashN} now${others}.`, ask: `Give panel ${panel.n} of page ${page.n} a whole page${others}` };
     }
+    case 'set_layout': {
+      const page = livePage(w, e.pageId);
+      const entry = compositionById(e.layout);
+      if (!page.panels.length) throw new Refuse(`Page ${page.n} has no panels to lay out yet.`);
+      if (!entry) throw new Refuse("That layout isn't one this comic can use.");
+      w.layouts.set(page.id, e);
+      touch(w, page.id);
+      const name = compositionName(entry, opts.kids);
+      const why = (opts.kids ? entry.kidWhy ?? entry.why : entry.why).replace(/\.$/, '');
+      return { done: `Page ${page.n} is laid out as ${name} now: ${why}.`, ask: `Lay page ${page.n} out as ${name}` };
+    }
     case 'insert_splash': {
       const after = e.afterId ? livePageAny(w, e.afterId).n : 0;
       roomForPage(w, opts);
@@ -650,6 +664,29 @@ const keepPlaces = (w: Work, was: Page, page: Page, opts: StructureOptions): voi
   });
 };
 
+/** The layout asked for by name, as rows and sizes for the page as it is now. */
+const askedLayout = (w: Work, page: Page, e: Extract<PlacedEdit, { do: 'set_layout' }>, opts: StructureOptions): { layout: string; sizes: PanelSize[]; composition: PageComposition } => {
+  const entry = compositionById(e.layout);
+  const cells = !!opts.composed && !!opts.cells;
+  if (!entry || !drawableFor(entry, cells) || !suitsBook(w.doc, entry)) throw new Refuse("That layout isn't one this comic can use.");
+  const name = compositionName(entry, opts.kids);
+  if (entry.panels !== page.panels.length) throw new Refuse(`"${name}" has ${plural(entry.panels, 'picture')}, and page ${page.n} has ${page.panels.length}.`);
+  const planned = cells ? plannedCellsFor(w.doc, page, entry, e.params) : null;
+  const composition: PageComposition = {
+    id: entry.id,
+    v: 1,
+    by: e.by ?? 'director',
+    ...(e.beat ? { beat: e.beat } : {}),
+    ...(e.params && Object.keys(e.params).length ? { params: e.params } : {}),
+    ...(planned?.shapes ? { shapes: planned.shapes } : {}),
+    ...(planned?.edges ? { edges: planned.edges } : {}),
+    ...(planned?.shadow ? { shadow: planned.shadow } : {})
+  };
+  const solved = solvedFor(w.doc, page, composition);
+  if (!solved) throw new Refuse("That layout isn't one this comic can use.");
+  return { ...solved, composition };
+};
+
 const layPagesOut = (w: Work, before: ComicDoc, opts: StructureOptions): void => {
   const again: string[] = [];
   for (const id of w.touched) {
@@ -658,6 +695,13 @@ const layPagesOut = (w: Work, before: ComicDoc, opts: StructureOptions): void =>
     if (artModeOf(page) === 'panels') {
       // Shown in its frames: the frames were cut for the old panels, so the page goes back to one drawing of the whole page.
       run(w, [{ op: 'page_frames', pageId: id, artMode: null, moveBalloons: false }]);
+      if (drawn(page)) w.notes.push(`Page ${page.n} was shown panel by panel. It goes back to one drawing of the whole page.`);
+    }
+    const asked = w.layouts.get(id);
+    if (asked) {
+      const now = w.doc.pages.find((p) => p.id === id)!;
+      layOut(w, now, askedLayout(w, now, asked, opts), opts);
+      continue;
     }
     const was = before.pages.find((p) => p.id === id);
     const same = !!was && was.panels.length === page.panels.length && page.panels.every((p) => was.panels.some((x) => x.id === p.id));
@@ -749,7 +793,7 @@ export function lostWords(before: ComicDoc, after: ComicDoc, opts: { cut?: Reado
 export function planPlaced(doc: ComicDoc, placed: readonly PlacedEdit[], opts: StructureOptions): StructureResult {
   if (doc.handmade) return { ok: false, reason: "The pages of this book are the child's own drawings, so they stay as they are." };
   if (!placed.length) return { ok: false, reason: 'Say what to change.' };
-  const w: Work = { doc, ops: [], fresh: new Set(), touched: new Set(), from: new Map(), renamed: new Map(), cut: new Set(), notes: [] };
+  const w: Work = { doc, ops: [], fresh: new Set(), touched: new Set(), from: new Map(), moved: new Set(), layouts: new Map(), renamed: new Map(), cut: new Set(), notes: [] };
   const said: { done: string; ask: string }[] = [];
   try {
     for (const e of placed) said.push(applyEdit(w, e, opts));
@@ -783,6 +827,7 @@ export function planPlaced(doc: ComicDoc, placed: readonly PlacedEdit[], opts: S
     art,
     draw: art.length ? after : [],
     from,
+    moved: [...w.moved].filter((id) => id in from),
     note: said.map((s) => s.done).join(' '),
     ask: said.map((s) => s.ask).join('; '),
     notes: [...new Set(w.notes)]
@@ -792,5 +837,5 @@ export function planPlaced(doc: ComicDoc, placed: readonly PlacedEdit[], opts: S
 /** Plan edits as the person said them (numbers), on the doc as it is now. */
 export function planStructure(doc: ComicDoc, edits: readonly StructureEdit[], opts: StructureOptions): StructureResult {
   const read = placeEdits(doc, edits);
-  return read.ok ? planPlaced(doc, read.placed, opts) : read;
+  return read.ok === false ? read : planPlaced(doc, read.placed, opts);
 }

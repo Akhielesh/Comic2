@@ -28,7 +28,8 @@ import { compactOps, inverseOps, isNoopOn, isUndoable, sameWire, sendableOps, wa
 import { i18nOf } from './i18n.js';
 import { languageName } from '../appLanguage.js';
 import { plainCopy, type Voice } from './voice.js';
-import { failedSteps, receiptCount, RECEIPT_LIMITS, type Receipt, type ReceiptItem, type ReceiptKind, type ReceiptStep } from './receiptDoc.js';
+import { STRUCTURE_ITEM } from './structure/card.js';
+import { failedSteps, itemCaps, receiptCount, RECEIPT_LIMITS, type Receipt, type ReceiptItem, type ReceiptKind, type ReceiptStep } from './receiptDoc.js';
 
 export { failedSteps, normalizeReceipt, receiptCount, receiptShows, RECEIPT_LIMITS } from './receiptDoc.js';
 export type { Receipt, ReceiptDraw, ReceiptItem, ReceiptKind, ReceiptStep } from './receiptDoc.js';
@@ -42,6 +43,9 @@ export interface ReceiptCommit {
   ops: DocOp[];
   /** False when another commit landed between `before` and this one: the item keeps its words but not its Undo. */
   exact?: boolean;
+  /** The commit changed how pages are built (structure/edit.ts), in its own words ("Swapped panels 1 and 2 on page 3."):
+   *  one row with one Undo, because half of a move between pages can't be undone. */
+  structure?: string;
 }
 
 export interface ReceiptDrawInput {
@@ -71,6 +75,7 @@ interface Entry {
   before: ComicDoc;
   after: ComicDoc;
   exact: boolean;
+  label?: string;
 }
 
 interface Group {
@@ -200,9 +205,11 @@ const groupCommits = (commits: readonly ReceiptCommit[]): Group[] => {
   for (const commit of commits) {
     if (!commit?.before || !Array.isArray(commit.ops)) continue;
     let cur = commit.before;
+    const whole = !!commit.structure;
     for (const op of commit.ops) {
       const next = applyOp(cur, op);
-      const key = receiptKeyOf(op);
+      const own = receiptKeyOf(op);
+      const key: [string, ReceiptKind] | null = own && whole ? [STRUCTURE_ITEM, 'pages'] : own;
       // An op that changed nothing is not a change.
       if (key && next !== cur) {
         let group = byKey.get(key[0]);
@@ -211,7 +218,7 @@ const groupCommits = (commits: readonly ReceiptCommit[]): Group[] => {
           byKey.set(key[0], group);
           groups.push(group);
         }
-        group.entries.push({ op, before: cur, after: next, exact: commit.exact !== false });
+        group.entries.push({ op, before: cur, after: next, exact: commit.exact !== false, ...(commit.structure ? { label: commit.structure } : {}) });
       }
       cur = next;
     }
@@ -533,6 +540,8 @@ const labelFor = (group: Group, before: ComicDoc, after: ComicDoc): string => {
       return pageLabel(id, group.entries, before, after);
     case 'plan':
       return planLabel(group.entries, before, after);
+    case STRUCTURE_ITEM:
+      return [...new Set(group.entries.flatMap((e) => e.label ?? []))].map((l) => l.replace(/\.$/, '')).join('. ') || 'Changed the panels';
     case 'cover':
       return coverLabel(before, after);
     case 'lang':
@@ -600,15 +609,16 @@ const undoFor = (group: Group, doc: ComicDoc): { undo: DocOp[]; check: DocOp[] }
     if (!e.exact || !CLIENT_PATCHABLE_OPS.has(e.op.op) || !isUndoable(e.before, [e.op])) return null;
     inverses.push(inverseOps(e.before, [e.op]));
   }
+  const caps = itemCaps(group.key);
   const undo = withoutWorkOnRemoved(compactOps(sendableOps(inverses.reverse().flat())));
   const itemAfter = group.entries[group.entries.length - 1].after;
-  if (!undo.length || undo.length > RECEIPT_LIMITS.opsPerItem || isNoopOn(itemAfter, undo) || !isUndoable(itemAfter, undo)) return null;
+  if (!undo.length || undo.length > caps.ops || isNoopOn(itemAfter, undo) || !isUndoable(itemAfter, undo)) return null;
   const check = compactOps(sendableOps(inverseOps(itemAfter, undo)));
-  if (!check.length || check.length > RECEIPT_LIMITS.opsPerItem) return null;
+  if (!check.length || check.length > caps.ops) return null;
   // A later change of the same turn (the creator's, or another step's) already overwrote it, or builds on it (a panel
   // the added character now stands in): no Undo that would undo both.
   if (!isNoopOn(doc, check) || !roundTrips(doc, undo, check)) return null;
-  if (bytesOf(undo) + bytesOf(check) > RECEIPT_LIMITS.itemBytes) return null;
+  if (bytesOf(undo) + bytesOf(check) > caps.bytes) return null;
   return { undo, check };
 };
 
@@ -749,7 +759,7 @@ export function buildReceipt(input: BuildReceiptInput): Receipt | undefined {
   // The receipt-wide cap: past it, the last items keep their words and lose their Undo.
   let bytes = 0;
   for (const item of shown) {
-    if (!item.undoable) continue;
+    if (!item.undoable || item.id === STRUCTURE_ITEM) continue;
     bytes += bytesOf(item.undo!) + bytesOf(item.check!);
     if (bytes > RECEIPT_LIMITS.receiptBytes) {
       item.undoable = false;
