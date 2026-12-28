@@ -12,7 +12,7 @@ import { isModelSourceUsable } from '../../services/apiKeys';
 import { PROVIDERS_ORDERED } from '../../shared/providers';
 import { ProviderLogo, hasProviderLogo } from '../providerLogos';
 import { fetchModelSpeed, isTimeoutProneFreeModel, type ModelSpeed } from '../../services/modelSpeed';
-import { fetchModelHealth, healthWords, type HealthTone } from '../../services/modelHealth';
+import { fetchModelHealth, healthWords, modelHealthIn, type HealthTone } from '../../services/modelHealth';
 import type { ModelHealthReport } from '../../shared/chatStream';
 import { requestAccountSettings } from '../account/accountNav';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
@@ -184,7 +184,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
 
   const readsPictures = (m: CatalogModel) => !conversationHasImages || getCapabilities(m).imageInput;
   const choosable = (m: CatalogModel) => isModelSourceUsable(m.source) && m.apiCallable !== false && readsPictures(m);
-  const inTrouble = (m: CatalogModel) => health?.models[m.id]?.state === 'trouble';
+  const inTrouble = (m: CatalogModel) => modelHealthIn(health, m.id)?.state === 'trouble';
 
   const recent = useMemo(() => {
     const byId = new Map(all.map((m) => [m.id, m]));
@@ -216,7 +216,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   ].filter(Boolean);
 
   const row = (m: CatalogModel) => {
-    const words = healthWords(health?.models[m.id], { now, reported: health !== null, usualMs: speed[m.id]?.p50Ms });
+    const words = healthWords(modelHealthIn(health, m.id), { now, reported: health !== null, usualMs: speed[m.id]?.p50Ms });
     const status = words && words.text !== 'Not used recently'
       ? { text: words.text, Icon: TONE_ICON[words.tone] }
       : isTimeoutProneFreeModel(m.id, m.isFree) ? { text: 'Very large free model, often slow', Icon: Turtle }

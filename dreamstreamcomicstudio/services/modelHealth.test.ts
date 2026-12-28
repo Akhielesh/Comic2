@@ -4,7 +4,7 @@ import type { ModelHealth } from '../shared/chatStream';
 const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
 vi.mock('./apiClient', () => ({ get: (...a: unknown[]) => getMock(...a) }));
 
-import { __resetModelHealthForTests, fetchModelHealth, healthWords } from './modelHealth';
+import { __resetModelHealthForTests, fetchModelHealth, healthWords, knownModelTrouble } from './modelHealth';
 import { pickFasterModel, type SpeedCandidate } from './modelSpeed';
 
 const NOW = 10_000_000;
@@ -35,6 +35,12 @@ describe('fetchModelHealth', () => {
     __resetModelHealthForTests();
     getMock.mockRejectedValueOnce(new Error('404'));
     expect(await fetchModelHealth()).toBeNull();
+  });
+  it("finds a model under the server's key, whatever date or capitals its id carries", async () => {
+    getMock.mockResolvedValueOnce({ models: { 'vendor/model-4': { state: 'trouble', ok: 0, failed: 3 } }, providers: {} });
+    await fetchModelHealth();
+    expect(knownModelTrouble('Vendor/Model-4-20261101')).toBe('having trouble');
+    expect(knownModelTrouble('vendor/model-4:free')).toBeNull(); // the free one is a model of its own
   });
 });
 

@@ -2,6 +2,7 @@
 // opens and kept for a moment; never on a timer. The server answers from memory, so asking costs no model anything.
 
 import type { ModelHealth, ModelHealthReport } from '../shared/chatStream';
+import { modelKey } from '../shared/modelIdentity';
 import { get } from './apiClient';
 
 const KEEP_MS = 45_000;
@@ -23,9 +24,12 @@ export const fetchModelHealth = (): Promise<ModelHealthReport | null> => {
   return asking;
 };
 
+/** What the report says of one model. It is keyed by `modelKey`: a dated or capitalised id is the same model. */
+export const modelHealthIn = (report: ModelHealthReport | null, modelId: string): ModelHealth | undefined => report?.models[modelKey(modelId)];
+
 /** A model's trouble, if the last report (up to ten minutes old) told of any. Never asks. */
 export const knownModelTrouble = (modelId: string): string | null => {
-  const state = kept && Date.now() - kept.at < 600_000 ? kept.report.models[modelId]?.state : undefined;
+  const state = kept && Date.now() - kept.at < 600_000 ? modelHealthIn(kept.report, modelId)?.state : undefined;
   return state === 'trouble' ? 'having trouble' : state === 'slow' ? 'slow today' : null;
 };
 
