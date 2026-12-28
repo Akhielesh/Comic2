@@ -31,7 +31,7 @@ a breadcrumb (§6).
 
 Ink only: no hue, no ultramarine, no wash, no spark, no price (`tests/config/sparkGuard.test.ts` and
 `colourUseGuard.test.ts` hold `components/comicstudio/panel/**` to the ink-only navigation rule). One fill per view:
-New comic is the ink fill on My comics, an outline on its own view (where the idea form's Start is the fill), and a plain
+New comic is the ink fill on My comics, an outline on its own view (where Make my comic is the fill), and a plain
 row on Images and inside a comic.
 
 ## 2. Your comics: groups, words and order

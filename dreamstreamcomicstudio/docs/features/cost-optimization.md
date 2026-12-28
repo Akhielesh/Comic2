@@ -156,11 +156,11 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
 
 ### Planning states its cost
 
-- "Draft it for me" on Home and "Draft page plan" in the studio carry a line under the idea, in ink, that the button reads
+- "Draft page plan" in the studio carries a line under the idea, in ink, that the button reads
   as its description: "Planning 6 pages uses about 2% of your usage, up to 6% if the plan needs a repair." for a governed
   person (never $ or cents; "uses a little of your usage, more if the plan needs a repair" while the share is not known
   yet), "Planning 6 pages uses about $0.04, up to $0.12 if the plan needs a repair." on an own key, "Planning is free."
-  when it is. Home has no line while the idea is empty.
+  when it is. New comic has no such line: making a comic plans nothing until the Book card shows its price.
 - The bound is the server's: a whole plan takes at most `PLAN_WRITER_PASSES` writer calls (the pass, its repair round
   and a page-count repair; `shared/comic/priceBook.ts`, re-exported by `server/src/comic/writer.ts`). The balance check
   and the Director's draft offer ("≈ $0.04 for 6 pages (up to ≈ $0.12 if the writer has to repair the plan)") use the
@@ -181,9 +181,9 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
 
 ### Make my comic: nothing spent before Make it! (kids-make KID-4)
 
-- New comic's Simple start spends nothing: the drawings are made ready on the device and uploaded to the new comic's
-  inbox (storage, not a model call). The first message's set-up (the book shape, the best sample look, or the drawings as
-  the look) is free and on the receipt with its Undo. Its one Director turn is the usual chat turn.
+- New comic spends nothing: the drawings are made ready on the device and uploaded to the new comic's
+  inbox (storage, not a model call). The first message's set-up (the format, length, feel and look picked or
+  asked for, or the drawings as the look) is free and on the receipt with its Undo. Its one Director turn is the usual chat turn.
 - The whole book is priced once, on the Book card (`book` plan of work: the story, the character pictures, the pages,
   the cover), with each row's price under "What happens" and the total beside **Make it!**, the one Approve. A Look,
   Length or Friends pick is free and re-prices the offered book under the same plan (`refreshOfferedBook`), and so does
@@ -195,7 +195,7 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
 - When the balance does not cover the book, the card offers the longest length that fits as a free tile. A young
   creator reads "Ask a grown-up for more", never a top-up or a price, and can never turn asking off, on any plan
   (`neverAskOffFor`).
-- `GET /api/comic/caps` is read once per account per page session, only while New comic or the Settings card shows;
+- `GET /api/comic/caps` is read once per account per page session, only while New comic shows;
   nothing polls it (the backend stays sleepable).
 
 ### No surprise spend from a failed save
@@ -240,8 +240,8 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
   prices a draw the allowance pays for); `components/comicstudio/board/tabs.test.tsx` (Render sheet, Render N sheets,
   the location sheet, style Retry and Explore bind the figure they show); `components/comicstudio/usage/onePrice.test.tsx`
   (`pageDrawUsd` is handed the price book on the board and the timeline).
-- `components/comicstudio/conversation/planningQuote.test.ts`, `DirectorDraftControl.test.tsx`,
-  `components/comicstudio/ComicIdeaForm.planning.test.tsx` (governed: no $, and the colour guards read the line as a
+- `components/comicstudio/conversation/planningQuote.test.ts`, `DirectorDraftControl.test.tsx`
+  (governed: no $, and the colour guards read the line as a
   price through `tests/config/priceDetect.ts`; the repair bound; an allowance-off person with only a Gemini key reads a
   share, never dollars).
 - `components/comicstudio/i18n/LanguagesTab.test.tsx` (a failed lettering save starts no redraw),

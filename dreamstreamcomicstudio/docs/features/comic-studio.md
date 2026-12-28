@@ -421,10 +421,8 @@ Under the same flag, one small paid read turns the drawings into words the perso
 - **The kids card** (an under-13 account or a young or simple voice): "Your style", "Is this how you draw?", Lines,
   Colours and Faces as big chips, and [Yes, like that!].
 - **The side panel** lists "Look · Your drawings (3)"; the Book card's Look tile says "Like your drawing".
-- **New comic** (the Full form): the one drawings tray holds up to 8 (the Simple start keeps 6). "We'll learn the style
-  from your 3 drawings and draw every page that way."; the line under the box adds "Studying your 3 drawings first
-  uses …". Draft it for me sends them to the new comic's Style (`styleLead`), and the draft reads them before it plans;
-  Work step by step opens on the Style tab's Look card.
+- **New comic**: up to six drawings come along with the first message and lead the look, unless a look is picked there (then
+  they are the hero only).
 - **The Director** sees a LOOK line (the look in words once read, with its corrections) and has `read_style` (paid) and
   `edit_style_trait` (free); the writer and the image prompts read the same corrected words.
 

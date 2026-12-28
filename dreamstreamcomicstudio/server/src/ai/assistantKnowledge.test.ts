@@ -18,7 +18,7 @@ describe('assistant product knowledge', () => {
 
   it('walks the Director flow, not the classic wizard', () => {
     const steps = PUBLIC_SETUP_STEPS.join('\n');
-    for (const word of ['Comic Director', 'page plan', 'Approve the drawing estimate', 'reader', 'Share sheet', 'Draft it for me']) expect(steps).toContain(word);
+    for (const word of ['Comic Director', 'page plan', 'Approve the drawing estimate', 'reader', 'Share sheet', 'Make my comic']) expect(steps).toContain(word);
     expect(steps).not.toMatch(/run analysis|choose layout|generate panels|estimated CT|wallet/i);
     // The approval comes before drawing, and the plan before the approval.
     const at = (s: string) => PUBLIC_SETUP_STEPS.findIndex((step) => step.includes(s));

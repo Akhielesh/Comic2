@@ -44,6 +44,20 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-28 · Web · New comic is one screen; the Studio paths are unchanged
+
+- **What changed on the page.** New comic no longer has a Simple start and a Full form, so there is no switch and nothing
+  waits for the caps. Everyone gets one screen: "What’s your story?", one box, four picture chips (Format, Length, Feel,
+  Look), **Make my comic**, and **Other ways** (blank pages, from my drawings, the classic editor, a single image).
+- **The contract holds.** `/?view=dashboard` with `look=`, `design=`, `preset=`, `starter=` or `#idea=` opens the same
+  screen, filled, and makes and sends nothing ([README § 3.5](README.md#35-studio-paths-web-built-in-ios-2)). A look,
+  preset or page design now shows as a chip instead of lines of text in the box. The photo picker and camera go through
+  the bridge as before, up to six drawings.
+- **For the app's own words.** "Draft it for me" and "Work step by step" are gone from New comic. Where a native screen or
+  the experience plan names them, or says "Simple or the full start, as the caps decide", read **Make my comic**.
+- **Check on a phone.** Open a look's path signed in: the Look chip names the book and shows its picture, the box holds only
+  the person's words, and the studio opens with one first message after one tap.
+
 ### 2026-12-20 · iOS · Shell, on-device comics, the Studio's web view and the reader split (M1 wave 2)
 
 - **R1 and R70 together.** Release builds keep opening and removing the drafts and imported PDFs that earlier builds

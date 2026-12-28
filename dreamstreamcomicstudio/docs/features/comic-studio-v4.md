@@ -98,10 +98,8 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
 ### Draft it for me (the Director drafts the whole comic)
 
 The Director can plan a whole first draft: the look, the cast and every page, then one drawing estimate the creator
-approves. It starts three ways, and **only an explicit tap ever starts the writer** (the planning call is paid):
+approves. It starts two ways, and **only an explicit tap ever starts the writer** (the planning call is paid):
 
-- **New comic → Draft it for me** (the dashboard, a Library Original's "Start a comic like this"): the typed idea is the
-  draft's input and fills an empty source script.
 - **The Drafting mode sheet** (`conversation/DirectorDraftControl.tsx`) → Draft page plan.
 - **Typing "you decide" in chat** (`delegatesComic`: "U decide", "you pick", "take it from here", "make the whole comic
   for me"…). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
@@ -207,13 +205,13 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
 
 ### Make my comic (kids-make KID-4)
 
-Two taps from an idea to a whole book being drawn (`docs/features/simple-creation.md` §15). Where the simple voices are
-on, New comic shows **Simple | Full** (one remembered choice; a young creator starts Simple). The Simple start asks
-"What’s your story?" with one box, the mic, up to six drawings (made ready on the device) and the picture starters.
-**Make my comic** makes the comic, uploads the ready drawings to its inbox and opens the studio, where the first message
-sends itself with `hint.start: 'simple'`. That turn sets the book up for free (the shape and the best sample look, or the
-drawings as the look and the hero, on the receipt with its Undo) and ends on the Book card, whose **Make it!** is the
-one Approve. Nothing is drawn or spent before it.
+Two taps from an idea to a whole book being drawn (`docs/features/simple-creation.md` §15). New comic is one screen for
+everyone: "What’s your story?" with one box (words, a script, the mic, up to six drawings), four picture chips (Format,
+Length, Feel, Look) that fill in from the words, and six picture ideas. **Make my comic** makes the comic, uploads the
+ready drawings to its inbox and opens the studio, where the first message sends itself with `hint.start: 'simple'`. That
+turn sets the book up for free from the chips' lines and the words (on the receipt with its Undo) and ends on the Book
+card, whose **Make it!** is the one Approve. Nothing is drawn or spent before it. Blank pages, a handmade book, the
+classic editor and a single image are under **Other ways**.
 
 ### Option panels (Gemini-style, pop above the composer)
 - **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect (a storybook's include "Picture book", 3:4),
@@ -351,7 +349,7 @@ Client: `services/sse.ts readSSEStream` + `postStream`. 45 s idle watchdog.
 | POST | `/projects/:id/cancel` | → `{ok}` |
 | POST | `/projects/:id/urls` | `{paths}` → `{urls}` (owner; paths must belong to the doc) |
 | GET | `/models` | → `{models, tiers, presets}` |
-| GET | `/caps` | → `{caps}`: the signed-in person's own caps before any comic is open (New comic's Simple start, Settings); `Cache-Control: private, no-store` |
+| GET | `/caps` | → `{caps}`: the signed-in person's own caps before any comic is open (New comic); `Cache-Control: private, no-store` |
 | GET | `/public/:id` (mounted before requireAuth, optionalAuth) | → `{doc (sanitized: no conversation/spend/gate/memory/source), urls}` when `projects.is_public && !is_forced_private` |
 
 ### Persistence
