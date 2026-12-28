@@ -1,0 +1,320 @@
+import SwiftUI
+import UIKit
+
+/// Where a leaf's pages go on the screen: the whole surface, the area clear of the camera housing and the home
+/// indicator, and the spread or single page inside it.
+struct ReaderLeafLayout: Equatable {
+    let surface: CGSize
+    let area: CGRect
+    let regions: ComicReadingArea
+
+    /// The page's place on the surface.
+    func region(for position: Int, in visible: Range<Int>, rightToLeft: Bool) -> CGRect {
+        regions.region(for: position, in: visible, rightToLeft: rightToLeft)
+            .offsetBy(dx: area.minX, dy: area.minY)
+    }
+}
+
+/// What a page can ask of the reader.
+struct ReaderPageActions {
+    let turn: (_ forward: Bool) -> Void
+    let tap: (ReaderTapZone) -> Void
+    let showTranscript: () -> Void
+    let openOriginal: (PublishedBookPage) -> Void
+    let openWeb: (PublishedBookPage) -> Void
+    let retry: (URL) -> Void
+}
+
+/// One page or a spread, laid out on the whole surface. It is as wide as the surface and at least as tall; a page
+/// longer than the screen makes it taller, and the pager scrolls it.
+struct ReaderLeafView: View {
+    let pages: [PublishedBookPage]
+    let visible: Range<Int>
+    let layout: ReaderLeafLayout
+    let rightToLeft: Bool
+    let images: ReaderPageImages
+    let palette: ReaderPalette
+    let lastNumber: Int
+    let actions: ReaderPageActions
+
+    var body: some View {
+        // From left to right on the screen, whichever way the book reads.
+        let positions = visible.sorted { region($0).minX < region($1).minX }
+        let hasControls = positions.contains { pages[$0].hasReaderControls(images: images) }
+        let left = positions.first.map { region($0) } ?? .zero
+        let right = positions.last.map { region($0) } ?? .zero
+        HStack(alignment: .top, spacing: positions.count > 1 ? max(0, right.minX - left.maxX) : 0) {
+            ForEach(positions, id: \.self) { position in
+                let place = region(position)
+                ReaderPageView(page: pages[position], size: place.size,
+                               spine: positions.count > 1 ? (position == positions.first ? .trailing : .leading) : .center,
+                               lastNumber: lastNumber, images: images, palette: palette, actions: actions)
+                    .frame(width: place.width)
+                    .frame(minHeight: place.height)
+            }
+        }
+        .padding(.leading, left.minX)
+        .padding(.top, left.minY)
+        .padding(.bottom, max(0, layout.surface.height - left.maxY))
+        .frame(width: layout.surface.width, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
+        // The pager leaves the taps on a page with buttons to the page: its buttons first, then the zones around them.
+        .contentShape(Rectangle())
+        .onTapGesture { point in
+            actions.tap(ReaderTapZone(x: Double(point.x), width: Double(layout.surface.width),
+                                      rightToLeft: rightToLeft))
+        }
+        // On any other page every touch is the pager's: turning, zooming and showing the bars.
+        .allowsHitTesting(hasControls)
+        .foregroundStyle(palette.ink)
+        .tint(palette.ink)
+    }
+
+    private func region(_ position: Int) -> CGRect {
+        layout.region(for: position, in: visible, rightToLeft: rightToLeft)
+    }
+}
+
+extension PublishedBookPage {
+    /// Whether the page shows buttons: an original layout to open, or a picture to try again.
+    @MainActor
+    func hasReaderControls(images: ReaderPageImages) -> Bool {
+        if isWithheld { return false }
+        guard !needsWebRenderer, let imageURL else { return true }
+        return images.page(imageURL).problem != nil && images.page(imageURL).picture == nil
+    }
+}
+
+/// One page in its place: the art, a story page around it, or why there is no art.
+private struct ReaderPageView: View {
+    let page: PublishedBookPage
+    let size: CGSize
+    /// The side the page meets its neighbour on, in a spread.
+    let spine: HorizontalAlignment
+    let lastNumber: Int
+    let images: ReaderPageImages
+    let palette: ReaderPalette
+    let actions: ReaderPageActions
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, minHeight: size.height, alignment: Alignment(horizontal: spine, vertical: .center))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if page.isWithheld {
+            ReaderPageNote(title: "This page is not shown", symbol: "eye.slash", page: page)
+        } else if page.needsWebRenderer {
+            composed
+        } else if let url = page.imageURL {
+            if let plate = page.storyPlate {
+                PublishedStoryPage(plate: plate) { art(url, fit: .width) }
+                    .frame(maxWidth: 700)
+                    // Room to scroll the last line clear of the bars.
+                    .padding(.top, 52)
+                    .padding(.bottom, 116)
+            } else {
+                art(url, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(url)))
+            }
+        } else {
+            ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page) {
+                Button("Open in browser") { actions.openWeb(page) }
+            }
+        }
+    }
+
+    /// A page whose lettering or motion only the web's layout can draw: its art, and the way to the original.
+    private var composed: some View {
+        VStack(spacing: 14) {
+            if let url = page.imageURL {
+                ReaderPageArt(page: page, image: images.page(url), fit: .whole,
+                              limit: CGSize(width: size.width, height: max(120, size.height - 190)),
+                              lastNumber: lastNumber, actions: actions)
+            }
+            Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+            Text("This page’s lettering shows in its original layout.")
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func art(_ url: URL, fit: PageFit) -> some View {
+        ReaderPageArt(page: page, image: images.page(url), fit: fit, limit: size, lastNumber: lastNumber,
+                      actions: actions)
+    }
+
+    private func aspect(_ url: URL) -> Double {
+        let image = images.page(url)
+        guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else { return 0 }
+        return Double(size.width / size.height)
+    }
+}
+
+/// A page's artwork in its frame, from the first moment: its small copy or a sheet of paper while it loads, and a
+/// retry of its own when it could not.
+private struct ReaderPageArt: View {
+    let page: PublishedBookPage
+    let image: ReaderPageImage
+    let fit: PageFit
+    let limit: CGSize
+    let lastNumber: Int
+    let actions: ReaderPageActions
+
+    var body: some View {
+        if let picture = image.picture ?? image.standIn {
+            Image(uiImage: picture)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .accessibilityIgnoresInvertColors()
+                .narrationHighlight(page: page)
+                .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
+                .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions))
+        } else if let problem = image.problem {
+            ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
+                           symbol: problem == .offline ? "wifi.slash" : "photo",
+                           message: problem == .offline ? "It shows by itself once you’re back online." : nil,
+                           page: page) {
+                Button("Try again") { if let url = page.imageURL { actions.retry(url) } }
+                    .accessibilityIdentifier("reader.page.retry")
+                if problem == .failed {
+                    Button("Open in browser") { actions.openWeb(page) }
+                }
+            }
+        } else {
+            ReaderPagePlaceholder(label: page.readerLabel)
+                .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))
+        }
+    }
+}
+
+/// The art's size on the screen. A whole page gets its exact size, because the leaf around it is as tall as it wants to
+/// be and would otherwise let the art grow past the screen.
+private struct ReaderArtFrame: ViewModifier {
+    let fit: PageFit
+    let limit: CGSize
+    let aspect: CGFloat
+
+    func body(content: Content) -> some View {
+        let width = min(limit.width, limit.height * aspect)
+        content
+            .frame(width: fit == .whole ? width : nil, height: fit == .whole ? width / max(0.01, aspect) : nil)
+            .frame(maxWidth: fit == .whole ? nil : 700)
+    }
+}
+
+/// How VoiceOver reads a page: one element with the page's number, its words in reading order, each in its own
+/// language, and the turns as actions.
+private struct ReaderPageAccessibility: ViewModifier {
+    let page: PublishedBookPage
+    let lastNumber: Int
+    let actions: ReaderPageActions
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isImage)
+            .accessibilityLabel(page.spokenLabel(lastNumber: lastNumber))
+            .accessibilityValue(Text(page.spokenTranscript))
+            .accessibilityHint("Swipe up or down to turn.")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: actions.turn(true)
+                case .decrement: actions.turn(false)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "Next page") { actions.turn(true) }
+            .accessibilityAction(named: "Previous page") { actions.turn(false) }
+            .accessibilityAction(named: "Show transcript") { actions.showTranscript() }
+            .accessibilityIdentifier(page.readerLabel + " artwork")
+    }
+}
+
+extension PublishedBookPage {
+    /// "Page 5 of 12", or "Cover".
+    func spokenLabel(lastNumber: Int) -> String {
+        number == 0 ? readerLabel : "\(readerLabel) of \(max(number, lastNumber))"
+    }
+
+    /// The page's words, each run marked with its language so it is pronounced in it.
+    var spokenTranscript: AttributedString {
+        var passage = AttributedString()
+        for run in transcriptRuns {
+            var part = AttributedString(run.text)
+            part.languageIdentifier = run.language
+            passage.append(part)
+        }
+        return passage
+    }
+}
+
+/// A sheet of paper the size a page usually is. It says it is loading only once that has taken a moment.
+struct ReaderPagePlaceholder: View {
+    let label: String
+    @State private var isSlow = false
+
+    var body: some View {
+        Rectangle()
+            .fill(DSColor.muted.opacity(0.12))
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay {
+                if isSlow { ProgressView() }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(label), loading")
+            .task {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { isSlow = true }
+            }
+    }
+}
+
+/// Words in the page's place, with what can be done about it.
+private struct ReaderPageNote<Actions: View>: View {
+    let title: String
+    let symbol: String
+    var message: String?
+    let page: PublishedBookPage
+    @ViewBuilder let actions: () -> Actions
+
+    init(title: String, symbol: String, message: String? = nil, page: PublishedBookPage,
+         @ViewBuilder actions: @escaping () -> Actions) {
+        self.title = title
+        self.symbol = symbol
+        self.message = message
+        self.page = page
+        self.actions = actions
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.largeTitle)
+                .accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text(page.readerLabel).font(.subheadline)
+                Text(title).font(.headline)
+                if let message { Text(message).font(.subheadline) }
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            VStack(spacing: 10) { actions() }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+        }
+        .padding(24)
+        .frame(maxWidth: 420)
+    }
+}
+
+extension ReaderPageNote where Actions == EmptyView {
+    init(title: String, symbol: String, page: PublishedBookPage) {
+        self.init(title: title, symbol: symbol, page: page) { EmptyView() }
+    }
+}

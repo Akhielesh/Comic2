@@ -90,3 +90,17 @@ public enum PageScrubber {
         return rightToLeft ? 1 - share : share
     }
 }
+
+/// Where the words of the page go (§ 5.6): beside the page where there is room, over it in a sheet on iPhone, and
+/// under it at accessibility text sizes, when they are part of reading.
+public enum TranscriptPlace: Equatable, Sendable {
+    case beside, sheet, below
+
+    public init(isCompactWidth: Bool, isAccessibilitySize: Bool) {
+        if !isCompactWidth {
+            self = .beside
+        } else {
+            self = isAccessibilitySize ? .below : .sheet
+        }
+    }
+}

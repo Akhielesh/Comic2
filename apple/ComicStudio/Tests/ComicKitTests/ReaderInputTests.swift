@@ -55,6 +55,13 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertTrue(chrome.isShown)
     }
 
+    func testTheTranscriptGoesWhereThereIsRoomForIt() {
+        XCTAssertEqual(TranscriptPlace(isCompactWidth: true, isAccessibilitySize: false), .sheet)
+        XCTAssertEqual(TranscriptPlace(isCompactWidth: true, isAccessibilitySize: true), .below)
+        XCTAssertEqual(TranscriptPlace(isCompactWidth: false, isAccessibilitySize: false), .beside)
+        XCTAssertEqual(TranscriptPlace(isCompactWidth: false, isAccessibilitySize: true), .beside)
+    }
+
     func testTheScrubberRunsInTheReadingDirection() {
         XCTAssertEqual(PageScrubber.position(x: 0, width: 300, count: 4, rightToLeft: false), 0)
         XCTAssertEqual(PageScrubber.position(x: 190, width: 300, count: 4, rightToLeft: false), 2)
