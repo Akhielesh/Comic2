@@ -845,24 +845,23 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                   <option value="30">Last 30 days</option>
                   <option value="90">Last 90 days</option>
                 </Select>
-                <Select
-                  size="sm"
-                  aria-label="Sort by"
-                  wrapperClassName={TOOLBAR_SELECT}
-                  value={sortOption}
-                  onChange={(e) => setSortOption(e.target.value as MyComicsSort)}
-                >
-                  {SORTS.map((sort) => <option key={sort} value={sort}>{SORT_LABEL[sort]}</option>)}
-                </Select>
                 <Button
                   size="sm"
                   variant="outline"
                   aria-expanded={advancedOpen}
                   onClick={() => setAdvancedOpen((prev) => !prev)}
-                  className="col-span-2"
                 >
                   <Filter aria-hidden /> More filters
                 </Button>
+                <Select
+                  size="sm"
+                  aria-label="Sort by"
+                  wrapperClassName={cn(TOOLBAR_SELECT, 'col-span-2')}
+                  value={sortOption}
+                  onChange={(e) => setSortOption(e.target.value as MyComicsSort)}
+                >
+                  {SORTS.map((sort) => <option key={sort} value={sort}>{SORT_LABEL[sort]}</option>)}
+                </Select>
               </div>
             </div>
             {advancedOpen && (
