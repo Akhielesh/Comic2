@@ -3,8 +3,8 @@
 //
 //  - editorLayoutFor(): which of the six editor layouts a window gets (phone, phone landscape, tablet
 //    portrait, desktop / tablet landscape, and the two foldable postures).
-//  - toolsSheetHeights() / nextToolsDetent(): the tools sheet's detents (peek = Edit with AI,
-//    half = actions, quality check and versions, full = the script).
+//  - toolsSheetHeights() / nextToolsDetent(): the tools sheet's detents (peek = the first row
+//    of the mode's tools, half and full = the rest of them).
 //  - editorImageWidth(): which image variant the editor stage asks for (contract §13.4 "Variants").
 //  - editionViewDoc() / editionOps(): editing a translated edition. The art is shared; text edits
 //    become `translation` ops and geometry becomes `edition_balloon` ops, so the source dialogue and
@@ -124,8 +124,8 @@ export function proWorkspaceFor(layout: Pick<EditorLayout, 'kind' | 'toolsWidth'
 
 export type ToolsDetent = 'peek' | 'half' | 'full';
 export const TOOLS_DETENTS: readonly ToolsDetent[] = ['peek', 'half', 'full'];
-/** Peek shows the "Edit with AI" field and its Apply button. */
-export const TOOLS_PEEK_MIN_PX = 208;
+/** Peek: the grabber and the first row of the mode's tools, so the page keeps the screen; a drag or a tap opens half. */
+export const TOOLS_PEEK_PX = 96;
 
 /**
  * Tablets: the tools sheet collapses to its 44 px handle ("Page tools") instead of closing (they have no toolbar to
@@ -134,10 +134,10 @@ export const TOOLS_PEEK_MIN_PX = 208;
 export const TOOLS_HANDLE_PX = 44;
 export const TOOLS_HANDLE_CSS = `calc(${TOOLS_HANDLE_PX}px + var(--sa-bottom-eff, 0px))`;
 
-/** Sheet heights (px) for an available body height: peek ≥ 208 px (≈ 30 %), half 50 %, full = all of it. */
+/** Sheet heights (px) for an available body height: peek 96 px, half 50 %, full = all of it. */
 export function toolsSheetHeights(avail: number): Record<ToolsDetent, number> {
   const a = Math.max(0, Math.round(Number.isFinite(avail) ? avail : 0));
-  const peek = Math.min(a, Math.max(TOOLS_PEEK_MIN_PX, Math.round(a * 0.3)));
+  const peek = Math.min(a, TOOLS_PEEK_PX);
   const half = Math.min(a, Math.max(peek, Math.round(a * 0.5)));
   return { peek, half, full: a };
 }

@@ -483,27 +483,25 @@ describe('in the page editor', () => {
     vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
   });
 
-  it('a drawn page shown in frames offers Layout beside Point & say; it opens the handles and the bar', async () => {
+  it('a drawn page shown in frames opens with the handles on the page and the bar', async () => {
     open(framedDoc(), 'pg_1', ON);
-    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: /Layout/ }));
+    expect(screen.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true');
     expect(await screen.findByTestId('layout-mode')).toBeTruthy();
     expect(await screen.findByTestId('layout-bar')).toBeTruthy();
     expect(screen.getAllByRole('slider', { name: /^Line between pictures/ }).length).toBeGreaterThan(0);
   });
 
-  it('no Layout on a page not drawn yet without cells, and none with composed pages off (no dead control)', () => {
+  it('no handles on a page not drawn yet without cells, and none with composed pages off: Layout says what the page is instead', () => {
     open(framedDoc(), 'pg_2', ON);
-    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeTruthy();
-    expect(screen.queryByRole('radio', { name: /Layout/ })).toBeNull();
+    expect(screen.queryByTestId('layout-mode')).toBeNull();
+    expect(screen.getByTestId('pe-layout')).toHaveTextContent('The panels of this page, and how they sit.');
     cleanup();
     open(framedDoc(), 'pg_1', { ...DEFAULT_CAPS });
-    expect(screen.queryByRole('radio', { name: /Layout/ })).toBeNull();
+    expect(screen.queryByTestId('layout-mode')).toBeNull();
   });
 
-  it('Esc inside Layout mode leaves it, not the editor', async () => {
+  it('Esc in the panel bar puts the handles away, not the editor', async () => {
     const studio = open(framedDoc(), 'pg_1', ON);
-    fireEvent.click(screen.getByRole('radio', { name: /Layout/ }));
     await screen.findByTestId('layout-bar');
     act(() => {
       screen.getByTestId('layout-done').focus();

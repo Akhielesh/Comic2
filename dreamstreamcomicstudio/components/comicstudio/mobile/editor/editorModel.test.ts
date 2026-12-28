@@ -141,19 +141,19 @@ describe('the editor hint, remembered per account (fx-editor)', () => {
 });
 
 describe('tools sheet detents', () => {
-  it('peek ≥ 208 px (≈ 30 %), half 50 %, full = the whole body', () => {
-    expect(toolsSheetHeights(636)).toEqual({ peek: 208, half: 318, full: 636 });
-    expect(toolsSheetHeights(1000)).toEqual({ peek: 300, half: 500, full: 1000 });
-    expect(toolsSheetHeights(150)).toEqual({ peek: 150, half: 150, full: 150 });
+  it('peek 96 px (the page keeps the screen), half 50 %, full = the whole body', () => {
+    expect(toolsSheetHeights(636)).toEqual({ peek: 96, half: 318, full: 636 });
+    expect(toolsSheetHeights(1000)).toEqual({ peek: 96, half: 500, full: 1000 });
+    expect(toolsSheetHeights(150)).toEqual({ peek: 96, half: 96, full: 150 });
     expect(toolsSheetHeights(0)).toEqual({ peek: 0, half: 0, full: 0 });
   });
 
   it('snaps a released drag by velocity; dismisses only when allowed', () => {
     expect(nextToolsDetent(300, 0, 636, true)).toBe('half');
     expect(nextToolsDetent(600, 0, 636, true)).toBe('full');
-    expect(nextToolsDetent(220, -900, 636, true)).toBe('half'); // flick up from peek
-    expect(nextToolsDetent(200, 900, 636, true)).toBeNull(); // flick down below peek closes
-    expect(nextToolsDetent(200, 900, 636, false)).toBe('peek'); // tablets keep it
+    expect(nextToolsDetent(110, -900, 636, true)).toBe('half'); // flick up from peek
+    expect(nextToolsDetent(88, 900, 636, true)).toBeNull(); // flick down below peek closes
+    expect(nextToolsDetent(88, 900, 636, false)).toBe('peek'); // tablets keep it
     expect(cycleToolsDetent('peek')).toBe('half');
     expect(cycleToolsDetent('full')).toBe('peek');
   });

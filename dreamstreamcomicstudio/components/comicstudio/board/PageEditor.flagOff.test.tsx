@@ -28,6 +28,11 @@
 //
 // PUB-4 (deliberate, flag-independent, refreshed): the editor's page fields gain "Note for readers" under Layout (the
 // creator's note published with the Extras); its extra React id shifts the later generated ids. Nothing else changed.
+//
+// Art-first studio (deliberate, flag-independent, refreshed): the editor has four modes (Layout, Pictures, Words, Effects)
+// in one row, each with its own tools, zoom in the corner of the canvas and, on a phone, the modes above the toolbar.
+// The Pages tab leads with the pages, and a card has one button and a menu. Opened on Words here, where the lettering
+// tools these snapshots guard are. Pinned by PageEditor.test.tsx ("the editor's four modes") and PagesTab.test.tsx.
 // Pinned by board/PageEditor.test.tsx ("the note for readers under a page").
 //
 // fn-effects (deliberate, flag-independent, refreshed): a drawn page's Page actions offer "Effects · Free" (the Effects
@@ -111,13 +116,13 @@ const editorHtml = (ff: ReturnType<typeof formFactorFor>, mode: StudioMode, sele
   });
   render(
     <FormFactorProvider value={ff}>
-      <PageEditor studio={studio} doc={doc} pageId="pg_1" />
+      <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />
     </FormFactorProvider>
   );
   return asBase(document.body.innerHTML);
 };
 
-describe('flag off: the page editor is exactly today', () => {
+describe('flag off: the page editor has no Pro workspace part', () => {
   it('desktop, Easy, nothing selected', () => {
     expect(editorHtml(DESKTOP, 'easy')).toMatchSnapshot();
   });
@@ -135,7 +140,7 @@ describe('flag off: the page editor is exactly today', () => {
   });
 });
 
-describe('flag off: the Pages tab and the toolbars are exactly today', () => {
+describe('flag off: the Pages tab and the toolbars have no Pro workspace part', () => {
   it('the Pages tab (no "Edit lettering" entry)', () => {
     const doc = makeSampleDoc();
     const studio = makeStudio(doc, { caps: FLAG_OFF });
@@ -170,8 +175,8 @@ describe('flag off: the Pages tab and the toolbars are exactly today', () => {
     const { container } = render(
       <EditorToolbar
         orientation="horizontal"
-        mode="move"
-        onModeChange={() => undefined}
+        area="words"
+        onArea={() => undefined}
         canUndo
         canRedo
         onUndo={() => undefined}

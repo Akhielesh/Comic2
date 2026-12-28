@@ -54,6 +54,9 @@ export interface TouchCanvasProps {
   resetKey?: string;
   /** Show the − 100% + zoom pill. */
   controls?: boolean;
+  /** The scale at which the content shows at its own size (100%). Set: the pill reads in the content's own percent, its
+   *  number goes to 100% and a Fit button goes back. Left out: the number is relative to fit and goes back to it. */
+  actualScale?: number;
   /** Suspend one-finger panning (Mark-up mode draws with one finger). */
   suspendOneFinger?: boolean;
   className?: string;
@@ -83,6 +86,7 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
   wheel = 'ctrl',
   resetKey,
   controls = false,
+  actualScale,
   suspendOneFinger = false,
   className,
   label = 'Zoomable page',
@@ -357,7 +361,8 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
   };
 
   const ctx = useMemo<ZoomState>(() => (Math.abs(scale - 1) < 0.001 ? UNZOOMED : { scale }), [scale]);
-  const pct = Math.round(scale * 100);
+  const own = actualScale && Number.isFinite(actualScale) && actualScale > 0 ? actualScale : undefined;
+  const pct = Math.round((scale / (own ?? 1)) * 100);
   const btn =
     `grid h-9 w-9 place-items-center rounded-full text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)] disabled:opacity-40 ${FOCUS_RING} coarse:h-11 coarse:w-11`;
 
@@ -389,14 +394,26 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
               <button
                 type="button"
                 className={cn(btn, 'w-auto min-w-[3.25rem] px-2 text-[12px] font-semibold tabular-nums coarse:w-auto')}
-                aria-label={`Zoom ${pct}%. Reset to fit`}
-                onClick={() => commit(IDENTITY)}
+                aria-label={own ? `Zoom ${pct}%. Show at 100%` : `Zoom ${pct}%. Reset to fit`}
+                title={own ? 'Show at 100%: the drawing at its own size' : undefined}
+                onClick={() => (own ? zoomBy(own / scale) : commit(IDENTITY))}
               >
                 {pct}%
               </button>
               <button type="button" className={btn} aria-label="Zoom in" disabled={scale >= limits.max - 0.001} onClick={() => zoomBy(1.25)}>
                 <Plus className="h-4 w-4" aria-hidden />
               </button>
+              {own && (
+                <button
+                  type="button"
+                  className={cn(btn, 'w-auto px-2.5 text-[12px] font-semibold coarse:w-auto')}
+                  aria-label="Fit the page"
+                  aria-pressed={Math.abs(scale - 1) < 0.001}
+                  onClick={() => commit(IDENTITY)}
+                >
+                  Fit
+                </button>
+              )}
             </div>
           )}
         </div>
