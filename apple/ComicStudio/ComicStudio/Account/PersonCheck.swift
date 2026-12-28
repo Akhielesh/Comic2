@@ -228,17 +228,19 @@ struct PersonCheckArea: View {
     }
 }
 
+/// Holds the check's web view, which stays with `PersonCheck` when the sheet draws itself again.
 private struct PersonCheckPage: UIViewRepresentable {
     let webView: WKWebView
 
-    func makeUIView(context: Context) -> StudioWebContainer {
-        let container = StudioWebContainer()
-        container.hold(webView)
-        return container
+    func makeUIView(context: Context) -> UIView {
+        UIView()
     }
 
-    func updateUIView(_ container: StudioWebContainer, context: Context) {
-        for old in container.subviews where old !== webView { old.removeFromSuperview() }
-        container.hold(webView)
+    func updateUIView(_ container: UIView, context: Context) {
+        guard webView.superview !== container else { return }
+        for old in container.subviews { old.removeFromSuperview() }
+        webView.frame = container.bounds
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(webView)
     }
 }
