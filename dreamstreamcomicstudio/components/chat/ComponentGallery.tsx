@@ -1762,6 +1762,8 @@ const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/ca
 const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/AdaptiveReplyGallery'));
 /** Asks less, asks well: Picked for you tiles, a v2 question (consequence, Recommended, You decide), a must-ask, the drawings card and the settled row (synthetic cards only). */
 const PickedShowcase = React.lazy(() => import('../comicstudio/conversation/cards/PickedGallery'));
+/** Board pages: the layout pieces Story, Cast, Cover, Assets and Languages share, and a stored picture waiting, standing in, shown and lost (synthetic pictures only). */
+const BoardPagesShowcase = React.lazy(() => import('../comicstudio/board/BoardPagesGallery'));
 /** Work receipts: what a reply changed, each change with its own Undo, the redraw's previous version, the steps (synthetic comic only). */
 const ReceiptShowcase = React.lazy(() => import('../comicstudio/conversation/ReceiptGallery'));
 /** The right book: Shape tiles (Length, Kind, More options) at 320, sideways, a tablet and a desktop, and the picture starters (synthetic formats only). */
@@ -1908,6 +1910,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the work receipts showcase" />}>
         <ReceiptShowcase />
       </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Board pages: the wall, the subject with its facts beside it, and what a picture shows while it loads, in a wide pane and a narrow one.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the board page demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the board pages showcase" />}>
+          <BoardPagesShowcase />
+        </React.Suspense>
+      </WhenNear>
     </ShowcaseBoundary>
     <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
       The right book: young and simple creators pick a book’s length and kind from picture tiles, and can start a story from a picture.

@@ -97,62 +97,42 @@ test.describe('layout smoke @smoke', () => {
     });
   }
 
-  // ux-studio-media-group-header-target: Board › Assets group headers ("PAGE 1 2", "MAYA SHEET 2") were 24 px rows whose
-  // 44 px ::after zone reached under the thumbnails; the grid comes later in the DOM, so the probe 21 px below the
-  // header's centre landed on an image at 320, 360 and 390. Each header must own all eight probes, at the top of the
-  // tab and at its bottom, and the whole board must pass the hit-target scan.
-  test('board: Assets group headers are 44 px touch targets at 320, 360 and 390', async ({ qa, page, device }) => {
-    test.skip(!device.coarse, 'coarse pointers only: the 44 px probe is a touch rule');
+  // Assets is one wall: every picture at its own shape, the pictures of a row the same height, and each row ending at the
+  // wall's edge, so no width leaves a hole. The last row may stop short.
+  test('board: the Assets wall fills its rows at 390, 1024 and 1440', async ({ qa, page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'smoke-1440x900', 'set viewports; once');
     for (const [width, height] of [
-      [320, 568],
-      [360, 740],
-      [390, 844]
+      [390, 844],
+      [1024, 768],
+      [1440, 900]
     ] as const) {
       await page.setViewportSize({ width, height });
       await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'media' });
       await qa.toBoard();
-      const headers = page.locator('#board-panel section > h3 > button[aria-expanded]');
-      await expect(headers.first(), `${width}: the Assets tab lists its groups`).toBeVisible();
-      for (const where of ['top', 'bottom'] as const) {
-        if (where === 'bottom') await qa.scroll('#board-panel', 'bottom');
-        const misses = await headers.evaluateAll((els) => {
-          const out: string[] = [];
-          for (const el of els) {
-            const r = el.getBoundingClientRect();
-            const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
-            if (r.height < 44) out.push(`${label}: ${Math.round(r.width)}x${Math.round(r.height)}`);
-            const cx = r.left + r.width / 2;
-            const cy = r.top + r.height / 2;
-            // Only a header fully on screen, fully inside the board's scroller (one half scrolled under the Book dock or
-            // the tab bar is scrolled into view first, as the detector rules) and on top at its centre is probed.
-            if (r.top < 0 || r.bottom > window.innerHeight) continue;
-            const scroller = el.closest('#board-panel')?.getBoundingClientRect();
-            if (scroller && (r.top + r.height / 2 - 22 < scroller.top - 1 || r.top + r.height / 2 + 22 > scroller.bottom + 1)) continue;
-            const centre = document.elementFromPoint(cx, cy);
-            if (!centre || !(centre === el || el.contains(centre))) continue;
-            for (const [dx, dy] of [[-21, 0], [21, 0], [0, -21], [0, 21], [-15, -15], [15, -15], [-15, 15], [15, 15]]) {
-              const x = cx + dx;
-              const y = cy + dy;
-              if (x < 0 || y < 0 || x >= document.documentElement.clientWidth || y >= window.innerHeight) continue;
-              const hit = document.elementFromPoint(x, y);
-              if (!hit || !(hit === el || el.contains(hit))) {
-                out.push(`${label}: probe (${dx},${dy}) → ${hit ? hit.tagName.toLowerCase() : 'nothing'}`);
-                break;
-              }
-            }
-          }
-          return out;
-        });
-        expect(misses, `${width}x${height} ${where}: every Assets group header owns its 44 px`).toEqual([]);
-        await qa.check('board', `media-${where}-${width}`, { checks: ['hit-target'] });
-      }
+      const wall = page.locator('#board-panel ul[aria-label="Pictures in book order"]');
+      await expect(wall, `${width}: the wall renders`).toBeVisible();
+      const rows = await wall.evaluate((ul) => {
+        const right = ul.getBoundingClientRect().right;
+        const byTop = new Map<number, { right: number; heights: number[] }>();
+        for (const li of Array.from(ul.querySelectorAll('li:not([aria-hidden])'))) {
+          const box = li.querySelector('button > span')!.getBoundingClientRect();
+          const row = byTop.get(Math.round(box.top)) ?? { right: 0, heights: [] };
+          row.right = Math.max(row.right, box.right);
+          row.heights.push(box.height);
+          byTop.set(Math.round(box.top), row);
+        }
+        return [...byTop.values()].map((r) => ({ gap: right - r.right, spread: Math.max(...r.heights) - Math.min(...r.heights) }));
+      });
+      expect(rows.length, `${width}: more than one row`).toBeGreaterThan(1);
+      for (const row of rows) expect(row.spread, `${width}: one height per row`).toBeLessThanOrEqual(2);
+      for (const row of rows.slice(0, -1)) expect(row.gap, `${width}: the row ends at the edge`).toBeLessThanOrEqual(2);
+      await qa.check('board', `assets-wall-${width}`, opts);
     }
   });
 
   // ux-studio-story-tab-unbounded-width: at 2560x1440 the Story board is about 1500 px wide and every card ran edge to
-  // edge (Genre, Tone and Audience 500 px apart). The cards stop at 60rem, left-aligned, and the Brief takes two columns
-  // (the words, then Genre · Tone · Audience and the rating beside them) once it is wide enough. Desktop sizes, once.
-  test('board: the Story cards keep a readable width at 1920 and 2560', async ({ qa, page }, testInfo) => {
+  // edge. The words keep a line one can read (42rem at most) and the pages take the space beside them.
+  test('board: the Story words keep a readable width at 1920 and 2560, with the pages beside them', async ({ qa, page }, testInfo) => {
     test.skip(testInfo.project.name !== 'smoke-1440x900', 'set desktop viewports; once');
     for (const [width, height] of [
       [1920, 1080],
@@ -160,20 +140,13 @@ test.describe('layout smoke @smoke', () => {
     ] as const) {
       await page.setViewportSize({ width, height });
       await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'story' });
-      const story = page.locator('#board-panel [data-story-board]');
-      await expect(story, `${width}: the Story board renders`).toBeVisible();
-      const sizes = await story.evaluate((root) => ({
-        root: root.getBoundingClientRect().width,
-        board: root.parentElement?.getBoundingClientRect().width ?? 0,
-        cards: Array.from(root.children).map((c) => Math.round(c.getBoundingClientRect().width)),
-        rootLeft: root.getBoundingClientRect().left,
-        boardLeft: root.parentElement?.getBoundingClientRect().left ?? 0
-      }));
-      expect(sizes.board, `${width}: the board is wider than the cap, so the cap is what is measured`).toBeGreaterThan(960);
-      expect(sizes.root, `${width}: the Story board stops at 60rem`).toBeLessThanOrEqual(960.5);
-      expect(Math.abs(sizes.rootLeft - sizes.boardLeft), `${width}: left-aligned in the board`).toBeLessThanOrEqual(1);
-      for (const w of sizes.cards) expect(w, `${width}: a Story card`).toBeLessThanOrEqual(920.5);
-      await expect(page.locator('#board-panel [data-brief-layout]'), `${width}: the Brief is two columns`).toHaveAttribute('data-brief-layout', 'two-column');
+      const words = page.locator('#board-panel section[aria-label="Brief"]');
+      const pages = page.locator('#board-panel aside[aria-label="Pages"]');
+      await expect(words, `${width}: the story renders`).toBeVisible();
+      await expect(pages, `${width}: its pages render`).toBeVisible();
+      const [w, p] = [(await words.boundingBox())!, (await pages.boundingBox())!];
+      expect(w.width, `${width}: a line one can read`).toBeLessThanOrEqual(672.5);
+      expect(p.x, `${width}: the pages are beside the words`).toBeGreaterThan(w.x + w.width);
       await qa.check('board', `story-${width}`, opts);
     }
   });

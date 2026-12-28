@@ -1004,19 +1004,27 @@ BalloonLayer), `export/*` (print view, PNG ZIP, motion comic video). Design: cal
 (`components/chat/studioDesign.ts`, `--ds-*`). The comic *content* (pages, balloons)
 uses comic lettering (`font-comic`); chrome never does.
 
-**Story on wide screens.** The Story tab's cards (Brief, Notes, Format, Your script, Spend) sit in one column that
-stops at 60rem (960 px), left-aligned in the board, so a 1920 or 2560 px screen keeps readable lines instead of
-stretching the rating control, the note field and the script edge to edge. The Brief measures its own width
-(`useElementSize`; `STORY_BRIEF_TWO_COLUMN_PX`, 760 px): from there it takes two columns, the story's words (Title,
-Logline, Premise, Setting, Themes) on the left and Genre, Tone, Audience and the content rating in a 17rem column
-beside them; narrower it is the single column it always was. Measuring the card, not the viewport, keeps it right in
-the split, with the side panel open and in board-only mode. The DOM order is the same in both layouts, so the tab and
-reading order never change. Checked in the layout smoke at 1920×1080 and 2560×1440.
+**Story on wide screens.** Story is read, so its words (title, logline, premise, then the facts, notes and script) keep
+a line one can read, 42rem at most, and the pages take the space beside them under their acts, each with its picture and
+what happens on it. In a pane under 860 px the pages come after the words. What the comic cost is in the header, not
+here. Checked in the layout smoke at 1920×1080 and 2560×1440.
 
-**Assets group headers.** Each group's fold button (Board › Assets, "PAGE 1 2", "MAYA SHEET 2") is a real 44 px box
-(`min-h-11`), and the thumbnails start 8 px under it (`mt-2`). It used to be a 24 px row with a 44 px `::after` zone
-that the thumbnail grid, later in the DOM, covered, so a tap under the words opened an image. The layout smoke probes
-every header at 320, 360 and 390 px.
+**A character's and a place's own page.** Cast is a wall of pictures; a card opens the person's page in the same tab
+(`board/SubjectPage.tsx`): the sheet beside the facts, versions, photos and the pages they are on. The side panel and
+"Edit character" open it too (`board/openSubject.ts`), and Back returns to the card that was left.
+
+**Assets is one wall.** Every picture at its own shape, in book order, the pictures of a row the same height and each
+row ending at the wall's edge; the caption says whose picture it is. It holds this comic's own pictures only. The
+layout smoke measures the rows at 390, 1024 and 1440 px.
+
+**Cover has its own tab** (`board/CoverTab.tsx`): the cover as large as the window allows, its words, its title look and
+every version beside it. While an open approval already draws the cover, this page shows no second price for it.
+
+**Pictures and their links.** A screen of pictures asks for its links in one request, about 30 ms after they are asked
+for (a comic with an open stream waits 600 ms, since the stream brings them). A request that fails is made again after 2
+and 8 s, then once the person returns or taps Try again. Links that still work are kept in memory per account and comic,
+so coming back starts with pictures (`live/pictureLinks.ts`); a picture on screen stays when its link runs out, and a
+new link for the same file downloads nothing. Which size is asked for follows the box it is shown in.
 
 **Continuity review: where focus goes** (`consistency/ContinuityReview.tsx`, "Continuity · Page N"). Dismissing or
 restoring a review note moves it to the other list, so the pressed button goes away. While the free save runs, every
