@@ -209,7 +209,7 @@ struct AppShell: View {
                 }
                 switch PresentationRoute(restoring: savedRoute) {
                 case .workspace?:
-                    presentations.route(WorkspaceLayer(origin: selection))
+                    presentations.route(WorkspaceLayer(origin: selection, isRestored: true))
                 case .reader(let url)?:
                     presentations.route(ReaderLayer(url: url))
                 case nil:
