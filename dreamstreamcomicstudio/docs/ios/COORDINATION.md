@@ -44,6 +44,26 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-28 · web · Chat: a second version of the reply stream, only for clients that ask for it
+
+- **Nothing changes for the app.** `POST /api/chat/stream` without a new header sends the same events in the same
+  order as before: `meta`, then `delta`, `reasoning`, `reset` and `agent_step`, then `final` or `error`. A test pins it,
+  and the same test passes against the server from before this change.
+- **To opt in, send `X-Chat-Stream: 2`.** The stream then also says what the turn is doing (`status`), what each model
+  that was asked came to (`attempt`), sends a card as soon as its tool is done (`artifact`), and says the words are all
+  there before billing is written (`answer_done`). `error` gains a code and the step that helps, and `final` a receipt.
+  The shapes are in `shared/chatStream.ts`; the order and the rules are in
+  [streaming-and-billing.md](../chat/streaming-and-billing.md#version-2-of-the-stream).
+- **Two things to handle if you opt in.** A refusal found after the stream opened (a spending limit, no key) arrives as
+  a `refused` event with the status and body the JSON answer has, on a 200 response. And ignore an event name you do
+  not know: more may be added.
+- **Both versions:** a model that does not start in time, or is overloaded, is followed by the next model the turn may
+  use before any words are shown. An answer that stopped early comes with a line in `final.notices` (tool
+  `answer_end`), and cards whose write-up failed arrive in a `final` with an empty `text`: show the cards.
+- **Optional.** `onlyThisModel: true` in the request body keeps the chosen model and never switches.
+  `GET /api/chat/models/health` (signed in) says which models have been answering; read it when the person opens a model
+  list, never on a timer.
+
 ### 2026-12-20 · iOS · Shell, on-device comics, the Studio's web view and the reader split (M1 wave 2)
 
 - **R1 and R70 together.** Release builds keep opening and removing the drafts and imported PDFs that earlier builds

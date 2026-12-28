@@ -82,6 +82,79 @@ and turn id: a request for a turn this process is still serving for the same per
 earlier run first, which stops and settles what it had spent, exactly as a Stop does. Another
 person's request with the same id stops nothing, and a run that ended is forgotten.
 
+## When a model does not answer: the next one, before any words
+
+`ai/chatChain.ts` `runModelChain` asks the models of a turn one after the other, never two at once.
+
+- **The order** is what the turn was planned and priced with: the chosen model, its free alternatives, then the
+  paid net. A free turn's chain is free throughout, a connected-account turn's has no free model, and
+  `onlyThisModel` leaves one. Nothing outside the reservation is ever added.
+- **The wait for the first words** (while another model is left): 8 s for a small question on Auto, 15 s for a
+  larger one, 20 s for a model the person picked, 45 s for a thinking model, and 5 s more when the web is searched
+  first. `CHAT_FIRST_TOKEN_MS` replaces all of them. The last model keeps the provider's own timeout.
+- **What moves on**: too slow to start, overloaded, rate limited, not available, an empty answer, or an unknown
+  failure. **What never does**: a refused key, a key's or the platform's spending limit, a refusal to answer, a
+  Stop, and anything after the first words are on screen.
+- **Money.** Each attempt is metered on its own. An attempt that was cut is metered by what it had been sent and had
+  written; a cut free attempt is $0. A second paid attempt starts only while the turn's budget still covers it.
+- **After the first words**, a model that breaks off leaves its words on screen with `finishReason: 'cut'`.
+- **Tools that worked are kept.** When no model can write up what the tools found, the turn ends with the cards, an
+  empty text and `partial: true`, and is billed for what it used. The lookups are not run again.
+- **Tools have a deadline** (`ai/tools/toolDeadline.ts`): 12 s for a lookup, 20 s for a build, 30 s for a tool on
+  someone's own server. The model is told there is no result. Tools that run models or render keep their own limits.
+
+## Version 2 of the stream
+
+A client that sends `X-Chat-Stream: 2` is told what the turn is doing. Without the header the stream is version 1,
+unchanged: open tabs and the iPhone app keep working (`routes/chat.streamV2.test.ts` pins its bytes). The shapes are in
+`shared/chatStream.ts`.
+
+| Event | When |
+|---|---|
+| `status` `preparing` | The request was readable; the stream is open. `coldStart` when the server had just started. |
+| `meta` | The turn is reserved (as in version 1). Nothing before it counts as started. |
+| `status` `asking` / `thinking` / `writing` | Which model has the question. `expectedMs` only when real turns measured it. |
+| `status` `tools` | The tools running now. |
+| `status` `switching` | The model asked next, `from` which one, and the reason. |
+| `attempt` | How one model's attempt ended, and how long it took. |
+| `artifact` | A card, as soon as its tool is done. `final.artifacts` is the full list; `final.artifactKeys` says which announced card each one is. |
+| `delta`, `reasoning`, `reset`, `agent_step` | As in version 1. |
+| `answer_done` | The words are all there. Billing is written after this, so the person can go on typing. |
+| `final` | The whole answer with its billing, plus `attempts`, `finishReason`, `partial` and `timings`. |
+| `error` | Code, plain message, model, whether another try can help, and what would (`action`). |
+| `refused` | A refusal found after the stream opened, with the status and body the JSON answer has. Nothing ran. |
+
+- A request that cannot be read is still a plain JSON 400: the stream opens only after the messages were checked.
+- Leaving at `answer_done` still settles the turn. If the billing write itself fails, `final` is still sent and the
+  failure is logged: the person has their answer.
+- An empty answer is an `error` with the code `EMPTY_ANSWER`, not a blank reply.
+- `/api/chat/swarm` sends version 1 events whatever the header says.
+
+## Getting ready to answer
+
+`prepareChat` starts the lookups a turn may need together (`startTurnLookups`): connections, saved tool servers, saved
+agents, product documents, the model list and prices. Memory and connected accounts are looked up side by side for at
+most 800 ms (2.5 s when the message is about the person), and not at all for a greeting.
+
+- **Kept for a while:** the active price list (five minutes, cleared when prices are synced) and each tool server's
+  list of tools. A tool server gets 800 ms; one that failed is left alone for one minute, doubling to ten. The person is
+  told when their own server was left out.
+- **Never kept:** the usage reservation, connections, saved tool servers and product access. They decide what a turn may
+  read or spend, so each turn reads them fresh.
+- **Documentation servers** (third parties) are contacted only when the last messages are about code, a library or a
+  repository.
+
+## Which models are answering
+
+`ai/textModelHealth.ts` remembers how real turns ended, per model, for half an hour. No model is ever asked just to find
+out. A refused key, a spending limit and a rate limit on someone's own key say nothing about a model and are not counted.
+
+- Auto leaves a model in trouble alone for eight minutes, then tries it again. When every candidate is in trouble the
+  first is used anyway.
+- After a restart the memory is filled once, in the background, from the day's `chat_turn` and `chat_failed` telemetry.
+  That comes from browsers, so it is marked `seeded` and never keeps Auto away from a model.
+- `GET /api/chat/models/health` (signed in) returns it from memory. It holds nothing about any person.
+
 ## The client: only a turn the server never took is re-run
 
 The stream's first event, `meta`, is the server saying it took the turn: it has reserved it and is
@@ -162,6 +235,13 @@ shows a kind it does not know with its copy and no actions.
 - `components/chat/FollowUpChips.test.tsx` (A → B → A, no fetch), `AIChatPlatform.followUps.test.tsx`
   (one fetch per fresh answer, none after a reload, a stop, a failure or an older answer's
   regenerate; chips that land during a regenerate stay on their own version).
+
+- `server/src/ai/chatChain.test.ts`, `server/src/ai/chat.partial.test.ts`,
+  `server/src/ai/providers/openrouter.stream.failures.test.ts`, `server/src/ai/providers/nvidia.stream.test.ts`: which
+  failures move on, what is metered, words and cards that are kept, and providers without native tools.
+- `server/src/routes/chat.streamV2.test.ts`: both versions of the stream over real HTTP.
+- `server/src/ai/textModelHealth.test.ts`, `server/src/ai/tools/toolDeadline.test.ts`,
+  `server/src/ai/tools/mcpClient.test.ts`: health, tool deadlines and slow tool servers.
 
 ## Left out
 
