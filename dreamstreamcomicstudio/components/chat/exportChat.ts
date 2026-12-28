@@ -2,7 +2,11 @@
 
 import { prettyModelLabel } from '../../services/modelCatalog';
 import { downloadBlob } from '../../services/download';
-import type { ChatSession } from '../../services/chatStorage';
+import type { ChatSession, ChatTurn } from '../../services/chatStorage';
+
+/** The words stop early. An earlier answer kept after a failed retry is whole (it has its response time). */
+const isUnfinished = (turn: ChatTurn): boolean =>
+  Boolean(turn.stopped || turn.partial || turn.finishReason || turn.interrupted?.partial || (turn.failure && turn.durationMs === undefined));
 
 export const chatAsMarkdown = (session: ChatSession): string => {
   const parts = [`# ${session.title}`];
@@ -13,7 +17,7 @@ export const chatAsMarkdown = (session: ChatSession): string => {
     parts.push(turn.role === 'user' ? '## You' : `## ${turn.model ? prettyModelLabel(turn.model) : 'Answer'}`);
     if (words) parts.push(words);
     if (files.length) parts.push(files.join('  \n'));
-    if (turn.stopped || turn.interrupted || (turn.failure && words)) parts.push('_This answer is unfinished._');
+    if (words && isUnfinished(turn)) parts.push('_This answer is unfinished._');
     if (turn.citations?.length) parts.push(`Sources:\n\n${turn.citations.map((c) => `- [${c.title || c.url}](${c.url})`).join('\n')}`);
   }
   return `${parts.join('\n\n')}\n`;
