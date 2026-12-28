@@ -580,9 +580,24 @@ export function textlessCoverQuote(doc: ComicDoc, byok: boolean, prices?: PriceB
   return estimateDocJobs(doc, [{ kind: 'cover', count: 1 }], { byok, ...(prices ? { prices } : {}) }).usd;
 }
 
+/** What one finished edition still needs from the person, in a few words; '' when it needs nothing. */
+const editionNeeds = (doc: ComicDoc, lang: string): string => {
+  const p = editionProgress(doc, lang);
+  const look = Object.values(i18nOf(doc).editions[lang]?.lines || {}).filter((t) => t.issue?.severity === 'major').length;
+  const missing = p.missing + p.stale + p.staleEdited;
+  return joinList(
+    [look ? `${plural(look, 'line')} to review` : '', p.unreviewed ? `${plural(p.unreviewed, 'line')} waiting for the review` : '', missing ? `${plural(missing, 'line')} missing` : ''].filter(Boolean)
+  );
+};
+
+/** From this many languages the message counts them; the card under it lists each one. */
+const NAME_AT_MOST = 3;
+
 /**
- * The appended completion message (honest per-language summary + the next steps). `view` words every
- * price for the user (costViewFor(caps)): a governed user reads "≈1% of your usage", never dollars.
+ * The appended completion message: one or two true sentences (what is ready, what still needs the person, what it
+ * cost) and the next steps. The translation card under it lists every language and its state, so the text never
+ * repeats the list; it stands alone for a screen reader and for a client that cannot draw the card. `view` words
+ * every price for the user (costViewFor(caps)): a governed user reads "≈1% of your usage", never dollars.
  */
 export function completionMessage(
   doc: ComicDoc,
@@ -598,37 +613,39 @@ export function completionMessage(
   const byok = spendIsByok(keys);
   const textByok = textRoleIsByok('translator', keys);
   const fmt = costFormatter(view);
-  const parts: string[] = [];
   const ready: string[] = [];
+  const needing: { name: string; needs: string }[] = [];
   const steps: NextStep[] = [];
   let missingLangs: string[] = [];
   for (const r of results) {
     const p = editionProgress(doc, r.lang);
-    const label = languageName(r.lang);
-    const bits: string[] = [];
-    bits.push(`${p.done} of ${plural(p.total, 'line')} done`);
-    if (r.free) bits.push(`${r.free} by software for free`);
-    if (r.autoFixed) bits.push(`${plural(r.autoFixed, 'line')} corrected by the review`);
-    const majors = Object.values(i18nOf(doc).editions[r.lang]?.lines || {}).filter((t) => t.issue?.severity === 'major').length;
-    if (majors) bits.push(`${plural(majors, 'line')} flagged for a look`);
-    if (p.unreviewed) bits.push(`${p.unreviewed} still waiting for review`);
-    if (p.missing) bits.push(`${p.missing} still missing`);
-    if (r.unsafe) bits.push(`${plural(r.unsafe, 'line')} didn't pass the content check and stayed untranslated`);
-    if (r.tooLong) bits.push(`${plural(r.tooLong, 'balloon')} may be tight`);
-    parts.push(`${label}: ${bits.join(', ')}.`);
     if (p.missing || p.stale) missingLangs.push(r.lang);
+    const needs = editionNeeds(doc, r.lang);
+    if (needs) needing.push({ name: languageName(r.lang), needs });
     if (editionReadiness(doc, r.lang).publishable) ready.push(languageName(r.lang));
   }
+  const unsafe = results.reduce((n, r) => n + r.unsafe, 0);
   const anyCancelled = results.some((r) => r.cancelled);
   // The allowance's "no" stopped every lane: its own words (from the lane that heard it) lead, once, whatever
   // else a lane reported before or while the stop came.
   const billingStop = results.find((r) => r.denied)?.denied;
   const errors = [...new Set([billingStop, ...results.map((r) => r.error)].filter((e): e is string => !!e))];
   const usd = round4(results.reduce((s, r) => s + r.usd, 0));
-  let head: string;
-  if (anyCancelled) head = 'Stopped — the finished pages are kept.';
-  else if (ready.length === results.length) head = `${joinList(results.map((r) => languageName(r.lang)))} ${results.length === 1 ? 'is' : 'are'} translated and reviewed.`;
-  else head = `Translation finished for ${joinList(results.map((r) => languageName(r.lang)))}.`;
+  const few = results.length <= NAME_AT_MOST;
+  const names = joinList(results.map((r) => languageName(r.lang)));
+  const started = results.filter((r) => editionProgress(doc, r.lang).done > 0).length;
+  const lines: string[] = [];
+  if (anyCancelled) lines.push('Stopped. The finished pages are kept.');
+  else if (!needing.length) lines.push(few ? `${names} ${results.length === 1 ? 'is' : 'are'} translated and reviewed.` : `Translated into ${results.length} languages, and every line is reviewed.`);
+  else if (started === results.length) lines.push(few ? `Translated into ${names}.` : `Translated into ${results.length} languages.`);
+  else if (started) lines.push(`Translated into ${started} of ${results.length} languages.`);
+  else lines.push(`Nothing was translated into ${few ? names : `the ${results.length} languages`} yet.`);
+  // What is left for the person, by name while that is short; past that the card names them.
+  if (needing.length && !anyCancelled) {
+    if (needing.length <= NAME_AT_MOST) lines.push(needing.map((n) => `${n.name} has ${n.needs}.`).join(' '));
+    else lines.push(`${needing.length} of them still need a look.`);
+  }
+  if (unsafe) lines.push(`${plural(unsafe, 'line')} did not pass the content check and stayed untranslated.`);
   const cost = fmt.governed
     ? usd > 0
       ? ` Used ${fmt(usd)}.`
@@ -636,25 +653,25 @@ export function completionMessage(
     : usd > 0
       ? ` Cost ${formatUsd(usd)}${textByok ? ' on your key' : ''}.`
       : ' Cost $0 — done by the editor, no AI cost.';
-  const lines = [head, ...parts];
   if (errors.length) {
     // Which languages the "no" cut short: all of them, or only some (a language that had already finished
     // is not one of them). One language alone needs no such sentence.
     const halted = billingStop ? results.filter((r) => r.stoppedBy === 'billing') : [];
     const who = halted.length < 2 ? '' : halted.length === results.length ? 'Every language' : joinList(halted.map((r) => languageName(r.lang)));
     const stopped = who ? ` ${who} stopped there; the lines already written are kept.` : '';
-    lines.push(`${errors[0]}${/[.!?]$/.test(errors[0]) ? '' : '.'}${stopped} Translate again to retry — only the missing lines are charged.`);
+    lines.push(`${errors[0]}${/[.!?]$/.test(errors[0]) ? '' : '.'}${stopped} Translate again to retry. Only the missing lines are charged.`);
   }
   const fix = overlayFix(doc, byok, prices);
   if (fix && fix.pages.length) {
-    lines.push(`Your pages have the lettering painted into the art, so readers would still see the original words. Translated editions need overlay lettering: redrawing ${plural(fix.pages.length, 'page')} without text ${fmt.governed ? `uses ${fmt.approx(fix.usd)}` : `costs ≈ ${formatUsd(fix.usd)}`}, and after that every language is free.`);
+    lines.push(`Your pages have the words painted into the art, so readers would still see the original. Once, for every language: redrawing ${plural(fix.pages.length, 'page')} without text ${fmt.governed ? `uses ${fmt.approx(fix.usd)}` : `costs ≈ ${formatUsd(fix.usd)}`}.`);
     steps.push({ label: 'Set up lettering for translations', client: { type: 'open_tab', tab: 'languages' } });
-  } else if (ready.length) {
-    lines.push(`Ready to publish in ${joinList(ready)} — readers pick their language in the reader.`);
+  } else if (ready.length && !anyCancelled) {
+    lines.push(ready.length === results.length ? 'Ready to publish.' : `${ready.length} ${ready.length === 1 ? 'is' : 'are'} ready to publish.`);
   }
   const cover = textlessCoverQuote(doc, byok, prices);
   if (cover !== null && results.length) {
-    lines.push(`The cover title is painted in ${languageName(doc.format.language)}. A textless cover with an editable title is a one-time ${fmt.approx(cover)}; every language's title is free after that.`);
+    // The price is on the step itself.
+    lines.push(`The cover's title is still painted in ${languageName(doc.format.language)}.`);
     steps.push({ label: 'Textless cover', action: { type: 'render_cover', textless: true, quotedUsd: cover }, usd: cover });
   }
   steps.unshift({ label: 'Review translations', client: { type: 'open_tab', tab: 'languages' } });
@@ -825,7 +842,7 @@ export async function runTranslation(ctx: StudioContext, action: TranslateAction
     const done = ctx.session.doc;
     const { text, nextSteps } = results.length
       ? completionMessage(done, results, ctx.keys, view, rates, await priceBookWithin(ctx))
-      : { text: "The translation couldn't run. Nothing was charged for unfinished lines — try again in a moment.", nextSteps: [] as NextStep[] };
+      : { text: "The translation couldn't run. Nothing was charged for unfinished lines. Try again in a moment.", nextSteps: [] as NextStep[] };
     const last = done.conversation[done.conversation.length - 1];
     if (startMsgId && last?.id === startMsgId) {
       // A UI-started run rewrites its own progress message while it is still the last one.
@@ -837,7 +854,8 @@ export async function runTranslation(ctx: StudioContext, action: TranslateAction
       if (startMsgId && done.conversation.some((m) => m.id === startMsgId)) {
         ops.push({ op: 'message_patch', id: startMsgId, patch: { text: `${startText} The result is below.` } });
       }
-      ops.push({ op: 'message', msg: { ...message(text, startMsgId ? [translationCard(codes)] : undefined, nextSteps), runAt } });
+      // The result always carries its card: the list of languages lives there, not in the words.
+      ops.push({ op: 'message', msg: { ...message(text, [translationCard(codes)], nextSteps), runAt } });
       ctx.session.commit(ops, { origin: 'job' });
     }
     const usd = round4(results.reduce((s, r) => s + r.usd, 0));

@@ -401,20 +401,50 @@ describe('a stale_edited line (the author edited it, then the original changed)'
 });
 
 describe('TranslationCard', () => {
-  it('shows live progress per language with Review and (when ready) Publish', () => {
-    const studio = makeFakeStudio({ doc: withTelugu() });
-    render(<TranslationCard card={{ type: 'translation', id: 'c1', languages: ['te', 'hi'] }} message={{ id: 'm', role: 'assistant', text: '', at: 1 }} studio={studio} />);
-    const bars = screen.getAllByRole('progressbar');
-    expect(bars.map((b) => b.getAttribute('aria-valuenow'))).toEqual(['100', '0']);
-    expect(screen.getByText(/Translated and reviewed — ready to publish/)).toBeTruthy();
-    expect(screen.getByText('not started')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
-    expect(studio.setTab).toHaveBeenCalledWith('languages');
+  const cardFor = (languages: string[], doc: ComicDoc, over: Record<string, unknown> = {}) => {
+    const studio = makeFakeStudio({ doc, ...over });
+    const view = render(<TranslationCard card={{ type: 'translation', id: 'c1', languages }} message={{ id: 'm', role: 'assistant', text: '', at: 1 }} studio={studio} />);
+    return { studio, ...view };
+  };
+  const states = () => screen.getAllByRole('listitem').map((li) => li.textContent);
+
+  it('one short line per language with its state, the ones that need something first, and the counts under Details', () => {
+    cardFor(['te', 'hi'], withTelugu());
+    expect(screen.getByRole('region', { name: 'Translated into 1 of 2 languages' })).toBeInTheDocument();
+    expect(states()).toEqual([expect.stringMatching(/^Hindi.*Not started$/), expect.stringMatching(/^Telugu.*Ready$/)]);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByText(/\d+ of \d+ lines/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish…' })).toBeNull(); // Hindi isn't ready
-    const ready = makeFakeStudio({ doc: withTelugu() });
-    const { container } = render(<TranslationCard card={{ type: 'translation', id: 'c2', languages: ['te'] }} message={{ id: 'm', role: 'assistant', text: '', at: 1 }} studio={ready} />);
-    fireEvent.click(within(container).getByRole('button', { name: 'Publish…' }));
-    expect(ready.runClientAction).toHaveBeenCalledWith({ type: 'open_share' });
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    const total = allLines(withTelugu()).length;
+    expect(screen.getByText(new RegExp(`^${total} of ${total} lines`))).toBeInTheDocument();
+  });
+
+  it('every language ready: the one action is Publish', () => {
+    const { studio } = cardFor(['te'], withTelugu());
+    expect(screen.getByRole('region', { name: 'Translated into Telugu' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish…' }));
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_share' });
+  });
+
+  it('a line to look at: the one action opens it', () => {
+    const doc = withTelugu();
+    const line = allLines(doc)[1];
+    const { studio } = cardFor(['te'], applyOps(doc, [{ op: 'translation', lang: 'te', lineId: line.id, patch: { issue: { severity: 'major', note: 'Reads too formal.' } } }]));
+    expect(states()).toEqual([expect.stringMatching(/1 line to review$/)]);
+    expect(screen.queryByRole('button', { name: 'Publish…' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Review 1 line' }));
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_tab', tab: 'languages', review: { lang: 'te', lineId: line.id } });
+  });
+
+  it('while the Director is still at it, the card counts lines and offers nothing to finish early', () => {
+    const doc = withTelugu();
+    const line = allLines(doc)[0];
+    const half = applyOps(doc, [{ op: 'translation', lang: 'te', lineId: line.id, patch: null }]);
+    cardFor(['te'], half, { busy: true });
+    expect(screen.getByRole('region', { name: 'Translating into Telugu' })).toBeInTheDocument();
+    expect(states()).toEqual([expect.stringMatching(/\d+ of \d+ lines$/)]);
+    expect(screen.queryByRole('button', { name: /^Review|^Publish/ })).toBeNull();
   });
 });
 

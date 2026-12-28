@@ -73,10 +73,12 @@ describe('acceptance — a Telugu run on a 6-page comic is publishable after the
     const last = doc.conversation[doc.conversation.length - 1];
     expect(last.role).toBe('assistant');
     expect(last.text).toContain('Telugu is translated and reviewed.');
-    // Every studio message names the language in the app's language (owner decision 24): the live line, the per-language
-    // summary and the publish line say "Telugu", never తెలుగు (plain text cannot tag an own name with its lang).
-    expect(last.text).toContain('Telugu: 12 of 12 lines done');
-    expect(last.text).toContain('Ready to publish in Telugu — readers pick their language in the reader.');
+    // Every studio message names the language in the app's language (owner decision 24): the live line and the summary
+    // say "Telugu", never తెలుగు (plain text cannot tag an own name with its lang).
+    expect(last.text).toContain('Ready to publish.');
+    // The card under it lists the language and its state: no line counts in the words.
+    expect(last.text).not.toMatch(/\d+ of \d+/);
+    expect(last.cards).toEqual([expect.objectContaining({ type: 'translation', languages: ['te'] })]);
     expect(last.text).not.toMatch(/[\u0C00-\u0C7F]/);
     const live = ctx.events.flatMap((e) => (e.type === 'activity' && e.phase === 'start' ? [e.label] : []));
     expect(live).toEqual(expect.arrayContaining(['Translating page 1 into Telugu…', 'Reviewing the Telugu translation…']));
@@ -218,7 +220,7 @@ describe('validation and repair (§8.6)', () => {
     expect(e.lines.l8).toBeUndefined();
     expect(editionProgress(session.doc, 'te').missing).toBe(1);
     const last = session.doc.conversation[session.doc.conversation.length - 1];
-    expect(last.text).toContain('1 still missing');
+    expect(last.text).toContain('Telugu has 1 line missing.');
     expect(last.nextSteps?.find((s) => s.label === 'Translate missing lines')?.action).toMatchObject({ type: 'translate', languages: ['te'] });
   });
 
@@ -281,8 +283,8 @@ describe('the linguist review (always)', () => {
     expect(r.publishable).toBe(false);
     expect(r.issues.find((i) => i.code === 'major_issue')?.count).toBe(1);
     const last = session.doc.conversation[session.doc.conversation.length - 1];
-    expect(last.text).toContain('1 line corrected by the review');
-    expect(last.text).toContain('1 line flagged for a look');
+    expect(last.text).toContain('Telugu has 1 line to review.');
+    expect(last.text).not.toContain('Ready to publish');
   });
 
   it('"Mixed with English": the linguist is told about the voice and a valid Hinglish line survives its review', async () => {
@@ -560,7 +562,23 @@ describe('overlay lettering is required for translated editions', () => {
     const doc = sixPageKidsDoc();
     const { text } = completionMessage(doc, [{ lang: 'te', translated: 0, free: 0, reviewed: 0, autoFixed: 0, failed: 0, unsafe: 0, tooLong: 0, reviewSkipped: 0, cancelled: false, usd: 0.0421, byok: true }], { openrouter: { key: 'k', byok: true } });
     expect(text).toContain('on your key');
-    expect(text).toContain('12 lines done');
+    // An edition with nothing in it is never called translated.
+    expect(text).toContain('Nothing was translated into Telugu yet. Telugu has 12 lines missing.');
+  });
+
+  it('completionMessage for ten languages is two short sentences: the card lists them, the words count them', async () => {
+    const langs = ['te', 'hi', 'ta', 'ja', 'ko', 'fr', 'es', 'de', 'pt', 'id'];
+    const { session } = await run(sixPageKidsDoc(), { translator: times(4, fakeTranslator().step), linguist: times(2, fakeLinguist()) });
+    // The card and the words read the state of each edition, never its text: one finished edition, ten times.
+    const finished = i18nOf(session.doc).editions.te;
+    const doc = { ...session.doc, i18n: { ...i18nOf(session.doc), editions: Object.fromEntries(langs.map((lang) => [lang, finished])) } };
+    const results = langs.map((lang) => ({ lang, translated: 12, free: 0, reviewed: 12, autoFixed: 1, failed: 0, unsafe: 0, tooLong: 0, reviewSkipped: 0, cancelled: false, usd: 0.01, byok: false }));
+    const all = completionMessage(doc, results, {});
+    expect(all.text).toBe('Translated into 10 languages, and every line is reviewed. Ready to publish. Cost $0.10.');
+    // One flagged line in one of them: named, and the rest are still ready.
+    const te = i18nOf(doc).editions.te.lines;
+    const flagged = { ...doc, i18n: { ...i18nOf(doc), editions: { ...i18nOf(doc).editions, te: { ...i18nOf(doc).editions.te, lines: { ...te, l1: { ...te.l1, status: 'machine' as const, issue: { severity: 'major' as const, note: 'Wrong meaning.' } } } } } } };
+    expect(completionMessage(flagged, results, {}).text).toBe('Translated into 10 languages. Telugu has 1 line to review. 9 are ready to publish. Cost $0.10.');
   });
 });
 
@@ -578,6 +596,8 @@ describe('director turns', () => {
     expect(session.doc.conversation.length).toBe(before + 1);
     const last = session.doc.conversation[session.doc.conversation.length - 1];
     expect(last.text).toContain('Telugu is translated and reviewed.');
+    // The result shows its languages as a card too, whoever started the run.
+    expect(last.cards).toEqual([expect.objectContaining({ type: 'translation', languages: ['te'] })]);
     expect(last.at).toBeGreaterThan(0);
   });
 });
@@ -775,7 +795,7 @@ describe('governed users never read dollars in translation messages (P2-GATE L1)
     await ctx.settled();
     const last = session.doc.conversation[session.doc.conversation.length - 1];
     expect(last.text).toMatch(/redrawing 6 pages without text uses ≈[\d.]+% of your usage/);
-    expect(last.text).toMatch(/A textless cover with an editable title is a one-time ≈[\d.]+% of your usage/);
+    expect(last.text).toContain("The cover's title is still painted in English.");
     expect(last.text).not.toMatch(DOLLAR);
     // The chips keep their quoted amounts (structured data the client words for the user).
     expect(last.nextSteps?.find((st) => st.label === 'Textless cover')?.usd).toBeGreaterThan(0);
