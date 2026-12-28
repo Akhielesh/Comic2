@@ -7,10 +7,10 @@ struct ReaderEndCard: View {
     let title: String
     let creator: String?
     let shareURL: URL
-    let next: LibraryBook?
+    let next: LibraryComic?
     let layout: ReaderLeafLayout
     let palette: ReaderPalette
-    let openNext: (LibraryBook) -> Void
+    let openNext: (LibraryComic) -> Void
     let readAgain: () -> Void
     let close: () -> Void
 
@@ -53,7 +53,7 @@ struct ReaderEndCard: View {
         .tint(palette.ink)
     }
 
-    private func nextStory(_ book: LibraryBook) -> some View {
+    private func nextStory(_ book: LibraryComic) -> some View {
         VStack(spacing: 14) {
             if typeSize <= .accessibility3 {
                 ReaderStoryCover(book: book)
@@ -86,7 +86,7 @@ struct ReaderEndCard: View {
 
 /// The next story's cover: an Original's comes with the app, any other from the public catalog.
 private struct ReaderStoryCover: View {
-    let book: LibraryBook
+    let book: LibraryComic
 
     var body: some View {
         if let bundled = UIImage(named: "Cover-" + book.id) {

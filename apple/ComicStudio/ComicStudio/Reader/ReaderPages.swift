@@ -19,7 +19,7 @@ struct ReaderPages: View {
     let language: String
     let images: ReaderPageImages
     let connection: ReadingConnection
-    let nextStory: LibraryBook?
+    let nextStory: LibraryComic?
     let palette: ReaderPalette
     let colorScheme: ColorScheme
     /// No sheet covers the pages.
@@ -35,7 +35,7 @@ struct ReaderPages: View {
     let choosePage: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
-    let openNext: (LibraryBook) -> Void
+    let openNext: (LibraryComic) -> Void
     let close: () -> Void
 
     @State private var usesSpreads = false

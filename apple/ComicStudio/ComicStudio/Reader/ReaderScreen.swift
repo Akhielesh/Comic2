@@ -34,7 +34,7 @@ struct ReaderScreen: View {
     @State private var chrome = ReaderChromeState()
     @State private var images = ReaderPageImages()
     @State private var connection = ReaderConnection()
-    @State private var nextStory: LibraryBook?
+    @State private var nextStory: LibraryComic?
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
     @State private var choosingEdition = false
