@@ -45,8 +45,8 @@ struct ReaderEndCard: View {
         .frame(maxWidth: 360)
         .padding(.horizontal, 24)
         // Clear of the bars, which always show here.
-        .padding(.top, layout.area.minY + 60)
-        .padding(.bottom, max(0, layout.surface.height - layout.area.maxY) + 124)
+        .padding(.top, layout.area.minY + layout.roomAbove + 8)
+        .padding(.bottom, max(0, layout.surface.height - layout.area.maxY) + layout.roomBelow + 8)
         .frame(width: layout.surface.width)
         .frame(minHeight: layout.surface.height)
         .foregroundStyle(palette.ink)

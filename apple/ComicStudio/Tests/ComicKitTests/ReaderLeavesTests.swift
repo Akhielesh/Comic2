@@ -83,7 +83,9 @@ final class ReaderLeavesTests: XCTestCase {
 
     func testAMissingConnectionIsToldApartFromABrokenPage() {
         XCTAssertEqual(PageLoadProblem(URLError(.notConnectedToInternet)), .offline)
-        XCTAssertEqual(PageLoadProblem(URLError(.networkConnectionLost)), .offline)
+        for code in [URLError.Code.networkConnectionLost, .cannotFindHost, .dnsLookupFailed, .timedOut] {
+            XCTAssertEqual(PageLoadProblem(URLError(code)), .failed, "the device is online, so nothing retries by itself")
+        }
         XCTAssertEqual(PageLoadProblem(URLError(.cannotDecodeContentData)), .failed)
         XCTAssertEqual(PageLoadProblem(CocoaError(.fileReadCorruptFile)), .failed)
         XCTAssertTrue(PageLoadProblem.isCancellation(CancellationError()))

@@ -32,6 +32,7 @@ final class ReaderPageImages {
     @ObservationIgnored private var tasks: [URL: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var window: [URL] = []
     @ObservationIgnored private var visible: Set<URL> = []
+    @ObservationIgnored private var mayFetch: Set<URL> = []
     /// Downloaded files of recent pages, so turning back never needs the network again. The system empties it under
     /// memory pressure.
     @ObservationIgnored private let files: NSCache<NSURL, NSData> = {
@@ -62,6 +63,7 @@ final class ReaderPageImages {
         // A page that failed while it was only being prepared gets a fresh start when the reader reaches it.
         for url in visible.subtracting(self.visible) { page(url).problem = nil }
         self.visible = visible
+        self.mayFetch = mayFetch
         for (url, entry) in tasks where !urls.contains(url) {
             entry.task.cancel()
             tasks[url] = nil
@@ -71,9 +73,18 @@ final class ReaderPageImages {
             // It is tried again when it comes near.
             page.problem = nil
         }
-        for url in urls where mayFetch.contains(url) || files.object(forKey: url as NSURL) != nil {
-            start(url)
-        }
+        resume()
+    }
+
+    /// The pages in the window that are missing are prepared, as far as they may be fetched.
+    func resume() {
+        for url in window where mayFetch.contains(url) || files.object(forKey: url as NSURL) != nil { start(url) }
+    }
+
+    /// The reader has left the screen: nothing more is fetched or decoded for it.
+    func pause() {
+        for entry in tasks.values { entry.task.cancel() }
+        tasks = [:]
     }
 
     /// Try again on one page.
@@ -107,11 +118,11 @@ final class ReaderPageImages {
 
     /// Another book, or none.
     func clear() {
-        for entry in tasks.values { entry.task.cancel() }
-        tasks = [:]
+        pause()
         pages = [:]
         window = []
         visible = []
+        mayFetch = []
         files.removeAllObjects()
         pageAspect = nil
     }

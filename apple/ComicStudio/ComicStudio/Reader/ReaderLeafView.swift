@@ -2,11 +2,15 @@ import SwiftUI
 import UIKit
 
 /// Where a leaf's pages go on the screen: the whole surface, the area clear of the camera housing and the home
-/// indicator, and the spread or single page inside it.
+/// indicator (and of the bars, when they never hide), and the spread or single page inside it.
 struct ReaderLeafLayout: Equatable {
     let surface: CGSize
     let area: CGRect
     let regions: ComicReadingArea
+    /// What the bars cover of the area while they show. A whole page goes under them, a tap away from full view; words
+    /// and buttons keep clear of them.
+    let roomAbove: CGFloat
+    let roomBelow: CGFloat
 
     /// The page's place on the surface.
     func region(for position: Int, in visible: Range<Int>, rightToLeft: Bool) -> CGRect {
@@ -46,7 +50,7 @@ struct ReaderLeafView: View {
         HStack(alignment: .top, spacing: positions.count > 1 ? max(0, right.minX - left.maxX) : 0) {
             ForEach(positions, id: \.self) { position in
                 let place = region(position)
-                ReaderPageView(page: pages[position], size: place.size,
+                ReaderPageView(page: pages[position], size: place.size, layout: layout,
                                spine: positions.count > 1 ? (position == positions.first ? .trailing : .leading) : .center,
                                lastNumber: lastNumber, images: images, palette: palette, actions: actions)
                     .frame(width: place.width)
@@ -89,6 +93,7 @@ extension PublishedBookPage {
 private struct ReaderPageView: View {
     let page: PublishedBookPage
     let size: CGSize
+    let layout: ReaderLeafLayout
     /// The side the page meets its neighbour on, in a spread.
     let spine: HorizontalAlignment
     let lastNumber: Int
@@ -112,8 +117,8 @@ private struct ReaderPageView: View {
                 PublishedStoryPage(plate: plate) { art(url, fit: .width) }
                     .frame(maxWidth: 700)
                     // Room to scroll the last line clear of the bars.
-                    .padding(.top, 52)
-                    .padding(.bottom, 116)
+                    .padding(.top, layout.roomAbove)
+                    .padding(.bottom, layout.roomBelow)
             } else {
                 art(url, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(url)))
             }
@@ -129,7 +134,8 @@ private struct ReaderPageView: View {
         VStack(spacing: 14) {
             if let url = page.imageURL {
                 ReaderPageArt(page: page, image: images.page(url), fit: .whole,
-                              limit: CGSize(width: size.width, height: max(120, size.height - 190)),
+                              limit: CGSize(width: size.width,
+                                            height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
                               lastNumber: lastNumber, actions: actions)
             }
             Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
@@ -141,6 +147,9 @@ private struct ReaderPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 20)
+        // The bars often show here, so the button and the note stay between them.
+        .padding(.top, layout.roomAbove)
+        .padding(.bottom, layout.roomBelow)
     }
 
     private func art(_ url: URL, fit: PageFit) -> some View {
@@ -166,7 +175,8 @@ private struct ReaderPageArt: View {
     let actions: ReaderPageActions
 
     var body: some View {
-        if let picture = image.picture ?? image.standIn {
+        // The small copy only stands in while the page is on its way; once that failed, the page says so.
+        if let picture = image.picture ?? (image.problem == nil ? image.standIn : nil) {
             Image(uiImage: picture)
                 .resizable()
                 .aspectRatio(contentMode: .fit)

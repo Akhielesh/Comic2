@@ -56,10 +56,22 @@ final class ReaderInputTests: XCTestCase {
     }
 
     func testTheTranscriptGoesWhereThereIsRoomForIt() {
-        XCTAssertEqual(TranscriptPlace(isCompactWidth: true, isAccessibilitySize: false), .sheet)
-        XCTAssertEqual(TranscriptPlace(isCompactWidth: true, isAccessibilitySize: true), .below)
-        XCTAssertEqual(TranscriptPlace(isCompactWidth: false, isAccessibilitySize: false), .beside)
-        XCTAssertEqual(TranscriptPlace(isCompactWidth: false, isAccessibilitySize: true), .beside)
+        func place(narrow: Bool, low: Bool, large: Bool) -> TranscriptPlace {
+            TranscriptPlace(isCompactWidth: narrow, isCompactHeight: low, isAccessibilitySize: large)
+        }
+        XCTAssertEqual(place(narrow: true, low: false, large: false), .sheet)
+        XCTAssertEqual(place(narrow: true, low: true, large: false), .sheet)
+        XCTAssertEqual(place(narrow: true, low: false, large: true), .below)
+        XCTAssertEqual(place(narrow: true, low: true, large: true), .beside, "a phone on its side has no height to give")
+        XCTAssertEqual(place(narrow: false, low: false, large: false), .beside)
+        XCTAssertEqual(place(narrow: false, low: true, large: true), .beside)
+    }
+
+    func testTheBarsSayThePagesOwnNumber() {
+        XCTAssertEqual(PageCount.text(number: 0, lastNumber: 20, isAtEnd: false), "Cover")
+        XCTAssertEqual(PageCount.text(number: 3, lastNumber: 20, isAtEnd: false), "3 of 20", "the fourth of 21 leaves")
+        XCTAssertEqual(PageCount.text(number: 20, lastNumber: 20, isAtEnd: true), "The End")
+        XCTAssertEqual(PageCount.text(number: 5, lastNumber: 0, isAtEnd: false), "5 of 5", "never past the last")
     }
 
     func testTheScrubberRunsInTheReadingDirection() {
