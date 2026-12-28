@@ -13,10 +13,14 @@
 // and a waiting "wait and retry" are never settled (settle.ts), so they stay live however old. When a card settles
 // while focus is inside it (the creator just tapped an option), focus moves to its summary. Without a `settle`
 // (older hosts, tests, SETTLED_CARDS off) every card renders live, exactly as before.
+//
+// A question folds to its line the moment "Not now" is tapped, and one that closed without an answer comes back with a tap
+// on that line (canReopen). Coming back is this screen's own view: nothing is stored, it never counts as open anywhere
+// else, and it folds again on "Not now", once it is answered, or when the person sends anything.
 
-import React, { useRef } from 'react';
-import type { Card, Msg } from '../../../../shared/comic/doc';
-import type { CardSettle } from '../../../../shared/comic/settle';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import type { Card, ComicDoc, Msg } from '../../../../shared/comic/doc';
+import { canReopen, type CardSettle } from '../../../../shared/comic/settle';
 import type { ComicStudioController } from '../../useStudio';
 import { registeredCard } from '../../features';
 import { CastCard } from './CastCard';
@@ -32,6 +36,7 @@ import { ResearchCard } from './ResearchCard';
 import { RendersCard } from './RendersCard';
 import { SettledCardView } from './SettledCard';
 import { StyleChoiceCard } from './StyleChoiceCard';
+import { stopsSequence } from './useAction';
 import { WorkPlanCard } from './WorkPlanCard';
 
 /** Card types this renderer handles itself (the original seven plus `recap`, the live agent's `conflict`, the Director's
@@ -61,12 +66,58 @@ class CardBoundary extends React.Component<{ children: React.ReactNode }, { fail
   }
 }
 
+/** The newest message the person sent: anything new from them folds a reopened question. */
+const lastUserIdOf = (doc: ComicDoc | null | undefined): string => {
+  const list = doc?.conversation || [];
+  for (let i = list.length - 1; i >= 0; i -= 1) if (list[i]?.role === 'user') return list[i].id;
+  return '';
+};
 
-export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController; message?: Msg; settle?: CardSettle | null }> = ({ card, studio, message, settle }) => {
-  const settled = settle?.state === 'settled';
+/**
+ * A question's own folding on this screen: "Not now" folds it at once (the server's stamp follows, and a tap that did not
+ * go through puts it back), and a tap on its line opens it again until the person sends anything.
+ */
+const useQuestionFold = (card: Card, studio: ComicStudioController, message: Msg | undefined, stored: CardSettle | null | undefined, wrap: React.RefObject<HTMLDivElement | null>) => {
+  const [openAfter, setOpenAfter] = useState<string | null>(null);
+  const [putOff, setPutOff] = useState(false);
+  const move = useRef(false);
+  const doc = studio.doc;
+  const settle: CardSettle | null | undefined = putOff && stored?.state === 'open' ? { state: 'settled', outcome: card.type === 'conflict' ? 'left' : 'skipped', closed: 'not_now' } : stored;
+  const msgId = settle?.closed ? (message || messageOf(doc, card?.id))?.id : undefined;
+  const can = !!msgId && canReopen(doc, (doc?.conversation || []).findIndex((m) => m?.id === msgId), card, settle);
+  const open = can && openAfter !== null && openAfter === lastUserIdOf(doc);
+  const folded = !!settle?.closed && !open;
+  useLayoutEffect(() => {
+    if (!move.current) return;
+    move.current = false;
+    wrap.current?.querySelector<HTMLElement>(folded ? '[data-settled-reopen]' : '[data-option-text]:not(:disabled),[data-option-tile]:not(:disabled)')?.focus({ preventScroll: true });
+  }, [folded, wrap]);
+  const reopen = () => {
+    move.current = true;
+    setOpenAfter(lastUserIdOf(doc));
+  };
+  const notNow = () => {
+    move.current = true;
+    setOpenAfter(null);
+    if (stored?.state !== 'open') return;
+    setPutOff(true);
+    void Promise.resolve(studio.act({ type: 'close_question', cardId: card.id })).then(
+      (outcome) => {
+        if (stopsSequence(outcome)) setPutOff(false);
+      },
+      () => setPutOff(false)
+    );
+  };
+  return { settle, open, reopen: can ? reopen : undefined, notNow };
+};
+
+export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController; message?: Msg; settle?: CardSettle | null }> = ({ card, studio, message, settle: stored }) => {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const fold = useQuestionFold(card, studio, message, stored, wrapRef);
+  const settle = fold.settle;
+  const settled = settle?.state === 'settled' && !fold.open;
   // Focus inside the live card when it settles: read in the render that swaps it (the live DOM is still there), handed
   // to the summary once it mounts. A card that mounts already settled never takes focus.
-  const wrapRef = useRef<HTMLDivElement>(null);
   const wasSettled = useRef<boolean | null>(null);
   const focusOnSettle = useRef(false);
   if (settled && wasSettled.current === false) {
@@ -79,11 +130,11 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
   if (settled) {
     const own = CARD_TYPES.includes(card.type) ? undefined : registeredCard((card as { type: string }).type)?.settledSummary;
     // A type this client does not know still reads one quiet line ("Earlier card"), never silent, never interactive.
-    body = <SettledCardView card={card} settle={settle!} studio={studio} own={own} takeFocus={focusOnSettle.current} />;
+    body = <SettledCardView card={card} settle={settle!} studio={studio} own={own} takeFocus={focusOnSettle.current} onReopen={fold.reopen} />;
   } else {
     switch (card.type) {
       case 'options':
-        body = <OptionsCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} />;
+        body = <OptionsCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} reopened={fold.open} onNotNow={settle ? fold.notNow : undefined} />;
         break;
       case 'style_choice':
         body = <StyleChoiceCard card={card} studio={studio} />;
@@ -112,7 +163,7 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
         break;
       case 'conflict':
         // The creator's edit and the director's collided mid-turn (agent-editor plan §3 A3.1): Keep mine / Use the director's.
-        body = <ConflictCard card={card} studio={studio} />;
+        body = <ConflictCard card={card} studio={studio} onNotNow={settle ? fold.notNow : undefined} />;
         break;
       case 'draft_offer':
         // A "you decide" in chat: the offer to draft the whole comic (Draft it for me). Only a tap starts the writer.

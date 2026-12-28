@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Card, ComicDoc, Gate, Msg } from '../../../shared/comic/doc.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
-import { settledCardsOn } from '../../../shared/comic/settle.js';
+import { reopenedReply, settledCardsOn } from '../../../shared/comic/settle.js';
 import { conversationForDirector, recordOptionAnswer, runDirectorTurn } from './director.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 

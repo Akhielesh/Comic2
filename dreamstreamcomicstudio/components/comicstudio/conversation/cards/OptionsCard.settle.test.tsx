@@ -1,6 +1,6 @@
 // Tapping an option settles its card at once (PROGRAM3 SETTLE-UI; settle.md §5.1): the creator's answer is this tab's
 // sending message, and shared/comic/settle.ts reads a sending message that answers a card as "picked" — so the row
-// reads "You picked …" the moment the tap lands, before the server has the message, and the chips are gone (a second
+// reads "You chose …" the moment the tap lands, before the server has the message, and the chips are gone (a second
 // tap can never start a second turn). The harness sends the way useStudio does: the pending bubble appears in the same
 // tick and the reply never arrives.
 
@@ -66,13 +66,13 @@ const Harness: React.FC<{ card: Card; admin?: boolean; sent: Array<{ text: strin
 const slot = (container: HTMLElement, id: string) => container.querySelector(`[data-card-slot="${id}"]`) as HTMLElement;
 
 describe('OptionsCard settles at once', () => {
-  it('a tap reads "You picked …" before the server answers, and the chips are gone', () => {
+  it('a tap reads "You chose …" before the server answers, and the chips are gone', () => {
     const sent: Array<{ text: string; opts?: MessageSendOptions }> = [];
     const { container } = render(<Harness card={look()} sent={sent} />);
     fireEvent.click(within(slot(container, 'q_look')).getByRole('button', { name: /Noir ink/ }));
     expect(sent).toEqual([{ text: 'Noir ink', opts: { card: { id: 'q_look', choiceIds: ['c1'] } } }]);
     const row = slot(container, 'q_look');
-    expect(row.textContent).toBe('You picked Noir ink');
+    expect(row.textContent).toBe('You chose Noir inkWhich look should the heist have?');
     expect(row.querySelectorAll(CONTROLS)).toHaveLength(0);
     expect(row.querySelector('[data-settle-tone="done"]')).not.toBeNull();
   });
@@ -84,24 +84,27 @@ describe('OptionsCard settles at once', () => {
     fireEvent.click(within(card).getByRole('button', { name: /Noir ink/ }));
     fireEvent.click(within(card).getByRole('button', { name: /Crayon/ }));
     fireEvent.click(within(card).getByRole('button', { name: /Done/ }));
-    expect(slot(r1.container, 'q_look').textContent).toBe('You picked Noir ink and Crayon');
+    expect(slot(r1.container, 'q_look').textContent).toContain('You chose Noir ink and Crayon');
     r1.unmount();
 
     const typed: Array<{ text: string }> = [];
     const r2 = render(<Harness card={look({ allowCustom: true })} sent={typed} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
     fireEvent.change(screen.getByLabelText('Your own answer'), { target: { value: 'a quiet rooftop at dawn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
-    expect(slot(r2.container, 'q_look').textContent).toBe('You answered “a quiet rooftop at dawn”');
+    expect(slot(r2.container, 'q_look').textContent).toContain('You answered “a quiet rooftop at dawn”');
     expect(slot(r2.container, 'q_look').querySelectorAll(CONTROLS)).toHaveLength(0);
   });
 
-  it('any other message the creator sends moves past the question: with nothing chosen it disappears (Q-SETTLE)', () => {
+  it('any other message the creator sends moves past the question: one quiet line, and nothing left to answer', () => {
     const sent: Array<{ text: string }> = [];
     const { container } = render(<Harness card={look()} sent={sent} />);
     fireEvent.change(screen.getByLabelText('Message the Comic Director'), { target: { value: 'Actually, make it a western' } });
     fireEvent.keyDown(screen.getByLabelText('Message the Comic Director'), { key: 'Enter' });
     expect(sent.map((s) => s.text)).toEqual(['Actually, make it a western']);
-    expect(container.querySelector('[data-card-slot="q_look"]')).toBeNull();
+    const row = slot(container, 'q_look');
+    expect(row.textContent).toBe('You moved onWhich look should the heist have?');
+    expect(row.querySelectorAll(CONTROLS)).toHaveLength(0);
   });
 
   it('a non-admin’s tap settles the card the same way (R00 SF-1, settled cards for everyone)', () => {
@@ -110,7 +113,7 @@ describe('OptionsCard settles at once', () => {
     fireEvent.click(within(slot(container, 'q_look')).getByRole('button', { name: /Noir ink/ }));
     const row = slot(container, 'q_look');
     expect(row.querySelector('[data-settled]')).not.toBeNull();
-    expect(row.textContent).toBe('You picked Noir ink');
+    expect(row.textContent).toContain('You chose Noir ink');
     expect(row.querySelectorAll(CONTROLS)).toHaveLength(0);
   });
 });

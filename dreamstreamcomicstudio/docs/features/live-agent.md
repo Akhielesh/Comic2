@@ -849,18 +849,22 @@ at most one material question per reply. The voice rules (young, simple) are in 
   answered "Decide this yourself and say what you picked in one clause, then call offer_choices.", plus which question
   to ask when a must-ask is open. Labels over 3 words are refused.
 - **On screen** (`conversation/cards/OptionsCard.tsx`):
-  - The title is the question. Each option shows its label, its consequence in muted ink and the word "Recommended" as
-    a hairline tag in ink. These are words, never a colour, and nothing coloured sits beside a price.
-  - Text options are rectangular buttons: one per row at full width on a phone (4 at most), two per row on a tablet
-    and on a phone held sideways, and up to three on a desktop once the card is 36rem wide.
+  - The title is the question. Each option shows its label, its consequence in muted ink and the word "Recommended".
+    These are words, never a colour, and nothing coloured sits beside a price.
+  - A question's text options are rows edge to edge in the card (`QuestionRows.tsx`), 4 at most on a phone. A card 32rem
+    or wider puts what each one means in a column beside its name, so the choices compare; a narrower one puts it under.
+    Options whose short names say it all are buttons side by side. A Picked card's text options keep their grid.
+  - One line of quiet actions ends the card: "You decide", "Something else", and "Not now" at the far end.
+  - Arrow keys, Home and End move between the options. A number picks one while the card has focus, and typed in the
+    message box it picks the same one, unless an option has a number in its own name.
   - Picture tiles are 88 px wide at 320, 104 px from 390, 128 px on a tablet and 160 px on a desktop. Three tiles sit
     in one row of three columns that shrink together when the card is narrower, so a young creator's three choices
     never wrap 2 + 1. A phone held sideways shows 4 across. `optionLayoutFor(ff)` reads the screen through the hint's
     own rule (`surfaceOf`).
   - The phone's cap of 4 keeps the picked, the chosen and the Recommended option (`capChoices`).
   - The sides are logical (`text-start`, `end-*`), so right to left mirrors.
-  - On a phone, the own-answer box waits behind "Something else". It opens on its own when a draft is waiting. On a
-    tablet or desktop it shows as before.
+  - The own-answer box waits behind "Something else" on every screen (the message box takes any answer too). It opens on
+    its own when a draft is waiting.
 
 ### 15.2 Picked for you (`offer_choices`, `pick_option`)
 
@@ -938,9 +942,9 @@ at most one material question per reply. The voice rules (young, simple) are in 
 - `shared/comic/pickedCard.test.ts`: the stored card, settle, the chip table, `offersYouDecide`.
 - `components/comicstudio/conversation/cards/OptionsCard.v2.test.tsx`: right to left at 320, 768 and 1440, tile widths,
   the three-tile row, arrows, the free pick with Undo, focus kept while a pick is on its way, a refused pick,
-  Recommended and consequence with no colour, text columns, the phone cap, You decide (and none on a must-ask),
+  Recommended and consequence with no colour, the rows and their keys, Not now, the phone cap, You decide (and none on a must-ask),
   Something else.
-- `SettledCard.test.tsx` (the v2 row), `PickedGallery.test.tsx`, `qa/app/scenes/picked-card.test.tsx`.
+- `SettledCard.test.tsx`, `PickedGallery.test.tsx`, `qa/app/scenes/picked-card.test.tsx`.
 - Golden runs: `kidAsks.golden.test.ts`.
 
 ## 16. Work receipts (kids-talk ag-receipts)

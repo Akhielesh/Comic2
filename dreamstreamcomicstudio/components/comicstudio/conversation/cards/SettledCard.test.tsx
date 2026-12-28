@@ -104,8 +104,8 @@ describe('focus on settle (settle.md §5.8)', () => {
     expect(document.activeElement).toBe(chip);
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     rerender(<CardRenderer card={q} studio={studio} settle={PICKED} />);
-    const words = screen.getByText('You picked Noir ink');
-    expect(document.activeElement).toBe(words);
+    // The words that took the focus say what was chosen, and of what.
+    expect(document.activeElement?.textContent).toBe('You chose Noir inkWhich look?');
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
   });
@@ -152,42 +152,69 @@ describe('focus on settle (settle.md §5.8)', () => {
   });
 });
 
-describe('ask_user v2 rows (docs/features/settled-cards.md § Picked and v2 questions)', () => {
-  const v2q: Card = {
+describe('a question that is over (shared/comic/questions.ts)', () => {
+  const q: Card = {
     type: 'options',
     id: 'q2',
     question: 'Who is the hero?',
-    answered: ['fox'],
     choices: [
       { id: 'fox', label: 'The fox', consequence: 'Page 1 opens in the woods', recommended: true },
       { id: 'owl', label: 'The owl', consequence: 'Three style pictures · about 12 credits' }
     ]
   };
 
-  it('keeps the title, the picked option\'s consequence and the word Recommended, with an ink ✓ (never a colour)', () => {
-    const { container } = render(<SettledCard card={v2q} summary={{ text: 'You picked The fox', tone: 'done' }} settle={{ state: 'settled', outcome: 'picked', picked: ['fox'] }} />);
-    expect(container.querySelector('[data-settled-title]')!.textContent).toBe('Who is the hero?');
-    expect(container.querySelector('[data-settled-detail]')!.textContent).toBe(' · Page 1 opens in the woods · Recommended');
-    expect(container.querySelector('[data-settled-detail]')!.className).toContain('text-[var(--ds-muted)]');
-    const mark = container.querySelector('[data-settle-mark="done"] svg')!;
-    expect(mark.getAttribute('class')).not.toContain(TONE_TEXT.success);
-    expect(mark.getAttribute('class')).toContain('text-[var(--ds-ink)]');
+  it('answered: what they chose, then the question, muted; an ink ✓ and nothing to tap', () => {
+    const { container } = render(<SettledCard card={q} summary={{ text: 'You chose The fox', tone: 'done', about: 'Who is the hero?' }} />);
+    expect(screen.getByText('You chose The fox').className).toContain('text-[var(--ds-ink)]');
+    const asked = container.querySelector('[data-settled-question]')!;
+    expect(asked.textContent).toBe('Who is the hero?');
+    expect(asked.className).toContain('text-[var(--ds-muted)]');
+    expect(asked.className).toContain('truncate');
+    expect(container.textContent).not.toMatch(/woods|credits|Recommended/);
     expect(container.innerHTML).not.toMatch(/ds-hue|ds-accent|ds-spark|ds-success|ds-warning|ds-danger/);
-    // Still no control.
     expect(container.querySelectorAll(FOCUSABLE)).toHaveLength(0);
   });
 
-  it('a paid option\'s price stays in its words, with nothing coloured beside it', () => {
-    const { container } = render(<SettledCard card={v2q} summary={{ text: 'You picked The owl', tone: 'done' }} settle={{ state: 'settled', outcome: 'picked', picked: ['owl'] }} />);
-    expect(container.querySelector('[data-settled-detail]')!.textContent).toBe(' · Three style pictures · about 12 credits');
-    expect(container.innerHTML).not.toMatch(/ds-success|ds-accent|ds-hue/);
+  it('never answered: one quiet line that is one tap target, naming the question', () => {
+    const onReopen = vi.fn();
+    const { container } = render(<SettledCard card={q} summary={{ text: 'You moved on', tone: 'quiet', about: 'Who is the hero?' }} onReopen={onReopen} />);
+    const line = screen.getByRole('button', { name: 'You moved on: Who is the hero?. Open this question again' });
+    expect(container.querySelectorAll(FOCUSABLE)).toHaveLength(1);
+    expect(line.className).toContain('coarse:min-h-11');
+    expect(line).toHaveAttribute('aria-live', 'off');
+    fireEvent.click(line);
+    expect(onReopen).toHaveBeenCalledTimes(1);
   });
 
-  it('a Picked card reads its own pick; a v1 question keeps its row as it was', () => {
-    const pickedCard: Card = { type: 'options', id: 'pk', question: 'I made it 6 pages.', blocking: false, picked: 'p6', choices: [{ id: 'p4', label: '4 pages' }, { id: 'p6', label: '6 pages' }] };
-    expect(settledV2DetailOf(pickedCard, { state: 'settled', outcome: 'picked' })).toEqual({ title: 'I made it 6 pages.' });
-    const v1: Card = { type: 'options', id: 'v1', question: 'Which look?', choices: [{ id: 'a', label: 'Noir ink' }] };
-    expect(settledV2DetailOf(v1, { state: 'settled', outcome: 'picked', picked: ['a'] })).toBeNull();
+  it('one that cannot come back is only words', () => {
+    const { container } = render(<SettledCard card={q} summary={{ text: 'No longer needed', tone: 'quiet', about: 'Who is the hero?' }} />);
+    expect(container.querySelectorAll(FOCUSABLE)).toHaveLength(0);
+  });
+});
+
+describe('a settled Picked card (docs/features/settled-cards.md § Picked cards)', () => {
+  const picked = (extra: Record<string, unknown> = {}): Card =>
+    card('options', {
+      question: 'I made it 6 pages.',
+      blocking: false,
+      picked: 'p6',
+      choices: [{ id: 'p4', label: '4 pages' }, { id: 'p6', label: '6 pages', consequence: 'Room for the storm · about 12 credits', recommended: true }],
+      ...extra
+    });
+
+  it('keeps its title, the picked option\'s consequence and the word Recommended, with an ink ✓ and nothing coloured beside a price', () => {
+    const { container } = render(<SettledCard card={picked()} summary={{ text: 'Picked for you: 6 pages', tone: 'done' }} settle={{ state: 'settled', outcome: 'picked' }} />);
+    expect(container.querySelector('[data-settled-title]')!.textContent).toBe('I made it 6 pages.');
+    expect(container.querySelector('[data-settled-detail]')!.textContent).toBe(' · Room for the storm · about 12 credits · Recommended');
+    expect(container.querySelector('[data-settle-mark="done"] svg')!.getAttribute('class')).toContain('text-[var(--ds-ink)]');
+    expect(container.innerHTML).not.toMatch(/ds-hue|ds-accent|ds-spark|ds-success|ds-warning|ds-danger/);
+    expect(container.querySelectorAll(FOCUSABLE)).toHaveLength(0);
+  });
+
+  it('only a Picked card has these extras: a question carries itself on its line', () => {
+    const plain = picked({ choices: [{ id: 'p4', label: '4 pages' }, { id: 'p6', label: '6 pages' }] });
+    expect(settledV2DetailOf(plain, { state: 'settled', outcome: 'picked' })).toEqual({ title: 'I made it 6 pages.' });
+    expect(settledV2DetailOf({ ...plain, blocking: undefined } as Card, { state: 'settled', outcome: 'picked', picked: ['p6'] })).toBeNull();
     expect(settledV2DetailOf(card('notice', { text: 'x', tone: 'info' }), null)).toBeNull();
   });
 });

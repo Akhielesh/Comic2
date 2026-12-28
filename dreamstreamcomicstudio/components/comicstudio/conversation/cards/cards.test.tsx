@@ -76,6 +76,7 @@ describe('OptionsCard', () => {
 
   it('accepts a custom answer', () => {
     const studio = renderCard({ ...card, allowCustom: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
     fireEvent.change(screen.getByLabelText('Your own answer'), { target: { value: '  Bittersweet ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
     // A typed answer is recorded on the card too (DIR-8), not only matched by its text.
@@ -127,6 +128,7 @@ describe('OptionsCard', () => {
     expect(studio.send).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByRole('button', { name: /Epic/ })).toBeEnabled());
     expect(screen.getByRole('button', { name: /Playful/ })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
     fireEvent.change(screen.getByLabelText('Your own answer'), { target: { value: 'Bittersweet' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
     await waitFor(() => expect(screen.getByLabelText('Your own answer')).toHaveValue('Bittersweet'));
