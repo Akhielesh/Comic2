@@ -29,12 +29,12 @@ afterEach(() => {
 });
 
 describe('feature module', () => {
-  it('registers the versions card, the "While it draws" card and the Assets tab (id media; shown once any image exists)', () => {
+  it('registers the versions card, the "While it draws" card and the Assets tab (id media, after the Cover's; shown once any image exists)', () => {
     expect(feature.cards).toEqual([
       { type: 'versions', Component: VersionsCard },
       { type: 'finishing', Component: FinishingCard }
     ]);
-    const tab = feature.tabs![0];
+    const tab = feature.tabs!.find((t) => t.id === 'media')!;
     expect(tab).toMatchObject({ id: 'media', label: 'Assets', order: 500, Component: MediaTab });
     expect(tab.visible!(richDoc(), {} as never)).toBe(true);
     const empty = makeSampleDoc({ pages: [], cast: [] });
@@ -43,19 +43,39 @@ describe('feature module', () => {
   });
 });
 
+/** The wall's pictures, in order, by name. */
+const wallNames = () => within(screen.getByRole('list', { name: /^Pictures/ })).getAllByRole('button').map((b) => b.getAttribute('aria-label')!);
+
 describe('MediaBin', () => {
-  it('groups every image by owner in book order, with filters and counts (the archive line waits for 80 % full)', () => {
+  it('is one wall in book order: every picture says whose it is, with filters and counts (the archive line waits for 80 % full)', () => {
     setup();
-    const groups = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
-    expect(groups.slice(0, 2)).toEqual(['Cover', 'Page 1']);
-    expect(groups).toContain('MAYA references');
-    expect(groups).toContain('Chat uploads');
-    expect(groups).toContain('Deleted page 4');
+    const names = wallNames();
+    expect(names[0]).toMatch(/^Cover/);
+    const at = (re: RegExp) => names.findIndex((n) => re.test(n));
+    expect(at(/^Page 1/)).toBeGreaterThan(at(/^Cover/));
+    expect(at(/^MAYA references/)).toBeGreaterThan(at(/^Page 1/));
+    expect(at(/^Chat uploads/)).toBeGreaterThan(0);
+    expect(at(/^Deleted page 4/)).toBeGreaterThan(0);
+    // No heading per owner between them: the captions say it.
+    expect(within(screen.getByRole('list', { name: 'Pictures in book order' })).queryByRole('heading')).toBeNull();
     // 2 of 300: the counter is noise this far from the cap; the Archived filter still counts them.
     expect(screen.queryByText(/^Archive \d+\/300$/)).toBeNull();
     expect(screen.getByRole('radio', { name: /Archived\s*2/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: /Deleted/ }));
-    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Deleted page 4', 'Deleted page 9']);
+    expect(wallNames().map((n) => n.split(',')[0])).toEqual(['Deleted page 4', 'Deleted page 9']);
+  });
+
+  it('holds only this comic’s own pictures: no examples from the platform’s library', () => {
+    setup();
+    expect(screen.queryByText(/Examples from the library/)).toBeNull();
+  });
+
+  it('a tile keeps the shape of its picture, and grows with its row in proportion to it', () => {
+    setup();
+    const wide = document.querySelector<HTMLElement>('ul[aria-label="Pictures in book order"] > li')!;
+    const ratio = Number(wide.querySelector<HTMLElement>('button > span')!.style.aspectRatio.split('/')[0]);
+    expect(ratio).toBeGreaterThan(0.5);
+    expect(Number(wide.style.flexGrow)).toBeCloseTo(ratio, 3);
   });
 
   it('badges over a thumbnail are opaque tone surfaces, readable on any art (TONE_CHIP_ON_ART)', () => {
@@ -76,7 +96,7 @@ describe('MediaBin', () => {
   it('search narrows by owner; an empty result says so', () => {
     setup();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'maya' } });
-    for (const r of screen.getAllByRole('region')) expect(r.getAttribute('aria-label')).toMatch(/MAYA/);
+    for (const name of wallNames()) expect(name).toMatch(/MAYA/);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
     expect(screen.getByText('Nothing matches')).toBeInTheDocument();
   });
@@ -212,25 +232,6 @@ describe('MediaBin', () => {
     expect(screen.getByText('Archive 240/300')).toBeInTheDocument();
     expect(screen.getByText(/Starred images are never removed/)).toBeInTheDocument();
   });
-
-  // ux-studio-media-group-header-target: the header was a 24 px row (py-1) whose 44 px ::after zone reached under the
-  // thumbnails, and the grid (later in the DOM, 4 px below) took the tap. The browser probe lives in the layout smoke
-  // (tests/e2e/layout.smoke.spec.ts, "board: Assets group headers"); this pins the classes that make it pass.
-  it('a group header is a real 44 px box and its thumbnails start clear of it', () => {
-    setup();
-    const header = screen.getByRole('region', { name: 'Page 1' }).querySelector<HTMLButtonElement>('h3 > button[aria-expanded]')!;
-    expect(header).not.toBeNull();
-    expect(header).toHaveAttribute('aria-expanded', 'true');
-    expect(header.closest('h3')).not.toBeNull();
-    expect(header.className).toMatch(/(^|\s)min-h-11(\s|$)/);
-    // No ::after zone to fall back on, and no vertical padding that would let the box shrink below 44 px.
-    expect(header.className).not.toMatch(/(^|\s)(tap-target|py-1)(\s|$)/);
-    const grid = header.closest('section')!.querySelector(':scope > div')!;
-    expect(grid.className).toMatch(/(^|\s)mt-2(\s|$)/);
-    fireEvent.click(header);
-    expect(header).toHaveAttribute('aria-expanded', 'false');
-    expect(header.closest('section')!.querySelector(':scope > div')).toBeNull();
-  });
 });
 
 describe('MediaPreview — page/cover use follows the server’s render_use rule (gate follow-up)', () => {
@@ -342,14 +343,12 @@ describe('MediaPreview — a panel picture or overlay a restore archived is not 
 
   it('is shown under its page by its label, and never as one of the page’s versions', () => {
     setup(withPanelSources());
-    const page1 = screen.getAllByRole('region').find((r) => r.getAttribute('aria-label') === 'Page 1')!;
-    expect(within(page1).getByText('Page 1 overlay · date not recorded')).toBeInTheDocument();
-    expect(within(page1).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).not.toContainEqual(expect.stringMatching(/^Page 1, v\d.*overlay/));
-    const page2 = screen.getAllByRole('region').find((r) => r.getAttribute('aria-label') === 'Page 2')!;
-    expect(within(page2).getByText('Page 2 panel picture · date not recorded')).toBeInTheDocument();
-    expect(within(page2).queryByText(/^v\d/)).toBeNull();
-    const deleted = screen.getAllByRole('region').find((r) => r.getAttribute('aria-label') === 'Deleted page 4')!;
-    expect(within(deleted).getByText('Deleted page 4 overlay · date not recorded')).toBeInTheDocument();
+    const names = wallNames();
+    const of = (owner: string) => names.filter((n) => n.startsWith(`${owner}, `));
+    expect(of('Page 1')).toContainEqual(expect.stringMatching(/^Page 1, Page 1 overlay · date not recorded/));
+    expect(of('Page 1')).not.toContainEqual(expect.stringMatching(/^Page 1, v\d.*overlay/));
+    expect(of('Page 2')).toEqual([expect.stringMatching(/^Page 2, Page 2 panel picture · date not recorded/)]);
+    expect(of('Deleted page 4')).toContainEqual(expect.stringMatching(/^Deleted page 4, Deleted page 4 overlay · date not recorded/));
   });
 
   it('offers no "Use for this page" or "Use as cover" — a calm line instead; reference, star and download stay', () => {

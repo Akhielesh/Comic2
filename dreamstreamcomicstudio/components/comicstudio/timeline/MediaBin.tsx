@@ -1,18 +1,17 @@
-// The media bin (timeline.md §4.3; critic: one "Media" tab): every image in this comic — every page
-// and cover version, sheets, places, style options and board, reference photos, chat uploads,
-// deleted pages and the archive — grouped by what it belongs to, in book order. Filters, search and
-// sort are local; tiles sign their URLs only when they scroll into view (cheap on a 300-image
-// archive). "Examples from the library" shows the platform library for inspiration when it is
-// available. The archive counter ("Archive 241/300") shows from 80 % full, so the cap is never a surprise and
-// never noise; past the cap the studio says what it removed.
+// Assets: every picture in this comic as one wall, at its own shape: every page and cover version, sheets, places, style
+// options and board, photos, chat uploads, deleted pages and the archive, in book order. Each tile says whose it is and
+// which version, so the wall needs no heading per owner. Filters, search and sort are local; a tile asks for its link
+// only when it is near the view (cheap on a 300-image archive). Only the person's own pictures are here: examples from
+// the platform's library used to follow them and read as somebody else's art in the comic. The archive counter
+// ("Archive 241/300") shows from 80 % full, so the cap is never a surprise and never noise; past the cap the studio says
+// what it removed.
 
 import React, { useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Search, Star } from 'lucide-react';
-import type { LibraryAssetPublic } from '../../../shared/comic/library';
+import { Search, Star } from 'lucide-react';
 import type { StudioController } from '../types';
 import { EmptyArt } from '../library/procedural/EmptyArt';
-import { LibraryImage } from '../library/LibraryImage';
-import { useComicLibrary } from '../library/useComicLibrary';
+import { artTint } from '../board/boardLayout';
+import { Picture } from '../board/Picture';
 import {
   MEDIA_FILTERS,
   archiveUsage,
@@ -26,8 +25,7 @@ import {
 } from './bookModel';
 import { MediaPreview } from './MediaPreview';
 import { UndoToast, useTimelineEdit } from './UndoToast';
-import { OVERLINE } from '../../chat/studioDesign';
-import { Badge, BlockedTile, cx, FOCUS_RING, TimelineDialog, useInView } from './ui';
+import { Badge, BlockedTile, cx, FOCUS_RING, TimelineDialog } from './ui';
 import { useCostFormat } from '../conversation/cost';
 import { amountInSentence } from '../../../services/costDisplay';
 
@@ -39,89 +37,72 @@ export interface MediaBinProps {
   initialFilter?: MediaFilter;
 }
 
-const MediaTile: React.FC<{ item: MediaItem; studio: StudioController; onOpen(): void }> = ({ item, studio, onOpen }) => {
-  const [ref, seen] = useInView<HTMLButtonElement>('300px');
-  const url = seen && !item.blocked ? studio.urlFor(item.asset, { width: 240 }) : undefined;
-  const label = `${item.owner.label}${item.versionLabel ? `, ${item.versionLabel}` : ''}${item.archived ? ', archived' : ''}${item.role === 'deleted_page' ? ', deleted' : ''}`;
-  return (
-    <button
-      ref={ref}
-      type="button"
-      onClick={onOpen}
-      aria-label={label}
-      title={label}
-      className={cx('group relative block aspect-square w-full min-w-0 overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)] hover:border-ds-accent/50', FOCUS_RING)}
-    >
-      {item.blocked ? (
-        <BlockedTile compact />
-      ) : url ? (
-        <img src={url} alt="" loading="lazy" decoding="async" draggable={false} className="absolute inset-0 h-full w-full object-contain" />
-      ) : (
-        <span className={cx('absolute inset-0', seen && 'studio-shimmer')} aria-hidden />
-      )}
-      <span className="absolute inset-x-0 bottom-0 flex min-w-0 items-center gap-1 bg-gradient-to-t from-black/65 to-transparent px-1.5 pb-1 pt-3 text-left">
-        <span className="min-w-0 flex-1 truncate text-[10px] font-semibold text-white">{item.versionLabel ?? item.owner.label}</span>
-        {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-amber-300" aria-hidden />}
-      </span>
-      {(item.archived || item.role === 'deleted_page' || item.stale) && (
-        <span className="absolute left-1 top-1 flex gap-0.5">
-          {/* Over the thumbnail: opaque tone surfaces (TONE_CHIP_ON_ART), readable on any art. */}
-          {item.role === 'deleted_page' && (
-            <Badge tone="danger" onArt>
-              Deleted
-            </Badge>
-          )}
-          {item.archived && <Badge onArt>Archived</Badge>}
-          {item.stale && item.current && (
-            <Badge tone="warn" onArt>
-              Out of date
-            </Badge>
-          )}
-        </span>
-      )}
-    </button>
-  );
+/** A tile no narrower than a tall page and no wider than a double spread, whatever was uploaded. */
+const tileRatio = (item: MediaItem): number => {
+  const w = item.w ?? item.asset.w;
+  const h = item.h ?? item.asset.h;
+  return Math.min(2.4, Math.max(0.55, w && h ? w / h : 1));
 };
 
-const ExampleTile: React.FC<{ asset: LibraryAssetPublic }> = ({ asset }) => (
-  <figure className="min-w-0">
-    <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]">
-      <LibraryImage
-        id={asset.id}
-        alt={asset.alt}
-        sizes="120px"
-        className="absolute inset-0 h-full w-full object-cover"
-        fallback={
-          <span className="flex h-full w-full items-center justify-center text-[var(--ds-muted)]">
-            <EmptyArt variant="media" />
-          </span>
-        }
-      />
-    </div>
-    {asset.caption && <figcaption className="mt-1 truncate text-[10.5px] text-[var(--ds-muted)]">{asset.caption}</figcaption>}
-  </figure>
-);
+/**
+ * One picture at its own shape. The tiles of a row share one height: each starts at that height's width and grows in
+ * proportion to its shape, so a row always ends flush and nothing is cropped.
+ */
+const MediaTile: React.FC<{ item: MediaItem; studio: StudioController; tint: React.CSSProperties; onOpen(): void }> = ({ item, studio, tint, onOpen }) => {
+  const label = `${item.owner.label}${item.versionLabel ? `, ${item.versionLabel}` : ''}${item.archived ? ', archived' : ''}${item.role === 'deleted_page' ? ', deleted' : ''}`;
+  const ratio = tileRatio(item);
+  return (
+    <li className="min-w-0" style={{ flexGrow: ratio, flexShrink: 1, flexBasis: `calc(var(--tile-h) * ${ratio.toFixed(3)})` }}>
+      <button type="button" onClick={onOpen} aria-label={label} title={label} className={cx('group block w-full min-w-0 rounded-lg text-left', FOCUS_RING)}>
+        <span
+          className="relative block w-full overflow-hidden rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)] can-hover:group-hover:border-[var(--ds-muted)]"
+          style={{ aspectRatio: String(ratio), ...tint }}
+        >
+          {item.blocked ? <BlockedTile compact /> : <Picture asset={item.asset} urlFor={studio.urlFor} alt="" canRetry={false} whenNear />}
+          {(item.archived || item.role === 'deleted_page' || item.stale) && (
+            <span className="absolute left-1 top-1 flex gap-0.5">
+              {/* Over the thumbnail: opaque tone surfaces (TONE_CHIP_ON_ART), readable on any art. */}
+              {item.role === 'deleted_page' && (
+                <Badge tone="danger" onArt>
+                  Deleted
+                </Badge>
+              )}
+              {item.archived && <Badge onArt>Archived</Badge>}
+              {item.stale && item.current && (
+                <Badge tone="warn" onArt>
+                  Out of date
+                </Badge>
+              )}
+            </span>
+          )}
+        </span>
+        <span aria-hidden className="mt-1 flex min-w-0 items-center gap-1 px-0.5 text-[11.5px] leading-4 text-[var(--ds-muted)]">
+          <span className="min-w-0 truncate text-[var(--ds-ink)]">{item.owner.label}</span>
+          {item.versionLabel && <span className="min-w-0 shrink-[3] truncate tabular-nums">{item.versionLabel}</span>}
+          {item.starred && <Star className="h-3 w-3 shrink-0 fill-current" />}
+        </span>
+      </button>
+    </li>
+  );
+};
 
 export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all' }) => {
   const doc = studio.doc;
   const [filter, setFilter] = useState<MediaFilter>(initialFilter);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<MediaSort>('book');
-  const [closed, setClosed] = useState<Set<string>>(new Set());
   /** The previewed image, by PATH: an action in the preview (use for a page, restore, star) regroups the
    *  list, and an index would then silently point at a different image. */
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const lastPreviewIdx = useRef(0);
   const edit = useTimelineEdit(studio);
-  const library = useComicLibrary();
   const searchId = useId();
   const sortId = useId();
 
   const all = useMemo(() => (doc ? collectMedia(doc) : []), [doc]);
   const counts = useMemo(() => mediaCounts(all), [all]);
   const shown = useMemo(() => filterMedia(all, filter, query), [all, filter, query]);
-  const groups = useMemo(() => groupMedia(shown, sort), [shown, sort]);
-  const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const flat = useMemo(() => groupMedia(shown, sort).flatMap((g) => g.items), [shown, sort]);
   // The open image's place in the current list; when it left the filtered set (a restored page leaves
   // "Deleted"), its neighbour is shown instead of closing under the user's finger.
   let preview: number | null = null;
@@ -135,23 +116,14 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
   const cost = useCostFormat(studio);
 
   if (!doc) return null;
-  const examples = library.status === 'ready' ? [...library.byKind('cover_example'), ...library.byKind('genre_example')].slice(0, 12) : [];
   const archive = archiveUsage(doc);
   // The archive line earns its place only near the cap: "Archive 0/300" on every visit was noise.
   const archiveNearFull = archive.cap > 0 && archive.used >= archive.cap * ARCHIVE_LINE_FROM;
   const spentOnImages = all.reduce((n, it) => n + (typeof it.costUsd === 'number' ? it.costUsd : 0), 0);
 
-  const toggle = (key: string) =>
-    setClosed((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-
   return (
-    <div className="min-w-0 space-y-3">
-      <div className="space-y-2">
+    <div className="min-w-0 space-y-4 [container-type:inline-size]">
+      <div className="flex min-w-0 flex-col gap-2 [@container(min-width:820px)]:flex-row [@container(min-width:820px)]:items-center [@container(min-width:820px)]:justify-between">
         <div
           role="radiogroup"
           aria-label="Show"
@@ -191,7 +163,7 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
             );
           })}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 [@container(min-width:820px)]:w-[22rem] [@container(min-width:820px)]:shrink-0">
           <div className="relative min-w-0 flex-1 basis-40">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ds-muted)]" aria-hidden />
             <label htmlFor={searchId} className="sr-only">
@@ -202,7 +174,7 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Page 3, MAYA, cover…"
+              placeholder="Page 3, a name, cover"
               className="h-9 w-full rounded-xl border coarse:h-11 border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] pl-8 pr-3 text-[16px] text-[var(--ds-ink)] placeholder:text-[var(--ds-faint)] focus:border-[var(--ds-focus)] focus:outline-none sm:text-[12.5px]"
             />
           </div>
@@ -226,51 +198,20 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
           <EmptyArt variant="media" />
           <p className="text-[14px] font-semibold text-[var(--ds-ink)]">{all.length ? 'Nothing matches' : 'No images yet'}</p>
           <p className="max-w-sm text-[13px] text-[var(--ds-muted)]">
-            {all.length ? 'Try another filter or search.' : 'Every page, cover, sheet and upload appears here as you make the comic — with all its versions.'}
+            {all.length ? 'Try another filter or search.' : 'Every page, cover, sheet and upload lands here as you make the comic, with all its versions.'}
           </p>
         </div>
       ) : (
-        groups.map((g) => {
-          const isClosed = closed.has(g.key);
-          return (
-            <section key={g.key} className="min-w-0" aria-label={g.label}>
-              {/* A real 44 px header (not a 24 px row with a ::after zone): the thumbnails below come later in the
-                  DOM, so they covered the lower half of an overflowing hit area and a tap under the words opened an
-                  image instead of folding the group. mt-2 keeps the grid clear of the header's box. */}
-              <h3>
-                <button
-                  type="button"
-                  aria-expanded={!isClosed}
-                  onClick={() => toggle(g.key)}
-                  className={cx('flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-lg text-left hover:text-[var(--ds-ink)]', OVERLINE, FOCUS_RING)}
-                >
-                  <ChevronDown className={cx('h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none', isClosed && '-rotate-90')} aria-hidden />
-                  <span className="min-w-0 truncate">{g.label}</span>
-                  <span className="shrink-0 tabular-nums">{g.items.length}</span>
-                </button>
-              </h3>
-              {!isClosed && (
-                <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
-                  {g.items.map((it) => (
-                    <MediaTile key={it.path} item={it} studio={studio} onOpen={() => setPreviewPath(it.path)} />
-                  ))}
-                </div>
-              )}
-            </section>
-          );
-        })
-      )}
-
-      {filter === 'all' && !query && examples.length > 0 && (
-        <section className="min-w-0" aria-label="Examples from the library">
-          <h3 className={OVERLINE}>Examples from the library</h3>
-          <p className="mb-1.5 text-[12px] text-[var(--ds-muted)]">For inspiration — shared DreamStream examples, not part of your comic.</p>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
-            {examples.map((a) => (
-              <ExampleTile key={a.id} asset={a} />
-            ))}
-          </div>
-        </section>
+        <ul
+          aria-label={sort === 'newest' ? 'Pictures, newest first' : 'Pictures in book order'}
+          className="flex min-w-0 flex-wrap gap-x-2 gap-y-3 [--tile-h:7.5rem] [@container(min-width:640px)]:gap-x-2.5 [@container(min-width:640px)_and_(max-width:1239.9px)]:[--tile-h:10.5rem] [@container(min-width:1240px)]:[--tile-h:12.5rem]"
+        >
+          {flat.map((it) => (
+            <MediaTile key={it.path} item={it} studio={studio} tint={artTint(doc.style.palette, it.owner.key)} onOpen={() => setPreviewPath(it.path)} />
+          ))}
+          {/* Takes what is left of the last row, so its pictures keep the wall's height. */}
+          <li aria-hidden className="h-0 min-w-0" style={{ flex: '1000 1 0px' }} />
+        </ul>
       )}
 
       {(archiveNearFull || spentOnImages > 0) && (
@@ -280,10 +221,10 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
             <span className="font-semibold tabular-nums text-[var(--ds-ink)]">
               Archive {archive.used}/{archive.cap}
             </span>{' '}
-            · Starred images are never removed. Once the archive is full, the oldest unstarred versions that nothing uses are removed — the studio tells you when.
+            · Starred images are never removed. Once the archive is full, the oldest unstarred versions that nothing uses are removed, and the studio tells you when.
           </p>
         )}
-        {spentOnImages > 0 && <p className="tabular-nums">Recorded image cost of everything here: {amountInSentence(cost.exact(spentOnImages), 'some of your usage')}.</p>}
+        {spentOnImages > 0 && <p className="tabular-nums">These pictures cost {amountInSentence(cost.exact(spentOnImages), 'some of your usage')}.</p>}
       </footer>
       )}
 
