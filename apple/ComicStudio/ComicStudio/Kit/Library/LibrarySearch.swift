@@ -29,6 +29,25 @@ public enum LibrarySearch {
             .map(\.2)
     }
 
+    /// What title searches have found beyond the loaded pages, after the catalog's `answer` for `title`. A comic it
+    /// names is taken as it is now. One whose title holds the words, but which a whole answer leaves out, is no longer
+    /// listed.
+    public static func found(_ found: [LibraryComic], after answer: [LibraryComic], for title: String, isWhole: Bool,
+                             beyond loaded: [LibraryComic]) -> [LibraryComic] {
+        let words = titleWords(title)
+        let answered = Set(answer.map(\.id))
+        let known = Set(loaded.map(\.id))
+        let kept = found.filter { comic in
+            !answered.contains(comic.id)
+                && !(isWhole && !words.isEmpty
+                     && comic.title.range(of: words, options: [.caseInsensitive, .literal]) != nil)
+        }
+        return LibraryCatalog.unique(kept + answer.filter { !known.contains($0.id) })
+    }
+
+    /// The characters the catalog looks for inside a title. A star is its wildcard, never the person's.
+    public static func titleWords(_ query: String) -> String { tidy(query).filter { $0 != "*" } }
+
     /// Points for one word in one field: a whole word, the start of a word, or inside one. A single letter counts only
     /// at the start of a word, or nearly everything would match.
     private struct Weight {

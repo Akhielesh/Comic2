@@ -59,12 +59,13 @@ extension EnvironmentValues {
 
 extension View {
     /// Everything a tab's root needs to show the Library's covers: the comics' pages and See all lists it pushes, the
-    /// reader, and the short note.
-    func libraryScreens(_ screen: LibraryScreen, open: @escaping OpenLibraryComic) -> some View {
+    /// reader, and the short note. `filter` is the one the root shows, so a comic's page offers no more than it.
+    func libraryScreens(_ screen: LibraryScreen, filter: LibraryFilter = .all,
+                        open: @escaping OpenLibraryComic) -> some View {
         modifier(LibraryScreenSupport(screen: screen, open: open))
             // A pushed screen takes its environment from the stack, not from this root, so it is given its own.
             .navigationDestination(for: LibraryRoute.self) { route in
-                LibraryDestination(route: route)
+                LibraryDestination(route: route, filter: filter)
                     .modifier(LibraryScreenSupport(screen: screen, open: open))
                     .modifier(LibraryPageZoom(route: route))
             }
@@ -104,11 +105,12 @@ private struct LibraryScreenSupport: ViewModifier {
 
 private struct LibraryDestination: View {
     let route: LibraryRoute
+    let filter: LibraryFilter
 
     var body: some View {
         switch route {
         case .comic(let id, _):
-            LibraryComicPage(id: id)
+            LibraryComicPage(id: id, filter: filter)
         case .shelf(let kind, let filter):
             LibraryShelfPage(kind: kind, filter: filter)
         }

@@ -16,6 +16,13 @@ struct LibraryCoverArt: View {
         let image: UIImage
     }
 
+    /// One try at the picture. Each answer from the catalog starts another, so a cover the network did not bring comes
+    /// after all; one that is already here is drawn from memory.
+    private struct Attempt: Equatable {
+        let request: CoverRequest
+        let round: Int
+    }
+
     private var request: CoverRequest {
         CoverRequest(comic: comic, longEdge: longEdge, displayScale: displayScale)
     }
@@ -41,7 +48,7 @@ struct LibraryCoverArt: View {
                 }
             }
             .accessibilityHidden(true)
-            .task(id: request) {
+            .task(id: Attempt(request: request, round: LibraryStore.shared.coverRound)) {
                 let picture = await CoverImageLoader.shared.image(for: request)
                 guard !Task.isCancelled else { return }
                 if let picture { loaded = Loaded(comic: comic.id, image: picture) }

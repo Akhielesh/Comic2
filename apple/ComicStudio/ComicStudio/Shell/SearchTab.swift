@@ -19,6 +19,8 @@ struct SearchTab: View {
     @State private var answered = ""
     @State private var trouble: LibraryTrouble?
     @State private var attempt = 0
+    /// Whether this root is on screen, not under a comic's page or another tab.
+    @State private var isShown = false
 
     private static let top = "search.top"
     private var store: LibraryStore { .shared }
@@ -57,14 +59,30 @@ struct SearchTab: View {
         .libraryScreens(screen) { url in _ = presentations.present(ReaderLayer(url: url)) }
         .task(id: Lookup(words: words, attempt: attempt)) { await askCatalog() }
         .onAppear {
+            isShown = true
             focusIfRequested()
-            store.refreshIfNeeded()
+            comeBack()
         }
-        .onDisappear(perform: keepSearch)
-        .onChange(of: focusRequested) { _, _ in focusIfRequested() }
+        .onDisappear {
+            isShown = false
+            keepSearch()
+        }
+        // While a comic's page still covers the field, the request waits for the root to come back.
+        .onChange(of: focusRequested) { _, _ in
+            if isShown { focusIfRequested() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.refreshIfNeeded() }
+            if phase == .active { comeBack() }
         }
+        .onChange(of: presentations.showsLayers) { _, showsLayers in
+            // The reader has closed: a comic's page says where it stopped.
+            if !showsLayers { store.noteReading() }
+        }
+    }
+
+    private func comeBack() {
+        store.noteReading()
+        store.refreshIfNeeded()
     }
 
     private func focusIfRequested() {
@@ -215,11 +233,10 @@ struct SearchTab: View {
         let words = words
         // Coming back from a result, the answer is still here.
         guard words != answered || trouble != nil else { return }
+        // Until the catalog answers this time, nothing is known: "No comics match" would be a guess.
         trouble = nil
-        guard !words.isEmpty else {
-            answered = ""
-            return
-        }
+        answered = ""
+        guard !words.isEmpty else { return }
         try? await Task.sleep(for: .milliseconds(350))
         guard !Task.isCancelled else { return }
         // One letter would list half the Library; the comics on the device answer it.

@@ -66,20 +66,28 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         originals.first { $0.id == id } ?? members.first { $0.id == id }
     }
 
-    /// A fresh first page. When it overlaps the pages already loaded, the later ones stay after it, so a person far
-    /// down the Library keeps their place; otherwise the first page stands alone.
-    public mutating func replaceFirstPage(_ page: [LibraryComic], nextOffset next: Int?, keepingLaterPages: Bool) {
+    /// How many of the list's rows are loaded. A refresh behind the person's back reads that far again, so a comic
+    /// withdrawn from a later page leaves the Library too.
+    public var reach: Int { nextOffset ?? members.count }
+
+    /// The members' comics, read again from the newest.
+    public mutating func replaceMembers(_ comics: [LibraryComic], nextOffset next: Int?) {
+        members = Self.unique(comics)
+        nextOffset = next
+    }
+
+    /// A fresh first page when the later ones could not be read again. Where it overlaps the pages already loaded, the
+    /// later ones stay after it, so a person far down the Library keeps their place; otherwise it stands alone.
+    public mutating func replaceFirstPage(_ page: [LibraryComic], nextOffset next: Int?) {
         let fresh = Self.unique(page)
         let freshIDs = Set(fresh.map(\.id))
-        guard keepingLaterPages, next != nil, let last = fresh.last,
-              let overlap = members.lastIndex(where: { $0.id == last.id }), overlap + 1 < members.count else {
-            members = fresh
-            nextOffset = next
-            return
-        }
-        let added = fresh.filter { comic in !members.contains { $0.id == comic.id } }.count
+        guard next != nil, let last = fresh.last, let overlap = members.lastIndex(where: { $0.id == last.id }),
+              overlap + 1 < members.count else { return replaceMembers(page, nextOffset: next) }
+        // A comic that left moves every later row up by one. One that was added may already be counted, and a row read
+        // twice shows once, while a row passed over would never show.
+        let removed = members[...overlap].filter { !freshIDs.contains($0.id) }.count
         members = fresh + members[(overlap + 1)...].filter { !freshIDs.contains($0.id) }
-        nextOffset = nextOffset.map { $0 + added }
+        nextOffset = nextOffset.map { max(0, $0 - removed) }
     }
 
     public mutating func appendPage(_ page: [LibraryComic], nextOffset next: Int?) {

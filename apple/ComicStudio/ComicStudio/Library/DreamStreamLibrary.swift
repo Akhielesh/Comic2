@@ -48,7 +48,7 @@ struct DreamStreamLibrary: View {
         .tint(DSColor.ink)
         .navigationTitle("Library")
         .toolbar(.hidden, for: .navigationBar)
-        .libraryScreens(screen, open: onOpen)
+        .libraryScreens(screen, filter: filter, open: onOpen)
         .onAppear(perform: comeBack)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { comeBack() }
@@ -69,6 +69,12 @@ struct DreamStreamLibrary: View {
         await store.refresh()
     }
 
+    /// Try again keeps the pages already loaded, and with them the person's place.
+    private func tryAgain() async {
+        CoverImageLoader.shared.forgetMissing()
+        await store.refresh(keepingLaterPages: true)
+    }
+
     // MARK: The shelves
 
     @ViewBuilder
@@ -82,7 +88,7 @@ struct DreamStreamLibrary: View {
         ForEach(shelves.filter { $0.kind.isAboveOriginalsTrouble }) { shelf in row(shelf, metrics) }
         if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
             LibraryTroubleNote(message: trouble == .offline ? offlineMessage : "Studio Originals couldn’t load.",
-                               retry: refresh)
+                               retry: tryAgain)
                 .padding(.horizontal, metrics.margin)
         }
         ForEach(shelves.filter { !$0.kind.isAboveOriginalsTrouble }) { shelf in row(shelf, metrics) }
@@ -117,7 +123,7 @@ struct DreamStreamLibrary: View {
     @ViewBuilder
     private var membersEnd: some View {
         if store.membersTrouble == .unavailable {
-            LibraryTroubleNote(message: "Community comics couldn’t load.", retry: refresh)
+            LibraryTroubleNote(message: "Community comics couldn’t load.", retry: tryAgain)
         } else if store.laterPageTrouble != nil {
             LibraryTroubleNote(message: "The next comics couldn’t be loaded. Your place is saved.") {
                 await store.loadMore()

@@ -58,8 +58,26 @@ final class LibraryShelvesTests: XCTestCase {
         XCTAssertEqual(LibraryShelves.shelf(.style("INK AND WASH"), in: catalog, reading: ReadingLog(), filter: .all,
                                             now: now)?.items.count, 3)
         XCTAssertNil(LibraryShelves.shelf(.series("gone"), in: catalog, reading: ReadingLog(), filter: .all, now: now))
-        XCTAssertEqual(LibraryShelves.related(to: members[3], in: catalog)?.items.map(\.id),
+        XCTAssertEqual(LibraryShelves.related(to: members[3], in: catalog, filter: .all)?.items.map(\.id),
                        [5, 1, 2, 3].map(LibrarySamples.slug), "The series comes first, then the rest.")
+    }
+
+    func testMoreLikeThisKeepsTheLibrarysFilter() {
+        let teen = (1...12).map { LibrarySamples.comic($0, rating: "PG-13", style: "Gouache") }
+        let kids = [LibrarySamples.comic(20, rating: "G", style: "Gouache"), LibrarySamples.comic(21, rating: "PG")]
+        let catalog = LibraryCatalog(members: teen + kids)
+        XCTAssertEqual(LibraryShelves.related(to: kids[0], in: catalog, filter: .kidsFriendly)?.items.map(\.id),
+                       [LibrarySamples.slug(21)], "The filter comes before the limit.")
+        XCTAssertEqual(LibraryShelves.related(to: kids[0], in: catalog, filter: .all)?.items.count, 10)
+        XCTAssertNil(LibraryShelves.related(to: kids[0], in: LibraryCatalog(members: teen + [kids[0]]),
+                                            filter: .kidsFriendly))
+    }
+
+    func testAShelfIsCutOnlyWhenSeeAllHasTheRest() {
+        let items = (1...10).map { LibraryShelf.Item(comic: LibrarySamples.comic($0)) }
+        XCTAssertEqual(LibraryShelf(kind: .originals, title: "Studio Originals", items: items).rows(atMost: 6).count, 6)
+        XCTAssertEqual(LibraryShelf(kind: .new, title: "New comics", items: items).rows(atMost: 6).count, 10)
+        XCTAssertEqual(LibraryShelf(kind: .originals, title: "Two", items: Array(items.prefix(2))).rows(atMost: 6).count, 2)
     }
 
     func testContinueReadingFollowsTheReadersSavedPages() {
@@ -91,5 +109,36 @@ final class LibraryShelvesTests: XCTestCase {
 
         log.note([:], now: now)
         XCTAssertTrue(log.places.isEmpty, "A comic whose saved page is gone leaves the shelf.")
+    }
+
+    func testAWithdrawnOriginalLeavesContinueReading() {
+        let original = LibrarySamples.comic(1, isOriginal: true)
+        var log = ReadingLog()
+        log.note([original.id: 4], now: now)
+        log.opened(original, now: now)
+        XCTAssertEqual(log.unfinished(in: LibraryCatalog(originals: [original]), now: now).count, 1)
+        let without = LibraryCatalog(originals: [LibrarySamples.comic(2, isOriginal: true)])
+        XCTAssertTrue(log.unfinished(in: without, now: now).isEmpty)
+        XCTAssertTrue(log.unconfirmed(in: without, now: now).isEmpty, "The members' listing knows no Originals.")
+    }
+
+    func testAComicFromFurtherDownIsShownOnlyWhileItIsListed() {
+        let comics = (1...3).map { LibrarySamples.comic($0) }
+        let ids = comics.map(\.id)
+        var log = ReadingLog()
+        for comic in comics { log.opened(comic, now: now) }
+        log.note([ids[0]: 4, ids[1]: 5, ids[2]: 6], now: now)
+        let catalog = LibraryCatalog(members: [comics[0]])
+        let asked = log.unconfirmed(in: catalog, now: now)
+        XCTAssertEqual(Set(asked), [ids[1], ids[2]], "The loaded pages answer for the first.")
+
+        // One is rated again; the other is withdrawn.
+        let gone = log.confirm(asked, listed: [LibrarySamples.comic(2, rating: "PG-13")])
+        XCTAssertEqual(gone, [ids[2]])
+        XCTAssertEqual(Set(log.places.map(\.comic)), [ids[0], ids[1]])
+        XCTAssertEqual(Set(log.cards.map(\.id)), [ids[0], ids[1]])
+        XCTAssertEqual(log.unfinished(in: catalog, now: now).first { $0.comic.id == ids[1] }?.comic.rating, "PG-13")
+        XCTAssertEqual(LibraryShelves.shelf(.continueReading, in: catalog, reading: log, filter: .kidsFriendly,
+                                            now: now)?.items.map(\.id), [ids[0]])
     }
 }

@@ -118,8 +118,14 @@ enum PublicCatalog {
 
     /// The comics whose title holds `title`, as the web Library's search asks: the first page, newest first.
     static func members(titled title: String,
+                        transport: any HTTPTransport = URLSessionTransport.shared) async throws -> MemberPage {
+        return try decodeMembers(await fetch(searchURL(title: title), transport: transport), offset: 0)
+    }
+
+    /// Those of `slugs` that are still listed, as the web Library checks earlier reads that are not on its first page.
+    static func members(slugs: [String],
                         transport: any HTTPTransport = URLSessionTransport.shared) async throws -> [LibraryComic] {
-        return try decodeMembers(await fetch(searchURL(title: title), transport: transport), offset: 0).books
+        return try decodeMembers(await fetch(slugsURL(slugs), transport: transport), offset: 0).books
     }
 
     /// Everything the card shows, and what the listing rule reads (`isPubliclyListed`).
@@ -142,7 +148,7 @@ enum PublicCatalog {
         // The words are matched as they are typed: PostgreSQL's wildcards, and PostgREST's own (*), are not the
         // person's.
         var escaped = ""
-        for character in LibrarySearch.tidy(title) where character != "*" {
+        for character in LibrarySearch.titleWords(title) {
             if "\\%_".contains(character) { escaped.append("\\") }
             escaped.append(character)
         }
@@ -151,6 +157,16 @@ enum PublicCatalog {
             URLQueryItem(name: "state->>setKind", value: "is.null"),
             URLQueryItem(name: "name", value: "ilike.*" + escaped + "*"),
             URLQueryItem(name: "order", value: "created_at.desc,id.asc"),
+            URLQueryItem(name: "limit", value: String(pageSize))
+        ], now: now)
+    }
+
+    static func slugsURL(_ slugs: [String], now: Date = Date()) throws -> URL {
+        let known = slugs.filter(LibraryComic.isSlug)
+        return try listingURL([
+            URLQueryItem(name: "select", value: cardColumns),
+            URLQueryItem(name: "state->>setKind", value: "is.null"),
+            URLQueryItem(name: "state->>shareSlug", value: "in.(" + known.joined(separator: ",") + ")"),
             URLQueryItem(name: "limit", value: String(pageSize))
         ], now: now)
     }

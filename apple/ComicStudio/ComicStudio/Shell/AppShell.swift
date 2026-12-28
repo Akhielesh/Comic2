@@ -178,6 +178,8 @@ struct AppShell: View {
     }
 
     private func focusSearch() {
+        // The field is on Search's root, so a comic's page or a list over it goes first.
+        paths[.search] = NavigationPath()
         show(.search)
         searchFocusRequested = true
     }

@@ -88,9 +88,11 @@ public struct ReadingLog: Codable, Equatable, Sendable {
         return page
     }
 
-    /// Continue reading, the comic read last first. The catalog's card wins over the one kept here.
+    /// Continue reading, the comic read last first. The catalog's card wins over the one kept here. An Original has
+    /// only the catalog's: its list is always whole, so one that is not on it was withdrawn.
     public func unfinished(in catalog: LibraryCatalog, now: Date) -> [Unfinished] {
-        let listed = Dictionary((catalog.comics + cards).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let kept = cards.filter { !$0.isOriginal }
+        let listed = Dictionary((catalog.comics + kept).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return places
             .filter { now.timeIntervalSince($0.readAt) < Self.shownFor }
             .compactMap { place in
@@ -100,5 +102,22 @@ public struct ReadingLog: Codable, Equatable, Sendable {
             }
             .prefix(Self.shownLimit)
             .map { $0 }
+    }
+
+    /// The comics on Continue reading that show only their kept cards, because the loaded pages do not hold them. The
+    /// catalog is asked whether they are still listed.
+    public func unconfirmed(in catalog: LibraryCatalog, now: Date) -> [String] {
+        unfinished(in: catalog, now: now).map(\.comic.id).filter { catalog.comic($0) == nil }
+    }
+
+    /// Takes the catalog's answer about `asked`: the comics still listed get their cards as they are now; the others
+    /// were withdrawn, held or unlisted, and leave with their places. Returns those, so the reader's own record goes too.
+    public mutating func confirm(_ asked: [String], listed: [LibraryComic]) -> [String] {
+        let fresh = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        cards = cards.map { fresh[$0.id] ?? $0 }
+        let gone = asked.filter { fresh[$0] == nil }
+        cards.removeAll { gone.contains($0.id) }
+        places.removeAll { gone.contains($0.comic) }
+        return gone
     }
 }

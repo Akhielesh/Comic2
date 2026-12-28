@@ -94,6 +94,18 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertTrue(try PublicCatalog.searchURL(title: "One + One").absoluteString.contains("One%20%2B%20One"))
     }
 
+    func testEarlierReadsAreAskedForByTheirSlugsUnderTheSameRule() throws {
+        let url = try PublicCatalog.slugsURL([slug, "not a slug", "QrStUvWxYzAbCdEfG"],
+                                             now: Date(timeIntervalSince1970: 1_800_000_000))
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        func values(_ name: String) -> [String] { query.filter { $0.name == name }.compactMap(\.value) }
+        XCTAssertEqual(values("state->>shareSlug"), ["in.(\(slug),QrStUvWxYzAbCdEfG)", "not.is.null"])
+        XCTAssertEqual(values("is_public"), ["eq.true"])
+        XCTAssertEqual(values("is_forced_private"), ["not.is.true"])
+        XCTAssertEqual(values("content_rating"), ["in.(G,PG,PG-13)"])
+        XCTAssertEqual(values("or"), ["(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"])
+    }
+
     func testACardCarriesItsPublishedFactsAndSurvivesOddOnes() throws {
         var row = member
         row["studioPages"] = 12

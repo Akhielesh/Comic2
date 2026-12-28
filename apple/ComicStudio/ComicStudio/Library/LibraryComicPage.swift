@@ -4,6 +4,7 @@ import SwiftUI
 /// from the card the Library has; the languages come from the published comic itself.
 struct LibraryComicPage: View {
     let id: String
+    let filter: LibraryFilter
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
     @Environment(\.openLibraryComic) private var open
@@ -32,7 +33,7 @@ struct LibraryComicPage: View {
                     if let comic {
                         about(comic, metrics)
                             .padding(.horizontal, metrics.margin)
-                        if let related = LibraryShelves.related(to: comic, in: store.catalog) {
+                        if let related = LibraryShelves.related(to: comic, in: store.catalog, filter: filter) {
                             LibraryShelfRow(shelf: LibraryShelf(kind: .new, title: related.title, items: related.items),
                                             metrics: metrics, place: "related/" + id)
                         }
@@ -72,6 +73,7 @@ struct LibraryComicPage: View {
         } catch {
             guard !Task.isCancelled else { return }
             problem = error as? PublishedComicError ?? .temporarilyUnavailable
+            if problem == .inactive || problem == .denied { store.forgetPlace(in: id) }
         }
     }
 

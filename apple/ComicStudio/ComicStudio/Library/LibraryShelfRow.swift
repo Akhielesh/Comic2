@@ -20,7 +20,7 @@ struct LibraryShelfRow: View {
                 .padding(.horizontal, metrics.margin)
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 28) {
-                    ForEach(shelf.items.prefix(Self.rowsShown)) { item in
+                    ForEach(shelf.rows(atMost: Self.rowsShown)) { item in
                         LibraryListRow(item: item, place: coverPlace(item), coverWidth: metrics.contentWidth / 3,
                                        continuesReading: continuesReading)
                     }

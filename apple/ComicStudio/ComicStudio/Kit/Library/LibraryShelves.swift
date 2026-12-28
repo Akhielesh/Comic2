@@ -42,6 +42,11 @@ public struct LibraryShelf: Equatable, Identifiable, Sendable {
     public var offersSeeAll: Bool {
         kind != .new && kind != .community && items.count > 3
     }
+
+    /// The comics to list one under the other: the first few when See all has the rest, otherwise every one.
+    public func rows(atMost count: Int) -> [Item] {
+        offersSeeAll ? Array(items.prefix(count)) : items
+    }
 }
 
 /// Which shelves the Library shows, in order: Continue reading, Studio Originals, New comics, Kids-friendly, each
@@ -156,13 +161,16 @@ public enum LibraryShelves {
     }
 
     /// "More like this" on a comic's page: its series, then its style, then the other Originals or community comics.
-    public static func related(to comic: LibraryComic, in catalog: LibraryCatalog) -> LibraryShelf? {
+    /// Opened from a filtered Library, it offers only what the filter shows.
+    public static func related(to comic: LibraryComic, in catalog: LibraryCatalog,
+                               filter: LibraryFilter) -> LibraryShelf? {
         let series = catalog.series.filter { $0.issues.contains { $0.comic == comic.id } }
             .flatMap(\.issues).compactMap { catalog.comic($0.comic) }
         let style = comic.style.map(LibrarySearch.fold)
         let sameStyle = catalog.comics.filter { $0.style.map(LibrarySearch.fold) == style && style != nil }
         let sameKind = comic.isOriginal ? catalog.originals : catalog.members
-        let found = LibraryCatalog.unique(series + sameStyle + sameKind).filter { $0.id != comic.id }
+        let found = LibraryCatalog.unique(series + sameStyle + sameKind)
+            .filter { $0.id != comic.id && filter.includes($0) }
         guard !found.isEmpty else { return nil }
         return LibraryShelf(kind: comic.isOriginal ? .originals : .community, title: "More like this",
                             items: found.prefix(relatedLimit).map { .init(comic: $0) })

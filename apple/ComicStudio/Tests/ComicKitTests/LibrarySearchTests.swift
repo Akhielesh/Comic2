@@ -46,6 +46,24 @@ final class LibrarySearchTests: XCTestCase {
         XCTAssertEqual(titles("studio original", comics), ["Three"])
     }
 
+    func testAFoundComicStaysOnlyWhileTheCatalogStillNamesIt() {
+        let rain = LibrarySamples.comic(1, "Lantern Riders")
+        let snow = LibrarySamples.comic(2, "The Paper Lantern")
+        let tide = LibrarySamples.comic(3, "A Quiet Tide")
+        func found(_ kept: [LibraryComic], _ answer: [LibraryComic], _ title: String = "lantern", isWhole: Bool = true,
+                   beyond loaded: [LibraryComic] = []) -> [LibraryComic] {
+            LibrarySearch.found(kept, after: answer, for: title, isWhole: isWhole, beyond: loaded)
+        }
+        XCTAssertEqual(found([tide], [rain, snow]), [tide, rain, snow])
+        XCTAssertEqual(found([tide], [rain, snow], beyond: [snow]), [tide, rain], "A loaded comic is not found twice.")
+        XCTAssertEqual(found([tide, rain, snow], [snow]), [tide, snow], "A whole answer without it: no longer listed.")
+        XCTAssertEqual(found([rain, snow], [snow], isWhole: false), [rain, snow], "It may be past the first answers.")
+        let rated = LibrarySamples.comic(1, "Lantern Riders", rating: "PG-13")
+        XCTAssertEqual(found([rain], [rated]), [rated], "A comic is taken as it is now.")
+        XCTAssertEqual(found([rain], [], "Lan*tern"), [], "The catalog is asked without the star.")
+        XCTAssertEqual(found([rain], [], "**"), [rain])
+    }
+
     func testRecentSearchesKeepTheNewestOnce() {
         var recent = RecentSearches()
         for query in ["fox", "  Night   garden ", "x", "", "FOX"] { recent.add(query) }

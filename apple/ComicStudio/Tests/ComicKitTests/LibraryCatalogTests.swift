@@ -46,17 +46,87 @@ final class LibraryCatalogTests: XCTestCase {
 
     func testAFreshFirstPageKeepsTheLaterPagesItOverlaps() {
         var catalog = LibraryCatalog(members: comics(1...6), nextOffset: 6)
-        catalog.replaceFirstPage([LibrarySamples.comic(0)] + comics(1...2), nextOffset: 3, keepingLaterPages: true)
+        catalog.replaceFirstPage([LibrarySamples.comic(0)] + comics(1...2), nextOffset: 3)
         XCTAssertEqual(catalog.members.map(\.id), (0...6).map(LibrarySamples.slug))
-        XCTAssertEqual(catalog.nextOffset, 7, "One comic was added in front, so the next page starts one later.")
+        XCTAssertEqual(catalog.nextOffset, 6, "A comic added in front may already be counted; a row may be read twice.")
 
-        catalog.replaceFirstPage(comics(20...22), nextOffset: 3, keepingLaterPages: true)
+        catalog.replaceFirstPage(comics(20...22), nextOffset: 3)
         XCTAssertEqual(catalog.members.map(\.id), (20...22).map(LibrarySamples.slug), "No overlap: the page stands alone.")
         XCTAssertEqual(catalog.nextOffset, 3)
         catalog.appendPage(comics(22...24), nextOffset: nil)
         XCTAssertEqual(catalog.members.map(\.id), (20...24).map(LibrarySamples.slug))
-        catalog.replaceFirstPage(comics(20...21), nextOffset: 2, keepingLaterPages: false)
-        XCTAssertEqual(catalog.members.count, 2)
+        catalog.replaceMembers(comics(20...21) + comics(21...21), nextOffset: 2)
+        XCTAssertEqual(catalog.members.map(\.id), (20...21).map(LibrarySamples.slug))
+        XCTAssertEqual(catalog.nextOffset, 2)
+    }
+
+    /// The members' list as the server pages it, newest first, four comics to a page.
+    private struct Shop {
+        var comics: [LibraryComic]
+
+        func page(_ offset: Int) -> (books: [LibraryComic], next: Int?) {
+            let books = Array(comics.dropFirst(offset).prefix(4))
+            return (books, books.count == 4 ? offset + 4 : nil)
+        }
+
+        func loadMore(_ catalog: inout LibraryCatalog) {
+            guard let offset = catalog.nextOffset else { return }
+            let page = page(offset)
+            catalog.appendPage(page.books, nextOffset: page.next)
+        }
+
+        func loadToTheEnd(_ catalog: inout LibraryCatalog) {
+            while catalog.nextOffset != nil { loadMore(&catalog) }
+        }
+
+        /// The first page and the later ones as far as they were loaded, as the Library reads them again.
+        func refresh(_ catalog: inout LibraryCatalog) {
+            var (books, next) = page(0)
+            while let offset = next, offset < catalog.reach {
+                let later = page(offset)
+                books += later.books
+                next = later.next
+            }
+            catalog.replaceMembers(books, nextOffset: next)
+        }
+    }
+
+    func testNoComicIsPassedOverAfterTheListMoves() {
+        // Two comics are published between the first page and the second.
+        var shop = Shop(comics: comics(1...14))
+        var catalog = LibraryCatalog(members: shop.page(0).books, nextOffset: shop.page(0).next)
+        shop.comics = comics(21...22) + shop.comics
+        shop.loadMore(&catalog)
+        catalog.replaceFirstPage(shop.page(0).books, nextOffset: shop.page(0).next)
+        shop.loadToTheEnd(&catalog)
+        XCTAssertEqual(catalog.members, shop.comics)
+
+        // A comic on the first page is withdrawn once the second is loaded.
+        shop = Shop(comics: comics(1...14))
+        catalog = LibraryCatalog(members: shop.page(0).books, nextOffset: shop.page(0).next)
+        shop.loadMore(&catalog)
+        shop.comics.remove(at: 1)
+        catalog.replaceFirstPage(shop.page(0).books, nextOffset: shop.page(0).next)
+        shop.loadToTheEnd(&catalog)
+        XCTAssertEqual(catalog.members, shop.comics)
+    }
+
+    func testARefreshReadsAsFarAsWasLoadedSoAWithdrawnComicLeavesALaterPage() {
+        var shop = Shop(comics: comics(1...14))
+        var catalog = LibraryCatalog(members: shop.page(0).books, nextOffset: shop.page(0).next)
+        shop.loadMore(&catalog)
+        XCTAssertEqual(catalog.reach, 8)
+        shop.comics.remove(at: 6)
+        shop.refresh(&catalog)
+        XCTAssertEqual(catalog.members, Array(shop.comics.prefix(8)), "The later page stays, without the comic.")
+        XCTAssertEqual(catalog.nextOffset, 8)
+
+        shop.loadToTheEnd(&catalog)
+        XCTAssertNil(catalog.nextOffset)
+        XCTAssertEqual(catalog.reach, 13, "At the end of the list, it reaches every comic.")
+        shop.comics.remove(at: 12)
+        shop.refresh(&catalog)
+        XCTAssertEqual(catalog.members, shop.comics)
     }
 
     func testTheKeptCopyComesBackAndIsCheckedAgain() throws {
