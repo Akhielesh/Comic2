@@ -19,7 +19,7 @@ import { rechoosePages } from '../../../shared/comic/composition/change';
 import { aspectValue } from '../../../shared/comic/composition/family';
 import { effectiveRating, safetyStatusOf } from '../../../shared/comic/safety';
 import { cn } from '../../../lib/utils';
-import { FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION } from '../../chat/studioDesign';
+import { CLIP_TEXT, FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import { ComicPageView } from '../board/ComicPageView';
 import { GhostButton, IconButton } from '../board/ui';
@@ -197,7 +197,7 @@ export const RhythmStrip: React.FC<RhythmStripProps> = ({ studio, doc, byok, pri
                 </span>
                 <span className="block text-[11px] leading-tight" aria-hidden>
                   <span className="block font-medium tabular-nums text-[var(--ds-ink)]">{t.n}</span>
-                  <span className={cn('block whitespace-nowrap', isNew ? 'font-medium text-[var(--ds-ink)]' : MUTED)}>{word || ' '}</span>
+                  <span className={cn('block', CLIP_TEXT, isNew ? 'font-medium text-[var(--ds-ink)]' : MUTED)}>{word || ' '}</span>
                 </span>
               </button>
               {!t.lock && !previewing && (
