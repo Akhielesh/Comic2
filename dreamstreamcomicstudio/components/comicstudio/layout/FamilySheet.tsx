@@ -1,4 +1,4 @@
-// The book's page family (LAY-1; docs/features/page-compositions.md § Page family): the nine families as cards (kids:
+// The book's page family (LAY-1; docs/features/page-compositions.md § Page family): the families as cards (kids:
 // Picture book, Quiet and Classic), each with one of its pages, and the variety (Steady, Varied, Bold) as a segmented
 // row. "Use Cinematic, varied" lays out again every page the Director laid out (undrawn, not the person's pick, not
 // hand-cut) in one change through studio.patch, with Undo: the same ops the Director's arrange_book commits
@@ -7,7 +7,8 @@
 import React, { useId, useMemo, useState } from 'react';
 import type { LayoutFamilyId, LayoutVariety } from '../../../shared/comic/doc';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
-import { aspectValue, familyWords } from '../../../shared/comic/composition/family';
+import { cellsOn } from '../../../shared/comic/composition/cells';
+import { aspectValue, defaultLayoutFormat, familyWords } from '../../../shared/comic/composition/family';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
@@ -26,16 +27,18 @@ export interface FamilyPickerProps {
 export const FamilyPicker: React.FC<FamilyPickerProps> = ({ studio, onDone, className }) => {
   const doc = studio.doc;
   const kids = doc ? layoutAudienceOf(doc, studio.caps) : false;
-  const rows = useMemo(() => (doc ? familyRows(doc, kids) : []), [doc, kids]);
-  // The book's family when the sheet lists it (a kids book lists only calm ones), else the first row.
+  const cells = doc ? cellsOn(doc, studio.caps) : false;
+  const rows = useMemo(() => (doc ? familyRows(doc, kids, cells) : []), [doc, kids, cells]);
+  // The book's family when the sheet lists it (a kids book lists only calm ones), else the one a new comic of this kind
+  // starts with (an older comic being laid out for the first time), else the first row.
   const [family, setFamily] = useState<LayoutFamilyId>(() => {
-    const now = doc?.format.layoutFamily;
+    const now = doc ? (doc.format.layoutFamily ?? defaultLayoutFormat(doc.format.kind, kids).layoutFamily) : undefined;
     return now && rows.some((r) => r.id === now) ? now : (rows[0]?.id ?? 'classic');
   });
   const [variety, setVariety] = useState<LayoutVariety>(() => doc?.format.layoutVariety ?? (kids ? 'steady' : 'varied'));
   const [note, setNote] = useState<string | null>(null);
   const groupId = useId();
-  const preview = useMemo(() => (doc ? familyPreview(doc, family, variety, kids) : null), [doc, family, variety, kids]);
+  const preview = useMemo(() => (doc ? familyPreview(doc, family, variety, kids, cells) : null), [doc, family, variety, kids, cells]);
   if (!doc || !preview) return null;
   const aspect = aspectValue(doc.format.pageAspect);
   const same = doc.format.layoutFamily === family && (doc.format.layoutVariety ?? 'varied') === variety;
@@ -92,7 +95,7 @@ export const FamilyPicker: React.FC<FamilyPickerProps> = ({ studio, onDone, clas
                 on ? 'border-[var(--ds-ink)] bg-[var(--ds-surface-strong)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-surface)] hover:bg-[var(--ds-hover)]'
               )}
             >
-              <span className="w-9 shrink-0">{r.sample && <CompositionThumb boxes={r.sample.boxes} aspect={aspect} />}</span>
+              <span className="w-9 shrink-0">{r.sample && <CompositionThumb cells={r.sample.cells} shadow={r.sample.shadow} aspect={aspect} />}</span>
               <span className="min-w-0">
                 <span className="block text-[12.5px] font-semibold text-[var(--ds-ink)]">
                   {r.name}

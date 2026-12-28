@@ -61,7 +61,7 @@ import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilitie
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
-import { BookLayoutRow } from './BookLayoutRow';
+import { BookLayoutRow, BookRhythm } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
@@ -1195,6 +1195,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         onDensity={setDensity}
       />
       <BookLayoutRow studio={studio} doc={doc} />
+      <BookRhythm studio={studio} doc={doc} byok={byok} prices={prices} waiting={gateTargets?.pageIds} />
       <PageDesignRow studio={studio} doc={doc} />
       {trayWork && (
         <React.Suspense fallback={null}>

@@ -11,23 +11,24 @@
 // made editable (shown in its frames) re-crops: every layout with its panel count, each with "Fits the drawing" or
 // "Needs a redraw to fit" (composition/cells.ts recropKeep: the least share of a panel's picture its new frame keeps).
 
-import type { Box, ComicDoc, CompositionParams, LayoutBeat, LayoutFamilyId, LayoutVariety, Page, PageComposition, Panel } from '../../../shared/comic/doc';
+import type { Box, CellShadow, ComicDoc, CompositionParams, LayoutBeat, LayoutFamilyId, LayoutVariety, Page, PageComposition, Panel } from '../../../shared/comic/doc';
 import { artModeOf, LAYOUT_FAMILY_IDS } from '../../../shared/comic/doc';
-import { recropKeep } from '../../../shared/comic/composition/cells';
+import { cellsOf, recropKeep } from '../../../shared/comic/composition/cells';
 import { plannedCellsFor } from '../../../shared/comic/composition/ops';
 import { recropWord, type RecropWord } from '../board/cellsModel';
 import type { LayoutChangeCard, LayoutSnapshot } from '../../../shared/comic/doc';
 import { needMeter } from '../../../shared/comic/density';
 import { drawnLayoutBoxes } from '../../../shared/comic/pageGeometry';
-import { COMPOSITIONS, compositionById, drawableFor, inFamily, suitsAspect, suitsKind, type CompositionEntry } from '../../../shared/comic/composition/catalog';
+import { COMPOSITIONS, compositionById, drawableFor, inFamily, isCellsEntry, suitsAspect, suitsKind, type CompositionEntry } from '../../../shared/comic/composition/catalog';
 import { candidatesFor, chooseCompositions, compositionOf } from '../../../shared/comic/composition/choose';
 import { familyChangeOps, keptPages, layoutLockOf, type LayoutLock } from '../../../shared/comic/composition/change';
 import { aspectValue, familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../shared/comic/composition/family';
 import { compositionFit, fitWord } from '../../../shared/comic/composition/fit';
 import { differs } from '../../../shared/comic/composition/signature';
-import { compositionBoxes, heroChoices } from '../../../shared/comic/composition/solve';
+import { compositionBoxes, compositionCells, heroChoices } from '../../../shared/comic/composition/solve';
 import { compositionName, whyLine } from '../../../shared/comic/composition/why';
 import type { DocOp } from '../../../shared/comic/ops';
+import type { ThumbCell } from './thumbShapes';
 
 export type FitWord = ReturnType<typeof fitWord>;
 
@@ -40,6 +41,8 @@ export interface LayoutOption {
   entry: CompositionEntry;
   params?: CompositionParams;
   boxes: Box[];
+  /** The layout as the thumb draws it: outlines, bleeds, insets and shadows included. */
+  thumb: ThumbView;
   name: string;
   /** "Big reveal: one big picture, two small reactions, for the reveal". */
   why: string;
@@ -57,6 +60,12 @@ export interface LayoutOption {
   inBook: boolean;
   /** Re-crop (a drawn page in its frames): how the drawing fits the new frames. */
   drawing?: { keep: number; word: RecropWord };
+}
+
+/** What a thumb draws (CompositionThumb): the cells in reading order and the book's offset shadow. */
+export interface ThumbView {
+  cells: ThumbCell[];
+  shadow?: CellShadow;
 }
 
 export interface LayoutSheetView {
@@ -77,6 +86,29 @@ const ctxOf = (doc: Pick<ComicDoc, 'format'>) => ({ rtl: doc.format.readingDirec
 export const boxesFor = (doc: Pick<ComicDoc, 'format'>, entry: CompositionEntry, params?: CompositionParams): Box[] =>
   compositionBoxes(entry, { ...ctxOf(doc), ...(params ? { params } : {}) });
 
+/** A composition as its thumb draws it on this book's pages. */
+export const thumbFor = (doc: Pick<ComicDoc, 'format'>, entry: CompositionEntry, params?: CompositionParams): ThumbView => {
+  const { boxes, shapes, edges } = compositionCells(entry, { ...ctxOf(doc), ...(params ? { params } : {}) });
+  return {
+    cells: boxes.map((box, i) => ({
+      box,
+      ...(shapes[i] ? { shape: shapes[i] } : {}),
+      ...(edges[i] ? { edge: edges[i] } : {}),
+      ...(entry.z?.[i] !== undefined ? { z: entry.z[i] } : {})
+    })),
+    ...(entry.shadow ? { shadow: entry.shadow } : {})
+  };
+};
+
+/** A page as it is laid out now, drawn as a thumb (its own frames where it has them). */
+export const thumbOfPage = (doc: Pick<ComicDoc, 'format'>, page: Page): ThumbView => ({
+  cells: cellsOf(doc, page).map((c, i) => {
+    const z = page.panels[i]?.frame?.z;
+    return { box: c.box, ...(c.shape ? { shape: c.shape } : {}), ...(c.edge ? { edge: c.edge } : {}), ...(typeof z === 'number' ? { z } : {}) };
+  }),
+  ...(page.composition?.shadow ? { shadow: page.composition.shadow } : {})
+});
+
 /** The frames a page would get from a composition (a cells entry's planned cells, else its boxes): the re-crop's frames. */
 export const framesFor = (doc: Pick<ComicDoc, 'format'>, page: Pick<Page, 'panels'>, entry: CompositionEntry, params?: CompositionParams): Box[] =>
   plannedCellsFor(doc, page, entry, params)?.boxes ?? boxesFor(doc, entry, params);
@@ -87,6 +119,13 @@ export const snapshotBoxes = (doc: Pick<ComicDoc, 'format'>, snap: Pick<LayoutSn
   snap.frames && snap.frames.length === snap.sizes.length && snap.frames.every((b): b is Box => !!b)
     ? snap.frames.map((b) => ({ ...b }))
     : drawnLayoutBoxes(doc, { layout: snap.layout, panels: snap.sizes.map((size) => ({ size })) as unknown as Panel[] });
+
+/** The same snapshot as its thumb draws it: a catalog layout drawn into cells keeps its outlines and drawing order. */
+const snapshotThumb = (doc: Pick<ComicDoc, 'format'>, snap: LayoutSnapshot): ThumbView => {
+  const entry = compositionById(snap.composition?.id);
+  if (entry && isCellsEntry(entry) && snap.frames?.length === entry.panels) return thumbFor(doc, entry, snap.composition?.params);
+  return { cells: snapshotBoxes(doc, snap).map((box, i) => ({ box, ...(typeof snap.z?.[i] === 'number' ? { z: snap.z[i]! } : {}) })) };
+};
 
 const pagesInOrder = (doc: ComicDoc): Page[] => [...doc.pages].sort((a, b) => a.n - b.n);
 
@@ -149,6 +188,7 @@ export function layoutSheetView(doc: ComicDoc, page: Page, opts: { kids?: boolea
       entry,
       ...(params ? { params } : {}),
       boxes,
+      thumb: thumbFor(doc, entry, params),
       name,
       why,
       reason: why.slice(name.length + 2),
@@ -206,21 +246,24 @@ export interface FamilyRow {
   blurb: string;
   current: boolean;
   /** A page in this family for the card's picture (its home three-panel page where it has one). */
-  sample?: { entry: CompositionEntry; boxes: Box[] };
+  sample?: ThumbView & { entry: CompositionEntry };
 }
 
 /** The families the person may pick (kids: Picture book, Quiet and Classic, and a strip's or webtoon's own family). */
-export function familyRows(doc: ComicDoc, kids = false): FamilyRow[] {
+export function familyRows(doc: ComicDoc, kids = false, cells = false): FamilyRow[] {
   const ids = kids ? kidsFamiliesFor(doc.format.kind) : LAYOUT_FAMILY_IDS;
   const kind = doc.format.kind ?? 'comic';
   const aspect = aspectValue(doc.format.pageAspect);
-  return ids.map((id) => {
-    const fits = COMPOSITIONS.filter((c) => drawableFor(c) && inFamily(c, id) && suitsKind(c, kind) && suitsAspect(c, aspect));
-    const home = fits.filter((c) => c.families[0] === id);
+  const rows = ids.map((id): FamilyRow => {
+    const fits = COMPOSITIONS.filter((c) => !c.hold && drawableFor(c, cells) && inFamily(c, id) && suitsKind(c, kind) && suitsAspect(c, aspect));
+    // Where pages are drawn into cells, a family shows one of its own shaped pages, not the row page it shares.
+    const home = fits.filter((c) => c.families[0] === id).sort((a, b) => Number(isCellsEntry(b)) - Number(isCellsEntry(a)));
     const entry = home.find((c) => c.panels === 3) ?? home[0] ?? fits.find((c) => c.panels === 3) ?? fits[0];
     const fam = LAYOUT_FAMILIES[id];
-    return { id, name: fam.name, blurb: fam.blurb, current: doc.format.layoutFamily === id, ...(entry ? { sample: { entry, boxes: boxesFor(doc, entry) } } : {}) };
+    return { id, name: fam.name, blurb: fam.blurb, current: doc.format.layoutFamily === id, ...(entry ? { sample: { entry, ...thumbFor(doc, entry) } } : {}) };
   });
+  // A family with no page for this kind of book (Webtoon on a page comic) would lay out nothing of its own.
+  return rows.filter((r) => r.sample || r.current);
 }
 
 export const VARIETIES: readonly LayoutVariety[] = ['steady', 'varied', 'bold'];
@@ -239,16 +282,21 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** What picking a family and variety would do (the same ops the Director's arrange_book commits). */
 export function familyPreview(doc: ComicDoc, family: LayoutFamilyId, variety: LayoutVariety, kids = false, cells = false): FamilyPreview {
   const { ops, choices } = familyChangeOps(doc, family, variety, kids, cells);
+  // A book that never had a family is being laid out for the first time, not again.
+  const head = !choices.length ? 'No page changes.' : doc.format.layoutFamily ? `Lays out ${plural(choices.length, 'page')} again.` : `Lays out ${plural(choices.length, 'page')}.`;
+  return { ops, changes: choices.length, words: head + keptWords(doc) };
+}
+
+/** " 2 drawn pages and 1 you chose stay as they are." (empty when nothing is kept). */
+export function keptWords(doc: ComicDoc): string {
   const kept = keptPages(doc);
   const keep: string[] = [];
   if (kept.drawn) keep.push(plural(kept.drawn, 'drawn page'));
   if (kept.chosen) keep.push(`${kept.chosen} you chose`);
   if (kept.frames) keep.push(plural(kept.frames, 'page', 'pages') + ' you laid out by hand');
   if (kept.drawing) keep.push(plural(kept.drawing, 'page') + ' drawing now');
-  const head = choices.length ? `Lays out ${plural(choices.length, 'page')} again.` : 'No page changes.';
   const one = kept.drawn + kept.chosen + kept.frames + kept.drawing === 1;
-  const tail = keep.length ? ` ${keep.join(' and ')} ${one ? 'stays as it is' : 'stay as they are'}.` : '';
-  return { ops, changes: choices.length, words: head + tail };
+  return keep.length ? ` ${keep.join(' and ')} ${one ? 'stays as it is' : 'stay as they are'}.` : '';
 }
 
 // ── The layout card in chat ─────────────────────────────────────────────────────────────────────────────────────
@@ -256,8 +304,8 @@ export function familyPreview(doc: ComicDoc, family: LayoutFamilyId, variety: La
 export interface LayoutChangeRow {
   pageId: string;
   n: number;
-  before: { name: string; boxes: Box[] };
-  after: { name: string; boxes: Box[] };
+  before: { name: string } & ThumbView;
+  after: { name: string } & ThumbView;
 }
 
 const snapName = (snap: LayoutSnapshot, kids: boolean): string => {
@@ -270,8 +318,8 @@ export const layoutChangeRows = (doc: Pick<ComicDoc, 'format'>, card: LayoutChan
   card.changes.map((c) => ({
     pageId: c.pageId,
     n: c.n,
-    before: { name: snapName(c.before, kids), boxes: snapshotBoxes(doc, c.before) },
-    after: { name: snapName(c.after, kids), boxes: snapshotBoxes(doc, c.after) }
+    before: { name: snapName(c.before, kids), ...snapshotThumb(doc, c.before) },
+    after: { name: snapName(c.after, kids), ...snapshotThumb(doc, c.after) }
   }));
 
 /** "Pages: Classic → Cinematic, varied" for a family change. */

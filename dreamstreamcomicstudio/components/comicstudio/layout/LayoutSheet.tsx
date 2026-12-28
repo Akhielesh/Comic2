@@ -37,7 +37,7 @@ import { GhostButton, useClickGuard } from '../board/ui';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { StudioController } from '../types';
 import { CompositionThumb } from './CompositionThumb';
-import { boxesFor, framesFor, layoutSheetView, spokenLabelOf, starChoicesFor, type LayoutOption } from './layoutModel';
+import { layoutSheetView, spokenLabelOf, starChoicesFor, thumbFor, type LayoutOption } from './layoutModel';
 
 /** The sheet's words, plain or for kids (never "child", an age or a name). */
 export const layoutCopy = (kids: boolean, n: number) => ({
@@ -239,6 +239,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   const aspect = aspectValue(doc.format.pageAspect);
   const stars = chosen && !kids ? starChoicesFor(doc, chosen.entry) : [];
   const chosenParams = chosen ? paramsOf(chosen) : undefined;
+  const preview = chosen ? thumbFor(doc, chosen.entry, chosenParams) : { cells: [] };
   const changed = chosen && (!chosen.current || !sameParams(chosenParams, page.composition?.params));
 
   return (
@@ -265,12 +266,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
       {chosen && (
         <div className="flex items-start gap-3" data-testid="layout-preview">
           <div className="w-[88px] shrink-0">
-            <CompositionThumb
-              boxes={recrop ? framesFor(doc, page, chosen.entry, chosenParams) : boxesFor(doc, chosen.entry, chosenParams)}
-              aspect={aspect}
-              star={chosenParams?.hero}
-              numbered
-            />
+            <CompositionThumb {...preview} aspect={aspect} star={chosenParams?.hero} numbered morph />
           </div>
           <div className="min-w-0 flex-1 text-[12.5px] leading-snug">
             <p className="m-0 font-semibold text-[var(--ds-ink)]">{chosen.name}</p>
@@ -318,7 +314,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
               >
                 {/* A repeat of the page before recedes by its picture only: dimming the whole card would take its
                     words under the 4.5:1 contrast floor. */}
-                <CompositionThumb boxes={o.boxes} aspect={aspect} className={cn(o.sameAs !== null && !on && 'opacity-60')} />
+                <CompositionThumb cells={o.thumb.cells} shadow={o.thumb.shadow} aspect={aspect} className={cn(o.sameAs !== null && !on && 'opacity-60')} />
                 {/* The name and its note wrap: a card never cuts the words that tell two layouts apart. */}
                 <span className={cn('min-w-0 font-medium leading-tight text-[var(--ds-ink)] [overflow-wrap:anywhere]', kids ? 'text-[13px]' : 'text-[11.5px]')}>{o.name}</span>
                 <span className={cn('min-w-0 text-[10.5px] leading-tight [overflow-wrap:anywhere]', MUTED)} aria-hidden>

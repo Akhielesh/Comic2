@@ -392,11 +392,11 @@ describe('LayoutPicker: a drawn page made editable (LAY-2 re-crop)', () => {
 });
 
 describe('FamilyPicker', () => {
-  it('lists the nine families (kids: three) and Use applies the same ops arrange_book commits', () => {
+  it('lists every family this kind of book has pages for (kids: three) and Use applies the same ops arrange_book commits', () => {
     const doc = bookOf();
     const studio = studioFor(doc);
     const { unmount } = render(<FamilyPicker studio={studio} />);
-    expect(within(screen.getByRole('radiogroup', { name: 'Page family' })).getAllByRole('radio')).toHaveLength(9);
+    expect(within(screen.getByRole('radiogroup', { name: 'Page family' })).getAllByRole('radio')).toHaveLength(8);
     fireEvent.click(screen.getByRole('radio', { name: /Cinematic/ }));
     fireEvent.click(screen.getByTestId('family-use'));
     expect(patches(studio)[0]).toEqual(familyChangeOps(doc, 'cinematic', 'varied').ops);

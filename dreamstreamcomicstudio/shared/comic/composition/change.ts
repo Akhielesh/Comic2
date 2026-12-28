@@ -83,6 +83,18 @@ export function rechoosePages(doc: ComicDoc, pageIds: readonly string[], opts: {
   return chooseCompositions(doc, { pageIds: [...ids], reopen: [...ids], avoid, hints, kids: opts.kids, family, cells: opts.cells }).map((c) => ({ ...c, composition: byPerson(c.composition) }));
 }
 
+/**
+ * The whole book paced again in the family it has: the chooser over every page the Director laid out (undrawn, not
+ * drawing, not the person's pick or hand layout), as one op per page that changes. `skip`: pages that wait for an
+ * approval, whose price names the drawing they have now.
+ */
+export function repaceOps(doc: ComicDoc, opts: { kids?: boolean; cells?: boolean; skip?: ReadonlySet<string> } = {}): { ops: DocOp[]; choices: CompositionChoice[] } {
+  if (doc.handmade || !doc.format.layoutFamily) return { ops: [], choices: [] };
+  const pageIds = doc.pages.filter((p) => !opts.skip?.has(p.id)).map((p) => p.id);
+  const choices = chooseCompositions(doc, { pageIds, kids: opts.kids, cells: opts.cells });
+  return { ops: choices.map((c): DocOp => ({ op: 'page_composition', pageId: c.pageId, composition: c.composition })), choices };
+}
+
 /** A family the audience may use (kids: Picture book, Quiet, Classic, and a strip's or webtoon's own family). */
 export const familyAllowed = (family: LayoutFamilyId, kids: boolean, kind?: ComicKind): boolean => !kids || kidsFamiliesFor(kind).includes(family);
 

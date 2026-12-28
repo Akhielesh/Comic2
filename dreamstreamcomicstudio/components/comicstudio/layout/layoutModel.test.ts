@@ -30,7 +30,10 @@ describe('the family sheet in words', () => {
   it('lists every family with the book’s marked now; kids get the three calm families', () => {
     const doc = bookOf();
     const rows = familyRows(doc);
-    expect(rows).toHaveLength(9);
+    // Webtoon has no page for a page comic, so it is not offered there; every family shown has a picture.
+    expect(rows.map((r) => r.id)).not.toContain('webtoon');
+    expect(rows).toHaveLength(8);
+    expect(rows.every((r) => !!r.sample?.cells.length)).toBe(true);
     expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['classic']);
     expect(familyRows(doc, true).map((r) => r.id)).toEqual(['picturebook', 'quiet', 'classic']);
     expect(bookLayoutWords(doc)).toBe('Pages: Classic, varied');
@@ -61,7 +64,7 @@ describe('the layout card in words', () => {
     expect(rows.map((r) => r.n)).toEqual(card.changes.map((c) => c.n));
     for (const [i, r] of rows.entries()) {
       expect(r.before.name).toBe(compositionById(card.changes[i].before.composition?.id)?.name ?? 'As planned');
-      expect(r.after.boxes.length).toBe(3);
+      expect(r.after.cells.length).toBe(3);
     }
     expect(familyChangeWords(card)).toBe('Pages: Classic → Cinematic, steady');
   });
