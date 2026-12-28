@@ -140,6 +140,14 @@ public enum OfflineFile {
         return URL(string: storage + name.prefix(22) + "/" + name.dropFirst(23))
     }
 
+    /// The picture that `url` is a smaller copy of ("cover-….webp" for "cover-…-w1080.webp"): a comic is kept with the
+    /// pictures its reader shows. Any other address is its own.
+    public static func fullSize(of url: URL) -> URL {
+        let address = url.absoluteString
+        guard let width = address.range(of: #"-w(?:480|1080)(?=\.webp\z)"#, options: .regularExpression) else { return url }
+        return URL(string: address.replacingCharacters(in: width, with: "")) ?? url
+    }
+
     /// True for a file's own name and for nothing that could lead out of the comic's folder.
     static func isName(_ text: String) -> Bool {
         text.range(of: #"^[A-Za-z0-9]{22}_[A-Za-z0-9_-]{1,120}\.(?:webp|png|jpg|jpeg|wav)\z"#,

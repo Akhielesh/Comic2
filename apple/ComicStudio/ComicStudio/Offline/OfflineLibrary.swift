@@ -189,6 +189,9 @@ final class OfflineLibrary {
     /// "3 comics, 120 MB", for the Account sheet.
     var summary: String? { OfflineWords.summary(shelf) }
 
+    /// The copies are an account's, so they go when it signs out.
+    var isAccount: Bool { Self.currentOwner != .reader }
+
     /// What signing out takes along, for the question before it.
     var signOutNote: String? { OfflineWords.signOutNote(shelf, device: OnDeviceWords.deviceName) }
 
@@ -357,9 +360,13 @@ final class OfflineLibrary {
     private func resumeDownloads(of owner: OfflineOwner) async {
         guard let folder = owner.folder, let shelf = await store.shelf(for: owner),
               shelf.asked.contains(where: { !$0.isWhole }), let fetcher = readyFetcher() else { return }
-        for (ticket, url) in await fetcher.running() where ticket.owner == folder {
-            let missing = await store.missing(of: ticket.slug, for: owner)
-            if self.owner == owner, missing.contains(url) { pending[ticket.slug, default: []].insert(url) }
+        var missing: [String: Set<URL>] = [:]
+        for copy in shelf.asked { missing[copy.slug] = Set(await store.missing(of: copy.slug, for: owner)) }
+        let running = await fetcher.running()
+        // Nothing may come between the answer and this: a download that ended meanwhile would be waited for in vain.
+        guard self.owner == owner else { return }
+        for (ticket, url) in running where ticket.owner == folder && missing[ticket.slug]?.contains(url) == true {
+            pending[ticket.slug, default: []].insert(url)
         }
     }
 
@@ -380,6 +387,8 @@ final class OfflineLibrary {
             tryAgain(url, of: ticket.slug)
         case .noRoom:
             stopForRoom(ticket.slug)
+        case .ended:
+            finish(url, of: ticket.slug)
         }
     }
 

@@ -13,11 +13,18 @@ public enum OfflineWords {
 
     public static func question(_ title: String) -> String { "Keep “\(title)” offline?" }
 
-    /// Under the question. Without a size from the server it says so; it never guesses.
-    public static func questionDetail(bytes: Int?, device: String) -> String {
-        let stays = "It stays on this \(device) until you remove it."
+    /// Under the question. Without a size from the server it says so; it never guesses. An account's copies also go when
+    /// it signs out.
+    public static func questionDetail(bytes: Int?, isAccount: Bool, device: String) -> String {
+        let stays = "It stays on this \(device) until you remove it\(isAccount ? " or sign out" : "")."
         guard let bytes else { return "Its size isn’t known until it has downloaded. " + stays }
         return "\(size(bytes)) to download. " + stays
+    }
+
+    /// Under the settings of the Downloads page.
+    public static func limitNote(isAccount: Bool, device: String) -> String {
+        "The comics you read stay on this \(device) by themselves, up to this size. The oldest ones go first. "
+            + "Comics you keep offline stay until you remove them\(isAccount ? " or sign out" : "")."
     }
 
     /// Why a download did not start, or did not finish.

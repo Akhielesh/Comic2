@@ -24,6 +24,8 @@ enum OfflineOutcome: Sendable {
     case arrived(URL)
     case failed
     case noRoom
+    /// The system gave it up and will not go back to it, as it does when the person closes the app in the app switcher.
+    case ended
 }
 
 typealias OfflineReport = @Sendable (_ ticket: OfflineTicket, _ url: URL, _ outcome: OfflineOutcome) -> Void
@@ -34,7 +36,7 @@ protocol OfflineFetching: AnyObject {
     func begin(_ urls: [URL], for ticket: OfflineTicket, allowsMetered: Bool)
     /// One comic's downloads, or all of them.
     func stop(_ slug: String?)
-    /// What an earlier launch started and is still under way.
+    /// What an earlier launch started and is still under way. Anything that is over by then is only reported.
     func running() async -> [(OfflineTicket, URL)]
 }
 
@@ -98,7 +100,8 @@ final class OfflineDownloads: NSObject, OfflineFetching {
 
     func running() async -> [(OfflineTicket, URL)] {
         await session.allTasks.compactMap { task in
-            guard let ticket = OfflineTicket(task.taskDescription), let url = task.originalRequest?.url else { return nil }
+            guard task.state == .running || task.state == .suspended,
+                  let ticket = OfflineTicket(task.taskDescription), let url = task.originalRequest?.url else { return nil }
             return (ticket, url)
         }
     }
@@ -139,7 +142,11 @@ extension OfflineDownloads: URLSessionDownloadDelegate {
         guard let error, let ticket = OfflineTicket(task.taskDescription),
               let url = task.originalRequest?.url else { return }
         let code = (error as? URLError)?.code
-        if code == .cancelled { return }
+        if code == .cancelled {
+            // `stop` has nothing to report; a download the system cancelled would be waited for in vain.
+            if (error as NSError).userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] != nil { report(ticket, url, .ended) }
+            return
+        }
         let isFull = code == .cannotCreateFile || code == .cannotWriteToFile || code == .cannotMoveFile
         report(ticket, url, isFull ? .noRoom : .failed)
     }

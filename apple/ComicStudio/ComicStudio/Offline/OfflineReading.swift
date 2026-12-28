@@ -18,8 +18,9 @@ struct OfflineReading: Sendable {
     func book(_ link: PublishedComicLink) async throws -> PublishedBook {
         let access = await OfflineLibrary.shared.access()
         let kept = await keptBook(link, access)
-        if let kept, access.isOffline { return kept }
+        // Also with no network: the device may be back online a moment before it says so.
         let check = Task { await ask(link, access) }
+        if let kept, access.isOffline { return kept }
         guard let kept else { return try await check.value.book.get() }
         guard let settled = await FirstAnswer<Settled?>.value(of: check, within: Self.patience) else { return kept }
         if settled.keepsCopy, case .failure = settled.book { return kept }
@@ -65,9 +66,9 @@ struct OfflineReading: Sendable {
         }
     }
 
-    /// A kept comic's cover, for the Library.
+    /// A kept comic's cover, for the Library, which asks for a smaller copy than the one the reader shows.
     static func keptPicture(at url: URL) async -> Data? {
         let access = await OfflineLibrary.shared.access()
-        return await access.store.data(at: url, isReading: false, for: access.owner)
+        return await access.store.data(at: OfflineFile.fullSize(of: url), isReading: false, for: access.owner)
     }
 }

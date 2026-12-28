@@ -73,6 +73,9 @@ final class PublishedCopyTests: XCTestCase {
                                                 "p2-0123456789ab.webp"])
         XCTAssertEqual(Array(names.suffix(2)), ["audio-0123456789ab.wav", "audio-1123456789ab.wav"])
         XCTAssertNoThrow(try PublishedBook(data: copy.data, for: link("?p=1&lang=en")))
+        // The Library's card has the cover's smaller copy, and finds the kept one by it.
+        let card = try XCTUnwrap(URL(string: storage + key + "cover-0123456789ab-w480.webp"))
+        XCTAssertEqual(OfflineFile.fullSize(of: card), copy.files.first)
     }
 
     func testAComicOutsideTheLibraryIsReadButNotKept() throws {

@@ -88,6 +88,16 @@ final class OfflineRulesTests: XCTestCase {
         }
     }
 
+    func testASmallerCopyLeadsToThePictureThatIsKept() throws {
+        let cover = OfflineFixture.url("cover-0123456789ab.webp")
+        for name in ["cover-0123456789ab-w480.webp", "cover-0123456789ab-w1080.webp", "cover-0123456789ab.webp"] {
+            XCTAssertEqual(OfflineFile.fullSize(of: OfflineFixture.url(name)), cover, name)
+        }
+        for name in ["cover-w1080-0123456789ab.webp", "cover-0123456789ab-w720.webp", "audio-0123456789ab.wav"] {
+            XCTAssertEqual(OfflineFile.fullSize(of: OfflineFixture.url(name)), OfflineFixture.url(name))
+        }
+    }
+
     func testAnErrorPageIsNeverAPage() {
         let page = "K1234567890abcdefghijk_page-1.webp"
         let line = "K1234567890abcdefghijk_audio-1.wav"
@@ -112,12 +122,19 @@ final class OfflineRulesTests: XCTestCase {
 
     func testTheQuestionNeverInventsASize() {
         XCTAssertEqual(OfflineWords.question("Paper Moon"), "Keep “Paper Moon” offline?")
-        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, device: "iPad"),
+        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: false, device: "iPad"),
                        "42 MB to download. It stays on this iPad until you remove it.")
-        let unknown = OfflineWords.questionDetail(bytes: nil, device: "iPhone")
+        let unknown = OfflineWords.questionDetail(bytes: nil, isAccount: false, device: "iPhone")
         XCTAssertEqual(unknown, "Its size isn’t known until it has downloaded. "
                        + "It stays on this iPhone until you remove it.")
         XCTAssertNil(unknown.rangeOfCharacter(from: .decimalDigits))
+    }
+
+    func testAnAccountIsToldThatSigningOutRemovesItsComics() {
+        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: true, device: "iPhone"),
+                       "42 MB to download. It stays on this iPhone until you remove it or sign out.")
+        XCTAssertTrue(OfflineWords.limitNote(isAccount: true, device: "iPhone").hasSuffix("remove them or sign out."))
+        XCTAssertTrue(OfflineWords.limitNote(isAccount: false, device: "iPhone").hasSuffix("until you remove them."))
     }
 
     func testStatesInWords() {

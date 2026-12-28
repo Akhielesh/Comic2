@@ -43,7 +43,7 @@ struct DownloadsPage: View {
             }
             .accessibilityIdentifier("downloads.limit")
         } footer: {
-            Text("The comics you read stay on this \(device) by themselves, up to this size. The oldest ones go first. Comics you keep offline stay until you remove them.")
+            Text(OfflineWords.limitNote(isAccount: library.isAccount, device: device))
         }
     }
 
@@ -115,13 +115,15 @@ private struct DownloadRow: View {
                         .accessibilityHidden(true)
                 }
                 if state == .unfinished {
-                    Button(ask.checking == copy.slug ? "Checking the size…" : "Finish downloading") {
-                        ask.keep(copy.slug, fromMenu: false)
+                    Button { ask.keep(copy.slug, fromMenu: false) } label: {
+                        Text(ask.checking == copy.slug ? "Checking the size…" : "Finish downloading")
+                            .underline()
+                            .multilineTextAlignment(.leading)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .tint(DSColor.ink)
-                    .underline()
-                    .frame(minHeight: 44)
                     .disabled(ask.checking != nil)
                     .accessibilityLabel("Finish downloading “\(copy.title)”")
                     .accessibilityInputLabels(["Finish downloading"])

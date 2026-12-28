@@ -21,7 +21,9 @@ final class OfflineAsk {
 
         @MainActor var message: String {
             switch self {
-            case .question(_, let bytes): return OfflineWords.questionDetail(bytes: bytes, device: OnDeviceWords.deviceName)
+            case .question(_, let bytes):
+                return OfflineWords.questionDetail(bytes: bytes, isAccount: OfflineLibrary.shared.isAccount,
+                                                   device: OnDeviceWords.deviceName)
             case .notice(let notice): return notice.message(device: OnDeviceWords.deviceName)
             }
         }
@@ -36,9 +38,16 @@ final class OfflineAsk {
     private(set) var note: String?
     @ObservationIgnored private var noteEnd: Task<Void, Never>?
     @ObservationIgnored private var asksFromMenu = false
+    /// Another screen covers this one, such as the reader over the comic's page.
+    @ObservationIgnored private var isCovered = false
+    @ObservationIgnored private var waiting: (slug: String, fromMenu: Bool)?
 
     func keep(_ slug: String, fromMenu: Bool) {
-        guard checking == nil, !isAsking else { return }
+        guard checking == nil else { return }
+        // Whoever asks sees this screen, and no question is up: it could not be tapped then.
+        isCovered = false
+        isAsking = false
+        waiting = nil
         checking = slug
         if fromMenu { show("Checking the size…", for: 12) }
         Task {
@@ -46,16 +55,25 @@ final class OfflineAsk {
             checking = nil
             if fromMenu { note = nil }
             switch offer {
-            case .refused(let notice):
-                ask(.notice(notice))
             case .ready(let snapshot, bytes: 0):
                 // Everything has been read already: there is nothing to download and so nothing to ask.
                 await start(snapshot, fromMenu: fromMenu)
+            case _ where isCovered:
+                waiting = (slug, fromMenu)
+            case .refused(let notice):
+                ask(.notice(notice))
             case .ready(let snapshot, let bytes):
                 asksFromMenu = fromMenu
                 ask(.question(snapshot, bytes: bytes))
             }
         }
+    }
+
+    /// A covered screen cannot show its question. It asks again when it is back, by then perhaps with less to download.
+    func screen(isShown: Bool) {
+        isCovered = !isShown
+        guard isShown, let waiting else { return }
+        keep(waiting.slug, fromMenu: waiting.fromMenu)
     }
 
     func confirm(_ snapshot: OfflineSnapshot) {
@@ -72,6 +90,7 @@ final class OfflineAsk {
     }
 
     private func ask(_ next: Prompt) {
+        guard !isCovered else { return }
         prompt = next
         isAsking = true
     }
@@ -126,8 +145,10 @@ private struct OfflineAsking: ViewModifier {
                     Button("OK", role: .cancel) {}
                 }
             } message: { prompt in
-                Text(prompt.message)
+                if !prompt.message.isEmpty { Text(prompt.message) }
             }
+            .onAppear { ask.screen(isShown: true) }
+            .onDisappear { ask.screen(isShown: false) }
             .holdsLinks(while: ask.isAsking, key: key)
     }
 }
