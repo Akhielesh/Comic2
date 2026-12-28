@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import WebKit
 
 /// Who is signed in to the app. The session itself is kept and renewed by `AccountKeeper`; this is what the screens
 /// read, and the one place that signs someone in or out.
@@ -142,7 +141,7 @@ final class AccountSession {
         UserDefaults.standard.set(true, forKey: Self.owesDeletionRead)
         // The Studio may still be signed in on its own from before, perhaps as somebody else. Emptied, it asks the app
         // who is here. When the Studio itself is waiting it is signed out already, and its page keeps its place.
-        if isSomebodyElse && studioWaits.isEmpty { await StudioWebsiteData.clear() }
+        if isSomebodyElse && studioWaits.isEmpty { await StudioSession.shared.forgetAccount() }
         Task { await readUsername() }
     }
 
@@ -179,7 +178,7 @@ final class AccountSession {
     func signOut() async {
         let last = await keeper.forget()
         endHere(notice: nil)
-        await StudioWebsiteData.clear()
+        await StudioSession.shared.forgetAccount()
         endOnServer(last)
     }
 
@@ -187,7 +186,7 @@ final class AccountSession {
     func sessionMayHaveEnded() async {
         guard phase == .signedIn, await keeper.kept == nil, phase == .signedIn else { return }
         endHere(notice: SignInProblem.sessionEnded.message)
-        await StudioWebsiteData.clear()
+        await StudioSession.shared.forgetAccount()
     }
 
     private func endHere(notice: String?) {
@@ -312,27 +311,5 @@ struct AccountStudioHandoff: StudioHandoffProviding {
         let answer = await api.handoff(request)
         if answer == .signedOut { await AccountSession.shared.sessionMayHaveEnded() }
         return answer
-    }
-}
-
-/// What the Studio's pages keep on this device: their own sign-in and everything stored for the last person.
-@MainActor
-enum StudioWebsiteData {
-    /// Posted once it is empty. A Studio page still open shows the last person's pages and has to be made again.
-    static let didClear = Notification.Name("ai.dreamstreamstudio.comicstudio.studioDataCleared")
-
-    static func clear() async {
-        let store = WKWebsiteDataStore.default()
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            store.fetchDataRecords(ofTypes: types) { records in
-                // A record is named by its site, so this covers both DreamStream hosts and leaves any other site alone.
-                let ours = records.filter {
-                    $0.displayName == DreamStreamHosts.apiHost || $0.displayName.hasSuffix("." + DreamStreamHosts.apiHost)
-                }
-                store.removeData(ofTypes: types, for: ours) { done.resume() }
-            }
-        }
-        NotificationCenter.default.post(name: didClear, object: nil)
     }
 }

@@ -59,6 +59,8 @@ public struct StudioPath: Sendable, Hashable {
         case "studio":
             guard let id = values["id"].flatMap(UUID.init(uuidString:)) else { return nil }
             self = .comic(id, task: values["task"].flatMap(Task.init(rawValue:)))
+        case "settings":
+            self = StudioPath(checked: "/?view=settings")
         default:
             return nil
         }

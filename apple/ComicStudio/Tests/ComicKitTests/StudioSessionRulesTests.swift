@@ -9,7 +9,7 @@ final class StudioSessionRulesTests: XCTestCase {
 
     func testPathsOfTheStudio() {
         for path in ["/", "/?view=dashboard", "/?view=dashboard&look=ink-wash", "/?view=dashboard&design=wide-gutters",
-                     "/?view=dashboard&preset=noir", "/?view=dashboard&starter=paper-boat",
+                     "/?view=dashboard&preset=noir", "/?view=dashboard&starter=paper-boat", "/?view=settings",
                      "/?view=studio&id=" + comic, "/?view=studio&id=" + comic + "&task=pages"] {
             XCTAssertEqual(StudioPath(path)?.string, path)
         }

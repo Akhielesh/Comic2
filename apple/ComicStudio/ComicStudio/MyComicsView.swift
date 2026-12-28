@@ -5,8 +5,6 @@ import SwiftUI
 /// the top bar carries the account and New comic, which opens the workspace on the studio's own start (R72).
 struct MyComicsView: View {
     let onNewComic: () -> Void
-    /// Not used any more: Sign in opens the native sheet. It goes with the shell's argument.
-    var onSignIn: () -> Void = {}
     @State private var session = AccountSession.shared
     @State private var store = MyComicsStore.shared
     @State private var network = NetworkStatus.shared

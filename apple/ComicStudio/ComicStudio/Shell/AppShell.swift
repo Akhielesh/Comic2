@@ -34,11 +34,18 @@ struct AppShell: View {
             .onContinueUserActivity(publishedComicActivityType) { activity in
                 if let url = activity.webpageURL { openLink(url) }
             }
-            .task { restoreOnce() }
+            .task {
+                restoreOnce()
+                // Somebody signed in is likely to open the Studio: its web view is made once the first screen has settled.
+                guard AccountSession.shared.phase == .signedIn, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                StudioSession.shared.warmUp()
+            }
             .onChange(of: paths) { _, newPaths in save(newPaths) }
             .onChange(of: presentations.rootRoute) { _, route in
                 savedRoute = route?.encoded() ?? Data()
             }
+            .accountWindow()
+            .environment(\.openStudioPath, { path in openWorkspace(from: selection, destination: .path(path)) })
             // Tab content reads the stack from here; each presented layer passes it on to what it presents.
             .environment(presentations)
     }
@@ -86,10 +93,7 @@ struct AppShell: View {
                     onCreate: { startComic(from: .library) }
                 )
             case .myComics:
-                MyComicsView(
-                    onNewComic: { startComic(from: .myComics) },
-                    onSignIn: { openWorkspace(from: .myComics) }
-                )
+                MyComicsView(onNewComic: { startComic(from: .myComics) })
             case .search:
                 SearchTab(focusRequested: $searchFocusRequested, onBrowseLibrary: { show(.library) })
             }
