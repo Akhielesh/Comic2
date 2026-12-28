@@ -1,8 +1,8 @@
 /**
  * Put spoken words into a draft where the person left the cursor: they replace the selection (or go in at the
  * caret), joined by one space to the text on each side unless that side is empty or already ends in white space.
- * Returns the new draft and where the caret goes (just after the words). The studio composer and New comic's Simple
- * start (start/SimpleStart.tsx) both use it; its own module so New comic does not load the composer.
+ * Returns the new draft and where the caret goes (just after the words). The studio composer and New comic's box
+ * (start/StartComic.tsx) both use it; its own module so New comic does not load the composer.
  */
 export const insertSpoken = (draft: string, words: string, sel?: { start: number; end: number } | null): { text: string; caret: number } => {
   const clamp = (n: number) => Math.max(0, Math.min(draft.length, Number.isFinite(n) ? n : draft.length));
