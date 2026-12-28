@@ -61,8 +61,10 @@ export const BoardSplit: React.FC<{
   /** Under the subject, beside a long aside; after the aside when there is one column, so a phone reads the facts first. */
   below?: React.ReactNode;
   reading?: boolean;
+  /** The widest the picture gets (a CSS length): its column stops there and the facts take the rest. */
+  subjectWidth?: string;
   className?: string;
-}> = ({ children, aside, asideLabel, below, reading, className }) => (
+}> = ({ children, aside, asideLabel, below, reading, subjectWidth, className }) => (
   <div
     className={cx(
       // Two rows: the first is only as tall as the subject, so what is `below` it sits right under it.
@@ -70,10 +72,11 @@ export const BoardSplit: React.FC<{
       // One rule per width: two that both match would be settled by the order they are written into the stylesheet.
       reading
         ? '[@container(min-width:860px)_and_(max-width:1239.9px)]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] [@container(min-width:1240px)]:grid-cols-[minmax(0,42rem)_minmax(0,1fr)]'
-        : '[@container(min-width:680px)_and_(max-width:999.9px)]:grid-cols-[minmax(0,1.15fr)_minmax(260px,1fr)] [@container(min-width:1000px)]:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)]',
+        : '[@container(min-width:680px)_and_(max-width:999.9px)]:grid-cols-[minmax(0,1.15fr)_minmax(260px,1fr)] [@container(min-width:1000px)]:grid-cols-[minmax(0,min(60cqw,var(--subject-w,60cqw)))_minmax(340px,1fr)]',
       !!below && '[@container(min-width:680px)]:grid-rows-[auto_1fr]',
       className
     )}
+    style={subjectWidth ? ({ '--subject-w': subjectWidth } as React.CSSProperties) : undefined}
   >
     <div className="min-w-0 space-y-5">{children}</div>
     <aside aria-label={asideLabel} className={cx('min-w-0 space-y-5', !!below && '[@container(min-width:680px)]:row-span-2')}>
@@ -98,8 +101,8 @@ export const wallColumns = (width: number, count: number, min: number): number =
   return best;
 };
 
-/** `min` is the narrowest a column gets before the wall drops one. `balance`: large pictures with no near-empty last row. */
-export const PictureWall: React.FC<{ children: React.ReactNode; min: number; label?: string; className?: string; as?: 'ul' | 'div'; balance?: boolean }> = ({
+/** `min` is the narrowest a column gets before the wall drops one (px, or a CSS length). `balance`: large pictures with no near-empty last row. */
+export const PictureWall: React.FC<{ children: React.ReactNode; min: number | string; label?: string; className?: string; as?: 'ul' | 'div'; balance?: boolean }> = ({
   children,
   min,
   label,
@@ -108,13 +111,13 @@ export const PictureWall: React.FC<{ children: React.ReactNode; min: number; lab
   balance
 }) => {
   const [ref, { width }] = useElementSize<HTMLElement>();
-  const cols = balance ? wallColumns(width, React.Children.count(children), min) : 0;
+  const cols = balance && typeof min === 'number' ? wallColumns(width, React.Children.count(children), min) : 0;
   return (
     <Tag
       ref={balance ? (ref as React.Ref<never>) : undefined}
       {...(label ? { 'aria-label': label, ...(Tag === 'div' ? { role: 'group' } : {}) } : {})}
       className={cx('grid min-w-0 items-start gap-x-4 gap-y-6', className)}
-      style={{ gridTemplateColumns: cols ? `repeat(${cols}, minmax(0, 1fr))` : `repeat(auto-fill, minmax(min(100%, ${min}px), 1fr))` }}
+      style={{ gridTemplateColumns: cols ? `repeat(${cols}, minmax(0, 1fr))` : `repeat(auto-fill, minmax(min(100%, ${typeof min === 'number' ? `${min}px` : min}), 1fr))` }}
     >
       {children}
     </Tag>
@@ -123,7 +126,7 @@ export const PictureWall: React.FC<{ children: React.ReactNode; min: number; lab
 
 /**
  * A picture with its name under it; the whole card opens it. Controls inside the picture (a failed drawing's Retry) and
- * in `action` stay their own targets above the card's.
+ * in `action` (after it, so painted over it) stay their own targets above the card's.
  */
 export const PictureCard: React.FC<{
   id?: string;
@@ -161,7 +164,7 @@ export const PictureCard: React.FC<{
       </div>
       {lines && <div className="mt-0.5 min-w-0 space-y-0.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{lines}</div>}
     </div>
-    {action && <div className="relative z-[1] flex min-w-0 flex-wrap items-center gap-2 px-0.5">{action}</div>}
+    {action && <div className="relative flex min-w-0 flex-wrap items-center gap-2 px-0.5">{action}</div>}
   </article>
 );
 
@@ -216,7 +219,7 @@ export const PageThumb: React.FC<{ doc: ComicDoc; page: Page; urlFor: StudioCont
   );
 };
 
-export const PageThumbs: React.FC<{ doc: ComicDoc; pages: readonly Page[]; studio: StudioController; min?: number; label: string }> = ({ doc, pages, studio, min = 64, label }) => (
+export const PageThumbs: React.FC<{ doc: ComicDoc; pages: readonly Page[]; studio: StudioController; min?: number | string; label: string }> = ({ doc, pages, studio, min = 64, label }) => (
   <PictureWall as="ul" min={min} label={label} className="gap-x-2 gap-y-2.5">
     {pages.map((page) => (
       <li key={page.id} className="min-w-0">

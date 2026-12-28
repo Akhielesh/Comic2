@@ -187,13 +187,16 @@ const SubjectTop: React.FC<SubjectNav & { noun: string }> = ({ index, total, onS
   );
 };
 
+/** How wide a picture gets when it may be at most two thirds of the window tall. */
+const portraitWidth = (ratio: number): string => `calc(66dvh * ${ratio.toFixed(4)})`;
+
 /** The picture at its own shape, as large as the column allows and never taller than most of the window. */
 const Portrait: React.FC<{ ratio: number; swipe?: (dir: -1 | 1) => void; children: React.ReactNode }> = ({ ratio, swipe, children }) => {
   const start = useRef<{ x: number; y: number; pointer: number } | null>(null);
   return (
     <div
       className={cx('min-w-0', swipe && '[touch-action:pan-y_pinch-zoom]')}
-      style={{ maxWidth: `calc(66dvh * ${ratio.toFixed(4)})` }}
+      style={{ maxWidth: portraitWidth(ratio) }}
       onPointerDown={(e) => {
         if (!swipe || e.pointerType === 'mouse' || !e.isPrimary || (e.target as Element).closest('button')) return;
         start.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
@@ -310,6 +313,8 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
       <SubjectTop {...nav} noun="character" />
       <BoardSplit
         asideLabel={`About ${c.name}`}
+        // The sheet's width whichever picture is shown, so the facts stay where they are while one looks through photos.
+        subjectWidth={portraitWidth(ratioOf(c.sheet.asset))}
         below={
           <>
             <section aria-label="Photos" className="min-w-0 space-y-2">
@@ -484,7 +489,7 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
 const OnPages: React.FC<{ studio: StudioController; doc: ComicDoc; pages: ComicDoc['pages']; large?: boolean }> = ({ studio, doc, pages, large }) => (
   <section aria-label="On these pages" className="min-w-0 space-y-2">
     <BoardHead title={pages.length ? `On ${plural(pages.length, 'page')}` : 'Not on a page yet'} />
-    {pages.length > 0 && <PageThumbs doc={doc} pages={pages} studio={studio} min={large ? 112 : 76} label="Pages" />}
+    {pages.length > 0 && <PageThumbs doc={doc} pages={pages} studio={studio} min={large ? 'clamp(80px, 10cqw, 130px)' : 76} label="Pages" />}
   </section>
 );
 
@@ -515,6 +520,7 @@ export const PlacePage: React.FC<{ studio: StudioController; doc: ComicDoc; plac
       <SubjectTop {...nav} noun="place" />
       <BoardSplit
         asideLabel={`About ${p.name}`}
+        subjectWidth={portraitWidth(ratioOf(p.sheet.asset))}
         aside={
           <>
             <div className="-mx-2 min-w-0">
@@ -587,7 +593,6 @@ export const PlacePage: React.FC<{ studio: StudioController; doc: ComicDoc; plac
             <VersionsButton studio={studio} target={{ kind: 'place', id: p.id }} label={`${p.name} sheet`} className="ml-auto" />
           </div>
         </div>
-        <OnPages studio={studio} doc={doc} pages={pages} />
       </BoardSplit>
     </article>
   );

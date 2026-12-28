@@ -89,8 +89,8 @@ Demo: Gallery → Comic Studio → Board pages (`board/BoardPagesGallery.tsx`).
 |---|---|
 | `BoardPage` | The page: its padding, and the container everything on it is sized against. |
 | `BoardHead` | What is on the page, a quiet note, and the one or two things to do there. |
-| `BoardSplit` | The subject large with everything about it beside it; one column in a narrow pane. `reading`: the subject is text, so it stops at 42rem and the pictures take the rest. |
-| `PictureWall` | As many equal columns as fit, from the narrowest a column may be. |
+| `BoardSplit` | The subject large with everything about it beside it; one column in a narrow pane. `reading`: the subject is text, so it stops at 42rem and the pictures take the rest. `subjectWidth`: the widest the picture gets. `below`: what goes under the subject, read after the facts on a phone. |
+| `PictureWall` | As many equal columns as fit, from the narrowest a column may be. `balance`: large pictures, in the number of columns that leaves the fewest empty places in the last row (`wallColumns`). |
 | `PictureCard` | One picture that opens, its name, one or two quiet lines, and at most one action. |
 | `FactList`, `Fact` | Label and value on one line, edited in place. |
 | `PageThumb`, `PageThumbs` | Pages as small pictures at the book's own shape that open the page. |

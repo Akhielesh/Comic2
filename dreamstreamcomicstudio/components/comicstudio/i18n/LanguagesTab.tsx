@@ -356,14 +356,14 @@ function LanguageRow({ doc, lang, selected, onSelect, onReview }: { doc: ComicDo
           aria-pressed={selected}
           className={cx("max-w-full rounded-md text-left text-[14px] font-semibold text-[var(--ds-ink)] after:absolute after:inset-0 after:content-[''] coarse:min-h-11", FOCUS_RING)}
         >
-          <LanguageName code={lang} className="break-words" ownClassName="ml-1.5 text-[12.5px] font-normal text-[var(--ds-muted)]" />
+          <LanguageName code={lang} className="break-words" ownClassName="ml-1.5 inline-block text-[12.5px] font-normal text-[var(--ds-muted)]" />
         </button>
         {/* A narrow pane has no room for the third column: its words sit under the name. */}
         <span className="block text-[12.5px] text-[var(--ds-muted)] [@container(min-width:520px)]:hidden" aria-hidden>
           {words}
         </span>
       </th>
-      <td className={cx(CELL, 'whitespace-nowrap')}>
+      <td className={CELL}>
         {source ? (
           <span className="text-[12.5px] text-[var(--ds-muted)]">Written in this</span>
         ) : (
@@ -387,7 +387,7 @@ function LanguageRow({ doc, lang, selected, onSelect, onReview }: { doc: ComicDo
           words
         )}
       </td>
-      <td className="relative z-[1] w-px whitespace-nowrap py-1.5 pr-3 text-right align-middle">
+      <td className="relative w-px py-1.5 pr-3 text-right align-middle">
         {onReview && (
           <GhostButton size="sm" onClick={onReview} aria-label={`Review ${languageName(lang)}`} className="coarse:h-11">
             Review

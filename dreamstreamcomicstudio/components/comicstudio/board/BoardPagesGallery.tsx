@@ -31,9 +31,10 @@ const Wall: React.FC = () => (
         title={picture.name}
         openLabel={`Open ${picture.name}`}
         onOpen={() => undefined}
+        wholeCard={!picture.source.lost}
         lines={<p>{picture.line}</p>}
         picture={
-          <span className={cx('relative z-[1] block overflow-hidden rounded-xl border border-[var(--ds-hairline)]', !picture.source.lost && 'pointer-events-none')} style={{ aspectRatio: '3 / 4', ...artTint(PALETTE, picture.name) }}>
+          <span className="relative block overflow-hidden rounded-xl border border-[var(--ds-hairline)]" style={{ aspectRatio: '3 / 4', ...artTint(PALETTE, picture.name) }}>
             <HeldImage source={picture.source} alt={picture.name} fit="cover" />
           </span>
         }
