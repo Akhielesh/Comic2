@@ -1,5 +1,6 @@
 import Accessibility
 import SwiftUI
+import UIKit
 
 /// R23, EXPERIENCE § 4.6.2: Search. Before typing it offers the last searches, the Library's art styles and the Studio
 /// Originals. While typing, the comics already on the device answer at once (title, creator, style and synopsis,
@@ -82,9 +83,11 @@ struct SearchTab: View {
     }
 
     /// Over a list that scrolls, iPhone keeps the field out of sight until the list is pulled down. Here the field is
-    /// what the tab is for, so it stays under the title; a wide window shows it in its bar anyway.
+    /// what the tab is for, so it stays under the title, also on a large iPhone held sideways; a wide iPad or Mac window
+    /// shows it in its bar anyway.
     private var fieldPlacement: SearchFieldPlacement {
-        width == .regular ? .automatic : .navigationBarDrawer(displayMode: .always)
+        width == .regular && UIDevice.current.userInterfaceIdiom != .phone
+            ? .automatic : .navigationBarDrawer(displayMode: .always)
     }
 
     private func comeBack() {

@@ -558,8 +558,9 @@ extension StudioWebController: WKUIDelegate {
         WebUIPanels.showPrompt(prompt, defaultText: defaultText, over: webView, completion: completionHandler)
     }
 
-    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+    /// The async form has a name of its own in WebKit; under the completion handler's name it is never called.
+    func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
         let devices = Self.devices(for: type)
         let access = WebCaptureAccess.combined(devices.map { Self.access(for: $0) })
         switch StudioNavigationPolicy.capture(surface: surface, frameIsMain: frame.isMainFrame,
