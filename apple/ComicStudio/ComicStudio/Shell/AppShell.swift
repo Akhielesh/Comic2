@@ -22,6 +22,8 @@ struct AppShell: View {
     var body: some View {
         let commands = commandActions
         tabs
+            // The app's tint is ink: no colour in the navigation.
+            .tint(DSColor.ink)
             .dsMinimizeTabBarOnScroll(selection == .library)
             .presentsLayers(of: presentations, from: 0)
             .readerZoomNamespace(readerZoom)

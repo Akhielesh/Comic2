@@ -229,6 +229,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = B10C00000000000000000010 /* AppleSDK.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = Ink;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -254,6 +255,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = B10C00000000000000000010 /* AppleSDK.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = Ink;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
