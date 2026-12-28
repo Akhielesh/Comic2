@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { FOCUS_RING } from '../../../chat/studioDesign';
+import { isRtl as layoutIsRtl } from '../../../ds/roving';
 
 /** A small stack of pages with the count on top ("pages" visual). */
 export const PagesGlyph: React.FC<{ count: number; size?: number }> = ({ count, size = 44 }) => {
@@ -41,13 +42,5 @@ export const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overfl
 export const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
 export const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
 
-/** The page runs right to left here (arrow keys mirror). */
-export const isRtl = (el: HTMLElement | null): boolean => {
-  if (!el) return false;
-  try {
-    if (getComputedStyle(el).direction === 'rtl') return true;
-  } catch {
-    /* no layout (tests) */
-  }
-  return (el.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
-};
+/** The page runs right to left here (arrow keys mirror), by its layout or, where there is none (tests), its `dir`. */
+export const isRtl = (el: HTMLElement | null): boolean => layoutIsRtl(el) || el?.closest('[dir]')?.getAttribute('dir')?.toLowerCase() === 'rtl';

@@ -57,6 +57,7 @@ import { sendOutcomeOf } from '../../messageQueue';
 import { DraftOwnerContext, useComposerDraft } from '../../../../services/composerDrafts';
 import { CardShell, ChipButton, PrimaryButton } from '../ui';
 import { CastAvatar, KindIcon } from './castVisual';
+import { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON } from './tiles';
 import { SpeakChoices } from './SpeakChoices';
 import { useVoice } from '../../voice/useVoice';
 import { messageOf } from './messageOf';
@@ -64,9 +65,6 @@ import { adoptToastWords, kitAdoptItem } from '../../style/sourceModel';
 import { titleOfProject, useAdopt, useSourceImageUrl, useSourceProjects } from '../../style/useAdopt';
 
 import { FOCUS_RING, MUTED, SHADOW_SOFT } from '../../../chat/studioDesign';
-import { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON, isRtl } from './tiles';
-
-export { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON, isRtl };
 
 type OptionsCardData = Extract<Card, { type: 'options' }>;
 
@@ -309,6 +307,17 @@ export const capChoices = (choices: OptionChoice[], cap: number | null, keep: Re
   return out;
 };
 
+/** The page runs right to left here (arrow keys mirror). */
+export const isRtl = (el: HTMLElement | null): boolean => {
+  if (!el) return false;
+  try {
+    if (getComputedStyle(el).direction === 'rtl') return true;
+  } catch {
+    /* no layout (tests) */
+  }
+  return (el.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
+};
+
 // ── One option's words ───────────────────────────────────────────────────────
 
 /** "Recommended": a word, never a colour. */
@@ -328,6 +337,8 @@ const ConsequenceLine: React.FC<{ text: React.ReactNode; clamp?: boolean }> = ({
 const lineOf = (c: OptionChoice): string | undefined => (c.consequence?.trim() || c.description?.trim() || undefined);
 
 // ── Picture tiles ────────────────────────────────────────────────────────────
+
+export { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON };
 
 /** Pictures of the comic itself (a style preview, a balloon crop, a page spot, a drawing) fill the tile edge to edge. */
 const fillsTile = (v: OptionVisual | undefined): boolean =>
