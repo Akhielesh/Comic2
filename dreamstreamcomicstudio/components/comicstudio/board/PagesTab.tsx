@@ -63,6 +63,7 @@ import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
 import { BookLayoutRow } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
+import { PlanProgress } from './PlanProgress';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
@@ -1162,6 +1163,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
     );
   }
 
+  // Watch the plan: the pages as the Director writes them (previews from the stream, never the comic's pages).
+  if (!pages.length && studio.planPreview) {
+    return <PlanProgress preview={studio.planPreview} aspect={doc.format.pageAspect} className="p-4 sm:p-5" />;
+  }
+
   if (!pages.length) {
     return (
       <div className="p-4 sm:p-5">
@@ -1184,6 +1190,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
 
   return (
     <div className="space-y-4 p-4 sm:p-5">
+      {studio.planPreview && <PlanProgress preview={studio.planPreview} aspect={doc.format.pageAspect} replacing={pages.length} />}
       <PlanHeader
         studio={studio}
         doc={doc}

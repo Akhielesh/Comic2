@@ -109,7 +109,14 @@
     // Point and say (docs/features/direct.md § Point and say): the person's doodles for a pin go to the drawing as guide
     // pictures. Admins first (owner decision 22); all after the owner's directEval: off | admins | all; + deploy. Kill
     // switch: "off" (pins, their words and numbered spots keep working for everyone).
-    "COMIC_DRAW_GUIDES": "admins"
+    "COMIC_DRAW_GUIDES": "admins",
+    // Watch the plan (docs/features/comic-studio-v4.md § Watch the plan): read the writer's reply as it streams, so each
+    // page shows the moment it is written. The same words are asked for. Admins first: off | admins | all; + deploy.
+    // "off" = pages still show part by part, when each of the writer's replies is in.
+    "COMIC_PLAN_STREAM": "admins",
+    // Story shapes (docs/features/comic-studio-v4.md § Story shapes): a gag strip, a horror story, a how-to or a webtoon is
+    // paced its own way. Changes what the writer is asked. Admins first: off | admins | all; + deploy.
+    "COMIC_STORY_SHAPES": "admins"
   },
 
   "d1_databases": [

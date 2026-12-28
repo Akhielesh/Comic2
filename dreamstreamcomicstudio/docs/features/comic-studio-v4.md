@@ -95,6 +95,32 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
    2 make it night". Versions are kept; restore any time. Edit balloons by dragging.
 8. **Cover**, **Read**, **Export** (print-quality PDF via print view, PNG pages ZIP, motion comic video).
 
+### Watch the plan
+
+Writing a whole page plan takes a minute or more. The Pages tab shows it as it happens (`board/PlanProgress.tsx`): one
+row per page from the first moment, in page order. A row starts as an empty page shape, takes its one-sentence beat once
+the story is paced (books over six pages are paced first), and its panel wireframe takes the empty shape's place when the
+page is written. Rows never move. The line above says "Pacing the story over 12 pages", "Writing page 4 of 12", then
+"Checking that every page fits its words"; the Director's activity line says the same. After ten seconds the wait is
+counted, on the device's own clock.
+
+- **Previews only.** The writer's callbacks (`writer.ts` `watch`: `onOutline`, `onPages`) become `plan_progress` events
+  (`planProgress.ts`, `shared/comic/events.ts`): a page's number, one sentence, and each panel's box, shot and how much is
+  said. A preview has no id and is never committed. The plan lands whole, in one `ops` event, so a plan that fails or is
+  stopped leaves the comic exactly as it was and takes its previews back. A client that does not know the event ignores it.
+- **Streaming** (`COMIC_PLAN_STREAM`): the writer's reply is read as it arrives, so a page shows the moment it is whole.
+  Off, pages show when each of the writer's replies is in (every page at once for a short book, five at a time for a long
+  one). Either way the plan itself is read from the finished reply, checked and repaired as always.
+- **Joining half-way**: the server keeps the running plan's latest state beside the session (never saved); a tab that
+  attaches gets every page written so far. Nothing polls.
+- **Edits are kept** (`planMerge.ts`). Whatever the person changes while the plan is written stays theirs and never
+  cancels it: a new look, a changed character, a new title, a page they made (it follows the plan). A character the writer
+  introduced whom the person has just added by name is that character. When the *story* changed (the premise, the script,
+  the brief, the page count, the format, who is in it) the plan still lands and says so: "You changed the premise while I
+  was writing. Your changes are saved, and this plan doesn't use them yet. Update the plan?", with **Update the plan** at
+  its price. Planning again then writes (the plan is stamped with the story it was made from).
+- **Planning again** over a plan shows a strip above the pages. They stay in use until the new plan is finished.
+
 ### Draft it for me (the Director drafts the whole comic)
 
 The Director can plan a whole first draft: the look, the cast and every page, then one drawing estimate the creator

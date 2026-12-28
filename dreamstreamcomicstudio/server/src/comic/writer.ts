@@ -59,6 +59,7 @@ import { prefilterText } from './safety/index.js';
 import { StudioError, type LlmClient, type LlmResult, type StudioErrorCode, type TextRole } from './types.js';
 import { OUTLINE_CHANGE_FIELDS, outlinePageContinuity, readOutlineChanges, writerHandoff, type OutlineChange } from './outlineContinuity.js';
 import { longStorySource } from './storySource.js';
+import { streamedPages, type PlanWatcher } from './planProgress.js';
 import { composePlanPages, compositionRules, layoutHintOf, withoutStaleComposition, type LayoutHint } from './planLayout.js';
 import {
   fallbackPlan,
@@ -227,6 +228,8 @@ export async function completeStructured<T>(args: {
   mustFix?: (value: T) => string[];
   /** false: one call only, no repair round (a call that resends images would cost about its quote again). */
   repair?: boolean;
+  /** The first reply's text as it arrives (LlmRequest.onJsonText): a preview, never what is used. */
+  onJsonText?: (text: string) => void;
 }): Promise<{
   value: T;
   costUsd?: number;
@@ -273,6 +276,7 @@ export async function completeStructured<T>(args: {
         maxTokens: args.maxTokens,
         signal: args.signal,
         ...(args.imageTokens !== undefined ? { imageTokens: args.imageTokens } : {}),
+        ...(attempt === 1 && args.onJsonText ? { onJsonText: args.onJsonText } : {}),
         ...(attempt > 1 ? { repair: true } : {})
       });
     } catch (err) {
@@ -1791,6 +1795,10 @@ export async function writePagePlan(args: {
   layoutCells?: boolean;
   /** VIS-1 USER-SET: panel ids the turn names; the person's picks on every other panel are kept (normalizePlan). */
   userSetTargets?: readonly string[];
+  /** Watch the plan (planProgress.ts): the outline and each finished page as they are written. A whole new plan only. */
+  watch?: PlanWatcher;
+  /** COMIC_PLAN_STREAM: read the pages out of the reply as it streams, instead of when the whole reply is in. */
+  streamPages?: boolean;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1832,6 +1840,29 @@ export async function writePagePlan(args: {
   const keepTitle = (json: unknown) => {
     planTitle = replyTitle(json) || planTitle;
   };
+  // Watch the plan: a finished page (or part) goes out as a preview, normalized the way the finished plan will be. It is
+  // never used for the plan itself, and a preview that cannot be made is left out.
+  const watch = revising ? undefined : args.watch;
+  const shown = new Set<number>();
+  const showPages = (raws: Record<string, unknown>[], cast: Record<string, unknown>[], from: number, last?: true) => {
+    if (!watch?.onPages || !raws.length) return;
+    const numbered = raws.map((page, i) => ({ ...page, n: i + 1 }));
+    const check = normalizePlan({ pages: numbered, newCast: cast }, { doc, targets: null, pageCount: raws.length, rating, storyFixes, layoutKids, layoutCells });
+    if (check.value?.pages.length !== raws.length) return;
+    const pages = check.value.pages.map((page, i) => ({ ...page, n: from + i }));
+    for (const page of pages) shown.add(page.n);
+    watch.onPages(last ? pages.slice(-1) : pages, shown.size, pageCount);
+  };
+  /** Reads finished pages out of one streaming reply that holds pages `from`…; undefined when nobody is watching. */
+  const readStream = (from: number, count: number, cast: Record<string, unknown>[] = []) => {
+    if (!args.streamPages || !watch?.onPages) return undefined;
+    const raws: Record<string, unknown>[] = [];
+    return streamedPages((page, newCast) => {
+      if (raws.length >= count) return;
+      raws.push(page);
+      showPages(raws, [...cast, ...newCast], from, true);
+    });
+  };
   /** Why the count could still be wrong when the writer's targeted repair never answered (completeStructured mustFixError). */
   let countRepairFailed: StudioError | undefined;
   const pagesToWrite = targets ? targets.length : pageCount;
@@ -1852,12 +1883,14 @@ export async function writePagePlan(args: {
       temperature: 0.7,
       maxTokens: 2_500 + pagesToWrite * 1_400,
       signal: args.signal,
+      onJsonText: readStream(1, pageCount),
       // A whole plan's page count is fixed by the writer (a targeted repair), never by padding or dropping.
       ...(targets ? {} : { mustFix: exactPages(pageCount) })
     });
     track(result);
     normalized = result.value;
     countRepairFailed = result.mustFixError;
+    if (!targets) watch?.onPages?.(normalized.pages, pageCount, pageCount);
   } else if (targets) {
     // Many pages to revise: rewrite them in chunks, each with everything else as context.
     const parts = await mapLimit(chunk(targets, CHUNK_PAGES), CHUNK_CONCURRENCY, async (group) => {
@@ -1922,6 +1955,7 @@ export async function writePagePlan(args: {
     if ('needsRepair' in fitted) throw outlineResult.mustFixError ?? fitted.needsRepair;
     const outline = fitted.outline;
     acceptedOutline = outline;
+    watch?.onOutline?.({ ...(planTitle ? { title: planTitle } : {}), pages: outline.map((o) => ({ n: o.n, summary: o.summary })) });
     const outlineCast = outlineResult.value.newCast
       .filter((c) => clean(c.name))
       .map((c) => ({ name: clean(c.name), role: clean(c.role), look: lookLine({ look: cleanLook(c.look) }) }));
@@ -1965,9 +1999,11 @@ export async function writePagePlan(args: {
         failure: `The writer couldn't produce pages ${from}–${to} this time. Please try again.`,
         temperature: 0.7,
         maxTokens: 2_500 + group.length * 1_400,
-        signal: args.signal
+        signal: args.signal,
+        onJsonText: readStream(from, group.length, outlineResult.value.newCast)
       });
       track(result);
+      showPages(result.value.pages, [...outlineResult.value.newCast, ...result.value.newCast], from);
       return result.value;
     });
     const combined = {

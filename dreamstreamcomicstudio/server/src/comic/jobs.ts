@@ -266,8 +266,11 @@ import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
 import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
-import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
+import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
 import { planActivityLabel } from './planLayout.js';
+import { planFlagOn } from './planFlags.js';
+import { fitPlanToNow, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
+import { planReporter } from './planProgress.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family.js';
 import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
@@ -460,13 +463,21 @@ function commitGate(ctx: StudioContext, gate: Gate, origin: OpsOrigin | undefine
 /** The live status line. `cost` = the Free / AI / Image badge (an image draw, a writer or vision call, or free software work). */
 const activity = (ctx: StudioContext, label: string, cost?: 'free' | 'text' | 'image') => {
   const id = newId('act');
+  let words = label;
   ctx.session.emit({ type: 'activity', id, label, phase: 'start', ...(cost ? { cost } : {}) });
   let ended = false;
-  return (ok: boolean) => {
+  const end = (ok: boolean) => {
     if (ended) return;
     ended = true;
-    ctx.session.emit({ type: 'activity', id, label, phase: 'end', ok, ...(cost ? { cost } : {}) });
+    ctx.session.emit({ type: 'activity', id, label: words, phase: 'end', ok, ...(cost ? { cost } : {}) });
   };
+  /** The same line with new words ("Writing page 4 of 12"): one step, never a second line. */
+  end.say = (next: string) => {
+    if (ended || next === words) return;
+    words = next;
+    ctx.session.emit({ type: 'activity', id, label: next, phase: 'start', ...(cost ? { cost } : {}) });
+  };
+  return end;
 };
 
 /** Prices in this user's terms: governed users (not admin, not their own key) read "≈2% of your usage", never dollars. */
@@ -6345,7 +6356,7 @@ export async function planPages(
   ctx: StudioContext,
   args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number },
   opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
-    draft?: { assertActive(): void; assertPlanUnchanged(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void };
+    draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void };
   } = {}
 ): Promise<ActionOutcome> {
   const signal = opts.draft?.signal ?? opts.signal ?? ctx.session.abort.signal;
@@ -6371,7 +6382,7 @@ export async function planPages(
   // checks below bound what this pass can really cost.
   const planRates = async () => ({ text: await textRatesWithin(ctx) });
   if (opts.draft) {
-    opts.draft.assertPlanUnchanged();
+    opts.draft.assertActive();
     const maximumQuote = PLAN_WRITER_PASSES * planPagesUsd(before, byok, await planRates());
     const cap = budgetOf(before.settings);
     if (cap !== undefined && before.spend.totalUsd + pendingUsdOf(ctx.session) + maximumQuote > cap + 1e-9) {
@@ -6435,16 +6446,21 @@ export async function planPages(
   const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, before.format.pageCount || 1)) : undefined;
   // One line for the whole step; a book the Director lays out says its layouts come with it (free, no line of its own).
   const end = activity(ctx, planActivityLabel(revising && !rewroteAll, isComposed(ctx.session.doc)), 'text');
+  // The story as the writer reads it. What the person changes meanwhile is kept (planMerge.ts).
+  const read = ctx.session.doc;
+  // Watch the plan: a whole new plan shows its outline and pages on the board as they are written. Previews only.
+  const planned = Math.min(MAX_PAGES, Math.max(1, Math.round(read.format.pageCount || 1)));
+  const report = revising ? null : planReporter(ctx.session, planned, { outlined: planned > SINGLE_CALL_PAGES, say: end.say });
   // Expose the writer's in-flight allowance to the same budget checks used by image jobs (writerHolds).
   const holds = writerHolds(ctx.session, tracker);
   let result: Awaited<ReturnType<typeof writePagePlan>>;
   try {
     result = await writePagePlan({
       doc: opts.draft?.writerSource
-        ? { ...ctx.session.doc, source: { ...ctx.session.doc.source, script: opts.draft.writerSource } }
-        : ctx.session.doc,
+        ? { ...read, source: { ...read.source, script: opts.draft.writerSource } }
+        : read,
       llm: billedLlm(ctx, { stage: 'plan', operation: 'comic.text.writer', tracker,
-        draft: opts.draft && { assertActive: opts.draft.assertPlanUnchanged, hold: holds.hold },
+        draft: opts.draft && { assertActive: opts.draft.assertActive, hold: holds.hold },
         ...(planOp ? { textOp: planOp } : {}) }),
       ...(instructions ? { instructions } : {}),
       ...(revising ? { pageIds } : {}),
@@ -6461,10 +6477,15 @@ export async function planPages(
       userSetTargets: originOf(opts) === 'director' ? [...targetedPanelIds(ctx.session.doc, ctx.session.directing)] : [],
       // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
       ...(opts.draft?.written ? { title: true } : {}),
+      ...(report ? { watch: report } : {}),
+      ...(report && planFlagOn('stream', ctx.caps?.admin === true) ? { streamPages: true } : {}),
       signal
     });
+    report?.checking();
+    opts.draft?.assertActive();
     end(true);
   } catch (err) {
+    report?.end(false);
     end(false);
     throw asStudioError(err);
   } finally {
@@ -6472,21 +6493,25 @@ export async function planPages(
     recordTextSpend(ctx, tracker, 'plan', revising && !rewroteAll ? 'Revise pages' : 'Page plan');
   }
 
-  opts.draft?.assertPlanUnchanged();
   opts.draft?.written?.(result);
   const doc = ctx.session.doc;
+  const changed = storyChanges(read, doc);
+  const inputsHeld = planInputHashOf(read) === planInputHashOf(doc);
+  const fitted = fitPlanToNow(doc, { pages: result.pages, newCast: result.newCast });
+  // Pages the person made while the writer worked are theirs: they follow the plan, never replaced by position.
+  const madeMeanwhile = revising ? [] : doc.pages.filter((p) => !read.pages.some((r) => r.id === p.id)).sort((a, b) => a.n - b.n);
   const ops: DocOp[] = [];
-  for (const c of result.newCast) {
+  for (const c of fitted.newCast) {
     if (findCharacter(doc, c.id)) continue;
     ops.push({ op: 'character', id: c.id, patch: { ...c, sheet: c.sheet || emptyRender(), refs: c.refs || [] } });
   }
   let pages: Page[];
   if (revising) {
     // By id: every returned page lands on the page with the same id (art stays with its beat).
-    pages = mergeRevisedPages(doc.pages, result.pages);
+    pages = mergeRevisedPages(doc.pages, fitted.pages);
   } else {
-    const old = [...doc.pages].sort((a, b) => a.n - b.n);
-    const fresh = [...result.pages].sort((a, b) => a.n - b.n);
+    const old = doc.pages.filter((p) => !madeMeanwhile.includes(p)).sort((a, b) => a.n - b.n);
+    const fresh = [...fitted.pages].sort((a, b) => a.n - b.n);
     const byId = new Set(old.map((p) => p.id));
     const matchesById = fresh.some((p) => byId.has(p.id));
     if (matchesById) {
@@ -6502,6 +6527,7 @@ export async function planPages(
       const merged = mergeRevisedPages(old.slice(0, reassigned.length), reassigned);
       pages = [...merged, ...reassigned.slice(merged.length)];
     }
+    pages = [...pages, ...madeMeanwhile.map((p, i) => ({ ...p, n: pages.length + i + 1 }))];
     // A page with art that the new plan drops goes to the trash (paid art is never silently lost).
     const kept = new Set(pages.map((p) => p.id));
     for (const p of old) if (!kept.has(p.id) && hasArt(p) && !isBusy(p.render)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
@@ -6510,6 +6536,7 @@ export async function planPages(
   // A (re)written plan is a draft again until the user approves it (a revision of some pages keeps the status).
   if (!revising || rewroteAll || doc.planStatus === 'none') ops.push({ op: 'plan_status', status: 'draft' });
   commitAs(ctx, ops, origin, revising && !rewroteAll ? 'Revise pages' : 'Plan pages');
+  report?.end(true);
 
   // Software safety net: recurring animals, toys, vehicles… that the plan uses become cast.
   let castNote = '';
@@ -6525,8 +6552,9 @@ export async function planPages(
     logger.warn('comic_cast_scan_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
   }
 
-  // R5: remember what the writer read (server-only op; a reload keeps it, so an unchanged re-plan stays free).
-  commitAs(ctx, [{ op: 'plan_input_hash', hash: planInputHashOf(ctx.session.doc) }], 'job');
+  // R5: remember what the writer read (server-only op; a reload keeps it, so an unchanged re-plan stays free). A story
+  // changed meanwhile keeps the stamp of the one that was read: planning again then writes, it is never "unchanged".
+  commitAs(ctx, [{ op: 'plan_input_hash', hash: planInputHashOf(inputsHeld ? ctx.session.doc : read) }], 'job');
   const after = ctx.session.doc;
   const headline = planHeadline(after, revising && !rewroteAll ? pageIds : undefined);
   // Counts stamped at creation (settled cards): a passed plan card reads "Page plan · 12 pages · 38 panels".
@@ -6544,13 +6572,19 @@ export async function planPages(
     ? `${sayLine(ctx, after, 'plan_next_draft', {}, planSeed)}${sourceNote}`
     : sayLine(ctx, after, opts.planStep ? 'plan_next_step' : 'plan_next', {}, planSeed);
   const planReady = sayLine(ctx, after, 'plan_ready', { pages: plural(after.pages.length, 'page'), cast: result.newCast.length ? `, plus ${plural(result.newCast.length, 'new character')}` : '' }, planSeed);
+  // The story moved on while it was written: the edits are kept, and a fresh plan is one priced tap away.
+  const behind = !revising || rewroteAll ? changed : [];
+  const changedNote = behind.length ? ` ${storyChangedLine(behind)}` : '';
   const text = revising && !rewroteAll
     ? `Rewrote ${plural(result.pages.length, 'page')}.${fitNote}${drawnNote}${castNote}`
-    : `${planReady} ${planReview}${fitNote}${drawnNote}${castNote}`;
-  const steps = opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices: await priceBookWithin(ctx) });
+    : `${planReady} ${planReview}${fitNote}${drawnNote}${castNote}${changedNote}`;
+  const prices = await priceBookWithin(ctx);
+  const update: NextStep[] = behind.length ? [{ label: 'Update the plan', action: { type: 'plan_pages' }, usd: planPagesUsd(after, byok, prices) }] : [];
+  const steps = [...update, ...(opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices }))].slice(0, MAX_NEXT_STEPS);
   opts.draft?.assertActive();
   deliver(ctx, runOpts, text, [card], steps);
-  return { status: 'done', message: `${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}`, nextSteps: steps };
+  const told = behind.length ? ` The user changed ${wordsList(behind)} while it was written; their edits are saved but not in this plan. Say so and offer to update the plan.` : '';
+  return { status: 'done', message: `${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}`, nextSteps: steps };
 }
 
 /** "Planned 6 pages: 1. Maya arrives (4 panels) · 2. …" — the tool result the director reads. */

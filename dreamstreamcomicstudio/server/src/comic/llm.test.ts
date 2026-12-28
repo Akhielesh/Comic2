@@ -149,6 +149,36 @@ describe('createLlmClient — routing', () => {
   });
 });
 
+describe('createLlmClient — a JSON reply read as it arrives (onJsonText)', () => {
+  const schema = { name: 'p', schema: {} };
+  const streaming = (text: string) => vi.fn(async (_req: GenerateTextRequest, _ctx: unknown, onDelta: (d: { content?: string }) => void) => {
+    onDelta({ content: text });
+    return ok({ text });
+  });
+
+  it('streams the text and still answers with the parsed reply, in one call', async () => {
+    const heard: string[] = [];
+    const generateTextStream = streaming('{"pages":[]}');
+    const { client, provider } = setup(OR_KEYS, { generateTextStream });
+    const result = await client.complete({ role: 'writer', messages: [], jsonSchema: schema, onJsonText: (t) => heard.push(t) });
+    expect(heard).toEqual(['{"pages":[]}']);
+    expect(result.json).toEqual({ pages: [] });
+    expect(generateTextStream.mock.calls[0][0].jsonSchema?.name).toBe('p');
+    expect(provider.generateText).not.toHaveBeenCalled();
+  });
+
+  it('a cut stream, or a route that will not stream one, is asked once more the ordinary way', async () => {
+    const refuses = vi.fn(async () => { throw makeProviderError(400, 'OpenRouter /chat/completions failed: 400 stream unsupported'); });
+    for (const generateTextStream of [streaming('{"pages":[{"n":1'), refuses]) {
+      const { client, provider } = setup(OR_KEYS, { generateTextStream, generateText: vi.fn(async () => ok({ json: { pages: [1] } })) });
+      const result = await client.complete({ role: 'writer', messages: [], jsonSchema: schema, onJsonText: () => undefined });
+      expect(result.json).toEqual({ pages: [1] });
+      expect(generateTextStream).toHaveBeenCalledTimes(1);
+      expect(provider.generateText).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
 describe('createLlmClient — failures', () => {
   it('retries once on a rate limit, then succeeds', async () => {
     const generateText = vi

@@ -741,6 +741,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       drafts: snap.drafts,
       activity: snap.activity,
       presence: snap.presence,
+      planPreview: snap.planPreview,
       doc: snap.doc,
       urls: snap.urls,
       pendingMessage: snap.pendingMessage,
@@ -2059,6 +2060,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     setTabState(target);
   }, [lastOps]);
 
+  // A plan being written shows on the Pages tab from its first moment, by the same rule.
+  const planId = state.planPreview?.id;
+  useEffect(() => {
+    if (!planId || tabRef.current === 'pages' || tabRef.current === 'read' || focusedRef.current) return;
+    if (Date.now() - manualTabAtRef.current >= MANUAL_TAB_HOLD_MS) setTabState('pages');
+  }, [planId]);
+
   // A focused page that disappeared from the plan closes.
   const pageIds = state.doc?.pages.map((p) => p.id).join('|');
   useEffect(() => {
@@ -2528,6 +2536,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(state.lastHistoryVersion ? { lastHistoryVersion: state.lastHistoryVersion } : {}),
       // Live agent, presence (A4): where the director is editing right now, or null.
       presence,
+      // The page plan as it is written (plan_progress), or null.
+      planPreview: state.planPreview ?? null,
       // Coming back (RES-1): the quiet line (reconnecting, offline, what changed while away).
       resumeLine,
       // Live queue (plan §3 A1): present only while caps.liveAgent.queue is on (absent = today's behaviour).
@@ -2609,6 +2619,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       readerRequest,
       state.lastHistoryVersion,
       presence,
+      state.planPreview,
       resumeLine,
       queueOn,
       queueNotes,

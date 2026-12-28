@@ -11,7 +11,7 @@
 import type { HandmadeUploadParams } from './studioApi';
 import type { AssetRef, ClientAction, ComicDoc, NextStep, RefAsset, RefLabel, RefOwner, RenderTarget, StudioTab } from '../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
-import type { AttachmentTarget, StudioFocus } from '../../shared/comic/events';
+import type { AttachmentTarget, PlanPreviewPage, PlanProgressPhase, StudioFocus } from '../../shared/comic/events';
 import type { StudioCaps, StudioMode } from '../../shared/comic/capabilities';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
 import type { QueueEventHold, QueuedNote, QueueHold } from './messageQueue';
@@ -120,6 +120,22 @@ export interface StudioPresence {
   label: string;
   /** When it started (ms); cleared on the activity's end or the stream's done. */
   at: number;
+}
+
+/** The page plan as it is written (plan_progress events, folded): previews only, never part of the comic. */
+export interface PlanPreview {
+  id: string;
+  phase: Exclude<PlanProgressPhase, 'done' | 'failed'>;
+  total: number;
+  done: number;
+  /** One sentence per page, once the story is paced (empty for a short book, which is written in one go). */
+  outline: { n: number; summary: string }[];
+  /** Finished pages by page number. */
+  pages: Record<number, PlanPreviewPage>;
+  /** When this tab first heard of it (ms, this device's clock): the elapsed time is counted here, never asked for. */
+  startedAt: number;
+  /** The open streams it was heard on; it goes when the last of them ends. */
+  streamIds: string[];
 }
 
 export interface PendingAttachment {
@@ -326,6 +342,11 @@ export interface StudioController {
 
   /** Where the director is editing right now (from activity.where), or null. */
   presence?: StudioPresence | null;
+
+  // ── The page plan as it is written (optional: absent = none is being written) ───────────────────────────────
+
+  /** The plan being written right now: its outline and every page finished so far (previews, never the comic's pages). */
+  planPreview?: PlanPreview | null;
 
   // ── Coming back (RES-1; optional: absent = no line) ─────────────────────────────────────────────────────────
 

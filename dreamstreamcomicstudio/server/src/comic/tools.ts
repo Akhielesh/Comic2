@@ -1578,6 +1578,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         // A refused plan (budget cap, drawn pages) is not a plan: nothing for the user to review.
         if (outcome.status === 'blocked') return outcome.message;
         state.plannedThisTurn = true;
+        pushNextSteps(state, (outcome.nextSteps ?? []).filter((s) => s.action?.type === 'plan_pages'));
         const cast = castUncastBeings(ctx);
         return `${outcome.message}${cast} The user reviews the plan on the board before any page is drawn.`;
       }

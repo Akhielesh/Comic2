@@ -124,6 +124,12 @@ export interface LlmRequest {
   /** Streaming text callback (director narration). */
   onDelta?: (text: string) => void;
   /**
+   * A strict-JSON reply read as it arrives (the page plan's previews): the raw text, piece by piece. Asking for it only
+   * changes how the reply travels: the whole reply is still parsed and checked, and one that cannot be read is asked for
+   * once more the ordinary way, so a piece may belong to a reply that is not the one returned.
+   */
+  onJsonText?: (text: string) => void;
+  /**
    * A repair round of a strict-JSON completion (writer.ts completeStructured): the model's reply sent back once with
    * its problems. Billing marks the call so the observed text rates leave repairs out of a pass's cost.
    */
