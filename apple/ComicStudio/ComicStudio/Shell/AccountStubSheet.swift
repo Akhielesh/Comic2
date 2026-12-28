@@ -6,54 +6,38 @@ struct AccountStubLayer: Presentable {
     var style: PresentationStyle { .formSheet }
 
     func makeContent() -> some View {
-        AccountStubSheet()
+        AccountSheet()
     }
 }
 
-/// R22's stub until the Account sheet arrives with sign-in: what a signed-out person can already use, Help, Terms and
-/// Privacy, then Done. Help writes to the published support address, shown so it can be copied when Mail is not set up.
-struct AccountStubSheet: View {
+/// EXPERIENCE § 2.6 and § 4.6.23: who is signed in, the pages that work today, and Sign out. A page without a native
+/// screen opens where it lives, in the Studio. Signed out, Sign in is the one filled button.
+struct AccountSheet: View {
+    @State private var session = AccountSession.shared
+    @State private var webPage: SafariSheet.Link?
+    @State private var asksToSignOut = false
+    @State private var isSigningOut = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openStudioPath) private var openStudioPath
+    @Environment(PresentationStack.self) private var presentations
 
     private static let supportAddress = "support@dreamstreamstudio.ai"
     private static let help = URL(string: "mailto:support@dreamstreamstudio.ai")!
-    private static let terms = URL(string: "https://dreamstreamstudio.ai/?view=terms")!
-    private static let privacy = URL(string: "https://dreamstreamstudio.ai/?view=privacy")!
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Link(destination: Self.help) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Help")
-                                .foregroundStyle(DSColor.ink)
-                            Text(Self.supportAddress)
-                                .font(.subheadline)
-                                .foregroundStyle(DSColor.muted)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                if session.phase == .signedIn, let person = session.user {
+                    profile(person)
+                    Section {
+                        studioRow("Usage and settings", id: "account.settings")
                     }
-                    .accessibilityLabel("Help")
-                    .accessibilityValue(Self.supportAddress)
-                    .accessibilityHint("Writes an email.")
-                    .accessibilityIdentifier("account.help")
-                    .contextMenu {
-                        Button("Copy address", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = Self.supportAddress
-                        }
-                    }
+                } else {
+                    signIn
                 }
-                Section {
-                    Link(destination: Self.terms) {
-                        Text("Terms").foregroundStyle(DSColor.ink)
-                    }
-                    .accessibilityIdentifier("account.terms")
-                    Link(destination: Self.privacy) {
-                        Text("Privacy").foregroundStyle(DSColor.ink)
-                    }
-                    .accessibilityIdentifier("account.privacy")
-                }
+                help
+                legal
+                if session.phase == .signedIn { leaving }
             }
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
@@ -63,6 +47,151 @@ struct AccountStubSheet: View {
                         .accessibilityIdentifier("account.done")
                 }
             }
+        }
+        .safariSheet(item: $webPage, url: \.url)
+        .holdsLinks(while: webPage != nil || asksToSignOut, key: "account.sheet")
+        .task(id: session.user?.id) {
+            guard session.phase == .signedIn else { return }
+            await session.readUsername()
+            await session.readDeletionOffer()
+        }
+    }
+
+    // MARK: Who
+
+    private func profile(_ person: AccountUser) -> some View {
+        Section {
+            HStack(spacing: 14) {
+                if let initials = person.initials {
+                    AccountInitials(text: initials, size: 48)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(person.shownName ?? "Signed in")
+                        .font(.headline)
+                        .foregroundStyle(DSColor.ink)
+                    if let username = session.username {
+                        Text(verbatim: "@" + username)
+                            .font(.subheadline)
+                            .foregroundStyle(DSColor.muted)
+                    }
+                    if let method = person.signInMethod {
+                        Text(method)
+                            .font(.subheadline)
+                            .foregroundStyle(DSColor.muted)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("account.profile")
+        }
+    }
+
+    private var signIn: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                if let notice = session.signedOutNotice {
+                    Text(notice)
+                        .foregroundStyle(DSColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button {
+                    presentations.present(SignInLayer(reason: .account))
+                } label: {
+                    Text("Sign in")
+                        .font(.headline)
+                        .foregroundStyle(DSColor.onInk)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(DSColor.ink)
+                .accessibilityIdentifier("account.signIn")
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    // MARK: Pages
+
+    private var help: some View {
+        Section {
+            Link(destination: Self.help) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Help")
+                        .foregroundStyle(DSColor.ink)
+                    Text(Self.supportAddress)
+                        .font(.subheadline)
+                        .foregroundStyle(DSColor.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityLabel("Help")
+            .accessibilityValue(Self.supportAddress)
+            .accessibilityHint("Writes an email.")
+            .accessibilityIdentifier("account.help")
+            .contextMenu {
+                Button("Copy address", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = Self.supportAddress
+                }
+            }
+        }
+    }
+
+    private var legal: some View {
+        Section {
+            row("Terms", id: "account.terms") { webPage = SafariSheet.Link(url: AccountLinks.terms) }
+            row("Privacy", id: "account.privacy") { webPage = SafariSheet.Link(url: AccountLinks.privacy) }
+        }
+    }
+
+    /// Last, and apart from everything else.
+    @ViewBuilder
+    private var leaving: some View {
+        Section {
+            row("Sign out", id: "account.signOut") { asksToSignOut = true }
+                .disabled(isSigningOut)
+                .confirmationDialog("Sign out?", isPresented: $asksToSignOut, titleVisibility: .visible) {
+                    Button("Sign out", role: .destructive) { signOut() }
+                    Button("Cancel", role: .cancel) {}
+                }
+        }
+        if session.canDeleteAccount {
+            Section {
+                studioRow("Delete my account", id: "account.delete")
+            }
+        }
+    }
+
+    private func row(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .foregroundStyle(DSColor.ink)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(id)
+    }
+
+    /// A page of the Studio's Settings.
+    private func studioRow(_ title: String, id: String) -> some View {
+        row(title, id: id) {
+            if let openStudioPath {
+                openStudioPath(HandoffPath.settings)
+            } else {
+                presentations.present(WorkspaceLayer(origin: .myComics))
+            }
+        }
+        .accessibilityHint("Opens Settings in the studio.")
+    }
+
+    private func signOut() {
+        isSigningOut = true
+        Task {
+            await session.signOut()
+            isSigningOut = false
         }
     }
 }
