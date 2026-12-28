@@ -34,6 +34,7 @@ public struct SignedInAPI: Sendable {
         for index in comics.indices {
             guard let row = known[comics[index].id] else { continue }
             comics[index].stage = row.stage
+            comics[index].set = row.set
             comics[index].needsYou = row.needsYou
             comics[index].isWorking = row.isWorking
         }
@@ -53,18 +54,23 @@ public struct SignedInAPI: Sendable {
             let pages: Int?
             let drawn: Int?
             let cover: String?
+            let panel: String?
+            let page: String?
         }
         let rows: [Row] = try await allRows(
             "projects",
             select: "id,name,is_public,updated_at,pages:state->studioPages,drawn:state->studioRendered,"
-                + "cover:state->>coverImageId",
+                + "cover:state->>coverImageId,panel:state->panels->0->>imageId,"
+                + "page:state->pageStudio->pages->0->>imageId",
             order: "updated_at.desc,id"
         )
         return rows.compactMap { row in
             guard HandoffPath.isComicID(row.id) else { return nil }
+            // A classic comic without a cover shows its first drawn picture, as on the web.
+            let cover = [row.cover, row.panel, row.page].lazy.compactMap(AccountUser.filled).first
             return MyComic(id: row.id.lowercased(), name: row.name ?? "",
                            updatedAt: row.updated_at.flatMap(ServerDate.read) ?? .distantPast,
-                           isPublic: row.is_public ?? false, cover: AccountUser.filled(row.cover),
+                           isPublic: row.is_public ?? false, cover: cover,
                            pages: row.pages, drawn: row.drawn)
         }
     }
@@ -75,8 +81,9 @@ public struct SignedInAPI: Sendable {
             let attention: String?
             let working: Bool?
             let stage: ComicStage?
+            let set: ComicSet?
 
-            private enum Key: String, CodingKey { case v, attention, working, stage }
+            private enum Key: String, CodingKey { case v, attention, working, stage, set }
 
             init(from decoder: Decoder) throws {
                 let values = try decoder.container(keyedBy: Key.self)
@@ -84,6 +91,7 @@ public struct SignedInAPI: Sendable {
                 attention = try? values.decodeIfPresent(String.self, forKey: .attention)
                 working = try? values.decodeIfPresent(Bool.self, forKey: .working)
                 stage = try? values.decodeIfPresent(ComicStage.self, forKey: .stage)
+                set = try? values.decodeIfPresent(ComicSet.self, forKey: .set)
             }
         }
 
@@ -97,6 +105,7 @@ public struct SignedInAPI: Sendable {
 
         let id: String
         let stage: ComicStage?
+        let set: ComicSet?
         let needsYou: Bool
         let isWorking: Bool
 
@@ -108,11 +117,13 @@ public struct SignedInAPI: Sendable {
             let listing = try? values.decodeIfPresent(Listing.self, forKey: .listing)
             if let activity = listing?.activity, activity.v == 1 {
                 stage = activity.stage
+                set = activity.set
                 needsYou = activity.attention != nil
                 isWorking = activity.working ?? false
             } else {
                 // A comic saved before summaries: the same four facts the web reads "Needs you" from.
                 stage = nil
+                set = nil
                 needsYou = listing?.gate == "open" || listing?.draft == "interrupted"
                     || (listing?.plan == "draft"
                         && (listing?.lastCard == "plan" || listing?.lastCard == "breakdown"

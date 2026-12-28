@@ -13,14 +13,16 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
     public let pages: Int?
     public let drawn: Int?
     public var stage: ComicStage?
+    /// What it holds, when it is a series or a collection rather than a comic.
+    public var set: ComicSet?
     /// Something in this comic waits for the person: an approval, a question, a plan to read.
     public var needsYou: Bool
     /// The Studio is working on it now.
     public var isWorking: Bool
 
     public init(id: String, name: String, updatedAt: Date, isPublic: Bool = false, cover: String? = nil,
-                pages: Int? = nil, drawn: Int? = nil, stage: ComicStage? = nil, needsYou: Bool = false,
-                isWorking: Bool = false) {
+                pages: Int? = nil, drawn: Int? = nil, stage: ComicStage? = nil, set: ComicSet? = nil,
+                needsYou: Bool = false, isWorking: Bool = false) {
         self.id = id
         self.name = name
         self.updatedAt = updatedAt
@@ -29,6 +31,7 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
         self.pages = pages
         self.drawn = drawn
         self.stage = stage
+        self.set = set
         self.needsYou = needsYou
         self.isWorking = isWorking
     }
@@ -37,12 +40,14 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
 
     /// Where it stands: "Drawing", "Published", or "Open to see" when the app cannot tell.
     public var word: String {
+        if let set { return set.word }
         if let stage { return stage.word }
         return isPublic ? "Published" : "Open to see"
     }
 
     /// How far along it is, when that is known: "6 of 12 pages drawn".
     public var progress: String? {
+        if let set { return set.progress }
         if let stage { return stage.progress }
         guard let pages, let drawn else { return nil }
         return pages == 0 ? "No pages planned yet" : ComicStage.pagesDrawn(min(drawn, pages), of: pages)
@@ -80,6 +85,53 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
             if a.updatedAt != b.updatedAt { return a.updatedAt > b.updatedAt }
             return a.id < b.id
         }
+    }
+}
+
+/// A series or a collection: it holds comics and has no pages of its own. The rules and the words are the web's
+/// (`shared/comic/workspaceActivity.ts`, `components/comicstudio/sets/setsModel.ts`); one that does not read is left out.
+public struct ComicSet: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable {
+        case series, collection
+    }
+
+    /// How a collection is dressed.
+    public enum Wrapper: String, Codable, Sendable {
+        case magazine, anthology, treasury, zine
+    }
+
+    public let kind: Kind
+    public let count: Int
+    /// A family shelf, which is a kind of collection.
+    public let family: Bool
+    public let wrapper: Wrapper?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, count, family, wrapper
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try values.decode(Kind.self, forKey: .kind)
+        count = try values.decode(Int.self, forKey: .count)
+        guard (0...100).contains(count) else {
+            throw DecodingError.dataCorruptedError(forKey: .count, in: values, debugDescription: "Not a set's count.")
+        }
+        let isCollection = kind == .collection
+        family = isCollection && (try? values.decodeIfPresent(Bool.self, forKey: .family)) == true
+        wrapper = isCollection ? try? values.decodeIfPresent(Wrapper.self, forKey: .wrapper) : nil
+    }
+
+    /// "Series", "Family shelf", "Magazine", or "Collection" before one had a wrapper.
+    public var word: String {
+        if kind == .series { return "Series" }
+        return family ? "Family shelf" : wrapper?.rawValue.capitalized ?? "Collection"
+    }
+
+    /// "3 issues", "4 stories".
+    public var progress: String {
+        if kind == .series { return ComicStage.plural(count, "issue") }
+        return "\(count) \(count == 1 ? "story" : "stories")"
     }
 }
 
