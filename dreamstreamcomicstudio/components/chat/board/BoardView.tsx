@@ -1,0 +1,574 @@
+// One board on screen: who is on top of it (switcher, agent bar, brief, suggestions), what it holds, and everything
+// a person can do to it. Every change goes through commitOps, answers with a receipt, and can be undone.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
+import type { Board, BoardOp, BoardSuggestion, BoardTile, By, NewTile, TileSummaries } from '../../../shared/board/types';
+import type { DatasetKind } from '../../../shared/board/data/types';
+import { commitOps, undoChange, type CommitResult, type HistoryEntry } from '../../../services/board/commit';
+import { tellTileOpened } from '../../../services/board/events';
+import type { CommandResult } from '../../../services/board/runCommand';
+import { getDashboard, newBoardId, removeDashboard, saveBoard, updateDashboard } from '../../../services/customDashboards';
+import { deriveSmartPicks, tileKey, type SmartPick } from '../../../services/smartPicks';
+import { getChatMemory, listChatSessions } from '../../../services/chatStorage';
+import { useAuth } from '../../../contexts/AuthContext';
+import { cn } from '../../../lib/utils';
+import { Button, IconButton, PRESENCE_EXIT_MS, announce, prefersReducedMotion, toast } from '../../ds';
+import { CANVAS_BG, CLIP_TEXT, DENSITY, FOCUS_RING, HEADING, MUTED, RADIUS_PANEL, RADIUS_PILL, WASH_HERO, Z } from '../studioDesign';
+import { AddPanel, AddSheet } from './AddSheet';
+import { BoardAgentBar } from './agent/BoardAgentBar';
+import { BoardCanvas, type CanvasHandle } from './BoardCanvas';
+import { ConnectDialog, DeleteBoardDialog, NameDialog } from './BoardDialogs';
+import type { SectionActions } from './BoardGrid';
+import { BoardHero } from './BoardHero';
+import { BoardMenu } from './BoardMenu';
+import { useBoardSummaries } from './boardSummaries';
+import { BoardSwitcher } from './BoardSwitcher';
+import { canRefreshTile, isLiveTile } from './BoardTile';
+import type { BoardActions } from './boardActions';
+import { EmptyBoards } from './EmptyBoards';
+import { FocusView } from './FocusView';
+import { ImportSheet } from './import/ImportSheet';
+import { startSpace, type StartingSpace } from './startingSpaces';
+import { SuggestionStrip } from './SuggestionStrip';
+import { TileEditDialog } from './TileForm';
+import { SIZE_NAMES, densityFor } from './tileSizes';
+import { tileStore } from './tileStore';
+import { kindName, tileName } from './tileWords';
+import type { DropPlace } from './useTileDrag';
+
+/** The tile that shows each kind of the person's own data. */
+const TILE_FOR: Record<DatasetKind, string> = {
+  ledger: 'my_money',
+  trip: 'my_trip',
+  holdings: 'my_holdings',
+  kitchen: 'my_kitchen',
+  study: 'my_study',
+  habits: 'my_habits',
+  pad: 'my_pad'
+};
+
+const NOT_SAVED = 'Not saved: this browser’s storage is full.';
+const LIT_MS = 2600;
+/** Pasted text this long, or in rows, is data; anything shorter is something to look up. */
+const DATA_CHARS = 80;
+
+/** Reads every tile's state, so only what is inside renders when a tile loads. */
+const WithSummaries: React.FC<{ board: Board | null; children: (summaries: TileSummaries) => React.ReactNode }> = ({ board, children }) => <>{children(useBoardSummaries(board))}</>;
+
+const isTyping = (el: EventTarget | null) => el instanceof HTMLElement && (el.matches('input, textarea, select') || el.isContentEditable);
+
+const usePhone = (): boolean => {
+  const query = '(max-width: 639px)';
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia?.(query);
+    if (!media) return;
+    const read = () => setPhone(media.matches);
+    media.addEventListener?.('change', read);
+    return () => media.removeEventListener?.('change', read);
+  }, []);
+  return phone;
+};
+
+type Panel =
+  | { kind: 'new' }
+  | { kind: 'add'; text?: string }
+  | { kind: 'import'; data?: DatasetKind; text?: string; file?: File }
+  | { kind: 'open'; tileId: string }
+  | { kind: 'edit'; tileId: string }
+  | { kind: 'rename' }
+  | { kind: 'section'; tileId?: string; sectionId?: string }
+  | { kind: 'connect' }
+  | { kind: 'delete' };
+
+export interface BoardViewProps {
+  boards: readonly Board[];
+  board: Board | null;
+  onSwitch: (id: string | null) => void;
+  sidebarControl?: React.ReactNode;
+  onAsk?: (text: string) => void;
+}
+
+export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, sidebarControl, onAsk }) => {
+  const { user } = useAuth();
+  const phone = usePhone();
+  const scroller = useRef<HTMLDivElement>(null);
+  const canvas = useRef<CanvasHandle>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [lit, setLit] = useState<ReadonlySet<string>>(() => new Set());
+  const [holding, setHolding] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [touched, setTouched] = useState<string | undefined>();
+  const [dropping, setDropping] = useState(false);
+  const [titles, setTitles] = useState<string[]>([]);
+  const boardId = board?.id ?? null;
+  const latest = useRef(board);
+  latest.current = board;
+
+  // ---------------------------------------------------------------- telling people what happened ----------
+
+  const light = useCallback((ids: readonly string[], look = false) => {
+    setLit(new Set(ids));
+    if (look && ids[0]) window.requestAnimationFrame(() => canvas.current?.tileElement(ids[0])?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }));
+  }, []);
+  useEffect(() => {
+    if (!lit.size) return;
+    const timer = window.setTimeout(() => setLit(new Set()), LIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [lit]);
+
+  const setLocked = useCallback((id: string, locked: boolean) => {
+    updateDashboard(id, { locked });
+    if (!!getDashboard(id)?.locked !== locked) toast({ title: NOT_SAVED, tone: 'error' });
+    else announce(locked ? 'Board locked' : 'Board unlocked');
+  }, []);
+
+  const refused = useCallback(
+    (result: CommitResult, id: string) => {
+      if (result.reason === 'locked') toast({ title: 'This board is locked', tone: 'waiting', action: { label: 'Unlock', onClick: () => setLocked(id, false) } });
+      else if (result.reason === 'storage') toast({ title: NOT_SAVED, message: 'Delete a board you no longer need, then try again.', tone: 'error' });
+      else if (result.reason === 'missing') toast({ title: 'That change can no longer be undone.', tone: 'waiting' });
+      else if (result.rejected.some((r) => r.reason === 'duplicate')) toast({ title: 'That is already on this board', tone: 'waiting' });
+      else if (result.rejected.some((r) => r.reason === 'limit')) toast({ title: 'This board is full', message: 'Remove a tile to make room.', tone: 'waiting' });
+    },
+    [setLocked]
+  );
+
+  const undo = useCallback(
+    (id: string, entryId?: string) => {
+      const result = undoChange(id, entryId);
+      if (!result.ok) return refused(result, id);
+      light(result.changedTileIds);
+      toast({ title: result.receipt, duration: 3000 });
+    },
+    [light, refused]
+  );
+
+  /** The one way this view changes a board. */
+  const change = useCallback(
+    (ops: BoardOp[], by: By = 'you', label?: string): CommitResult | null => {
+      const id = latest.current?.id;
+      if (!id) return null;
+      const result = commitOps(id, ops, { by, label });
+      if (!result.ok) refused(result, id);
+      else if (result.entry) {
+        const { id: entryId } = result.entry;
+        toast({ title: result.receipt, action: { label: 'Undo', onClick: () => undo(id, entryId) } });
+      }
+      return result;
+    },
+    [refused, undo]
+  );
+
+  // ---------------------------------------------------------------- reading ----------
+
+  const readAgain = useCallback((ids: readonly string[]) => {
+    const tiles = latest.current ? getDashboard(latest.current.id)?.tiles ?? [] : [];
+    for (const id of ids) {
+      const tile = tiles.find((t) => t.id === id);
+      if (!tile) continue;
+      if (isLiveTile(tile)) {
+        tileStore.aim(id, tile);
+        void tileStore.read(id, tile);
+      } else if (canRefreshTile(tile)) tileStore.again(id);
+    }
+  }, []);
+
+  // ---------------------------------------------------------------- what a tile can ask for ----------
+
+  const actions = useMemo<BoardActions>(() => {
+    const tileOf = (id: string): BoardTile | undefined => latest.current?.tiles.find((t) => t.id === id);
+    const touch = (id: string) => setTouched(id);
+    return {
+      touch,
+      menu: setMenuOpen,
+      open(id) {
+        const tile = tileOf(id);
+        if (!tile || !latest.current) return;
+        touch(id);
+        setPanel({ kind: 'open', tileId: id });
+        tellTileOpened({ boardId: latest.current.id, tileId: id, tool: tile.tool });
+      },
+      edit: (id) => setPanel({ kind: 'edit', tileId: id }),
+      refresh: (id) => readAgain([id]),
+      resize(id, size) {
+        const tile = tileOf(id);
+        if (!tile) return;
+        touch(id);
+        change([{ op: 'size', tileId: id, size, density: densityFor(size) }], 'you', `Made ${tileName(tile)} ${SIZE_NAMES[size].toLowerCase()}`);
+      },
+      remove(id) {
+        const el = canvas.current?.tileElement(id);
+        const go = () => change([{ op: 'remove', tileId: id }]);
+        if (!el || latest.current?.locked || prefersReducedMotion() || typeof el.animate !== 'function') return void go();
+        // It leaves first; the others close the gap once it is gone.
+        el.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.96)' }], { duration: PRESENCE_EXIT_MS, fill: 'forwards' });
+        window.setTimeout(go, PRESENCE_EXIT_MS);
+      },
+      group(id, sectionId) {
+        const at = latest.current?.tiles.findIndex((t) => t.id === id) ?? -1;
+        if (at >= 0) change([{ op: 'move', tileId: id, toIndex: at, sectionId }]);
+      },
+      groupInNew: (id) => setPanel({ kind: 'section', tileId: id }),
+      keepPrevious(id) {
+        const before = tileStore.get(id).previous;
+        if (before) change([{ op: 'update', tileId: id, args: before.args, label: before.label ?? null }], 'you', `Kept ${before.label || 'the earlier one'}`);
+      },
+      importData: (data, text) => setPanel({ kind: 'import', data, text }),
+      connect: () => setPanel({ kind: 'connect' }),
+      grab: (event, id) => canvas.current?.grab(event, id),
+      grabKey: (event, id) => canvas.current?.grabKey(event, id),
+      stretch: (event, id, edge) => canvas.current?.stretch(event, id, edge)
+    };
+  }, [change, readAgain]);
+
+  const sectionActions = useMemo<SectionActions>(
+    () => ({
+      toggle(section) {
+        const board = latest.current;
+        if (!board) return;
+        // Folding a section is looking, not changing: no receipt, and a locked board allows it for this visit only.
+        const result = commitOps(board.id, [{ op: 'section_update', id: section.id, collapsed: !section.collapsed }], { by: 'you' });
+        if (!result.ok) refused(result, board.id);
+      },
+      rename: (section) => setPanel({ kind: 'section', sectionId: section.id }),
+      refresh: (section) => readAgain((latest.current?.tiles ?? []).filter((t) => t.sectionId === section.id).map((t) => t.id)),
+      remove: (section) => void change([{ op: 'section_remove', id: section.id }])
+    }),
+    [change, readAgain, refused]
+  );
+
+  const move = useCallback((id: string, place: DropPlace) => void change([{ op: 'move', tileId: id, toIndex: place.index, sectionId: place.sectionId }]), [change]);
+
+  const add = useCallback(
+    (tile: NewTile, by: By = 'you') => {
+      setPanel(null);
+      const result = change([{ op: 'add', tile }], by);
+      if (result?.ok) light(result.changedTileIds, true);
+      else if (result?.rejected.some((r) => r.reason === 'duplicate')) {
+        const twin = latest.current?.tiles.find((t) => tileKey({ ...t }) === tileKey(tile));
+        if (twin) light([twin.id], true);
+      }
+    },
+    [change, light]
+  );
+
+  // ---------------------------------------------------------------- what the other parts hand back ----------
+
+  const onSuggestion = useCallback(
+    (suggestion: BoardSuggestion) => {
+      if (suggestion.ops.length) {
+        const result = change(suggestion.ops, 'suggestion');
+        if (!result?.ok) return;
+        light(result.changedTileIds, true);
+      }
+      if (suggestion.needsImport) setPanel({ kind: 'import', data: suggestion.needsImport as DatasetKind });
+    },
+    [change, light]
+  );
+
+  const onCommand = useCallback(
+    (result: CommandResult) => {
+      if (result.kind === 'created') return onSwitch(result.boardId);
+      if (result.kind === 'answer' && result.tileIds?.length) return light(result.tileIds, true);
+      if (result.kind !== 'applied') return;
+      readAgain(result.changedTileIds);
+      light(result.changedTileIds, true);
+      const id = latest.current?.id;
+      const { entryId } = result;
+      toast({ title: result.receipt, ...(id && entryId ? { action: { label: 'Undo', onClick: () => undo(id, entryId) } } : {}) });
+    },
+    [light, onSwitch, readAgain, undo]
+  );
+
+  const onImported = useCallback(
+    (datasetId: string, kind: DatasetKind) => {
+      setPanel(null);
+      const current = latest.current ? getDashboard(latest.current.id) : undefined;
+      const tool = TILE_FOR[kind];
+      if (!current) return;
+      const shown = current.tiles.find((t) => t.datasetId === datasetId);
+      if (shown) return light([shown.id], true);
+      const waiting = current.tiles.find((t) => t.tool === tool && !t.datasetId);
+      if (waiting) {
+        change([{ op: 'update', tileId: waiting.id, datasetId }], 'you', `Filled in ${tileName(waiting)}`);
+        return light([waiting.id], true);
+      }
+      add({ tool, args: {}, datasetId, label: kindName(tool), density: 'detailed' });
+    },
+    [add, change, light]
+  );
+
+  // ---------------------------------------------------------------- boards ----------
+
+  const start = (space: StartingSpace) => {
+    const id = startSpace(space);
+    if (!id) return void toast({ title: NOT_SAVED, tone: 'error' });
+    onSwitch(id);
+    setPanel(space.startWith ? { kind: 'import', data: space.startWith } : null);
+  };
+  const startEmpty = () => {
+    start({ id: 'blank', name: boards.length ? 'New board' : 'My board', icon: '', description: '', group: 'live', tiles: [] });
+    setPanel({ kind: 'rename' });
+  };
+  const deleteBoard = () => {
+    if (!board) return;
+    const next = boards.find((b) => b.id !== board.id)?.id ?? null;
+    removeDashboard(board.id);
+    setPanel(null);
+    if (getDashboard(board.id)) return void toast({ title: 'The board could not be deleted.', tone: 'error' });
+    onSwitch(next);
+    toast({
+      title: `Deleted ${board.name}`,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          if (saveBoard(board)) onSwitch(board.id);
+          else toast({ title: NOT_SAVED, tone: 'error' });
+        }
+      }
+    });
+  };
+
+  // ---------------------------------------------------------------- picks, paste, drop ----------
+
+  useEffect(() => {
+    let wanted = true;
+    listChatSessions().then(
+      (sessions) => wanted && setTitles(sessions.slice(0, 20).map((s) => s.title).filter(Boolean)),
+      () => undefined
+    );
+    return () => {
+      wanted = false;
+    };
+  }, []);
+
+  const picks = useMemo<SmartPick[]>(() => {
+    const tiles = board?.tiles ?? [];
+    return deriveSmartPicks(getChatMemory(user?.id), titles, new Set(tiles.map((t) => tileKey({ ...t }))), {
+      dashboardName: board?.name,
+      tiles: tiles.map((t) => ({ tool: t.tool, label: t.label, args: t.args }))
+    });
+  }, [board?.name, board?.tiles, titles, user?.id]);
+
+  const takeIn = useCallback(
+    (data: DataTransfer | null): boolean => {
+      const file = data?.files?.[0];
+      const text = data?.getData('text/plain').trim() ?? '';
+      const current = latest.current;
+      if (!current || (!file && !text)) return false;
+      if (current.locked) refused({ ok: false, reason: 'locked', receipt: '', applied: [], rejected: [], changedTileIds: [] }, current.id);
+      else if (file) setPanel({ kind: 'import', file });
+      else if (text.length > DATA_CHARS || /[\n\t]/.test(text)) setPanel({ kind: 'import', text });
+      else setPanel({ kind: 'add', text });
+      return true;
+    },
+    [refused]
+  );
+  useEffect(() => {
+    if (!boardId || panel) return;
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || isTyping(event.target) || document.querySelector('[role="dialog"]')) return;
+      if (takeIn(event.clipboardData)) event.preventDefault();
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [boardId, panel, takeIn]);
+
+  const carriesContent = (event: React.DragEvent) => [...event.dataTransfer.types].some((t) => t === 'Files' || t === 'text/plain');
+
+  // A panel about a tile closes with the tile.
+  const panelTile = panel && 'tileId' in panel && panel.tileId ? board?.tiles.find((t) => t.id === panel.tileId) : undefined;
+  const section = panel?.kind === 'section' ? board?.sections?.find((s) => s.id === panel.sectionId) : undefined;
+  const close = () => setPanel(null);
+  const locked = !!board?.locked;
+  const bare = !!board && !locked && !board.tiles.length && !board.sections?.length;
+  /** The board on show: none while a new one is being chosen. */
+  const shown = panel?.kind === 'new' ? null : board;
+  const busy = holding || menuOpen || typing || !!panel;
+  const sections = board?.sections ?? [];
+
+  return (
+    <div
+      className={cn('relative flex h-full min-h-0 w-full flex-col', CANVAS_BG)}
+      onFocus={(event) => setTyping(isTyping(event.target))}
+      onBlur={() => setTyping(false)}
+      onDragOver={(event) => {
+        if (!board || !carriesContent(event)) return;
+        event.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(event) => {
+        setDropping(false);
+        if (takeIn(event.dataTransfer)) event.preventDefault();
+      }}
+    >
+      <div className={cn('relative shrink-0 border-b border-[var(--ds-hairline-soft)]', Z.header, CANVAS_BG)}>
+        <div className="flex h-12 items-center gap-1 px-2 sm:px-3">
+          {sidebarControl}
+          <div className="flex min-w-0 flex-1 items-center">{board ? <BoardSwitcher boards={boards} current={board} onPick={onSwitch} onNew={() => setPanel({ kind: 'new' })} /> : <span className={cn('px-1.5 text-sm leading-5', HEADING)}>Dashboards</span>}</div>
+          {board && (
+            <>
+              {!locked &&
+                (phone ? (
+                  <IconButton size="lg" label="Add to this board" onClick={() => setPanel({ kind: 'add' })}>
+                    <Plus />
+                  </IconButton>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => setPanel({ kind: 'add' })}>
+                    <Plus /> Add
+                  </Button>
+                ))}
+              <BoardMenu
+                board={board}
+                canRefresh={board.tiles.some(canRefreshTile)}
+                onRename={() => setPanel({ kind: 'rename' })}
+                onRefresh={() => readAgain(board.tiles.map((t) => t.id))}
+                onNewSection={() => setPanel({ kind: 'section' })}
+                onLock={(next) => setLocked(board.id, next)}
+                onTidy={(tidy) => change([{ op: 'board', tidy }], 'you', tidy === 'off' ? 'Tidying is off' : tidy === 'auto' ? 'Tidying is automatic' : 'Tidying suggests changes')}
+                onUndo={(entry: HistoryEntry) => undo(board.id, entry.id)}
+                onDelete={() => setPanel({ kind: 'delete' })}
+              />
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* The bar for plain words: under the header on a desk, docked above the home indicator on a phone. */}
+      <div className={cn('relative order-last shrink-0 pb-[env(safe-area-inset-bottom)] md:order-none md:pb-0', Z.chrome, CANVAS_BG)}>
+        <WithSummaries board={board}>
+          {(summaries) => <BoardAgentBar board={board} summaries={summaries} lastTouchedTileId={touched} onAsk={onAsk} onResult={onCommand} />}
+        </WithSummaries>
+      </div>
+
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
+        <div className="relative min-h-full">
+          <div aria-hidden="true" className={cn('pointer-events-none absolute inset-x-0 top-0 [mask-image:linear-gradient(to_bottom,black_30%,transparent)]', shown ? 'h-52' : 'h-80', WASH_HERO)} />
+          {!shown ? (
+            <EmptyBoards onStart={start} onBlank={startEmpty} onCancel={board ? close : undefined} />
+          ) : (
+            <div className="relative mx-auto w-full max-w-6xl px-4 pb-10 sm:px-6">
+              <WithSummaries board={shown}>
+                {(summaries) => (
+                  <>
+                    <BoardHero board={shown} summaries={summaries} onFocusTile={(id) => light([id], true)} onRetry={readAgain} />
+                    <SuggestionStrip board={shown} summaries={summaries} busy={busy} onApply={onSuggestion} onHighlight={light} />
+                  </>
+                )}
+              </WithSummaries>
+              {sections.length > 1 && (
+                <nav aria-label="Sections" className={cn('sticky top-0 -mx-4 mb-2 flex gap-1.5 overflow-x-auto px-4 py-1.5 [scrollbar-width:none] sm:-mx-6 sm:px-6 md:hidden', Z.chrome, CANVAS_BG)}>
+                  {sections.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => document.getElementById(`board-section-${s.id}`)?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })}
+                      className={cn('flex h-9 max-w-48 shrink-0 items-center border border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-3 text-[13px] font-medium text-[var(--ds-ink)]', DENSITY.coarse, RADIUS_PILL, FOCUS_RING)}
+                    >
+                      <span className={CLIP_TEXT}>{s.title}</span>
+                    </button>
+                  ))}
+                </nav>
+              )}
+              {bare ? (
+                <div className="mx-auto max-w-3xl pb-6 pt-4">
+                  <h2 className={cn('m-0 mb-3 text-[15px] leading-6', HEADING)}>What should this board keep an eye on?</h2>
+                  <AddPanel focus={!phone && !panel} picks={picks} onAdd={add} onImport={() => setPanel({ kind: 'import' })} />
+                </div>
+              ) : (
+                <BoardCanvas
+                  key={shown.id}
+                  ref={canvas}
+                  board={shown}
+                  scroller={scroller}
+                  actions={actions}
+                  sectionActions={sectionActions}
+                  lit={lit}
+                  picks={picks}
+                  onMove={move}
+                  onHold={setHolding}
+                  onAddPick={(pick) => add({ ...pick.tile, why: pick.reason }, 'suggestion')}
+                  onAddMore={() => setPanel({ kind: 'add' })}
+                  onImport={() => setPanel({ kind: 'import' })}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {dropping && board && (
+        <div className={cn('pointer-events-none absolute inset-2 flex items-center justify-center border-2 border-dashed border-[var(--ds-focus)] bg-[color:color-mix(in_srgb,var(--ds-canvas)_85%,transparent)]', RADIUS_PANEL, Z.scrim)}>
+          <p className={cn('m-0 text-sm font-medium', locked ? MUTED : 'text-[var(--ds-ink)]')}>{locked ? 'This board is locked' : `Drop it to add it to ${board.name}`}</p>
+        </div>
+      )}
+
+      {board && panel?.kind === 'add' && (
+        <AddSheet key={panel.text ?? ''} phone={phone} picks={picks} initialText={panel.text} onAdd={add} onImport={() => setPanel({ kind: 'import' })} onClose={close} />
+      )}
+      <ImportSheet
+        open={panel?.kind === 'import'}
+        boardId={boardId}
+        kind={panel?.kind === 'import' ? panel.data : undefined}
+        initialText={panel?.kind === 'import' ? panel.text : undefined}
+        initialFile={panel?.kind === 'import' ? panel.file : undefined}
+        onClose={close}
+        onDone={onImported}
+      />
+      {panel?.kind === 'open' && panelTile && <FocusView tile={panelTile} locked={locked} actions={actions} onClose={close} />}
+      {panel?.kind === 'edit' && panelTile && (
+        <TileEditDialog
+          key={panelTile.id}
+          tile={panelTile}
+          onClose={close}
+          onSave={(args, label) => {
+            close();
+            setTouched(panelTile.id);
+            change([{ op: 'update', tileId: panelTile.id, args, label }]);
+          }}
+        />
+      )}
+      {board && panel?.kind === 'rename' && (
+        <NameDialog
+          title={board.tiles.length ? 'Rename this board' : 'Name this board'}
+          label="Name"
+          confirm="Save"
+          initial={board.name}
+          icon={board.icon ?? null}
+          onClose={close}
+          onSave={(name, icon) => {
+            close();
+            change([{ op: 'board', name, icon }]);
+          }}
+        />
+      )}
+      {panel?.kind === 'section' && (
+        <NameDialog
+          title={section ? 'Rename this section' : 'New section'}
+          label="Name"
+          confirm={section ? 'Save' : 'Create'}
+          initial={section?.title}
+          onClose={close}
+          onSave={(title) => {
+            close();
+            change([section ? { op: 'section_update', id: section.id, title } : { op: 'section_add', id: newBoardId('section'), title, tileIds: panel.tileId ? [panel.tileId] : undefined }]);
+          }}
+        />
+      )}
+      {panel?.kind === 'connect' && (
+        <ConnectDialog
+          onClose={() => {
+            close();
+            readAgain((board?.tiles ?? []).filter((t) => !isLiveTile(t)).map((t) => t.id));
+          }}
+        />
+      )}
+      {board && panel?.kind === 'delete' && <DeleteBoardDialog board={board} onDelete={deleteBoard} onClose={close} />}
+    </div>
+  );
+};
