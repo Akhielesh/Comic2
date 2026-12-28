@@ -8,6 +8,13 @@ import { buildReceipt, type Receipt, type ReceiptCommit, type ReceiptDrawInput, 
 import type { Voice } from '../../../shared/comic/voice.js';
 import { logger } from '../lib/logger.js';
 
+/** The label of a commit that takes the Director's own work back (tools/history.ts). It is on no receipt: "undo" said
+ *  twice goes one step further back, never forward again. */
+export const UNDO_COMMIT_LABEL = 'Undid';
+/** The label of a commit that changed how the pages are built (tools/structure.ts): one receipt row in its own words,
+ *  with one Undo. */
+export const STRUCTURE_COMMIT_LABEL = 'Pages';
+
 interface WatchedSession {
   readonly doc: ComicDoc;
   subscribe(listener: (event: StudioEvent) => void): () => void;
@@ -55,7 +62,10 @@ export function watchTurnCommits(session: WatchedSession): TurnCommitWatch {
         const prev = getRender(last, op.target)?.asset?.path;
         draws.push({ target: op.target, ...(prev ? { prev } : {}) });
       }
-      if (e.origin === 'director') commits.push({ before: last, ops: e.ops, ...(exact ? {} : { exact: false }) });
+      if (e.origin === 'director' && !e.label?.startsWith(`${UNDO_COMMIT_LABEL}: `)) {
+        const built = e.label?.startsWith(`${STRUCTURE_COMMIT_LABEL}: `) ? e.label.slice(STRUCTURE_COMMIT_LABEL.length + 2) : '';
+        commits.push({ before: last, ops: e.ops, ...(exact ? {} : { exact: false }), ...(built ? { structure: built } : {}) });
+      }
     }
     last = now;
   };

@@ -7,7 +7,7 @@ import { estimateJobs, formatUsd, resolveImageJob } from '../../../shared/comic/
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { costFormatterFor } from './costText.js';
 import { panelCountNote } from '../../../shared/comic/panelRules.js';
-import { GROUP_HINTS, buildDirectorTools, buildTurnToolset, createDirectorTurn, type DirectorTool, type DirectorTurn } from './tools.js';
+import { GROUP_HINTS, RETIRED_CORE_TOOLS, buildDirectorTools, buildTurnToolset, createDirectorTurn, type DirectorTool, type DirectorTurn } from './tools.js';
 import type { ToolGroup } from './extensions.js';
 import { analyzeSource, writePagePlan } from './writer.js';
 
@@ -865,7 +865,7 @@ describe('per-turn tool trimming tuned on the golden set', () => {
 
   it('keeps the group the user is talking about when the cap must drop one', () => {
     const doc = plannedDoc();
-    const coreCount = buildDirectorTools(testContext(newSession(doc)), createDirectorTurn()).length;
+    const coreCount = buildDirectorTools(testContext(newSession(doc)), createDirectorTurn()).filter((t) => !RETIRED_CORE_TOOLS.has(t.spec.function.name)).length;
     const max = coreCount + 3;
     const plain = buildTurnToolset(testContext(newSession(doc)), createDirectorTurn({ userText: 'next' }), groups(), { maxTools: max });
     expect(plain.groups).toEqual(['timeline']);

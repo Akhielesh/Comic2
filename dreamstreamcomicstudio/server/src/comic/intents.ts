@@ -31,15 +31,16 @@ import { breakdownCardFor } from './tools/breakdown.js';
 import { sanitizeLetteringOps } from './tools/lettering.js';
 import { andList, leftOutLine, publishCardFor } from './tools/publish.js';
 import type { StudioContext } from './types.js';
+import { undoLast, undoLastReply, UNDO_REST_RE, UNDO_SAYING_RE } from '../../../shared/comic/structure/undoLast.js';
 import { voicePhraseChoice, type Voice } from '../../../shared/comic/voice.js';
 import { studioLine, type LineKey } from './voice/lines/index.js';
 
 export interface RoutedIntent {
-  kind: 'show_pages' | 'nothing_to_draw' | 'publish_card' | 'voice';
+  kind: 'show_pages' | 'nothing_to_draw' | 'publish_card' | 'voice' | 'undo';
   reply: string;
   cards: Card[];
   nextSteps: NextStep[];
-  /** Committed with the reply (voiceIntent: this comic's voice choice; voice undefined = Automatic again). */
+  /** Committed with the reply (voiceIntent: this comic's voice choice, voice undefined = Automatic again; undoIntent). */
   ops?: DocOp[];
 }
 
@@ -75,6 +76,26 @@ export function voiceIntent(text: string, opts: VoiceIntentOpts): RoutedIntent |
     cards: [],
     nextSteps: [],
     ops: [{ op: 'settings', patch: { voice: choice === 'auto' ? undefined : choice } }]
+  };
+}
+
+/**
+ * "undo", "undo that", "go back": the Director's newest work still in place is taken back from its receipt, free and with
+ * no model call. Part of it changed since: it asks before undoing the rest. Null when there is nothing of the Director's
+ * to undo (the Director answers), or for anything else.
+ */
+export function undoIntent(doc: ComicDoc, text: string): RoutedIntent | null {
+  const rest = UNDO_REST_RE.test(text);
+  if (!rest && !UNDO_SAYING_RE.test(text)) return null;
+  const u = undoLast(doc);
+  if (u.status === 'nothing') return null;
+  const go = u.status === 'ready' || (u.status === 'part' && rest);
+  return {
+    kind: 'undo',
+    reply: undoLastReply(u, { rest }),
+    cards: [],
+    nextSteps: !go && u.status === 'part' ? [{ label: 'Undo the rest', say: 'Undo the rest' }] : [],
+    ...(go ? { ops: u.ops } : {})
   };
 }
 
@@ -236,6 +257,9 @@ export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean;
   // Before the no-pages return: "talk simpler" works from the first message on.
   const voiced = opts.voice ? voiceIntent(text, opts.voice) : null;
   if (voiced) return voiced;
+  // Undo works before there are pages too (a cast change). A tapped answer that happens to say "go back" is an answer.
+  const undone = opts.voice?.answering ? null : undoIntent(doc, text);
+  if (undone) return undone;
   if (!doc?.pages?.length) return null;
   const byok = !!opts.byok;
   // Prices in the user's terms (governed users: "≈2% of your usage").

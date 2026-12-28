@@ -227,6 +227,8 @@ export interface DirectorTurn {
   /** look_at_pages (dr-eye, tools/look.ts): the drawn pages' previews the Director asked to see; director.ts sends them
    *  as one message right after the round's tool results, then clears them. */
   lookImages?: import('../ai/providers/types.js').MessagePart[];
+  /** more_tools: the feature groups the model asked for this turn (buildTurnToolset seats them first from the next round). */
+  loadedGroups?: string[];
 }
 
 /** One picture find_images found: its library item id (shared/comic/style/sourceRules.ts), where it lives, its words. */
@@ -1036,6 +1038,25 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
   const captured = (fact: string) => {
     if (fact && !state.captured.includes(fact) && state.captured.length < 12) state.captured.push(fact);
   };
+  const noteDown = (notes: string[]): string => {
+    commit(notes.map((n): DocOp => ({ op: 'note_add', text: n })), notes.length === 1 ? 'Note' : 'Notes');
+    captured(notes.length === 1 ? 'your note' : 'your notes');
+    return `Noted (${doc().brief.notes.length} notes total).`;
+  };
+  const dropCharacter = (args: Record<string, unknown>): string => {
+    const c = findCharacterArg(doc(), args);
+    if (!c) throw argError(`No such character. Cast: ${castList(doc())}.`);
+    commit([{ op: 'character_remove', id: c.id }], `Remove ${upper(c.name)}`);
+    captured(`removed ${c.name}`);
+    return `Removed ${upper(c.name)}. Cast: ${castList(doc())}.`;
+  };
+  const dropPlace = (args: Record<string, unknown>): string => {
+    const p = findPlaceArg(doc(), args);
+    if (!p) throw argError(`No such place. Places: ${placeList(doc())}.`);
+    commit([{ op: 'place_remove', id: p.id }], `Remove ${upper(p.name)}`);
+    captured(`removed ${p.name}`);
+    return `Removed ${upper(p.name)}. Places: ${placeList(doc())}.`;
+  };
 
   return [
     define(
@@ -1050,7 +1071,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         tone: { type: 'string' },
         audience: S('e.g. kids 6–9.'),
         setting: { type: 'string' },
-        themes: { type: 'array', items: { type: 'string' } }
+        themes: { type: 'array', items: { type: 'string' } },
+        notes: A({ type: 'string' }, "Decisions or wishes that fit no other field ('no gore'), one idea each.")
       }),
       (args) => {
         const patch: Record<string, unknown> = {};
@@ -1059,7 +1081,10 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           if (v) patch[key] = key === 'title' ? v.slice(0, 200) : v;
         }
         if (args.themes !== undefined) patch.themes = strList(args.themes, 12, 120);
-        if (!Object.keys(patch).length) throw argError('Pass at least one brief field.');
+        const notes = strList(args.notes, 12, 500);
+        if (!Object.keys(patch).length && !notes.length) throw argError('Pass at least one brief field.');
+        const noted = notes.length ? noteDown(notes) : '';
+        if (!Object.keys(patch).length) return noted;
         commit([{ op: 'brief', patch }], 'Story details');
         if (typeof patch.title === 'string') captured(`the title “${patch.title}”`);
         if (typeof patch.audience === 'string') captured(`for ${patch.audience}`);
@@ -1067,7 +1092,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (typeof patch.genre === 'string') captured(String(patch.genre));
         if (!state.captured.length) captured('the story notes');
         const lettering = patch.audience !== undefined || patch.genre !== undefined || patch.tone !== undefined ? followLetteringPreset() : '';
-        return `Brief updated: ${Object.keys(patch).join(', ')}.${lettering}`;
+        return `Brief updated: ${Object.keys(patch).join(', ')}.${lettering}${noted ? ` ${noted}` : ''}`;
       }
     ),
 
@@ -1079,9 +1104,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       (args) => {
         const notes = strList(args.notes, 12, 500);
         if (!notes.length) throw argError('Pass notes as a list of short strings.');
-        commit(notes.map((n): DocOp => ({ op: 'note_add', text: n })), notes.length === 1 ? 'Note' : 'Notes');
-        captured(notes.length === 1 ? 'your note' : 'your notes');
-        return `Noted (${doc().brief.notes.length} notes total).`;
+        return noteDown(notes);
       }
     ),
 
@@ -1258,13 +1281,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       'free',
       'Remove a character from the cast (and from every panel).',
       schema({ id: { type: 'string' }, name: { type: 'string' } }),
-      (args) => {
-        const c = findCharacterArg(doc(), args);
-        if (!c) throw argError(`No such character. Cast: ${castList(doc())}.`);
-        commit([{ op: 'character_remove', id: c.id }], `Remove ${upper(c.name)}`);
-        captured(`removed ${c.name}`);
-        return `Removed ${upper(c.name)}. Cast: ${castList(doc())}.`;
-      }
+      dropCharacter
     ),
 
     define(
@@ -1309,12 +1326,18 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       'free',
       'Remove a location.',
       schema({ id: { type: 'string' }, name: { type: 'string' } }),
+      dropPlace
+    ),
+
+    define(
+      'remove_from_book',
+      'free',
+      'Remove a character (from the cast and every panel) or a place.',
+      schema({ kind: { type: 'string', enum: ['character', 'place'] }, id: { type: 'string' }, name: { type: 'string' } }),
       (args) => {
-        const p = findPlaceArg(doc(), args);
-        if (!p) throw argError(`No such place. Places: ${placeList(doc())}.`);
-        commit([{ op: 'place_remove', id: p.id }], `Remove ${upper(p.name)}`);
-        captured(`removed ${p.name}`);
-        return `Removed ${upper(p.name)}. Places: ${placeList(doc())}.`;
+        // The kind can be left out: a name says which it is.
+        const place = args.kind === 'place' || (args.kind !== 'character' && !findCharacterArg(doc(), args) && !!findPlaceArg(doc(), args));
+        return place ? dropPlace(args) : dropCharacter(args);
       }
     ),
 
@@ -2915,7 +2938,38 @@ export interface TurnToolset {
   summaryLines: string[];
   /** TOOL_ACTIVITY labels contributed by feature groups. */
   activity: Record<string, string>;
+  /** Tools the model no longer sees but may still call by name (RETIRED_CORE_TOOLS). */
+  aliases: DirectorTool[];
 }
+
+/**
+ * Core tools folded into another one, so a turn has more seats for what the book needs: add_notes is update_brief's
+ * notes, remove_character and remove_place are remove_from_book, set_line is dialogue_edit. Not offered any more; a call
+ * by the old name (a turn that was already running, an older conversation) still works.
+ */
+export const RETIRED_CORE_TOOLS: ReadonlySet<string> = new Set(['add_notes', 'remove_character', 'remove_place', 'set_line']);
+
+/** Times one turn may ask for another group's tools. */
+export const MAX_TOOL_LOADS = 2;
+
+/**
+ * The groups more_tools can bring, and what each is for in a few words. `can`: this book has a use for it (asked in place
+ * of the group's own `when`, which may read the person's words). Not here, on purpose: looking at drawn pages, other
+ * comics and pictures, and research, which only the person's own words open.
+ */
+const LOADABLE_GROUPS: Partial<Record<ToolGroup['id'], { what: string; can(doc: ComicDoc): boolean }>> = {
+  layout: { what: 'layouts for the whole book, fixing one drawn panel, page design', can: (d) => !d.handmade && d.pages.length > 0 },
+  direct: { what: "one panel's camera, light, pose or face", can: (d) => !d.handmade && d.pages.length > 0 },
+  timeline: { what: 'page order, copies, deleted pages, earlier versions, title and back cover', can: (d) => d.pages.length > 0 },
+  lettering: { what: 'fonts, balloons and captions', can: (d) => d.pages.length > 0 && d.format.lettering === 'overlay' },
+  effects: { what: 'rain, speed lines, sound words', can: (d) => d.pages.some((p) => !!p.render.asset?.path) },
+  breakdown: { what: 'showing the pages, prices', can: (d) => d.pages.length > 0 },
+  publish: { what: 'sharing and publishing', can: (d) => !!d.publication || d.pages.some((p) => !!p.render.asset?.path) },
+  reader: { what: 'how the finished comic reads, chapters', can: (d) => d.pages.length > 0 },
+  i18n: { what: 'other languages', can: (d) => d.pages.length > 0 },
+  models: { what: 'the image model', can: () => true },
+  safety: { what: 'the age rating', can: () => true }
+};
 
 /**
  * Lettering words: balloons, their looks, and dialogue itself (agent-editor plan §3 B3, 0a). "move Mira's line to the
@@ -2951,7 +3005,9 @@ const PAGE_ACTION = String.raw`\b(?:move|swap|switch|put|drag|delete|remove|inse
  */
 export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   lettering: new RegExp(String.raw`\b(?:${LETTERING_WORDS})\b|^(?![\s\S]*${PAGE_OBJECT})[\s\S]*\b(?:top|bottom|corners?)\b`, 'i'),
-  timeline: /\b(move|swap|switch|insert|add (?:a|one|another) page|delete|remove (?:page|it)|duplicate|copy|versions?|undo|restore|earlier|previous|original|fit|square|book|back cover|title page)\b/i,
+  timeline: /\b(move|swap|switch|insert|add (?:an?|one|another)(?: [\w-]+){0,2} page|delete|remove (?:page|it)|duplicate|copy|versions?|undo|restore|earlier|previous|original|fit|square|book|back cover|title page)\b/i,
+  // "Undo that", "go back to how it was": undo_last keeps its seat first.
+  history: /\b(?:undo|revert|go back|(?:put|take|change) (?:it|that|this) back|(?:how|what) it was)\b/i,
   publish: /\b(publish|share|link|unpublish|public|unlisted|readers?|post it|send (?:it|the link)|whats ?app|instagram)\b/i,
   // Every registry language by either name, translate / edition / glossary / subtitles / mother tongue, or another
   // script: the one list in tools/languageAsk.ts, which the language group and the timeline's stand-down read too.
@@ -3067,13 +3123,55 @@ const groupFailed = (ctx: StudioContext, id: string, stage: string, err: unknown
   logger.warn('comic_tool_group_failed', { projectId: ctx.projectId, group: id, stage, message: (err as Error)?.message });
 
 /**
- * Merge the core tools with the feature groups that pass their phase gate — groups relevant to
- * this turn's words first (GROUP_HINTS), then by priority (lower first; ties keep registration order). Groups are kept or dropped WHOLE so a
- * feature is never half-offered; one that would push the turn past MAX_TOOLS_PER_TURN
- * is skipped (a smaller, lower-priority group may still fit). Tool names are unique:
- * a feature tool can never shadow a core tool or an earlier group's. A group that throws
- * is skipped and logged — a broken feature never breaks the director turn. Each RESERVED_CORE_TOOLS name the core
- * list does not carry yet keeps one seat free; an explicit `opts.maxTools` is the whole budget (no reservation).
+ * Seats that follow the book, not the words: with pages on the board, changing the panels, laying a page out, directing a
+ * panel and undoing are always there ("I hate this page" names none of them). structure keeps its one seat even before
+ * the groups the words name; the others come right after those.
+ */
+const STATE_SEATS: ReadonlySet<ToolGroup['id']> = new Set(['layout', 'direct', 'history']);
+
+const seatRank = (g: ToolGroup, ctx: StudioContext, turn: DirectorTurn): number =>
+  turn.loadedGroups?.includes(g.id) ? 0 : g.id === 'structure' ? 1 : groupRelevant(g, turn, ctx.session.doc) ? 2 : STATE_SEATS.has(g.id) ? 3 : 4;
+
+/** The name the model gives a group in more_tools: the group's id, but words for the one that is not a word. */
+const LOAD_NAMES: Partial<Record<ToolGroup['id'], string>> = { i18n: 'languages', direct: 'camera', timeline: 'pages_and_versions', breakdown: 'prices' };
+const loadNameOf = (id: ToolGroup['id']): string => LOAD_NAMES[id] ?? id;
+
+/** more_tools: bring a group that is not seated this turn, for the next round of the same turn. */
+export function moreToolsTool(ctx: StudioContext, turn: DirectorTurn, away: readonly ToolGroup[]): DirectorTool {
+  const names = away.map((g) => loadNameOf(g.id));
+  return define(
+    'more_tools',
+    'free',
+    `Load tools that are not here yet, then use them in the same turn: ${away.map((g) => `${loadNameOf(g.id)} (${LOADABLE_GROUPS[g.id]!.what})`).join('; ')}.`,
+    schema({ group: { type: 'string', enum: names }, why: S('What you need them for.') }, ['group']),
+    (args) => {
+      const wanted = text(args.group, 40).toLowerCase();
+      const g = away.find((x) => loadNameOf(x.id) === wanted || x.id === wanted);
+      if (!g) throw argError(`Pass a group: ${names.join(', ')}.`);
+      const loaded = turn.loadedGroups ?? [];
+      if (loaded.includes(g.id)) return 'Those tools are here already.';
+      if (loaded.length >= MAX_TOOL_LOADS) throw argError('No more tools this turn. Use the ones you have, or say what you need from them next.');
+      turn.loadedGroups = [...loaded, g.id];
+      const tools = g.tools(ctx, turn).map((t) => t.spec.function.name);
+      if (!tools.length) {
+        turn.loadedGroups = loaded;
+        return "This comic can't use those yet.";
+      }
+      const rules = g.promptRules?.(ctx.session.doc, ctx)?.trim();
+      return `Loaded ${tools.join(', ')}. Call them now.${rules ? ` ${rules}` : ''}`;
+    }
+  );
+}
+
+/**
+ * Merge the core tools with the feature groups that pass their phase gate, in this order: a group more_tools loaded, the
+ * structure tool, the groups this turn's words name (GROUP_HINTS), the seats that follow the book (STATE_SEATS), then the
+ * rest by priority (lower first; ties keep registration order). Groups are kept or dropped WHOLE so a feature is never
+ * half-offered; one that would push the turn past MAX_TOOLS_PER_TURN is skipped (a smaller, lower-priority group may
+ * still fit), and more_tools can bring it. Tool names are unique: a feature tool can never shadow a core tool or an
+ * earlier group's. A group that throws is skipped and logged: a broken feature never breaks the director turn. Each
+ * RESERVED_CORE_TOOLS name the core list does not carry yet keeps one seat free; an explicit `opts.maxTools` is the whole
+ * budget (no reservation).
  */
 export function buildTurnToolset(
   ctx: StudioContext,
@@ -3081,27 +3179,44 @@ export function buildTurnToolset(
   groups: readonly ToolGroup[] = [],
   opts: { core?: DirectorTool[]; maxTools?: number } = {}
 ): TurnToolset {
-  const core = opts.core ?? buildDirectorTools(ctx, turn);
+  const all = opts.core ?? buildDirectorTools(ctx, turn);
+  const core = all.filter((t) => !RETIRED_CORE_TOOLS.has(t.spec.function.name));
   const tools = [...core];
   const names = new Set(tools.map((t) => t.spec.function.name));
-  const max = opts.maxTools ?? MAX_TOOLS_PER_TURN - RESERVED_CORE_TOOLS.filter((name) => !names.has(name)).length;
-  const out: TurnToolset = { tools, groups: [], promptRules: [], summaryLines: [], activity: {} };
   const doc = ctx.session.doc;
+  const loadable = (g: ToolGroup): boolean => !!LOADABLE_GROUPS[g.id]?.can(doc);
+  // more_tools keeps a seat while there is something it could bring.
+  const mayLoad = (turn.loadedGroups?.length ?? 0) < MAX_TOOL_LOADS && groups.some(loadable);
+  const seats = opts.maxTools ?? MAX_TOOLS_PER_TURN - RESERVED_CORE_TOOLS.filter((name) => !names.has(name)).length;
+  const max = opts.maxTools ?? seats - (mayLoad ? 1 : 0);
+  // The last seat is offer_next's: only a group the words or the book call for takes it.
+  const spare = opts.maxTools === undefined && groups.length && !names.has('offer_next') ? 1 : 0;
+  const out: TurnToolset = { tools, groups: [], promptRules: [], summaryLines: [], activity: {}, aliases: all.filter((t) => RETIRED_CORE_TOOLS.has(t.spec.function.name)) };
   const ordered = groups
-    .map((g, i) => ({ g, i, hot: groupRelevant(g, turn, doc) ? 0 : 1 }))
-    .sort((a, b) => a.hot - b.hot || a.g.priority - b.g.priority || a.i - b.i);
-  for (const { g } of ordered) {
+    .map((g, i) => ({ g, i, rank: seatRank(g, ctx, turn) }))
+    .sort((a, b) => a.rank - b.rank || a.g.priority - b.g.priority || a.i - b.i);
+  for (const { g, rank } of ordered) {
     if (g.activity) Object.assign(out.activity, g.activity);
     let offered: DirectorTool[];
     try {
-      if (g.when && !g.when(ctx, turn)) continue;
+      if (!turn.loadedGroups?.includes(g.id) && g.when && !g.when(ctx, turn)) continue;
       offered = (g.tools(ctx, turn) || []).filter((t) => t?.spec?.function?.name && !names.has(t.spec.function.name));
     } catch (err) {
       groupFailed(ctx, g.id, 'tools', err);
       continue;
     }
-    if (tools.length + offered.length > max) {
+    if (tools.length + offered.length > max - (rank === 4 ? spare : 0)) {
       logger.info('comic_tool_group_trimmed', { projectId: ctx.projectId, group: g.id, tools: offered.length, offered: tools.length });
+      // The rating rules hold on every turn, with or without a seat for the tools that change the rating.
+      if (g.id === 'safety') {
+        try {
+          const rules = g.promptRules?.(doc, ctx)?.split('\n').filter((l) => !/\b(?:set_content_rating|request_safety_review)\b/.test(l)).join('\n').trim();
+          if (rules) out.promptRules.push(rules);
+          out.summaryLines.push(...(g.summaryLines?.(doc, turn) ?? []).slice(0, 1));
+        } catch (err) {
+          groupFailed(ctx, g.id, 'prompt', err);
+        }
+      }
       continue;
     }
     for (const t of offered) {
@@ -3117,10 +3232,21 @@ export function buildTurnToolset(
       groupFailed(ctx, g.id, 'prompt', err);
     }
   }
-  // offer_next takes a seat the groups left free: the lowest priority of all, so it never trims a group the turn's words
+  if (mayLoad && opts.maxTools === undefined) {
+    // Seated in part (a group's word-only tools stay out until they are asked for) counts as here: only the loadable
+    // groups with no tool this turn are listed.
+    const away = groups.filter((g) => loadable(g) && !out.groups.includes(g.id));
+    if (away.length) {
+      tools.push(moreToolsTool(ctx, turn, away));
+      names.add('more_tools');
+      out.activity.more_tools = 'Finding the right tool';
+      out.promptRules.push(`Not loaded: ${away.map((g) => loadNameOf(g.id)).join(', ')}. Call more_tools to load one before you say you can't do something.`);
+    }
+  }
+  // offer_next takes a seat the groups left free: it never trims a group the turn's words or the book's state
   // need ("delete page 4 and fix the speech bubble" keeps lettering AND the timeline). Only in a group pass: a core-only
   // toolset (golden/scenarios.test.ts measures the core prompt) stays the core.
-  if (groups.length && tools.length < max && !names.has('offer_next')) {
+  if (groups.length && tools.length < seats && !names.has('offer_next')) {
     try {
       tools.push(offerNextTool(ctx, turn));
       names.add('offer_next');

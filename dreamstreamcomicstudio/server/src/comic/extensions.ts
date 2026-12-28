@@ -54,7 +54,9 @@ export type ToolGroupId =
   // --- VIS-5 (direct.md § The Director in pictures): direct_panel, redraw_changes ---
   | 'direct'
   // --- dr-eye (comic-studio-v4.md § The Director's eye): look_at_pages, set_continuity ---
-  | 'look';
+  | 'look'
+  // --- comic-studio-v4.md § Change the structure: edit_structure ---
+  | 'structure';
 
 export interface ToolGroup {
   id: ToolGroupId;

@@ -17,14 +17,16 @@ import { researchToolGroup } from './research.js';
 import { safetyToolGroup } from './safety.js';
 import { styleToolGroup } from './style.js';
 import { timelineToolGroup } from './timeline.js';
-// --- history (versions plan §9; H0 stub, H4 replaces it). Listed only while COMIC_HISTORY is on. ---
-import { historyToolGroup, historyToolGroupEnabled } from './history.js';
+// --- history (versions plan §9): undo_last, whenever there is work of the Director's to undo. ---
+import { historyToolGroup } from './history.js';
 import { layoutToolGroup } from './layout.js';
 // --- Release 5 (direct): fn-effects' free effects and sound words. ---
 import { effectsToolGroup } from './effects.js';
 import { directToolGroup } from './direct.js';
 // --- Release 5 (direct, dr-eye): look_at_pages and set_continuity. ---
 import { lookToolGroup } from './look.js';
+// --- Structure by conversation: edit_structure, on every book with pages. ---
+import { structureToolGroup } from './structure.js';
 // --- Ship 2 (pro plan §4.7; K2b stub, B10 replaces it). Listed only once its package enables it. ---
 import { consistencyToolGroup, consistencyToolGroupEnabled } from './consistency.js';
 
@@ -34,6 +36,7 @@ const registry = createKeyedRegistry<ToolGroup>({
   reserved: new Set(['core']),
   lists: () => [
     [
+      structureToolGroup,
       safetyToolGroup,
       breakdownToolGroup,
       refsToolGroup,
@@ -52,7 +55,7 @@ const registry = createKeyedRegistry<ToolGroup>({
       effectsToolGroup,
       directToolGroup, // Release 5 (direct, VIS-5): direct_panel, redraw_changes
       lookToolGroup, // Release 5 (direct, dr-eye): look_at_pages, set_continuity
-      ...(historyToolGroupEnabled() ? [historyToolGroup] : []),
+      historyToolGroup,
       ...(consistencyToolGroupEnabled() ? [consistencyToolGroup] : [])
     ]
   ]

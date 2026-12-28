@@ -9,10 +9,14 @@
 //                       version; Undo puts the earlier take back). Through the Director's one spend (tools.ts
 //                       directorSpend), so it always waits for Approve (gate 'redraw'): the person sees the quote in
 //                       their own money words first. A tap on a quick-fix chip is the direct ask (studio.act).
-//   set_page_layout {pages, layout?, feel?}
-//                       FREE — undrawn pages laid out in a named catalog layout, or the best one for a feel (a beat).
+//   set_page_layout {pages, layout?, feel?, panels?}
+//                       FREE — pages laid out in a named catalog layout, or the best one for a feel (a beat). When the
+//                       words ask for one big picture or a number of pictures, neighbouring panels merge to fit it, with
+//                       every word kept. A drawn page waits on a card with its price (structure.ts).
+//   try_variations {page, n?}
+//                       FREE — two to four versions of one page's layout on a card; a tap picks one.
 //   shuffle_layout {page}
-//                       FREE — the next best layout for an undrawn page.
+//                       FREE — the next best layout for a page.
 //   arrange_book {family?, variety?}
 //                       FREE — the book's page family and variety; every page the Director laid out follows.
 //   set_page_design {original? | design?, paper?, words?, type?, frames?, folio?, head?, layouts?}
@@ -73,9 +77,13 @@ import { compositionFit, fitWord } from '../../../../shared/comic/composition/fi
 import { isDesignTurn, isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
 import { layoutAudienceOf } from '../../../../shared/comic/composition/audience.js';
 import { compositionName, whyLine } from '../../../../shared/comic/composition/why.js';
+import type { PlacedEdit } from '../../../../shared/comic/structure/edit.js';
+import { fitEdits, layoutFor, layoutTakes, picturesAsked } from '../../../../shared/comic/structure/layouts.js';
+import { plainView } from '../../../../shared/comic/structure/views.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { directorSpend, type DirectorTurn } from '../tools.js';
 import { commitGuarded } from './lettering.js';
+import { runPlacedEdits, structureOptions } from './structure.js';
 import type { StudioContext } from '../types.js';
 import { FIX_PANEL_INSTRUCTION_MAX } from '../actions/panelFix.js';
 
@@ -136,16 +144,24 @@ export function fixPanelTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
 // ── Page layouts (LAY-1) ─────────────────────────────────────────────────────
 
 /** The layout tools' rule (only while the group is offered on a book with pages). */
-export const LAYOUT_RULE =
-  "PAGE LAYOUTS: You lay out every page for its moment; never ask the person about layouts. When they ask for one, change it with the free layout tools: set_page_layout (a page or pages in a named layout, or a feel: action, quiet, reveal, talk…), shuffle_layout (another layout for one page), arrange_book (the book's page family: Classic, Editorial, Manga, Cinematic, Action, Quiet, Picture book, Webtoon, Strip; variety steady, varied or bold). Say the layout's name and why in one clause; Undo is on the card. A drawn page keeps its layout until it is redrawn: say so and point to Layout on its tile.";
+/** The layout rule (only while the group is offered), naming only the tools the turn carries. `shuffle`: a turn about
+ *  layouts; `family`: arrange_book too (composed pages on). */
+export const layoutRule = (o: { shuffle: boolean; family: boolean }): string =>
+  [
+    "PAGE LAYOUTS: You lay out every page for its moment; never ask the person about layouts. When they ask for one, change it: set_page_layout (a named layout, one big picture or a number of pictures, or a feel: action, quiet, reveal, talk…; fewer pictures merges panels and keeps the words); try_variations (two to four versions of one page to pick from, when they ask to see some or don't like a page and say nothing more)",
+    o.shuffle ? '; shuffle_layout (another layout for one page)' : '',
+    o.family ? "; arrange_book (the book's page family: Classic, Editorial, Manga, Cinematic, Action, Quiet, Picture book, Webtoon, Strip; variety steady, varied or bold)" : '',
+    ". Say the layout's name and why in one clause; Undo is on the card. A drawn page's new layout waits on a card with its price: say so, and don't call render_pages for it."
+  ].join('');
 
 /** A book whose pages can be laid out here (not a handmade book, and something to lay out). */
 const layoutable = (doc: ComicDoc): boolean => !doc.handmade && doc.pages.some((p) => p.panels.length > 0);
 
 /**
- * The layout and design tools' answer with composed pages off. The group never offers them then; this is the second
- * lock, because the tools commit through the conflict guard, which does not ask the sanitizer, and a family set that
- * way would leave a book whose Change button the person's own sanitizer refuses.
+ * arrange_book's and set_page_design's answer with composed pages off. The group never offers them then; this is the
+ * second lock, because the tools commit through the conflict guard, which does not ask the sanitizer, and a family set
+ * that way would leave a book whose Change button the person's own sanitizer refuses. (One page's layout needs no family:
+ * with composed pages off it is the page's own rows and sizes, structure/edit.ts.)
  */
 export const LAYOUTS_OFF = "Page layouts and page designs aren't on for this account yet, so the pages stay as they are.";
 
@@ -198,25 +214,33 @@ function commitLayoutChange(
   return { after: g.after, note: g.note, changed };
 }
 
+/** How many panels a page must gain for a layout, as something the model can do next. */
+const needsMore = (page: Page, want: number): string =>
+  `Page ${page.n} has ${page.panels.length} ${page.panels.length === 1 ? 'picture' : 'pictures'} and that needs ${want}. Add ${want - page.panels.length} first with edit_structure add_panel, each showing a moment that is already in the story, then lay it out.`;
+
+/** Drawn pages one ask may put on a card (each is drawn again once it is approved). */
+const DRAWN_PAGES_PER_ASK = 6;
+
 /** set_page_layout: pages by number, then a catalog layout by name or id, or a feel (a beat) the chooser fills. */
 export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   return defineTool(
     'set_page_layout',
     'free',
-    'Lay out UNDRAWN pages: a named layout (one the book offers for that panel count) or a feel the Director fills (action, quiet, reveal, talk…). Instant, with Undo.',
+    'Lay out pages: a named layout, a number of pictures ("one big picture", "three panels"), or a feel the Director fills (action, quiet, reveal, talk…). Free, instant, with Undo; a drawn page waits on a card for their OK.',
     {
       type: 'object',
       properties: {
         pages: { type: 'array', items: { type: 'integer' }, description: 'Page numbers.' },
-        layout: { type: 'string', description: 'A layout name or id, e.g. "Big reveal". Omit to let the feel choose.' },
-        feel: { type: 'string', enum: [...LAYOUT_BEATS], description: "The page's moment, when no layout is named." }
+        layout: { type: 'string', description: 'A layout name or id, e.g. "Big reveal", or "one big picture". Omit to let the feel choose.' },
+        feel: { type: 'string', enum: [...LAYOUT_BEATS], description: "The page's moment, when no layout is named." },
+        panels: { type: 'string', enum: ['keep', 'fit'], description: "'fit' merges neighbouring panels, words kept, when the layout has fewer pictures (the default when they asked for a number). 'keep' never changes the panels." }
       },
       required: ['pages']
     },
     (args) => {
-      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
+      const cells = composedPagesOn(ctx.caps) && cellsOn(doc, ctx.caps);
       const ns = pageNumbers(args);
       if (!ns.length) throw toolArgError(doc.pages.length ? `Pass page numbers from 1 to ${doc.pages.length}.` : 'This comic has no pages yet.');
       const pages = ns.map((n) => pageByN(doc, n));
@@ -224,59 +248,133 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       if (missing.length) throw toolArgError(`There is no page ${listOf(missing.map(String))}. Pages go from 1 to ${doc.pages.length}.`);
       const refused: string[] = [];
       const open = (pages as Page[]).filter((p) => {
+        // A drawn page can still get another layout: it waits on a card for their OK (structure.ts).
         const lock = layoutLockOf(p);
-        if (lock) refused.push(layoutLockWords(lock, p.n));
-        return !lock;
+        if (lock && lock !== 'drawn') refused.push(layoutLockWords(lock, p.n));
+        return !lock || (lock === 'drawn' && p.panels.length > 0);
       });
       if (!open.length) return refused.join(' ');
+      const drawn = open.filter((p) => !!p.render.asset?.path);
+      if (drawn.length > DRAWN_PAGES_PER_ASK) throw toolArgError(`${drawn.length} of those pages are drawn. Pass up to ${DRAWN_PAGES_PER_ASK} drawn pages at a time.`);
       const named = typeof args.layout === 'string' && args.layout.trim() ? args.layout : undefined;
       const feel = beatOf(args.feel);
-      if (!named && !feel) throw toolArgError('Name a layout, or pass a feel (action, quiet, reveal, talk…).');
-      const ops: DocOp[] = [];
-      if (named) {
-        const entry = entryByWords(named, COMPOSITIONS);
-        if (!entry || !drawableFor(entry, cellsOn(doc, ctx.caps))) throw toolArgError(`"${named}" isn't a layout I can draw. ${optionsFor(doc, open[0], kids)}`);
+      // "One big picture", "three panels": a number of pictures, in the call or in the person's own words.
+      const asked = picturesAsked(named) ?? picturesAsked(turn.userText);
+      const entry = named ? entryByWords(named, COMPOSITIONS) : undefined;
+      if (!named && !feel && asked === undefined) throw toolArgError('Name a layout, or pass a feel (action, quiet, reveal, talk…).');
+      if (named && !entry && picturesAsked(named) === undefined) throw toolArgError(`"${named}" isn't a layout I can draw. ${optionsFor(doc, open[0], kids)}`);
+      if (entry) {
+        if (!drawableFor(entry, cells)) throw toolArgError(`"${named}" isn't a layout I can draw. ${optionsFor(doc, open[0], kids)}`);
         // The same pool the chooser and the Layout sheet use: the book's kind and page shape, and calm families for kids.
         if (!suitsBook(doc, entry)) throw toolArgError(`"${compositionName(entry, kids)}" isn't a layout for this ${doc.format.kind === 'webtoon' ? 'webtoon' : doc.format.kind === 'strip' ? 'strip' : 'page shape'}. ${optionsFor(doc, open[0], kids)}`);
         const calmFamilies = kidsFamiliesFor(doc.format.kind);
         if (kids && (entry.energy > COMPOSE_LIMITS.kidsEnergy || !entry.families.some((f) => calmFamilies.includes(f)))) throw toolArgError(`This book keeps calm layouts. ${optionsFor(doc, open[0], kids)}`);
-        for (const page of open) {
-          if (entry.panels !== page.panels.length) {
-            refused.push(`${compositionName(entry, kids)} has ${entry.panels} panel${entry.panels === 1 ? '' : 's'}; page ${page.n} has ${page.panels.length}. ${optionsFor(doc, page, kids)}`);
+      }
+      const want = entry?.panels ?? asked;
+      const fits = args.panels === 'fit' || (args.panels !== 'keep' && asked !== undefined && asked === want);
+      const opts = structureOptions(ctx);
+      const ops: DocOp[] = [];
+      const placed: PlacedEdit[] = [];
+      const composed = composedPagesOn(ctx.caps);
+      for (const page of open) {
+        const plain = composed && !page.render.asset?.path;
+        if (want !== undefined && want !== page.panels.length) {
+          if (!fits) {
+            refused.push(`${entry ? compositionName(entry, kids) : 'That'} has ${want} panel${want === 1 ? '' : 's'}; page ${page.n} has ${page.panels.length}. ${want < page.panels.length ? "Pass panels 'fit' to merge down to it, words kept. " : ''}${optionsFor(doc, page, kids)}`);
             continue;
           }
-          const op = pickComposition(doc, page, entry, page.composition?.id === entry.id ? page.composition.params : undefined, cellsOn(doc, ctx.caps));
-          if (op) ops.push(feel && op.op === 'page_composition' && op.composition ? { ...op, composition: { ...op.composition, beat: feel } } : op);
+          const fit = fitEdits(doc, page, want, opts);
+          if (!fit) {
+            refused.push(want > page.panels.length ? needsMore(page, want) : `Page ${page.n} has too many words to fit in ${want} pictures. Cut a line or two, or split the page.`);
+            continue;
+          }
+          placed.push(...fit);
+          // One picture is one layout already; its panel may be on a page of its own now.
+          if (want > 1 && entry) placed.push({ do: 'set_layout', pageId: page.id, layout: entry.id, ...(feel ? { beat: feel } : {}), by: 'person' });
+          continue;
         }
-      } else {
-        for (const c of rechoosePages(doc, open.map((p) => p.id), { kids, beat: feel, cells: cellsOn(doc, ctx.caps) })) ops.push({ op: 'page_composition', pageId: c.pageId, composition: c.composition });
+        if (entry) {
+          if (!plain) {
+            placed.push({ do: 'set_layout', pageId: page.id, layout: entry.id, ...(feel ? { beat: feel } : {}), by: 'person' });
+            continue;
+          }
+          const op = pickComposition(doc, page, entry, page.composition?.id === entry.id ? page.composition.params : undefined, cells);
+          if (op) ops.push(feel && op.op === 'page_composition' && op.composition ? { ...op, composition: { ...op.composition, beat: feel } } : op);
+          continue;
+        }
+        if (!feel) {
+          // The count it has already is the count they asked for.
+          refused.push(page.panels.length === 1 ? `Page ${page.n} is already one big picture.` : `Page ${page.n} already has ${page.panels.length} pictures.`);
+          continue;
+        }
+        if (plain) for (const c of rechoosePages(doc, [page.id], { kids, beat: feel, cells })) ops.push({ op: 'page_composition', pageId: c.pageId, composition: c.composition });
+        else {
+          const edit = layoutFor(doc, page, { ...opts, beat: feel });
+          if (edit) placed.push(edit);
+        }
       }
-      if (!ops.length) return [refused.join(' '), named ? '' : `Those pages already have the best layout for ${feel}.`].filter(Boolean).join(' ').trim();
-      const { after, note, changed } = commitLayoutChange(ctx, turn, ops, 'Page layout', open.map((p) => p.id));
-      const lines = changed.map((id) => nowLine(after, after.pages.find((p) => p.id === id)!, kids));
-      const said = lines.length ? `${lines.join('. ')}. Free; Undo is on the card.` : '';
-      return [said, refused.join(' '), note].filter(Boolean).join(' ').trim();
+      if (!ops.length && !placed.length) return [refused.join(' '), named || !feel ? '' : `Those pages already have the best layout for ${feel}.`].filter(Boolean).join(' ').trim();
+      const said: string[] = [];
+      if (ops.length) {
+        const { after, note, changed } = commitLayoutChange(ctx, turn, ops, 'Page layout', open.map((p) => p.id));
+        const lines = changed.map((id) => nowLine(after, after.pages.find((p) => p.id === id)!, kids));
+        said.push(lines.length ? `${lines.join('. ')}. Free; Undo is on the card.` : '', note);
+      }
+      if (!placed.length) return [...said, refused.join(' ')].filter(Boolean).join(' ').trim();
+      return runPlacedEdits(ctx, turn, placed).then((out) => [...said, out, refused.join(' ')].filter(Boolean).join(' ').trim());
     }
   );
 }
 
-/** shuffle_layout: the next best layout for one undrawn page. */
+/** try_variations: a few free ways to lay one page out, on a card. */
+export function tryVariationsTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
+  return defineTool(
+    'try_variations',
+    'free',
+    'Show 2 to 4 versions of ONE page\'s layout side by side to pick from ("show me three versions of page 1", "I don\'t like this page"). Free; nothing is drawn.',
+    {
+      type: 'object',
+      properties: { page: { type: 'integer', description: 'The page number.' }, n: { type: 'integer', description: '2 to 4 (default 3).' } },
+      required: ['page']
+    },
+    (args) => {
+      const doc = ctx.session.doc;
+      const page = pageByN(doc, intArg(args.page)) ?? (doc.pages.length === 1 ? doc.pages[0] : undefined);
+      if (!page) throw toolArgError(doc.pages.length ? `Pass a page number from 1 to ${doc.pages.length}.` : 'This comic has no pages yet.');
+      const lock = layoutLockOf(page);
+      if (lock && lock !== 'drawn') return layoutLockWords(lock, page.n);
+      const takes = layoutTakes(doc, page, Math.min(4, Math.max(2, intArg(args.n) ?? 3)), structureOptions(ctx));
+      if (!takes.length) return `Page ${page.n} has only one layout for ${page.panels.length} panel${page.panels.length === 1 ? '' : 's'} in this book. Adding or merging a panel opens up more.`;
+      // Asked twice in a turn, the newer card replaces the older one for the same page.
+      turn.cards = turn.cards.filter((c) => !(c.type === 'variations' && c.pageId === page.id));
+      turn.cards.push({ type: 'variations', id: newId('card'), pageId: page.id, n: page.n, before: plainView(doc, page, { asDrawn: true }), takes });
+      const names = listOf(takes.map((t) => t.name));
+      return `${takes.length === 1 ? 'One other version' : `${takes.length} versions`} of page ${page.n} ${takes.length === 1 ? 'is' : 'are'} on a card to pick from: ${names}. Nothing changed yet. Say in one sentence which one you would pick and why. A tap picks one${page.render.asset?.path ? ', with the price to draw the page again beside it' : ', free'}.`;
+    }
+  );
+}
+
+/** shuffle_layout: the next best layout for one page. */
 export function shuffleLayoutTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   return defineTool(
     'shuffle_layout',
     'free',
-    'Another layout for ONE undrawn page (the next best for its moment). Instant, with Undo.',
+    'Another layout for ONE page (the next best for its moment). Free, instant, with Undo; a drawn page waits on a card for their OK.',
     { type: 'object', properties: { page: { type: 'integer', description: 'The page number.' } }, required: ['page'] },
     (args) => {
-      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const page = pageByN(doc, intArg(args.page));
       if (!page) throw toolArgError(doc.pages.length ? `Pass a page number from 1 to ${doc.pages.length}.` : 'This comic has no pages yet.');
       const lock = layoutLockOf(page);
-      if (lock) return layoutLockWords(lock, page.n);
+      if (lock && lock !== 'drawn') return layoutLockWords(lock, page.n);
+      const only = `Page ${page.n} has only one layout for ${page.panels.length} panel${page.panels.length === 1 ? '' : 's'} in this book. Add or merge a panel${composedPagesOn(ctx.caps) ? ', or ask for another page family' : ''}.`;
+      if (lock === 'drawn' || !composedPagesOn(ctx.caps)) {
+        const [take] = layoutTakes(doc, page, 1, structureOptions(ctx));
+        return take ? runPlacedEdits(ctx, turn, take.edits) : only;
+      }
       const choice = rechoosePages(doc, [page.id], { kids, shuffle: true, cells: cellsOn(doc, ctx.caps) })[0];
-      if (!choice) return `Page ${page.n} has only one layout for ${page.panels.length} panel${page.panels.length === 1 ? '' : 's'} in this book. Add or merge a panel, or ask for another page family.`;
+      if (!choice) return only;
       const { after, note, changed } = commitLayoutChange(ctx, turn, [{ op: 'page_composition', pageId: page.id, composition: choice.composition }], 'Shuffle layout', [page.id]);
       const now = changed.length ? `${nowLine(after, after.pages.find((p) => p.id === page.id)!, kids)}. Free; Undo is on the card.` : '';
       return [now, note].filter(Boolean).join(' ').trim();
@@ -472,11 +570,8 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
 
 /** A turn that names one panel of a drawn page. */
 const panelFixTurn = (doc: ComicDoc, text: string): boolean => hasDrawnPage(doc) && PANEL_FIX_HINT_RE.test(text);
-/** A turn about page layouts on a book that has some, with composed pages on (off, the sanitizer refuses every new layout,
- *  and a family committed through the guard would leave a book the person's own controls cannot change). */
-const layoutTurn = (ctx: StudioContext, text: string): boolean => composedPagesOn(ctx.caps) && layoutable(ctx.session.doc) && isLayoutTurn(text);
-/** The layout half for a turn that names no half (the group seated some other way): the book's layouts, flag on. */
-const layoutHalfOn = (doc: ComicDoc, caps: StudioContext['caps'] | undefined): boolean => composedPagesOn(caps) && layoutable(doc);
+/** A turn about page layouts on a book that has some. */
+const layoutTurn = (ctx: StudioContext, text: string): boolean => layoutable(ctx.session.doc) && isLayoutTurn(text);
 /** A turn about the page design (or naming a Studio Original) on a book that can wear one, with composed pages on. */
 const designTurn = (ctx: StudioContext, text: string): boolean =>
   composedPagesOn(ctx.caps) && designable(ctx.session.doc) && (isDesignTurn(text) || !!kitTitleIn(text));
@@ -495,17 +590,25 @@ export const layoutSummaryLines = (doc: ComicDoc): string[] => {
 };
 
 /**
- * Which half of the group a turn gets. "fix panel 2 on page 3" gets fix_panel alone and "shuffle page 2" the three layout
- * tools, so neither ask spends the other's seats under MAX_TOOLS_PER_TURN (a fix-panel turn trims nothing it did not
- * trim before LAY-1). A turn that names neither (the group seated some other way) gets every half the book can use.
+ * Which parts of the group a turn gets. Every book with pages keeps set_page_layout and try_variations, whatever the
+ * words are ("I hate this page" names no layout). The rest follow the words, so no ask spends another's seats under
+ * MAX_TOOLS_PER_TURN: shuffle_layout and arrange_book on a turn about layouts, fix_panel on one that names a drawn panel,
+ * set_page_design on one about the design. Loaded with more_tools: every part this book can use.
  */
-type Halves = { fix: boolean; layout: boolean; design: boolean };
-const groupHalves = (ctx: StudioContext, text: string): Halves => {
+type Halves = { base: boolean; fix: boolean; layout: boolean; family: boolean; design: boolean };
+const groupHalves = (ctx: StudioContext, turn: Pick<DirectorTurn, 'userText' | 'loadedGroups'>): Halves => {
   const doc = ctx.session.doc;
-  const fix = panelFixTurn(doc, text);
-  const layout = layoutTurn(ctx, text);
-  const design = designTurn(ctx, text);
-  return fix || layout || design ? { fix, layout, design } : { fix: hasDrawnPage(doc), layout: layoutHalfOn(doc, ctx.caps), design: false };
+  const text = turn.userText || '';
+  const loaded = !!turn.loadedGroups?.includes('layout');
+  const base = layoutable(doc);
+  const layout = base && (loaded || layoutTurn(ctx, text));
+  return {
+    base,
+    fix: panelFixTurn(doc, text) || (loaded && hasDrawnPage(doc)),
+    layout,
+    family: layout && composedPagesOn(ctx.caps),
+    design: designTurn(ctx, text) || (loaded && composedPagesOn(ctx.caps) && designable(doc))
+  };
 };
 /** The halves offered on the context's current turn, so the prompt rules name only tools the turn carries. */
 const offeredHalves = new WeakMap<StudioContext, Halves>();
@@ -521,34 +624,38 @@ const designSummaryLine = (doc: ComicDoc): string => {
 
 export const layoutToolGroup: ToolGroup = {
   id: 'layout',
-  priority: 40,
-  when: (ctx, turn) =>
-    panelFixTurn(ctx.session.doc, turn.userText || '') || layoutTurn(ctx, turn.userText || '') || designTurn(ctx, turn.userText || ''),
+  // With the structure tools, right after the core: a page people don't like is the ask after "swap these".
+  priority: 7,
+  when: (ctx, turn) => layoutable(ctx.session.doc) || panelFixTurn(ctx.session.doc, turn.userText || '') || designTurn(ctx, turn.userText || ''),
   tools: (ctx, turn) => {
-    const halves = groupHalves(ctx, turn.userText || '');
+    const halves = groupHalves(ctx, turn);
     offeredHalves.set(ctx, halves);
     turnHalves.set(turn, halves);
     return [
       ...(halves.fix ? [fixPanelTool(ctx, turn)] : []),
-      ...(halves.layout ? [setPageLayoutTool(ctx, turn), shuffleLayoutTool(ctx, turn), arrangeBookTool(ctx, turn)] : []),
+      ...(halves.base ? [setPageLayoutTool(ctx, turn), tryVariationsTool(ctx, turn)] : []),
+      ...(halves.layout ? [shuffleLayoutTool(ctx, turn)] : []),
+      ...(halves.family ? [arrangeBookTool(ctx, turn)] : []),
       ...(halves.design ? [setPageDesignTool(ctx, turn)] : [])
     ];
   },
   promptRules: (doc, ctx) => {
-    const halves = (ctx ? offeredHalves.get(ctx) : undefined) ?? { fix: hasDrawnPage(doc), layout: layoutHalfOn(doc, ctx?.caps), design: false };
-    return [halves.fix ? FIX_PANEL_RULE : '', halves.layout ? LAYOUT_RULE : '', halves.design ? PAGE_DESIGN_RULE : ''].filter(Boolean).join('\n') || undefined;
+    const halves = ctx ? offeredHalves.get(ctx) : undefined;
+    if (!halves) return undefined;
+    return [halves.fix ? FIX_PANEL_RULE : '', halves.base ? layoutRule({ shuffle: halves.layout, family: halves.family }) : '', halves.design ? PAGE_DESIGN_RULE : ''].filter(Boolean).join('\n') || undefined;
   },
-  // The lines follow the halves tools() offered this turn (the toolset asks for the tools first): the layout lines only
-  // with the layout tools and the design line only with set_page_design, so with composed pages off the chat's context
-  // names neither. A turn the group was never asked about (a lone summary, which sees no caps) names neither too.
+  // The lines follow the halves tools() offered this turn (the toolset asks for the tools first): the family and each
+  // page's layout by name only on a turn about layouts, the design line only with set_page_design. A turn the group was
+  // never asked about (a lone summary, which sees no caps) names neither.
   summaryLines: (doc, turn) => {
     const offered = turn ? turnHalves.get(turn) : undefined;
     if (!offered) return [];
-    return [...(offered.layout ? layoutSummaryLines(doc) : []), ...(offered.design ? [designSummaryLine(doc)] : [])];
+    return [...(offered.family ? layoutSummaryLines(doc) : []), ...(offered.design ? [designSummaryLine(doc)] : [])];
   },
   activity: {
     fix_panel: 'Fixing a panel',
     set_page_layout: 'Laying out the page',
+    try_variations: 'Laying out versions',
     shuffle_layout: 'Trying another layout',
     arrange_book: 'Arranging the pages',
     set_page_design: 'Setting the page design'

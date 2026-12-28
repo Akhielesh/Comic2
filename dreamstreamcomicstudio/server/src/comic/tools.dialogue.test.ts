@@ -251,10 +251,12 @@ describe('dialogue_edit', () => {
     setup();
     const names = buildDirectorTools(ctx, createDirectorTurn({ userText: 'hello' })).map((t) => t.spec.function.name);
     expect(names).toContain('dialogue_edit');
-    // offer_next is not core (it would cost every turn a group seat); it fills a seat the groups leave free.
+    // offer_next is not core (it would cost every turn a group seat); it fills a seat the groups leave free, after
+    // more_tools, which keeps its own.
     expect(names).not.toContain('offer_next');
     const set = buildTurnToolset(ctx, createDirectorTurn({ userText: 'hello' }), toolGroups());
     expect(set.tools.length).toBeLessThanOrEqual(30);
+    expect(set.tools.map((t) => t.spec.function.name)).toContain('more_tools');
     expect(set.tools.at(-1)?.spec.function.name).toBe('offer_next');
     expect(set.activity.offer_next).toEqual(expect.any(String));
   });

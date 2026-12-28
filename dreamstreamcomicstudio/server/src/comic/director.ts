@@ -25,6 +25,7 @@ import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { chipPolicy, isBlockingCard } from '../../../shared/comic/chipPolicy.js';
+import { askedIdeasNote, asksForIdeas, ideasNow, ideasTurnCard, planIdeasNote, takeIdeaByName } from './ideas.js';
 import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noticed } from '../../../shared/comic/noticed.js';
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
 import { lookCallSent, lookCostLine, takeLookImages, turnLookOf } from './tools/look.js';
@@ -232,7 +233,7 @@ RULES
 5. FREE first. FREE tools cost nothing: use them for every edit they can do (text, line kinds, fonts, colors, balloons, page order, versions). When FREE or PAID could do it, do the FREE one and offer the PAID one with its price. Lettering is never fixed with a redraw — except in_art comics, where the words are painted in: say a text change there needs a PAID redraw.
 6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say the estimate in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
 7. Named characters and brands (Shin-chan, Baahubali, LEGO, Disney, Marvel…): warmly make an original homage — new name, distinct design, same spirit — say so once; never refuse silently.
-8. Length: follow VOICE; plain sentences, no headings or lists. Always at least one sentence, in the SAME message as your tool calls.
+8. Have a point of view. After a plan or a big change, say in one sentence what works and offer one specific alternative. Never list generic options. Length: follow VOICE; plain sentences, no headings or lists. Always at least one sentence, in the SAME message as your tool calls.
 9. The image model is locked per comic: never say you switched it (no tool can); only the user can, in the model picker, and consistency can be affected. A drawing tool that says it paused or did not start means nothing started and nothing was charged: say so and offer its options in words.
 
 HOW TO USE TOOLS
@@ -518,6 +519,12 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       const n = page?.panels.find((p) => p.id === card.panelIds?.[0])?.n;
       return `[redrew ${page && n ? `panel ${n} on page ${page.n}` : 'a panel'} from their picks; the card shows Before/After with Keep, Back to the earlier take (free) and Try another${tail}]`;
     }
+    case 'structure_change':
+      return card.state === 'done' ? `[changed the pages (free): ${clip(card.words, 200)}]` : `[proposed, waiting for the creator's Approve on the card: ${clip(card.words, 200)}]`;
+    case 'variations':
+      return `[showed ${card.takes.length} layouts of page ${card.n}: ${card.takes.map((t) => clip(t.name, 40)).join(' / ')}]`;
+    case 'ideas':
+      return `[offered: ${card.ideas.map((i) => clip(i.title, 100)).join(' / ')}]`;
     case 'layout_change': {
       // A free layout change (LAY-1): which pages took which composition, by catalog name; the book's family when it moved.
       const pages = (Array.isArray(card.changes) ? card.changes : [])
@@ -604,6 +611,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   remove_character: 'Updating the cast',
   upsert_place: 'Updating places',
   remove_place: 'Updating places',
+  remove_from_book: 'Updating the cast',
   set_style: 'Setting the style',
   read_style: 'Studying your drawings',
   edit_style_trait: 'Correcting the look',
@@ -979,11 +987,13 @@ async function directorTurnBody(
     }
   }
   // Core tools + the feature groups active this turn (contract §12.1).
-  const toolset = buildTurnToolset(ctx, turn, toolGroups());
+  let toolset = buildTurnToolset(ctx, turn, toolGroups());
   let factSource = '';
-  const tools: DirectorTool[] = side ? [lookUpFactTool(ctx.signal, (url) => (factSource = url))] : toolset.tools;
+  let tools: DirectorTool[] = side ? [lookUpFactTool(ctx.signal, (url) => (factSource = url))] : toolset.tools;
   logger.info('comic_director_voice', { projectId: ctx.projectId, voice: tv.voice, ...(side ? { side: true } : {}) });
-  const toolByName = new Map(tools.map((t) => [t.spec.function.name, t]));
+  // A call by a retired name still works (RETIRED_CORE_TOOLS), but the model is never shown one.
+  const byName = () => new Map([...(side ? [] : toolset.aliases), ...tools].map((t) => [t.spec.function.name, t]));
+  let toolByName = byName();
   const tracker = newTextSpendTracker();
   const llm = billedLlm(ctx, { stage: 'chat', operation: 'comic.text.director', tracker });
   const byok = spendIsByok(ctx.keys);
@@ -1057,7 +1067,22 @@ async function directorTurnBody(
   } catch {
     hint = undefined;
   }
+  // The Director's own view (ideas.ts): an idea taken by its name is done now, free; "what would you change?" is answered
+  // from the page doctor's reading, with the ideas on a card.
+  const wantsIdeas = !side && !images.length && !(input.safetyNote || '').trim();
+  let asksIdeas = false;
+  let ideaNote: string | null = null;
+  if (wantsIdeas) {
+    try {
+      ideaNote = await receiptWatch.during(() => takeIdeaByName(ctx, turn, userText));
+      asksIdeas = !ideaNote && asksForIdeas(userText) && before.pages.some((p) => p.panels.length > 0);
+      if (asksIdeas) ideaNote = askedIdeasNote(ideasNow(ctx, tv.voice));
+    } catch (err) {
+      logger.warn('comic_director_ideas_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
   const notes = [
+    ideaNote ?? '',
     input.safetyNote ? input.safetyNote.trim() : '',
     ipNames.length ? ipNoteFor(ipNames) : '',
     hint ? `REF HINT: ${hint}` : ''
@@ -1166,6 +1191,7 @@ async function directorTurnBody(
   const pageReadResults = new Map<string, string>();
   try {
     let rounds = 0;
+    let loadedGroups = 0;
     for (;;) {
       const allowTools = rounds < toolRoundCap && !turn.askedUser;
       // On the forced final round we KEEP sending the tool specs: the history already holds
@@ -1251,12 +1277,20 @@ async function directorTurnBody(
         }
         if (!tool || malformed) turn.log.push({ tool: call.name, ok: false, cost: tool?.cost ?? 'free', result: output.slice(0, 400), ops: 0 });
         let content = output.slice(0, 16_000);
+        if (call.name === 'plan_pages' && turn.plannedThisTurn && wantsIdeas && !turn.simpleStart) content += planIdeasNote(ideasNow(ctx, tv.voice));
         if (call.name === 'read_pages' && content.length > 240 && /^PAGE \d+:/.test(content)) {
           const earlier = pageReadResults.get(content);
           if (earlier !== undefined) content = `Unchanged page details. Use the full read_pages result from tool call ${earlier} earlier in this turn.`;
           else pageReadResults.set(content, call.id);
         }
         messages.push({ role: 'tool', tool_call_id: call.id, content });
+      }
+      // more_tools: the group it asked for is seated from the next round on, in this same turn.
+      if ((turn.loadedGroups?.length ?? 0) !== loadedGroups) {
+        loadedGroups = turn.loadedGroups?.length ?? 0;
+        toolset = buildTurnToolset(ctx, turn, toolGroups());
+        tools = toolset.tools;
+        toolByName = byName();
       }
       // look_at_pages (dr-eye): the pages the person asked about, as one message after the round's tool results.
       const lookParts = takeLookImages(turn);
@@ -1427,6 +1461,13 @@ async function directorTurnBody(
         logger.warn('comic_simple_book_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
       }
     }
+  }
+  // What the Director would change, on a card with the pages before and after: when asked, and right after a plan. Not
+  // with a question open, nor on a Simple start (its Book card is the one next step).
+  const planned = turn.log.some((l) => l.ok && l.tool === 'plan_pages') && !!turn.plannedThisTurn;
+  if (wantsIdeas && (asksIdeas || planned) && !turn.simpleStart && !cancelled && !refused && !failure && !turn.askedUser) {
+    const card = ideasTurnCard(ctx, tv.voice);
+    if (card) cards.push(card);
   }
   // The kids book, unless a tool already set it up (or priced the pages as they were) this turn: one clause at the end
   // of the reply and the Picked length card under it. A set-up made before a Stop or a failure still brings its card
