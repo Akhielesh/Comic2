@@ -53,7 +53,7 @@ export const BoardUpdateCard: React.FC<{ update: BoardUpdate; preview?: boolean 
       }
     >
       <div role="status" className="grid gap-1 px-3 pb-3">
-        <p className={text}>{change.status === 'applied' ? `${change.receipt}.` : change.status === 'undone' ? 'The board is back as it was before this change.' : change.message}</p>
+        <p className={text}>{'message' in change ? change.message : change.status === 'undone' ? 'The board is back as it was before this change.' : `${change.receipt}.`}</p>
         {'skipped' in change && change.status === 'applied' && change.skipped.length ? (
           <p className={cn('m-0 text-[13px] leading-5', MUTED, WRAP_TEXT)}>Left alone: {change.skipped.map((s) => `${s.label} (${s.reason})`).join(', ')}.</p>
         ) : null}
