@@ -31,6 +31,16 @@ The app has three tabs: **Library**, **My comics** and **Search**. Each tab keep
 
 Public-book bookmarks stay on the device. The app offers Apple Handoff for a public page and edition on devices using the same Apple Account. Verify Handoff on signed devices. Native account sign-in, offline downloads and notifications are pending. Universal links also need the signed app’s associated-domain entitlement and the deployed Apple association file. A comic link that arrives while My comics shows a question or the Files picker, or while the Studio shows a Safari sheet, opens once that closes. The public URL paste flow works independently of this setup.
 
+## Put it on your iPhone from a Mac, free
+
+A free Apple Account is enough; the paid Apple Developer Program is not needed. Paste this into Terminal on a Mac with Xcode 16 or newer, with the iPhone connected by cable:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Akhielesh/Comic2/Dreamstrream-v1/apple/ComicStudio/Install-on-iPhone.command | bash
+```
+
+It walks through signing in to Xcode, trusting the Mac and turning on Developer Mode, then builds the production version, installs it and opens it. It also leaves **Install DreamStream on iPhone** on the Desktop: double-click that to update the app, or to renew it, because Apple lets a copy signed with a free account open for 7 days. This copy has an identifier of its own, so it can sit beside the TestFlight app.
+
 ## TestFlight
 
 `.github/workflows/testflight.yml` builds the Release app, has Apple sign it in its cloud, uploads it and shares it with an internal TestFlight group. It runs on every change to the app that reaches the production branch, and from **Actions → TestFlight → Run workflow**. No certificate, profile or Mac is needed. Set it up once, with an Apple Developer Program membership:

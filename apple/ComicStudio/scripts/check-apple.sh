@@ -32,6 +32,7 @@ static_checks() {
   bash scripts/lint-swift.sh
   python3 scripts/ui_plan.py --self-test
   python3 scripts/testflight.py --self-test
+  ./Install-on-iPhone.command --self-test
 }
 
 if [[ "$(uname -s)" != Darwin ]]; then
