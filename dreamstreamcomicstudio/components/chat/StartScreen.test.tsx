@@ -99,6 +99,19 @@ describe('Home', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it('a tap inside a part selects all of it, so typing replaces it', async () => {
+    home();
+    fireEvent.click(screen.getByRole('button', { name: /^Plan a trip/ }));
+    await frame();
+    const at = box().value.indexOf('[number]') + 3;
+    box().setSelectionRange(at, at);
+    fireEvent.click(box());
+    expect(picked()).toBe('[number]');
+    box().setSelectionRange(2, 2);
+    fireEvent.click(box());
+    expect(picked()).toBe('');
+  });
+
   it('Tab leaves the box as usual once no part is left', () => {
     home();
     fireEvent.change(box(), { target: { value: 'Plan a trip to Rome for 4 days.' } });

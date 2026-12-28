@@ -186,37 +186,44 @@ const boardCard = (input: StartInputs, skipId: string | null): Ranked | null => 
   return { id: `board:${newest.id}`, kind: 'board', title: newest.name, why: `${word} ${sinceWords(at, input.now)}`, open: { to: 'board', id: newest.id }, rank: 5 };
 };
 
-const comicCard = (input: StartInputs): Ranked | null => {
-  const best = { waiting: null as Ranked | null, waitingAt: 0, open: null as Ranked | null, openAt: 0 };
-  for (const p of input.comics ?? []) {
-    if (p.isPublic) continue;
-    const state = p.state as (Project['state'] & { studioStatus?: unknown }) | undefined;
-    const status = readComicStatus(state?.studioStatus);
-    const card = (why: string, rank: number): Ranked => ({
-      id: `comic:${p.id}`,
-      kind: 'comic',
-      title: p.name?.trim() || 'Untitled comic',
-      why,
-      open: { to: 'comic', id: p.id },
-      ...(state?.coverImageUrl ? { cover: state.coverImageUrl } : {}),
-      rank
-    });
-    if (status) {
-      if (status.needs) {
-        if (p.updatedAt >= best.waitingAt) Object.assign(best, { waiting: card(NEEDS_WORDS[status.needs], 3), waitingAt: p.updatedAt });
-        continue;
-      }
-      const view = stageView(status.stage);
-      if (!view.complete && p.updatedAt >= best.openAt) Object.assign(best, { open: card(view.progress, 6), openAt: p.updatedAt });
-      continue;
-    }
-    // An older row with page counts only, or a classic comic with some panels drawn.
-    const pages = studioPageProgress(p);
-    const panels = state?.panels ?? [];
-    const [done, total, unit] = pages ? [pages.rendered, pages.pages, 'pages'] : [panels.filter((x) => x.imageId || x.imageUrl).length, panels.length, 'panels'];
-    if (total > 0 && done < total && p.updatedAt >= best.openAt) Object.assign(best, { open: card(`${done} of ${total} ${unit} drawn`, 6), openAt: p.updatedAt });
+/** Where a comic is, in words, and whether that is waiting on the person, still being made, or done; null with nothing in it. */
+export const comicProgress = (p: Project): { words: string; state: 'waiting' | 'open' | 'done' } | null => {
+  const state = p.state as (Project['state'] & { studioStatus?: unknown }) | undefined;
+  const status = readComicStatus(state?.studioStatus);
+  if (status) {
+    if (status.needs) return { words: NEEDS_WORDS[status.needs], state: 'waiting' };
+    const view = stageView(status.stage);
+    return { words: view.progress, state: view.complete ? 'done' : 'open' };
   }
-  return best.waiting ?? best.open;
+  // An older row with page counts only, or a classic comic with some panels drawn.
+  const pages = studioPageProgress(p);
+  const panels = state?.panels ?? [];
+  const [done, total, unit] = pages ? [pages.rendered, pages.pages, 'page'] : [panels.filter((x) => x.imageId || x.imageUrl).length, panels.length, 'panel'];
+  if (total <= 0) return null;
+  const units = total === 1 ? unit : `${unit}s`;
+  return done < total ? { words: `${done} of ${total} ${units} drawn`, state: 'open' } : { words: `${total} ${units}`, state: 'done' };
+};
+
+/** The newest comic waiting on the person, else the newest one still being made. */
+const comicCard = (input: StartInputs): Ranked | null => {
+  const newest = (a: { p: Project }, b: { p: Project }) => b.p.updatedAt - a.p.updatedAt;
+  const open = (input.comics ?? [])
+    .filter((p) => !p.isPublic)
+    .map((p) => ({ p, at: comicProgress(p) }))
+    .filter((x) => x.at && x.at.state !== 'done')
+    .sort(newest);
+  const pick = open.find((x) => x.at!.state === 'waiting') ?? open[0];
+  if (!pick) return null;
+  const { p, at } = pick;
+  return {
+    id: `comic:${p.id}`,
+    kind: 'comic',
+    title: p.name?.trim() || 'Untitled comic',
+    why: at!.words,
+    open: { to: 'comic', id: p.id },
+    ...(p.state?.coverImageUrl ? { cover: p.state.coverImageUrl } : {}),
+    rank: at!.state === 'waiting' ? 3 : 6
+  };
 };
 
 /**

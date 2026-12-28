@@ -62,6 +62,7 @@ import { setLooking } from '../../services/alerts/bus';
 
 import { StartScreenContext, type StartScreenData } from './StartScreen';
 import type { ChatHomeProps } from './ChatHome';
+import type { LibraryViewProps } from './LibraryView';
 
 const MapPanel = lazy(() => import('./MapPanel'));
 const MultiFilePlayground = lazy(() => import('./MultiFilePlayground'));
@@ -73,12 +74,6 @@ const MultiFilePlayground = lazy(() => import('./MultiFilePlayground'));
 
 type StudioView = 'chat' | 'home' | 'library' | 'dashboards' | 'gallery';
 
-interface LibraryViewProps {
-  sessions: ChatSession[];
-  onOpenSource: (sessionId: string) => void;
-  onUseInChat: (item: LibraryItem) => void;
-  sidebarControl?: React.ReactNode;
-}
 interface DashboardsViewProps {
   /** Renders the sidebar toggle inside the dashboards top bar (its own header is
    *  hidden for this view to reclaim the vertical space). */
@@ -2267,6 +2262,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             {resolvedView === 'library' && (
               <LibraryView
                 sessions={sessions}
+                comics={projects}
                 onOpenSource={(sessionId) => { setActiveId(sessionId); setView('chat'); }}
                 onUseInChat={handleUseLibraryItem}
                 sidebarControl={

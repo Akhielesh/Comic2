@@ -59,10 +59,10 @@ export const SESSIONS: ChatSession[] = [
   chat('qa-home-poster', 'A poster for the harbour festival', NOW - 6 * DAY, [
     turn('user', 'Draw a poster of the harbour at dusk', NOW - 6 * DAY),
     turn('assistant', 'Here are three.', NOW - 6 * DAY, {
-      artifacts: [
-        { type: 'generated_image', data: { url: art('#f2a65a', '#27476e'), prompt: 'Harbour at dusk, lanterns over the water' } },
-        { type: 'generated_image', data: { url: art('#6a4c93', '#1b1b3a'), prompt: 'Harbour at night, one boat coming in' } },
-        { type: 'generated_image', data: { url: art('#8ecae6', '#219ebc'), prompt: 'Harbour in the morning, gulls' } }
+      images: [
+        { url: art('#f2a65a', '#27476e'), title: 'Harbour at dusk, lanterns over the water' },
+        { url: art('#6a4c93', '#1b1b3a'), title: 'Harbour at night, one boat coming in' },
+        { url: art('#8ecae6', '#219ebc'), title: 'Harbour in the morning, gulls' }
       ]
     })
   ])

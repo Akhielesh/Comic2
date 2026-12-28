@@ -66,13 +66,13 @@ describe('buildStartCards', () => {
     expect(build({ sessions: [chat('newest'), asked] })[0]).toMatchObject({ open: { to: 'chat', id: 'asked' }, why: 'It asked you a question' });
     const answered = chat('asked', { updatedAt: now - 2 * DAY, turns: [turn({ artifacts: [{ type: 'clarify', data: {} }], artifactState: { '0:0': { status: 'sent' } } } as unknown as Partial<ChatTurn>)] });
     expect(build({ sessions: [chat('newest'), answered] })[0]).toMatchObject({ open: { to: 'chat', id: 'newest' } });
-    const cut = chat('cut', { updatedAt: now - 2 * DAY, turns: [turn({ interrupted: true } as Partial<ChatTurn>)] });
+    const cut = chat('cut', { updatedAt: now - 2 * DAY, turns: [turn({ interrupted: { kind: 'no-answer' } })] });
     expect(build({ sessions: [chat('newest'), cut] })[0].why).toBe('The last answer did not finish');
     expect(build({ sessions: [chat('newest'), chat('drafted', { updatedAt: now - 2 * DAY })], draftIds: new Set(['drafted']) })[0].why).toBe('You wrote a message here and did not send it');
   });
 
   it('an old unfinished chat is just an old chat', () => {
-    const cut = chat('cut', { updatedAt: now - 40 * DAY, turns: [turn({ interrupted: true } as Partial<ChatTurn>)] });
+    const cut = chat('cut', { updatedAt: now - 40 * DAY, turns: [turn({ interrupted: { kind: 'no-answer' } })] });
     expect(build({ sessions: [chat('newest'), cut] })[0].open.id).toBe('newest');
   });
 

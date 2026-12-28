@@ -16,6 +16,7 @@ import { listDashboards, onDashboardsChanged, requestOpenDashboard, type CustomD
 import { cn } from '../../lib/utils';
 import { RevealImage } from '../ds/CoverImage';
 import { isImeComposing } from '../ds/enterKey';
+import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
 import { ChatComposer } from './ChatComposer';
 import { buildStartCards, type StartCard, type StartCardKind } from './startCards';
 import { blanksIn, nextBlank, STARTERS, type Starter, type StarterId } from './starters';
@@ -137,6 +138,7 @@ const selectBlank = (from: number): boolean => {
 /**
  * The parts left in the box, and Tab to walk them: while a starter's sentence still has a part to fill in, Tab selects
  * the next one instead of leaving the box (Shift+Tab always leaves, and so does Tab once they are all filled in).
+ * A tap or a click inside a part selects all of it, so typing replaces it (a phone has no Tab).
  */
 const useBlanks = (): { left: number; refresh: () => void } => {
   const [left, setLeft] = useState(0);
@@ -151,11 +153,20 @@ const useBlanks = (): { left: number; refresh: () => void } => {
       if (e.key !== 'Tab' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || isImeComposing(e) || !inBox(e)) return;
       if (selectBlank((e.target as HTMLTextAreaElement).selectionEnd)) e.preventDefault();
     };
+    const onClick = (e: MouseEvent) => {
+      if (!inBox(e)) return;
+      const el = e.target as HTMLTextAreaElement;
+      if (el.selectionStart !== el.selectionEnd) return;
+      const part = blanksIn(el.value).find((b) => b.start < el.selectionStart && el.selectionStart < b.end);
+      if (part) el.setSelectionRange(part.start, part.end);
+    };
     window.addEventListener('input', onInput);
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('click', onClick);
     return () => {
       window.removeEventListener('input', onInput);
       window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('click', onClick);
     };
   }, []);
   return { left, refresh };
@@ -233,6 +244,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({ composer, className })
   const now = useNow();
   const cards = useStartCards(data, now);
   const { left, refresh } = useBlanks();
+  const { coarse } = useFormFactor();
   // The first Send with parts still in brackets goes to the part instead; the second sends what is there.
   const held = useRef(false);
 
@@ -269,6 +281,12 @@ export const StartScreen: React.FC<StartScreenProps> = ({ composer, className })
 
   const firstName = data?.userName?.trim().split(/\s+/)[0];
   const detailed = cards.length === 0;
+  // Always there, so the ideas do not move when it speaks, and always on the side the message box is on.
+  const hint = (
+    <p role="status" className={cn('m-0 min-h-5 text-[13px] leading-5', MUTED, composer ? 'mb-2' : 'mt-1.5')}>
+      {left > 0 ? `${left === 1 ? 'One part' : `${left} parts`} in brackets to fill in. ${coarse ? 'Tap one to replace it.' : 'Tab moves to the next.'}` : ''}
+    </p>
+  );
 
   return (
     <div data-chat-empty="" className={cn('m-auto w-full max-w-3xl min-w-0', className)}>
@@ -287,6 +305,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({ composer, className })
       ) : null}
 
       <section aria-label="Ideas to start with" className={cn('px-3', composer ? '-mt-1' : 'mt-5')}>
+        {composer ? hint : null}
         <ul className={cn('m-0 grid list-none gap-2 p-0', detailed ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-2 sm:grid-cols-3')}>
           {STARTERS.map((s) => (
             <li key={s.id} className="min-w-0">
@@ -294,13 +313,11 @@ export const StartScreen: React.FC<StartScreenProps> = ({ composer, className })
             </li>
           ))}
         </ul>
-        <p role="status" className={cn('m-0 mt-1.5 min-h-5 text-[13px] leading-5', MUTED)}>
-          {left > 0 ? `${left === 1 ? 'One part' : `${left} parts`} in brackets to fill in. Tab moves to the next.` : ''}
-        </p>
+        {composer ? null : hint}
       </section>
 
       {cards.length > 0 ? (
-        <section aria-labelledby="start-for-you" className="mt-1.5 px-3">
+        <section aria-labelledby="start-for-you" className={cn('px-3', composer ? 'mt-5' : 'mt-1.5')}>
           <h3 id="start-for-you" className={SECTION_TITLE}>
             For you
           </h3>
