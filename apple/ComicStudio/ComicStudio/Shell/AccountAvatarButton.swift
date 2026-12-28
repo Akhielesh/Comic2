@@ -10,7 +10,7 @@ struct AccountAvatarButton: View {
 
     var body: some View {
         Button {
-            presentations.present(AccountStubLayer())
+            presentations.present(AccountLayer())
         } label: {
             Group {
                 if let initials = person?.initials {

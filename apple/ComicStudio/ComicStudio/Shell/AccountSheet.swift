@@ -1,8 +1,7 @@
 import SwiftUI
-import UIKit
 
 /// The Account sheet's layer: full height on iPhone, the form size on iPad (EXPERIENCE § 2.6).
-struct AccountStubLayer: Presentable {
+struct AccountLayer: Presentable {
     var style: PresentationStyle { .formSheet }
 
     func makeContent() -> some View {
@@ -10,8 +9,9 @@ struct AccountStubLayer: Presentable {
     }
 }
 
-/// EXPERIENCE § 2.6 and § 4.6.23: who is signed in, the pages that work today, and Sign out. A page without a native
-/// screen opens where it lives, in the Studio. Signed out, Sign in is the one filled button.
+/// EXPERIENCE § 2.6 and § 4.6.23, in its order: who is signed in, Usage and settings, Reading, Help, the legal pages, Sign
+/// out and, last, Delete my account. A row is here only once its page works; one without a native screen opens where it
+/// lives, in the Studio. Signed out, Sign in is the one filled button.
 struct AccountSheet: View {
     @State private var session = AccountSession.shared
     @State private var webPage: SafariSheet.Link?
@@ -20,9 +20,6 @@ struct AccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openStudioPath) private var openStudioPath
     @Environment(PresentationStack.self) private var presentations
-
-    private static let supportAddress = "support@dreamstreamstudio.ai"
-    private static let help = URL(string: "mailto:support@dreamstreamstudio.ai")!
 
     var body: some View {
         NavigationStack {
@@ -35,6 +32,7 @@ struct AccountSheet: View {
                 } else {
                     signIn
                 }
+                comics
                 help
                 legal
                 if session.phase == .signedIn { leaving }
@@ -48,6 +46,7 @@ struct AccountSheet: View {
                 }
             }
         }
+        .tint(DSColor.ink)
         .safariSheet(item: $webPage, url: \.url)
         .holdsLinks(while: webPage != nil || asksToSignOut, key: "account.sheet")
         .task(id: session.user?.id) {
@@ -116,27 +115,16 @@ struct AccountSheet: View {
 
     // MARK: Pages
 
+    /// The comics the person reads. Downloads and then Hidden comics belong under Reading, each once its page is here.
+    private var comics: some View {
+        Section {
+            AccountPageRow(title: "Reading", id: "account.reading") { AccountReadingPage() }
+        }
+    }
+
     private var help: some View {
         Section {
-            Link(destination: Self.help) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Help")
-                        .foregroundStyle(DSColor.ink)
-                    Text(Self.supportAddress)
-                        .font(.subheadline)
-                        .foregroundStyle(DSColor.muted)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            }
-            .accessibilityLabel("Help")
-            .accessibilityValue(Self.supportAddress)
-            .accessibilityHint("Writes an email.")
-            .accessibilityIdentifier("account.help")
-            .contextMenu {
-                Button("Copy address", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = Self.supportAddress
-                }
-            }
+            AccountPageRow(title: "Help", id: "account.help") { AccountHelpPage() }
         }
     }
 
