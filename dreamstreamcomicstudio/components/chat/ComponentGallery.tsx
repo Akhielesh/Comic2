@@ -126,6 +126,23 @@ const sqlExerciseDemo: SqlExerciseArtifact = {
 };
 
 // What `find_recipe` sends: a dish as a document, ingredients first.
+const dinnersDemo: DataTableArtifact = {
+  title: 'Five quick dinners',
+  subtitle: 'For 2 people, all under 35 minutes',
+  columns: [
+    { label: 'Day', kind: 'badge' },
+    { label: 'Dinner', kind: 'text' },
+    { label: 'Minutes', kind: 'number' },
+    { label: 'Protein (g)', kind: 'number' }
+  ],
+  rows: [
+    ['Mon', { value: 'Tomato and garlic pasta', sub: 'Spaghetti, cherry tomatoes, basil' }, 25, 16],
+    ['Tue', { value: 'Chickpea curry', sub: 'Chickpeas, coconut milk, spinach' }, 30, 18],
+    ['Wed', { value: 'Salmon rice bowls', sub: 'Salmon, cucumber, avocado' }, 25, 34],
+    ['Thu', { value: 'Egg fried rice', sub: 'Uses up the rice from Wednesday' }, 15, 17],
+    ['Fri', { value: 'Chicken tacos', sub: 'Chicken, peppers, lime' }, 30, 32]
+  ]
+};
 const cookingRecipeDemo: DocumentArtifact = {
   title: 'Tomato and garlic pasta',
   subtitle: 'Serves 2 · 25 minutes',
@@ -1600,6 +1617,7 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Quiz (MCQ · multi-select · true/false · short answer · self-grading)', type: 'quiz', category: 'Learning', node: <Quiz data={quizDemo} /> },
   { title: 'Document (custom resource · download .md / .html / PDF)', type: 'document', category: 'News & knowledge', node: <DocumentCard data={documentDemo} /> },
   { title: 'Recipe (ingredients · steps · download)', type: 'document', category: 'Travel & life', label: 'Recipe', line: 'Ingredients and steps for a dish, ready to keep or print.', prompt: 'Find me a recipe for tomato pasta', needs: ['cook'], node: <DocumentCard data={cookingRecipeDemo} /> },
+  { title: 'Data table — a week of dinners', type: 'data_table', category: 'Travel & life', label: 'Dinners for the week', line: 'A plan for the week in a table you can sort.', prompt: 'Plan five quick dinners for two this week', needs: ['cook'], node: <DataTableCard data={dinnersDemo} /> },
   { title: 'Flashcards (flip · known/review · shuffle · progress)', type: 'flashcards', category: 'Learning', node: <Flashcards data={flashcardsDemo} /> },
   { title: 'SQL playground (real sandboxed execution · results · errors)', type: 'sql_exercise', category: 'Learning', node: <SqlPlayground data={sqlExerciseDemo} /> },
   { title: 'Code playground (run real JS · console + errors)', type: 'code_exercise', category: 'Learning', node: <CodePlayground data={codeExerciseDemo} /> },

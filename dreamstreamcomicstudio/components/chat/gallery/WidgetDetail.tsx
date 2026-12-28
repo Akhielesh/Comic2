@@ -5,7 +5,7 @@ import { Badge } from '../../ds/Badge';
 import { Button } from '../../ds/Button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ds/Dialog';
 import { IconButton } from '../../ds/IconButton';
-import { Segmented, type SegmentedOption } from '../../ds/Segmented';
+import { Segmented } from '../../ds/Segmented';
 import { ArtifactBoundary } from '../artifacts/ArtifactBoundary';
 import { ACTING_ARTIFACT_TYPES, DENSITY_AWARE_TYPES } from '../artifacts/ChatArtifacts';
 import type { WidgetDensity } from '../artifacts/kit';
@@ -15,10 +15,10 @@ import { AddToDashboard } from './AddToDashboard';
 import { boardWidgetFor } from './boardTile';
 import type { WallItem } from './wallItems';
 
-const SIZES: readonly SegmentedOption<WidgetDensity>[] = [
+const SIZES = [
   { value: 'compact', label: 'Compact' },
   { value: 'detailed', label: 'Detailed' }
-];
+] as const;
 
 interface WidgetDetailProps {
   item: WallItem;
@@ -78,6 +78,9 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
   useEffect(() => {
     setAdding(false);
     if (body.current) body.current.scrollTop = 0;
+    // The arrow just pressed goes off at the first and last widget: keep the keyboard in the panel.
+    const at = document.activeElement;
+    if (at instanceof HTMLButtonElement && at.disabled) at.closest<HTMLElement>('[role="dialog"]')?.focus();
   }, [item.id]);
 
   return (
@@ -85,6 +88,8 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
       <DialogContent
         size="lg"
         scrimClassName="place-items-end p-0 sm:place-items-center sm:p-4"
+        // Start on the panel: the first control can be a button inside the sample.
+        onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
         // One height for every widget, so the arrows stay under the pointer while stepping through.
         className="flex h-[calc(var(--app-h,100dvh)-2rem)] flex-col gap-0 overflow-hidden rounded-b-none p-0 sm:h-[min(48rem,calc(var(--app-h,100dvh)-2rem))] sm:max-w-3xl sm:rounded-b-[var(--ds-radius-panel)]"
       >
@@ -98,7 +103,7 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--ds-hairline-soft)] px-4 pb-3 sm:px-6">
           {twoSizes ? (
-            <Segmented label="Size" size="sm" className="w-48 shrink-0" value={density} onChange={setDensity} options={SIZES} />
+            <Segmented<WidgetDensity> label="Size" size="sm" className="w-48 shrink-0" value={density} onChange={setDensity} options={SIZES} />
           ) : (
             <span className={cn('text-[12px] leading-4', MUTED)}>One size</span>
           )}

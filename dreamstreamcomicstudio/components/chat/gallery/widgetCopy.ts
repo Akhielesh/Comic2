@@ -105,7 +105,7 @@ export const WIDGET_COPY: Record<string, WidgetCopy> = {
 
   // Fun
   game: { label: 'Game', line: 'Play it right here.', needs: ['fun'] },
-  video_results: { label: 'Videos', line: 'Clips and lessons that play in place.', needs: ['fun', 'study', 'cook'] },
+  video_results: { label: 'Videos', line: 'Clips and lessons that play in place.', needs: ['fun', 'study'] },
 
   // Create
   comic_idea: { label: 'Comic idea', line: 'A story idea you can open as a new comic.', needs: ['create', 'fun'] },

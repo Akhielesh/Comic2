@@ -159,6 +159,17 @@ describe('the detail view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next: Your holdings' }));
     expect(screen.getByRole('dialog', { name: 'Your holdings' })).toBeInTheDocument();
   });
+
+  it('starts the keyboard on the panel, never on a button inside the sample, and keeps it there at the ends', () => {
+    render(<WidgetWall demos={DEMOS.slice(0, 2)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Stock price' }));
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    const next = screen.getByRole('button', { name: 'Next: Your holdings' });
+    next.focus();
+    fireEvent.click(next);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByRole('dialog', { name: 'Your holdings' })).toHaveFocus();
+  });
 });
 
 describe('Add to dashboard', () => {
