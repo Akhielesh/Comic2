@@ -681,6 +681,45 @@ const makeConnectedSearch = (ctx?: ToolContext): ChatTool => ({
   }
 });
 
+/** Pages of the agenda read for free time: enough for a very busy month, and an end to the reading. */
+const FREE_TIME_PAGES = 6;
+/** An all-day event has a date and no time zone, so its start is only known to within this. */
+const ALL_DAY_SLACK_MS = 14 * 3_600_000;
+
+/** The latest moment up to which every event that starts before it has been read. */
+const readUpTo = (events: CalEventView[]): number => {
+  const start = String(events[events.length - 1]?.start || '');
+  return Date.parse(start) - (/^\d{4}-\d{2}-\d{2}$/.test(start) ? ALL_DAY_SLACK_MS : 0);
+};
+
+/**
+ * Every event of the window. One agenda read returns at most AGENDA_PAGE events by start time, so a
+ * full page is followed by another read from where it ended. `until` is set when the calendar was still
+ * not read to the end: nothing is known after it.
+ */
+const readWholeAgenda = async (
+  read: (params: Record<string, unknown>) => Promise<{ events?: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string } }>,
+  days: number
+): Promise<{ events: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string }; until?: number }> => {
+  const first = await read({ days, max: AGENDA_PAGE });
+  const events = [...(first.events || [])];
+  const seen = new Set(events.map((e) => `${e.id}|${e.start}|${e.title}`));
+  let full = events.length >= AGENDA_PAGE;
+  for (let page = 1; full && first.window && page < FREE_TIME_PAGES; page += 1) {
+    const from = readUpTo(events);
+    if (!Number.isFinite(from)) break;
+    // Events still running at `from` come back too; they are already here.
+    const next = await read({ timeMin: new Date(from).toISOString(), timeMax: first.window.timeMax, max: AGENDA_PAGE }).catch(() => null);
+    if (!next) break;
+    const fresh = (next.events || []).filter((e) => !seen.has(`${e.id}|${e.start}|${e.title}`));
+    full = (next.events || []).length >= AGENDA_PAGE;
+    if (!fresh.length && full) break;
+    for (const e of fresh) seen.add(`${e.id}|${e.start}|${e.title}`);
+    events.push(...fresh);
+  }
+  return { events, timezone: first.timezone, window: first.window, ...(full ? { until: readUpTo(events) } : {}) };
+};
+
 // Free time: the agenda for the window, then the free-slot finder shared with the calendar widget
 // (shared/freeTime.ts), in the calendar's own time zone. Emits the agenda widget in week view with
 // the free slots drawn on it — tap a slot to book it — and gives the model the exact slots, so
@@ -702,22 +741,24 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
     if ('fail' in r) return r.fail;
     const days = Math.min(30, Math.max(1, Number(args.days) || 7));
     try {
-      const data = (await r.connector.fetch({
-        connection: toConnectionRef(r.connection),
-        getAccessToken: () => getValidAccessToken(r.connection, r.connector),
-        resource: 'agenda',
-        params: { days, max: AGENDA_PAGE }
-      })) as { events?: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string } };
-      const events = data.events || [];
+      const data = await readWholeAgenda(
+        (params) =>
+          r.connector.fetch({
+            connection: toConnectionRef(r.connection),
+            getAccessToken: () => getValidAccessToken(r.connection, r.connector),
+            resource: 'agenda',
+            params
+          }) as Promise<{ events?: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string } }>,
+        days
+      );
+      const events = data.events;
       const tz = data.timezone || ctx?.timezone || 'UTC';
       const now = Date.now();
-      // The agenda returns at most AGENDA_PAGE events (ordered by start, no paging). A full page means
-      // later events may be missing, so free time is only claimed up to the last event we actually
-      // saw — never advertised over meetings we didn't fetch.
+      // Free time is only claimed up to the last event we actually saw, never over meetings we didn't
+      // fetch. An unreadable end of the list claims nothing.
       const requestedTo = now + days * 24 * 3600_000;
-      const truncated = events.length >= AGENDA_PAGE;
-      const lastStart = truncated ? Date.parse(String(events[events.length - 1]?.start || '')) : NaN;
-      const to = truncated && Number.isFinite(lastStart) ? Math.min(requestedTo, lastStart) : requestedTo;
+      const truncated = data.until !== undefined;
+      const to = data.until === undefined ? requestedTo : Number.isFinite(data.until) ? Math.max(now, Math.min(requestedTo, data.until)) : now;
       const slots = findFreeSlots(events, {
         timeZone: tz,
         from: now,
@@ -731,7 +772,7 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
       const canWrite = GoogleCalendarConnector.hasWriteScope(r.connection.granted_scopes);
       const totalMin = slots.reduce((n, s) => n + s.minutes, 0);
       const coverage = truncated
-        ? ` The calendar is busy: only the first ${AGENDA_PAGE} events were read, so availability is known only up to ${new Date(to).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} — say so, and offer to look at a narrower or later window.`
+        ? ` The calendar is busy: only the first ${events.length} events were read, so availability is known only up to ${new Date(to).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} — say so, and offer to look at a narrower or later window.`
         : '';
       const list = slots.slice(0, 30).map((s) => `- ${describeSlot(s, tz)} [start ${s.start}, end ${s.end}]`).join('\n');
       return {
