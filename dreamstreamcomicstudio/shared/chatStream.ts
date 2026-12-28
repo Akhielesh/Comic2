@@ -1,0 +1,120 @@
+// Chat stream protocol, version 2: what the server says while a turn runs, so the person can see which model
+// is answering, whether it was switched, and why a turn failed.
+//
+// The web client opts in with the header `X-Chat-Stream: 2`. Without it the stream is exactly version 1, so tabs
+// that are already open and the iOS app keep working.
+//
+// Order: status preparing, meta, status asking, then any of (status, attempt, reasoning, delta, reset, agent_step,
+// artifact), then answer_done, then final; or error. `meta` still means "the turn is reserved": nothing before it
+// counts as started. A refusal found after the stream opened arrives as `refused` with the status and body the JSON
+// answer would have had.
+
+export const CHAT_STREAM_HEADER = 'X-Chat-Stream';
+export const CHAT_STREAM_V2 = '2';
+
+export type ChatPhase = 'preparing' | 'asking' | 'thinking' | 'tools' | 'writing' | 'switching';
+
+export type ChatFailureCode =
+  | 'MODEL_TIMEOUT'
+  | 'MODEL_OVERLOADED'
+  | 'RATE_LIMITED'
+  | 'MODEL_UNAVAILABLE'
+  | 'KEY_INVALID'
+  | 'KEY_LIMIT'
+  | 'PLATFORM_CAPPED'
+  | 'EMPTY_ANSWER'
+  | 'REFUSED'
+  | 'UNKNOWN';
+
+/** SSE `status`. */
+export interface ChatStatusEvent {
+  phase: ChatPhase;
+  /** Model id and the name to show. */
+  model?: string;
+  modelName?: string;
+  provider?: string;
+  /** Phase 'tools': the tools running now. */
+  tools?: string[];
+  /** Usual time to the first words, from real turns. Absent when not known: never guessed. */
+  expectedMs?: number;
+  /** Phase 'switching': who did not answer, and why. */
+  from?: string;
+  fromName?: string;
+  reason?: ChatFailureCode;
+  /** Phase 'preparing': the server had just started for this request. */
+  coldStart?: boolean;
+}
+
+/** SSE `attempt`, and one row of `final.attempts`. */
+export interface ChatAttempt {
+  model: string;
+  modelName?: string;
+  provider: string;
+  ok: boolean;
+  code?: ChatFailureCode;
+  ttftMs?: number;
+  ms: number;
+}
+
+export type ChatFailureAction = 'retry' | 'switch_model' | 'open_keys' | 'open_usage' | 'wait';
+
+/** SSE `error` in version 2 (version 1 sends only `message`). */
+export interface ChatFailure {
+  code: ChatFailureCode;
+  /** Plain words, already safe to show. */
+  message: string;
+  model?: string;
+  modelName?: string;
+  provider?: string;
+  retryable: boolean;
+  action: ChatFailureAction;
+  retryAfterSec?: number;
+  attempts?: ChatAttempt[];
+}
+
+/** SSE `artifact`: a card ready before the answer is. `final.artifacts` replaces the list; same key, same card. */
+export interface ChatArtifactEvent {
+  key: string;
+  round: number;
+  index: number;
+  tool: string;
+  artifact: { type: string; data: unknown };
+}
+
+/** SSE `refused`. */
+export interface ChatRefusedEvent {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+/** Fields version 2 adds to `final`. */
+export interface ChatFinalReceipt {
+  attempts?: ChatAttempt[];
+  finishReason?: 'stop' | 'length' | 'cut';
+  /** The tools worked but the model could not write it up: the cards are real, the text is not complete. */
+  partial?: boolean;
+  timings?: { prepareMs: number; ttftMs?: number; totalMs: number };
+}
+
+// ------------------------------------------------------------------ model health ------
+
+/** GET /api/chat/models/health. Memory only: no vendor is asked. 'unknown' is said as "Not used recently". */
+export type ModelHealthState = 'working' | 'slow' | 'trouble' | 'unknown';
+
+export interface ModelHealth {
+  state: ModelHealthState;
+  ok: number;
+  failed: number;
+  lastOkAt?: number;
+  lastFailAt?: number;
+  reason?: ChatFailureCode;
+  p50TtftMs?: number;
+  /** Counted from earlier today, before this server started. */
+  seeded?: boolean;
+}
+
+export interface ModelHealthReport {
+  models: Record<string, ModelHealth>;
+  providers: Record<string, ModelHealth>;
+  checkedAt: string;
+}
