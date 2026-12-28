@@ -50,6 +50,28 @@ mount the real sidebar, conversation and composer on synthetic data, so the layo
   skin, as in StudioComposer), round. With nothing to send it sinks into the well (`--ds-well-strong`, muted icon), like
   StudioComposer's. Attach and Improve are outlined squares; Stop keeps its danger fill.
 
+## Home: the start screen
+
+`ChatHome.tsx` is the real composer inside `StartScreen.tsx`. Opening Home asks the server for nothing the shell does
+not already ask.
+
+- **Home is a blank chat of its own.** It never writes into the chat that was open. The blank chat is not stored and
+  not listed until its first message, and the first Send opens it as a chat.
+- **Starters** (`starters.ts`) fill the box with a sentence and select its first part in brackets. They never send. Tab
+  walks the parts (Shift+Tab leaves the box), and a tap inside a part selects all of it. On Home the first Send with a
+  part still in brackets goes to that part; the second sends the words as they are. Only the brackets of a starter's
+  own sentence count, so a person's own `[x]` is left alone.
+- **For you** (`startCards.ts`, pure and tested) is up to four cards from what the device has: a new answer, the last
+  chat, a planned trip, a board, a comic. Each says why it is there. With no real source there is no card.
+- `StartScreen` with no `composer` is for an empty chat: its starters fill the box that chat already has.
+
+## The Library
+
+`LibraryView.tsx` over `libraryWall.ts` (pure and tested): one list, newest first, of the pictures and files that passed
+through the chats, the saved boards and the comics. Nothing is stored for it and it makes no request. Search looks at
+names, the chat a file came from and what is on a board. Pictures, PDFs and text files open in a viewer; a board opens in
+Dashboards and a comic in Comic Studio. "Add a file" attaches it to a new chat, under the composer's own size rule.
+
 ## Web: no switch
 
 Chat has no Web toggle, on purpose. Live web grounding is the server's own default (`server/src/routes/chat.ts`): an
