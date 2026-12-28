@@ -25,6 +25,11 @@ const IMAGE_URL_CACHE_TTL_MS = 15 * 60 * 1000;
 const SIGNED_IMAGE_URL_TIMEOUT_MS = 8000;
 const SIGNED_IMAGE_URL_MAX_ATTEMPTS = 2; // initial try + one retry on a transient failure
 const SIGNED_IMAGE_URL_RETRY_DELAY_MS = 250;
+/** Images asked for within this window share one request. */
+const SIGNED_IMAGE_BATCH_WINDOW_MS = 10;
+const SIGNED_IMAGE_BATCH_MAX = 100;
+/** One request for a page of covers may be the one that wakes the backend, so it waits longer than a single image. */
+const SIGNED_IMAGE_BATCH_TIMEOUT_MS = 20_000;
 interface SignedImage { url: string; expiresAt: number }
 const imageUrlCache = new Map<string, SignedImage>();
 const pendingImageUrls = new Map<string, Promise<string | undefined>>();
@@ -168,48 +173,117 @@ const toTransformQuery = (transform?: ImageTransformPreset): string => {
 
 type ImageSignResult = { signed?: SignedImage; denied?: boolean; retryable?: boolean };
 
+const usableSignature = (url: unknown, ttl: unknown, started: number): ImageSignResult => {
+  if (typeof url !== 'string' || !url.trim()) return {};
+  // Older signers omit expiry. Hand that URL to this caller once without caching it.
+  if (typeof ttl !== 'number' || !Number.isFinite(ttl)) return { signed: { url, expiresAt: 0 } };
+  const lifeMs = ttl * 1000;
+  if (lifeMs <= 0 || Date.now() >= started + lifeMs) return {};
+  const usableMs = lifeMs - Math.min(30_000, lifeMs / 10);
+  return { signed: { url, expiresAt: started + Math.min(IMAGE_URL_CACHE_TTL_MS, usableMs) } };
+};
+
+const failedSignature = (status: number): ImageSignResult => ({
+  denied: status === 401 || status === 403,
+  retryable: status >= 500 || status === 429 || status === 408
+});
+
+const signOneImage = async (imagePath: string, accessToken: string | undefined, transformQuery: string): Promise<ImageSignResult> => {
+  const query = new URLSearchParams(transformQuery);
+  query.set('path', imagePath);
+  const started = Date.now();
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), SIGNED_IMAGE_URL_TIMEOUT_MS);
+  try {
+    const response = await fetch(buildApiUrl(`/api/system/image-url?${query.toString()}`), {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (!response.ok) return failedSignature(response.status);
+    const payload = await response.json().catch(() => null);
+    return usableSignature(payload?.url, payload?.expiresIn, started);
+  } catch {
+    return { retryable: true };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+};
+
+// A page of comics asks for a dozen covers in the same moment. They go out as one request: the server then checks who
+// is asking once, and reads each comic once. A single image keeps the plain GET.
+type SignRequest = { path: string; transformQuery: string; settle: (result: ImageSignResult) => void };
+const signQueues = new Map<string, { accessToken: string | undefined; items: SignRequest[]; timer: number }>();
+/** The API is older than the batch route: every image goes on its own until the page is loaded again. */
+let batchSigningMissing = false;
+
+const signManyImages = async (items: SignRequest[], accessToken: string | undefined): Promise<ImageSignResult[] | null> => {
+  const started = Date.now();
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), SIGNED_IMAGE_BATCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(buildApiUrl('/api/system/image-urls'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+      body: JSON.stringify({
+        items: items.map(({ path, transformQuery }) => {
+          const size = new URLSearchParams(transformQuery);
+          const number = (key: string) => (size.has(key) ? Number(size.get(key)) : undefined);
+          return { path, width: number('w'), height: number('h'), quality: number('q'), format: size.get('f') ?? undefined };
+        })
+      }),
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (response.status === 404 || response.status === 405) return null;
+    if (!response.ok) return items.map(() => failedSignature(response.status));
+    const payload = await response.json().catch(() => null);
+    const results: unknown[] = Array.isArray(payload?.results) ? payload.results : [];
+    if (results.length !== items.length) return null;
+    return results.map((entry) => {
+      const result = (entry ?? {}) as { url?: unknown; expiresIn?: unknown; error?: unknown };
+      if (result.error) return { denied: result.error === 'forbidden', retryable: result.error === 'unavailable' };
+      return usableSignature(result.url, result.expiresIn, started);
+    });
+  } catch {
+    return items.map(() => ({ retryable: true }));
+  } finally {
+    window.clearTimeout(timeout);
+  }
+};
+
+const flushSignQueue = async (key: string) => {
+  const queue = signQueues.get(key);
+  if (!queue) return;
+  signQueues.delete(key);
+  window.clearTimeout(queue.timer);
+  const { items, accessToken } = queue;
+  const signed = items.length > 1 && !batchSigningMissing ? await signManyImages(items, accessToken) : null;
+  if (signed) {
+    items.forEach((item, i) => item.settle(signed[i]));
+    return;
+  }
+  if (items.length > 1) batchSigningMissing = true;
+  for (const item of items) void signOneImage(item.path, accessToken, item.transformQuery).then(item.settle);
+};
+
+const signImage = (path: string, accessToken: string | undefined, version: number, transformQuery: string): Promise<ImageSignResult> =>
+  new Promise((settle) => {
+    // One queue per session and token: a batch never carries one account's images with another's authorization.
+    const key = `${version}|${accessToken ?? ''}`;
+    const queue = signQueues.get(key) ?? { accessToken, items: [], timer: window.setTimeout(() => void flushSignQueue(key), SIGNED_IMAGE_BATCH_WINDOW_MS) };
+    signQueues.set(key, queue);
+    queue.items.push({ path, transformQuery, settle });
+    if (queue.items.length >= SIGNED_IMAGE_BATCH_MAX) void flushSignQueue(key);
+  });
+
 const fetchSignedImageUrlFromApi = async (
   imagePath: string, accessToken: string | undefined, version: number, transformQuery: string
 ): Promise<ImageSignResult> => {
-  if (typeof window === 'undefined' || version !== imageOwnerVersion) return {};
-
-  const query = new URLSearchParams(transformQuery);
-  query.set('path', imagePath);
-  const attempt = async (): Promise<ImageSignResult> => {
-    const started = Date.now();
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), SIGNED_IMAGE_URL_TIMEOUT_MS);
-    try {
-      const response = await fetch(buildApiUrl(`/api/system/image-url?${query.toString()}`), {
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store',
-        signal: controller.signal
-      });
-      if (!response.ok) {
-        return {
-          denied: response.status === 401 || response.status === 403,
-          retryable: response.status >= 500 || response.status === 429 || response.status === 408
-        };
-      }
-      const payload = await response.json().catch(() => null);
-      if (typeof payload?.url !== 'string' || !payload.url.trim()) return {};
-      const ttl = payload.expiresIn;
-      // Older signers omit expiry. Hand that URL to this caller once without caching it.
-      if (typeof ttl !== 'number' || !Number.isFinite(ttl)) return { signed: { url: payload.url, expiresAt: 0 } };
-      const lifeMs = ttl * 1000;
-      if (lifeMs <= 0 || Date.now() >= started + lifeMs) return {};
-      const usableMs = lifeMs - Math.min(30_000, lifeMs / 10);
-      return { signed: { url: payload.url, expiresAt: started + Math.min(IMAGE_URL_CACHE_TTL_MS, usableMs) } };
-    } catch {
-      return { retryable: true };
-    } finally {
-      window.clearTimeout(timeout);
-    }
-  };
-
+  if (typeof window === 'undefined') return {};
   for (let n = 0; n < SIGNED_IMAGE_URL_MAX_ATTEMPTS; n++) {
     if (version !== imageOwnerVersion) return {};
-    const result = await attempt();
+    const result = await signImage(imagePath, accessToken, version, transformQuery);
     if (!result.retryable || n === SIGNED_IMAGE_URL_MAX_ATTEMPTS - 1) return result;
     await new Promise(resolve => window.setTimeout(resolve, SIGNED_IMAGE_URL_RETRY_DELAY_MS));
   }
@@ -653,25 +727,29 @@ export const deleteProject = async (projectId: string): Promise<void> => {
  * cards in memory marks them card-only (markCardOnly) in the same step as it holds them.
  */
 export const loadProjectCards = async (): Promise<Project[]> => {
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (!user) {
-    // Auth-first mode: dashboard data is user-owned and stored in Supabase.
-    return [];
-  }
+  // The session this browser holds says whose list to ask for (the row rules decide what comes back), so the list
+  // needs no trip to the auth server first. A session that could not be renewed is a failed read, never "no comics".
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const ownerId = session?.user?.id;
+  // Auth-first mode: dashboard data is user-owned and stored in Supabase.
+  if (!ownerId) return [];
 
   const selectCards = (columns: string) => supabase
     .from('projects')
     .select(columns)
-    .eq('user_id', user.id)
+    .eq('user_id', ownerId)
     .order('updated_at', { ascending: false });
+  const readCards = async () => {
+    const first = await selectCards(PROJECT_CARD_SELECT);
+    return first.error && isUndefinedColumnError(first.error) ? selectCards(PROJECT_CARD_SELECT_LEGACY) : first;
+  };
 
-  let { data, error } = await selectCards(PROJECT_CARD_SELECT);
-  if (error && isUndefinedColumnError(error)) ({ data, error } = await selectCards(PROJECT_CARD_SELECT_LEGACY));
+  // Every card is the owner's own, so their name is asked for beside the list, not after it.
+  const [{ data, error }, profileMap] = await Promise.all([readCards(), fetchProfileMapByIds([ownerId])]);
   if (error) throw error;
 
   const rows = ((data || []) as unknown[]).filter(isProjectCardRow);
-  const profileMap = await fetchProfileMapByIds(rows.map((row) => row.user_id));
   return rows.map((row) => mapProjectRow({ ...row, state: projectCardStateOf(row) } as ProjectRow, profileMap));
 };
 
