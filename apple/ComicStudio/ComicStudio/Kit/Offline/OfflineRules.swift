@@ -156,6 +156,9 @@ public enum OfflineFile {
 
     static func isRecording(_ name: String) -> Bool { name.hasSuffix(".wav") }
 
+    /// The cover, which the server names "cover-….webp". It is not one of the comic's pages.
+    static func isCover(_ name: String) -> Bool { name.dropFirst(23).hasPrefix("cover-") }
+
     /// Whether a file that starts with `head` is what its name says, so an error page is never kept as a page.
     static func matches(_ name: String, head: Data, bytes: Int) -> Bool {
         let head = [UInt8](head.prefix(12))

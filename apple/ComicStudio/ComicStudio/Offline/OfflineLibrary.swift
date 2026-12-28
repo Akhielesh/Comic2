@@ -17,8 +17,8 @@ struct OfflineAccess: Sendable {
 final class OfflineLibrary {
     static let shared = OfflineLibrary()
 
-    /// A comic whose copy was removed because the server said that it is gone. A reader that has it open closes it.
-    struct Withdrawal: Equatable {
+    /// The server's answer changed a copy, for a reader that has the comic open.
+    struct Change: Equatable {
         let id = UUID()
         let slug: String
     }
@@ -33,7 +33,10 @@ final class OfflineLibrary {
     private(set) var connection = OfflineConnection.free
     private(set) var wifiOnly: Bool
     private(set) var limit: OfflineLimit
-    private(set) var withdrawal: Withdrawal?
+    /// The comic is gone, and its copy with it. The reader closes it.
+    private(set) var withdrawal: Change?
+    /// The comic shows other files than its copy did. The reader takes it as it is now.
+    private(set) var renewal: Change?
     /// The files still to come, by comic. A comic is in here as long as its download runs.
     private var pending: [String: Set<URL>] = [:]
     /// The comics whose download stopped because the device is full.
@@ -46,6 +49,8 @@ final class OfflineLibrary {
     @ObservationIgnored private var fetcher: (any OfflineFetching)?
     @ObservationIgnored private var attempts: [URL: Int] = [:]
     @ObservationIgnored private let monitor = NWPathMonitor()
+    @ObservationIgnored private var hasConnection = false
+    @ObservationIgnored private var checking: Task<Void, Never>?
 
     private static let wifiOnlyKey = "offline.wifiOnly"
     private static let limitKey = "offline.limit"
@@ -142,6 +147,7 @@ final class OfflineLibrary {
         outOfRoom = []
         fetcher?.stop(nil)
         openShelf()
+        if hasConnection { checkCopies() }
     }
 
     private func show(_ shelf: OfflineShelf, of owner: OfflineOwner) {
@@ -167,6 +173,26 @@ final class OfflineLibrary {
 
     private func connectionChanged(to next: OfflineConnection) {
         if connection != next { connection = next }
+        let isBack = next != .none && !hasConnection
+        hasConnection = next != .none
+        if isBack { checkCopies() }
+    }
+
+    /// Whether every comic with a copy is still published, asked once when the app opens and when the connection comes
+    /// back, one comic after the other (EXPERIENCE § 5.11). Without it the copy of a comic that was withdrawn would stay
+    /// for as long as nobody opens that comic.
+    private func checkCopies() {
+        checking?.cancel()
+        checking = Task(priority: .utility) {
+            let access = await access()
+            guard let shelf = await store.shelf(for: access.owner) else { return }
+            for slug in shelf.copies.keys.sorted() {
+                guard !Task.isCancelled, hasConnection, owner == access.owner else { return }
+                guard let address = DreamStreamHosts.publicComicLink(slug),
+                      let link = PublishedComicLink(address.absoluteString) else { continue }
+                _ = await settle(await network.answer(link), for: slug, access)
+            }
+        }
     }
 
     // MARK: What the screens show
@@ -183,6 +209,7 @@ final class OfflineLibrary {
         if state == .unfinished, outOfRoom.contains(slug) {
             return "There isn’t enough room on this \(OnDeviceWords.deviceName)."
         }
+        if state == .kept, let copy = shelf[slug] { return OfflineWords.kept(copy) }
         return OfflineWords.state(state, bytes: shelf[slug]?.bytes ?? 0)
     }
 
@@ -201,7 +228,7 @@ final class OfflineLibrary {
     func settle(_ answer: PublishedAnswer, for slug: String, _ access: OfflineAccess) async -> Bool {
         switch answer.verdict {
         case .listed:
-            if let copy = answer.copy { await access.store.offer(copy, for: access.owner) }
+            if let copy = answer.copy, await access.store.offer(copy, for: access.owner) { renewal = Change(slug: slug) }
             return false
         case .unlisted:
             // It still opens from its link, but the Library does not have it any more.
@@ -210,7 +237,7 @@ final class OfflineLibrary {
         case .gone:
             guard await removeCopy(of: slug, access) else { return false }
             LibraryStore.shared.forgetPlace(in: slug)
-            withdrawal = Withdrawal(slug: slug)
+            withdrawal = Change(slug: slug)
             return true
         case .unknown:
             return false

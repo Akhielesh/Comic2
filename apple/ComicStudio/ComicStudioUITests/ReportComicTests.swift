@@ -32,7 +32,7 @@ final class ReportComicTests: XCTestCase {
         XCTAssertTrue(app.switches["report.page"].exists, "Opened from a page, it can be about that page.")
         app.buttons["report.reason.hateful"].tap()
         // A field of several lines is a text view on some systems and a text field on others.
-        let note = app.descendants(matching: .any)["report.note"].firstMatch
+        let note = app.descendants(matching: .any).matching(identifier: "report.note").first
         XCTAssertTrue(note.exists)
         note.tap()
         note.typeText("The second panel")
@@ -40,7 +40,7 @@ final class ReportComicTests: XCTestCase {
         attachDesignScreenshot(app, named: "report-comic")
         send.tap()
 
-        let problem = app.descendants(matching: .any)["report.problem"].firstMatch
+        let problem = app.descendants(matching: .any).matching(identifier: "report.problem").first
         XCTAssertTrue(problem.waitForExistence(timeout: 30), "A report that was not sent says so.")
         XCTAssertTrue(problem.label.hasPrefix("You’re offline"))
         XCTAssertEqual(note.value as? String, "The second panel", "What was typed stays.")

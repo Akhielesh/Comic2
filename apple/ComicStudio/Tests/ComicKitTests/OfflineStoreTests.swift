@@ -115,6 +115,33 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(shelf?.copies.keys.sorted(), [slugs[2]])
     }
 
+    func testALowerLimitCountsForCopiesThatWereNotOpen() async {
+        let store = await store()
+        for comic in 0..<2 {
+            await store.offer(OfflineFixture.snapshot(comic), for: .reader)
+            await store.keep(OfflineFixture.picture(200), at: page(0, comic: comic), for: .reader)
+            clock.pass(10)
+        }
+        await store.open(person)
+        await store.setLimit(400)
+        await store.open(.reader)
+        let shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?.copies.keys.sorted(), [OfflineFixture.slugs[1]])
+        XCTAssertFalse(paths().contains("reader/" + OfflineFixture.slugs[0]))
+    }
+
+    func testACopySaysWhenTheComicShowsOtherPages() async {
+        let store = await store()
+        let snapshot = OfflineFixture.snapshot()
+        let first = await store.offer(snapshot, for: .reader)
+        await store.keep(OfflineFixture.picture(50), at: page(2), for: .reader)
+        let same = await store.offer(snapshot, for: .reader)
+        let reworded = await store.offer(OfflineFixture.snapshot(bytes: 120), for: .reader)
+        let shorter = await store.offer(OfflineFixture.snapshot(pages: 2, bytes: 120), for: .reader)
+        XCTAssertEqual([first, same, reworded, shorter], [false, false, false, true])
+        XCTAssertFalse(paths().contains { $0.hasSuffix("page-2.webp") })
+    }
+
     func testReadingAgainIsWrittenDownOnceAMinute() async {
         let store = await store()
         await store.offer(OfflineFixture.snapshot(), for: .reader)

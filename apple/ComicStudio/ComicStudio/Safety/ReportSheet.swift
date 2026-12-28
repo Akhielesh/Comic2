@@ -7,7 +7,7 @@ struct ReportLayer: Presentable {
 
     var style: PresentationStyle { .formSheet }
     /// A link that arrives meanwhile opens once the sheet has closed, so it never takes away what was typed.
-    var linkPolicy: PresentationLinkPolicy { .routeAfter }
+    var linkPolicy: PresentationLinkPolicy { .hold }
 
     func makeContent() -> some View {
         ReportSheet(subject: subject)

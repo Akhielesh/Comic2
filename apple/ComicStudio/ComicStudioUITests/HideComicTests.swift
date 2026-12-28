@@ -17,17 +17,17 @@ final class HideComicTests: XCTestCase {
         let undo = app.buttons["hidden.undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 15), "Undo is offered where the comic was.")
         undo.tap()
-        XCTAssertTrue(app.buttons[parrot].firstMatch.waitForExistence(timeout: 15), "Undo brings it back.")
+        XCTAssertTrue(app.buttons.matching(identifier: parrot).first.waitForExistence(timeout: 15), "Undo brings it back.")
 
         hideParrot(in: app)
-        waitForDismissal(of: app.buttons[parrot].firstMatch)
+        waitForDismissal(of: app.buttons.matching(identifier: parrot).first)
         app.tab("Search").tap()
-        let field = app.searchFields.firstMatch
+        let field = app.searchFields.first
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
         field.typeText("parrot")
         XCTAssertTrue(app.buttons["search.clear"].waitForExistence(timeout: 15), "Search leaves it out too.")
-        XCTAssertFalse(app.buttons[parrot].firstMatch.exists)
+        XCTAssertFalse(app.buttons.matching(identifier: parrot).first.exists)
     }
 
     @MainActor
@@ -68,7 +68,7 @@ final class HideComicTests: XCTestCase {
     /// Opens the cover's menu with a long press and hides the comic.
     @MainActor
     private func hideParrot(in app: XCUIApplication) {
-        let cover = app.buttons[parrot].firstMatch
+        let cover = app.buttons.matching(identifier: parrot).first
         XCTAssertTrue(cover.waitForExistence(timeout: 15))
         for _ in 0..<8 where !cover.isHittable || cover.frame.midY > app.frame.maxY - 160 {
             app.swipeUp(velocity: .slow)

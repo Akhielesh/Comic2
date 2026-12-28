@@ -15,7 +15,7 @@ extension XCUIApplication {
     /// (its "On this iPhone" section), and scrolls until `item` can be tapped.
     @MainActor
     func openOnDeviceShelf(showing item: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let tabBar = tabBars.firstMatch
+        let tabBar = tabBars.first
         XCTAssertTrue(tabBar.waitForExistence(timeout: 15), "The tab bar never appeared.", file: file, line: line)
         let onDevice = tabBar.buttons["On device"]
         (onDevice.exists ? onDevice : tabBar.buttons["My comics"]).tap()

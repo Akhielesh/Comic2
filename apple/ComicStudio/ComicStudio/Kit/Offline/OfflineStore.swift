@@ -66,6 +66,11 @@ public actor OfflineStore {
         }
         shelf.dropUnsound()
         tidy(folder)
+        // The limit may have been lowered while somebody else's copies were open.
+        let extra = shelf.excess(over: limit)
+        guard !extra.isEmpty else { return }
+        for slug in extra { discard(slug) }
+        save()
     }
 
     /// The index and the folder say the same afterwards.
@@ -139,15 +144,18 @@ public actor OfflineStore {
     // MARK: A comic keeps itself while it is read
 
     /// A comic was opened and this is how it is published now. A copy that is here is renewed; another one is written
-    /// down with its first page.
-    public func offer(_ snapshot: OfflineSnapshot, for owner: OfflineOwner) {
-        guard self.owner == owner, folder(of: owner) != nil else { return }
-        if shelf[snapshot.slug] != nil {
-            if write(snapshot) { save() }
-            return
+    /// down with its first page. True when the copy now shows other files than before.
+    @discardableResult
+    public func offer(_ snapshot: OfflineSnapshot, for owner: OfflineOwner) -> Bool {
+        guard self.owner == owner, folder(of: owner) != nil else { return false }
+        if let before = shelf[snapshot.slug]?.wanted {
+            guard write(snapshot) else { return false }
+            save()
+            return shelf[snapshot.slug]?.wanted != before
         }
         offered.removeAll { $0.slug == snapshot.slug }
         offered = offered.suffix(3) + [snapshot]
+        return false
     }
 
     /// A page the reader has downloaded, as long as there is room for it.

@@ -20,7 +20,7 @@ final class ReadToMeTests: XCTestCase {
         // Paused first: this is the last page, and the reading ends by itself if the simulator is slow to look.
         pauseReading(in: app, timeout: Self.wait)
         let playing = app.buttons.matching(identifier: "reader.readToMe")
-            .matching(NSPredicate(format: "label == %@", "Stop reading")).firstMatch
+            .matching(NSPredicate(format: "label == %@", "Stop reading")).first
 
         // Page 1 is withheld from the narrator: the reading rests there rather than ending.
         app.buttons["reader.previousPage"].tap()
@@ -31,7 +31,7 @@ final class ReadToMeTests: XCTestCase {
         XCTAssertTrue(app.buttons["Page 2"].waitForExistence(timeout: Self.wait))
         app.buttons["readToMe.close"].tap()
         let offered = app.buttons.matching(identifier: "reader.readToMe")
-            .matching(NSPredicate(format: "label == %@", "Read to Me")).firstMatch
+            .matching(NSPredicate(format: "label == %@", "Read to Me")).first
         XCTAssertTrue(offered.waitForExistence(timeout: Self.wait))
         XCTAssertTrue(offered.isEnabled)
         waitForDismissal(of: app.buttons["readToMe.playPause"])
@@ -68,7 +68,7 @@ extension XCTestCase {
         XCTAssertTrue(control.waitForExistence(timeout: timeout))
         control.tap()
         let paused = app.buttons.matching(identifier: "readToMe.playPause")
-            .matching(NSPredicate(format: "label == %@", "Play")).firstMatch
+            .matching(NSPredicate(format: "label == %@", "Play")).first
         XCTAssertTrue(paused.waitForExistence(timeout: timeout))
     }
 }

@@ -122,16 +122,16 @@ final class OfflineRulesTests: XCTestCase {
 
     func testTheQuestionNeverInventsASize() {
         XCTAssertEqual(OfflineWords.question("Paper Moon"), "Keep “Paper Moon” offline?")
-        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: false, device: "iPad"),
+        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: false, lettersOnline: false, device: "iPad"),
                        "42 MB to download. It stays on this iPad until you remove it.")
-        let unknown = OfflineWords.questionDetail(bytes: nil, isAccount: false, device: "iPhone")
+        let unknown = OfflineWords.questionDetail(bytes: nil, isAccount: false, lettersOnline: false, device: "iPhone")
         XCTAssertEqual(unknown, "Its size isn’t known until it has downloaded. "
                        + "It stays on this iPhone until you remove it.")
         XCTAssertNil(unknown.rangeOfCharacter(from: .decimalDigits))
     }
 
     func testAnAccountIsToldThatSigningOutRemovesItsComics() {
-        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: true, device: "iPhone"),
+        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: true, lettersOnline: false, device: "iPhone"),
                        "42 MB to download. It stays on this iPhone until you remove it or sign out.")
         XCTAssertTrue(OfflineWords.limitNote(isAccount: true, device: "iPhone").hasSuffix("remove them or sign out."))
         XCTAssertTrue(OfflineWords.limitNote(isAccount: false, device: "iPhone").hasSuffix("until you remove them."))
@@ -168,11 +168,14 @@ enum OfflineFixture {
             + keys[comic] + "/" + name)!
     }
 
-    static func snapshot(_ comic: Int = 0, pages: Int = 3, recordings: Int = 0, bytes: Int = 100) -> OfflineSnapshot {
+    static func snapshot(_ comic: Int = 0, pages: Int = 3, recordings: Int = 0, bytes: Int = 100,
+                         hasCover: Bool = false, lettersOnline: Bool = false) -> OfflineSnapshot {
         OfflineSnapshot(slug: slugs[comic], title: "Paper Moon \(comic)", rating: "PG",
                         data: Data(repeating: 0x20, count: bytes),
-                        pictures: (0..<pages).map { url("page-\($0).webp", comic: comic) },
-                        recordings: (0..<recordings).map { url("audio-\($0).wav", comic: comic) })!
+                        pictures: (hasCover ? [url("cover-0.webp", comic: comic)] : [])
+                            + (0..<pages).map { url("page-\($0).webp", comic: comic) },
+                        recordings: (0..<recordings).map { url("audio-\($0).wav", comic: comic) },
+                        lettersOnline: lettersOnline)!
     }
 
     static func picture(_ bytes: Int) -> Data { file("WEBP", bytes) }

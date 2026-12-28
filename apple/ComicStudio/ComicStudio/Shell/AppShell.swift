@@ -198,9 +198,9 @@ struct AppShell: View {
         case .comic(let comic, let aloud):
             store.opened(comic)
             if presentations.route(ReaderLayer(url: comic.link)) != .held { show(.library) }
-            if aloud { ReadToMeRequest.shared.ask(for: comic.id) }
+            if aloud { ReadToMeRequest.shared.ask(for: comic.id, in: presentations) }
         case .readOpenComicAloud(let slug):
-            ReadToMeRequest.shared.ask(for: slug)
+            ReadToMeRequest.shared.ask(for: slug, in: presentations)
         case .library:
             goTo(.library)
         case .search:

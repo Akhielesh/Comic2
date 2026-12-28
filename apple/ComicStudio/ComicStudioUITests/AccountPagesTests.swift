@@ -20,7 +20,7 @@ final class AccountPagesTests: XCTestCase {
         close.tap()
         waitForDismissal(of: close)
 
-        let avatar = app.buttons["shell.account"].firstMatch
+        let avatar = app.buttons.matching(identifier: "shell.account").first
         XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()
         let reading = app.buttons["account.reading"]
@@ -38,11 +38,11 @@ final class AccountPagesTests: XCTestCase {
         clear.tap()
         let confirm = app.buttons.matching(NSPredicate(
             format: "label == %@ AND identifier != %@", "Clear reading history", "account.reading.clear"
-        )).firstMatch
+        )).first
         XCTAssertTrue(confirm.waitForExistence(timeout: Self.wait), "Clearing asks first.")
         confirm.tap()
         let cleared = app.staticTexts.matching(identifier: "account.reading.note")
-            .matching(NSPredicate(format: "label == %@", "Your reading history is clear.")).firstMatch
+            .matching(NSPredicate(format: "label == %@", "Your reading history is clear.")).first
         XCTAssertTrue(cleared.waitForExistence(timeout: Self.wait))
         XCTAssertFalse(clear.isEnabled, "Nothing is left to clear.")
 
@@ -50,8 +50,8 @@ final class AccountPagesTests: XCTestCase {
         XCTAssertTrue(app.switches["reader.settings.keepScreenOn"].waitForExistence(timeout: Self.wait),
                       "The reader's settings are the reader's own.")
         attachDesignScreenshot(app, named: "account-reader-settings")
-        app.navigationBars["Reader settings"].buttons.firstMatch.tap()
-        let back = app.navigationBars["Reading"].buttons.firstMatch
+        app.navigationBars["Reader settings"].buttons.first.tap()
+        let back = app.navigationBars["Reading"].buttons.first
         XCTAssertTrue(waitUntil(back, isHittable: true))
         back.tap()
 

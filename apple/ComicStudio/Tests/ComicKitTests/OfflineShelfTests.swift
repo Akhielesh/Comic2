@@ -157,6 +157,39 @@ final class OfflineShelfTests: XCTestCase {
         XCTAssertGreaterThan(shelf.revision, before)
     }
 
+    func testTheCoverIsNoPage() throws {
+        var shelf = OfflineShelf()
+        let slug = OfflineFixture.slugs[0]
+        _ = shelf.take(OfflineFixture.snapshot(pages: 12, hasCover: true), now: start)
+        shelf.stored("K1234567890abcdefghijk_cover-0.webp", bytes: 10, of: slug)
+        var copy = try XCTUnwrap(shelf[slug])
+        XCTAssertEqual([copy.fileCount, copy.keptFileCount, copy.pageCount, copy.keptPageCount], [13, 1, 12, 0])
+        XCTAssertEqual(OfflineWords.offlineLine(copy, device: "iPhone"), "This comic isn’t saved for offline reading.")
+        for page in 0..<5 { shelf.stored(name(page), bytes: 10, of: slug) }
+        copy = try XCTUnwrap(shelf[slug])
+        XCTAssertEqual(OfflineWords.offlineLine(copy, device: "iPhone"), "5 of 12 pages saved on this iPhone.")
+    }
+
+    func testAComicSaysWhenItsLetteringNeedsAConnection() throws {
+        var shelf = OfflineShelf()
+        let slug = OfflineFixture.slugs[0]
+        let lettering = "Its lettering needs a connection; the words are in the transcript."
+        XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: false, lettersOnline: true,
+                                                   device: "iPhone"),
+                       "42 MB to download. It stays on this iPhone until you remove it. " + lettering)
+        _ = shelf.take(OfflineFixture.snapshot(pages: 2, lettersOnline: true), now: start)
+        shelf.stored(name(0), bytes: 1_999_900, of: slug)
+        XCTAssertEqual(OfflineWords.offlineLine(shelf[slug], device: "iPhone"),
+                       "1 of 2 pages saved on this iPhone. " + lettering)
+        shelf.stored(name(1), bytes: 1_000_000, of: slug)
+        XCTAssertEqual(OfflineWords.offlineLine(shelf[slug], device: "iPhone"), lettering)
+        XCTAssertEqual(OfflineWords.kept(try XCTUnwrap(shelf[slug])), "Kept offline, 3 MB. " + lettering)
+        // Published again with its lettering in the art.
+        _ = shelf.take(OfflineFixture.snapshot(pages: 2), now: start)
+        XCTAssertNil(OfflineWords.offlineLine(shelf[slug], device: "iPhone"))
+        XCTAssertEqual(OfflineWords.kept(try XCTUnwrap(shelf[slug])), "Kept offline, 3 MB")
+    }
+
     func testDownloadsInWords() {
         var shelf = shelf(sizes: [42_000_000, 78_000_000], asked: [1])
         let slugs = OfflineFixture.slugs

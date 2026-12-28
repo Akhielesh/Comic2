@@ -14,7 +14,7 @@ final class ReaderOriginalPageTests: XCTestCase {
                                publication: try String(contentsOf: metadata, encoding: .utf8),
                                artwork: try Data(contentsOf: image))
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app)
-        let artwork = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").firstMatch
+        let artwork = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").first
         XCTAssertTrue(artwork.waitForExistence(timeout: 15))
         attachDesignScreenshot(app, named: "published-reader")
         // A tap in the middle leaves the page alone on the screen; another brings the bars back.

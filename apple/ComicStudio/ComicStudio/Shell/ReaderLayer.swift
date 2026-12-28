@@ -14,11 +14,6 @@ struct ReaderLayer: Presentable {
             #if DEBUG && targetEnvironment(simulator)
             .environment(\.publicationContent, .simulatorSource)
             #endif
-            .onDisappear {
-                // Closed before its pages came: opened again to read, it stays quiet.
-                if let url, let link = PublishedComicLink(url.absoluteString) {
-                    ReadToMeRequest.shared.withdraw(for: link.slug)
-                }
-            }
+            .withdrawsReadToMe(for: url.flatMap { PublishedComicLink($0.absoluteString)?.slug })
     }
 }

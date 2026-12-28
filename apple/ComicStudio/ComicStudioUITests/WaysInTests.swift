@@ -29,7 +29,7 @@ final class WaysInTests: XCTestCase {
     func testSearchShowsItsField() throws {
         continueAfterFailure = false
         let app = launchApp(environment: [Self.key: "search", "COMIC_UI_TEST_SCENARIO": try libraryScenario()])
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.searchFields.first.waitForExistence(timeout: 30))
     }
 
     @MainActor

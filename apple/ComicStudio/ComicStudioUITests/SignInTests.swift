@@ -29,13 +29,13 @@ final class SignInTests: XCTestCase {
         let password = app.secureTextFields["signIn.password"]
         password.tap()
         password.typeText("not the one\n")
-        let problem = app.descendants(matching: .any)["signIn.problem"].firstMatch
+        let problem = app.descendants(matching: .any).matching(identifier: "signIn.problem").first
         XCTAssertTrue(problem.waitForExistence(timeout: 15), "A wrong password says so.")
         XCTAssertEqual(problem.label, "That email and password don’t match.")
         XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
                                  "It is said under the field, not after the last link.")
         // With a hardware keyboard there is none on screen.
-        let keyboard = app.keyboards.firstMatch
+        let keyboard = app.keyboards.first
         if keyboard.exists {
             XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "The keyboard does not cover it.")
         }
@@ -47,7 +47,7 @@ final class SignInTests: XCTestCase {
         let market = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(market.waitForExistence(timeout: 15), "Signed in, My comics shows the person's comics.")
 
-        app.buttons["shell.account"].firstMatch.tap()
+        app.buttons.matching(identifier: "shell.account").first.tap()
         XCTAssertTrue(app.buttons["account.settings"].waitForExistence(timeout: 15))
         attachDesignScreenshot(app, named: "account-signed-in")
         // At the end of a list whose rows exist only once they are near the screen.
@@ -58,7 +58,7 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(signOut.waitForExistence(timeout: 15))
         signOut.tap()
         let confirm = app.buttons
-            .matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign out", "account.signOut")).firstMatch
+            .matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign out", "account.signOut")).first
         XCTAssertTrue(confirm.waitForExistence(timeout: 15), "Signing out asks first.")
         confirm.tap()
         XCTAssertTrue(app.buttons["account.signIn"].waitForExistence(timeout: 15))

@@ -176,7 +176,7 @@ struct LibraryComicPage: View {
         if details?.readsAloud == true {
             Button {
                 screen.read(comic, from: place, open: open)
-                ReadToMeRequest.shared.ask(for: comic.id)
+                ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
             } label: {
                 LibrarySecondaryLabel(title: "Read to me", systemImage: "speaker.wave.2.fill")
             }

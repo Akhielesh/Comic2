@@ -22,29 +22,37 @@ final class KeepOfflineTests: XCTestCase {
         let keep = app.buttons["comic.offline.keep"]
         bringIntoReach(keep, in: app)
         keep.tap()
-        let question = app.alerts.firstMatch
+        let question = app.alerts.first
         XCTAssertTrue(question.waitForExistence(timeout: 15), "The size comes before the download.")
         attachDesignScreenshot(app, named: "keep-offline-question")
         question.buttons["Keep offline"].tap()
         XCTAssertTrue(app.buttons["comic.offline.remove"].waitForExistence(timeout: 15), "The comic is kept.")
         attachDesignScreenshot(app, named: "kept-offline")
 
-        // Back to the Library, whose bar has the account.
-        app.navigationBars.buttons.firstMatch.tap()
-        let account = app.buttons["shell.account"].firstMatch
+        // Back to the Library. The account is at the top of what scrolls, above the comic just opened.
+        app.navigationBars.buttons.first.tap()
+        let account = app.buttons.matching(identifier: "shell.account").first
+        XCTAssertTrue(account.waitForExistence(timeout: 15))
+        for _ in 0..<4 where !app.frame.contains(account.frame) { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(waitUntil(account, isHittable: true))
         account.tap()
         let downloads = element("account.downloads", in: app)
         XCTAssertTrue(downloads.waitForExistence(timeout: 15))
         downloads.tap()
-        XCTAssertTrue(element("downloads.comic." + slug, in: app).waitForExistence(timeout: 15))
+        let kept = app.buttons["downloads.comic." + slug]
+        XCTAssertTrue(kept.waitForExistence(timeout: 15))
         attachDesignScreenshot(app, named: "downloads")
+        kept.tap()
+        let closeReader = app.buttons["sharedLink.close"]
+        XCTAssertTrue(closeReader.waitForExistence(timeout: 15), "A kept comic opens from Downloads.")
+        closeReader.tap()
+        waitForDismissal(of: closeReader)
 
         let removeAll = app.buttons["downloads.removeAll"]
         bringIntoReach(removeAll, in: app)
         removeAll.tap()
         let yes = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Remove all",
-                                                   "downloads.removeAll")).firstMatch
+                                                   "downloads.removeAll")).first
         XCTAssertTrue(yes.waitForExistence(timeout: 15), "Remove all asks first.")
         yes.tap()
         XCTAssertTrue(element("downloads.empty", in: app).waitForExistence(timeout: 15))
@@ -55,7 +63,7 @@ final class KeepOfflineTests: XCTestCase {
         let library = app.tab("Library")
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
-        let cover = app.buttons["library.comic." + slug].firstMatch
+        let cover = app.buttons.matching(identifier: "library.comic." + slug).first
         bringIntoReach(cover, in: app)
         cover.tap()
         XCTAssertTrue(app.buttons["comic.read"].waitForExistence(timeout: 15))
@@ -63,7 +71,7 @@ final class KeepOfflineTests: XCTestCase {
 
     @MainActor
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        app.descendants(matching: .any).matching(identifier: identifier).first
     }
 
     /// Scrolls until the middle of `element` is clear of the tab bar. Slow swipes carry no momentum.

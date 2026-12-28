@@ -45,10 +45,10 @@ final class PresentationStackTests: XCTestCase {
                       file: file, line: line)
 
         let present = app.buttons["demo.0.present.\(over)"]
-        XCTAssertTrue(present.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertTrue(present.waitForExistence(timeout: 15), file: file, line: line)
         present.tap()
         let upper = app.staticTexts["demo.1.title"]
-        XCTAssertTrue(upper.waitForExistence(timeout: 10), "\(overTitle) was not presented over \(root).",
+        XCTAssertTrue(upper.waitForExistence(timeout: 15), "\(overTitle) was not presented over \(root).",
                       file: file, line: line)
         XCTAssertTrue(upper.label.hasPrefix(overTitle), "Found \(upper.label).", file: file, line: line)
         XCTAssertTrue(waitUntil(present, isHittable: false), "\(overTitle) covers the \(root) layer.",

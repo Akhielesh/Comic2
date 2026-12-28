@@ -11,6 +11,7 @@
 #   - No undeclared required-reason API (file timestamps, disk space, active keyboards, App Group defaults) in app code.
 #   - No print, debugPrint, dump or NSLog in Kit/, Account/ or Workspace/ (logging goes through Platform/Log.swift).
 #   - Haptics only through Design/HapticVocabulary.swift.
+#   - UI tests look things up with `first`, not XCTest's slow `firstMatch`.
 #   - Every colour token in Design/DesignTokens.swift has its colour set.
 #   - No third-party packages (R8).
 # Usage: scripts/lint-swift.sh [--self-test]. Standard library Python 3 only; runs on Linux and macOS.
@@ -62,6 +63,7 @@ LOGGING = r"\b(?:print|debugPrint|dump|NSLog)\s*\("
 HAPTICS = (r"\bUI(?:Impact|Selection|Notification)?FeedbackGenerator\b|\bCHHapticEngine\b|\bsensoryFeedback\s*\(",
            "haptics go through dsHaptic(_:trigger:) in Design/HapticVocabulary.swift (R102)")
 HAPTICS_FILE = "Design/HapticVocabulary.swift"
+SLOW_LOOKUP = (r"\bfirstMatch\b", "use first (UITestSupport.swift): firstMatch takes about 30 s a question on a busy CI Mac")
 IMPORT = re.compile(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*import[ \t]+"
                     r"(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?([A-Za-z_]\w*)", re.M)
 
@@ -181,6 +183,12 @@ def lint(root):
     for path in sorted(tests.rglob("*.swift")) if tests.is_dir() else []:
         check_imports(path, strip_code(path.read_text(encoding="utf-8")), KIT_TEST_IMPORTS)
 
+    ui_tests = root / "ComicStudioUITests"
+    for path in sorted(ui_tests.rglob("*.swift")) if ui_tests.is_dir() else []:
+        text = strip_code(path.read_text(encoding="utf-8"))
+        for match in re.finditer(SLOW_LOOKUP[0], text):
+            report(path, line_of(text, match.start()), SLOW_LOOKUP[1])
+
     # R100: every token names a colour set that exists.
     tokens = app / "Design" / "DesignTokens.swift"
     if tokens.is_file():
@@ -254,6 +262,7 @@ BROKEN = [
     ({"ComicStudio/Reader/Fold.swift": "let g = UIImpactFeedbackGenerator(style: .light)\n"}, "haptics go through"),
     ({"ComicStudio/Reader/Fold.swift": "let v = Text(\"\").sensoryFeedback(.selection, trigger: 1)\n"},
      "haptics go through"),
+    ({"ComicStudioUITests/SlowTests.swift": "let b = app.buttons.firstMatch\n"}, "SlowTests.swift:1: use first"),
     ({"ComicStudio/Design/DesignTokens.swift": "let c = Color(\"Missing\")\n"}, "no colour set named Missing"),
     ({"ComicStudio.xcodeproj/project.pbxproj": "/* XCRemoteSwiftPackageReference */\n"}, "takes no Swift packages"),
     ({"Package.swift": "let package = Package(name: \"P\", dependencies: [.package(url: \"u\", exact: \"1.0.0\")])\n"},

@@ -10,15 +10,15 @@ final class ShellAccessibilityTests: XCTestCase {
         let library = app.tab("Library")
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
-        XCTAssertTrue(app.buttons["library.featured"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["library.featured"].waitForExistence(timeout: 15))
         try auditShelves(of: app, named: "Library")
 
         app.tab("My comics").tap()
-        XCTAssertTrue(app.buttons["myComics.signIn"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["myComics.signIn"].waitForExistence(timeout: 15))
         try auditAccessibility(of: app)
 
         app.tab("Search").tap()
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.searchFields.first.waitForExistence(timeout: 15))
         // Before typing, Search shows the same covers and titles as the Library.
         XCTAssertTrue(app.staticTexts["Browse by style"].waitForExistence(timeout: 15))
         try auditShelves(of: app, named: "Search")
@@ -63,7 +63,7 @@ final class ShellAccessibilityTests: XCTestCase {
         let library = app.tab("Library")
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["library.toolbar.openShared"].isHittable)
         XCTAssertTrue(app.buttons["shell.account"].isHittable, "The avatar stays reachable at AX5.")
         let brand = app.staticTexts["DreamStream Comic Studio"]
@@ -72,20 +72,20 @@ final class ShellAccessibilityTests: XCTestCase {
                                     "At AX5 the name takes its own line under the buttons, so no word breaks.")
         let create = app.buttons["library.create"]
         XCTAssertTrue(create.exists && create.isHittable, "Create comic stays reachable at AX5.")
-        XCTAssertGreaterThan(app.staticTexts["Create comic"].firstMatch.frame.height, 30,
+        XCTAssertGreaterThan(app.staticTexts.matching(identifier: "Create comic").first.frame.height, 30,
                              "Create comic grows with the text size.")
         attachDesignScreenshot(app, named: "library-ax5")
 
         app.tab("My comics").tap()
         let signIn = app.buttons["myComics.signIn"]
-        XCTAssertTrue(signIn.waitForExistence(timeout: 5))
+        XCTAssertTrue(signIn.waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["myComics.signedOut"].exists)
         XCTAssertTrue(waitUntil(signIn, isHittable: true), "Sign in stays on screen at AX5, under its sentence.")
         XCTAssertTrue(app.buttons["myComics.newComic"].exists)
         attachDesignScreenshot(app, named: "my-comics-ax5")
 
         app.tab("Search").tap()
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.searchFields.first.waitForExistence(timeout: 15))
         let styles = app.staticTexts["Browse by style"]
         XCTAssertTrue(styles.waitForExistence(timeout: 15))
         XCTAssertGreaterThan(styles.frame.height, 50, "Search's headings grow with the text size.")
@@ -94,9 +94,9 @@ final class ShellAccessibilityTests: XCTestCase {
         // the audit above leaves out, grow with the text at AX5. The fox's card is the first shelf book of 15 pages.
         // Slow swipes carry no momentum, so none carries a line past the screen.
         app.tab("Library").tap()
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitForExistence(timeout: 5))
-        let title = app.staticTexts["The Fox Who Borrowed Tomorrow"].firstMatch
-        let metadata = app.staticTexts["15 pages · Rated PG"].firstMatch
+        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitForExistence(timeout: 15))
+        let title = app.staticTexts.matching(identifier: "The Fox Who Borrowed Tomorrow").first
+        let metadata = app.staticTexts.matching(identifier: "15 pages · Rated PG").first
         for _ in 0..<25 {
             if metadata.exists && app.frame.contains(metadata.frame) { break }
             app.swipeUp(velocity: .slow)

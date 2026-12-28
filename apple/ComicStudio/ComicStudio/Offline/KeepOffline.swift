@@ -21,8 +21,9 @@ final class OfflineAsk {
 
         @MainActor var message: String {
             switch self {
-            case .question(_, let bytes):
+            case .question(let snapshot, let bytes):
                 return OfflineWords.questionDetail(bytes: bytes, isAccount: OfflineLibrary.shared.isAccount,
+                                                   lettersOnline: snapshot.lettersOnline,
                                                    device: OnDeviceWords.deviceName)
             case .notice(let notice): return notice.message(device: OnDeviceWords.deviceName)
             }

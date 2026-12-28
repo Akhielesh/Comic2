@@ -20,7 +20,7 @@ final class ReaderEndCardTests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 30))
         next.tap()
 
-        let end = app.descendants(matching: .any).matching(identifier: "reader.end").firstMatch
+        let end = app.descendants(matching: .any).matching(identifier: "reader.end").first
         XCTAssertTrue(end.waitForExistence(timeout: Self.wait))
         let story = app.buttons["reader.end.next"]
         XCTAssertTrue(story.waitForExistence(timeout: Self.wait))

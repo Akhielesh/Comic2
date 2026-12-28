@@ -78,10 +78,12 @@ struct DownloadsPage: View {
     }
 }
 
-/// One comic: its title, its size, and Remove (or Stop while it downloads).
+/// One comic: its title and its size, which open it, and Remove (or Stop while it downloads). For a comic that is on none
+/// of the Library's shelves without a connection, this row is the way in.
 private struct DownloadRow: View {
     let copy: OfflineCopy
     @Environment(OfflineAsk.self) private var ask
+    @Environment(PresentationStack.self) private var presentations
     @Environment(\.dynamicTypeSize) private var typeSize
     private var library: OfflineLibrary { .shared }
 
@@ -98,16 +100,16 @@ private struct DownloadRow: View {
             : AnyLayout(HStackLayout(spacing: 12))
         layout {
             VStack(alignment: .leading, spacing: 4) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(copy.title)
-                        .foregroundStyle(DSColor.ink)
-                    Text(OfflineWords.facts(of: copy, state: state))
-                        .font(.subheadline)
-                        .foregroundStyle(DSColor.muted)
-                        .monospacedDigit()
+                Group {
+                    if canRead {
+                        Button(action: read) { title }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens the reader.")
+                            .accessibilityInputLabels([copy.title, "Read"])
+                    } else {
+                        title.accessibilityElement(children: .combine)
+                    }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("downloads.comic." + copy.slug)
                 if case .downloading(let done, let total, _) = state {
                     ProgressView(value: Double(done), total: Double(max(1, total)))
@@ -145,6 +147,31 @@ private struct DownloadRow: View {
         .swipeActions(edge: .trailing) {
             Button("Remove", role: .destructive) { Task { await library.remove(copy.slug) } }
         }
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(copy.title)
+                .foregroundStyle(DSColor.ink)
+            Text(OfflineWords.facts(of: copy, state: state))
+                .font(.subheadline)
+                .foregroundStyle(DSColor.muted)
+                .monospacedDigit()
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    /// Without a connection there has to be a page here to read.
+    private var canRead: Bool { copy.keptPageCount > 0 || library.connection != .none }
+
+    private func read() {
+        guard let url = DreamStreamHosts.publicComicLink(copy.slug) else { return }
+        let store = LibraryStore.shared
+        if let comic = store.searchable.first(where: { $0.id == copy.slug }) { store.opened(comic) }
+        presentations.present(ReaderLayer(url: url))
     }
 
     private func end() {

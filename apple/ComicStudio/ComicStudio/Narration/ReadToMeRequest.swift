@@ -8,22 +8,29 @@ import SwiftUI
 final class ReadToMeRequest {
     static let shared = ReadToMeRequest()
 
-    private(set) var waiting: ReadAloudAsk?
+    private var waiting: ReadAloudAsk?
+    /// The window it was asked for in, by its screens: with two windows on an iPad, the voice starts where the tap was.
+    private var window: ObjectIdentifier?
 
-    func ask(for comic: String) {
+    func ask(for comic: String, in screens: PresentationStack) {
+        window = ObjectIdentifier(screens)
         waiting = ReadAloudAsk(comic: comic, now: Date())
     }
 
+    func isWaiting(for comic: String?, in screens: PresentationStack) -> Bool {
+        waiting != nil && waiting?.comic == comic && window == ObjectIdentifier(screens)
+    }
+
     /// The reader for `comic` answers the request, once. False when there is none for it, or it has lapsed.
-    func take(for comic: String) -> Bool {
-        guard let asked = waiting, asked.comic == comic else { return false }
+    func take(for comic: String, in screens: PresentationStack) -> Bool {
+        guard let asked = waiting, isWaiting(for: comic, in: screens) else { return false }
         waiting = nil
         return asked.isFor(comic, now: Date())
     }
 
     /// The comic was closed before it could be read.
-    func withdraw(for comic: String) {
-        if waiting?.comic == comic { waiting = nil }
+    func withdraw(for comic: String, in screens: PresentationStack) {
+        if isWaiting(for: comic, in: screens) { waiting = nil }
     }
 }
 
@@ -34,6 +41,22 @@ extension View {
     func readToMeOnRequest(_ context: ReadToMeContext, narrator: PublishedNarrator) -> some View {
         modifier(ReadToMeOnRequest(context: context, narrator: narrator))
     }
+
+    /// Closed before its pages came: opened again to read, the comic stays quiet.
+    func withdrawsReadToMe(for comic: String?) -> some View {
+        modifier(ReadToMeWithdrawal(comic: comic))
+    }
+}
+
+private struct ReadToMeWithdrawal: ViewModifier {
+    let comic: String?
+    @Environment(PresentationStack.self) private var screens
+
+    func body(content: Content) -> some View {
+        content.onDisappear {
+            if let comic { ReadToMeRequest.shared.withdraw(for: comic, in: screens) }
+        }
+    }
 }
 
 @MainActor
@@ -43,6 +66,7 @@ private struct ReadToMeOnRequest: ViewModifier {
 
     @State private var request = ReadToMeRequest.shared
     @Environment(\.publicationContent) private var source
+    @Environment(PresentationStack.self) private var screens
 
     private var comic: String? {
         PublishedComicLink(context.book.webURL(page: 0, language: context.language).absoluteString)?.slug
@@ -50,13 +74,12 @@ private struct ReadToMeOnRequest: ViewModifier {
 
     /// The request can be answered: these are its pages, nothing covers them and they have words.
     private var isDue: Bool {
-        guard let asked = request.waiting, context.isReading, context.hasWords else { return false }
-        return asked.comic == comic
+        context.isReading && context.hasWords && request.isWaiting(for: comic, in: screens)
     }
 
     func body(content: Content) -> some View {
         content.onChange(of: isDue, initial: true) { _, isDue in
-            guard isDue, let comic, request.take(for: comic) else { return }
+            guard isDue, let comic, request.take(for: comic, in: screens) else { return }
             if !narrator.queue.isActive {
                 narrator.start(context.reading, source: source)
             } else if !narrator.isPlaying {

@@ -1311,7 +1311,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Toggles |
-| VoiceOver | 1. **Download on Wi-Fi only** · on or off. 2. **Keep up to** · "1 GB". 3. Each comic: **Spice Market** · "42 MB" · —, action **Remove**. 4. **Remove all** · — · "Asks first." |
+| VoiceOver | 1. **Download on Wi-Fi only** · on or off. 2. **Keep up to** · "1 GB". 3. Each comic: **Spice Market** · "42 MB" · "Opens the reader.", then **Remove**. 4. **Remove all** · — · "Asks first." |
 | Rotors and actions | On a row: Remove (also swipe to delete) |
 | AX5 | Sizes move under titles |
 | Voice Control | "Wi-Fi only", "Keep up to", "Remove", "Remove all" |
@@ -1658,6 +1658,8 @@ VoiceOver still reads the transcript.
 - Checked whenever the comic is next opened online and on the next online return: a withdrawn or held publication, or a
   rating above the limit, removes the copy at once ("This comic is no longer available.").
 - Withheld pages are never stored.
+- A comic whose lettering only the web's layout draws is kept as its art and its words. The question before the download
+  and the line on its page say so, and each such page offers its transcript while there is no connection.
 - An author's "downloads off" setting: § 12, O9.
 
 ### 5.12 Screen standard: reader

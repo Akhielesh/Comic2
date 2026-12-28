@@ -23,7 +23,7 @@ final class OfflineReadingTests: XCTestCase {
         XCTAssertTrue(artwork(in: app).waitForExistence(timeout: 15))
         // Turned to the end, the page before it has long been written down.
         app.buttons["reader.nextPage"].tap()
-        let end = app.descendants(matching: .any).matching(identifier: "reader.end").firstMatch
+        let end = app.descendants(matching: .any).matching(identifier: "reader.end").first
         XCTAssertTrue(end.waitForExistence(timeout: 15))
         app.terminate()
 
@@ -49,6 +49,6 @@ final class OfflineReadingTests: XCTestCase {
 
     @MainActor
     private func artwork(in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: "Page 2 artwork").firstMatch
+        app.descendants(matching: .any).matching(identifier: "Page 2 artwork").first
     }
 }

@@ -37,7 +37,9 @@ public enum WayIn: String, Sendable, CaseIterable {
     public func destination(isSignedIn: Bool, openComic: String?, unfinished: LibraryComic?) -> Destination {
         switch self {
         case .continueReading:
-            if openComic != nil { return .stay }
+            // The Home Screen names the newest comic with a kept place. While another one shows its cover or its last
+            // page, that is not the comic on screen.
+            if let openComic, unfinished == nil || unfinished?.id == openComic { return .stay }
             return unfinished.map { .comic($0, aloud: false) } ?? .library
         case .readToMe:
             if let openComic { return .readOpenComicAloud(openComic) }

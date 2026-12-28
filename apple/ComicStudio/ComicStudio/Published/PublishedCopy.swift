@@ -40,7 +40,8 @@ enum PublishedCopy {
               // Read back, so what is kept is a book that opens, and only its own files belong to it.
               let copy = kept == data ? book : try? PublishedBook(data: kept, for: link) else { return nil }
         return OfflineSnapshot(slug: link.slug, title: book.preview.title, rating: book.preview.rating, data: kept,
-                               pictures: copy.pictures, recordings: copy.recordedLines)
+                               pictures: copy.pictures, recordings: copy.recordedLines,
+                               lettersOnline: copy.needsWebRenderer)
     }
 
     /// A withheld page keeps its place in the book and nothing else: no words, no recordings, no address. nil when the

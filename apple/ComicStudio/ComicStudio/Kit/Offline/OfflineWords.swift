@@ -13,10 +13,14 @@ public enum OfflineWords {
 
     public static func question(_ title: String) -> String { "Keep “\(title)” offline?" }
 
+    /// For a comic whose lettering only the web's layout draws: its art and its words are kept, the balloons are not.
+    static let lettering = "Its lettering needs a connection; the words are in the transcript."
+
     /// Under the question. Without a size from the server it says so; it never guesses. An account's copies also go when
     /// it signs out.
-    public static func questionDetail(bytes: Int?, isAccount: Bool, device: String) -> String {
+    public static func questionDetail(bytes: Int?, isAccount: Bool, lettersOnline: Bool, device: String) -> String {
         let stays = "It stays on this \(device) until you remove it\(isAccount ? " or sign out" : "")."
+            + (lettersOnline ? " " + lettering : "")
         guard let bytes else { return "Its size isn’t known until it has downloaded. " + stays }
         return "\(size(bytes)) to download. " + stays
     }
@@ -54,6 +58,11 @@ public enum OfflineWords {
         }
     }
 
+    /// The line on the comic's page once it is kept.
+    public static func kept(_ copy: OfflineCopy) -> String {
+        "Kept offline, " + size(copy.bytes) + (copy.lettersOnline ? ". " + lettering : "")
+    }
+
     /// The state next to the control on the comic's page; nil where the control says it all.
     public static func state(_ state: OfflineState, bytes: Int) -> String? {
         switch state {
@@ -69,8 +78,10 @@ public enum OfflineWords {
     /// The one line on a comic's page while there is no connection; nil when all of it is here.
     public static func offlineLine(_ copy: OfflineCopy?, device: String) -> String? {
         guard let copy, copy.keptPageCount > 0 else { return "This comic isn’t saved for offline reading." }
-        guard copy.keptPageCount < copy.pageCount else { return nil }
-        return "\(copy.keptPageCount) of \(LibraryComic.pageCount(copy.pageCount)) saved on this \(device)."
+        let lettering = copy.lettersOnline ? lettering : nil
+        guard copy.keptPageCount < copy.pageCount else { return lettering }
+        let saved = "\(copy.keptPageCount) of \(LibraryComic.pageCount(copy.pageCount)) saved on this \(device)."
+        return [saved, lettering].compactMap { $0 }.joined(separator: " ")
     }
 
     public static func percent(_ done: Int, of total: Int) -> Int {

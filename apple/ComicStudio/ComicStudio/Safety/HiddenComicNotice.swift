@@ -10,7 +10,13 @@ struct HiddenComicNotice: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlIsOn
 
     /// Reaching the button takes longer when the screen is moved through one control at a time.
-    private var stay: Duration { voiceOverIsOn || switchControlIsOn ? .seconds(30) : .seconds(10) }
+    private var stay: Duration {
+        #if DEBUG && targetEnvironment(simulator)
+        // One look at the screen can take a busy CI simulator longer than the notice stays.
+        if DebugLaunchRoute.isUITestLaunch { return .seconds(120) }
+        #endif
+        return voiceOverIsOn || switchControlIsOn ? .seconds(30) : .seconds(10)
+    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {

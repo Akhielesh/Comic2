@@ -28,8 +28,11 @@ final class WayInTests: XCTestCase {
     func testContinueReadingOpensTheNewestPlaceOrTheLibrary() {
         XCTAssertEqual(destination(.continueReading, unfinished: unfinished), .comic(unfinished, aloud: false))
         XCTAssertEqual(destination(.continueReading), .library)
-        XCTAssertEqual(destination(.continueReading, open: open, unfinished: unfinished), .stay,
+        XCTAssertEqual(destination(.continueReading, open: unfinished.id, unfinished: unfinished), .stay,
                        "the comic being read stays")
+        XCTAssertEqual(destination(.continueReading, open: open), .stay)
+        XCTAssertEqual(destination(.continueReading, open: open, unfinished: unfinished),
+                       .comic(unfinished, aloud: false), "the comic the Home Screen names opens")
     }
 
     func testReadToMeReadsTheComicBeingRead() {

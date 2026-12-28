@@ -23,6 +23,7 @@ struct ReaderScreen: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.readerLinkChanged) private var linkChanged
+    @Environment(\.readerDoneChanged) private var doneChanged
     @Environment(PresentationStack.self) private var presentations
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
@@ -111,6 +112,20 @@ struct ReaderScreen: View {
         .onChange(of: OfflineLibrary.shared.withdrawal) { _, gone in
             // The answer came after the copy had been opened.
             if let gone, let link = lookup?.link, gone.slug == link.slug { fail(.inactive, link: link) }
+        }
+        .onChange(of: OfflineLibrary.shared.renewal) { _, renewed in
+            // So did this one: the comic shows other pages now, and one may have been taken out.
+            if case .ready = phase, let renewed, renewed.slug == lookup?.link.slug { retryRefresh() }
+        }
+        .onChange(of: isDone, initial: true) { _, isDone in doneChanged?(isDone) }
+    }
+
+    /// Nothing is left to read here: the End card shows, or the comic will not open.
+    private var isDone: Bool {
+        switch phase {
+        case .ready: return isAtEnd
+        case .failed(let problem): return problem == .inactive || problem == .denied
+        case .form, .loading: return false
         }
     }
 
@@ -536,12 +551,23 @@ private struct ReaderLinkChangedKey: EnvironmentKey {
     static var defaultValue: (@MainActor (URL) -> Void)? { nil }
 }
 
+private struct ReaderDoneChangedKey: EnvironmentKey {
+    static var defaultValue: (@MainActor (Bool) -> Void)? { nil }
+}
+
 extension EnvironmentValues {
     /// Called with the comic's link in the edition on screen when the reader opens one, changes the edition, or goes on
     /// to the next story, so that whoever brings the reader back after a relaunch brings back that comic.
     var readerLinkChanged: (@MainActor (URL) -> Void)? {
         get { self[ReaderLinkChangedKey.self] }
         set { self[ReaderLinkChangedKey.self] = newValue }
+    }
+
+    /// Called with true when the reader has nothing left to read, on its End card or with a comic that will not open,
+    /// and with false once it has, so that Continue reading and Read to me go to another comic meanwhile.
+    var readerDoneChanged: (@MainActor (Bool) -> Void)? {
+        get { self[ReaderDoneChangedKey.self] }
+        set { self[ReaderDoneChangedKey.self] = newValue }
     }
 }
 

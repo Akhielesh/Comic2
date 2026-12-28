@@ -129,6 +129,9 @@ private struct ReaderPageView: View {
         }
     }
 
+    /// The original layout is a web page, so without a connection the words are the transcript's.
+    private var isOffline: Bool { OfflineLibrary.shared.connection == .none }
+
     /// A page whose lettering or motion only the web's layout can draw: its art, and the way to the original.
     private var composed: some View {
         VStack(spacing: 14) {
@@ -138,10 +141,17 @@ private struct ReaderPageView: View {
                                             height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
                               lastNumber: lastNumber, actions: actions)
             }
-            Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-            Text("This page’s lettering shows in its original layout.")
+            Group {
+                if isOffline {
+                    Button("Show transcript", systemImage: "text.alignleft") { actions.showTranscript() }
+                } else {
+                    Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            Text(isOffline ? "This page’s lettering needs a connection. Its words are in the transcript."
+                 : "This page’s lettering shows in its original layout.")
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

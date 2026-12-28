@@ -12,7 +12,7 @@ final class ReaderEditionTests: XCTestCase {
                                publication: try bilingualStoryFixture())
         assertReaderTitle("मसाले की दौड़", in: app)
         XCTAssertTrue(app.buttons["Page 2"].exists)
-        let artwork = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").firstMatch
+        let artwork = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").first
         XCTAssertTrue(artwork.waitForExistence(timeout: 15))
         let previous = app.buttons["reader.previousPage"]
         let next = app.buttons["reader.nextPage"]
@@ -44,7 +44,7 @@ final class ReaderEditionTests: XCTestCase {
             XCTFail("The Transcript control is missing. Accessibility tree:\n" + app.debugDescription)
             return
         }
-        let text = app.descendants(matching: .any).matching(identifier: "reader.transcriptText").firstMatch
+        let text = app.descendants(matching: .any).matching(identifier: "reader.transcriptText").first
         transcript.tap()
         XCTAssertTrue(text.waitForExistence(timeout: 15))
         let passage = text.label + " " + (text.value as? String ?? "")
