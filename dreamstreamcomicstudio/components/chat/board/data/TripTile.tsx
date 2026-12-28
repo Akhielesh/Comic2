@@ -86,7 +86,7 @@ const TripSettings: React.FC<{ t: Trip }> = ({ t }) => (
 
 const copyRef = (ref: string) => {
   const code = ref.split(',')[0].trim();
-  void navigator.clipboard?.writeText(code).then(() => toast({ title: `Copied ${code}`, duration: 2500 })).catch(() => toast({ title: `The code is ${code}`, tone: 'warning' }));
+  void navigator.clipboard?.writeText(code).then(() => toast({ title: `Copied ${code}`, duration: 2500 })).catch(() => toast({ title: `The code is ${code}`, tone: 'warn' }));
 };
 
 // ------------------------------------------------------------------- rows ------

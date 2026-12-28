@@ -83,7 +83,7 @@ const useConnectGmail = (onDone: () => void) => {
     const answer = (e: MessageEvent) => {
       if (!popup.current || e.source !== popup.current || (e.data as { type?: unknown } | null)?.type !== 'connector-oauth-result') return;
       popup.current.close();
-      if ((e.data as { error?: unknown }).error) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'warning' });
+      if ((e.data as { error?: unknown }).error) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'warn' });
       finish();
     };
     // The window was closed without an answer.
@@ -104,7 +104,7 @@ const useConnectGmail = (onDone: () => void) => {
       popup.current?.close();
       popup.current = null;
       setBusy(false);
-      toast({ title: 'Gmail could not be reached', message: 'Try again in a moment.', tone: 'danger' });
+      toast({ title: 'Gmail could not be reached', message: 'Try again in a moment.', tone: 'error' });
     });
   };
   return { busy, start };

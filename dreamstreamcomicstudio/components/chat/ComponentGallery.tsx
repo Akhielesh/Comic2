@@ -1803,6 +1803,8 @@ const PoseShowcase = React.lazy(() => import('../comicstudio/layout/direct/PoseG
 const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
 // fn-coach: the first-comic coach (trail line, one-time tips) and the Studio guide inside the comic.
 const GuideShowcase = React.lazy(() => import('../comicstudio/guide/GuideGallery'));
+/** Tiles that hold the person's own data: every view and size with sample rows, and the add sheet. */
+const BoardTilesShowcase = React.lazy(() => import('./board/BoardGallery'));
 
 /**
  * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
@@ -2152,6 +2154,7 @@ export const ComponentGallery: React.FC = () => {
           </section>
         );
       })}
+      <WhenNear label="Show board tiles"><React.Suspense fallback={null}><BoardTilesShowcase /></React.Suspense></WhenNear>
       <ComicStudioGallerySection />
     </div>
   );

@@ -69,7 +69,7 @@ const DeadlineRow: React.FC<{ s: Study; d: Deadline }> = ({ s, d }) => {
   return (
     <li className="flex min-w-0 items-center gap-1.5">
       <Tick on={d.done} label={`${d.title} is done`} onChange={(on) => setDone(s, d, on)} className="-ml-1.5" />
-      <EditableRow label={`${d.title}, due ${dayWords(d.due, s.today)}. Edit`} className="flex min-h-7 items-baseline gap-2 text-[13px] leading-5" form={(close) => <DeadlineForm s={s} d={d} close={close} />}>
+      <EditableRow label={`${d.title}, due ${dayWords(d.due, s.today)}. Edit`} className="flex min-h-7 items-center gap-2 text-[13px] leading-5" form={(close) => <DeadlineForm s={s} d={d} close={close} />}>
         <span className={cn(CLIP_TEXT, d.done ? cn(MUTED, 'line-through') : INK)}>{d.title}</span>
         <Quiet className="min-w-0 truncate">{[courseName(s.data, d.courseId), d.weight && `${d.weight}%`].filter(Boolean).join(' \u00b7 ')}</Quiet>
         <span className={cn('ml-auto shrink-0 text-[12px]', late || soon ? cn(INK, 'font-medium') : MUTED)}>{late ? `Late, ${relativeDay(d.due, s.today)}` : relativeDay(d.due, s.today)}{d.time && soon && !late ? `, ${clock(d.time)}` : ''}</span>

@@ -38,7 +38,7 @@ const Today: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
           {views.map((v) => (
             <li key={v.habit.id} className="flex min-w-0 items-center gap-1.5">
               <Tick on={v.today} label={v.habit.name} onChange={(on) => setTick(h, v.habit, h.today, on)} className="-ml-1.5" />
-              <EditableRow label={`${v.habit.name}, ${weekLine(v)}. Edit`} className="flex min-h-7 items-baseline gap-2 text-[13px] leading-5" form={(close) => <HabitForm h={h} habit={v.habit} close={close} />}><span className={cn(INK, CLIP_TEXT)}>{v.habit.name}</span><Quiet className="ml-auto shrink-0">{weekLine(v)}</Quiet></EditableRow>
+              <EditableRow label={`${v.habit.name}, ${weekLine(v)}. Edit`} className="flex min-h-7 items-center gap-2 text-[13px] leading-5" form={(close) => <HabitForm h={h} habit={v.habit} close={close} />}><span className={cn(INK, CLIP_TEXT)}>{v.habit.name}</span><Quiet className="ml-auto shrink-0">{weekLine(v)}</Quiet></EditableRow>
             </li>
           ))}
         </ul>
@@ -56,6 +56,7 @@ const Streaks: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
       <HeadWithAdd title="Last two weeks" add={isTall(h.size) ? undefined : habitAdd(h)} />
       <TileScroll className={isTall(h.size) ? '' : 'pb-1.5'}>
         <ul className={cn('m-0 flex list-none flex-col p-0', isTall(h.size) ? 'gap-3' : 'gap-1.5')}>
+          {isTall(h.size) && <li aria-hidden="true" className="-mb-2 grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1">{views[0].last14.map((x) => <span key={x.day} className={cn('text-center text-[11px] leading-3', x.day === h.today ? INK : MUTED)}>{weekdayName(x.day, 'narrow')}</span>)}</li>}
           {views.slice(0, isTall(h.size) ? undefined : 3).map((v) => (
             <li key={v.habit.id} className={cn('flex min-w-0 gap-x-3 gap-y-1', isTall(h.size) ? 'flex-col' : 'items-center')}>
               <span className={cn('flex min-w-0 items-baseline gap-2 text-[13px] leading-5', !isTall(h.size) && 'w-32 shrink-0')}><span className={cn(INK, 'truncate')}>{v.habit.name}</span>{isTall(h.size) && <Quiet className="ml-auto shrink-0">{v.streakWeeks ? `${v.streakWeeks} ${v.streakWeeks === 1 ? 'week' : 'weeks'} on track` : weekLine(v)}</Quiet>}</span>

@@ -22,7 +22,7 @@ let held: { key: string; prices: Prices } | null = null;
 /** Only the symbols go out: not how many, not what was paid. */
 const readPrices = async (symbols: readonly string[]): Promise<Prices> => {
   const res = await refreshArtifact('build_portfolio', { holdings: symbols.map((symbol) => ({ symbol })) });
-  const list = (res.artifacts.find((a) => a.kind === 'portfolio')?.data as PortfolioArtifact | undefined)?.positions ?? [];
+  const list = (res.artifacts.find((a) => a.type === 'portfolio')?.data as PortfolioArtifact | undefined)?.positions ?? [];
   const quotes: Record<string, Quote> = {};
   for (const p of list) if (Number.isFinite(p.price)) quotes[p.symbol.toUpperCase()] = { price: p.price, currency: p.currency, changePct: p.changePercent, name: p.name };
   return { quotes, at: Date.now(), failed: !list.length };

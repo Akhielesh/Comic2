@@ -62,7 +62,7 @@ const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId 
   const title = note?.text.split('\n').find((l) => l.trim())?.trim().slice(0, 60);
   return (
     <TileCard label="Note" unsaved={p.unsaved}>
-      <TileHead title={p.size === 's' ? 'Note' : (title && notes.length > 1 ? title : 'Note')} meta={notes.length > 1 && p.size !== 's' ? `${at + 1} of ${notes.length}` : undefined}>
+      <TileHead title="Note" meta={notes.length > 1 && p.size !== 's' ? `${at + 1} of ${notes.length}` : undefined}>
         {notes.length > 1 && <><IconButton size="sm" label="Earlier note" disabled={at <= 0} onClick={() => show(at - 1)}><ChevronLeft /></IconButton><IconButton size="sm" label="Later note" disabled={at >= notes.length - 1} onClick={() => show(at + 1)}><ChevronRight /></IconButton></>}
         {p.size !== 's' && note && <IconButton size="sm" label="Remove this note" onClick={drop}><Trash2 /></IconButton>}
         {note?.text.trim() && <IconButton size="sm" label="New note" onClick={add}><Plus /></IconButton>}
@@ -87,7 +87,7 @@ const itemAdd = (p: PersonalData<'pad'>): AddSpec => ({
 const ItemRow: React.FC<{ p: Pad; i: CheckItem }> = ({ p, i }) => (
   <li className="flex min-w-0 items-center gap-1.5">
     <Tick on={i.done} label={i.text} onChange={(done) => p.edit((d) => ({ ...d, checklist: d.checklist.map((x) => (x.id === i.id ? { ...x, done } : x)) }), `${done ? 'Finished' : 'Reopened'} ${i.text}`)} className="-ml-1.5" />
-    <EditableRow label={`${i.text}${i.due ? `, ${dayWords(i.due, p.today)}` : ''}. Edit`} className="flex min-h-7 items-baseline gap-2 text-[13px] leading-5" form={(close) => (
+    <EditableRow label={`${i.text}${i.due ? `, ${dayWords(i.due, p.today)}` : ''}. Edit`} className="flex min-h-7 items-center gap-2 text-[13px] leading-5" form={(close) => (
       <RowForm onDone={close} fields={[{ key: 'text', label: 'What' }, { key: 'due', label: 'When', type: 'date', optional: true }]} values={{ text: i.text, due: i.due ?? '' }}
         onSave={(v) => p.edit((d) => ({ ...d, checklist: d.checklist.map((x) => (x.id === i.id ? { ...x, text: v.text.trim(), due: v.due || undefined } : x)) }), `Changed ${i.text}`)}
         onRemove={() => p.edit((d) => ({ ...d, checklist: d.checklist.filter((x) => x.id !== i.id) }), `Removed ${i.text}`, { say: `Removed ${i.text}` })} />
@@ -136,16 +136,19 @@ const Countdowns: React.FC<{ p: Pad }> = ({ p }) => {
   if (p.size === 's') {
     return (
       <TileCard label={first.title} unsaved={p.unsaved}>
-        <EditableRow label={`${first.title}, ${when}. Edit`} className="flex h-full min-w-0 flex-col justify-between p-3.5" form={(close) => <CountForm p={p} c={first} close={close} />}>
-          <Quiet className="block truncate">{first.title}</Quiet>
-          <span className="block min-w-0"><Figure className="text-3xl leading-9">{left.big}</Figure>{left.unit && <Quiet className="pl-1.5">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<Quiet className="block truncate">{when}</Quiet></span>
-        </EditableRow>
+        <div className="flex min-h-0 flex-1 flex-col p-3.5">
+          <EditableRow label={`${first.title}, ${when}. Edit`} className="flex h-full min-w-0 flex-col justify-between" form={(close) => <CountForm p={p} c={first} close={close} />}>
+            <Quiet className="block truncate">{first.title}</Quiet>
+            <span className="block min-w-0"><Figure className="text-3xl leading-9">{left.big}</Figure>{left.unit && <Quiet className="pl-1.5">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<Quiet className="block truncate">{when}</Quiet></span>
+          </EditableRow>
+        </div>
       </TileCard>
     );
   }
   return (
     <TileCard label="Countdowns" unsaved={p.unsaved}>
       <HeadWithAdd title="Counting down" add={isTall(p.size) ? undefined : countAdd(p)} />
+      {isTall(p.size) && <div className="min-w-0 shrink-0 px-3.5 pb-2"><Figure className="text-4xl leading-[2.75rem]">{left.big}</Figure>{left.unit && <Quiet className="pl-2 text-sm">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<Quiet className="block truncate">{`${first.title}, ${when}`}</Quiet></div>}
       <TileScroll className={isTall(p.size) ? '' : 'pb-1.5'}>
         <ul className="m-0 list-none p-0">
           {(isTall(p.size) ? list : list.slice(0, 3)).map((c) => {

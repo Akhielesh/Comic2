@@ -55,7 +55,7 @@ export const rankMail = <M extends RankableMail>(mails: readonly M[], o: { now: 
     if (CODE.test(text) && age > 1) continue; // an old sign-in code is noise
     const why: [number, string][] = [];
     if (SAFETY.test(text)) why.push([46, 'Account security']);
-    if (TRAVEL.test(text)) why.push([44, 'A change to your travel']);
+    if (TRAVEL.test(text)) why.push([44, 'About your travel']);
     if (MONEY.test(text) && !BULK.test(text)) why.push([38, 'A bill or a payment']);
     if (TIMED.test(text) && !BULK.test(text)) why.push([36, 'Has a deadline']);
     if (person && (ASKS.test(text) || /\?/.test(mail.subject ?? '') || /\?\s*$/.test(mail.snippet ?? ''))) why.push([34, 'Asks you something']);
