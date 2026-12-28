@@ -184,4 +184,16 @@ describe('LightboxDialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(look));
   });
+
+  it('keeps its Escape to itself, so what it was opened from stays open', async () => {
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    render(<Opener />);
+    fireEvent.click(screen.getByRole('button', { name: 'Look' }));
+    await waitFor(() => expect(document.activeElement).toBe(root()));
+    fireEvent.keyDown(root(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    window.removeEventListener('keydown', behind);
+    expect(behind).not.toHaveBeenCalled();
+  });
 });

@@ -623,6 +623,10 @@ export function LightboxDialog({ open, onOpenChange, returnFocus, className, ...
           'medium:h-[calc(var(--app-h,100dvh)-3rem)] medium:rounded-[var(--ds-radius-panel)] medium:border medium:p-0',
           className
         )}
+        onKeyDown={(e) => {
+          // Escape closes the viewer only, not also the expanded card or panel it was opened from.
+          if (e.key === 'Escape') e.nativeEvent.stopPropagation();
+        }}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           opener.current = document.activeElement as HTMLElement | null;
