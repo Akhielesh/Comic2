@@ -1,0 +1,133 @@
+import SwiftUI
+import UIKit
+
+/// The reader's own choices on this device (§ 4.6.7), kept in the app's defaults.
+enum ReaderPreferenceKey {
+    /// A `PageTurnStyle`; empty until the reader picks one, so the creator's style shows until then.
+    static let pageTurn = "ComicStudio.reader.pageTurn"
+    static let room = "ComicStudio.reader.room"
+    static let keepsScreenOn = "ComicStudio.reader.keepsScreenOn"
+}
+
+/// The light around the page.
+enum ReaderRoom: String, CaseIterable, Identifiable {
+    case system, night, day
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .system: return "Follow appearance"
+        case .night: return "Night"
+        case .day: return "Day"
+        }
+    }
+
+    func colorScheme(following system: ColorScheme) -> ColorScheme {
+        switch self {
+        case .system: return system
+        case .night: return .dark
+        case .day: return .light
+        }
+    }
+}
+
+/// The reader's paper and ink in its room (K8). `DSColor.ink` resolves for the room because the reader sets the colour
+/// scheme with it.
+struct ReaderPalette {
+    let paper: Color
+    let ink: Color
+    let surround: UIColor
+
+    /// The reader's controls are ink, like the rest of the app.
+    var accent: Color { ink }
+
+    @MainActor
+    init(colorScheme: ColorScheme) {
+        let isNight = colorScheme == .dark
+        paper = isNight ? DSColor.readerNight : DSColor.readerPaper
+        ink = isNight ? DSColor.ink : DSColor.readerInk
+        surround = isNight ? .dsReaderNight : .dsReaderPaper
+    }
+}
+
+/// What the reader shows of a publication beyond its pages: the name of whoever made it, when it is shown publicly,
+/// and the page turn they chose.
+struct ReaderBookFacts {
+    let creator: String?
+    let creatorTurn: PageTurnStyle?
+
+    init(_ book: PublishedBook, slug: String) {
+        creator = slug.hasPrefix("DSOriginal") ? "DreamStream Studio Originals" : nil
+        creatorTurn = nil
+    }
+}
+
+extension PublishedBookPage {
+    /// The page's name in the reader's English chrome: "Cover" for page 0, else "Page n".
+    var readerLabel: String {
+        number == 0 ? "Cover" : "Page \(number)"
+    }
+}
+
+extension View {
+    /// Keeps the screen on while `isOn`, and hands it back to the system when the view goes.
+    func readerKeepsScreenOn(_ isOn: Bool) -> some View {
+        onChange(of: isOn, initial: true) { _, isOn in UIApplication.shared.isIdleTimerDisabled = isOn }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+}
+
+/// The window's own safe area (the camera housing and the home indicator), without the bars the reader puts over the
+/// page. The page is laid out inside it, so it stays still when the bars come and go.
+struct WindowInsetsReader: UIViewRepresentable {
+    @Binding var insets: EdgeInsets
+
+    func makeUIView(context: Context) -> WindowInsetsView {
+        WindowInsetsView()
+    }
+
+    func updateUIView(_ view: WindowInsetsView, context: Context) {
+        let insets = $insets
+        view.onChange = { new in
+            if insets.wrappedValue != new { insets.wrappedValue = new }
+        }
+    }
+}
+
+final class WindowInsetsView: UIView {
+    var onChange: ((EdgeInsets) -> Void)?
+    private var measuredSize = CGSize.zero
+    private var measured = UIEdgeInsets.zero
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        measure()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        measure()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        measure()
+    }
+
+    private func measure() {
+        guard let window else { return }
+        var insets = window.safeAreaInsets
+        if window.bounds.size == measuredSize, insets.left == measured.left, insets.right == measured.right {
+            // Hiding the status bar shrinks the top inset on an iPhone with a Home button; the page stays put.
+            insets.top = max(insets.top, measured.top)
+            insets.bottom = max(insets.bottom, measured.bottom)
+        }
+        guard insets != measured || window.bounds.size != measuredSize else { return }
+        measuredSize = window.bounds.size
+        measured = insets
+        let edges = EdgeInsets(top: insets.top, leading: insets.left, bottom: insets.bottom, trailing: insets.right)
+        // Measured during layout, when SwiftUI's state may not change.
+        DispatchQueue.main.async { [weak self] in self?.onChange?(edges) }
+    }
+}

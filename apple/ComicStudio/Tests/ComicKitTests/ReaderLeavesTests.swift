@@ -1,0 +1,93 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import XCTest
+@testable import ComicKit
+
+/// The book as leaves, with the End card last (§ 5.5, § 5.7), and the pages kept ready around the one shown (§ 5.4).
+final class ReaderLeavesTests: XCTestCase {
+    func testSinglePagesThenTheEndCard() {
+        let book = ReaderLeaves(pageCount: 3, usesSpreads: false)
+        XCTAssertEqual(book.leaves, [.pages(0..<1), .pages(1..<2), .pages(2..<3), .end])
+        XCTAssertEqual(ReaderLeaves(pageCount: 0, usesSpreads: false).leaves, [])
+    }
+
+    func testSpreadsKeepTheCoverAndAnUnpairedLastPageAlone() {
+        let book = ReaderLeaves(pageCount: 6, usesSpreads: true)
+        XCTAssertEqual(book.leaves, [.pages(0..<1), .pages(1..<3), .pages(3..<5), .pages(5..<6), .end])
+        XCTAssertEqual(book.index(of: ReaderPosition(page: 4)), 2)
+    }
+
+    func testTurningReachesTheEndCardAndComesBackToTheLastPage() {
+        let book = ReaderLeaves(pageCount: 2, usesSpreads: false)
+        let last = ReaderPosition(page: 1)
+        let end = book.turning(forward: true, from: last)
+        XCTAssertEqual(end, ReaderPosition(page: 1, isAtEnd: true))
+        XCTAssertNil(book.turning(forward: true, from: ReaderPosition(page: 1, isAtEnd: true)))
+        XCTAssertEqual(book.turning(forward: false, from: ReaderPosition(page: 1, isAtEnd: true)), last)
+        XCTAssertNil(book.turning(forward: false, from: ReaderPosition(page: 0)))
+    }
+
+    func testOpeningASpreadKeepsTheExactPage() {
+        let spreads = ReaderLeaves(pageCount: 5, usesSpreads: true)
+        let page = ReaderPosition(page: 2)
+        let index = spreads.index(of: page)
+        XCTAssertEqual(spreads.pages(at: index), 1..<3)
+        XCTAssertEqual(spreads.position(at: index, from: page), page)
+        XCTAssertEqual(ReaderLeaves(pageCount: 5, usesSpreads: false).index(of: page), 2)
+        XCTAssertEqual(spreads.turning(forward: true, from: page), ReaderPosition(page: 3))
+        XCTAssertNil(spreads.position(at: 9, from: page))
+    }
+
+    func testTheNextAndPreviousPagesAreAlwaysKeptReady() {
+        let book = ReaderLeaves(pageCount: 6, usesSpreads: false)
+        let home = PagePrefetchWindow(leaves: book, current: 2, connection: .unmetered)
+        XCTAssertEqual(home.decoded, [2, 3, 1, 4], "one behind and two ahead, nearest need first")
+        XCTAssertEqual(home.mayFetch, [1, 2, 3, 4])
+        let back = PagePrefetchWindow(leaves: book, current: 2, connection: .unmetered, movingForward: false)
+        XCTAssertEqual(back.decoded, [2, 1, 3, 0])
+        for connection in [ReadingConnection.cellular, .lowData, .offline] {
+            let window = PagePrefetchWindow(leaves: book, current: 2, connection: connection)
+            XCTAssertEqual(window.decoded, [2, 3, 1])
+        }
+        XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 2, connection: .lowData).mayFetch, [2, 3])
+    }
+
+    func testTheWindowStopsAtBothEndsAndHoldsWholeSpreads() {
+        let book = ReaderLeaves(pageCount: 6, usesSpreads: true)
+        XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 0, connection: .cellular).decoded, [0, 1, 2])
+        XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 2, connection: .cellular).decoded, [3, 4, 5, 1, 2])
+        XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 4, connection: .unmetered).decoded, [5],
+                       "the End card keeps the last page ready for a turn back")
+    }
+
+    func testASpreadShowsOnlyWhereBothPagesStayLarge() {
+        func prefers(_ width: Double, _ height: Double, _ aspect: Double = 2.0 / 3) -> Bool {
+            SpreadReadability.prefersSpread(width: width, height: height, pageAspect: aspect, minimumPageWidth: 244)
+        }
+        XCTAssertFalse(prefers(390, 763), "an iPhone in portrait")
+        XCTAssertTrue(prefers(750, 381), "an iPhone in landscape fits two pages at the height of one")
+        XCTAssertFalse(prefers(820, 1_136), "a portrait iPad shows one large page")
+        XCTAssertTrue(prefers(1_180, 776), "a landscape iPad")
+        XCTAssertFalse(prefers(1_180, 776, 4.0 / 3), "wide pages stay alone")
+        XCTAssertFalse(prefers(0, 0))
+    }
+
+    func testAPageScrollsOnlyWhenItMust() {
+        XCTAssertEqual(PageFit(hasWordsBelow: false, pageAspect: 2.0 / 3), .whole)
+        XCTAssertEqual(PageFit(hasWordsBelow: true, pageAspect: 2.0 / 3), .width)
+        XCTAssertEqual(PageFit(hasWordsBelow: false, pageAspect: 0.2), .width)
+        XCTAssertEqual(PageFit(hasWordsBelow: false, pageAspect: 0), .whole)
+    }
+
+    func testAMissingConnectionIsToldApartFromABrokenPage() {
+        XCTAssertEqual(PageLoadProblem(URLError(.notConnectedToInternet)), .offline)
+        XCTAssertEqual(PageLoadProblem(URLError(.networkConnectionLost)), .offline)
+        XCTAssertEqual(PageLoadProblem(URLError(.cannotDecodeContentData)), .failed)
+        XCTAssertEqual(PageLoadProblem(CocoaError(.fileReadCorruptFile)), .failed)
+        XCTAssertTrue(PageLoadProblem.isCancellation(CancellationError()))
+        XCTAssertTrue(PageLoadProblem.isCancellation(URLError(.cancelled)))
+        XCTAssertFalse(PageLoadProblem.isCancellation(URLError(.timedOut)))
+    }
+}

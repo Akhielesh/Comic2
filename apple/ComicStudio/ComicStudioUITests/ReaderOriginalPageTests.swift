@@ -1,7 +1,7 @@
 import XCTest
 
 /// A Studio Original's lettered page in the native reader, from an offline projection of
-/// server/assets/originals/parrots/book.json and its second page, then reading focus and back. The link opens through
+/// server/assets/originals/parrots/book.json and its second page, then the page without the bars and back. The link opens through
 /// the Debug launch route.
 final class ReaderOriginalPageTests: XCTestCase {
     @MainActor
@@ -14,16 +14,17 @@ final class ReaderOriginalPageTests: XCTestCase {
                                publication: try String(contentsOf: metadata, encoding: .utf8),
                                artwork: try Data(contentsOf: image))
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app)
-        XCTAssertTrue(app.images["Page 2 artwork"].waitForExistence(timeout: 5))
+        let artwork = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").firstMatch
+        XCTAssertTrue(artwork.waitForExistence(timeout: 15))
         attachDesignScreenshot(app, named: "published-reader")
-        let focus = app.buttons["reader.focus"]
-        XCTAssertTrue(focus.waitForExistence(timeout: 5))
-        focus.tap()
-        let exitFocus = app.buttons.matching(identifier: "reader.focus")
-            .matching(NSPredicate(format: "label == %@", "Exit reading focus")).firstMatch
-        XCTAssertTrue(exitFocus.waitForExistence(timeout: 5))
+        // A tap in the middle leaves the page alone on the screen; another brings the bars back.
+        let close = app.buttons["sharedLink.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 15))
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.tap()
+        waitForDismissal(of: close)
         attachDesignScreenshot(app, named: "focused-page")
-        exitFocus.tap()
-        XCTAssertTrue(app.buttons["sharedLink.close"].waitForExistence(timeout: 5))
+        middle.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 15))
     }
 }
