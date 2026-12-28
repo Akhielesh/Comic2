@@ -106,7 +106,7 @@ export const EXAMPLE_PROMPT: Record<string, string> = {
   directions: 'Directions from the Lincoln Memorial to the Georgetown waterfront',
   places_results: 'Find a good restaurant near me',
   news_results: 'What is the latest AI news?',
-  itinerary: 'Plan 3 days in Tokyo',
+  itinerary: 'Plan a weekend in Tokyo',
   live_board: 'Keep a live board for my Lisbon trip',
   trip_budget: 'Track a $3,000 budget for my Japan trip',
   packing_list: 'Packing list for 7 days in Japan',

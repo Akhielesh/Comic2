@@ -26,8 +26,14 @@ class FakeObserver {
 const [near, far] = ['400px 0px', '2000px 0px'].map((margin) => () => observers.find((o) => o.options.rootMargin === margin)!);
 
 const mounts = vi.fn();
+/** Set to make every widget cost this many ms to mount. */
+let cost = 0;
 const Card: React.FC<{ name: string }> = ({ name }) => {
-  React.useEffect(() => { mounts(name); }, [name]);
+  React.useLayoutEffect(() => {
+    mounts(name);
+    const until = performance.now() + cost;
+    while (performance.now() < until);
+  }, [name]);
   return <button type="button">{`Inside ${name}`}</button>;
 };
 const demo = (type: string, over: Partial<GalleryDemo> = {}): GalleryDemo => ({ title: type, type, node: <Card name={type} />, ...over });
@@ -41,6 +47,7 @@ const nextFrame = () => act(async () => { await new Promise((r) => requestAnimat
 beforeEach(() => {
   observers.length = 0;
   mounts.mockClear();
+  cost = 0;
   admin.value = false;
   localStorage.clear();
   sessionStorage.clear();
@@ -50,7 +57,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the wall opens light', () => {
-  it('mounts nothing until a tile is near, then one widget a frame, and lets go of the far ones', async () => {
+  it('mounts nothing until a tile is near, spreads heavy widgets over frames, and lets go of the far ones', async () => {
+    cost = 12;
     render(<WidgetWall demos={DEMOS} />);
     expect(document.querySelectorAll('[data-widget-tile]').length).toBe(8);
     expect(mounts).not.toHaveBeenCalled();
@@ -69,7 +77,26 @@ describe('the wall opens light', () => {
     expect(tile('portfolio')).toBeInTheDocument();
   });
 
+  it('takes light widgets together in one frame', () => {
+    render(<WidgetWall demos={DEMOS} />);
+    act(() => near().report([tile('quiz')], true));
+    act(() => near().report([tile('stock_quote')], true));
+    expect(mounts).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows what is on screen without waiting for the observer', async () => {
+    const box = (top: number) => ({ top, bottom: top + 200, left: 0, right: 300, width: 300, height: 200, x: 0, y: top, toJSON: () => ({}) });
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.getAttribute('data-widget-tile') === 'stock_quote' ? box(100) : box(5000);
+    });
+    render(<WidgetWall demos={DEMOS} />);
+    await act(async () => {});
+    expect(mounts.mock.calls).toEqual([['stock_quote']]);
+    rect.mockRestore();
+  });
+
   it('skips a tile that scrolled past before its turn', async () => {
+    cost = 12;
     render(<WidgetWall demos={DEMOS} />);
     act(() => near().report([tile('stock_quote'), tile('portfolio')], true));
     const waiting = mounts.mock.calls[0][0] === 'stock_quote' ? 'portfolio' : 'stock_quote';

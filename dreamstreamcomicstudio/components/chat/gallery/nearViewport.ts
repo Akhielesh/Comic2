@@ -1,13 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 
 // Tiles mount only when they are about to be seen. One observer serves the whole wall, tiles nearest the screen go
-// first, and at most one mounts per frame, so scrolling and typing stay smooth while the wall fills in. A tile far
-// from the screen lets its widget go again: its frame keeps the space.
+// first, and a frame takes on only as many as fit in a few milliseconds, so scrolling and typing stay smooth while the
+// wall fills in. A tile far from the screen lets its widget go again: its frame keeps the space.
 
 /** Start this far ahead of the screen. */
 const NEAR = '400px';
 /** Let go this far away. Well past NEAR, so a small scroll back never rebuilds a tile. */
 const FAR = '2000px';
+/** How long a frame may spend on mounting, in ms. The first always goes, however heavy it is. */
+const BUDGET = 8;
 
 type SetNear = (near: boolean) => void;
 export type Watch = (el: Element, set: SetNear) => () => void;
@@ -31,8 +34,7 @@ export const createNearQueue = (wall: () => Element | null): { watch: Watch; sto
   let far: IntersectionObserver | null = null;
   let frame = 0;
 
-  const pump = () => {
-    frame = 0;
+  const closest = (): Element | undefined => {
     let next: Element | undefined;
     let best = Infinity;
     for (const [el, away] of waiting) {
@@ -41,27 +43,53 @@ export const createNearQueue = (wall: () => Element | null): { watch: Watch; sto
         next = el;
       }
     }
-    if (!next) return;
-    waiting.delete(next);
-    mounted.add(next);
-    sets.get(next)?.(true);
+    return next;
+  };
+
+  const pump = () => {
+    frame = 0;
+    const until = performance.now() + BUDGET;
+    do {
+      const next = closest();
+      if (!next) return;
+      waiting.delete(next);
+      mounted.add(next);
+      // Rendered now, not batched with the others: the clock below has to see what it cost.
+      flushSync(() => sets.get(next)?.(true));
+    } while (performance.now() < until);
     if (waiting.size) frame = requestAnimationFrame(pump);
+  };
+
+  const edges = (root: Element | null): [top: number, bottom: number] => {
+    const box = root?.getBoundingClientRect();
+    return [box?.top ?? 0, box?.bottom ?? window.innerHeight];
+  };
+  const wait = (el: Element, box: DOMRectReadOnly, top: number, bottom: number) =>
+    waiting.set(el, Math.max(0, top - box.bottom, box.top - bottom) + Math.max(0, box.top - top) / 1e5);
+
+  /** What is on screen as the wall opens does not wait for the observer, whose first report is a frame later. */
+  const firstLook = (root: Element | null) => {
+    const [top, bottom] = edges(root);
+    for (const el of sets.keys()) {
+      const box = el.getBoundingClientRect();
+      const seen = box.height > 0 && box.bottom > top && box.top < bottom && box.right > 0 && box.left < window.innerWidth;
+      if (seen && !mounted.has(el)) wait(el, box, top, bottom);
+    }
+    if (waiting.size && !frame) pump();
   };
 
   const start = () => {
     const root = scrollParent(wall());
+    // Once every tile of this render has signed up.
+    queueMicrotask(() => firstLook(root));
     const watcher = (margin: string, cb: IntersectionObserverCallback) =>
       // scrollMargin does for a sideways shelf what rootMargin does for the page; older browsers ignore it.
       new IntersectionObserver(cb, { root, rootMargin: `${margin} 0px`, scrollMargin: `0px ${margin}` } as IntersectionObserverInit);
     near = watcher(NEAR, (entries) => {
-      const top = root?.getBoundingClientRect().top ?? 0;
-      const bottom = root?.getBoundingClientRect().bottom ?? window.innerHeight;
+      const [top, bottom] = edges(root);
       for (const e of entries) {
         if (!e.isIntersecting) waiting.delete(e.target);
-        else if (!mounted.has(e.target)) {
-          const box = e.boundingClientRect;
-          waiting.set(e.target, Math.max(0, top - box.bottom, box.top - bottom) + Math.max(0, box.top - top) / 1e5);
-        }
+        else if (!mounted.has(e.target)) wait(e.target, e.boundingClientRect, top, bottom);
       }
       if (waiting.size && !frame) pump();
     });

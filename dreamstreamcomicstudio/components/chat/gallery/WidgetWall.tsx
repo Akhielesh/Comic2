@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { queueChatSeed } from '../../../services/chatStorage';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
@@ -22,6 +22,8 @@ const SHELF_BELOW = MIN_TILE * 2 + GAP;
 const SHELF_CARD = 272;
 /** Rows of a section in the All view. */
 const ROWS = 2;
+/** Sections drawn as the wall opens, enough to fill a screen. The rest follow in the background. */
+const FIRST_SECTIONS = 2;
 
 interface WidgetWallProps {
   demos: readonly GalleryDemo[];
@@ -71,6 +73,8 @@ export const WidgetWall: React.FC<WidgetWallProps> = ({ demos, onTry, onLeave, l
   const [query, setQuery] = useState('');
   const [need, setNeed] = useState<Need | 'all'>('all');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => startTransition(() => setSettled(true)), []);
   const term = useDeferredValue(query.trim());
   const watch = useNearQueue(root);
   const { columns, scale, shelves } = useGrid(content);
@@ -151,7 +155,7 @@ export const WidgetWall: React.FC<WidgetWallProps> = ({ demos, onTry, onLeave, l
             <p role="status" className="sr-only">{term ? `${countWords(flat.length)} for ${term}` : ''}</p>
 
             {sections
-              ? sections.map((s) => {
+              ? sections.slice(0, settled ? undefined : FIRST_SECTIONS).map((s) => {
                   const { label, icon: Icon, line } = NEED_BY_ID[s.need];
                   const total = itemsForNeed(items, s.need).length;
                   if (shelves) {
