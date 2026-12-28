@@ -215,6 +215,64 @@ sends itself with `hint.start: 'simple'`. That turn sets the book up for free (t
 drawings as the look and the hero, on the receipt with its Undo) and ends on the Book card, whose **Make it!** is the
 one Approve. Nothing is drawn or spent before it.
 
+### Change the structure
+
+Say how the pages should be built and they change: "swap panels 1 and 2", "move the last panel to page 3", "add a panel
+where the gull lands", "delete panel 3", "merge the first two", "split page 2", "combine pages 2 and 3", "make this one
+big picture", "add a splash after page 2".
+
+- **One tool.** `edit_structure {edits: [1 to 6]}` (`server/src/comic/tools/structure.ts`), free, over a pure planner
+  (`shared/comic/structure/edit.ts`). Numbers in one call are the book as it was before the call. It uses only ops the
+  comic already had, so Undo is exact. No writer runs.
+- **Words are kept.** Every line, translation and balloon is still in the comic after a change, or the change is refused
+  with the reason. The one exception: "delete panel 3 and its words".
+- **A drawn page is never changed quietly.** Pages with no drawing change at once, with one Undo. A page with a drawing
+  waits on the card: before, after, and Approve with today's price. Approve plans the edits again on the comic as it is,
+  makes them, then draws; if the drawing doesn't start, the page is put back. Not now costs nothing. A page drawing now
+  waits.
+- **The card** (`structure_change`): both sides as small pages whose pictures keep the number they had, and travel once
+  from the old place to the new (still under reduced motion). A drawn page shows its own pictures. Ink only.
+- **The rest stays put.** After a panel is joined or removed, the page takes the layout where the pictures left move the
+  least, and a joined picture gets the room its parts had. A page that gained a panel gets the chooser's pick.
+- **Layouts by saying it.** `set_page_layout {pages, layout?, feel?, panels?}` works on every book, drawn pages through
+  the same card. A layout with fewer pictures merges the lightest neighbours and keeps the words; one with more asks
+  what the new picture shows. `try_variations {page, n}` puts 2 to 4 differently shaped layouts of one page on a card
+  (`variations`): a tap lays an undrawn page out, free; on a drawn page it picks, then Approve shows the price.
+
+### Which tools the Director has on a turn
+
+At most 30 (`MAX_TOOLS_PER_TURN`), in this order (`buildTurnToolset`): the core; a group `more_tools` loaded;
+`edit_structure`; the groups the words name; then the seats that follow the book, whatever the words (page layouts,
+`direct_panel`, undo); then the rest by priority. What doesn't fit is named in the prompt, and `more_tools {group}` brings
+it for the next round of the same turn, twice a turn at most. A group that needs a permission or a photo is not
+loadable. The rating rules are in the prompt on every turn, seated or not. `add_notes`, `remove_character`,
+`remove_place` and `set_line` are folded into `update_brief`, `remove_from_book` and `dialogue_edit`: the model no longer
+sees them, and a call by the old name still works. "Splash" is a page unless water, a sound, a word or a sticker is near.
+
+### Undo by saying it
+
+"Undo", "undo that", "go back" and "take that back" take back the Director's newest work that is still in place, from
+its receipt (`shared/comic/structure/undoLast.ts`), free and with no model call. Said again, it goes one reply further.
+What the person changed since is never undone with it: it says what they changed and offers "Undo the rest". Inside a
+longer sentence the Director has `undo_last`. In a tab with its own edits to undo, those come first, as with ⌘Z.
+
+### What the Director would change
+
+The page doctor (`shared/comic/ideas/doctor.ts`) reads the pages and says what an editor would: more words than room,
+no full-page picture in six pages, an ending that stops mid-scene, a climax as busy as its neighbours, the same layout
+three pages running, someone who is never seen again, no quiet page in a long book, one camera distance throughout. It
+is deterministic and free, and each idea it can show carries edits the planner already accepted.
+
+- **The card** (`ideas`): up to three (a young creator: one), each with its reason, the pages before and after, Apply and
+  Not now. Apply is free with Undo; on a drawn page it reads Approve and the price; an idea that needs new words is sent
+  to the Director. Not now is remembered (`settings.notes`) until those pages change.
+- **When**: right after a plan lands, when the first page is drawn, when every page is drawn, and when the person asks
+  ("what would you change?"). Never on a timer, never after a redraw, never with a question open or a run that failed.
+- The best idea is also a chip on a plan that isn't approved yet, in place of a fixed suggestion. Tapping it, or typing
+  its name, makes the change before the Director says a word.
+- The Director's prompt asks for a point of view: after a plan or a big change, one sentence on what works and one
+  specific alternative.
+
 ### Option panels (Gemini-style, pop above the composer)
 - **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect (a storybook's include "Picture book", 3:4),
   page count (1–40), panels per page (Auto/3–6), lettering (Overlay/In-art), reading direction. The young and simple
@@ -932,7 +990,7 @@ Everything else ("add a dragon on page 2") never sees it. There is no timer and 
 - **Free fixes first.** `set_continuity {page, who, field, value}` (free, through the conflict guard, with its receipt
   and Undo) sets what someone wears, carries or is marked with from a page on, the ledger the next drawings follow
   (`shared/comic/pageCorrection.ts`, the same op as Continuity review). The rule (`LOOK_RULE`) points the Director at
-  set_line / edit_panel_text for words, arrange_balloons for balloons and fit_render for a drawing that doesn't fit.
+  dialogue_edit / edit_panel_text for words, arrange_balloons for balloons and fit_render for a drawing that doesn't fit.
   Paid fixes stay quoted behind Approve: the group brings `fix_panel` (the layout group's tool) unless the turn names
   one panel (then the layout group offers it), and `edit_page` is core.
 
