@@ -64,7 +64,9 @@ final class ReportModel {
             guard !Task.isCancelled else { return }
             step = .writing
             guard let problem = ReportProblem.from(error) else { return }
-            self.problem = problem
+            // A check that could not run says so itself, beside its own Try again. Kept here as well, the line would
+            // come up once that try starts, when there is nothing left to complete.
+            self.problem = problem == .checkFailed && check.state == .failed ? nil : problem
             failures += 1
             // Each token is good for one attempt. Offline, the next one waits for the next try.
             if subject.needsPersonCheck && problem != .offline && check.state != .failed { check.renew() }

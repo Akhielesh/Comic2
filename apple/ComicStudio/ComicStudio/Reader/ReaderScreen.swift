@@ -415,7 +415,11 @@ struct ReaderScreen: View {
                            hide: {
                                let comic = HiddenComics.Entry(id: link.slug, title: title)
                                HiddenComicsStore.shared.hide(comic)
-                               justHidden = comic
+                               // The notice and its Undo go with the bars, which a tap on the End card may have put away.
+                               withAnimation(chromeMotion) {
+                                   chrome.show()
+                                   justHidden = comic
+                               }
                                HiddenComicNotice.announce(comic)
                            })
     }
