@@ -603,6 +603,8 @@ export type ChatRequest = {
    * starts this one (routes/chat.ts stopOnClose), so the two never run, and bill, side by side.
    */
   turnId?: string;
+  /** With a pinned `model`: that model or an honest failure, never another model in its place. */
+  onlyThisModel?: boolean;
 };
 
 export type ChatToolEvent = { tool: string; query?: string; ok: boolean; summary?: string };

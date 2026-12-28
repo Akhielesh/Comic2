@@ -11,6 +11,7 @@ import { logger } from '../lib/logger.js';
 import { TtlCache } from '../lib/cache.js';
 import { failureSignature } from '../lib/failureSignature.js';
 import { likeLiteral } from '../lib/likePattern.js';
+import type { ChatFailureCode } from '../../../shared/chatStream.js';
 
 // The overview runs ~9 queries; admin dashboards poll/refresh it repeatedly, so a
 // short TTL coalesces those into one round-trip per window per day-range.
@@ -376,3 +377,52 @@ export const getModelLatencyReport = (daysInput?: unknown): Promise<ModelLatency
 /** Backward-compatible picker/router view of the same cached observations. */
 export const getModelLatency = async (daysInput?: unknown): Promise<ModelLatencyReport['models']> =>
   (await getModelLatencyReport(daysInput)).models;
+
+export interface RecentTextOutcome {
+  at: number;
+  model: string;
+  ok: boolean;
+  code?: ChatFailureCode;
+  ttftMs?: number;
+}
+
+/**
+ * The last day's chat turns by model, oldest first: what the model-health memory starts from after a
+ * restart. Only the model, whether it answered and its wait are read, never who asked.
+ */
+export const getRecentTextOutcomes = async (limit = 1000): Promise<RecentTextOutcome[]> => {
+  if (!storageReady()) return [];
+  try {
+    const { data, error } = await getSupabaseAdmin()
+      .from('telemetry_events')
+      .select('event_type, metadata, created_at')
+      .in('event_type', ['chat_turn', 'chat_failed'])
+      .gte('created_at', sinceIso(1))
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error || !Array.isArray(data)) return [];
+    return (data as Array<{ event_type?: string; metadata?: Record<string, unknown> | null; created_at?: string }>)
+      .flatMap((row): RecentTextOutcome[] => {
+        const m = row.metadata || {};
+        const failed = row.event_type === 'chat_failed';
+        // A failure belongs to the model that was asked for; Auto's failures name no model.
+        const model = failed ? m.failedModel ?? m.requestedModel : m.model;
+        const at = Date.parse(String(row.created_at || ''));
+        if (typeof model !== 'string' || !model || model === 'auto' || !Number.isFinite(at)) return [];
+        const code = typeof m.code === 'string' ? (m.code as ChatFailureCode) : undefined;
+        // Without a code nothing says whether the model or a key or a limit was the cause.
+        if (failed && !code) return [];
+        const ttftMs = Number(m.ttftMs);
+        return [{
+          at,
+          model,
+          ok: !failed && m.empty !== true,
+          ...(failed ? { code } : m.empty === true ? { code: 'EMPTY_ANSWER' as const } : {}),
+          ...(Number.isFinite(ttftMs) && ttftMs > 0 ? { ttftMs } : {})
+        }];
+      })
+      .reverse();
+  } catch {
+    return [];
+  }
+};

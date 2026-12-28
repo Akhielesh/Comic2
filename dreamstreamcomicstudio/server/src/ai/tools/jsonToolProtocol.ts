@@ -40,7 +40,9 @@ ${catalog}
 
 HOW TO CALL A TOOL — when you need live/factual/current data, reply with ONLY a single JSON object on its own, nothing else:
 {"tool_call": {"name": "<tool_name>", "arguments": { ... }}}
-You will then receive a message beginning with "TOOL_RESULT" containing what the tool returned. You may call tools several times in sequence. Call a tool whenever the answer depends on current, factual, numeric, or post-training information — do not answer such questions from memory.
+To run several independent tools at once, list them in one object:
+{"tool_calls": [{"name": "<tool_name>", "arguments": { ... }}, {"name": "<other_tool>", "arguments": { ... }}]}
+You will then receive a message beginning with "TOOL_RESULT" for each call, containing what the tool returned. You may call tools several times in sequence. Call a tool whenever the answer depends on current, factual, numeric, or post-training information — do not answer such questions from memory.
 
 HOW TO ANSWER — when you have enough information (or no tool is needed), reply normally in prose/Markdown with NO JSON tool_call object. Never fabricate data: if a tool failed or returned nothing useful, say so plainly and answer from your own knowledge with a clear "not from a live source" caveat.`;
 };
@@ -126,6 +128,82 @@ export const extractToolCall = (text: string): ParsedToolCall | null => {
     }
   }
   return null;
+};
+
+/** The most calls run from one reply (a runaway list is cut, not executed). */
+const MAX_CALLS_PER_REPLY = 6;
+
+/**
+ * Every tool call in a reply: a whole-reply `{"tool_calls": [...]}` (or a bare array of calls), else
+ * the single call `extractToolCall` finds. As strict as that one: a list counts only when the whole
+ * reply is that list and every entry in it is a call.
+ */
+export const extractToolCalls = (text: string): ParsedToolCall[] => {
+  if (!text || typeof text !== 'string') return [];
+  const trimmed = text.trim();
+  const body = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)?.[1].trim() ?? trimmed;
+  if (/^[[{]/.test(body)) {
+    try {
+      const parsed = JSON.parse(body) as { tool_calls?: unknown } | unknown[];
+      const list = Array.isArray(parsed) ? parsed : parsed?.tool_calls;
+      if (Array.isArray(list) && list.length) {
+        const calls = list.map(toCall);
+        if (calls.every((c): c is ParsedToolCall => c !== null)) return calls.slice(0, MAX_CALLS_PER_REPLY);
+      }
+    } catch {
+      /* not a list: look for a single call */
+    }
+  }
+  const one = extractToolCall(text);
+  return one ? [one] : [];
+};
+
+/** Could this opening still become a tool call (an object, an array or a json fence)? */
+const mayOpenCall = (start: string): boolean => {
+  if (!start) return true;
+  if (start[0] === '{') return true;
+  // An array of calls, not an answer that opens with a link.
+  if (start[0] === '[') return /^\[\s*(?:\{|$)/.test(start);
+  if (!start.startsWith('```')) return '```'.startsWith(start);
+  const inside = start.slice(3).replace(/^json/i, '');
+  return 'json'.startsWith(start.slice(3).toLowerCase()) || /^\s*(?:[[{]|$)/.test(inside);
+};
+
+/** A trailing piece that may be the first characters of a `{"tool_call` wrapper after some prose. */
+const openWrapper = (text: string): number => {
+  const whole = /\{\s*"tool_calls?"/.exec(text);
+  if (whole) return whole.index;
+  const at = text.lastIndexOf('{');
+  if (at === -1) return -1;
+  const tail = text.slice(at + 1).trimStart();
+  return '"tool_call"'.startsWith(tail) ? at : -1;
+};
+
+/**
+ * Streams a JSON-protocol reply without ever showing a tool call. An opening that could still be a
+ * call is held; prose goes out as it arrives; a call wrapper after prose is held from its brace.
+ * `flush` releases what is held once the finished reply turned out to be an answer.
+ */
+export const createToolCallGate = (deliver: (text: string) => void) => {
+  let held = '';
+  let open = false;
+  return {
+    push(chunk: string): void {
+      held += chunk;
+      if (!open) {
+        if (mayOpenCall(held.trimStart())) return;
+        open = true;
+      }
+      const cut = openWrapper(held);
+      const out = cut === -1 ? held : held.slice(0, cut);
+      held = cut === -1 ? '' : held.slice(cut);
+      if (out) deliver(out);
+    },
+    flush(): void {
+      if (held.trim()) deliver(held);
+      held = '';
+    }
+  };
 };
 
 /**

@@ -53,8 +53,8 @@ describe('chat routes reserve the whole chain', () => {
     expect(reserveCalls.filter((c) => c.includes('pricedModels: input.models'))).toHaveLength(1);
   });
 
-  it('every chat route (/, /stream, /swarm) reserves through reserveChat', () => {
-    expect(source.match(/await reserveChat\(req, prep\.prepared/g) || []).toHaveLength(3);
+  it('every chat route (/, /stream in both versions, /swarm) reserves through reserveChat', () => {
+    expect(source.match(/await reserveChat\(req, prep\.prepared/g) || []).toHaveLength(4);
   });
 
   it('a free-models-only plan prices (and sends) no paid retry', () => {
