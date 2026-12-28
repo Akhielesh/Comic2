@@ -15,31 +15,22 @@ import type { ToolExecResult } from './types.js';
 const PY_NO_OUTPUT = 'The code ran but printed nothing and produced no /output files.';
 
 /**
- * Count raw chart points whose `y` is PRESENT but non-finite — render_chart coerces those
- * to 0 (`Number.isFinite(y) ? y : 0`), producing confidently-wrong flat/zero bars. A
- * missing `y` key (malformed input, handled upstream) and a genuine 0 are NOT counted.
+ * Count the points render_chart had to leave out: a `y` that is there but is not a number, and an empty `x`. A `y` that
+ * is missing or null is a gap the model meant, and a real 0 is a value; neither is counted.
  */
-const countCoercedY = (rawSeries: unknown[]): number => {
-  let n = 0;
+const countLeftOut = (rawSeries: unknown[]): { badY: number; noLabel: number } => {
+  let badY = 0;
+  let noLabel = 0;
   for (const s of rawSeries) {
     const pts = (s as Record<string, unknown>)?.points;
     if (!Array.isArray(pts)) continue;
     for (const p of pts) {
-      const y = (p as Record<string, unknown>)?.y;
-      if (y === undefined || y === null) continue; // missing key — not a coercion
-      if (!Number.isFinite(Number(y))) n += 1;
+      const { x, y } = (p ?? {}) as Record<string, unknown>;
+      if (y !== undefined && y !== null && y !== '' && !Number.isFinite(Number(y))) badY += 1;
+      else if (String(x ?? '') === '') noLabel += 1;
     }
   }
-  return n;
-};
-
-const countPoints = (series: unknown[]): number => {
-  let n = 0;
-  for (const s of series) {
-    const pts = (s as Record<string, unknown>)?.points;
-    if (Array.isArray(pts)) n += pts.length;
-  }
-  return n;
+  return { badY, noLabel };
 };
 
 export const verifyToolOutput = (
@@ -57,14 +48,10 @@ export const verifyToolOutput = (
     if (!artifact) return null;
     const rawSeries = Array.isArray(args?.series) ? (args.series as unknown[]) : [];
     if (!rawSeries.length) return null;
-    const renderedSeries = Array.isArray((artifact.data as Record<string, unknown>)?.series)
-      ? ((artifact.data as Record<string, unknown>).series as unknown[])
-      : [];
-    const coercedY = countCoercedY(rawSeries);
-    const droppedPoints = Math.max(0, countPoints(rawSeries) - countPoints(renderedSeries));
+    const { badY, noLabel } = countLeftOut(rawSeries);
     const issues: string[] = [];
-    if (coercedY > 0) issues.push(`coerced ${coercedY} non-numeric y-value${coercedY === 1 ? '' : 's'} to 0`);
-    if (droppedPoints > 0) issues.push(`dropped ${droppedPoints} point${droppedPoints === 1 ? '' : 's'} with an empty x-label`);
+    if (badY > 0) issues.push(`left out ${badY} point${badY === 1 ? '' : 's'} whose y was not a number`);
+    if (noLabel > 0) issues.push(`left out ${noLabel} point${noLabel === 1 ? '' : 's'} with an empty x-label`);
     if (issues.length) {
       return {
         level: 'warn',

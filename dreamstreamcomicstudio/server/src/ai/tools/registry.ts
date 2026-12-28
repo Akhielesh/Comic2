@@ -512,6 +512,7 @@ const chartTool: ChatTool = {
       xLabel: { type: 'string' },
       yLabel: { type: 'string' },
       palette: { type: 'string', enum: ['brand', 'ocean', 'sunset', 'violet', 'bull', 'bear', 'mono'], description: 'Optional color theme.' },
+      yFromZero: { type: 'boolean', description: 'Line and area only: start the scale at zero, when the size matters more than the change. Bars always do.' },
       series: {
         type: 'array',
         description: 'One or more data series. For pie/donut, provide exactly one series whose points are the slices.',
