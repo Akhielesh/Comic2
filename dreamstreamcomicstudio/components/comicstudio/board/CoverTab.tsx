@@ -149,7 +149,7 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
           {versions > 1 && (
             <section aria-label="Versions" className="min-w-0 space-y-2">
               <BoardHead title="Versions" note={String(versions)} />
-              <VersionStack studio={studio} target={{ kind: 'cover' }} compact />
+              <VersionStack studio={studio} target={{ kind: 'cover' }} compact wall />
             </section>
           )}
         </div>

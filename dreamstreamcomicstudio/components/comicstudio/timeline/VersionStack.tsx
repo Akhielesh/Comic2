@@ -37,13 +37,15 @@ export interface VersionStackProps {
   studio: StudioController;
   target: RenderTarget;
   compact?: boolean;
+  /** Compact, with the versions as pictures large enough to choose by (the Cover tab, which shows the current one itself). */
+  wall?: boolean;
   /** Open in compare mode (ClipMenu "Compare…"). */
   initialCompare?: boolean;
 }
 
 const pagesPhrase = (ns: number[]) => (ns.length === 1 ? `page ${ns[0]}` : `pages ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`);
 
-export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, compact = false, initialCompare = false }) => {
+export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, compact = false, wall = false, initialCompare = false }) => {
   const doc = studio.doc;
   const list = useMemo(() => (doc ? versionList(doc, target) : []), [doc, target]);
   const current = list.find((v) => v.current);
@@ -106,7 +108,7 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
     <div
       role="radiogroup"
       aria-label={`${label} versions`}
-      className="flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain py-2 [scrollbar-width:thin]"
+      className={cx('flex min-w-0', wall ? 'flex-wrap gap-2.5' : 'gap-1.5 overflow-x-auto overscroll-x-contain py-2 [scrollbar-width:thin]')}
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
@@ -135,10 +137,10 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
               FOCUS_RING,
               on ? 'border-[var(--ds-accent)] ring-1 ring-[var(--ds-accent)]' : 'border-[var(--ds-hairline)] hover:border-ds-accent/50'
             )}
-            style={{ width: compact ? 44 : 52, aspectRatio: String(assetRatio(doc, v.asset)), maxHeight: compact ? 66 : 80 }}
+            style={{ width: wall ? 132 : compact ? 44 : 52, aspectRatio: String(assetRatio(doc, v.asset)), ...(wall ? {} : { maxHeight: compact ? 66 : 80 }) }}
           >
             {v.blocked ? <BlockedTile compact /> : <Picture asset={v.asset} urlFor={studio.urlFor} alt="" canRetry={false} />}
-            <span className={cx('absolute inset-x-0 bottom-0 py-px text-center text-[9px] font-semibold text-white', v.current ? 'bg-[var(--ds-accent)]' : 'bg-black/55')}>
+            <span className={cx('absolute inset-x-0 bottom-0', wall ? 'py-0.5 text-center text-[11px]' : 'py-px text-center text-[9px]', 'font-semibold text-white', v.current ? 'bg-[var(--ds-accent)]' : 'bg-black/55')}>
               v{v.n}
               {v.starred ? ' ★' : ''}
             </span>
@@ -203,6 +205,20 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
 
   if (compact) {
     const meta = [selected.modelLabel, versionCostLabel(selected, cost.exact), typeof selected.qcScore === 'number' ? `QC ${selected.qcScore.toFixed(2)}` : ''].filter(Boolean).join(' · ');
+    if (wall) {
+      return (
+        <div className="min-w-0 space-y-3">
+          {thumbs}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            {badges}
+            <p className="min-w-0 truncate text-[12px] text-[var(--ds-muted)]">{meta}</p>
+            {!selected.current && useButton}
+          </div>
+          {confirmBox}
+          {toast}
+        </div>
+      );
+    }
     return (
       <div className="min-w-0 space-y-2">
         <div className="flex min-w-0 items-start gap-3">
