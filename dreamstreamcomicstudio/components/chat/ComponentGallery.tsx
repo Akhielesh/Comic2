@@ -405,10 +405,10 @@ const donutChart: ChartArtifact = {
 const board: MetricBoardArtifact = {
   title: 'Site KPIs · last 30 days', columns: 4,
   tiles: [
-    { label: 'Visitors', value: 84230, delta: 5120, deltaPercent: 6.5, spark: [60, 62, 65, 63, 70, 74, 78], status: 'good' },
-    { label: 'Bounce rate', value: 38, unit: '%', delta: -2.1, deltaPercent: -5.2, status: 'good', progress: { value: 38, max: 100 } },
+    { label: 'Visitors', value: 84230, delta: 5120, deltaPercent: 6.5, spark: [60, 62, 65, 63, 70, 74, 78], goodWhen: 'up', status: 'good' },
+    { label: 'Bounce rate', value: 38, unit: '%', delta: -2.1, deltaPercent: -5.2, goodWhen: 'down', status: 'good', progress: { value: 38, max: 100 } },
     { label: 'Avg. order', value: '$72', delta: 3, deltaPercent: 4.3, spark: [64, 66, 65, 68, 70, 71, 72] },
-    { label: 'Errors', value: 12, delta: 4, deltaPercent: 50, status: 'bad', spark: [4, 6, 5, 8, 7, 10, 12] }
+    { label: 'Errors', value: 12, delta: 4, deltaPercent: 50, goodWhen: 'down', status: 'bad', spark: [4, 6, 5, 8, 7, 10, 12] }
   ]
 };
 

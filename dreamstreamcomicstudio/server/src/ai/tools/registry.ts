@@ -548,17 +548,18 @@ const chartTool: ChatTool = {
           ? (so.points as unknown[])
               .map((p) => {
                 const po = p as Record<string, unknown>;
-                const y = Number(po?.y);
-                return { x: typeof po?.x === 'number' ? po.x : String(po?.x ?? ''), y: Number.isFinite(y) ? y : 0 };
+                const y = po?.y === null || po?.y === '' ? NaN : Number(po?.y);
+                return { x: typeof po?.x === 'number' ? po.x : String(po?.x ?? ''), y };
               })
-              .filter((p) => p.x !== '')
+              // A missing value is left out, never drawn as a zero nobody measured.
+              .filter((p) => p.x !== '' && Number.isFinite(p.y))
           : [];
         return { name: typeof so?.name === 'string' ? so.name : undefined, color: typeof so?.color === 'string' ? so.color : undefined, points };
       })
       .filter((s) => s.points.length > 0);
     if (!series.length) return { content: 'No usable chart data was provided (need at least one series with points).' };
     const str = (k: string) => (typeof args?.[k] === 'string' ? (args[k] as string) : undefined);
-    const data = { variant, title: str('title'), subtitle: str('subtitle'), unit: str('unit'), xLabel: str('xLabel'), yLabel: str('yLabel'), palette: str('palette'), series };
+    const data = { variant, title: str('title'), subtitle: str('subtitle'), unit: str('unit'), xLabel: str('xLabel'), yLabel: str('yLabel'), palette: str('palette'), yFromZero: args?.yFromZero === true ? true : undefined, series };
     return { content: `Rendered a ${variant} chart${data.title ? ` ("${data.title}")` : ''} with ${series.length} series. A chart card is shown to the user.`, artifacts: [{ type: 'chart', data }] };
   }
 };
@@ -651,10 +652,11 @@ const metricsTool: ChatTool = {
             label: { type: 'string' },
             value: { type: 'string', description: 'The headline value (a number or a preformatted string like "$72").' },
             unit: { type: 'string' },
-            delta: { type: 'number', description: 'Absolute change vs. a baseline (drives a green/red trend pill).' },
+            delta: { type: 'number', description: 'Absolute change vs. a baseline (drives the trend pill; say which way is good with goodWhen).' },
             deltaPercent: { type: 'number' },
             spark: { type: 'array', items: { type: 'number' }, description: 'Recent values for an inline sparkline.' },
             progress: { type: 'object', properties: { value: { type: 'number' }, max: { type: 'number' } }, description: 'Renders a progress ring.' },
+            goodWhen: { type: 'string', enum: ['up', 'down', 'neutral'], description: 'Which way is good news for this tile: "up" for revenue or scores, "down" for errors, cost or latency. Leave it out when neither is.' },
             status: { type: 'string', enum: ['good', 'warn', 'bad', 'neutral'] }
           },
           required: ['label', 'value']
@@ -679,6 +681,7 @@ const metricsTool: ChatTool = {
           deltaPercent: num('deltaPercent'),
           spark: Array.isArray(to?.spark) ? (to.spark as unknown[]).map(Number).filter(Number.isFinite) : undefined,
           progress: prog && typeof prog.value === 'number' && typeof prog.max === 'number' ? { value: prog.value, max: prog.max } : undefined,
+          goodWhen: ['up', 'down', 'neutral'].includes(String(to?.goodWhen)) ? (to.goodWhen as 'up' | 'down' | 'neutral') : undefined,
           status: ['good', 'warn', 'bad', 'neutral'].includes(String(to?.status)) ? (to.status as 'good' | 'warn' | 'bad' | 'neutral') : undefined
         };
       })
