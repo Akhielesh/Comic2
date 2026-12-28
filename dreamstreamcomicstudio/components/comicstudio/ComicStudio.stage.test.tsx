@@ -10,7 +10,9 @@ import type { ComicStudioController } from './useStudio';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices } from './conversation/testing/fixtures';
 import { createEmptyDoc, type ComicDoc, type Gate } from '../../shared/comic/doc';
 
-vi.mock('./board/BoardPane', () => ({
+vi.mock('./board/BoardPane', async (importOriginal) => ({
+  // The approval in the stage row is the real one.
+  GateBanner: (await importOriginal<typeof import('./board/BoardPane')>()).GateBanner,
   // The real pane puts `lead` at the top of its scrolling panel (BoardPane.tsx).
   BoardPane: ({ studio, lead }: { studio: ComicStudioController; lead?: React.ReactNode }) => (
     <div data-testid="board">
@@ -29,6 +31,7 @@ import { synthBook } from '../../shared/comic/handmade/__fixtures__/synthBook';
 import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
+import { writePanelOpen } from './panel/panelPreference';
 
 const PHONE = formFactorFor({ w: 360, h: 740, coarse: true });
 const DESK = formFactorFor({ w: 1280, h: 800 });
@@ -113,19 +116,11 @@ describe('the studio stage strip', () => {
     expect(studio.act).not.toHaveBeenCalled();
   });
 
-  it('on a desktop split, where the chat already shows, the next step still brings the approval into view and focuses it', () => {
+  it('on a desktop split the open approval stands in the stage row itself, in place of the next step, and spends nothing by showing', () => {
     const studio = makeFakeStudio({ doc: awaitingApproval() });
     mountAt(DESK, studio);
-    const scrolled = vi.fn();
-    const card = within(pane('chat')).getByRole('region', { name: 'Spend approval' });
-    card.scrollIntoView = scrolled;
-    const next = within(strip()).getByRole('button', { name: 'Next: review the estimate' });
-    next.focus();
-    fireEvent.click(next);
-    expect(scrolled).toHaveBeenCalledTimes(1);
-    expect(card).toHaveFocus();
-    // Focus lands on the card, never on its Approve: one more Enter cannot spend.
-    expect(document.activeElement?.tagName).toBe('SECTION');
+    expect(within(strip()).getAllByRole('button', { name: /^Approve/ })).toHaveLength(1);
+    expect(within(strip()).queryByRole('button', { name: /^Next:/ })).toBeNull();
     expect(studio.act).not.toHaveBeenCalled();
   });
 
@@ -182,16 +177,21 @@ describe('the studio stage strip', () => {
   });
 
   it('the side panel’s own section says the same as the strip, and its next step only opens the place', () => {
+    writePanelOpen(null, true);
     const studio = makeFakeStudio({ doc: awaitingApproval() });
     mountAt(DESK, studio);
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
     const section = within(nav).getByRole('group', { name: 'This comic' });
     const card = within(pane('chat')).getByRole('region', { name: 'Spend approval' });
-    card.scrollIntoView = vi.fn();
+    const scrolled = vi.fn();
+    card.scrollIntoView = scrolled;
     const next = within(section).getByRole('button', { name: 'Style · Not chosen yet · Next: review the estimate' });
     expect(next).toHaveAccessibleDescription('Shows the approval in the conversation');
     fireEvent.click(next);
+    expect(scrolled).toHaveBeenCalledTimes(1);
     expect(card).toHaveFocus();
+    // Focus lands on the card, never on its Approve: one more Enter cannot spend.
+    expect(document.activeElement?.tagName).toBe('SECTION');
     expect(studio.act).not.toHaveBeenCalled();
     expect(studio.send).not.toHaveBeenCalled();
     // Where you are: My comics, then this comic, which looks current; the header's breadcrumb (SH-C2) is the document's
@@ -204,6 +204,7 @@ describe('the studio stage strip', () => {
   });
 
   it('in Your comics the open comic follows its live doc: under Needs you while the estimate waits, In progress once it draws', () => {
+    writePanelOpen(null, true);
     const links = { projects: [], onNewComic: vi.fn(), onAllComics: vi.fn(), onLibrary: vi.fn(), onOpenProject: vi.fn(), onOpenStudioWork: vi.fn() };
     const doc = awaitingApproval();
     const view = render(<FormFactorProvider value={DESK}><ComicStudioShell studio={makeFakeStudio({ doc })} onBack={vi.fn()} panel={links} /></FormFactorProvider>);
@@ -223,7 +224,11 @@ describe('the studio stage strip', () => {
   });
 
   it('the navigation’s list is labelled as the board it is, not as stages', () => {
-    // A wide desktop opens the side panel by default (SH-C1); the comic's own section holds the board.
+    // Inside a comic the panel starts as its icons until the window is very wide; opened by hand, the choice is kept
+    // (SH-C1). The comic's own section holds the board.
+    mountAt(DESK, makeFakeStudio()).unmount();
+    expect(document.querySelector('[data-comic-panel="open"]')).toBeNull();
+    writePanelOpen(null, true);
     mountAt(DESK, makeFakeStudio());
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
     expect(nav).toHaveAttribute('data-comic-panel', 'open');

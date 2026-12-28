@@ -229,7 +229,7 @@ export type CardMenuItem = ClipMenuItem & { run: () => void };
 
 /** The card's checkbox: over the art's corner, shown on hover, on focus and while any page is selected. */
 const CARD_SELECT =
-  'absolute right-1.5 top-1.5 z-[5] grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface)]';
+  'absolute right-1.5 top-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface)]';
 
 export const PageCard: React.FC<{
   studio: StudioController;
@@ -825,7 +825,7 @@ const PlanHeader: React.FC<{
       >
         {drawLabel}
       </DrawButton>
-      <PriceNote id="pages-draw-all-price" className={inStrip ? 'whitespace-nowrap' : undefined}>
+      <PriceNote id="pages-draw-all-price" className={inStrip ? 'shrink-0' : undefined}>
         {cost.quote(quote.usd)}
         {extras ? ` · with ${extras}` : ''}
         {!inStrip && held.sentence ? ` · ${held.sentence.charAt(0).toLowerCase()}${held.sentence.slice(1)}` : ''}
