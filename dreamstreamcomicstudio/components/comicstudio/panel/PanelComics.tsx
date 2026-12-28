@@ -9,6 +9,7 @@ import type { Project } from '../../../types';
 import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import { cn } from '../../../lib/utils';
 import { CLIP_TEXT, FOCUS_RING, MUTED, OVERLINE } from '../../chat/studioDesign';
+import { Skeleton } from '../../ds/Skeleton';
 import { requestTaskTarget } from '../home/workspaceTaskTarget';
 import { comicRowName, FINISHED_SHOWN, panelComics, type PanelComic, type PanelCurrentComic } from './panelModel';
 import { usePanelActivity, type PanelActivity } from './usePanelActivity';
@@ -19,6 +20,8 @@ export interface PanelComicsProps {
   projects: readonly Project[];
   /** App's project list has loaded: it is the list (panelModel.ts). */
   projectsLoaded?: boolean;
+  /** App's project list could not be read (panelModel.ts). */
+  projectsFailed?: boolean;
   /** My comics' stage read, for the comics the panel's own read leaves out (panelModel.ts). */
   stageRows?: ReadonlyMap<string, ComicStageRow>;
   accountId?: string;
@@ -49,7 +52,7 @@ function AccountComics(props: PanelComicsProps & { accountId: string }) {
   return <ComicList {...props} activity={activity} />;
 }
 
-function ComicList({ projects, projectsLoaded, stageRows, accountId, disabled, current, onOpenStudio, onOpenProject, onAllComics, activity }: PanelComicsProps & { activity: PanelActivity | null }) {
+function ComicList({ projects, projectsLoaded, projectsFailed, stageRows, accountId, disabled, current, onOpenStudio, onOpenProject, onAllComics, activity }: PanelComicsProps & { activity: PanelActivity | null }) {
   const labelId = useId();
   const groupId = useId();
   const [showAll, setShowAll] = useState(false);
@@ -59,7 +62,7 @@ function ComicList({ projects, projectsLoaded, stageRows, accountId, disabled, c
   const refreshRef = useRef<HTMLButtonElement>(null);
   const rows = activity?.rows ?? null;
   // A small list, read again on each render: the viewer's cleared choices and the clock move it too.
-  const { groups, hiddenRecent, empty } = panelComics({ projects, projectsLoaded, rows: activity ? rows : [], stageRows, now: Date.now(), isCleared: activity?.isCleared, current });
+  const { groups, hiddenRecent, status: listStatus } = panelComics({ projects, projectsLoaded, projectsFailed, rows: activity ? rows : [], stageRows, now: Date.now(), isCleared: activity?.isCleared, current });
   const status = activity?.status;
   // A background load (after a run settles, on coming back to the tab) is quiet: the Refresh icon turns, and the
   // list neither announces it nor moves. Only a load the person asked for, or the first one, says so.
@@ -194,7 +197,19 @@ function ComicList({ projects, projectsLoaded, stageRows, accountId, disabled, c
           </div>
         );
       })}
-      {empty && <p className={cn('m-0 px-3 py-2 text-xs leading-5', MUTED)}>Your comics will appear here.</p>}
+      {listStatus === 'loading' && (
+        <div data-panel-loading aria-hidden className="flex flex-col gap-0.5">
+          {['w-3/4', 'w-1/2', 'w-2/3'].map((width) => (
+            <div key={width} className={cn(PANEL_ROW, 'flex-col items-start justify-center gap-1.5 py-1.5')}>
+              <Skeleton shape="text" className={cn('h-3.5', width)} />
+              <Skeleton shape="text" className="h-3 w-2/5" />
+            </div>
+          ))}
+        </div>
+      )}
+      {(listStatus === 'empty' || listStatus === 'failed') && (
+        <p className={cn('m-0 px-3 py-2 text-xs leading-5', MUTED)}>{listStatus === 'failed' ? 'Your comics could not be loaded.' : 'Your comics will appear here.'}</p>
+      )}
       {onAllComics && hiddenRecent > 0 && (
         <button type="button" disabled={disabled} onClick={onAllComics} className={cn(PANEL_ROW, PANEL_ROW_INK)}>
           <FileText className="h-4 w-4 shrink-0" aria-hidden />

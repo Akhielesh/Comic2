@@ -213,4 +213,15 @@ describe('Your comics: loading', () => {
     expect(screen.queryByRole('button', { name: 'Refresh your comics' })).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
+
+  it('never says there are no comics while the list is still on its way, or when it could not be read', () => {
+    const props = { projects: [], onOpenStudio: vi.fn(), onOpenProject: vi.fn() };
+    const { container, rerender } = render(<PanelComics {...props} projectsLoaded={false} />);
+    expect(screen.queryByText('Your comics will appear here.')).toBeNull();
+    expect(container.querySelector('[data-panel-loading]')).not.toBeNull();
+    rerender(<PanelComics {...props} projectsLoaded projectsFailed />);
+    expect(screen.getByText('Your comics could not be loaded.')).toBeInTheDocument();
+    rerender(<PanelComics {...props} projectsLoaded />);
+    expect(screen.getByText('Your comics will appear here.')).toBeInTheDocument();
+  });
 });

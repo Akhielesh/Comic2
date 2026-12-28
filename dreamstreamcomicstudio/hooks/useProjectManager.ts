@@ -418,6 +418,14 @@ const carryCardDisplayUrls = (card: ComicState, full: ComicState): ComicState =>
   return next;
 };
 
+/** Covers are signed for this many cards at a time, newest first: one request each (services/db.ts batches them). */
+const COVERS_AT_ONCE = 48;
+/** Covers that land together are committed together, so a page of them re-renders the list once. */
+const COVER_COMMIT_MS = 16;
+
+/** Where the library stands: `offline` is a list that could not be read (what is shown, if anything, is older). */
+export type LibraryState = 'loading' | 'fresh' | 'offline';
+
 export const useProjectManager = () => {
   const { user, loading: authLoading } = useAuth();
   const owner = useMemo(() => ({ id: user?.id }), [user?.id]);
@@ -426,6 +434,7 @@ export const useProjectManager = () => {
   const listSequence = useRef(0);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [libraryState, setLibraryState] = useState<LibraryState>('loading');
   const revisions = useRef(new Map<string, string>());
   const unsaved = useRef(new Map<string, { project: Project; conflict: boolean; copyId?: string }>());
   const recovering = useRef(new Set<string>());
@@ -534,6 +543,7 @@ export const useProjectManager = () => {
     // their original owner token even when A signs out and later signs in again.
     commitProjects([]);
     setProjectsLoaded(false);
+    setLibraryState('loading');
     setSaveIssue(null);
     revisions.current.clear();
     unsaved.current.clear();
@@ -840,6 +850,39 @@ export const useProjectManager = () => {
     return next;
   };
 
+  /**
+   * The cards' previews, after the cards are on screen: each is signed (a sleeping backend can take many seconds) and
+   * laid over its card as it lands. A preview for a card whose picture has changed since is dropped, one that cannot
+   * be signed leaves the card as it was, and a newer list or another account ends it.
+   */
+  const fillCovers = async (cards: Project[], shown: ReadonlyMap<string, ComicState>, isCurrent: () => boolean) => {
+    const signed = new Map<string, ComicState>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const commit = () => {
+      timer = undefined;
+      if (!isCurrent() || !signed.size) return;
+      const landed = new Map(signed);
+      signed.clear();
+      commitProjects((prev) => prev.map((p) => {
+        const previews = landed.get(p.id);
+        if (!previews) return p;
+        // Still the card as it was listed: its previews are renewed. Changed since (opened, edited): only pictures it
+        // still points at, and has no link for yet, are filled in.
+        const state = p.state === shown.get(p.id) ? carryCardDisplayUrls(p.state, previews) : carryCardDisplayUrls(previews, p.state);
+        return { ...p, state };
+      }));
+    };
+    for (let at = 0; at < cards.length; at += COVERS_AT_ONCE) {
+      if (!isCurrent()) return;
+      await Promise.all(cards.slice(at, at + COVERS_AT_ONCE).map(async (card) => {
+        const filled = await hydrateCardThumbnails(card).catch(() => card);
+        if (filled.state === card.state) return;
+        signed.set(card.id, filled.state);
+        timer ??= setTimeout(commit, COVER_COMMIT_MS);
+      }));
+    }
+  };
+
   const loadAllProjects = async () => {
     if (owner !== activeOwner.current) return;
     const request = ++listSequence.current;
@@ -848,6 +891,7 @@ export const useProjectManager = () => {
       setProjectsLoaded(false);
       if (!user) {
         commitProjects([]);
+        setLibraryState('fresh');
         setProjectsLoaded(true);
         return;
       }
@@ -881,9 +925,7 @@ export const useProjectManager = () => {
         }
       }
 
-      const fresh = await Promise.all(cards.filter((card) => !fullHeld.has(card.id) && !staleHeld.has(card.id)).map(hydrateCardThumbnails));
-      if (!currentRequest()) return;
-      const freshById = new Map(fresh.map((card) => [card.id, card]));
+      const shown = new Map<string, ComicState>();
       commitProjects((prev) => {
         const live = new Map(prev.map((p) => [p.id, p]));
         const next: Project[] = [];
@@ -891,19 +933,25 @@ export const useProjectManager = () => {
           if (deletedIdsRef.current.has(card.id)) continue;
           const current = live.get(card.id);
           if (current && !isCardState(current.state)) {
-            // Full in memory (held, or loaded while the previews were signed): never a card over it.
-            // A copy the row had moved past takes the row's name and cover too, unless a change made here since
-            // (applied once its newer state loaded during the previews) is on its way to the row.
+            // Full in memory: never a card over it. A copy the row had moved past takes the row's name and cover too,
+            // unless a change made here since is on its way to the row.
             next.push(withRowColumns(current, card, requestedAt, staleHeld.has(card.id) && !hasLocalSaveSince(card.id, requestedAt)));
           } else {
-            next.push(freshById.get(card.id) ?? card);
+            // The previews already on screen stay while this list's are signed (same picture only).
+            const state = current ? carryCardDisplayUrls(current.state, card.state) : card.state;
+            shown.set(card.id, state);
+            next.push({ ...card, state });
           }
         }
         const listed = new Set(cards.map(card => card.id));
         return [...prev.filter(p => !listed.has(p.id) && !deletedIdsRef.current.has(p.id) && hasLocalSaveSince(p.id, requestedAt)), ...next];
       });
+      setLibraryState('fresh');
+      setProjectsLoaded(true);
+      void fillCovers(cards.filter((card) => shown.has(card.id)), shown, currentRequest);
     } catch (e) {
       console.error("Failed to load projects", e);
+      if (currentRequest()) setLibraryState('offline');
     } finally {
       if (currentRequest()) setProjectsLoaded(true);
     }
@@ -1279,6 +1327,7 @@ export const useProjectManager = () => {
   return {
     projects,
     projectsLoaded,
+    libraryState,
     saveIssue,
     recoverSave,
     createProject,
