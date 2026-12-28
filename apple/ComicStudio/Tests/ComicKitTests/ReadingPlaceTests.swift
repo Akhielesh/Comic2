@@ -52,6 +52,10 @@ final class ReadingPlaceTests: XCTestCase {
 
         store.finish(slug)
         XCTAssertEqual(store.record(for: slug)?.isFinished, true)
+        XCTAssertNil(defaults.object(forKey: "ComicStudio.publication.page." + slug), "nothing is left to continue")
+        XCTAssertNil(store.earlierPage(for: slug))
+        store.save(page: 2, edition: "te", for: slug)
+        XCTAssertEqual(defaults.integer(forKey: "ComicStudio.publication.page." + slug), 2, "read again")
         store.forget(slug)
         XCTAssertNil(store.record(for: slug))
         XCTAssertNil(store.earlierPage(for: slug))
@@ -60,7 +64,24 @@ final class ReadingPlaceTests: XCTestCase {
     func testFinishingAComicThatWasNeverKeptWritesNothing() {
         let store = ReadingPlaceStore(defaults: defaults)
         store.finish(slug)
+        store.sawLastPage(20, of: slug)
         XCTAssertNil(store.record(for: slug))
+        XCTAssertNil(defaults.object(forKey: "ComicStudio.publication.page." + slug))
+    }
+
+    func testALastPageSeenInASpreadLeavesContinueReadingButNotThePlace() {
+        let store = ReadingPlaceStore(defaults: defaults)
+        store.save(page: 19, edition: "en", for: slug)
+        store.sawLastPage(20, of: slug)
+        XCTAssertEqual(defaults.object(forKey: "ComicStudio.publication.page." + slug) as? Int, 20)
+        XCTAssertEqual(store.record(for: slug)?.page(in: "en"), 19, "the comic still opens at the page it was on")
+
+        store.save(page: 17, edition: "en", for: slug)
+        XCTAssertEqual(defaults.integer(forKey: "ComicStudio.publication.page." + slug), 17, "turned back")
+
+        store.finish(slug)
+        store.sawLastPage(20, of: slug)
+        XCTAssertNil(defaults.object(forKey: "ComicStudio.publication.page." + slug), "looked at again, not begun again")
     }
 
     func testTheLinkWinsThenTheSavedPlaceThenThePublication() {

@@ -4,7 +4,8 @@ import SwiftUI
 // Close and the edition menu sit beside More in ReaderScreen's navigation bar.
 
 /// The bottom bar: the scrubber, then Previous, the page button that opens the page chooser, Read to Me, the transcript
-/// and Next, in the book's reading direction. At accessibility text sizes the reading tools move to a row of their own.
+/// and Next, in the book's reading direction. At accessibility text sizes the reading tools move to a row of their own,
+/// except on a phone on its side, where a second row would leave the page almost no height.
 @MainActor
 struct ReaderPageControls: View {
     let book: PublishedBook
@@ -20,6 +21,7 @@ struct ReaderPageControls: View {
     let showTranscript: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +29,7 @@ struct ReaderPageControls: View {
                 ReaderScrubber(pages: pages, position: position, rightToLeft: book.isRightToLeft, images: images,
                                palette: palette, select: select, turn: turn)
             }
-            if typeSize.isAccessibilitySize {
+            if typeSize.isAccessibilitySize && heightClass != .compact {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         previousButton
@@ -78,9 +80,10 @@ struct ReaderPageControls: View {
 
     private var pageButton: some View {
         let label = position.isAtEnd ? "The End" : pages[position.page].readerLabel
+        let place = position.spoken(in: pages)
         return Button(action: choosePage) {
             HStack(spacing: 4) {
-                Text(label)
+                Text(label).lineLimit(1).minimumScaleFactor(0.5)
                 Image(systemName: "chevron.up").imageScale(.small).accessibilityHidden(true)
             }
             .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -88,7 +91,7 @@ struct ReaderPageControls: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
-        .accessibilityValue(Text("\(position.page + 1) of \(pages.count)"))
+        .accessibilityValue(place == label ? "" : place)
         .accessibilityHint("Shows every page.")
     }
 
@@ -109,6 +112,12 @@ struct ReaderPageControls: View {
     }
 }
 
+private extension ReaderPosition {
+    func spoken(in pages: [PublishedBookPage]) -> String {
+        PageCount.text(number: pages[page].number, lastNumber: pages.last?.number ?? 0, isAtEnd: isAtEnd)
+    }
+}
+
 /// The book as a track to drag along, with the page under the finger shown above it. The page turns when the finger
 /// lifts.
 @MainActor
@@ -122,6 +131,8 @@ struct ReaderScrubber: View {
     let turn: (_ forward: Bool) -> Void
 
     @State private var dragged: Int?
+    /// False again however the drag ends, also when the system takes the touch away and `onEnded` never comes.
+    @GestureState private var isDragging = false
     @State private var chosen = 0
 
     private static let knob: CGFloat = 18
@@ -151,16 +162,12 @@ struct ReaderScrubber: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        dragged = PageScrubber.position(x: Double(drag.location.x - Self.knob / 2),
-                                                        width: Double(track), count: pages.count,
-                                                        rightToLeft: rightToLeft)
-                    }
-                    .onEnded { _ in
-                        if let dragged {
-                            if dragged != position.page || position.isAtEnd { chosen += 1 }
-                            select(dragged)
-                        }
+                    .updating($isDragging) { _, dragging, _ in dragging = true }
+                    .onChanged { drag in dragged = page(under: drag.location.x, track: track) }
+                    .onEnded { drag in
+                        let page = page(under: drag.location.x, track: track)
+                        if page != position.page || position.isAtEnd { chosen += 1 }
+                        select(page)
                         dragged = nil
                     }
             )
@@ -178,10 +185,13 @@ struct ReaderScrubber: View {
         // The track draws its own direction, so a mirrored layout does not mirror it a second time.
         .environment(\.layoutDirection, .leftToRight)
         .padding(.horizontal, 8)
+        .onChange(of: isDragging) { _, dragging in
+            if !dragging { dragged = nil }
+        }
         .dsHaptic(.pageChosen, trigger: chosen)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Page")
-        .accessibilityValue(position.isAtEnd ? "The End" : "\(position.page + 1) of \(pages.count)")
+        .accessibilityValue(position.spoken(in: pages))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: turn(true)
@@ -192,6 +202,11 @@ struct ReaderScrubber: View {
         .accessibilityIdentifier("reader.scrubber")
     }
 
+    private func page(under x: CGFloat, track: CGFloat) -> Int {
+        PageScrubber.position(x: Double(x - Self.knob / 2), width: Double(track), count: pages.count,
+                              rightToLeft: rightToLeft)
+    }
+
     private func preview(_ page: PublishedBookPage) -> some View {
         VStack(spacing: 6) {
             ReaderThumbnail(page: page, images: images)
@@ -199,7 +214,7 @@ struct ReaderScrubber: View {
             Text(page.readerLabel)
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.4)
         }
         .padding(8)
         .frame(width: Self.previewWidth)

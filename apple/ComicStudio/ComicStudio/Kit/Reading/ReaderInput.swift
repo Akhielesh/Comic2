@@ -91,16 +91,28 @@ public enum PageScrubber {
     }
 }
 
+/// The place in the book as the bars say it: by the page's own number, as the page itself does. The cover is not
+/// numbered, so a count of positions would say another number than the page.
+public enum PageCount {
+    public static func text(number: Int, lastNumber: Int, isAtEnd: Bool) -> String {
+        if isAtEnd { return "The End" }
+        return number == 0 ? "Cover" : "\(number) of \(max(number, lastNumber))"
+    }
+}
+
 /// Where the words of the page go (§ 5.6): beside the page where there is room, over it in a sheet on iPhone, and
-/// under it at accessibility text sizes, when they are part of reading.
+/// under it at accessibility text sizes, when they are part of reading. A phone on its side has no height to give, so
+/// there they go beside the page.
 public enum TranscriptPlace: Equatable, Sendable {
     case beside, sheet, below
 
-    public init(isCompactWidth: Bool, isAccessibilitySize: Bool) {
+    public init(isCompactWidth: Bool, isCompactHeight: Bool, isAccessibilitySize: Bool) {
         if !isCompactWidth {
             self = .beside
+        } else if isAccessibilitySize {
+            self = isCompactHeight ? .beside : .below
         } else {
-            self = isAccessibilitySize ? .below : .sheet
+            self = .sheet
         }
     }
 }

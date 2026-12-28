@@ -5,7 +5,8 @@ import UIKit
 /// The open book: the pager on the whole screen, the bottom bar over it and the transcript beside it where there is
 /// room. Kit/Reading decides which pages make a leaf and where they sit (`ReaderLeaves`, `ComicReadingArea`), which
 /// pages are kept decoded (`PagePrefetchWindow`) and how a turn looks (`PageTurnRendering`); `ReaderPager` turns them.
-/// The page never moves when the bars come and go: it is laid out in the window's own safe area.
+/// The page never moves when the bars come and go: it is laid out in the window's own safe area. When they never go
+/// (VoiceOver, Switch Control) it is laid out between them, so nothing on it stays covered.
 ///
 /// Read to Me gets one `ReadToMeContext` (the book, the pages, the current page, the edition and a way to turn the
 /// page); its player, control and lifetime are in `ReadToMeBar`.
@@ -19,28 +20,33 @@ struct ReaderPages: View {
     let language: String
     let images: ReaderPageImages
     let connection: ReadingConnection
-    let nextStory: LibraryBook?
+    let nextStory: LibraryComic?
     let palette: ReaderPalette
     let colorScheme: ColorScheme
     /// No sheet covers the pages.
     let isReading: Bool
     let showsChrome: Bool
+    /// The bars never hide.
+    let barsStay: Bool
     let transcriptPlace: TranscriptPlace
     @Binding var showsTranscript: Bool
 
     let move: (ReaderPosition, ReaderTurnSource) -> Void
     let toggleChrome: () -> Void
+    /// The last page is on screen beside the one whose place is kept.
+    let sawLastPage: () -> Void
     /// The transcript's sheet has gone, so another may come.
     let transcriptClosed: () -> Void
     let choosePage: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
-    let openNext: (LibraryBook) -> Void
+    let openNext: (LibraryComic) -> Void
     let close: () -> Void
 
     @State private var usesSpreads = false
     @State private var insets = EdgeInsets()
     @State private var size = CGSize.zero
+    @State private var controlsHeight: CGFloat = 0
     @State private var isZoomed = false
     @State private var movingForward = true
     @State private var paperCommits = 0
@@ -53,7 +59,8 @@ struct ReaderPages: View {
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 244
 
-    private static let transcriptWidth: CGFloat = 340
+    /// Beside the page, and never more than half of a phone on its side.
+    private var transcriptWidth: CGFloat { size.width > 0 ? min(340, size.width / 2) : 340 }
 
     private var leaves: ReaderLeaves { ReaderLeaves(pageCount: pages.count, usesSpreads: usesSpreads) }
     private var visible: Range<Int> { leaves.pages(at: leaves.index(of: position)) }
@@ -77,8 +84,8 @@ struct ReaderPages: View {
                                        turn: { page in turn(to: page, by: .narration) },
                                        creator: facts.creator,
                                        finished: { finishReading() })
-        let arrangement = widthClass == .compact ? AnyLayout(VStackLayout(spacing: 0))
-            : AnyLayout(HStackLayout(spacing: 0))
+        let arrangement = transcriptPlace == .beside ? AnyLayout(HStackLayout(spacing: 0))
+            : AnyLayout(VStackLayout(spacing: 0))
         arrangement {
             ZStack(alignment: .bottom) {
                 GeometryReader { geometry in surface(geometry) }
@@ -90,12 +97,13 @@ struct ReaderPages: View {
                                        select: { select($0, by: .controls) },
                                        choosePage: choosePage,
                                        showTranscript: { showsTranscript.toggle() })
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                         .transition(.opacity)
                 }
             }
             if isTranscriptBeside {
                 transcript
-                    .frame(width: Self.transcriptWidth)
+                    .frame(width: transcriptWidth)
                     .background(DSColor.paper, ignoresSafeAreaEdges: .all)
                     .overlay(alignment: .leading) { Divider().ignoresSafeArea() }
             } else if isTranscriptBelow {
@@ -120,6 +128,9 @@ struct ReaderPages: View {
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
         .readToMeLifecycle(readToMe)
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
+        .onChange(of: placeBesideLastPage, initial: true) { _, place in
+            if place != nil { sawLastPage() }
+        }
         .onChange(of: connection) { old, new in
             if old == .offline && new != .offline { images.retryMissing() }
         }
@@ -135,6 +146,12 @@ struct ReaderPages: View {
     private var transcript: some View {
         ReaderTranscriptPanel(pages: visible.isEmpty ? [pages[position.page]] : visible.map { pages[$0] },
                               language: language, close: { showsTranscript = false })
+    }
+
+    /// The place kept while the last page shows beside it; it changes whenever that place is kept again.
+    private var placeBesideLastPage: String? {
+        let last = pages.count - 1
+        return position.page < last && visible.contains(last) ? "\(language) \(position.page)" : nil
     }
 
     // MARK: The surface
@@ -167,7 +184,9 @@ struct ReaderPages: View {
             onZoomChange: { isZoomed = $0 },
             onPaperCommit: { paperCommits += 1 }
         )
-        .foldPageTurning(page: index, canAdvance: leaves.turning(forward: true, from: position) != nil,
+        // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
+        .foldPageTurning(page: position.isAtEnd ? pages.count : position.page,
+                         canAdvance: leaves.turning(forward: true, from: position) != nil,
                          isReading: isReading && !isZoomed, showsOption: false) {
             turn(forward: true, by: .fold)
         }
@@ -178,18 +197,22 @@ struct ReaderPages: View {
         let size = geometry.size
         // With the transcript open the page ends at its panel, not at the edge of the screen.
         let trailing = isTranscriptBeside ? 0 : insets.trailing
+        // The navigation bar and the bottom bar take their room from the page only when they never hide.
+        let top = barsStay ? max(insets.top, geometry.safeAreaInsets.top) : insets.top
         // Read to Me's bar takes its room from the page, so it never covers the art.
-        let bottom = isTranscriptBelow ? 0 : max(insets.bottom, geometry.safeAreaInsets.bottom)
-        let area = CGRect(x: insets.leading, y: insets.top,
+        let bottom = (isTranscriptBelow ? 0 : max(insets.bottom, geometry.safeAreaInsets.bottom))
+            + (barsStay ? controlsHeight : 0)
+        let area = CGRect(x: insets.leading, y: top,
                           width: max(1, size.width - insets.leading - trailing),
-                          height: max(1, size.height - insets.top - bottom))
+                          height: max(1, size.height - top - bottom))
         let fold = activeDivision(in: geometry)?.offsetBy(dx: -area.minX, dy: -area.minY)
         let fits = fold != nil ? widthClass != .compact : SpreadReadability.prefersSpread(
             width: Double(area.width), height: Double(area.height), pageAspect: images.pageAspect ?? 2.0 / 3.0,
             minimumPageWidth: Double(minimumWidth))
         let regions = ComicReadingArea(size: area.size, division: fold, minimumPageWidth: minimumWidth,
                                        allowsSpreads: fits && !typeSize.isAccessibilitySize)
-        return ReaderLeafLayout(surface: size, area: area, regions: regions)
+        return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
+                                roomBelow: barsStay ? 12 : max(116, controlsHeight + 12))
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
@@ -252,7 +275,8 @@ struct ReaderPages: View {
     }
 
     private func tapped(_ zone: ReaderTapZone) {
-        switch zone {
+        // A zoomed page is being looked at, so no tap on it turns.
+        switch isZoomed ? .middle : zone {
         case .middle: toggleChrome()
         case .next: turn(forward: true, by: .edgeTap)
         case .previous: turn(forward: false, by: .edgeTap)

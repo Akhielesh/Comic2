@@ -143,11 +143,4 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
         scroll.setZoomScale(1, animated: false)
         layoutContent()
     }
-
-    /// Whether the zoomed page still has room to pan for a finger moving by `dx`. When it has none, the same swipe
-    /// turns the page.
-    func canPan(by dx: CGFloat) -> Bool {
-        let offset = scroll.contentOffset.x
-        return dx > 0 ? offset > 1 : offset < scroll.contentSize.width - scroll.bounds.width - 1
-    }
 }

@@ -21,6 +21,8 @@ struct ReaderScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.readerLinkChanged) private var linkChanged
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
 
@@ -34,7 +36,7 @@ struct ReaderScreen: View {
     @State private var chrome = ReaderChromeState()
     @State private var images = ReaderPageImages()
     @State private var connection = ReaderConnection()
-    @State private var nextStory: LibraryBook?
+    @State private var nextStory: LibraryComic?
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
     @State private var choosingEdition = false
@@ -84,6 +86,8 @@ struct ReaderScreen: View {
         .persistentSystemOverlays(showsChrome ? .automatic : .hidden)
         .sheet(item: browserPage(.original)) { page in originalLayout(page) }
         .safariSheet(item: browserPage(.browser), url: \.url)
+        .onAppear { images.resume() }
+        .onDisappear { images.pause() }
         .task { connection.start() }
         .task(id: activeLookup) {
             guard let activeLookup else { return }
@@ -148,13 +152,16 @@ struct ReaderScreen: View {
     /// around the screen.
     private var showsChrome: Bool {
         guard case .ready = phase else { return true }
-        return chrome.isShown || voiceOverIsOn || switchControlIsOn
+        return chrome.isShown || barsStay
     }
+
+    private var barsStay: Bool { voiceOverIsOn || switchControlIsOn }
 
     private var chromeMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
 
     private var transcriptPlace: TranscriptPlace {
-        TranscriptPlace(isCompactWidth: widthClass == .compact, isAccessibilitySize: typeSize.isAccessibilitySize)
+        TranscriptPlace(isCompactWidth: widthClass == .compact, isCompactHeight: heightClass == .compact,
+                        isAccessibilitySize: typeSize.isAccessibilitySize)
     }
 
     /// Shows something over the pages. One sheet shows at a time, so the transcript's goes first.
@@ -323,6 +330,9 @@ struct ReaderScreen: View {
                                    ? ScreenCommand { overPages { choosingEdition = true } } : nil)
                 .focusedSceneValue(\.transcriptCommand, ScreenCommand { showsTranscript.toggle() })
                 .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active)
+                .onChange(of: book.webURL(page: pages[0].number, language: language), initial: true) { _, shown in
+                    linkChanged?(shown)
+                }
                 .publishedComicActivity(book.isUnlisted || link.isEmbed || browser != nil ? nil : url)
                 .task(id: wantsNextStory(at: index, of: pages.count) ? link.slug : nil) {
                     guard wantsNextStory(at: index, of: pages.count) else { return }
@@ -338,10 +348,14 @@ struct ReaderScreen: View {
             shareURL: book.webURL(page: pages[0].number, language: language),
             pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
             images: images, connection: connection.kind, nextStory: nextStory, palette: palette,
-            colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
+            colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome, barsStay: barsStay,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript,
             move: { move(to: $0, by: $1, in: book, link: link) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
+            sawLastPage: {
+                guard keepsPlace(book, link: link), let last = pages.last?.number else { return }
+                ReadingPlaceStore().sawLastPage(last, of: link.slug)
+            },
             transcriptClosed: {
                 let next = afterTranscript
                 afterTranscript = nil
@@ -396,8 +410,11 @@ struct ReaderScreen: View {
         } else {
             keepPlace(in: book, link: link)
         }
-        UIAccessibility.post(notification: .pageScrolled, argument: target.isAtEnd ? "The End"
-                             : page.spokenLabel(lastNumber: pages.last?.number ?? 0))
+        // Read to me says the page itself when its voice is not reading.
+        if source != .narration || target.isAtEnd {
+            UIAccessibility.post(notification: .pageScrolled, argument: target.isAtEnd ? "The End"
+                                 : page.spokenLabel(lastNumber: pages.last?.number ?? 0))
+        }
     }
 
     /// Only the lettering changes: the page stays.
@@ -450,6 +467,19 @@ struct ReaderScreen: View {
         #else
         overPages { browser = BrowserPage(url: url, mode: .browser) }
         #endif
+    }
+}
+
+private struct ReaderLinkChangedKey: EnvironmentKey {
+    static var defaultValue: (@MainActor (URL) -> Void)? { nil }
+}
+
+extension EnvironmentValues {
+    /// Called with the comic's link in the edition on screen when the reader opens one, changes the edition, or goes on
+    /// to the next story, so that whoever brings the reader back after a relaunch brings back that comic.
+    var readerLinkChanged: (@MainActor (URL) -> Void)? {
+        get { self[ReaderLinkChangedKey.self] }
+        set { self[ReaderLinkChangedKey.self] = newValue }
     }
 }
 

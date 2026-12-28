@@ -7,10 +7,10 @@ struct ReaderEndCard: View {
     let title: String
     let creator: String?
     let shareURL: URL
-    let next: LibraryBook?
+    let next: LibraryComic?
     let layout: ReaderLeafLayout
     let palette: ReaderPalette
-    let openNext: (LibraryBook) -> Void
+    let openNext: (LibraryComic) -> Void
     let readAgain: () -> Void
     let close: () -> Void
 
@@ -45,15 +45,15 @@ struct ReaderEndCard: View {
         .frame(maxWidth: 360)
         .padding(.horizontal, 24)
         // Clear of the bars, which always show here.
-        .padding(.top, layout.area.minY + 60)
-        .padding(.bottom, max(0, layout.surface.height - layout.area.maxY) + 124)
+        .padding(.top, layout.area.minY + layout.roomAbove + 8)
+        .padding(.bottom, max(0, layout.surface.height - layout.area.maxY) + layout.roomBelow + 8)
         .frame(width: layout.surface.width)
         .frame(minHeight: layout.surface.height)
         .foregroundStyle(palette.ink)
         .tint(palette.ink)
     }
 
-    private func nextStory(_ book: LibraryBook) -> some View {
+    private func nextStory(_ book: LibraryComic) -> some View {
         VStack(spacing: 14) {
             if typeSize <= .accessibility3 {
                 ReaderStoryCover(book: book)
@@ -86,7 +86,7 @@ struct ReaderEndCard: View {
 
 /// The next story's cover: an Original's comes with the app, any other from the public catalog.
 private struct ReaderStoryCover: View {
-    let book: LibraryBook
+    let book: LibraryComic
 
     var body: some View {
         if let bundled = UIImage(named: "Cover-" + book.id) {

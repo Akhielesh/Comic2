@@ -16,11 +16,14 @@ struct ReaderTranscriptPanel: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
-                Button("Done", action: close)
-                    .font(.body.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityHint("Closes the transcript.")
-                    .accessibilityIdentifier("reader.transcript.done")
+                Button(action: close) {
+                    Text("Done")
+                        .font(.body.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint("Closes the transcript.")
+                .accessibilityIdentifier("reader.transcript.done")
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)

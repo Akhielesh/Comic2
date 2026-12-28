@@ -32,7 +32,8 @@ public struct PagePrefetchWindow: Equatable, Sendable {
 
 /// Why a page's artwork is not there, in the terms the page can act on.
 public enum PageLoadProblem: Equatable, Sendable {
-    /// Nothing can be fetched now; the page loads by itself once the connection is back.
+    /// The device itself has no connection; the page loads by itself once it is back. A connection that dropped, or a
+    /// server that was not found, is `failed`: nothing would announce that it is worth trying again.
     case offline
     case failed
 
@@ -42,8 +43,7 @@ public enum PageLoadProblem: Equatable, Sendable {
             return
         }
         switch network.code {
-        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff,
-             .cannotFindHost, .dnsLookupFailed:
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
             self = .offline
         default:
             self = .failed

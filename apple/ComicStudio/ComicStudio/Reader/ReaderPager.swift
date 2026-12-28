@@ -136,7 +136,12 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
             return
         }
         for controller in leafControllers.values { fill(controller) }
-        if newPager.index != shown { move(to: newPager.index) }
+        if newPager.index != shown {
+            move(to: newPager.index)
+        } else {
+            // The reader went back to the page that is still landing: nothing is left to turn to.
+            queuedLeaf = nil
+        }
     }
 
     private func applyAppearance() {
@@ -163,6 +168,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
             curlIsMoving = false
             queuedLeaf = nil
         }
+        // A zoomed leaf goes without ever returning to its size, so its zoom ends here.
+        if leafControllers.values.contains(where: { $0.isZoomed }) { reportZoom(false) }
         for index in Array(leafControllers.keys) { removeLeaf(index) }
         guard pager.leaves.leaves.indices.contains(shown) else { return }
         if pager.rendering == .paper {
@@ -239,6 +246,10 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     private func zoomChanged(_ zoomed: Bool, on index: Int) {
         guard index == shown else { return }
         setCurlPanning(!zoomed)
+        reportZoom(zoomed)
+    }
+
+    private func reportZoom(_ zoomed: Bool) {
         // A turn from outside resets the zoom while SwiftUI is updating the pager, when its state may not change.
         Task { @MainActor [weak self] in self?.pager.onZoomChange(zoomed) }
     }
@@ -374,8 +385,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         let target = shown + (forward ? 1 : -1)
         let progress = PageTurnMotion.progress(translation: translation, forward: forward,
                                                rightToLeft: pager.rightToLeft, width: width)
-        // Reduce Motion, and Paper at the edge of a zoomed page, turn once the finger lifts instead of following it.
-        let follows = curl == nil && pager.rendering != .instant
+        // With Reduce Motion the page turns once the finger lifts instead of following it.
+        let follows = pager.rendering != .instant
 
         switch recognizer.state {
         case .began:
@@ -466,11 +477,11 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
 
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard recognizer === pan else { return true }
+        // On a zoomed page a swipe pans and never turns (§ 5.2). The page curl follows the finger with a recognizer of
+        // its own.
+        guard curl == nil, leafControllers[shown]?.isZoomed != true else { return false }
         let velocity = pan.velocity(in: view)
-        guard abs(velocity.x) > abs(velocity.y) else { return false }
-        if let leaf = leafControllers[shown], leaf.isZoomed { return !leaf.canPan(by: velocity.x) }
-        // The page curl follows the finger with a recognizer of its own.
-        return curl == nil
+        return abs(velocity.x) > abs(velocity.y)
     }
 
     // MARK: Paper
@@ -580,6 +591,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
             return
         }
         shown = leaf.index
+        // The finger's turn is the latest word, over one asked for while the page was curling.
+        queuedLeaf = nil
         pager.onTurn(leaf.index, .swipe)
         Task { @MainActor [weak self] in self?.curlLanded() }
     }
