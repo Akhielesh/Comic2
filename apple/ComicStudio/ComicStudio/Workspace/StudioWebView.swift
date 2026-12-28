@@ -1,39 +1,87 @@
 import AVFoundation
+import Network
 import SwiftUI
 import UIKit
 import WebKit
 
 /// The SwiftUI face of a studio web view. SwiftUI makes and drops this view as it likes; it only ever puts the
 /// controller's one `WKWebView` in a plain container. The web view, its page and its history belong to the controller,
-/// so nothing here makes a second web view or reloads the page (P3b keeps one web view for the whole app the same way).
+/// so nothing here makes a second web view or reloads the page.
 struct StudioWebView: UIViewRepresentable {
     let controller: StudioWebController
-    /// Where a comic's reader or share link from the Studio goes; nil shows it in an in-app Safari sheet until the
-    /// native reader takes it (P9).
-    var onOpenPublication: ((URL) -> Void)?
+    /// Changes when the controller starts over with a new web view, so SwiftUI puts that one in the container.
+    var webViewNumber = 0
+    /// Where a comic's reader or share link from the Studio goes. Nil, or false for a link it does not take, shows the
+    /// link in an in-app Safari sheet.
+    var onOpenPublication: ((URL) -> Bool)?
+    /// Whose Back a swipe from the leading edge and VoiceOver's escape gesture run; nil for a web view without either.
+    var session: StudioSession?
+    /// SwiftUI is done with this view.
+    var onRelease: (() -> Void)?
 
     func makeUIView(context: Context) -> StudioWebContainer {
         let container = StudioWebContainer()
         container.hold(controller.webView)
-        controller.startIfNeeded()
         return container
     }
 
     func updateUIView(_ container: StudioWebContainer, context: Context) {
         container.hold(controller.webView)
+        container.session = session
+        container.onRelease = onRelease
         controller.onOpenPublication = onOpenPublication
         controller.openURL = context.environment.openURL
+    }
+
+    static func dismantleUIView(_ container: StudioWebContainer, coordinator: Void) {
+        container.onRelease?()
     }
 }
 
 /// A plain view holding the web view edge to edge. Moving the web view into another container keeps its page.
 final class StudioWebContainer: UIView {
+    weak var session: StudioSession? {
+        didSet { edge.isEnabled = session != nil }
+    }
+    var onRelease: (() -> Void)?
+    private let edge = UIScreenEdgePanGestureRecognizer()
+    private weak var held: WKWebView?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        edge.edges = .left
+        edge.isEnabled = false
+        edge.addTarget(self, action: #selector(swiped(_:)))
+        addGestureRecognizer(edge)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("StudioWebContainer is made in code only.")
+    }
+
+    /// Takes the web view once. A container that is on its way out never takes it back from the one that has it now.
     func hold(_ webView: WKWebView) {
-        guard webView.superview !== self else { return }
+        guard held !== webView else { return }
+        held?.removeFromSuperview()
+        held = webView
         webView.removeFromSuperview()
         webView.frame = bounds
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.scrollView.panGestureRecognizer.require(toFail: edge)
         addSubview(webView)
+    }
+
+    /// One swipe is one Back, once the finger lifts after a clear move inwards.
+    @objc private func swiped(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard gesture.state == .ended,
+              gesture.translation(in: self).x > 60 || gesture.velocity(in: self).x > 500 else { return }
+        session?.goBack()
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        guard let session else { return false }
+        session.escape()
+        return true
     }
 }
 
@@ -43,68 +91,262 @@ final class StudioWebContainer: UIView {
 ///   Mail, Phone or Messages link outside the app, a comic's reader link to `onOpenPublication`; a script, a form or a
 ///   redirect never takes the page off the site), with no alert or "Open …?" confirmation;
 /// - the page's `alert`, `confirm` and `prompt` are native alerts from the topmost presented controller (`WebUIPanels`);
-/// - no back-forward swipe and no link previews; the view is see-through until its first page has loaded, so whatever
-///   is behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page;
+/// - no back-forward swipe and no link previews; the view is see-through until its page has loaded, so whatever is
+///   behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page;
+/// - a page that does not load, or whose process the system ended, comes back quietly at the same place when it can
+///   (`StudioRecovery`); only a true failure shows a calm line and Try again;
 /// - camera and microphone only for the Studio's own main frame, after the system permission (no WebKit prompt);
 /// - a publication (the reader's original layout) keeps no website data and stays on its `/c/<slug>` pages.
 @MainActor
 final class StudioWebController: NSObject, ObservableObject {
     let destination: WebStudioDestination
     @Published private(set) var loading = true
-    @Published private(set) var loadError: String?
-    /// Whether the first page has loaded and drawn itself; until then the web view is see-through.
+    @Published private(set) var failure: StudioRecovery.Failure?
+    /// Whether the page has loaded and drawn itself; until then the web view is see-through.
     @Published private(set) var painted = false
+    @Published private(set) var webViewNumber = 0
     /// The page outside DreamStream shown in an in-app Safari sheet, if any.
     @Published var safariLink: SafariSheet.Link?
     /// Set by `StudioWebView` from its owner.
-    var onOpenPublication: ((URL) -> Void)?
+    var onOpenPublication: ((URL) -> Bool)?
     /// The environment's `openURL`, set by `StudioWebView`; the system's when unset.
     var openURL: OpenURLAction?
+    /// The session's hooks: adds the bridge to a new web view, and hears that another page took over (or that none is
+    /// there any more) and that the page's address changed.
+    var configure: ((WKUserContentController) -> Void)?
+    var onPageChange: (() -> Void)?
+    var onAddressChange: ((URL?) -> Void)?
+    /// Whether anyone sees the page. A page that ended while nobody did comes back when they look again.
+    var isShown = true {
+        didSet { if isShown, !oldValue, needsReload { reloadQuietly() } }
+    }
     #if DEBUG && targetEnvironment(simulator)
     /// UI tests only: this controller shows the test page inside a sheet (`StudioTestPage`).
     var isInTestSheet = false
     #endif
-    private var started = false
+    private(set) var started = false
+    private var made: WKWebView?
+    private var address: NSKeyValueObservation?
+    private var recovery = StudioRecovery()
+    /// The address asked for that no page has taken over yet: where a try again goes.
+    private var wanted: URL?
+    private var needsReload = false
+    private var processIsGone = false
+    private var retryTask: Task<Void, Never>?
+    private var connection: NWPathMonitor?
+    private var connectionWasDown = false
 
     var surface: StudioWebSurface {
         if case .publication = destination { return .publication }
         return .studio
     }
 
-    lazy var webView: WKWebView = makeWebView()
+    var webView: WKWebView {
+        if let made { return made }
+        let view = makeWebView()
+        made = view
+        return view
+    }
 
     init(destination: WebStudioDestination) {
         self.destination = destination
         super.init()
         if destination.url == nil {
             loading = false
-            loadError = "This link does not identify a published DreamStream comic."
+            failure = .unavailable
         }
+    }
+
+    deinit {
+        retryTask?.cancel()
+        connection?.cancel()
     }
 
     /// Loads the destination the first time the web view is shown.
     func startIfNeeded() {
         guard !started, let url = destination.url else { return }
+        open(url)
+    }
+
+    /// Loads `url` as a page of its own.
+    func open(_ url: URL) {
+        recovery.startOver()
+        load(url)
+    }
+
+    /// Try again, and the quiet try when the person or the connection comes back.
+    func retry() {
+        guard destination.url != nil else { return }
+        recovery.startOver()
+        load(resumeAddress)
+    }
+
+    /// Asks a page that should be alive whether it is: after a long time in the background its process can be gone
+    /// without WebKit having said so.
+    func checkPageIsAlive() {
+        guard started, !processIsGone, failure == nil, let made else { return }
+        Task { [weak self] in
+            do {
+                _ = try await made.callAsyncJavaScript("return true", arguments: [:], in: nil,
+                                                       contentWorld: .defaultClient)
+            } catch let error as WKError where error.code == .webContentProcessTerminated {
+                guard let self, self.made === made else { return }
+                self.processEnded()
+            } catch {
+                // Any other answer comes from a page that is there.
+            }
+        }
+    }
+
+    /// Lets go of the web view and its page. The next `webView` is a new one.
+    func discard() {
+        retryTask?.cancel()
+        retryTask = nil
+        stopWatchingConnection()
+        address = nil
+        if let made {
+            made.navigationDelegate = nil
+            made.uiDelegate = nil
+            made.stopLoading()
+            made.removeFromSuperview()
+        }
+        made = nil
+        started = false
+        painted = false
+        loading = true
+        failure = nil
+        safariLink = nil
+        wanted = nil
+        needsReload = false
+        processIsGone = false
+        recovery = StudioRecovery()
+        webViewNumber += 1
+        onPageChange?()
+    }
+
+    private func load(_ url: URL) {
         started = true
+        failure = nil
+        loading = true
+        needsReload = false
+        retryTask?.cancel()
+        retryTask = nil
+        stopWatchingConnection()
+        let isAlive = !processIsGone
+        processIsGone = false
+        wanted = url
+        let webView = webView
         #if DEBUG && targetEnvironment(simulator)
         if surface == .studio, let page = StudioTestPage.html(inSheet: isInTestSheet) {
             webView.loadHTMLString(page, baseURL: url)
             return
         }
         #endif
-        webView.load(URLRequest(url: url))
+        guard isAlive, let fragment = url.fragment, !fragment.isEmpty,
+              Self.withoutFragment(webView.url) == Self.withoutFragment(url) else {
+            webView.load(URLRequest(url: url))
+            return
+        }
+        // Only the words after the # differ from the page on screen, which WebKit takes as a jump inside that page; the
+        // Studio reads them once, as a page starts.
+        Task {
+            let restarted = try? await webView.callAsyncJavaScript(
+                "history.replaceState(null, '', address); setTimeout(() => location.reload(), 0); return true",
+                arguments: ["address": url.absoluteString], in: nil, contentWorld: .defaultClient
+            )
+            if restarted == nil { webView.load(URLRequest(url: url)) }
+        }
     }
 
-    func retry() {
-        guard let url = destination.url else { return }
-        started = true
-        loadError = nil
-        loading = true
-        if webView.url != nil {
-            webView.reload()
-        } else {
-            webView.load(URLRequest(url: url))
+    private static func withoutFragment(_ url: URL?) -> String? {
+        url?.absoluteString.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)
+    }
+
+    /// Where to come back to: the address nobody has seen yet, else the place the page was at.
+    private var resumeAddress: URL {
+        if let wanted { return wanted }
+        guard surface == .studio else { return made?.url ?? destination.url ?? DreamStreamHosts.comics }
+        return Self.resumable(made?.url)
+    }
+
+    private static func resumable(_ url: URL?) -> URL {
+        (url.flatMap { StudioPath(resuming: $0) } ?? .home).url
+    }
+
+    private func reloadQuietly() {
+        guard isShown else {
+            needsReload = true
+            return
         }
+        load(resumeAddress)
+    }
+
+    private func take(_ step: StudioRecovery.Step) {
+        switch step {
+        case .loadAgain(let wait):
+            loading = true
+            retryTask?.cancel()
+            guard wait > 0 else {
+                reloadQuietly()
+                return
+            }
+            retryTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, let self else { return }
+                self.retryTask = nil
+                self.reloadQuietly()
+            }
+        case .show(let failure):
+            loading = false
+            self.failure = failure
+            onPageChange?()
+            if failure == .offline { watchConnection() }
+        }
+    }
+
+    private func processEnded() {
+        // The delegate and `checkPageIsAlive` can both report the same end.
+        guard !processIsGone else { return }
+        processIsGone = true
+        seeThrough(true)
+        onPageChange?()
+        take(recovery.processEnded(at: Date()))
+    }
+
+    /// While the offline screen is up, the page comes back by itself once the connection does.
+    private func watchConnection() {
+        stopWatchingConnection()
+        let monitor = NWPathMonitor()
+        connection = monitor
+        connectionWasDown = false
+        monitor.pathUpdateHandler = { [weak self] path in
+            let isUp = path.status == .satisfied
+            MainActor.assumeIsolated { self?.connectionChanged(isUp: isUp) }
+        }
+        monitor.start(queue: .main)
+    }
+
+    private func connectionChanged(isUp: Bool) {
+        guard connection != nil else { return }
+        if !isUp {
+            connectionWasDown = true
+        } else if connectionWasDown {
+            retry()
+        }
+    }
+
+    private func stopWatchingConnection() {
+        connection?.cancel()
+        connection = nil
+    }
+
+    /// See-through over whatever is behind it, or opaque paper once a page has drawn itself.
+    private func seeThrough(_ isSeeThrough: Bool) {
+        painted = !isSeeThrough
+        guard let made else { return }
+        made.backgroundColor = isSeeThrough ? .clear : .dsPaper
+        made.scrollView.backgroundColor = isSeeThrough ? .clear : .dsPaper
+        made.isOpaque = !isSeeThrough
     }
 
     private func makeWebView() -> WKWebView {
@@ -112,6 +354,7 @@ final class StudioWebController: NSObject, ObservableObject {
         // The public reader runs signed out and keeps nothing: no Studio session, cookies or storage (app-map bug 5).
         configuration.websiteDataStore = surface == .publication ? .nonPersistent() : .default()
         configuration.allowsInlineMediaPlayback = true
+        configure?(configuration.userContentController)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -121,6 +364,12 @@ final class StudioWebController: NSObject, ObservableObject {
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
         view.underPageBackgroundColor = .dsPaper
+        address = view.observe(\.url) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.onAddressChange?(self.made?.url)
+            }
+        }
         return view
     }
 
@@ -134,11 +383,7 @@ final class StudioWebController: NSObject, ObservableObject {
         case .loadInPlace(let url):
             webView.load(URLRequest(url: url))
         case .openPublication(let url):
-            if let onOpenPublication {
-                onOpenPublication(url)
-            } else {
-                showInSafariSheet(url)
-            }
+            if onOpenPublication?(url) != true { showInSafariSheet(url) }
         case .showInSafariSheet(let url):
             showInSafariSheet(url)
         case .openOutside(let url):
@@ -222,9 +467,9 @@ extension StudioWebController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         guard response.isForMainFrame else { return .allow }
         guard let url = response.response.url, WebLink.isComicsSite(url) else { return .cancel }
-        if let status = (response.response as? HTTPURLResponse)?.statusCode, status >= 400 {
-            loading = false
-            loadError = "The server returned HTTP \(status)."
+        if let status = (response.response as? HTTPURLResponse)?.statusCode,
+           let problem = StudioRecovery.problem(status: status) {
+            take(recovery.loadFailed(problem))
             return .cancel
         }
         return .allow
@@ -232,17 +477,20 @@ extension StudioWebController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loading = true
-        loadError = nil
+        failure = nil
+        // A page that moves on by itself: a try again goes where it was heading.
+        if wanted == nil { wanted = surface == .studio ? Self.resumable(webView.url) : webView.url }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        wanted = nil
+        onPageChange?()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
-        guard !painted else { return }
-        // The first page has drawn itself: from now on the web view paints its own paper and can be opaque again.
-        painted = true
-        webView.backgroundColor = .dsPaper
-        webView.scrollView.backgroundColor = .dsPaper
-        webView.isOpaque = true
+        recovery.pageLoaded()
+        if !painted { seeThrough(false) }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -255,16 +503,17 @@ extension StudioWebController: WKNavigationDelegate {
 
     private func recordFailure(_ error: Error) {
         let underlying = error as NSError
-        if underlying.domain == NSURLErrorDomain && underlying.code == NSURLErrorCancelled { return }
-        // WebKit also reports an intentional policy cancellation as error 102.
-        if underlying.domain == "WebKitErrorDomain" && underlying.code == 102 { return }
-        loading = false
-        loadError = underlying.localizedDescription
+        if let problem = StudioRecovery.problem(domain: underlying.domain, code: underlying.code) {
+            take(recovery.loadFailed(problem))
+        } else if retryTask == nil, failure == nil, made?.isLoading == false {
+            // A load that was replaced or stopped on purpose: the page that was there is still there.
+            loading = false
+            wanted = nil
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        loading = false
-        loadError = "\(destination.title) was interrupted. Reload to resume."
+        processEnded()
     }
 }
 

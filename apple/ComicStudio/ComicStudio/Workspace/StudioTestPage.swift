@@ -51,6 +51,7 @@ private struct StudioTestSheetPage: View {
 
     var body: some View {
         StudioWebView(controller: controller)
+            .onAppear { controller.startIfNeeded() }
     }
 }
 
