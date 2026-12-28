@@ -1,0 +1,68 @@
+import Foundation
+
+/// One run of work on a comic, as the Studio reports it (`run.state`, docs/ios/README.md § 3.4).
+public struct StudioRun: Sendable, Equatable, Identifiable {
+    public enum Kind: String, Sendable, CaseIterable {
+        case pages, cover, translate
+        case tableRead = "table_read"
+    }
+
+    public enum Phase: String, Sendable, CaseIterable {
+        case started, progress, settled
+    }
+
+    public let comicID: UUID
+    /// The Studio's own name for the run, the same after a reload.
+    public let runID: String
+    public let kind: Kind
+    public let phase: Phase
+    /// Pages, lines or translated lines finished, of `total`.
+    public let done: Int
+    public let total: Int
+    /// The comic waits for the person: an approval, a question, a choice.
+    public let needsYou: Bool
+
+    public var id: String { comicID.uuidString + "/" + runID }
+
+    public init(comicID: UUID, runID: String, kind: Kind, phase: Phase, done: Int, total: Int, needsYou: Bool) {
+        self.comicID = comicID
+        self.runID = runID
+        self.kind = kind
+        self.phase = phase
+        self.done = done
+        self.total = total
+        self.needsYou = needsYou
+    }
+}
+
+/// The runs the Studio has told the app about, newest news last. A repeated `started` is the same run as it is now.
+public struct StudioRuns: Sendable, Equatable {
+    /// More than one person has going; the oldest news goes first.
+    static let most = 20
+
+    public private(set) var all: [StudioRun] = []
+
+    public init() {}
+
+    /// The run to show: the latest one still going, else the latest that settled and has not been cleared.
+    public var current: StudioRun? {
+        all.last { $0.phase != .settled } ?? all.last
+    }
+
+    public mutating func note(_ run: StudioRun) {
+        all.removeAll { $0.id == run.id }
+        // `needsYou` is the comic's, the same on each of its runs.
+        all = all.map { other in
+            guard other.comicID == run.comicID, other.needsYou != run.needsYou else { return other }
+            return StudioRun(comicID: other.comicID, runID: other.runID, kind: other.kind, phase: other.phase,
+                             done: other.done, total: other.total, needsYou: run.needsYou)
+        }
+        all.append(run)
+        if all.count > Self.most { all.removeFirst(all.count - Self.most) }
+    }
+
+    /// Forgets a run that was shown long enough or opened.
+    public mutating func clear(_ id: StudioRun.ID) {
+        all.removeAll { $0.id == id }
+    }
+}
