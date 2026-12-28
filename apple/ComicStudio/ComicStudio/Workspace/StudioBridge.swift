@@ -87,7 +87,7 @@ private final class StudioHeaderWatcher: NSObject, WKScriptMessageHandler {
           const later = () => { if (!queued) { queued = true; setTimeout(look, 100); } };
           const edges = new IntersectionObserver(later);
           const visible = (header) => {
-            if (header.closest('[inert], [aria-hidden="true"]')) return false;
+            if (header.closest('[inert]')) return false;
             if (header.checkVisibility && !header.checkVisibility()) return false;
             if (getComputedStyle(header).visibility !== 'visible') return false;
             return Array.from(header.getClientRects()).some((box) => box.width > 0 && box.height > 0
@@ -106,7 +106,7 @@ private final class StudioHeaderWatcher: NSObject, WKScriptMessageHandler {
           }
           new MutationObserver(later).observe(document.documentElement, {
             childList: true, subtree: true,
-            attributeFilter: ['class', 'style', 'hidden', 'inert', 'aria-hidden']
+            attributeFilter: ['class', 'style', 'hidden', 'inert']
           });
           look();
         })();

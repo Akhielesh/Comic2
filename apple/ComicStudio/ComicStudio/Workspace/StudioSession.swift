@@ -90,8 +90,11 @@ final class StudioSession {
     func open(_ destination: WebStudioDestination, by key: UUID, onLeave: (() -> Void)?) {
         if let holder, holder != key {
             let leave = self.onLeave
+            let wasAsking = signingIn != nil
             close(by: holder)
             leave?()
+            // The page that asked to sign in has been told no, and shows its own form for good: a new page asks again.
+            if wasAsking { web.discard() }
         }
         holder = key
         self.onLeave = onLeave

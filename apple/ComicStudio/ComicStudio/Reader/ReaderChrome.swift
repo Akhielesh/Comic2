@@ -64,6 +64,7 @@ struct ReaderPageControls: View {
         }
         .accessibilityLabel("Previous page")
         .accessibilityInputLabels(["Previous", "Back", "Previous page"])
+        .accessibilityIdentifier("reader.previousPage")
         .disabled(leaves.turning(forward: false, from: position) == nil)
     }
 
@@ -75,6 +76,7 @@ struct ReaderPageControls: View {
         }
         .accessibilityLabel("Next page")
         .accessibilityInputLabels(["Next", "Forward", "Next page"])
+        .accessibilityIdentifier("reader.nextPage")
         .disabled(leaves.turning(forward: true, from: position) == nil)
     }
 

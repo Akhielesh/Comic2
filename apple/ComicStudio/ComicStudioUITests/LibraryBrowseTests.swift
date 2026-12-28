@@ -23,7 +23,7 @@ final class LibraryBrowseTests: XCTestCase {
         read.tap()
         // The comic's page has the same title, so the reader's own controls show that the comic opened; they come only
         // with its pages.
-        XCTAssertTrue(app.buttons["Next page"].waitForExistence(timeout: 15), "Read opens the comic in the reader.")
+        XCTAssertTrue(app.buttons["reader.nextPage"].waitForExistence(timeout: 15), "Read opens the comic in the reader.")
         let close = app.buttons["sharedLink.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 15))
         close.tap()

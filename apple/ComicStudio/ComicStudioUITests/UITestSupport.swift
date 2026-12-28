@@ -144,11 +144,13 @@ extension XCTestCase {
     /// system draws, which the app cannot change, are skipped: the tab bar (also the floating tab bar on iOS 26) and
     /// the search field `.searchable` draws. So are the checks that read the screen's pixels (contrast, text detection,
     /// clipped text) on content the floating tab bar's glass is drawn over, as content scrolls under it by design:
-    /// there the audit reads the glass, not the app's text. A caller may skip more, each with its reason at the call
-    /// site.
+    /// there the audit reads the glass, not the app's text. On iOS 26 and later a navigation bar's buttons are glass
+    /// too: their contrast is skipped (Close on the sign-in sheet, reported there, measures 20 to 1). A caller may skip
+    /// more, each with its reason at the call site. The test fails once, with every issue the audit found.
     @MainActor
     func auditAccessibility(
         of app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line,
         alsoSkipping skip: @escaping (XCUIAccessibilityAuditIssue) -> Bool = { _ in false }
     ) throws {
         let tabBar = app.tabBars.firstMatch
@@ -159,6 +161,11 @@ extension XCTestCase {
             ? tabBar.buttons.allElementsBoundByIndex.map(\.frame).reduce(tabBarFrame) { $0.union($1) }
                 .insetBy(dx: -12, dy: -12)
             : .null
+        var glassBars: [CGRect] = []
+        if #available(iOS 26.0, *) {
+            glassBars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
+        }
+        var found: [String] = []
         try app.performAccessibilityAudit { issue in
             if let element = issue.element {
                 if element.elementType == .searchField { return true }
@@ -166,13 +173,18 @@ extension XCTestCase {
                 let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
                     || issue.auditType == .textClipped
                 if readsPixels && !glass.isNull && glass.intersects(element.frame) { return true }
+                if issue.auditType == .contrast && element.elementType == .button
+                    && glassBars.contains(where: { $0.intersects(element.frame) }) { return true }
             }
             if skip(issue) { return true }
             // Kept in the log, so a report that fails the run says where it was.
             let place = issue.element.map { "type \($0.elementType.rawValue) '\($0.label)' at \($0.frame)" }
                 ?? "no element"
             print("Audit issue: \(issue.compactDescription) on \(place); tab bar \(tabBarFrame), glass \(glass)")
-            return false
+            found.append("\(issue.compactDescription) on \(place)")
+            return true
         }
+        XCTAssertTrue(found.isEmpty, "The accessibility audit found:\n" + found.joined(separator: "\n"),
+                      file: file, line: line)
     }
 }

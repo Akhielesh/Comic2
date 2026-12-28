@@ -11,7 +11,7 @@ final class ReaderTurningTests: XCTestCase {
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
                                publication: try bilingualStoryFixture())
         XCTAssertTrue(artwork(of: 2, in: app).waitForExistence(timeout: 30))
-        let next = app.buttons["Next page"]
+        let next = app.buttons["reader.nextPage"]
         XCTAssertTrue(next.waitForExistence(timeout: Self.wait))
 
         // The book reads right to left, so its right edge goes back.

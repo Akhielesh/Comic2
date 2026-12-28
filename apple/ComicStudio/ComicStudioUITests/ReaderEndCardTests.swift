@@ -16,7 +16,7 @@ final class ReaderEndCardTests: XCTestCase {
             "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: metadata, encoding: .utf8),
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: image).base64EncodedString()
         ])
-        let next = app.buttons["Next page"]
+        let next = app.buttons["reader.nextPage"]
         XCTAssertTrue(next.waitForExistence(timeout: 30))
         next.tap()
 

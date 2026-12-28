@@ -14,8 +14,8 @@ final class ReaderEditionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Page 2"].exists)
         let artwork = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").firstMatch
         XCTAssertTrue(artwork.waitForExistence(timeout: 15))
-        let previous = app.buttons["Previous page"]
-        let next = app.buttons["Next page"]
+        let previous = app.buttons["reader.previousPage"]
+        let next = app.buttons["reader.nextPage"]
         XCTAssertTrue(previous.isEnabled)
         XCTAssertTrue(next.isEnabled, "After the last page comes the End card.")
         assertStoryTranscript(in: app, contains: "कहानी पूरी हुई।")

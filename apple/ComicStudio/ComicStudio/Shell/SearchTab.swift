@@ -12,6 +12,7 @@ struct SearchTab: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
     @State private var query = ""
     @State private var isSearching = false
     @State private var screen = LibraryScreen()
@@ -53,7 +54,7 @@ struct SearchTab: View {
         .background(DSColor.paper.ignoresSafeArea())
         .tint(DSColor.ink)
         .navigationTitle("Search")
-        .searchable(text: $query, isPresented: $isSearching, prompt: "Search comics")
+        .searchable(text: $query, isPresented: $isSearching, placement: fieldPlacement, prompt: "Search comics")
         .autocorrectionDisabled()
         .onSubmit(of: .search) { store.remember(search: words) }
         .libraryScreens(screen) { url in _ = presentations.present(ReaderLayer(url: url)) }
@@ -78,6 +79,12 @@ struct SearchTab: View {
             // The reader has closed: a comic's page says where it stopped.
             if !showsLayers { store.noteReading() }
         }
+    }
+
+    /// Over a list that scrolls, iPhone keeps the field out of sight until the list is pulled down. Here the field is
+    /// what the tab is for, so it stays under the title; a wide window shows it in its bar anyway.
+    private var fieldPlacement: SearchFieldPlacement {
+        width == .regular ? .automatic : .navigationBarDrawer(displayMode: .always)
     }
 
     private func comeBack() {

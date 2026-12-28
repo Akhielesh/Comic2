@@ -88,7 +88,7 @@ final class AccountSession {
             break
         case .owesCode:
             // The app was closed before the code was given: that step comes back once, over the signed-out tabs.
-            guard !offeredCode else { return }
+            guard !offeredCode, signInSheets == 0 else { return }
             offeredCode = true
             stack.present(SignInLayer(reason: .finish))
         case .signedIn:
@@ -187,8 +187,11 @@ final class AccountSession {
         let kept = await keeper.kept
         guard phase == .signedIn, kept?.owesCode ?? true else { return }
         endHere(notice: SignInProblem.sessionEnded.message)
-        // Signing in then starts at the code.
-        if kept != nil { phase = .owesCode }
+        // Signing in then starts at the code, when the person asks: the sheet comes up by itself only after a launch.
+        if kept != nil {
+            offeredCode = true
+            phase = .owesCode
+        }
         await StudioSession.shared.forgetAccount()
     }
 

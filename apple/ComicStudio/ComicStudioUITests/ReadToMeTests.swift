@@ -23,11 +23,11 @@ final class ReadToMeTests: XCTestCase {
             .matching(NSPredicate(format: "label == %@", "Stop reading")).firstMatch
 
         // Page 1 is withheld from the narrator: the reading rests there rather than ending.
-        app.buttons["Previous page"].tap()
+        app.buttons["reader.previousPage"].tap()
         XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: Self.wait))
         XCTAssertTrue(playing.waitForExistence(timeout: Self.wait))
 
-        app.buttons["Next page"].tap()
+        app.buttons["reader.nextPage"].tap()
         XCTAssertTrue(app.buttons["Page 2"].waitForExistence(timeout: Self.wait))
         app.buttons["readToMe.close"].tap()
         let offered = app.buttons.matching(identifier: "reader.readToMe")

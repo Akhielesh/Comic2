@@ -17,7 +17,9 @@ final class MyComicsTests: XCTestCase {
         XCTAssertFalse(app.buttons["myComics.signIn"].exists)
         XCTAssertEqual(app.buttons["shell.account"].firstMatch.value as? String, "Mira Vale")
         attachDesignScreenshot(app, named: "my-comics-signed-in")
-        try auditAccessibility(of: app)
+        // As on the Library's shelves, the audit's own Dynamic Type check names a different line each run ("partially
+        // unsupported") with no fixed size behind it; the growth is checked at the largest size below.
+        try auditAccessibility(of: app) { $0.auditType == .dynamicType }
 
         market.tap()
         let close = app.buttons["workspace.close"]
@@ -34,6 +36,7 @@ final class MyComicsTests: XCTestCase {
                                  arguments: UITestLaunch.largestTextArguments)
         let market = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(market.waitForExistence(timeout: 15))
+        XCTAssertGreaterThan(market.frame.height, 300, "The card's words grow, with the cover above them.")
         XCTAssertGreaterThanOrEqual(market.frame.minX, 0)
         XCTAssertLessThanOrEqual(market.frame.maxX, app.frame.maxX, "The card stays inside the screen at AX5.")
         attachDesignScreenshot(app, named: "my-comics-signed-in-ax5")
