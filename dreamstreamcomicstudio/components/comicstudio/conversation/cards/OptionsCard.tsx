@@ -437,10 +437,6 @@ const tileRowOf = (layout: OptionLayout, count: number): { row: string; fit: boo
 type CardStudio = ComicStudioController;
 
 /**
- * A Picked-for-you card: the choice the Director made, checked, and the others one free tap away. A radiogroup: the
- * checked tile takes Tab, arrows move (mirrored right to left), Enter or Space picks.
- */
-/**
  * The question, with the speaker beside it (fn-readaloud) when `speaker` is set and this device has a voice: it reads
  * the question and the choices' words aloud. Without a question the speaker still reads the choices.
  */
@@ -455,6 +451,10 @@ const QuestionHead: React.FC<{ question?: string; choices: OptionChoice[]; speak
   );
 };
 
+/**
+ * A Picked-for-you card: the choice the Director made, checked, and the others one free tap away. A radiogroup: the
+ * checked tile takes Tab, arrows move (mirrored right to left), Enter or Space picks.
+ */
 const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?: Msg; layout: OptionLayout; choices: OptionChoice[]; kid: boolean }> = ({ card, studio, message, layout, choices, kid }) => {
   // The tap shows at once; the server's stamp (card.picked) takes over when it lands, or a refusal puts it back. The stamp
   // checks its tile only while the comic still holds it (shared/comic/pickedTile.ts, the rule pick_option uses): an Undo
@@ -724,13 +724,24 @@ export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message,
     setCustomOpen(false);
     requestAnimationFrame(() => otherRef.current?.focus());
   };
-  const plain = plainChoices(choices);
+  const plain = !visual && plainChoices(choices);
+  // A phone's tile is too narrow for what a choice means: there the picture leads a row and the words get the width.
+  const pictureRows = visual && !!layout.tilePx && layout.tilePx <= 104 && choices.some((c) => lineOf(c) || c.recommended);
+  const tiles = visual && !pictureRows;
+  const artOf = (c: OptionChoice) => {
+    const v = isVisual(c.visual) ? c.visual : undefined;
+    return (
+      <span className={cn('grid aspect-[4/3] w-[88px] shrink-0 place-items-center overflow-hidden rounded-[var(--ds-radius-control)] bg-[var(--ds-well)]', !fillsTile(v) && 'p-1.5')} aria-hidden>
+        {v ? <OptionVisualArt visual={v} doc={studio.doc} urlFor={studio.urlFor} /> : null}
+      </span>
+    );
+  };
   const Choice = plain ? QuestionPick : QuestionRow;
 
   return (
     <CardShell aria-label={card.question || 'Question'} className="min-w-0 max-w-full">
       <QuestionHead question={card.question} choices={choices} speaker={kid && !isAnswered ? 'kid' : undefined} />
-      {visual ? (
+      {tiles ? (
         <div className={cn(tileRow.row, 'mb-4')} role="group" aria-label="Choices" onKeyDown={onChoiceKeys}>
           {choices.map((c, i) => {
             const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
@@ -757,14 +768,14 @@ export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message,
         <div className={plain ? 'mb-4 flex flex-wrap gap-2' : cn(QUESTION_LIST, isAnswered && '-mb-4')} role="group" aria-label="Choices" onKeyDown={onChoiceKeys}>
           {choices.map((c, i) => {
             const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
-            return <Choice key={c.id} choice={c} n={i + 1} multi={card.multi} on={chosen} disabled={disabled} onClick={() => onPick(c)} faded={isAnswered && !chosen} />;
+            return <Choice key={c.id} choice={c} n={i + 1} multi={card.multi} on={chosen} art={pictureRows ? artOf(c) : undefined} disabled={disabled} onClick={() => onPick(c)} faded={isAnswered && !chosen} />;
           })}
         </div>
       )}
 
       {showCustom && (
         <form
-          className={cn('-mx-4 px-4 py-2', (visual || plain) && '-mt-2', !visual && !plain && 'border-t border-[var(--ds-hairline)]')}
+          className={cn('-mx-4 px-4 py-2', tiles || plain ? '-mt-2' : 'border-t border-[var(--ds-hairline)]')}
           onSubmit={(e) => {
             e.preventDefault();
             answer([], custom);

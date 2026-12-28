@@ -33,6 +33,8 @@ type RowProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> 
   /** Several may be picked: a box to tick in place of the number. */
   multi?: boolean;
   faded?: boolean;
+  /** Its picture, at the start of the row (a phone, where a tile is too narrow for the words). */
+  art?: React.ReactNode;
   /** Replaces the choice's own line (the conflict card isolates a version written right to left). */
   line?: React.ReactNode;
 };
@@ -54,8 +56,13 @@ const Mark: React.FC<{ on?: boolean; n?: number; multi?: boolean }> = ({ on, n, 
 };
 
 /** One choice as a row: its name, what it means, and the word "Recommended". */
-export const QuestionRow: React.FC<RowProps> = ({ choice: c, on, n, multi, faded, line: lineNode, className, ...rest }) => {
+export const QuestionRow: React.FC<RowProps> = ({ choice: c, on, n, multi, faded, art, line: lineNode, className, ...rest }) => {
   const line = lineNode ?? choiceLine(c);
+  const mark = (on || multi || n !== undefined) && (
+    <span className={cn('flex h-5 items-center', !on && !multi && 'coarse:hidden')}>
+      <Mark on={on} n={n} multi={multi} />
+    </span>
+  );
   return (
     <button
       type="button"
@@ -71,11 +78,7 @@ export const QuestionRow: React.FC<RowProps> = ({ choice: c, on, n, multi, faded
       )}
       {...rest}
     >
-      {(on || multi || n !== undefined) && (
-        <span className={cn('flex h-5 items-center', !on && !multi && 'coarse:hidden')}>
-          <Mark on={on} n={n} multi={multi} />
-        </span>
-      )}
+      {art ?? mark}
       <span
         className={cn(
           'flex min-w-0 flex-1 flex-col gap-0.5',
@@ -96,12 +99,13 @@ export const QuestionRow: React.FC<RowProps> = ({ choice: c, on, n, multi, faded
           </span>
         )}
       </span>
+      {art && (on || multi) && mark}
     </button>
   );
 };
 
 /** One choice whose name says it all: a short button. */
-export const QuestionPick: React.FC<RowProps> = ({ choice: c, on, n, multi, faded, line: _line, className, ...rest }) => (
+export const QuestionPick: React.FC<RowProps> = ({ choice: c, on, n, multi, faded, art: _art, line: _line, className, ...rest }) => (
   <button
     type="button"
     aria-pressed={!!on}

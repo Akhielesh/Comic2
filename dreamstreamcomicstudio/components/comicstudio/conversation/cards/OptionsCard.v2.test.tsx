@@ -281,6 +281,29 @@ describe('a question (ask_user v2)', () => {
     }
   });
 
+  it('picture choices with words are rows on a phone (picture, name, what it means), tiles on a wider screen; names alone stay tiles', () => {
+    const looks = question({
+      choices: [
+        { id: 'noir', label: 'Noir ink', consequence: 'Black and white, hard shadows.', recommended: true, visual: { kind: 'preset', presetId: 'noir-ink' } },
+        { id: 'line', label: 'Ligne claire', consequence: 'Even lines, flat colour.', visual: { kind: 'preset', presetId: 'ligne-claire' } }
+      ]
+    });
+    const phone = renderAt(SCREENS.phone320, looks);
+    expect(phone.container.querySelectorAll('[data-option-tile]')).toHaveLength(0);
+    const row = screen.getByRole('button', { name: /Noir ink/ });
+    expect(row).toHaveAttribute('data-option-text', 'noir');
+    expect(row.querySelector('img')).not.toBeNull();
+    expect(within(row).getByText('Recommended')).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(phone.studio.send).toHaveBeenCalledWith(expect.any(String), { card: expect.objectContaining({ choiceIds: ['noir'] }) });
+    phone.unmount();
+    const desktop = renderAt(SCREENS.desktop1440, looks);
+    expect(desktop.container.querySelectorAll('[data-option-tile]')).toHaveLength(2);
+    desktop.unmount();
+    const names = renderAt(SCREENS.phone320, question({ choices: looks.choices.map(({ id, label, visual }) => ({ id, label, visual })) }));
+    expect(names.container.querySelectorAll('[data-option-tile]')).toHaveLength(2);
+  });
+
   it('text choices are rows edge to edge on every screen (4 at most on a phone); the card’s width puts what each means beside it', () => {
     for (const [ff, count] of [[SCREENS.phone320, 4], [SCREENS.tablet768, 5], [SCREENS.desktop1440, 5]] as const) {
       const { unmount } = renderAt(ff, question());

@@ -853,7 +853,8 @@ at most one material question per reply. The voice rules (young, simple) are in 
     These are words, never a colour, and nothing coloured sits beside a price.
   - A question's text options are rows edge to edge in the card (`QuestionRows.tsx`), 4 at most on a phone. A card 32rem
     or wider puts what each one means in a column beside its name, so the choices compare; a narrower one puts it under.
-    Options whose short names say it all are buttons side by side. A Picked card's text options keep their grid.
+    Options whose short names say it all are buttons side by side. On a phone, picture options that say what they
+    mean are rows too, with the picture first; picture options with names alone keep their tiles. A Picked card's text options keep their grid.
   - One line of quiet actions ends the card: "You decide", "Something else", and "Not now" at the far end.
   - Arrow keys, Home and End move between the options. A number picks one while the card has focus, and typed in the
     message box it picks the same one, unless an option has a number in its own name.

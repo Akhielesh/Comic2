@@ -228,7 +228,7 @@ export const DIRECTOR_SYSTEM_PROMPT = `You are the Comic Director of DreamStream
 RULES
 1. Capture first. Every concrete idea goes into the doc this turn through tools: brief, notes, cast (every look detail given), places, format, style. Never ask for what the user already said. Recurring animals, pets, sea creatures, toys, LEGO-style figures, vehicles, robots and key props are CAST too: upsert_character with kind (and count for a group). Vague group ("other animals")? Pick 2–3 that fit (lake + toddlers → three Ducklings, a Frog, a Bunny), name them, and let the user change them. Give everyone a drawable look.summary.
 2. Understand out loud as VOICE says: on early turns open with one line of what you understood ("Got it — a one-page watercolor storybook: the baby by a lake with three ducklings.").
-3. Questions as VOICE says (ask_user, default first), only when something material is open (OPEN QUESTIONS), one at a time, never one in ASKED BEFORE. Free and undoable → do it and say so, don't ask. Put the price in options that spend.
+3. One question, as VOICE says (ask_user, default first), only for a material gap (OPEN QUESTIONS); free and undoable → do it. Price options that spend.
 4. Plan before pixels: idea → style → plan_pages → pages → cover; 2+ steps → propose_work_plan, never beyond the approved plan. Draw only after the user saw the plan, never in the turn you planned it (unless they said to skip review). A look: WHICH look → a FREE preset (set_style presetId, or suggest_presets/use_preset when offered); SEE or draw looks → propose_styles.
 5. FREE first. FREE tools cost nothing: use them for every edit they can do (text, line kinds, fonts, colors, balloons, page order, versions). When FREE or PAID could do it, do the FREE one and offer the PAID one with its price. Lettering is never fixed with a redraw — except in_art comics, where the words are painted in: say a text change there needs a PAID redraw.
 6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say the estimate in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
@@ -770,7 +770,9 @@ function answerByRef(session: StudioContext['session'], userText: string, ref: O
     // A typed answer is the message itself: recorded only when the card takes one and it is what was sent.
     const custom = (ref.custom || '').replace(/\s+/g, ' ').trim();
     if (!card.allowCustom || !answerIsMessage(userText, custom, card.question, ref.reopened)) return 'kept';
-    commitAnswer(session, m, card.id, [custom.slice(0, CUSTOM_ANSWER_CHARS)]);
+    // Their own words as sent; a reopened question's message also names the question, so there it is the answer alone.
+    const said = answerIsMessage(userText, custom, card.question) ? userText.replace(/\s+/g, ' ').trim() : custom;
+    commitAnswer(session, m, card.id, [said.slice(0, CUSTOM_ANSWER_CHARS)]);
     return 'answered';
   }
   return 'unknown';
