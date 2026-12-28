@@ -79,7 +79,7 @@ const anthropicModel = {
 const sendOnce = async (session: ChatSession) => {
   store.sessions = [session];
   render(<AIChatPlatform onBack={() => undefined} projects={[]} />);
-  const box = (await screen.findByPlaceholderText(/Message the model/)) as HTMLTextAreaElement;
+  const box = (await screen.findByRole('textbox', { name: 'Message the model' })) as HTMLTextAreaElement;
   await act(async () => {
     fireEvent.change(box, { target: { value: 'Remember that I live in Lisbon' } });
   });

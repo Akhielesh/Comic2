@@ -1,6 +1,6 @@
 import { MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PlayCircle, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { initTheme, syncThemeColorMeta } from '../../services/theme';
 import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } from '../../services/appSettings';
@@ -24,7 +24,7 @@ import { UsageMeter } from '../usage/UsageMeter';
 import { MediaPanel, type MediaPanelData } from './MediaPanel';
 import type { PlaygroundData } from './MultiFilePlayground';
 import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityStep } from '../../apiTypes';
-import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, ACCENT_TEXT, CONTROL_BTN, TRANSITION } from './studioDesign';
+import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, MUTED, ACCENT_TEXT, CONTROL_BTN, SCRIM, Z } from './studioDesign';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
@@ -99,15 +99,6 @@ interface DashboardsViewProps {
   /** Hand a pasted link / "ask …" from the dashboard bar off to a new chat. */
   onAsk?: (text: string) => void;
 }
-interface CommandPaletteProps {
-  open: boolean;
-  onClose: () => void;
-  sessions: ChatSession[];
-  onResume: (id: string) => void;
-  onNavigate: (view: 'home' | 'library' | 'dashboards') => void;
-  onAsk: (text: string) => void;
-}
-
 const pickExport = <P,>(m: Record<string, unknown>, name: string): { default: React.ComponentType<P> } => ({
   default: ((m as { default?: unknown }).default ?? m[name]) as React.ComponentType<P>
 });
@@ -150,11 +141,21 @@ import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } f
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
 import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart } from '../../apiTypes';
 import type { Project } from '../../types';
+import { cn } from '../../lib/utils';
+import type { CommandPaletteProps } from './CommandPalette';
+import type { CommandContext } from './commandActions';
+import { exportChat } from './exportChat';
+import { requestComicFromChat } from '../../services/chatComicLink';
+import { loadThemePreference, setThemePreference } from '../../services/theme';
+import { voiceInputSupported } from '../../hooks/useDictation';
+import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
+import { Dialog, DialogContent, DialogTitle } from '../ds/Dialog';
+import { SplitPane } from '../ds/SplitPane';
 import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError, fetchFollowUps } from '../../services/chatApi';
 import { classifyChatFailure, INTERRUPTED_COPY, interruptedNoticeOf, type ChatTurnFailure } from '../../services/chatErrors';
 import type { ChatArtifactEvent, ChatAttempt, ChatFinalReceipt, ChatPhase, ChatStatusEvent } from '../../shared/chatStream';
 import { buildMessages as followUpMessages, cleanFollowUps, isAnswerTurn, withFollowUps } from './followUps';
-import { OPEN_DASHBOARD_EVENT } from '../../services/customDashboards';
+import { listDashboards, OPEN_DASHBOARD_EVENT, requestOpenDashboard } from '../../services/customDashboards';
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
@@ -757,7 +758,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const [mcpServers, setMcpServers] = useState<McpServerConfig[]>(() => listAllMcpServers());
   const [panel, setPanel] = useState<ChatArtifact | null>(null);
   const [panelFullscreen, setPanelFullscreen] = useState(false);
-  const [panelWidth, setPanelWidth] = useState(440);
+  const coarse = useFormFactor().coarse;
   const [isDesktop, setIsDesktop] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches
   );
@@ -801,14 +802,10 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Lock body scroll for the custom overlays (drawer, settings, model picker and side
-  // panel). The shared project Dialog owns its own scroll lock. This prevents scrolling — otherwise iOS lets the page behind keep scrolling ("scroll
-  // bleed") and the drawer feels glitchy.
+  // The drawer and Settings lock the page behind them (iOS scrolls it otherwise); dialogs do that for themselves.
   const overlayOpen =
     (sidebarOpen && !isDesktop) ||
-    showModelPicker ||
-    Boolean(settingsTab) ||
-    Boolean(panel && (!isDesktop || panelFullscreen));
+    Boolean(settingsTab);
   useEffect(() => {
     if (!overlayOpen) return;
     const prevOverflow = document.body.style.overflow;
@@ -822,7 +819,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // dialog over it takes the key first, or an IME composition owns it (a rename's Escape that cancels
   // a half-typed candidate, components/ds/enterKey.ts).
   const drawerOpen = sidebarOpen && !isDesktop;
-  const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen;
+  const panelOverAll = Boolean(panel && (!isDesktop || panelFullscreen));
+  const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen || panelOverAll;
   useEffect(() => {
     if (!drawerOpen || dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -853,19 +851,6 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       const current = s.mcpServers || [];
       return { ...s, mcpServers: on ? Array.from(new Set([...current, id])) : current.filter((x) => x !== id), updatedAt: Date.now() };
     });
-  };
-
-  const startResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = panelWidth;
-    const onMove = (ev: MouseEvent) => setPanelWidth(Math.min(760, Math.max(320, startW + (startX - ev.clientX))));
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
   };
 
   // Load catalog (best-effort) for model-feature derivation + display names.
@@ -2334,6 +2319,39 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     onRenameTitle: (title: string) => { if (activeId) handleRename(activeId, title); },
     onStartWithModel: handleStartWithModel
   });
+  const paletteActions = useStableActions({
+    newChat: handleNew,
+    talk: () => {
+      const chat = startFreshChat(readAloudSupported() ? { spokenReplies: true } : {});
+      setVoiceEntryId(chat.id);
+    },
+    chooseModel: () => {
+      if (!openSession()) handleNew();
+      setView('chat');
+      openModelChoice();
+    },
+    exportChat: () => { const chat = openSession(); if (chat) exportChat(chat); },
+    openView: (v: 'home' | 'library' | 'dashboards') => setView(v),
+    openSettings: () => setSettingsTab('general'),
+    openBoard: requestOpenDashboard,
+    openComic: (id: string) => { requestComicFromChat({ kind: 'open', id }); },
+    resume: openChat,
+    ask: (text: string) => handleStartChat(text)
+  });
+  const hasWords = Boolean(activeSession?.turns.length);
+  // Read when the box opens: the boards and the theme are the device's, not this view's state.
+  const commands = useMemo<CommandContext | null>(() => {
+    if (!paletteOpen) return null;
+    return {
+      ...paletteActions,
+      talk: voiceInputSupported() ? paletteActions.talk : undefined,
+      exportChat: hasWords ? paletteActions.exportChat : undefined,
+      setTheme: (theme) => setThemePreference(theme),
+      theme: loadThemePreference(),
+      boards: listDashboards().map((b) => ({ id: b.id, name: b.name })),
+      comics: projects.map((p) => ({ id: p.id, name: p.name || 'Untitled comic' }))
+    };
+  }, [paletteOpen, hasWords, projects, paletteActions]);
   const sidebarRowsRef = useRef(sessions);
   if (!sameSidebarRows(sidebarRowsRef.current, sessions)) sidebarRowsRef.current = sessions;
 
@@ -2369,15 +2387,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     setPanelFullscreen(false);
   };
 
+  const PanelIcon = isPlayground ? Code2 : panel?.type === 'media' ? PlayCircle : MapIcon;
+  // Beside the chat on a wide screen; over everything on a phone, or when it is made full screen.
+  const panelInline = Boolean(panel) && !panelOverAll;
   const panelContent = panel && (
-    <>
-      <div
-        className={`flex items-center justify-between px-3 py-2 border-b border-[var(--ds-hairline)] shrink-0 ${GLASS}`}
-      >
-        <span className={`font-semibold text-sm flex items-center gap-1.5 min-w-0 ${INK}`}>
-          {isPlayground
-            ? <Code2 className={`w-4 h-4 shrink-0 ${ACCENT_TEXT}`} />
-            : <MapIcon className={`w-4 h-4 shrink-0 ${ACCENT_TEXT}`} />}
+    <div className={cn('flex h-full min-h-0 w-full min-w-0 flex-col', CANVAS_BG)}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--ds-hairline)] px-3 py-2">
+        <span className={cn('flex min-w-0 items-center gap-2 text-[length:var(--ds-text-base)] font-medium', INK)}>
+          <PanelIcon aria-hidden className={cn('size-4 shrink-0', MUTED)} />
           <span className="truncate">{panelTitle}</span>
         </span>
         <div className="flex items-center gap-1 shrink-0">
@@ -2385,17 +2402,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           {isDesktop && (
             <IconButton
               label={panelFullscreen ? 'Exit full screen' : 'Full screen'}
-              size="sm"
-              variant="outline"
               onClick={() => setPanelFullscreen((v) => !v)}
             >
               {panelFullscreen
-                ? <Minimize2 className="size-3.5" />
-                : <Maximize2 className="size-3.5" />}
+                ? <Minimize2 className="size-4" />
+                : <Maximize2 className="size-4" />}
             </IconButton>
           )}
-          {/* A named close (it had none), 44 px on touch like every chat control. */}
-          <IconButton label={`Close ${panelTitle}`} size="sm" variant="outline" onClick={closePanel}>
+          <IconButton label={`Close ${panelTitle}`} onClick={closePanel}>
             <X className="size-4" />
           </IconButton>
         </div>
@@ -2410,7 +2424,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           </Suspense>
         )}
       </div>
-    </>
+    </div>
   );
 
   return (
@@ -2438,16 +2452,16 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         );
         if (isDesktop) return sidebar;
         return (
-          <div className="fixed inset-0 z-40 flex md:hidden">
+          <div className={cn('fixed inset-0 flex md:hidden', Z.sheet)}>
             <div
-              className="absolute inset-0 bg-black/40 animate-fade-in touch-none"
+              className={cn('absolute inset-0 animate-fade-in touch-none', SCRIM)}
               onClick={() => setSidebarOpen(false)}
               aria-hidden
             />
             {/* Drawer panel: paints the top notch area (safe-area inset) in the sidebar
                 color and scrolls internally — the page behind is scroll-locked. */}
             <div
-              className={`relative z-10 h-full max-w-[85vw] shadow-2xl animate-slide-in-left overscroll-contain pt-[env(safe-area-inset-top)] ${SIDEBAR_BG}`}
+              className={`relative h-full max-w-[85vw] border-r border-[var(--ds-hairline)] animate-slide-in-left overscroll-contain pt-[env(safe-area-inset-top)] ${SIDEBAR_BG}`}
             >
               {sidebar}
             </div>
@@ -2455,7 +2469,17 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         );
       })()}
 
-      {resolvedView === 'chat' && activeSession ? (
+      <SplitPane
+        id="chat-panel"
+        label={`Resize ${panelTitle}`}
+        show={panelInline ? 'both' : 'start'}
+        coarse={coarse}
+        defaultSizes={[60, 40]}
+        endMinPx={320}
+        endMaxPx={760}
+        className="flex-1"
+        end={panelInline ? panelContent : null}
+        start={resolvedView === 'chat' && activeSession ? (
       <ArtifactTurnsContext.Provider value={artifactTurns}>
       {/* dr-chatlink: a comic status card shows the same comic's cover and freshest status from this list. */}
       <ChatComicsContext.Provider value={projects}>
@@ -2565,34 +2589,28 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         </div>
       </div>
       )}
+      />
 
-      {/* Resizable side panel — sibling on desktop (unless fullscreen), overlay on mobile. */}
-      {panel && isDesktop && !panelFullscreen && (
-        <>
-          <div onMouseDown={startResize} className={`w-1.5 cursor-col-resize bg-[var(--ds-hairline)] hover:bg-[var(--ds-accent)] shrink-0 ${TRANSITION}`} title="Drag to resize" />
-          <div className={`flex flex-col shrink-0 border-l border-[var(--ds-hairline)] ${CANVAS_BG}`} style={{ width: panelWidth }}>
-            {panelContent}
-          </div>
-        </>
-      )}
-      {panel && (!isDesktop || panelFullscreen) && (
-        <div
-          className={`fixed inset-0 z-50 flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ${CANVAS_BG}`}
+      <Dialog open={panelOverAll} onOpenChange={(open) => { if (!open) closePanel(); }}>
+        <DialogContent
+          hideClose aria-describedby={undefined} scrimClassName="p-0"
+          className={cn('flex h-[var(--app-h,100dvh)] max-h-none max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 p-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]', CANVAS_BG)}
         >
+          <DialogTitle className="sr-only">{panelTitle}</DialogTitle>
           {panelContent}
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {/* Command palette — platform-level, opened via ⌘K/Ctrl-K or the sidebar Search row. */}
-      {paletteOpen && (
+      {commands && (
         <Suspense fallback={null}>
           <CommandPalette
-            open={paletteOpen}
+            open
             onClose={() => setPaletteOpen(false)}
             sessions={sessions}
-            onResume={(id) => { setActiveId(id); setView('chat'); setPaletteOpen(false); }}
-            onNavigate={(v) => { setView(v); setPaletteOpen(false); }}
-            onAsk={(text) => { setPaletteOpen(false); handleStartChat(text); }}
+            onResume={paletteActions.resume}
+            onAsk={paletteActions.ask}
+            commands={commands}
           />
         </Suspense>
       )}

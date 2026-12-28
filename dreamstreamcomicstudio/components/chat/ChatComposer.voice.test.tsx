@@ -114,16 +114,14 @@ describe('Talk by voice', () => {
     expect(screen.queryByRole('button', { name: 'Tap to talk' })).toBeNull();
   });
 
-  it('a chat with spoken replies has a Speak replies switch; other chats have none', () => {
+  it('a chat that reads its answers aloud says so and can be told to stop; other chats show nothing', () => {
     const change = vi.fn();
     const view = render(ui({ spokenReplies: true, onSpokenRepliesChange: change }));
-    const pill = screen.getByRole('button', { name: /^Speak replies/ });
-    expect(pill).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(pill);
+    fireEvent.click(screen.getByRole('button', { name: /^Reads answers aloud/ }));
     expect(change).toHaveBeenCalledWith(false);
     expect(reading.stop).toHaveBeenCalledOnce();
     view.rerender(ui({ onSpokenRepliesChange: change }));
-    expect(screen.queryByRole('button', { name: /^Speak replies/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reads answers aloud/ })).toBeNull();
   });
 
   it('a take stops a reply being read; in a voice chat its words lead to Send, not the keyboard', async () => {

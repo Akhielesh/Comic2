@@ -5,10 +5,10 @@
 //   ?surface=app&scene=chat
 //
 // A long thread, read to the latest message, and the composer with a filled draft and two attachments (a picture with
-// a long file name and a PDF) under every toggle it can show: Reasoning, DreamStream and one MCP server.
+// a long file name and a PDF), with DreamStream and one server of the person's own switched on.
 // From 768 px the sidebar sits beside the chat, as in the app; on phones the open drawer's panel follows the chat as a
 // second screen, so the layout smoke measures its rows too. What it checks: the message box keeps the full width on
-// 320-390 px phones (the tools on a row of their own), every control is 44 px under a coarse pointer, and from 1440 px
+// 320-390 px phones (one row of controls under it), every control is 44 px under a coarse pointer, and from 1440 px
 // the composer and the message column share one centred reading column.
 
 import React, { useEffect, useState } from 'react';
@@ -78,7 +78,7 @@ const session = (id: string, title: string, at: number, extra: Partial<ChatSessi
   ...extra
 });
 
-const ACTIVE = session('qa-chat-active', 'Harbour festival comic', NOW - 5 * 60_000, { turns: thread() });
+const ACTIVE = session('qa-chat-active', 'Harbour festival comic', NOW - 5 * 60_000, { turns: thread(), dreamstreamAccess: true, mcpServers: ['qa-mcp'] });
 const SESSIONS: ChatSession[] = [
   ACTIVE,
   session('qa-chat-2', 'Lantern colours', NOW - 2 * HOUR),
