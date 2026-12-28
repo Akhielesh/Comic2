@@ -4,14 +4,14 @@
 // load already signed; the stage comes from the page's one stage read). The next step only opens a place in the studio.
 
 import React, { useId } from 'react';
-import { ArrowRight, BookOpen, MessageSquare } from 'lucide-react';
+import { ArrowRight, BookOpen } from 'lucide-react';
 import type { Project } from '../../../types';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
 import { CARD } from '../../ds/Card';
 import { CLIP_TEXT, HEADING, LIFT, MUTED, OVERLINE, RADIUS_CONTROL, SHADOW_SOFT } from '../../chat/studioDesign';
-import { LoadingState } from '../../ds/LoadingState';
 import { SmartImage } from '../../common/SmartImage';
+import { hasArtOnFile, UndrawnCover } from '../../app/UndrawnCover';
 import { coverCandidates, myComicCard, pageLocale, type CardStageRow, type CardStageStatus } from './homeModel';
 import { CardStageLine, CardStatus, NextStep } from './MyComicCard';
 import type { TaskDestination } from './workspaceTaskTarget';
@@ -46,6 +46,7 @@ export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 
   const model = myComicCard(project, stageRow, stageStatus, now ?? Date.now(), locale ?? pageLocale());
   const { title } = model;
   const [cover, ...fallbacks] = coverCandidates(project);
+  const titled = <UndrawnCover id={project.id} title={title} undrawn={!hasArtOnFile(project)} />;
   const open = () => onOpen(project.id, null);
   const only = (action: () => void) => (event: React.MouseEvent) => {
     event.stopPropagation();
@@ -73,13 +74,11 @@ export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 
               decoding="async"
               className="h-full w-full object-cover object-top"
               containerClassName="h-full w-full"
-              loadingComponent={<LoadingState variant="inline" title="Loading cover…" className="h-full w-full justify-center bg-[var(--ds-well)]" />}
+              loadingComponent={titled}
               fallbackIcon={<BookOpen className={cn('size-6', MUTED)} aria-hidden />}
             />
           ) : (
-            <div className={cn('flex h-full w-full items-center justify-center', MUTED)}>
-              <MessageSquare className="size-7" aria-hidden />
-            </div>
+            titled
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-1 sm:self-end">

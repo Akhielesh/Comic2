@@ -319,7 +319,7 @@ const App: React.FC = () => {
   // Per-account studio confinement (product_access). null = unrestricted/unknown → allow.
   const allowedProducts = useProductAccess();
   const streamOnlyRedirectedRef = useRef(false);
-  const { projects, projectsLoaded, saveIssue, recoverSave, createProject, updateProject, makeProjectPrivate, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
+  const { projects, projectsLoaded, libraryState, saveIssue, recoverSave, createProject, updateProject, makeProjectPrivate, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
 
   const [isCheckingKey, setIsCheckingKey] = useState(true);
   const [systemDiagnostics, setSystemDiagnostics] = useState<SystemDiagnosticsResponse | null>(null);
@@ -1555,7 +1555,7 @@ const App: React.FC = () => {
   const publicComicIdentityReady = !authLoading && (!user || projectsLoaded);
   // The Comic Studio side panel's destinations, the same inside a comic and around Images (components/comicstudio/panel).
   // The project list is the panel's list once it has loaded; a reload (leaving a comic) keeps the one it had.
-  const comicPanelLinks = { projects, projectsLoaded: projectsLoaded || projects.length > 0, accountId: user?.id, onOpenStudioWork: openComicStudio,
+  const comicPanelLinks = { projects, projectsLoaded: projectsLoaded || projects.length > 0, projectsFailed: libraryState === 'offline', accountId: user?.id, onOpenStudioWork: openComicStudio,
     onNewComic: handleStartCreating, onImages: () => handleNavigate('images'), onChat: () => handleNavigate('chat'), onLibrary: handleBrowseComicsLibrary,
     onOpenProject: handleOpenProject };
 
@@ -1776,6 +1776,8 @@ const App: React.FC = () => {
               initialIdea={newComicRequested ? newComicIdea : undefined}
               projects={projects}
               projectsLoaded={projectsLoaded}
+              projectsFailed={libraryState === 'offline'}
+              onReloadProjects={() => void reloadProjects()}
               openNewComic={newComicRequested}
               onNewComicOpened={consumeNewComicRequest}
               onNewComicFormChange={setNewComicForm}

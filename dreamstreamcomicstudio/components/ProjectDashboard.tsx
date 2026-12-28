@@ -25,7 +25,7 @@ import { cn } from '../lib/utils';
 const ProjectInfoModal = React.lazy(() => import('./modals/ProjectInfoModal').then(module => ({ default: module.ProjectInfoModal })));
 import { DataRescue } from './DataRescue';
 import { ReadinessChecklist } from './ReadinessChecklist';
-import { LoadingState } from './ds/LoadingState';
+import { ErrorState } from './ds/ErrorState';
 import { peekCaps, streamStudio } from './comicstudio/studioApi';
 import { audienceOf } from './comicstudio/share/shareModel';
 import { isStudioV4Project, studioPageProgress } from '../services/studioDeepLink';
@@ -167,6 +167,9 @@ export const syncStudioTitle = async (projectId: string, title: string): Promise
 interface ProjectDashboardProps {
   projects: Project[];
   projectsLoaded?: boolean;
+  /** The list could not be read: say so (and offer Retry) instead of showing an account with no comics. */
+  projectsFailed?: boolean;
+  onReloadProjects?: () => void;
   /** One-shot navigation intent: show the existing creation form without creating a draft. */
   openNewComic?: boolean;
   initialLookBrief?: string;
@@ -213,12 +216,26 @@ const NewComicStartHold: React.FC = () => (
   </section>
 );
 
+/** The list on its way: the page's title and cards of the real footprint, so nothing moves when the comics land. */
+const ComicsLoading: React.FC = () => (
+  <>
+    <h1 className={cn('mb-8', TEXT_3XL, HEADING)}>My comics</h1>
+    <ul role="list" aria-label="Your comics, loading" aria-busy="true" className={MY_COMICS_GRID}>
+      {[0, 1, 2, 3, 4, 5].map((n) => (
+        <li key={n} className="min-w-0">
+          <MyComicCardPlaceholder />
+        </li>
+      ))}
+    </ul>
+  </>
+);
+
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
+  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
-  const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projects.length));
+  const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projectsFailed && !projects.length));
   const ff = useFormFactor();
-  const initialEntryChosen = useRef(openNewComic || projectsLoaded);
+  const initialEntryChosen = useRef(openNewComic || (projectsLoaded && !projectsFailed));
   const [classicForm, setClassicForm] = useState(false);
   // The frame's title says New comic (or Classic editor) while the form shows: the tab says so too.
   const newComicForm = comicWorkspace && isCreating;
@@ -228,10 +245,10 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     return () => onNewComicFormChange(false);
   }, [newComicForm, onNewComicFormChange]);
   useEffect(() => {
-    if (initialEntryChosen.current || !projectsLoaded) return;
+    if (initialEntryChosen.current || !projectsLoaded || projectsFailed) return;
     initialEntryChosen.current = true;
     if (comicWorkspace && !projects.length) setIsCreating(true);
-  }, [projectsLoaded, comicWorkspace, projects.length]);
+  }, [projectsLoaded, projectsFailed, comicWorkspace, projects.length]);
   const draft = useComicIdeaDraft(comicWorkspace ? accountId : undefined);
   const requestOpened = useRef(false);
   useEffect(() => {
@@ -269,7 +286,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     if (createInFlightRef.current) return;
     setClassicForm(false);
     setCreateError(null);
-    if (!projectsLoaded) {
+    if (!projectsLoaded || projectsFailed) {
       initialEntryChosen.current = false;
       setIsCreating(false);
       return;
@@ -650,6 +667,13 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         </>
       )}
 
+      {projectsFailed && projects.length > 0 && (
+        <p role="status" className="m-0 mb-6 flex flex-wrap items-center gap-x-2 text-[length:var(--ds-text-base)] leading-6 text-[var(--ds-muted)]">
+          Showing your last saved list.
+          {onReloadProjects && <Button variant="link" size="sm" className="px-0" onClick={onReloadProjects}>Retry</Button>}
+        </p>
+      )}
+
       {notice && (
         <div role="status" className={cn('mb-6 flex items-start gap-2 border px-4 py-3 text-[length:var(--ds-text-base)] leading-6 text-[var(--ds-ink)]', STATUS_SURFACE.attention, RADIUS_PANEL)}>
           <AlertTriangle className={cn('mt-1 h-4 w-4 shrink-0', STATUS_INK.attention)} aria-hidden />
@@ -707,7 +731,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       )}
 
       {/* No comics yet: the empty state, until its Create opens the form above (the form is then the one action). */}
-      {projects.length === 0 ? (!projectsLoaded ? <LoadingState title="Loading your comics…" /> : isCreating ? null : <MyComicsEmpty onCreate={beginNewComic} />) : (
+      {projects.length === 0 ? (!projectsLoaded ? <ComicsLoading /> : isCreating ? null : projectsFailed ? (
+        <ErrorState title="Your comics could not be loaded" description="Your saved work is safe. Check your connection and try again." onRetry={onReloadProjects} />
+      ) : <MyComicsEmpty onCreate={beginNewComic} />) : (
         <>
           <div data-comics-toolbar="" className={cn('mb-6 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', TOOLBAR, RADIUS_PANEL, SHADOW_SOFT)}>
             <div className={TOOLBAR_ROW}>
@@ -935,7 +961,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   if (!comicWorkspace) return <div className={cn('min-h-full text-[var(--ds-ink)]', CANVAS_BG)}>{dashboard}</div>;
   return <ComicWorkspaceFrame title={isCreating ? (classicForm ? 'Classic editor' : 'New comic') : 'My comics'}
     onHome={showMyComics}
-    navigation={{ projects, projectsLoaded: projectsLoaded || projects.length > 0, accountId, onOpenStudioWork, activeView: isCreating ? 'new' : 'all', disabled: !!createPending,
+    navigation={{ projects, projectsLoaded: projectsLoaded || projects.length > 0, projectsFailed, accountId, onOpenStudioWork, activeView: isCreating ? 'new' : 'all', disabled: !!createPending,
       stageRows: stages.rows,
       onNewComic: beginNewComic,
       onImages: onNavigate && (() => onNavigate('images')),

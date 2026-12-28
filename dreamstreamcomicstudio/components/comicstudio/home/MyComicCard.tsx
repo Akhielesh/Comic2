@@ -28,7 +28,7 @@ import { Progress } from '../../ds/Progress';
 import { Skeleton } from '../../ds/Skeleton';
 import { ART_SCOPE, ART_SOFT_BG, CHIP, CLIP_TEXT, LIFT, MUTED, WRAP_TEXT } from '../../chat/studioDesign';
 import { COMIC_STAGES, type StageView } from '../../../shared/comic/stage';
-import { EmptyArt } from '../library/procedural/EmptyArt';
+import { hasArtOnFile, UndrawnCover } from '../../app/UndrawnCover';
 import { StageMarks } from '../stage/stageMarks';
 import { coverCandidates, PROJECT_NAME_MAX, type MyComicCardModel, type MyComicNext } from './homeModel';
 import type { TaskDestination } from './workspaceTaskTarget';
@@ -197,24 +197,21 @@ function TitleRenameInput({ initial, onDone }: { initial: string; onDone: (value
 
 /**
  * The cover: a box of fixed proportions (so nothing moves), the first picture that loads from the comic's candidates
- * (cover, first drawn panel, first Page Studio page, first look; each later one tried only if the one before fails), and
- * a line drawing when there is none. Decorative: the heading names the comic.
+ * (cover, first drawn panel, first Page Studio page, first look; each later one tried only if the one before fails), over
+ * the comic's title on an empty page, which shows until a picture has come and stays when there is none. Decorative: the
+ * heading names the comic.
  */
-function CardCover({ project, priority, needsYou, studio }: { project: Project; priority: boolean; needsYou: boolean; studio: boolean }) {
+function CardCover({ project, title, priority, needsYou }: { project: Project; title: string; priority: boolean; needsYou: boolean }) {
   const sources = coverCandidates(project);
   // A handmade book's cover is the child's whole page: contained (never cropped to the box), on its own paper tone.
   const contain = project.state.coverFit === 'contain';
   const tone = contain && typeof project.state.coverTone === 'string' && /^#[0-9a-f]{6}$/i.test(project.state.coverTone) ? project.state.coverTone : undefined;
-  const empty = (
-    <span data-slot="cover-empty" className={cn('absolute inset-0 flex items-center justify-center p-[14%] [&_svg]:h-auto [&_svg]:w-full [&_svg]:max-w-20', MUTED)}>
-      <EmptyArt variant={studio ? 'studio' : 'reader'} />
-    </span>
-  );
+  const titled = <UndrawnCover id={project.id} title={title} undrawn={!hasArtOnFile(project)} />;
   const picture = sources.reduceRight<React.ReactNode>(
     (fallback, src, i) => (
       <RevealImage key={src} src={src} alt="" revealKey={revealKeyOf(null, src)} priority={priority && i === 0} fallback={fallback} {...(contain ? { fit: 'contain' as const } : { className: 'object-top' })} />
     ),
-    empty
+    contain ? titled : null
   );
   return (
     <span
@@ -223,6 +220,7 @@ function CardCover({ project, priority, needsYou, studio }: { project: Project; 
       className={cn(MY_COMIC_COVER, contain && cn(ART_SCOPE, ART_SOFT_BG))}
       style={tone ? ({ '--ds-art': tone } as React.CSSProperties) : undefined}
     >
+      {contain ? null : titled}
       {picture}
       {needsYou ? (
         // Seen on the cover; heard after the title (the card says it there), so it is not read twice.
@@ -274,7 +272,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
       onClick={onCardClick}
       className={cn(COMIC_CARD, LIFT, COMIC_CARD_FOCUS, 'h-full cursor-pointer', MY_COMIC_CARD, model.series && COMIC_CARD_STACK)}
     >
-      <CardCover project={project} priority={priority} needsYou={model.needsYou} studio={studio} />
+      <CardCover project={project} title={title} priority={priority} needsYou={model.needsYou} />
       <div className="flex min-w-0 flex-col gap-1 sm:px-3 sm:pt-3">
         <div className="flex min-w-0 items-start gap-1">
           <h3 id={titleId} className="m-0 min-w-0 flex-1 text-[length:var(--ds-text-base)] font-semibold leading-5 text-[var(--ds-ink)]">
