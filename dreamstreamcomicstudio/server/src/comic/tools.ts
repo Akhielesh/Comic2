@@ -69,6 +69,7 @@ import { estimateJobs, getImageModel, resolveImageJob } from '../../../shared/co
 import { deriveLock } from '../../../shared/comic/modelLock.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry.js';
+import { letterBoxesOn } from '../../../shared/comic/composition/letterBox.js';
 import { panelBudgetSentence } from '../../../shared/comic/pagePlanCheck.js';
 import { OFF_PANEL_SHOTS, PANEL_LIMITS, panelCountNote } from '../../../shared/comic/panelRules.js';
 import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
@@ -761,7 +762,7 @@ const lineStyleFromArgs = (doc: ComicDoc, line: Line, raw: unknown): LetterStyle
 
 /** A 9-grid position inside the line's panel → a pinned balloon (page-normalized, clamped). */
 function balloonAt(doc: ComicDoc, page: Page, panel: Panel, lineId: string, position: Position): DocOp {
-  const boxes = panelBoxesFor(doc, page);
+  const boxes = letterBoxesOn(page, panelBoxesFor(doc, page));
   const box = boxes[panel.n - 1] ?? { x: 0, y: 0, w: 1, h: 1 };
   const existing = page.balloons.find((b) => b.lineId === lineId);
   const w = Math.min(existing?.w ?? 0.28, Math.max(0.12, box.w - 0.04));

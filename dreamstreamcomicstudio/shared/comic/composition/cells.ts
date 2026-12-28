@@ -23,6 +23,8 @@ import { compositionById, isCellsEntry } from './catalog.js';
 import { composedPagesOn } from './family.js';
 import type { DocOp } from '../ops.js';
 
+export { letterBoxesOn, letterBoxOf } from './letterBox.js';
+
 /** The page job's model for this book (its lock wins; the tier picks the resolution), as the runner resolves it. */
 export const pageSpecOf = (doc: ComicDoc): ImageModelSpec =>
   resolveImageJob('page', doc.settings.quality, doc.settings.imageModelOverride, lockOf(doc)).spec;

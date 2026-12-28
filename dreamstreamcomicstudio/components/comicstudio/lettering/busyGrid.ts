@@ -11,6 +11,7 @@
 import type { Balloon, Box, ComicDoc, Page } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
+import { letterBoxesOn } from '../../../shared/comic/composition/letterBox';
 import { letteringSizer, placementCoverOptions, type Measure } from '../../../shared/comic/lettering/layout';
 import { placeBalloonsWholeWords } from '../../../shared/comic/lettering/place';
 import { DEFAULT_LETTERING, DEFAULT_SAFE_MARGIN } from '../../../shared/comic/lettering/style';
@@ -128,7 +129,7 @@ export function reletterAroundArtOps(doc: ComicDoc, page: Page, aspect: number, 
   const qc = page.render?.qc;
   const result = placeBalloonsWholeWords({
     page,
-    boxes: panelBoxesFor(doc, page),
+    boxes: letterBoxesOn(page, panelBoxesFor(doc, page)),
     aspect,
     rtl: doc.format?.readingDirection === 'rtl',
     plansFor: letteringSizer(doc, page, aspect, measure),
