@@ -37,6 +37,9 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode || '27.2' }}.app/Contents/Developer
     strategy:
       fail-fast: false
+      # Two Macs at a time is what GitHub has had for this repository lately, and a job that waits about half an hour for
+      # one is cancelled without running. Three at a time keeps one waiting, never ten.
+      max-parallel: 3
       matrix:
         check: [package, duo, ipad, catalyst, release]
         include:
