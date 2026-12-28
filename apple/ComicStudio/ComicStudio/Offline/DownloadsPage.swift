@@ -153,18 +153,3 @@ private struct DownloadRow: View {
         }
     }
 }
-
-/// The Account sheet's way into Downloads, with "3 comics, 120 MB".
-struct DownloadsRow: View {
-    var body: some View {
-        NavigationLink {
-            DownloadsPage()
-        } label: {
-            LabeledContent("Downloads", value: OfflineLibrary.shared.summary ?? "")
-                .foregroundStyle(DSColor.ink)
-                .frame(minHeight: 44)
-        }
-        .accessibilityIdentifier("account.downloads")
-        .onAppear { OfflineLibrary.shared.start() }
-    }
-}
