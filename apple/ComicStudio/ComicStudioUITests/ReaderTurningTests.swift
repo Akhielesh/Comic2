@@ -29,6 +29,6 @@ final class ReaderTurningTests: XCTestCase {
 
     @MainActor
     private func artwork(of page: Int, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: "Page \(page) artwork").firstMatch
+        app.descendants(matching: .any).matching(identifier: "Page \(page) artwork").first
     }
 }

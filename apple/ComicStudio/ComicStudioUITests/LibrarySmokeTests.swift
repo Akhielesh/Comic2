@@ -13,7 +13,7 @@ final class LibrarySmokeTests: XCTestCase {
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         let feature = app.buttons["library.featured"]
-        XCTAssertTrue(feature.waitForExistence(timeout: 10), "The scripted catalog must show its first Original as featured.")
+        XCTAssertTrue(feature.waitForExistence(timeout: 15), "The scripted catalog must show its first Original as featured.")
         XCTAssertTrue(feature.isHittable)
         XCTAssertEqual(feature.label, "Read West of the Glass Hills")
         XCTAssertFalse(app.staticTexts["Studio Originals couldn’t load."].exists)

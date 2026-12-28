@@ -40,7 +40,7 @@ final class StudioPanelTests: XCTestCase {
         let prompt = app.alerts["Name this comic"]
         XCTAssertTrue(prompt.waitForExistence(timeout: Self.pageWait),
                       "prompt() must show a native alert with a field.")
-        let field = prompt.textFields.firstMatch
+        let field = prompt.textFields.first
         XCTAssertEqual(field.value as? String, "Harbor", "The field starts with the page's default text.")
         field.tap()
         field.typeText(" Lantern")
@@ -72,7 +72,7 @@ final class StudioPanelTests: XCTestCase {
 
         app.webViews.links["Ask for a top-up"].tap()
         // Mail opens outside the app; a simulator has none, so nothing opens. The page neither moves nor fails.
-        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "mailto: must not ask anything in the app.")
+        XCTAssertFalse(app.alerts.first.waitForExistence(timeout: 2), "mailto: must not ask anything in the app.")
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "The page must stay where it was.")
         XCTAssertFalse(safariSheet(in: app).waitForExistence(timeout: 2), "No sheet may cover the page.")
@@ -90,7 +90,7 @@ final class StudioPanelTests: XCTestCase {
                           "\(link): another site must open in a sheet over the page. Accessibility tree:\n"
                               + app.debugDescription)
             XCTAssertEqual(app.state, .runningForeground, "\(link): another site must not leave the app.")
-            XCTAssertFalse(app.alerts.firstMatch.exists, "\(link): no \"Open …?\" confirmation.")
+            XCTAssertFalse(app.alerts.first.exists, "\(link): no \"Open …?\" confirmation.")
             closeSafariSheet(app)
             XCTAssertTrue(waitUntilGone(sheet, timeout: Self.pageWait),
                           "\(link): Done must close the sheet. Accessibility tree:\n" + app.debugDescription)
@@ -108,7 +108,7 @@ final class StudioPanelTests: XCTestCase {
         XCTAssertFalse(safariSheet(in: app).waitForExistence(timeout: 3),
                        "A script's move to another site must not open a sheet over the page.")
         XCTAssertEqual(app.state, .runningForeground, "A script's move to another site must not leave the app.")
-        XCTAssertFalse(app.alerts.firstMatch.exists, "No \"Open …?\" confirmation.")
+        XCTAssertFalse(app.alerts.first.exists, "No \"Open …?\" confirmation.")
         XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "The page must stay where it was.")
     }
 
@@ -137,7 +137,7 @@ final class StudioPanelTests: XCTestCase {
     /// The Safari sheet (`SafariSheet.accessibilityIdentifier`), of whatever element type the system reports it as.
     @MainActor
     private func safariSheet(in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: "safariSheet").firstMatch
+        app.descendants(matching: .any).matching(identifier: "safariSheet").first
     }
 
     /// Whether `element` has gone within `timeout` seconds.

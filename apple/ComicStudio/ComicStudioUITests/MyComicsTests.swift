@@ -15,7 +15,7 @@ final class MyComicsTests: XCTestCase {
         XCTAssertEqual(lighthouse.label, "The Lighthouse Garden. Published.")
         XCTAssertLessThan(market.frame.minY, lighthouse.frame.minY, "What needs the person comes first.")
         XCTAssertFalse(app.buttons["myComics.signIn"].exists)
-        XCTAssertEqual(app.buttons["shell.account"].firstMatch.value as? String, "Mira Vale")
+        XCTAssertEqual(app.buttons.matching(identifier: "shell.account").first.value as? String, "Mira Vale")
         attachDesignScreenshot(app, named: "my-comics-signed-in")
         // As on the Library's shelves, the audit's own Dynamic Type check names a different line each run ("partially
         // unsupported") with no fixed size behind it; the growth is checked at the largest size below.

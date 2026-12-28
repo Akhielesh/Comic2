@@ -26,9 +26,16 @@ extension XCUIApplication {
         let inTabBar = tabBars.buttons[name]
         if inTabBar.exists { return inTabBar }
         let inSidebar = collectionViews.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@", name)).firstMatch
+            .matching(NSPredicate(format: "label == %@", name)).first
         return inSidebar.exists ? inSidebar : inTabBar
     }
+}
+
+extension XCUIElementQuery {
+    /// The first of them. Not XCTest's own `firstMatch`: that one asks the app for one element after another, about
+    /// 30 s a question on a busy CI Mac, where this reads the whole screen at once in a fraction of a second. The lint
+    /// check keeps `firstMatch` out.
+    var first: XCUIElement { element(boundBy: 0) }
 }
 
 extension XCTestCase {
@@ -106,7 +113,7 @@ extension XCTestCase {
                            file: StaticString = #filePath, line: UInt = #line) {
         let inNavigationBar = app.navigationBars[title]
         let ownTitle = app.descendants(matching: .any).matching(identifier: "reader.title")
-            .matching(NSPredicate(format: "label == %@", title)).firstMatch
+            .matching(NSPredicate(format: "label == %@", title)).first
         let shown = NSPredicate { _, _ in inNavigationBar.exists || ownTitle.exists }
         let expectation = XCTNSPredicateExpectation(predicate: shown, object: nil)
         let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
@@ -153,7 +160,7 @@ extension XCTestCase {
         file: StaticString = #filePath, line: UInt = #line,
         alsoSkipping skip: @escaping (XCUIAccessibilityAuditIssue) -> Bool = { _ in false }
     ) throws {
-        let tabBar = app.tabBars.firstMatch
+        let tabBar = app.tabBars.first
         let tabBarFrame = tabBar.exists ? tabBar.frame : .null
         // Where the tab bar's glass is drawn: on iOS 27 the tab bar element's own frame does not cover the floating
         // glass around its buttons, so the buttons' frames, with the glass's margin, mark it too.

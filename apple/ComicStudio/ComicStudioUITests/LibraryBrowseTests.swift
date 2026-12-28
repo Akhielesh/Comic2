@@ -11,7 +11,7 @@ final class LibraryBrowseTests: XCTestCase {
     func testACoverOpensTheComicsPageAndReadOpensTheReader() throws {
         continueAfterFailure = false
         let app = try launchLibrary()
-        let cover = app.buttons[parrot].firstMatch
+        let cover = app.buttons.matching(identifier: parrot).first
         bringIntoReach(cover, in: app)
         cover.tap()
 
@@ -37,7 +37,7 @@ final class LibraryBrowseTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Continue reading"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Page 2 of 20"].exists)
         // Continue reading is above the Originals, so its card is the first of the two.
-        let cover = app.buttons[parrot].firstMatch
+        let cover = app.buttons.matching(identifier: parrot).first
         bringIntoReach(cover, in: app)
         cover.tap()
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 15)

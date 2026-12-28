@@ -23,7 +23,7 @@ final class ReadToMePlayerTests: XCTestCase {
             let before = line.label
             app.buttons["readToMe.nextLine"].tap()
             let moved = app.staticTexts.matching(identifier: "readToMe.line")
-                .matching(NSPredicate(format: "label != %@", before)).firstMatch
+                .matching(NSPredicate(format: "label != %@", before)).first
             XCTAssertTrue(moved.waitForExistence(timeout: Self.wait))
         }
         XCTAssertTrue(app.buttons["Page 2"].waitForExistence(timeout: Self.wait))

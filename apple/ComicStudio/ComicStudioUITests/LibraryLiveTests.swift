@@ -10,7 +10,7 @@ final class LibraryLiveTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         let library = app.tabBars.buttons["Library"]
-        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         let feature = app.buttons["library.featured"]
         XCTAssertTrue(feature.waitForExistence(timeout: 30), "The Library opens with a featured Studio Original.")

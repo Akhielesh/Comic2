@@ -11,7 +11,7 @@ final class SearchTabTests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 15))
         search.tap()
         XCTAssertTrue(app.staticTexts["Browse by style"].waitForExistence(timeout: 15))
-        let field = app.searchFields.firstMatch
+        let field = app.searchFields.first
         XCTAssertTrue(field.waitForExistence(timeout: 15))
 
         field.tap()
@@ -24,7 +24,7 @@ final class SearchTabTests: XCTestCase {
 
         field.tap()
         field.typeText("PARROT\n")
-        let result = app.buttons["library.comic.DSOriginalBird001"].firstMatch
+        let result = app.buttons.matching(identifier: "library.comic.DSOriginalBird001").first
         XCTAssertTrue(result.waitForExistence(timeout: 15), "A word from its title finds the comic, in any case.")
         XCTAssertTrue(waitUntil(result, isHittable: true))
         attachDesignScreenshot(app, named: "search-results")
