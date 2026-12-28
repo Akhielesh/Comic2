@@ -81,9 +81,15 @@ const extent = (lines: readonly ChartLine[]): [number, number] | null => {
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** How far the right edge runs behind the left one. */
+const SWEEP = 0.6;
+/** The most a step is stretched: past this it would magnify noise. */
+const MAX_GAIN = 3;
+
 /**
- * The mover between two shapes. A plain average of a rising and a falling line is a flat one, so each step is also
- * stretched back to the height it should have on the way (up to 4 times: past that there is nothing left to stretch).
+ * The mover between two shapes. A plain average of a rising and a falling line is a flat one, so the change sweeps
+ * from left to right (the new line is there at one end while the old one still is at the other), and each step is
+ * stretched back to the height it should have on the way.
  */
 export const shapeBetween = (from: ChartShape, to: ChartShape): ((t: number) => ChartShape) => {
   const pairs = to.lines.map((target, k) => {
@@ -98,7 +104,7 @@ export const shapeBetween = (from: ChartShape, to: ChartShape): ((t: number) => 
   return (t) => {
     const lines: ChartLine[] = pairs.map((p) => ({
       xs: p.xs,
-      ys: p.b.map((b, i) => (Number.isFinite(p.a[i]) ? mix(p.a[i], b, t) : b)),
+      ys: p.b.map((b, i) => (Number.isFinite(p.a[i]) ? mix(p.a[i], b, Math.min(1, Math.max(0, t * (1 + SWEEP) - SWEEP * p.xs[i]))) : b)),
       shown: p.shown
     }));
     const marks = to.marks?.map((m, i) => (typeof from.marks?.[i] === 'number' ? mix(from.marks[i], m, t) : m));
@@ -106,7 +112,7 @@ export const shapeBetween = (from: ChartShape, to: ChartShape): ((t: number) => 
     if (startExtent && endExtent && got && got[1] > got[0]) {
       const lo = mix(startExtent[0], endExtent[0], t);
       const hi = mix(startExtent[1], endExtent[1], t);
-      const gain = Math.min(4, (hi - lo) / (got[1] - got[0]));
+      const gain = Math.min(MAX_GAIN, (hi - lo) / (got[1] - got[0]));
       if (gain > 1.01) {
         const mid = (got[0] + got[1]) / 2;
         const wanted = (lo + hi) / 2;

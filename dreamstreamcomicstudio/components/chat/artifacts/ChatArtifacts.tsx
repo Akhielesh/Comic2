@@ -339,7 +339,7 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
   const [source, setSource] = useState(artifact);
   const [epoch, setEpoch] = useState(0);
   const [freshCopy, setFresh] = useState<(FreshCopy & { epoch: number }) | null>(null);
-  const [running, setRunning] = useState<{ epoch: number; id: number } | null>(null);
+  const [running, setRunning] = useState<{ epoch: number; id: number; patch?: Record<string, unknown> } | null>(null);
   const [failure, setFailure] = useState<{ epoch: number; message: string; patch?: Record<string, unknown> } | null>(null);
   const lastId = useRef(0);
 
@@ -364,7 +364,7 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
     async (argsPatch?: Record<string, unknown>) => {
       if (!origin) return;
       const id = ++lastId.current;
-      setRunning({ epoch: now, id });
+      setRunning({ epoch: now, id, patch: argsPatch });
       setFailure(null);
       try {
         const { refreshArtifact } = await import('../../../services/chatApi');
@@ -395,19 +395,21 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
     setFresh({ epoch: now, artifact: last.artifact, asOf: last.asOf, trail: trail.slice(0, -1) });
   }, [trail, now]);
 
+  const runningPatch = refreshing ? running?.patch : undefined;
   const failedMessage = failed?.message;
   const failedPatch = failed?.patch;
   const live = useMemo<LiveDataApi>(
     () => ({
       canRefresh,
       refreshing,
+      patch: runningPatch,
       asOf,
       refresh,
       error: failedMessage,
       retry: () => refresh(failedPatch),
       back: trail && trail.length > 0 ? back : undefined
     }),
-    [canRefresh, refreshing, asOf, refresh, failedMessage, failedPatch, back, trail]
+    [canRefresh, refreshing, runningPatch, asOf, refresh, failedMessage, failedPatch, back, trail]
   );
 
   const node = ARTIFACT_RENDERERS[current.type]?.(current.data, 0, turn) ?? null;

@@ -1,4 +1,5 @@
 import React from 'react';
+import { cn } from '../../../../lib/utils';
 import { Segmented } from '../../../ds/Segmented';
 
 // The timeline selector for finance and data ranges: the ds segmented control (the gliding pill, arrow keys, 44 px
@@ -24,9 +25,11 @@ export function RangeTabs<T extends string>({ options, value, onChange, label = 
       label={label}
       value={value}
       onChange={onChange}
-      options={options.map((o) => ({ value: o, label: <span className="text-[11px] font-semibold">{o}</span> }))}
+      options={options.map((o) => ({ value: o, label: <span className="text-[11px] font-semibold">{o === 'MAX' ? 'Max' : o}</span> }))}
       fullWidth={fullWidth}
-      className={className}
+      // Sharing a width already spaces them out, and their own padding would cut the longest name off on a phone. With a
+      // width of their own, each takes what its name needs.
+      className={cn(fullWidth ? '[&>button]:px-1' : '[&>button]:flex-auto', className)}
     />
   );
 }

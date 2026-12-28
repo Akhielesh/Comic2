@@ -24,12 +24,14 @@ interface ChartTooltipProps {
   rows: TooltipRow[];
   /** 'top' pins it to the top of the plot. */
   placement?: 'point' | 'top';
+  /** Sit next to the crosshair instead of over it: for several rows, which would hide the lines they are about. */
+  beside?: boolean;
 }
 
 const EDGE = 4;
 const GAP = 12;
 
-export const ChartTooltip: React.FC<ChartTooltipProps> = ({ x, y, bounds, heading, rows, placement = 'point' }) => {
+export const ChartTooltip: React.FC<ChartTooltipProps> = ({ x, y, bounds, heading, rows, placement = 'point', beside = false }) => {
   const ref = useRef<HTMLDivElement>(null);
   // No dependency list on purpose: its own size changes with every reading.
   useLayoutEffect(() => {
@@ -39,7 +41,9 @@ export const ChartTooltip: React.FC<ChartTooltipProps> = ({ x, y, bounds, headin
     const h = el.offsetHeight;
     let left = Math.min(bounds.width - w - EDGE, Math.max(EDGE, x - w / 2));
     let top = EDGE;
-    if (placement === 'point' && typeof y === 'number') {
+    // Too narrow for either side: over the crosshair, inside the plot.
+    if (beside) left = x + GAP + w + EDGE <= bounds.width ? x + GAP : x - GAP - w >= EDGE ? x - GAP - w : left;
+    else if (placement === 'point' && typeof y === 'number') {
       const above = y - h - GAP;
       if (above >= EDGE) top = above;
       // No room above: beside the crosshair, on whichever side has it.

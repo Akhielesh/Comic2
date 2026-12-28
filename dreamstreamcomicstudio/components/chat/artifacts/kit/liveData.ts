@@ -14,6 +14,8 @@ export interface LiveDataApi {
   canRefresh: boolean;
   /** A refresh is in flight. */
   refreshing: boolean;
+  /** What the refresh in flight changes about the call (another symbol), so the control that asked can show it. */
+  patch?: Record<string, unknown>;
   /** ISO timestamp of the last successful refresh, if any. */
   asOf?: string;
   /** Re-run the producing tool call, optionally patching its arguments. */

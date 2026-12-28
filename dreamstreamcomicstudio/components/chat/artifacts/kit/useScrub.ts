@@ -25,8 +25,8 @@ export interface UseScrubOptions {
   padR: number;
   /** 'band' when each point owns a slot (bars, candles); 'point' when they sit on a line. */
   mode?: 'point' | 'band';
-  /** Points that are not evenly spaced: the nearest one to an x (px from the left edge). */
-  indexAt?: (x: number) => number;
+  /** Points that are not evenly spaced: the nearest one to a place in the plot (px from its top left). */
+  indexAt?: (x: number, y: number) => number;
   disabled?: boolean;
   /** The chart's name for assistive tech. */
   label: string;
@@ -53,7 +53,7 @@ export function useScrub(options: UseScrubOptions): ScrubState & { bind: React.H
   const opts = useRef(options);
   opts.current = options;
   const now = useRef(state);
-  const pointers = useRef(new Map<number, number>());
+  const pointers = useRef(new Map<number, [number, number]>());
   const gesture = useRef<{ x: number; y: number; claimed: boolean; anchor: number | null } | null>(null);
   const timer = useRef(0);
 
@@ -76,12 +76,12 @@ export function useScrub(options: UseScrubOptions): ScrubState & { bind: React.H
     if ((at.index ?? -1) >= count || (at.range?.[1] ?? -1) >= count) clear();
   }, [count, clear]);
 
-  const indexFor = (el: Element, clientX: number): number => {
+  const indexFor = (el: Element, clientX: number, clientY: number): number => {
     const { count: n, width, padL, padR, mode = 'point', indexAt } = opts.current;
     const box = el.getBoundingClientRect();
     // The drawing can be scaled (an entrance, a zoomed page): read in the drawing's own pixels.
     const x = (clientX - box.left) * (box.width > 0 && width > 0 ? width / box.width : 1);
-    if (indexAt) return clamp(indexAt(x), 0, n - 1);
+    if (indexAt) return clamp(indexAt(x, clientY - box.top), 0, n - 1);
     const frac = clamp((x - padL) / Math.max(1, width - padL - padR), 0, 1);
     return mode === 'band' ? Math.min(n - 1, Math.floor(frac * n)) : Math.round(frac * (n - 1));
   };
@@ -96,29 +96,29 @@ export function useScrub(options: UseScrubOptions): ScrubState & { bind: React.H
     window.clearTimeout(timer.current);
     if (e.pointerType !== 'touch') {
       if (e.button !== 0) return;
-      gesture.current = { x: e.clientX, y: e.clientY, claimed: true, anchor: indexFor(el, e.clientX) };
+      gesture.current = { x: e.clientX, y: e.clientY, claimed: true, anchor: indexFor(el, e.clientX, e.clientY) };
       el.setPointerCapture?.(e.pointerId);
       return;
     }
     setTouching(true);
-    pointers.current.set(e.pointerId, e.clientX);
+    pointers.current.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       if (gesture.current) gesture.current.claimed = true;
-      between(indexFor(el, a), indexFor(el, b));
+      between(indexFor(el, ...a), indexFor(el, ...b));
       return;
     }
     gesture.current = { x: e.clientX, y: e.clientY, claimed: false, anchor: null };
-    const { clientX } = e;
+    const { clientX, clientY } = e;
     timer.current = window.setTimeout(() => {
-      if (gesture.current && !gesture.current.claimed) point(indexFor(el, clientX));
+      if (gesture.current && !gesture.current.claimed) point(indexFor(el, clientX, clientY));
     }, REST_MS);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!live) return;
     const el = e.currentTarget;
-    const at = indexFor(el, e.clientX);
+    const at = indexFor(el, e.clientX, e.clientY);
     if (e.pointerType !== 'touch') {
       const anchor = e.buttons & 1 ? gesture.current?.anchor ?? null : null;
       if (anchor !== null) between(anchor, at);
@@ -127,10 +127,10 @@ export function useScrub(options: UseScrubOptions): ScrubState & { bind: React.H
     }
     const g = gesture.current;
     if (!g || !pointers.current.has(e.pointerId)) return;
-    pointers.current.set(e.pointerId, e.clientX);
+    pointers.current.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
-      between(indexFor(el, a), indexFor(el, b));
+      between(indexFor(el, ...a), indexFor(el, ...b));
       return;
     }
     if (!g.claimed) {
@@ -155,7 +155,7 @@ export function useScrub(options: UseScrubOptions): ScrubState & { bind: React.H
     setTouching(false);
     if (!live || !g) return;
     window.clearTimeout(timer.current);
-    if (!g.claimed) point(indexFor(e.currentTarget, e.clientX));
+    if (!g.claimed) point(indexFor(e.currentTarget, e.clientX, e.clientY));
     timer.current = window.setTimeout(clear, g.claimed ? SCRUB_HOLD_MS : SCRUB_TAP_HOLD_MS);
   };
 

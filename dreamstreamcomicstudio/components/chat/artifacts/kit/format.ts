@@ -37,16 +37,22 @@ export const formatPriceCompact = (n?: number, currency = 'USD'): string => {
   return formatPrice(n, currency);
 };
 
+/** The sign is for a change that shows: nothing moved reads 0.00, not +0.00 or -0.00. */
+const signed = (n: number, decimals: number): string => {
+  const text = Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return Number(n.toFixed(decimals)) === 0 ? text : `${n > 0 ? '+' : '-'}${text}`;
+};
+
 /** Signed percent, e.g. "+1.39%". */
 export const formatPercent = (n?: number, decimals = 2): string => {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
-  return `${n >= 0 ? '+' : ''}${n.toFixed(decimals)}%`;
+  return `${signed(n, decimals)}%`;
 };
 
 /** Signed absolute change, e.g. "+2.80". */
 export const formatSigned = (n?: number, decimals = 2): string => {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
-  return `${n >= 0 ? '+' : ''}${n.toFixed(decimals)}`;
+  return signed(n, decimals);
 };
 
 /** "3h ago", "2d ago", "just now" from an ISO timestamp. */

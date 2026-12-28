@@ -1,10 +1,10 @@
 import React, { memo, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { BEAR, BULL, withAlpha } from './theme';
 import { ChartTooltip, type TooltipRow } from './ChartTooltip';
-import { useMeasure } from './measure';
-import { domainOf, labelWidth, lttb, niceTicks, px } from './scale';
+import { Grid, PLOT_FOCUS, gridSignature, linePath, seriesKey, usePlotBox, type BottomMark, type Box, type PlotSize } from './plot';
+import { domainOf, lttb, px } from './scale';
 import type { AxisTick } from './timeAxis';
-import { useChartMorph, type ChartLine, type ChartShape } from './useChartMorph';
+import { useChartMorph, type ChartShape } from './useChartMorph';
 import { useScrub } from './useScrub';
 
 export { prefersReducedMotion, useMeasure } from './measure';
@@ -41,28 +41,16 @@ export interface ChartReading {
   from?: { index: number; label: string; value: number };
 }
 
-interface ChartProps {
+interface ChartProps extends PlotSize {
   points: ChartPoint[];
   candles?: Candle[];
   variant?: ChartVariant;
   color: string;
   up?: string;
   down?: string;
-  /** Minimum / fallback height (px) when the container doesn't impose one. */
-  height?: number;
-  /**
-   * Optional width-proportional fallback height: h ≈ measured-width × aspect,
-   * clamped to [height, maxHeight]. Lets wide layouts (the expanded view, desktop
-   * columns) get a proportionally tall chart without the consumer measuring anything.
-   */
-  aspect?: number;
-  /** Cap for the aspect-derived fallback height. */
-  maxHeight?: number;
   /** Optional horizontal reference line (e.g. previous close). */
   baseline?: number;
   formatValue?: (n: number) => string;
-  /** Hairline gridlines + 10px axis labels (auto-hidden when the chart is tiny). */
-  showAxis?: boolean;
   className?: string;
   /** The chart's name for assistive tech. */
   label?: string;
@@ -77,78 +65,9 @@ interface ChartProps {
   asOf?: string;
   /** Start the scale at zero. Off for lines: they show change, not size. */
   includeZero?: boolean;
-  /** Hide the floating reading when the card shows it in its header. The time still follows the pointer. */
-  quietTooltip?: boolean;
 }
 
-interface Box {
-  W: number;
-  H: number;
-  padL: number;
-  padR: number;
-  padTop: number;
-  innerW: number;
-  innerH: number;
-}
-
-/** The path of a line of unit points, broken where there is no value. */
-export const linePath = (line: ChartLine, box: Pick<Box, 'padL' | 'padTop' | 'innerW' | 'innerH'>): string => {
-  let d = '';
-  let pen = false;
-  for (let i = 0; i < line.xs.length; i += 1) {
-    const y = line.ys[i];
-    if (!Number.isFinite(y)) {
-      pen = false;
-      continue;
-    }
-    d += `${pen ? 'L' : 'M'}${px(box.padL + line.xs[i] * box.innerW)},${px(box.padTop + (1 - y) * box.innerH)}`;
-    pen = true;
-  }
-  return d;
-};
 const areaPath = (line: string, box: Box): string => (line ? `${line}L${px(box.padL + box.innerW)},${px(box.padTop + box.innerH)}L${px(box.padL)},${px(box.padTop + box.innerH)}Z` : '');
-
-/** Says what the data is, so an equal copy of it does not move the chart. */
-export const seriesKey = (values: readonly number[]): string => {
-  let h = 7;
-  for (const v of values) h = (Math.imul(h, 31) + (Number.isFinite(v) ? Math.round(v * 1e4) : 13)) | 0;
-  return `${values.length}:${h}`;
-};
-
-const NUMERIC: React.CSSProperties = { fontVariantNumeric: 'tabular-nums' };
-
-/** Gridlines with their values in the gutter, and the marks along the bottom. Drawn again only when the scale changes. */
-const Grid = memo<{ box: Box; min: number; max: number; ticks: number[]; bottom: AxisTick[]; count: number; band: boolean; formatValue: (n: number) => string; ticksKey: string }>(
-  function Grid({ box, min, max, ticks, bottom, count, band, formatValue }) {
-    const { W, H, padL, padR, padTop, innerW, innerH } = box;
-    return (
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 block" aria-hidden="true">
-        {ticks.map((v) => {
-          const y = Math.round(padTop + innerH * (1 - (v - min) / (max - min))) + 0.5;
-          if (y < padTop - 1 || y > padTop + innerH + 1) return null;
-          return (
-            <g key={v} className="ds-fade-in">
-              <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="var(--ds-hairline-soft)" strokeWidth="1" shapeRendering="crispEdges" />
-              <text x={W - padR + 7} y={y + 3.5} fontSize="10" fill="var(--ds-muted)" style={NUMERIC}>
-                {formatValue(v)}
-              </text>
-            </g>
-          );
-        })}
-        {bottom.map((t) => {
-          const at = padL + innerW * (band ? (t.index + 0.5) / count : t.index / Math.max(1, count - 1));
-          const half = labelWidth(t.label) / 2;
-          return (
-            <text key={`${t.index}:${t.label}`} className="ds-fade-in" x={Math.min(W - half - 1, Math.max(half + 1, at))} y={H - 4} textAnchor="middle" fontSize="10" fill="var(--ds-muted)" style={NUMERIC}>
-              {t.label}
-            </text>
-          );
-        })}
-      </svg>
-    );
-  },
-  (a, b) => a.ticksKey === b.ticksKey && a.formatValue === b.formatValue
-);
 
 const Candles = memo<{ box: Box; min: number; max: number; candles: Candle[]; up: string; down: string }>(function Candles({ box, min, max, candles, up, down }) {
   const { padL, padTop, innerW, innerH } = box;
@@ -184,12 +103,12 @@ export const Chart: React.FC<ChartProps> = ({
   color,
   up = BULL,
   down = BEAR,
-  height = 120,
+  height,
   aspect,
-  maxHeight = 460,
+  maxHeight,
   baseline,
   formatValue = plain,
-  showAxis = true,
+  showAxis,
   className = '',
   label = 'Chart',
   onScrub,
@@ -197,11 +116,9 @@ export const Chart: React.FC<ChartProps> = ({
   axisTicks,
   live = false,
   asOf,
-  includeZero = false,
-  quietTooltip = false
+  includeZero = false
 }) => {
   const gradId = useId().replace(/:/g, '');
-  const [attachWrap, size] = useMeasure<HTMLDivElement>();
   const lineRef = useRef<SVGPathElement>(null);
   const areaRef = useRef<SVGPathElement>(null);
   const baseRef = useRef<SVGLineElement>(null);
@@ -218,28 +135,18 @@ export const Chart: React.FC<ChartProps> = ({
     [values, candles, isCandle, baseline, includeZero]
   );
 
-  // ---- responsive box -------------------------------------------------------
-  // The wrapper is h-full so a definite-height parent (flex-1 region, resized frame, expanded view) fills it;
-  // otherwise the min-height applies: the `height` prop, or a width-proportional height when `aspect` is set.
-  const minH = aspect && size.width > 0 ? Math.max(height, Math.min(Math.round(size.width * aspect), maxHeight)) : height;
-  const W = size.width;
-  const H = Math.max(size.height, minH);
-  const labelled = showAxis && W >= 200 && H >= 80;
-  const ticks = useMemo(() => (labelled ? niceTicks(min, max, Math.max(2, Math.min(5, Math.floor(H / 60)))) : []), [labelled, min, max, H]);
-  const gutter = useMemo(() => (ticks.length ? Math.min(64, Math.max(34, Math.max(...ticks.map((t) => labelWidth(formatValue(t)))) + 11)) : 6), [ticks, formatValue]);
-  const box = useMemo<Box>(() => {
-    const padL = 4;
-    const padTop = 8;
-    const padBottom = labelled ? 20 : 8;
-    return { W, H, padL, padR: gutter, padTop, innerW: Math.max(1, W - padL - gutter), innerH: Math.max(1, H - padTop - padBottom) };
-  }, [W, H, gutter, labelled]);
-  const slots = Math.max(2, Math.min(7, Math.floor(box.innerW / 64)));
-  const bottom = useMemo<AxisTick[]>(() => {
+  const { attach, box, minH, labelled, ticks, slots, ready } = usePlotBox({ height, aspect, maxHeight, showAxis }, min, max, formatValue);
+  const { W, H } = box;
+  const bottom = useMemo<BottomMark[]>(() => {
     if (!labelled || count < 2) return [];
-    if (axisTicks) return axisTicks(slots);
     const n = Math.min(slots, count);
-    const at = [...new Set(Array.from({ length: n }, (_, k) => Math.round((k * (count - 1)) / Math.max(1, n - 1))))];
-    return at.map((index) => ({ index, label: formatLabel((isCandle ? candles[index]?.label : points[index]?.label) ?? '') }));
+    const marks =
+      axisTicks?.(slots) ??
+      [...new Set(Array.from({ length: n }, (_, k) => Math.round((k * (count - 1)) / Math.max(1, n - 1))))].map((index) => ({
+        index,
+        label: formatLabel((isCandle ? candles[index]?.label : points[index]?.label) ?? '')
+      }));
+    return marks.map((m) => ({ at: isCandle ? (m.index + 0.5) / count : m.index / (count - 1), label: m.label }));
   }, [labelled, count, axisTicks, slots, formatLabel, isCandle, candles, points]);
 
   // ---- the line -------------------------------------------------------------
@@ -253,7 +160,7 @@ export const Chart: React.FC<ChartProps> = ({
       marks: typeof baseline === 'number' ? [(baseline - min) / span] : undefined
     };
   }, [values, budget, min, max, baseline]);
-  const line = useMemo(() => (W > 10 ? linePath(shape.lines[0], box) : ''), [shape, box, W]);
+  const line = useMemo(() => (ready ? linePath(shape.lines[0], box) : ''), [shape, box, ready]);
   const area = useMemo(() => areaPath(line, box), [line, box]);
   const heightOf = (v: number) => px(box.padTop + box.innerH * (1 - (v - min) / (max - min || 1)));
 
@@ -336,9 +243,7 @@ export const Chart: React.FC<ChartProps> = ({
             { label: 'Low', value: formatValue(c.low) },
             { label: 'Close', value: formatValue(c.close) }
           ]
-        : quietTooltip
-          ? []
-          : [{ value: formatValue(reading.value) }];
+        : [{ value: formatValue(reading.value) }];
     }
   }
 
@@ -351,23 +256,13 @@ export const Chart: React.FC<ChartProps> = ({
     <div className={`relative h-full w-full ${className}`} style={{ minHeight: minH }}>
       <div
         {...scrub.bind}
-        ref={attachWrap}
+        ref={attach}
         data-chart=""
-        className="absolute inset-0 rounded-[var(--ds-radius-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ds-focus)]"
+        className={`absolute inset-0 ${PLOT_FOCUS}`}
       >
-        {W > 10 && (
+        {ready && (
           <>
-            <Grid
-              box={box}
-              min={min}
-              max={max}
-              ticks={ticks}
-              bottom={bottom}
-              count={count}
-              band={isCandle}
-              formatValue={formatValue}
-              ticksKey={`${W}x${H}:${gutter}:${min}:${max}:${bottom.map((b) => `${b.index}${b.label}`).join()}`}
-            />
+            <Grid box={box} min={min} max={max} ticks={ticks} bottom={bottom} formatTick={formatValue} signature={gridSignature(box, min, max, bottom)} />
             <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="kit-reveal absolute inset-0 block" aria-hidden="true">
               <defs>
                 <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -410,7 +305,7 @@ export const Chart: React.FC<ChartProps> = ({
             )}
           </>
         )}
-        {reading && W > 10 && (
+        {reading && ready && (
           <ChartTooltip
             x={xOf(reading.index)}
             y={heightOf(isCandle ? candles[reading.index].high : reading.value)}

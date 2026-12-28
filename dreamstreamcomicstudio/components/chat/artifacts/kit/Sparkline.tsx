@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useRef } from 'react';
 import { withAlpha, BEAR } from './theme';
-import { linePath, seriesKey } from './Chart';
 import { useMeasure } from './measure';
+import { PLOT_FOCUS, linePath, seriesKey } from './plot';
 import { lttb, px } from './scale';
 import { useChartMorph, type ChartShape } from './useChartMorph';
 import { useScrub } from './useScrub';
@@ -116,7 +116,7 @@ export const Sparkline: React.FC<{
       </svg>
       {interactive && (
         // Taller than the line itself, so a finger finds it.
-        <div {...scrub.bind} data-chart="" className="absolute inset-x-0 top-1/2 h-full min-h-11 -translate-y-1/2 rounded-[var(--ds-radius-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--ds-focus)]" />
+        <div {...scrub.bind} data-chart="" className={`absolute inset-x-0 top-1/2 h-full min-h-11 -translate-y-1/2 ${PLOT_FOCUS}`} />
       )}
     </div>
   );
