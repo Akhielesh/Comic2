@@ -17,6 +17,7 @@ import { clearLocalOwner, getLocalOwner, setLocalOwner } from '../services/local
 import { clearSignupReferral, getSignupReferralCode } from '../services/memberReferrals';
 import { clearPendingInviteCode } from '../services/invites';
 import { EMAIL_SERVICE_DOWN, requestAuthEmail } from '../services/authEmail';
+import { clearLibraryCache } from '../services/libraryCache';
 import { clearSignInIntents } from '../services/pendingSignIn';
 
 type AuthContextType = {
@@ -334,6 +335,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         // that other account's cloud snapshot.
         clearUserScopedSettings();
         clearModelSelection();
+        // The list of comics kept for a quick return visit.
+        void clearLibraryCache();
         // The provider on/off choices are synced with the account like the rest.
         clearGovernanceMap();
         // Retired Code Studio's model pin (ADR 0005); still cleared so no old copy lingers.

@@ -26,6 +26,7 @@ import { makeDefaultComicAgentSettings, normalizeComicAgentSettings } from '../s
 import { makeDefaultComicAgentRun, syncAgentRunWithState } from '../services/comicAgentRun';
 import { isStudioV4Project } from '../services/studioDeepLink';
 import { ProjectStateLoadError } from '../services/projectOpen';
+import { readLibraryCache, writeLibraryCache } from '../services/libraryCache';
 import { TOAST, Z } from '../components/chat/studioDesign';
 
 const SAVE_DEBOUNCE_MS = 500;
@@ -423,8 +424,11 @@ const COVERS_AT_ONCE = 48;
 /** Covers that land together are committed together, so a page of them re-renders the list once. */
 const COVER_COMMIT_MS = 16;
 
-/** Where the library stands: `offline` is a list that could not be read (what is shown, if anything, is older). */
-export type LibraryState = 'loading' | 'fresh' | 'offline';
+/**
+ * Where the library stands: `cached` is the list this device kept from last time, shown while the current one loads;
+ * `offline` is a list that could not be read (what is shown, if anything, is older).
+ */
+export type LibraryState = 'loading' | 'cached' | 'fresh' | 'offline';
 
 export const useProjectManager = () => {
   const { user, loading: authLoading } = useAuth();
@@ -432,6 +436,8 @@ export const useProjectManager = () => {
   const activeOwner = useRef(owner);
   activeOwner.current = owner;
   const listSequence = useRef(0);
+  /** The account whose current list is in `projects`. */
+  const freshFor = useRef<typeof owner | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [libraryState, setLibraryState] = useState<LibraryState>('loading');
@@ -883,6 +889,17 @@ export const useProjectManager = () => {
     }
   };
 
+  /** The list this device kept, on screen until the current one is in. `listed()`: it is. */
+  const showKeptList = async (accountId: string, isCurrent: () => boolean, listed: () => boolean) => {
+    const kept = await readLibraryCache(accountId);
+    const wanted = () => isCurrent() && !listed();
+    if (!kept?.length || !wanted() || projectsRef.current.length) return;
+    kept.forEach((card) => markCardOnly(card.id));
+    commitProjects(kept);
+    setLibraryState((now) => (now === 'loading' ? 'cached' : now));
+    void fillCovers(kept, new Map(kept.map((card) => [card.id, card.state])), wanted);
+  };
+
   const loadAllProjects = async () => {
     if (owner !== activeOwner.current) return;
     const request = ++listSequence.current;
@@ -897,8 +914,11 @@ export const useProjectManager = () => {
       }
 
       const requestedAt = Date.now();
+      let listed = false;
+      if (!projectsRef.current.length) void showKeptList(user.id, currentRequest, () => listed);
       const cards = await loadProjectCards();
       if (!currentRequest()) return;
+      listed = true;
       // Synchronous from here until every listed id is flagged, so no update lands between a decision and its flag.
       // A full comic held in memory is never replaced by its card (a workspace may be showing it, and an edit made
       // there from a card would be computed from keys the card lacks). It stays full when the row has not changed
@@ -946,6 +966,7 @@ export const useProjectManager = () => {
         const listed = new Set(cards.map(card => card.id));
         return [...prev.filter(p => !listed.has(p.id) && !deletedIdsRef.current.has(p.id) && hasLocalSaveSince(p.id, requestedAt)), ...next];
       });
+      freshFor.current = owner;
       setLibraryState('fresh');
       setProjectsLoaded(true);
       void fillCovers(cards.filter((card) => shown.has(card.id)), shown, currentRequest);
@@ -961,6 +982,11 @@ export const useProjectManager = () => {
     if (authLoading) return;
     void loadAllProjects();
   }, [authLoading, user?.id]);
+
+  // What is listed now is what the next visit starts from: a comic made or deleted here included.
+  useEffect(() => {
+    if (owner.id && freshFor.current === owner) writeLibraryCache(owner.id, projects);
+  }, [projects, owner]);
 
   const createProject = (name: string): Project => {
     const newProject: Project = {
