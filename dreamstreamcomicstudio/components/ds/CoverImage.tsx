@@ -135,6 +135,8 @@ export interface RevealImageProps {
   height?: number;
   /** Shown in place of the picture once it fails to load. */
   fallback: React.ReactNode;
+  /** `no-referrer` for a picture on someone else's site: it neither learns where it is shown nor refuses to be. */
+  referrerPolicy?: React.HTMLAttributeReferrerPolicy;
   className?: string;
 }
 
@@ -151,7 +153,7 @@ export function RevealImage(props: RevealImageProps) {
   return <RevealImageFrame key={props.revealKey} {...props} />;
 }
 
-function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false, fit = 'cover', width, height, fallback, className }: RevealImageProps) {
+function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false, fit = 'cover', width, height, fallback, referrerPolicy, className }: RevealImageProps) {
   const reveal = useImageReveal(revealKey);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const setImg = useCallback(
@@ -179,6 +181,7 @@ function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false
   return (
     <img
       ref={setImg}
+      referrerPolicy={referrerPolicy}
       src={src}
       srcSet={srcSet || undefined}
       sizes={srcSet ? sizes : undefined}

@@ -71,7 +71,7 @@ export { Shelf, useFinePointer, type ShelfProps } from './Shelf';
 export { SearchField, SEARCH_MAX_LENGTH, type SearchFieldProps } from './SearchField';
 export { FilterChips, FILTER_CHIP, FILTER_CHIP_ON, type FilterChipOption, type FilterChipsProps } from './FilterChips';
 export { SelectionBar, selectionText, type SelectionBarProps } from './SelectionBar';
-export { Lightbox, SWIPE_MIN_PX, type LightboxItem, type LightboxProps } from './Lightbox';
+export { Lightbox, LightboxDialog, SWIPE_MIN_PX, type LightboxDialogProps, type LightboxItem, type LightboxProps } from './Lightbox';
 export { InlineMeta, INLINE_META, type InlineMetaProps } from './InlineMeta';
 export { Row, ROW_PRIMARY, type RowProps } from './Row';
 export { NavTrack, NAV_TRACK_ITEM, navTrackItemName, type NavTrackDot, type NavTrackItem, type NavTrackProps } from './NavTrack';
