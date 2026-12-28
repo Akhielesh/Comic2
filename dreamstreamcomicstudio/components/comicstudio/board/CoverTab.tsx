@@ -20,7 +20,7 @@ import { estimateOne, hasImage, isBusy, jobModel, openPageRenderGate, renderMode
 import { COVER_CARD_ID } from './cardIds';
 import { useCostFormat } from './costFormat';
 import { ImageFrame, VIEW_MAX_W, frameSources } from './ImageFrame';
-import { InlineField, RenderOverlay, StatusChip, cx, useClickGuard } from './ui';
+import { InlineField, RenderOverlay, StatusChip, cx, useClickGuard, useElementSize } from './ui';
 
 const CoverDesigner = lazy(() => import('../publish/CoverDesigner'));
 
@@ -56,11 +56,13 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
   const title = doc.cover.title || doc.brief.title;
   const set = (patch: Partial<Pick<ComicDoc['cover'], 'title' | 'tagline' | 'direction'>>) => void studio.patch([{ op: 'cover', patch }]);
   const versions = versionCount(doc, { kind: 'cover' });
+  const [grid, { width }] = useElementSize<HTMLDivElement>();
 
   return (
     <BoardPage id={COVER_CARD_ID} label="Cover">
       <div
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6 [@container(min-width:620px)]:grid-cols-[minmax(0,min(46cqw,var(--cover-w)))_minmax(0,1fr)]"
+        ref={grid}
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6 [@container(min-width:620px)_and_(max-width:1319.9px)]:grid-cols-[minmax(0,min(46cqw,var(--cover-w)))_minmax(0,1fr)] [@container(min-width:1320px)]:grid-cols-[minmax(0,min(46cqw,var(--cover-w)))_minmax(0,1fr)_minmax(0,1fr)]"
         // The cover is never taller than the pane: its column is only as wide as that height needs.
         style={{ ['--cover-w' as string]: `calc((100dvh - 11rem) * ${aspect.toFixed(4)})` }}
       >
@@ -109,54 +111,53 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
           />
         </div>
 
-        <div className="min-w-0 [container-type:inline-size]">
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6 [@container(min-width:780px)]:grid-cols-2">
-            <div className="min-w-0 space-y-6">
-              <section aria-label="Words on the cover" className="min-w-0 space-y-2">
-                <BoardHead title="Cover">{status !== 'planned' && status !== 'ready' && <StatusChip status={status} />}</BoardHead>
-                <FactList>
-                  <Fact label="Title">
-                    <InlineField
-                      label="Title on the cover"
-                      multiline
-                      rows={1}
-                      submitOnEnter
-                      value={doc.cover.title || ''}
-                      placeholder={doc.brief.title}
-                      maxLength={200}
-                      onCommit={(v) => set({ title: v })}
-                      inputClassName="text-[15px] font-semibold"
-                    />
-                  </Fact>
-                  <Fact label="Tagline">
-                    <InlineField label="Tagline" multiline rows={1} submitOnEnter value={doc.cover.tagline || ''} placeholder="A short line under the title" maxLength={200} onCommit={(v) => set({ tagline: v })} />
-                  </Fact>
-                  <Fact label="It shows">
-                    <InlineField
-                      label="Cover direction"
-                      multiline
-                      rows={1}
-                      value={doc.cover.direction || ''}
-                      placeholder="The story’s key moment, with the leads"
-                      onCommit={(v) => set({ direction: v })}
-                    />
-                  </Fact>
-                </FactList>
-                {drawn && doc.cover.lettering !== 'overlay' && !doc.handmade && (
-                  <p className="text-[12.5px] leading-snug text-[var(--ds-muted)]">The title and tagline are painted into this cover, so new words show the next time it is drawn.</p>
-                )}
-              </section>
-              {versions > 1 && (
-                <section aria-label="Versions" className="min-w-0 space-y-2">
-                  <BoardHead title="Versions" note={String(versions)} />
-                  <VersionStack studio={studio} target={{ kind: 'cover' }} compact />
-                </section>
-              )}
-            </div>
-            <Suspense fallback={<div className="h-40" aria-hidden />}>
-              <CoverDesigner studio={studio} doc={doc} waiting={coverWaits(doc)} />
-            </Suspense>
-          </div>
+        <div className="min-w-0 space-y-6">
+          <section aria-label="Words on the cover" className="min-w-0 space-y-2">
+            <BoardHead title="Cover">{status !== 'planned' && status !== 'ready' && <StatusChip status={status} />}</BoardHead>
+            <FactList>
+              <Fact label="Title">
+                <InlineField
+                  label="Title on the cover"
+                  multiline
+                  rows={1}
+                  submitOnEnter
+                  value={doc.cover.title || ''}
+                  placeholder={doc.brief.title}
+                  maxLength={200}
+                  onCommit={(v) => set({ title: v })}
+                  inputClassName="text-[15px] font-semibold"
+                />
+              </Fact>
+              <Fact label="Tagline">
+                <InlineField label="Tagline" multiline rows={1} submitOnEnter value={doc.cover.tagline || ''} placeholder="A short line under the title" maxLength={200} onCommit={(v) => set({ tagline: v })} />
+              </Fact>
+              <Fact label="It shows">
+                <InlineField
+                  label="Cover direction"
+                  multiline
+                  rows={1}
+                  value={doc.cover.direction || ''}
+                  placeholder="The story’s key moment, with the leads"
+                  onCommit={(v) => set({ direction: v })}
+                />
+              </Fact>
+            </FactList>
+            {drawn && doc.cover.lettering !== 'overlay' && !doc.handmade && (
+              <p className="text-[12.5px] leading-snug text-[var(--ds-muted)]">The title and tagline are painted into this cover, so new words show the next time it is drawn.</p>
+            )}
+          </section>
+          {versions > 1 && (
+            <section aria-label="Versions" className="min-w-0 space-y-2">
+              <BoardHead title="Versions" note={String(versions)} />
+              <VersionStack studio={studio} target={{ kind: 'cover' }} compact />
+            </section>
+          )}
+        </div>
+        {/* Beside the words when there is room for a third column, under the cover and the words when there is not. */}
+        <div className="min-w-0 [@container(min-width:620px)_and_(max-width:1319.9px)]:col-span-2">
+          <Suspense fallback={<div className="h-40" aria-hidden />}>
+            <CoverDesigner studio={studio} doc={doc} waiting={coverWaits(doc)} columns={width >= 900 && width < 1272 ? 8 : 4} />
+          </Suspense>
         </div>
       </div>
     </BoardPage>

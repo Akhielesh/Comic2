@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe('feature module', () => {
-  it('registers the versions card, the "While it draws" card and the Assets tab (id media, after the Cover's; shown once any image exists)', () => {
+  it('registers the versions card, the "While it draws" card and the Assets tab (id media, after the Cover tab; shown once any image exists)', () => {
     expect(feature.cards).toEqual([
       { type: 'versions', Component: VersionsCard },
       { type: 'finishing', Component: FinishingCard }

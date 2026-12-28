@@ -75,9 +75,11 @@ export interface CoverDesignerProps {
   pick?: number;
   /** An open approval already draws the cover: its price is there, so none is shown here. */
   waiting?: boolean;
+  /** Title looks in a row (4): a wide, low place asks for all of them in one. */
+  columns?: number;
 }
 
-export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled, pick = 0, waiting = false }) => {
+export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled, pick = 0, waiting = false, columns = 4 }) => {
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const byok = studioByok(studio, doc);
@@ -176,7 +178,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
         <>
           <PresetGrid
             label="Title look"
-            columns={4}
+            columns={columns}
             wrapLabels
             aspect={String(aspect)}
             value={preset}
