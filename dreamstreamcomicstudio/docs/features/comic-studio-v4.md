@@ -406,11 +406,12 @@ Registry: `shared/comic/models.ts`. Tiers:
 
 | Tier | Pages | Sheets | Cover | Price/page (provider) |
 |---|---|---|---|---|
-| Draft | Nano Banana 2.1 @1K | 1K | NB 2.1 @1K | $0.034 |
-| Standard (default) | Nano Banana 2.1 @2K | 2K | NB 2.1 @2K | $0.050 |
+| Draft | Nano Banana 3 @1K | 1K | NB 3 @1K | $0.034 + thinking |
+| Standard (default) | Nano Banana 3 @2K | 2K | NB 3 @2K | $0.050 + thinking |
 | Pro | Nano Banana Pro @2K | 2K | Pro @2K | $0.134 |
 
-Style options always NB 2.1 @1K. Text roles (`server/src/comic/textModels.ts`, env
+Draft and Standard follow the default model (`COMIC_DEFAULT_IMAGE_MODEL`, Nano Banana 3); quotes allow $0.0075 an image
+for its thinking. Style options are always the default model @1K. Text roles (`server/src/comic/textModels.ts`, env
 overridable): director `COMIC_DIRECTOR_MODEL` = `google/gemini-3.8-flash` (fallbacks
 `anthropic/claude-sonnet-5.5`, `openai/gpt-6-luna`); writer `COMIC_WRITER_MODEL` =
 `anthropic/claude-sonnet-5.5` (fallbacks `google/gemini-4-argon`, `google/gemini-3.8-flash`);
@@ -419,7 +420,7 @@ strip the `google/` prefix. **The client's `X-Text-Model` is ignored** for these
 (it is what put planning on free/coding models before).
 
 Reference budget per page job (from `refs` caps):
-- characters ≤ `refs.characters` (NB 2.1: 4, Pro: 5) — the page's lead/support cast
+- characters ≤ `refs.characters` (NB 3 and 2.1: 4, Pro: 5) — the page's lead/support cast
   ranked by panel appearances. Extras are described in words until they have a sheet; an on-page extra (not a
   prop) with a ready sheet or photo is attached within the character slots on every page it appears on. The cast
   card says "Described in text" / "Sheet ready · used on pages" ("Sheet ready" for a prop, whose sheet is never

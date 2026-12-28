@@ -54,8 +54,8 @@ measurement limits, privacy and release verification, and
 - `/api/models/catalog` combines live discovery, durable discoveries and marked
   curated fallbacks. Partial or failed refreshes remain visible. Unknown pricing
   is **Not reported**, not zero. A listing does not promise account entitlement.
-- Image cards compare Nano Banana 2.1, Nano Banana Pro, GPT Image 2.6 Sunburst,
-  GPT Image 2.6 Flare and the reference-only FLUX.3. The first four are supported
+- Image cards compare Nano Banana 3, Nano Banana 2.1, Nano Banana Pro, GPT Image 2.6
+  Sunburst, GPT Image 2.6 Flare and the reference-only FLUX.3. The first five are supported
   Comic models; FLUX.3 has no Studio selection action. Prices are dated registry
   reference prices by resolution. Exact-version benchmark results retain their
   tested settings, source and date, separately from platform observations.

@@ -23,6 +23,8 @@ throws: the registry list and the constants on any failure).
 
 ## 2. One quote path
 
+- A unit price includes the model's thinking allowance (`thinkingUsd`, 1,000 tokens for Nano Banana 2.1 and 3: our
+  judgement, `docs/MODEL_PROVIDERS.md` § Image generation).
 - `shared/comic/models.ts` `estimateJobs(jobs, tier, { …, prices })` is the image quote: Σ (unit + one check for page,
   edit and panel jobs) × count × markup unless own key. With a book each unit is the book's (`jobUnitUsd`, registry
   when it has no number) and the check is the book's (`jobQcUsd`); without one it is the registry quote byte for byte.
@@ -128,9 +130,9 @@ already spent keeps the board's per-call precision. The credit card's own-key fi
 ## 5. The Images workspace
 
 `components/images/ImagePrice.tsx`, under Generate: the book's `jobQuote` on the route's model at the size Generate
-sends ('native' is 1K), kind `image` (no page check, no comic observed median), with the references the model
-receives on the list basis (Flash takes at most three; more become numbered sheets), × markup unless the person's own
-key pays. "≈ $0.04 an image on your OpenRouter key" · "≈0.4% of your usage an image" (governed) · "Each image uses a
+sends, kind `image` (no page check, no comic observed median), with its references and the thinking Nano Banana bills
+on top, × markup unless the person's own key pays. GPT Image bills references by the token without a count per
+picture, so with references the line ends "plus a little for your references". "≈ $0.04 an image on your OpenRouter key" · "≈0.4% of your usage an image" (governed) · "Each image uses a
 little of your usage" (governed, share unknown) · dollars for admins. Generating is a small paid step the person asks
 for directly, so it starts at once and states its cost; Generate is described by the line (`aria-describedby`, set
 only while the line is there: `useImagePrice`), and a screen reader hears "Each image costs about $0.04 on your

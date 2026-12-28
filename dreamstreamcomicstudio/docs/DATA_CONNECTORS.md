@@ -348,8 +348,9 @@ user's own key (BYOK, header or account key) is their own account and is not gat
   content into them: `generate_image` calls the Gemini, Ideogram, Pixazo (Flux), OpenAI and xAI
   image APIs directly (Ideogram and Pixazo terms are not verified); the always-on reference MCPs
   (Context7, DeepWiki; off when external MCP is disabled); web search and the other keyless tools.
-  None of them is routed by this policy. The OpenRouter image path's deny
-  (`ai/providers/openrouter.ts` `generateImage`) is not reached by any chat path today.
+  None of them is routed by this policy. With a person's own OpenRouter key `generate_image` draws Nano
+  Banana through `ai/providers/openrouter.ts` `generateImage`, which carries the turn's deny; GPT Image
+  needs OpenRouter's Images API, so it is refused on a flagged turn.
 - User-configured MCP servers are the user's own services, not connectors this app holds OAuth
   grants for; their tools are not treated as connector content. The operator's Nango MCP is.
 - `OPENROUTER_FREE_TEXT_MODEL` (config, a `:free` endpoint by default) is not read by any server

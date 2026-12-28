@@ -128,12 +128,41 @@ Regression coverage: `server/src/services/modelCatalog.test.ts`,
 
 ## Image generation
 
-The new providers are primarily text. Two also do image generation via the chat
-`generate_image` tool (BYOK only, no platform billing): **OpenAI** (`gpt-image-1`) and
-**xAI** (`grok-2-image`), wired in `server/src/ai/tools/imageGen.ts` through the provider
-gateway. This is purely additive — the Classic image path (Gemini/Flux/Ideogram) and
-the billed `/api/image/*` endpoints are untouched. Override the models with
-`OPENAI_IMAGE_MODEL` / `XAI_IMAGE_MODEL`.
+One registry, `shared/comic/models.ts`, names every image model with its sizes, shapes,
+references, price, the date its facts were read and the day it came out. The comic studio,
+the Images workspace and chat's `generate_image` tool all choose from it.
+
+| Model | Where | Route | 1K / 2K / 4K, provider list price | Read |
+|---|---|---|---|---|
+| **Nano Banana 3** (the default) | Comics, Images, chat | Gemini direct, or OpenRouter chat | $0.0336 / $0.0504 / $0.113, plus thinking | [Google pricing](https://ai.google.dev/gemini-api/docs/pricing), 2026-12-28 |
+| Nano Banana 2.1 | Comics, Images, chat | The same | The same | 2026-12-28 |
+| Nano Banana Pro | Comics, classic Studio | The same | $0.1344 / $0.1344 / $0.24 | 2026-10-22 |
+| GPT Image 2.6 Sunburst and Flare | Comics, Images, chat | OpenRouter Images API; chat also uses a person's own OpenAI key | About $0.053 a picture at quality `high` (output only) | [OpenAI's calculator](https://developers.openai.com/api/docs/guides/image-generation), 2026-12-28 |
+
+- **Thinking.** Nano Banana 2.1 and 3 think before they draw. It cannot be turned off and is
+  billed on top at $7.50 per 1M tokens. Google publishes no tokens per image, so quotes allow
+  1,000 ($0.0075), which is our judgement. Drawings run at `medium`: Google direct sends
+  `thinkingConfig.thinkingLevel`, OpenRouter chat sends `reasoning.effort`. What a call
+  really used is measured from the answer, and that is what is charged.
+- **8K** is left out: no page is printed or read that large.
+- **GPT Image quality** is pinned (`high` in comics and Images, `medium` in chat). OpenAI
+  bills reference pictures by the token without a count per picture, so a level chooser could
+  not state its price honestly. The line under Generate says references cost a little more.
+- **The default** is `COMIC_DEFAULT_IMAGE_MODEL` (`docs/infrastructure/ENV_MATRIX.md`). A
+  comic that has been drawn keeps its own model; the studio only mentions the newer one.
+- **When a key is refused the newest model**, an everyday job draws with the one before it
+  (same price, same payer) and says so. A model somebody chose is never replaced.
+- **Shutdown dates** live in `shared/imageModelLifecycle.ts`, with the vendor's replacement
+  and ours. No model is offered, or used as a default, from its last day on. A saved setting
+  that names one moves to the replacement with one sentence. Next: `gpt-image-2` on
+  2027-02-10 and `gemini-2.5-flash-image` on 2027-03-15.
+- **New and retiring models** show in Admin, Model Lab (`server/src/comic/models/watch.ts`),
+  from OpenRouter's image list. Nothing there turns a model on. Adding one:
+  `docs/infrastructure/CATALOG_MAINTENANCE.md`.
+
+Chat's `generate_image` (`server/src/ai/tools/imageGen.ts`) also draws with a person's own
+**OpenAI** key (`gpt-image-2.6-flare`) or **xAI** key (`grok-2-image`). Override those with
+`OPENAI_IMAGE_MODEL` and `XAI_IMAGE_MODEL`.
 
 ## Provider and Studio compatibility
 
