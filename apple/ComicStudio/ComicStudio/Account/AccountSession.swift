@@ -45,7 +45,7 @@ final class AccountSession {
     private static let owesDeletionRead = "account.owesDeletionRead"
 
     private init() {
-        var store: any AccountTokenStore = AccountKeychain()
+        var store: any AccountTokenStore = InstalledTokenStore(AccountKeychain())
         #if DEBUG && targetEnvironment(simulator)
         if let memory = AccountUITestSeam.store { store = memory }
         #endif
@@ -73,6 +73,8 @@ final class AccountSession {
     func start() {
         guard !started else { return }
         started = true
+        // A session can end just before the app is closed: what was kept of that account goes now.
+        if phase == .signedOut { MyComicsStore.shared.forget() }
         StudioAccountSeam.handoff = AccountStudioHandoff(api: api)
         StudioAccountSeam.signIn = { await AccountSession.shared.signInForStudio() }
     }
@@ -106,12 +108,8 @@ final class AccountSession {
     }
 
     func verify(code: String) async throws {
-        guard let tokens = await keeper.kept, let factor = tokens.user.factors.first else {
-            throw SignInProblem.tookTooLong
-        }
         let current = try await halfway()
-        let challenge = try await service.challenge(factor, access: current.access)
-        await adopt(try await service.verify(code: code, factor: factor, challenge: challenge, access: current.access))
+        await adopt(try await service.stepUp(code: code, session: current))
     }
 
     /// A recovery code turns two-step sign-in off, so the renewed session owes nothing.
@@ -182,10 +180,15 @@ final class AccountSession {
         endOnServer(last)
     }
 
-    /// Call when a signed-in request says the session is over. Signs out here if the kept session is really gone.
+    /// Call when a signed-in request says the session is over. Signs out here if the kept session is really gone, or if
+    /// it owes its code again: that happens when the authenticator app it was verified with was removed.
     func sessionMayHaveEnded() async {
-        guard phase == .signedIn, await keeper.kept == nil, phase == .signedIn else { return }
+        guard phase == .signedIn else { return }
+        let kept = await keeper.kept
+        guard phase == .signedIn, kept?.owesCode ?? true else { return }
         endHere(notice: SignInProblem.sessionEnded.message)
+        // Signing in then starts at the code.
+        if kept != nil { phase = .owesCode }
         await StudioSession.shared.forgetAccount()
     }
 
@@ -250,7 +253,9 @@ final class AccountSession {
             defer { group.cancelAll() }
             return try await group.next() ?? nil
         }
-        guard let status, user?.id == person else { return }
+        // No answer can also mean that the session is over.
+        guard let status else { return await sessionMayHaveEnded() }
+        guard user?.id == person else { return }
         canDeleteAccount = status.isAvailable && !status.needsAnswer
         if status.needsAnswer {
             deletion = status

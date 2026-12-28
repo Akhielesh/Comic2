@@ -210,13 +210,15 @@ struct PersonCheckArea: View {
                     Text(Self.failedLine)
                         .foregroundStyle(DSColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Try again") { check.renew() }
-                        .buttonStyle(.plain)
-                        .underline()
-                        .foregroundStyle(DSColor.ink)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .accessibilityIdentifier("signIn.check.retry")
+                    Button { check.renew() } label: {
+                        Text("Try again")
+                            .underline()
+                            .foregroundStyle(DSColor.ink)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("signIn.check.retry")
                 }
                 .font(.subheadline)
             }

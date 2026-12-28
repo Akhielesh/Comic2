@@ -46,6 +46,24 @@ final class MyComicTests: XCTestCase {
         XCTAssertNil(stage("inking", done: "", next: "tell_story"))
     }
 
+    func testSeriesAndCollectionsReadInTheWebsWords() throws {
+        func words(_ json: String) -> [String]? {
+            (try? JSONDecoder().decode(ComicSet.self, from: Data(json.utf8))).map { [$0.word, $0.progress] }
+        }
+        XCTAssertEqual(words(#"{"kind":"series","count":3,"wrapper":"zine","family":true}"#), ["Series", "3 issues"])
+        XCTAssertEqual(words(#"{"kind":"series","count":1}"#), ["Series", "1 issue"])
+        XCTAssertEqual(words(#"{"kind":"collection","count":4,"wrapper":"magazine"}"#), ["Magazine", "4 stories"])
+        XCTAssertEqual(words(#"{"kind":"collection","count":1,"family":true}"#), ["Family shelf", "1 story"])
+        XCTAssertEqual(words(#"{"kind":"collection","count":2,"wrapper":"scroll"}"#), ["Collection", "2 stories"])
+        XCTAssertNil(words(#"{"kind":"shelf","count":2}"#))
+        XCTAssertNil(words(#"{"kind":"series","count":101}"#))
+        let set = try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"collection","count":4}"#.utf8))
+        let comic = MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, pages: 0, drawn: 0, set: set)
+        XCTAssertEqual(comic.spokenLabel, "A. Collection, 4 stories.")
+        let kept = try JSONDecoder().decode(MyComic.self, from: JSONEncoder().encode(comic))
+        XCTAssertEqual(kept, comic)
+    }
+
     func testListingWordsWithoutAStage() {
         func comic(pages: Int?, drawn: Int?) -> MyComic {
             MyComic(id: "a", name: "A", updatedAt: now, pages: pages, drawn: drawn)

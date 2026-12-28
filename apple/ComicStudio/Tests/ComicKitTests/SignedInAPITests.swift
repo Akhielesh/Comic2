@@ -49,6 +49,40 @@ final class SignedInAPITests: XCTestCase {
         XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer \(Fixture.accessToken())")
     }
 
+    func testASeriesReadsAsOneAndAClassicComicShowsItsFirstPicture() async throws {
+        let projects = """
+        [{"id":"\(Fixture.comicID)","name":"Harbour","is_public":true,"updated_at":"2026-12-20T09:41:07+00:00",
+          "pages":0,"drawn":0,"cover":null},
+         {"id":"\(otherID)","name":"Old One","updated_at":"2026-12-19T09:00:00+00:00",
+          "cover":" ","panel":"u/me/panel.png","page":"u/me/page.png"}]
+        """
+        let stages = """
+        [{"project_id":"\(Fixture.comicID)","listing":{"activity":{"v":1,"attention":null,"working":false,
+          "set":{"kind":"series","count":3}}}}]
+        """
+        let transport = KeptRequestsTransport([
+            .init(host: Fixture.service, path: "/rest/v1/projects", steps: [.respond(200, json: projects)]),
+            .init(host: Fixture.service, path: "/rest/v1/comic_docs", steps: [.respond(200, json: stages)])
+        ])
+        let comics = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).myComics()
+        XCTAssertEqual(comics.map(\.spokenLabel), ["Harbour. Series, 3 issues.", "Old One. Open to see."])
+        XCTAssertEqual(comics.map(\.cover), [nil, "u/me/panel.png"])
+        let select = transport.requests.first { $0.url?.path == "/rest/v1/projects" }?.queryValue("select")
+        XCTAssertEqual(select?.contains("page:state->pageStudio->pages->0->>imageId"), true)
+    }
+
+    func testARenewedSessionThatOwesItsCodeIsNotSignedIn() async throws {
+        // The person removed the authenticator app this session was verified with, and kept another.
+        let factor = #"[{"id":"factor-2","status":"verified","factor_type":"totp"}]"#
+        let transport = KeptRequestsTransport([refresh(.respond(200, json: Fixture.sessionJSON(factors: factor)))])
+        let store = MemoryTokenStore(Fixture.tokens(aal: "aal2", endsIn: 10, factors: [.init(id: "factor-2")]))
+        let api = Fixture.api(transport, store)
+        let error = await thrown { try await api.username() }
+        XCTAssertEqual(error as? AccountKeeper.Ending, .signedOut)
+        let kept = await api.keeper.kept
+        XCTAssertEqual(kept?.owesCode, true, "the session is still there, and the code step can finish it")
+    }
+
     func testMyComicsStandWithoutTheirStages() async throws {
         let projects = #"[{"id":"\#(Fixture.comicID)","name":"Paper Boat","updated_at":"2026-12-20T09:41:07+00:00"}]"#
         let transport = KeptRequestsTransport([

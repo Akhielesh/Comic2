@@ -5,6 +5,7 @@ import SwiftUI
 struct SignInCodeStep: View {
     @Bindable var model: SignInModel
     var focus: FocusState<SignInModel.Field?>.Binding
+    let problemFocus: AccessibilityFocusState<Bool>.Binding
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -21,6 +22,7 @@ struct SignInCodeStep: View {
 
             if model.usesRecoveryCode {
                 recoveryField
+                SignInStepProblem(model: model, focus: problemFocus)
                 SignInPrimaryButton(title: "Use recovery code", isWorking: model.work == .code) {
                     model.useRecoveryCode()
                 }
@@ -28,6 +30,7 @@ struct SignInCodeStep: View {
                 .accessibilityIdentifier("signIn.recovery.submit")
             } else {
                 codeField
+                SignInStepProblem(model: model, focus: problemFocus)
                 SignInPrimaryButton(title: "Verify", isWorking: model.work == .code) { model.verifyCode() }
                     .disabled(model.work != nil)
                     .accessibilityIdentifier("signIn.code.submit")
@@ -51,7 +54,7 @@ struct SignInCodeStep: View {
     }
 
     private var codeField: some View {
-        SignInFieldBox(title: "Code", isFocused: focus.wrappedValue == .code) {
+        SignInFieldBox(title: "Code", field: .code, model: model, focus: focus) {
             TextField("Code", text: $model.code, prompt: Text(verbatim: ""))
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
@@ -68,7 +71,7 @@ struct SignInCodeStep: View {
     }
 
     private var recoveryField: some View {
-        SignInFieldBox(title: "Recovery code", isFocused: focus.wrappedValue == .recoveryCode) {
+        SignInFieldBox(title: "Recovery code", field: .recoveryCode, model: model, focus: focus) {
             TextField("Recovery code", text: $model.recoveryCode, prompt: Text(verbatim: ""))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

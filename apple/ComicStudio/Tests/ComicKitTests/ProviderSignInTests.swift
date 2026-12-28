@@ -33,6 +33,24 @@ final class ProviderSignInTests: XCTestCase {
         XCTAssertFalse(silent.hasProvider)
     }
 
+    func testAWakingServerIsAskedAgainQuietly() async {
+        let yes = #"{"enabled":true,"native":true}"#
+        let waking = KeptRequestsTransport([
+            route("/api/auth/apple/status", .fail(.timedOut), .respond(503), .respond(200, json: yes), method: "GET"),
+            route("/api/auth/google/status", .respond(502), .respond(200, json: yes), method: "GET")
+        ])
+        let options = await ProviderSignInAPI(transport: waking, sleep: { _ in }).options(capabilities: signed)
+        XCTAssertTrue(options.apple && options.google)
+
+        let busy = KeptRequestsTransport([
+            route("/api/auth/apple/status", .respond(429), .respond(200, json: yes), method: "GET"),
+            route("/api/auth/google/status", .respond(429), .respond(200, json: yes), method: "GET")
+        ])
+        let none = await ProviderSignInAPI(transport: busy, sleep: { _ in }).options(capabilities: signed)
+        XCTAssertFalse(none.hasProvider)
+        XCTAssertEqual(busy.requests.count, 2, "too many requests is not asked again")
+    }
+
     func testGoogleFromStartToANewPersonsProfile() async throws {
         let transport = KeptRequestsTransport([
             route("/api/auth/google/native/start",

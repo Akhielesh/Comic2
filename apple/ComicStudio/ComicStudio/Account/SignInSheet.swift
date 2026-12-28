@@ -52,10 +52,11 @@ struct SignInSheet: View {
                     switch model.step {
                     case .choose: chooser
                     case .email: emailStep
-                    case .code: SignInCodeStep(model: model, focus: $focus)
-                    case .profile: FinishSignupStep(model: model, focus: $focus, onTerms: { show(.terms) })
+                    case .code: SignInCodeStep(model: model, focus: $focus, problemFocus: $isProblemFocused)
+                    case .profile:
+                        FinishSignupStep(model: model, focus: $focus, problemFocus: $isProblemFocused,
+                                         onTerms: { show(.terms) })
                     }
-                    problemLine
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 16)
@@ -99,6 +100,7 @@ struct SignInSheet: View {
     private var chooser: some View {
         VStack(alignment: .leading, spacing: 20) {
             header(reason.line)
+            SignInStepProblem(model: model, focus: $isProblemFocused)
             VStack(spacing: 12) {
                 if model.options.apple { AppleButton(model: model) }
                 if model.options.google { GoogleButton(model: model) }
@@ -136,7 +138,7 @@ struct SignInSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("signIn.note")
             }
-            SignInFieldBox(title: "Email", isFocused: focus == .email) {
+            SignInFieldBox(title: "Email", field: .email, model: model, focus: $focus) {
                 TextField("Email", text: $model.email, prompt: Text(verbatim: ""))
                     .textContentType(.username)
                     .keyboardType(.emailAddress)
@@ -148,7 +150,7 @@ struct SignInSheet: View {
                     .accessibilityIdentifier("signIn.email")
             }
             VStack(alignment: .leading, spacing: 4) {
-                SignInFieldBox(title: "Password", isFocused: focus == .password) {
+                SignInFieldBox(title: "Password", field: .password, model: model, focus: $focus) {
                     passwordField
                         .textContentType(.password)
                         .textInputAutocapitalization(.never)
@@ -158,13 +160,14 @@ struct SignInSheet: View {
                         .onSubmit { model.signIn() }
                         .accessibilityIdentifier("signIn.password")
                 }
-                Toggle("Show password", isOn: $model.showsPassword)
+                Toggle("Show password", isOn: showsPassword)
                     .tint(DSColor.switchTrack)
                     .foregroundStyle(DSColor.ink)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("signIn.showPassword")
             }
             PersonCheckArea(check: model.check)
+            SignInStepProblem(model: model, focus: $isProblemFocused)
             SignInPrimaryButton(title: "Sign in", isWorking: model.work == .email) { model.signIn() }
                 .disabled(model.work != nil)
                 .accessibilityIdentifier("signIn.submit")
@@ -178,7 +181,16 @@ struct SignInSheet: View {
         }
     }
 
-    /// The same field either way, so showing the password keeps what was typed.
+    /// Two fields for the system, one for the person: what was typed stays, and so does the keyboard.
+    private var showsPassword: Binding<Bool> {
+        Binding(get: { model.showsPassword }, set: { shows in
+            let wasTyping = focus == .password
+            model.showsPassword = shows
+            // The other field has to be on screen before it can take the focus.
+            if wasTyping { Task { @MainActor in focus = .password } }
+        })
+    }
+
     @ViewBuilder
     private var passwordField: some View {
         if model.showsPassword {
@@ -197,24 +209,6 @@ struct SignInSheet: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("signIn.reason")
-    }
-
-    @ViewBuilder
-    private var problemLine: some View {
-        if network.isOffline {
-            line(SignInProblem.offline.message)
-        } else if let problem = model.problem {
-            line(problem)
-        }
-    }
-
-    private func line(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.circle")
-            .font(.subheadline)
-            .foregroundStyle(DSColor.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityFocused($isProblemFocused)
-            .accessibilityIdentifier("signIn.problem")
     }
 
     private func textButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
@@ -264,14 +258,16 @@ struct SignInSheet: View {
     }
 
     private func tellProblem() {
-        guard model.problem != nil else {
+        guard let problem = model.problem else {
             UIAccessibility.post(notification: .announcement, argument: PersonCheckArea.failedLine)
             return
         }
         if let field = model.fieldToFix {
-            if let problem = model.problem { UIAccessibility.post(notification: .announcement, argument: problem) }
+            UIAccessibility.post(notification: .announcement, argument: problem)
             focus = field
         } else {
+            // The keyboard would cover the line.
+            focus = nil
             isProblemFocused = true
         }
     }
@@ -289,18 +285,22 @@ struct SignInPrimaryButton: View {
     let title: String
     let isWorking: Bool
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    /// The system draws a disabled button pale, so its words turn dark enough to read on that.
+    private var wordColor: Color { isEnabled ? DSColor.onInk : DSColor.muted }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 if isWorking {
                     ProgressView()
-                        .tint(DSColor.onInk)
+                        .tint(wordColor)
                         .accessibilityHidden(true)
                 }
                 Text(title)
                     .font(.headline)
-                    .foregroundStyle(DSColor.onInk)
+                    .foregroundStyle(wordColor)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
         }
@@ -310,12 +310,42 @@ struct SignInPrimaryButton: View {
     }
 }
 
-/// A field with its label above it and an edge that can be seen, at every text size.
+/// What went wrong, in one line.
+private struct SignInProblemLine: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.circle")
+            .font(.subheadline)
+            .foregroundStyle(DSColor.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("signIn.problem")
+    }
+}
+
+/// What no field on the step fixes, and being offline: right above the step's button, where it is seen.
+struct SignInStepProblem: View {
+    let model: SignInModel
+    let focus: AccessibilityFocusState<Bool>.Binding
+    @State private var network = NetworkStatus.shared
+
+    var body: some View {
+        if let text = network.isOffline ? SignInProblem.offline.message : model.problem(on: nil) {
+            SignInProblemLine(text: text).accessibilityFocused(focus)
+        }
+    }
+}
+
+/// A field with its label above it, an edge that can be seen at every text size, and under it what is wrong with it.
 struct SignInFieldBox<Content: View>: View {
     let title: String
     var optional = false
-    let isFocused: Bool
+    let field: SignInModel.Field
+    let model: SignInModel
+    let focus: FocusState<SignInModel.Field?>.Binding
     @ViewBuilder let content: Content
+
+    private var isFocused: Bool { focus.wrappedValue == field }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -330,10 +360,14 @@ struct SignInFieldBox<Content: View>: View {
                 .foregroundStyle(DSColor.ink)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 48)
+                // The field itself takes taps on its own line only.
+                .contentShape(Rectangle())
+                .onTapGesture { focus.wrappedValue = field }
                 .overlay {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(isFocused ? DSColor.ink : DSColor.controlEdge, lineWidth: isFocused ? 2 : 1)
                 }
+            if let problem = model.problem(on: field) { SignInProblemLine(text: problem) }
         }
     }
 }

@@ -69,7 +69,8 @@ public struct SignupProfile: Sendable, Equatable {
     }
 }
 
-/// The two provider flows' server calls. All are sent once: a grant, a nonce and a person check work a single time.
+/// The two provider flows' server calls. All but the status are sent once: a grant, a nonce and a person check work a
+/// single time.
 public struct ProviderSignInAPI: Sendable {
     /// Proof that this app started the attempt: 32 random bytes in Base64URL, sent only with the grant they unlock.
     public typealias Secret = Redacted<String>
@@ -111,9 +112,11 @@ public struct ProviderSignInAPI: Sendable {
     }
 
     private let transport: any HTTPTransport
+    private let sleep: QuietRetry.Sleep
 
-    public init(transport: any HTTPTransport) {
+    public init(transport: any HTTPTransport, sleep: @escaping QuietRetry.Sleep = QuietRetry.taskSleep) {
         self.transport = transport
+        self.sleep = sleep
     }
 
     /// What the server is set up for. No answer means email alone.
@@ -125,11 +128,17 @@ public struct ProviderSignInAPI: Sendable {
         return await SignInOptions(appleReady: apple, googleReady: google, capabilities: capabilities)
     }
 
+    /// Asked again quietly while the server wakes up, except when it says too many have asked: then not for now.
     private func isNative(_ path: String) async -> Bool {
         struct Status: Decodable { let native: Bool? }
-        guard let (data, response) = try? await transport.send(URLRequest(url: DreamStreamHosts.apiURL(path))),
-              response.statusCode == 200 else { return false }
-        return (try? JSONDecoder().decode(Status.self, from: data))?.native ?? false
+        let status = try? await QuietRetry.run(policy: .safe, sleep: sleep, classify: { error in
+            (error as? APIFailure)?.status == 429 ? .definite(status: 429, code: nil) : RequestOutcome.classify(error)
+        }) {
+            let (data, response) = try await transport.send(URLRequest(url: DreamStreamHosts.apiURL(path)))
+            guard response.statusCode == 200 else { throw APIFailure(response: response, body: data) }
+            return try JSONDecoder().decode(Status.self, from: data)
+        }
+        return status?.native ?? false
     }
 
     /// The address the system's sign-in sheet opens for Google.

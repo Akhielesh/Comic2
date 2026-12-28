@@ -61,6 +61,28 @@ final class AccountKeeperTests: XCTestCase {
         XCTAssertNotNil(store.load(), "being offline never signs anyone out")
     }
 
+    func testASessionLeftByAnotherInstallIsRemoved() throws {
+        let suite = "account-keeper-tests-\(UUID().uuidString)"
+        let settings = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let keychain = MemoryTokenStore(Fixture.tokens())
+        let store = InstalledTokenStore(keychain, settings: settings)
+        XCTAssertNil(store.load())
+        XCTAssertNil(keychain.load(), "what the deleted app left is gone")
+        store.save(Fixture.tokens())
+        XCTAssertEqual(InstalledTokenStore(keychain, settings: settings).load()?.refresh.value, "refresh-one")
+        store.save(nil)
+        XCTAssertNil(keychain.load())
+    }
+
+    func testARefusalOfTheAppsOwnKeyKeepsTheSession() async throws {
+        let store = MemoryTokenStore(Fixture.tokens(endsIn: 240))
+        let keeper = Fixture.keeper(transport(.respond(401, json: #"{"message":"Invalid API key"}"#)), store)
+        let tokens = try await keeper.current()
+        XCTAssertEqual(tokens.refresh.value, "refresh-one")
+        XCTAssertNotNil(store.load(), "it says nothing about the person's session")
+    }
+
     func testARefusedRefreshTokenEndsTheSession() async {
         let refusal = #"{"code":400,"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}"#
         let store = MemoryTokenStore(Fixture.tokens(endsIn: 10))

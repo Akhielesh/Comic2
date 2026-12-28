@@ -108,8 +108,15 @@ public struct AccountServiceFailure: Error, Sendable, Equatable, CustomStringCon
              "user_not_found", "user_banned", "invalid_grant", "bad_jwt", "no_authorization":
             return true
         default:
-            return status == 401
+            // A 401 without a code is about the app's own key, not about the person's session.
+            return false
         }
+    }
+
+    /// Whether the code did not fit this authenticator app, so another one on the account may still know it. Anything
+    /// else would refuse the next one too.
+    var isAboutOneAuthenticator: Bool {
+        code == "mfa_verification_failed" || code == "mfa_challenge_expired"
     }
 
     var problem: SignInProblem {

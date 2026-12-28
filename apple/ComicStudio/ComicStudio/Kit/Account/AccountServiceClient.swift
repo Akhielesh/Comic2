@@ -96,6 +96,24 @@ public struct AccountServiceClient: Sendable {
                                  body: Body(challenge_id: challenge, code: code), access: access)
     }
 
+    /// Gives the two-step code for a session that owes it. An account can have several authenticator apps, a code fits
+    /// only one of them, and the person cannot know which: each is asked in turn, from a fresh list, as on the web.
+    public func stepUp(code: String, session: AccountTokens) async throws -> AccountTokens {
+        let factors = try await factors(access: session.access)
+        var refusal: Error = SignInProblem.wrongCode
+        for factor in factors.prefix(10) {
+            do {
+                let challenge = try await challenge(factor, access: session.access)
+                return try await verify(code: code, factor: factor, challenge: challenge, access: session.access)
+            } catch let failure as AccountServiceFailure where failure.isAboutOneAuthenticator {
+                refusal = failure
+            }
+        }
+        // Two-step sign-in was turned off meanwhile: the renewed session owes nothing.
+        if factors.isEmpty { return try await refresh(session.refresh) }
+        throw refusal
+    }
+
     /// Uses one of the recovery codes the person saved, by the same call as the web. A right one turns two-step sign-in
     /// off; the session is refreshed next.
     public func redeemRecoveryCode(_ code: String, access: Redacted<String>) async throws {
@@ -112,9 +130,11 @@ public struct AccountServiceClient: Sendable {
         guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw SignInProblem.unavailable }
         guard !answer.ok else { return }
         switch answer.error {
+        case "invalid_code": throw SignInProblem.wrongRecoveryCode
         case "too_many": throw SignInProblem.tooManyRecoveryCodes
-        case "session_revoked": throw SignInProblem.sessionEnded
-        default: throw SignInProblem.wrongRecoveryCode
+        case "session_revoked", "signed_out": throw SignInProblem.sessionEnded
+        // Nothing was changed, and the code still works.
+        default: throw SignInProblem.unavailable
         }
     }
 
