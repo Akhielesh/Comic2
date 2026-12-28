@@ -7,9 +7,10 @@
 // unrecognized phrase simply falls back to a keyword search over the catalog.
 
 import type { WidgetDensity } from '../components/chat/artifacts/kit';
-import { EMBED_TILE, WIDGET_BY_TOOL, searchWidgets, type WidgetDef } from '../components/chat/widgetCatalog';
+import { CALENDAR_TILE, EMAIL_COMPOSE_TILE, EMAIL_TILE, EMBED_TILE, GAME_TILE, WIDGET_BY_TOOL, searchWidgets, type WidgetDef } from '../components/chat/widgetCatalog';
 import { isEmbeddableVideo } from '../components/chat/videoEmbed';
-import { resolveStockSymbol } from './symbolResolve';
+import { PERSONAL_TILE_KINDS, personalKindOf } from '../shared/board/tileKinds';
+import { resolveKnownSymbol, resolveStockSymbol } from './symbolResolve';
 
 export interface WidgetSuggestion {
   key: string;
@@ -26,6 +27,13 @@ export interface WidgetSuggestion {
   ready: boolean;
   /** Prefill for the config form when not directly addable. */
   values?: Record<string, string>;
+  /** Which view of the person's own data, for a personal tile. */
+  view?: string;
+  /**
+   * A loose match worth showing in a list a person picks from, never worth acting on by itself:
+   * a word that only looks like a ticker, or a keyword found in the catalog.
+   */
+  guess?: boolean;
 }
 
 // --- Lookups ---------------------------------------------------------------
@@ -46,6 +54,16 @@ const CRYPTO: Record<string, { coin: string; name: string }> = {
   bnb: { coin: 'binancecoin', name: 'BNB' }
 };
 
+/** A coin by name or ticker, or null. */
+export const cryptoOf = (phrase: string): { coin: string; name: string } | null => CRYPTO[phrase.trim().toLowerCase()] ?? null;
+
+const GAMES: { match: RegExp; game: string; title: string }[] = [
+  { match: /\bsnake\b/, game: 'snake', title: 'Snake' },
+  { match: /\b(brick\s*breaker|breakout)\b/, game: 'breakout', title: 'Brick breaker' },
+  { match: /\b2048\b/, game: '2048', title: '2048' },
+  { match: /\bmemory\s+(match|game)\b/, game: 'memory', title: 'Memory match' }
+];
+
 // Phrases that name a specific keyless/no-config tool directly.
 const DIRECT_TOOLS: { match: RegExp; tool: string; title: string }[] = [
   { match: /\b(fear\s*(and|&)?\s*greed|sentiment)\b/, tool: 'get_market_sentiment', title: 'Fear & Greed' },
@@ -62,11 +80,23 @@ const DIRECT_TOOLS: { match: RegExp; tool: string; title: string }[] = [
 ];
 
 // ISO 4217 codes we'll treat as a currency pair (kept to the ones people actually convert).
-const CURRENCIES = new Set([
+export const CURRENCIES: ReadonlySet<string> = new Set([
   'usd', 'eur', 'gbp', 'jpy', 'inr', 'cad', 'aud', 'chf', 'cny', 'hkd', 'sgd', 'nzd',
   'sek', 'nok', 'dkk', 'krw', 'mxn', 'brl', 'zar', 'rub', 'aed', 'sar', 'try', 'thb',
   'php', 'idr', 'pln', 'ils', 'twd', 'myr', 'czk', 'huf'
 ]);
+
+// The names people use for a currency on its own ("add the yen").
+const CURRENCY_NAMES: Record<string, string> = {
+  euro: 'EUR', euros: 'EUR', yen: 'JPY', pound: 'GBP', pounds: 'GBP', sterling: 'GBP', rupee: 'INR', rupees: 'INR',
+  franc: 'CHF', francs: 'CHF', yuan: 'CNY', renminbi: 'CNY', won: 'KRW', peso: 'MXN', pesos: 'MXN', real: 'BRL',
+  rand: 'ZAR', dirham: 'AED', lira: 'TRY', baht: 'THB', krona: 'SEK', krone: 'NOK', zloty: 'PLN', shekel: 'ILS', dollar: 'USD', dollars: 'USD'
+};
+/** "eur", "euros", "the yen rate": the ISO code, or null. */
+export const currencyOf = (phrase: string): string | null => {
+  const k = phrase.trim().toLowerCase().replace(/^the\s+/, '').replace(/\s+(rate|exchange\s+rate|currency)$/, '');
+  return CURRENCIES.has(k) ? k.toUpperCase() : CURRENCY_NAMES[k] ?? null;
+};
 
 const clean = (s: string) => s.trim().replace(/\s+/g, ' ');
 const stripWords = (s: string, words: string[]) =>
@@ -105,6 +135,31 @@ export const resolveWidgetIntent = (queryRaw: string): WidgetSuggestion[] => {
     add(mk(EMBED_TILE, 'Embed this video', 'Plays on the board', { url: query }, 'Video', true));
   }
 
+  // 0b) The person's own data ("my budget", "a packing list for Lisbon") before any ticker or search.
+  const own = personalKindOf(q);
+  if (own) {
+    const kind = PERSONAL_TILE_KINDS[own.tool];
+    const view = own.view ?? kind.defaultView;
+    const label = (view && kind.views[view]?.label) || kind.label;
+    const s = mk(own.tool, label, `Your ${kind.label.toLowerCase()}`, {}, label, true);
+    if (s) add({ ...s, ...(view ? { view } : {}) });
+  }
+
+  // 0c) The person's connected accounts, by the plain word for them.
+  if (/\b(compose|write|draft)\b.*\be-?mail\b/.test(q)) add(mk(EMAIL_COMPOSE_TILE, 'Compose email', 'Opens in Gmail to send', {}, 'Compose', true));
+  else if (/\b(e-?mails?|inbox|gmail|mail)\b/.test(q) && own?.tool !== 'important_mail') {
+    const box = /\bunread\b/.test(q) ? 'unread' : 'inbox';
+    add(mk(EMAIL_TILE, box === 'unread' ? 'Unread email' : 'Inbox', 'Your Gmail', { box }, box === 'unread' ? 'Unread email' : 'Inbox', true));
+  }
+  if (/\b(calendar|agenda|meetings|my\s+(schedule|day|week|events))\b/.test(q) && !/\b(econ\w*|earnings|fed|macro)\b/.test(q)) {
+    const view = /\bmonth\b/.test(q) ? 'month' : /\bweek\b/.test(q) ? 'week' : 'agenda';
+    add(mk(CALENDAR_TILE, 'Calendar', 'Your Google Calendar', { view }, view === 'agenda' ? 'Calendar' : view === 'week' ? 'Week' : 'Month', true));
+  }
+
+  // 0d) Games by name; "a game" opens Snake.
+  const game = GAMES.find((g) => g.match.test(q)) ?? (/^(a\s+)?games?$/.test(q) ? GAMES[0] : undefined);
+  if (game) add(mk(GAME_TILE, game.title, 'Play it on the board', { game: game.game }, game.title, true));
+
   // 1) Direct, no-config tools named outright.
   for (const d of DIRECT_TOOLS) {
     if (d.match.test(q)) {
@@ -124,6 +179,13 @@ export const resolveWidgetIntent = (queryRaw: string): WidgetSuggestion[] => {
     const to = cur[2].toUpperCase();
     const convert = /\bconvert|converter\b/.test(q);
     add(mk(convert ? 'convert_currency' : 'exchange_rate', `${from} → ${to}`, convert ? 'Currency converter' : 'Exchange rate', { from, to }, `${from} → ${to}`, true));
+  }
+
+  const oneCurrency = currencyOf(q);
+  if (oneCurrency) {
+    const from = 'USD';
+    const to = oneCurrency === 'USD' ? 'EUR' : oneCurrency;
+    add(mk('exchange_rate', `${from} → ${to}`, 'Exchange rate', { from, to }, `${from} → ${to}`, true));
   }
 
   // 3) Compare: "compare X and Y", "X vs Y".
@@ -189,14 +251,21 @@ export const resolveWidgetIntent = (queryRaw: string): WidgetSuggestion[] => {
   if (flight && /\bflight\b/.test(q)) add(mk('get_flight_status', `Flight ${flight[1].replace(/\s/g, '')}`, 'Live status, gates, times', { flightNumber: flight[1].replace(/\s/g, '') }, `Flight ${flight[1].replace(/\s/g, '')}`, true));
 
   // 10) Stock / index / commodity by name or ticker (the "rivian" case).
-  const sym = resolveStockSymbol(stripWords(q, ['stock', 'stocks', 'share', 'shares', 'price', 'quote', 'ticker']));
+  //     A plain word that merely looks like a ticker is a guess, unless the person said "stock".
+  const STOCK_WORDS = ['stock', 'stocks', 'share', 'shares', 'price', 'quote', 'ticker'];
+  const bare = stripWords(query, STOCK_WORDS);
+  const sure = resolveKnownSymbol(bare);
+  const sym = sure ?? resolveStockSymbol(bare);
   if (sym && !/\b(news|weather|map|directions|video|crypto)\b/.test(q)) {
-    add(mk('get_stock', sym.name, `Stock · ${sym.symbol}`, { symbol: sym.symbol }, sym.name, true));
+    const said = new RegExp(`\\b(${STOCK_WORDS.join('|')})\\b`).test(q);
+    const s = mk('get_stock', sym.name, `Stock · ${sym.symbol}`, { symbol: sym.symbol }, sym.name, true);
+    if (s) add(sure || said ? s : { ...s, guess: true });
   }
 
   // 11) Fallback: keyword search over the catalog (opens the config form).
   for (const def of searchWidgets(query).slice(0, 4)) {
-    add(mk(def.tool, def.label, def.blurb, {}, def.label, def.fields.length === 0, {}));
+    const s = mk(def.tool, def.label, def.blurb, {}, def.label, def.fields.length === 0, {});
+    if (s) add({ ...s, guess: true });
   }
 
   return out.slice(0, 8);

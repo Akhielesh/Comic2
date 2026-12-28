@@ -88,6 +88,11 @@ const INDEX: Record<string, ResolvedSymbol> = {
   nasdaq: { symbol: '^IXIC', name: 'Nasdaq Composite' },
   'dow': { symbol: '^DJI', name: 'Dow Jones' },
   'dow jones': { symbol: '^DJI', name: 'Dow Jones' },
+  'nasdaq 100': { symbol: '^NDX', name: 'Nasdaq 100' },
+  'russell 2000': { symbol: '^RUT', name: 'Russell 2000' },
+  'ftse 100': { symbol: '^FTSE', name: 'FTSE 100' },
+  'nikkei 225': { symbol: '^N225', name: 'Nikkei 225' },
+  dax: { symbol: '^GDAXI', name: 'DAX' },
   russell: { symbol: '^RUT', name: 'Russell 2000' },
   vix: { symbol: '^VIX', name: 'VIX' },
   ftse: { symbol: '^FTSE', name: 'FTSE 100' },
@@ -107,6 +112,9 @@ const COMMODITY: Record<string, ResolvedSymbol> = {
 
 const STOP = new Set(['the', 'a', 'an', 'to', 'in', 'of', 'on', 'for', 'and', 'or', 'is', 'it', 'my', 'me', 'add']);
 
+// Everyday words and codes people write in capitals that are not companies.
+const SHOUTED = new Set(['AI', 'ML', 'UK', 'US', 'USA', 'EU', 'UN', 'TV', 'PC', 'IT', 'OK', 'FX', 'NEWS', 'NOTE', 'TODO', 'EUR', 'USD', 'GBP', 'JPY', 'INR', 'CAD', 'AUD', 'CHF', 'CNY', 'GDP', 'CPI', 'NBA', 'NFL', 'F1', 'NYC', 'LA', 'SF', 'MY', 'ME', 'A', 'THE', 'TO', 'ALL']);
+
 const looksLikeTicker = (w: string) => /^[A-Za-z]{1,5}([.-][A-Za-z]{1,2})?$/.test(w);
 
 /**
@@ -120,6 +128,46 @@ export const resolveStockSymbol = (raw: string): ResolvedSymbol | null => {
   if (INDEX[k]) return INDEX[k];
   if (COMMODITY[k]) return COMMODITY[k];
   if (!STOP.has(k) && looksLikeTicker(k)) return { symbol: k.toUpperCase(), name: k.toUpperCase() };
+  return null;
+};
+
+// Tickers people type that are not in the name maps above. A lower-case word counts as a ticker only when it is
+// here or in those maps, so "note", "calendar" and "eur" are never read as companies.
+const KNOWN_TICKERS = new Set(
+  (
+    'AAPL MSFT NVDA AMZN GOOGL GOOG META TSLA AVGO AMD INTC QCOM MU TSM ASML ARM SMCI PLTR ORCL CRM ADBE NOW SNOW NET DDOG CRWD PANW ' +
+    'NFLX DIS SPOT UBER LYFT ABNB BKNG COIN HOOD SOFI PYPL SQ XYZ AFRM MA JPM BAC WFC GS MS SCHW BLK BRK-B BRK.B WMT COST TGT HD ' +
+    'SBUX MCD NKE KO PEP PG JNJ PFE MRNA LLY NVO UNH ABBV MRK BA GE CAT DE GM RIVN LCID NIO XOM CVX COP SHEL BP RDDT SNAP PINS SHOP ' +
+    'RBLX TTD DELL IBM CSCO TXN HPQ VZ TMUS CMCSA MSTR GME AMC SPY QQQ VOO VTI IWM DIA VT ARKK GLD SLV TLT SMH SOXX XLK XLF XLE SCHD'
+  ).split(' ')
+);
+
+// Known tickers that are also everyday words: only in capitals or after a "$" do they mean the company.
+const WORD_TICKERS = new Set('NOW NET CAT DE COP SPOT COIN HOOD SNAP SHOP DIA PINS COST GE MS MA HD BA'.split(' '));
+
+const NAME_BY_SYMBOL: Record<string, string> = Object.fromEntries(
+  [...Object.values(COMMODITY), ...Object.values(INDEX), ...Object.values(COMPANY)].map((r) => [r.symbol.toUpperCase(), r.name])
+);
+
+/** What a saved symbol is called: "NVDA" is NVIDIA. The symbol itself when the name is not known. */
+export const symbolName = (symbol: string): string => NAME_BY_SYMBOL[symbol.trim().toUpperCase()] ?? symbol;
+
+/**
+ * The strict resolver a command acts on: a known company, index, commodity or ticker, "$XYZ", or a word the
+ * person typed in capitals. Everything else is null, so a plain word is never turned into a stock.
+ */
+export const resolveKnownSymbol = (raw: string): ResolvedSymbol | null => {
+  const text = (raw || '').trim().replace(/\s+/g, ' ');
+  const k = text.toLowerCase().replace(/^the\s+/, '');
+  if (!k) return null;
+  const named = COMPANY[k] ?? INDEX[k] ?? COMMODITY[k];
+  if (named) return named;
+  const bare = text.replace(/^\$/, '');
+  const upper = bare.toUpperCase();
+  const asTicker = (): ResolvedSymbol => ({ symbol: upper, name: NAME_BY_SYMBOL[upper] ?? upper });
+  const typedAsTicker = text.startsWith('$') || bare === upper;
+  if ((KNOWN_TICKERS.has(upper) && (typedAsTicker || !WORD_TICKERS.has(upper))) || /^\^[A-Z0-9]{2,6}$/.test(upper) || /^[A-Z]{2,6}-USD$/.test(upper)) return asTicker();
+  if (looksLikeTicker(bare) && (text.startsWith('$') || (typedAsTicker && bare.length >= 2 && !SHOUTED.has(upper)))) return asTicker();
   return null;
 };
 
