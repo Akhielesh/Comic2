@@ -123,8 +123,12 @@
 }
 
 /* ---- Rich-output Primitive Kit motion ---- */
-@keyframes kitDrawLine { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
-.kit-draw-line { stroke-dasharray: 1000; animation: kitDrawLine 0.9s ease-out both; }
+/* A plot uncovers itself left to right, once. A wipe, not a dash offset: a dash of a fixed length broke any line
+   longer than it into pieces. */
+@keyframes kitReveal { from { clip-path: inset(-8px 100% -8px -8px); } to { clip-path: inset(-8px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .kit-reveal { animation: kitReveal 520ms var(--ds-ease-enter) backwards; }
+}
 
 /* ---- Studio Motion Kit: skeleton shimmer (components/studio/kit/Shimmer.tsx) ---- */
 @keyframes studioShimmer { 0% { background-position: -180% 0; } 100% { background-position: 180% 0; } }
@@ -181,7 +185,6 @@
 .wx-flash { animation: wxFlash 5s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .kit-draw-line { animation: none; stroke-dasharray: none; }
   .wx-drift, .wx-drift2, .wx-spin, .wx-fall, .wx-twinkle, .wx-flash { animation: none; }
 }
 

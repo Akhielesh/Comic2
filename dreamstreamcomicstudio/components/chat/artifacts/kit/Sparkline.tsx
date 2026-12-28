@@ -1,14 +1,19 @@
-import React, { useEffect, useId, useMemo, useRef } from 'react';
+import React, { useId, useMemo, useRef } from 'react';
 import { withAlpha, BEAR } from './theme';
-import { prefersReducedMotion, useMeasure, useSeriesMorph } from './Chart';
+import { linePath, seriesKey } from './Chart';
+import { useMeasure } from './measure';
+import { lttb, px } from './scale';
+import { useChartMorph, type ChartShape } from './useChartMorph';
+import { useScrub } from './useScrub';
 
-// Dependency-free mini line+area chart — the glance-size sibling of Chart. No axes,
-// no hover. Container-responsive: a ResizeObserver measures the wrapper and the SVG
-// renders at the real pixel width (the `width` prop is just the pre-measure
-// fallback), so strokes stay crisp instead of stretching a fixed viewBox. The line
-// draws itself in on mount (~500ms ease-out, reduced-motion aware) and value updates
-// morph smoothly. The under-line gradient tints from the line color, or — when the
-// consumer passes `direction` — accent for up days, rose for down days.
+// The glance-size sibling of Chart: a line and its shade, no axes. It fills its own height with the data (a sparkline
+// shows shape, not size). `interactive` lets a finger or the arrow keys read it; the card says the value, so there is
+// no tooltip on something this small.
+
+export interface SparkReading {
+  index: number;
+  value: number;
+}
 
 export const Sparkline: React.FC<{
   values: number[];
@@ -19,84 +24,99 @@ export const Sparkline: React.FC<{
   className?: string;
   /** Gradient tint hint: 'up' keeps the line's accent, 'down' goes rose. */
   direction?: 'up' | 'down';
-}> = ({ values, color = 'var(--ds-chart-1)', width = 280, height = 48, fill = true, className, direction }) => {
+  /** Read it with a pointer or the keyboard. Needs `onScrub` (the card shows the value) and a name. */
+  interactive?: boolean;
+  onScrub?: (reading: SparkReading | null) => void;
+  label?: string;
+  valueText?: (index: number) => string;
+  /** Marks where the line ends now. */
+  endDot?: boolean;
+}> = ({ values, color = 'var(--ds-chart-1)', width = 280, height = 48, fill = true, className, direction, interactive = false, onScrub, label = 'Trend', valueText, endDot = false }) => {
   const gradId = useId().replace(/:/g, '');
   const [attachWrap, size] = useMeasure<HTMLDivElement>();
   const lineRef = useRef<SVGPathElement>(null);
-  const drawnRef = useRef(false);
+  const areaRef = useRef<SVGPathElement>(null);
+  const dotRef = useRef<SVGCircleElement>(null);
 
+  const list = values ?? [];
+  const n = list.length;
   const W = size.width || width;
-  const display = useSeriesMorph(values, 320);
+  const box = useMemo(() => {
+    const pad = endDot || interactive ? 5 : 2;
+    return { padL: 2, padR: pad, padTop: pad, innerW: Math.max(1, W - 2 - pad), innerH: Math.max(1, height - pad * 2) };
+  }, [W, height, endDot, interactive]);
 
-  const paths = useMemo(() => {
-    if (!display || display.length < 2 || W <= 0) return null;
-    const pad = 2;
-    const min = Math.min(...display);
-    const max = Math.max(...display);
-    const span = max - min || 1;
-    const stepX = (W - pad * 2) / (display.length - 1);
-    const pts = display.map((v, i) => {
-      const x = pad + i * stepX;
-      const y = pad + (height - pad * 2) * (1 - (v - min) / span);
-      return [x, y] as const;
-    });
-    const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-    const area = `${line} L${pts[pts.length - 1][0].toFixed(1)},${height} L${pts[0][0].toFixed(1)},${height} Z`;
-    return { line, area };
-  }, [display, W, height]);
+  const { shape, min, span } = useMemo(() => {
+    const finite = list.filter(Number.isFinite);
+    const lo = finite.reduce((a, b) => Math.min(a, b), Infinity);
+    const hi = finite.reduce((a, b) => Math.max(a, b), -Infinity);
+    const s = hi > lo ? hi - lo : 1;
+    const from = hi > lo ? lo : lo - 0.5;
+    const kept = lttb(list, Math.max(40, Math.round(W / 2)));
+    const made: ChartShape = { lines: [{ xs: kept.map((i) => (n > 1 ? i / (n - 1) : 0)), ys: kept.map((i) => (list[i] - from) / s) }] };
+    return { shape: made, min: from, span: s };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values, W]);
+  const line = useMemo(() => linePath(shape.lines[0], box), [shape, box]);
+  const shade = (d: string) => (d ? `${d}L${px(box.padL + box.innerW)},${height}L${box.padL},${height}Z` : '');
+  const yOf = (v: number) => px(box.padTop + (1 - (v - min) / span) * box.innerH);
+  const xOf = (i: number) => px(box.padL + (n > 1 ? i / (n - 1) : 0) * box.innerW);
 
-  // Subtle draw-in on first real layout.
-  useEffect(() => {
-    if (drawnRef.current || size.width <= 0 || !paths) return;
-    drawnRef.current = true;
-    if (prefersReducedMotion()) return;
-    const line = lineRef.current;
-    if (!line || typeof line.animate !== 'function' || typeof line.getTotalLength !== 'function') return;
-    try {
-      const len = line.getTotalLength();
-      if (!Number.isFinite(len) || len <= 0) return;
-      line.style.strokeDasharray = `${len}`;
-      const anim = line.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], {
-        duration: 500,
-        easing: 'cubic-bezier(0.33, 1, 0.68, 1)'
-      });
-      anim.onfinish = () => {
-        line.style.strokeDasharray = 'none';
-        line.style.strokeDashoffset = '0';
-      };
-    } catch {
-      /* non-browser environment — skip the flourish */
-    }
-  }, [size.width, paths]);
+  const key = useMemo(() => seriesKey(list), [values]); // eslint-disable-line react-hooks/exhaustive-deps
+  useChartMorph(
+    shape,
+    (s) => {
+      const d = linePath(s.lines[0], box);
+      lineRef.current?.setAttribute('d', d);
+      areaRef.current?.setAttribute('d', shade(d));
+      const ys = s.lines[0].ys;
+      dotRef.current?.setAttribute('cy', String(px(box.padTop + (1 - ys[ys.length - 1]) * box.innerH)));
+    },
+    key,
+    320
+  );
 
-  if (!values || values.length < 2) return null;
+  const scrub = useScrub({
+    count: n,
+    width: W,
+    padL: box.padL,
+    padR: box.padR,
+    disabled: !interactive,
+    label,
+    valueText: valueText ?? ((i) => String(list[i])),
+    onChange: onScrub && ((s) => onScrub(s.index === null ? null : { index: s.index, value: list[s.index] }))
+  });
 
+  if (n < 2) return null;
   const tint = direction === 'down' ? BEAR : color;
+  const read = interactive && scrub.index !== null && scrub.index < n ? scrub.index : null;
 
   return (
     <div ref={attachWrap} className={`relative w-full ${className ?? ''}`} style={{ height }}>
-      {paths && (
-        <svg width={W} height={height} viewBox={`0 0 ${W} ${height}`} className="absolute inset-0 block" aria-hidden>
-          {fill && (
+      <svg width={W} height={height} viewBox={`0 0 ${W} ${height}`} className="kit-reveal absolute inset-0 block" aria-hidden="true">
+        {fill && (
+          <>
             <defs>
               <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={withAlpha(tint, 0.28)} />
+                <stop offset="0%" stopColor={withAlpha(tint, 0.22)} />
                 <stop offset="100%" stopColor={withAlpha(tint, 0)} />
               </linearGradient>
             </defs>
-          )}
-          {fill && <path d={paths.area} fill={`url(#${gradId})`} />}
-          <path
-            ref={lineRef}
-            d={paths.line}
-            fill="none"
-            stroke={color}
-            strokeWidth="1.75"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            style={{ transition: 'stroke 300ms ease' }}
-          />
-        </svg>
+            <path ref={areaRef} d={shade(line)} fill={`url(#${gradId})`} />
+          </>
+        )}
+        <path ref={lineRef} d={line} fill="none" stroke={color} strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
+        {endDot && read === null && <circle ref={dotRef} cx={xOf(n - 1)} cy={yOf(list[n - 1])} r="2.5" fill={color} />}
+        {read !== null && (
+          <>
+            <line x1={xOf(read)} x2={xOf(read)} y1={0} y2={height} stroke="var(--ds-muted)" strokeOpacity="0.55" strokeWidth="1" />
+            <circle cx={xOf(read)} cy={yOf(list[read])} r="4" fill={color} stroke="var(--ds-surface)" strokeWidth="2" />
+          </>
+        )}
+      </svg>
+      {interactive && (
+        // Taller than the line itself, so a finger finds it.
+        <div {...scrub.bind} data-chart="" className="absolute inset-x-0 top-1/2 h-full min-h-11 -translate-y-1/2 rounded-[var(--ds-radius-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--ds-focus)]" />
       )}
     </div>
   );

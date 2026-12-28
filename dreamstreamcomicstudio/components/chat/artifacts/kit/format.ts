@@ -1,3 +1,5 @@
+import { parseDate } from './timeAxis';
+
 // Shared formatters for rich-output components. Centralizing these keeps number/
 // date rendering consistent across cards (and gives the AI's free-coded components
 // the same helpers to import).
@@ -67,7 +69,7 @@ export const relativeTime = (iso?: string): string => {
 
 /** A short, locale-aware date label for chart axes / tooltips. */
 export const shortDate = (value: string): string => {
-  const d = new Date(value);
+  const d = parseDate(value);
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };

@@ -1,63 +1,50 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Expand, LayoutDashboard, Maximize2, Minimize2, Plus, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, Check, Expand, LayoutDashboard, Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { IconButton } from '../../ds/IconButton';
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '../../ds/Menu';
+import { FOCUS_RING, OVERLAY, STATUS_INK, TRANSITION, Z } from '../studioDesign';
 import { DensityProvider, useLiveData, type WidgetDensity } from './kit';
 import { ExpandLightbox } from './kit/ExpandLightbox';
+import { prefersReducedMotion } from './kit/Chart';
+import { useCoarsePointer } from './kit/useCoarsePointer';
+import { WidgetViewProvider } from './kit/viewState';
+import { readWidgetPrefs, widgetInstanceKey, widgetTitle, writeWidgetPrefs } from './kit/widgetPrefs';
 import { PINNED_TILE, addTile, createDashboard, listDashboards } from '../../../services/customDashboards';
 
-// Universal widget chrome: wraps every artifact card with the two capabilities the
-// component system promises —
+// The chrome around every card. The card owns its whole surface: nothing here is ever drawn over its content.
 //
-//  1. TWO VERSIONS PER WIDGET. A `compact` glance mode and a `detailed` expansive
-//     mode, toggled by the pill that floats over the card on hover/touch. Cards with
-//     a bespoke compact layout read the mode via `useDensity()`; cards without one
-//     are clamped to a short, scrim-faded preview so compact mode still works
-//     everywhere. The AI can pre-pick a mode by putting `density: 'compact'` in the
-//     artifact data; the user's last choice per widget type wins after that.
+//  - With a mouse, a small raised bar sits on the card's top edge, above the header, while the pointer or the keyboard
+//    is on the card. The frame keeps a strip of its own above the card for it.
+//  - With a finger there are no floating buttons. A row under the card holds how fresh it is and one More button.
 //
-//  2. RESIZE. A bottom drag handle adjusts the widget's height (the natural axis in
-//     a chat column — width is owned by the responsive grid). Drag to resize,
-//     double-click the handle to snap back to auto. Sizes persist per widget type.
+// Two versions per card: `compact` (a glance) and `detailed`. Cards with a compact layout of their own read the mode
+// with useDensity(); the others are clamped to a short faded preview. The model can pick the first mode with
+// `density: 'compact'` in the data; after that the person's choice for this card wins.
 //
-// All chrome is quiet macOS glass: it appears on hover (always available via touch
-// on mobile because the controls are part of the layout flow's overlay).
-
-const DENSITY_STORE = 'ds.widget.density.v1';
-const HEIGHT_STORE = 'ds.widget.height.v1';
-
-const readStore = (key: string): Record<string, unknown> => {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-};
-
-const writeStore = (key: string, type: string, value: unknown) => {
-  try {
-    const all = readStore(key);
-    if (value === undefined) delete all[type];
-    else all[type] = value;
-    localStorage.setItem(key, JSON.stringify(all));
-  } catch {
-    /* storage unavailable (private mode) — sizes just don't persist */
-  }
-};
+// A card can be dragged taller by the handle under it (arrow keys move it too; a double click puts it back). Size and
+// mode are remembered per card, not per type (kit/widgetPrefs.ts).
 
 interface WidgetFrameProps {
-  /** Artifact type — keys the persisted density/size preferences. */
+  /** Artifact type — the starting point for the size and mode when this card has none of its own yet. */
   type: string;
   /** AI-provided density hint from the artifact data (`data.density`). */
   densityHint?: WidgetDensity;
   /** True when the card implements a real compact layout via useDensity(). */
   densityAware: boolean;
-  /** Controlled density (used by the gallery's global toggle); hides the toggle. */
+  /** Controlled density (used by the gallery's global toggle); hides the controls. */
   forcedDensity?: WidgetDensity;
   /** The refresh-whitelisted tool call that produced this widget. When present the
-   *  frame offers "Pin to dashboard" — the same call becomes a live board tile. */
+   *  frame offers "Add to dashboard" — the same call becomes a live board tile. */
   origin?: { tool: string; args: Record<string, unknown> };
   /** The artifact itself — cards WITHOUT a refreshable origin pin as a frozen
    *  snapshot instead, so every gallery component can live on a board. */
   snapshot?: { type: string; data: unknown };
+  /** What this card's size and mode are remembered under (kit/widgetPrefs.ts widgetInstanceKey). */
+  instanceKey?: string;
+  /** The card's name: the frame's label and the title of the expanded view. */
+  title?: string;
   children: React.ReactNode;
 }
 
@@ -69,106 +56,153 @@ const tileLabelFor = (origin: { tool: string; args: Record<string, unknown> }): 
   return typeof first === 'string' ? first : undefined;
 };
 
-/** Label for a frozen snapshot tile: the card's own title when it has one, else
- *  a humanized artifact type ("learning_path" → "Learning path"). */
-const snapshotLabel = (snapshot: { type: string; data: unknown }): string => {
-  const d = snapshot.data as { title?: unknown; name?: unknown } | null | undefined;
-  const title = typeof d?.title === 'string' && d.title ? d.title : typeof d?.name === 'string' && d.name ? d.name : '';
-  if (title) return title.slice(0, 60);
-  const t = snapshot.type.replace(/_/g, ' ');
-  return t.charAt(0).toUpperCase() + t.slice(1);
-};
-
 /** Height (px) of the clamped preview for cards without a bespoke compact layout. */
 const CLAMP_HEIGHT = 210;
 const MIN_HEIGHT = 140;
 const MAX_HEIGHT = 1400;
+const KEY_STEP = 24;
+const clampHeight = (h: number): number => Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, h));
 
-export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, densityAware, forcedDensity, origin, snapshot, children }) => {
-  const [ownDensity, setDensity] = useState<WidgetDensity>(() => {
-    const saved = readStore(DENSITY_STORE)[type];
-    if (saved === 'compact' || saved === 'detailed') return saved;
-    return densityHint === 'compact' ? 'compact' : 'detailed';
-  });
-  // User-dragged height in px; null = natural (auto) height.
-  const [height, setHeight] = useState<number | null>(() => {
-    const saved = readStore(HEIGHT_STORE)[type];
-    return typeof saved === 'number' && saved >= MIN_HEIGHT ? saved : null;
-  });
-  const [dragging, setDragging] = useState(false);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const dragState = useRef<{ startY: number; startH: number } | null>(null);
-  const density = forcedDensity ?? ownDensity;
+const timeOf = (iso?: string): string => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+};
+
+/** The boards to add to, and a new one. Shared by the bar's button and the More menu. */
+const BoardChoices: React.FC<{ onPick: (dashId: string | null, name: string) => void }> = ({ onPick }) => (
+  <>
+    <MenuLabel>Add to dashboard</MenuLabel>
+    {listDashboards().map((d) => (
+      <MenuItem key={d.id} onSelect={() => onPick(d.id, d.name)}>
+        <span aria-hidden="true" className="w-4 shrink-0 text-center leading-none">{d.icon || '▦'}</span>
+        <span className="min-w-0 truncate">{d.name}</span>
+      </MenuItem>
+    ))}
+    <MenuItem onSelect={() => onPick(null, 'My pulse')}>
+      <Plus aria-hidden="true" />
+      New dashboard
+    </MenuItem>
+  </>
+);
+
+export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, densityAware, forcedDensity, origin, snapshot, instanceKey, title, children }) => {
+  const coarse = useCoarsePointer();
   const live = useLiveData();
-  // "Pin to dashboard" popover state. `pinned` shows the ✓ confirmation beat.
-  const [pinOpen, setPinOpen] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  // Expand-in-place: the widget re-renders full-size in a lightbox over the chat.
-  const [expanded, setExpanded] = useState(false);
+  const prefKey = instanceKey ?? (origin || snapshot ? widgetInstanceKey({ type, data: snapshot?.data, origin }) : type);
+  const name = title ?? widgetTitle({ type, data: snapshot?.data });
 
-  const pinTo = (dashId: string | null) => {
+  const [prefs, setPrefs] = useState(() => readWidgetPrefs(prefKey, type));
+  const save = (next: { density?: WidgetDensity; height?: number }) => {
+    setPrefs(next);
+    writeWidgetPrefs(prefKey, next);
+  };
+  const density: WidgetDensity = forcedDensity ?? prefs.density ?? (densityHint === 'compact' ? 'compact' : 'detailed');
+  const height = typeof prefs.height === 'number' && prefs.height >= MIN_HEIGHT ? prefs.height : null;
+
+  const [dragHeight, setDragHeight] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [menuPage, setMenuPage] = useState<'main' | 'boards'>('main');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pinnedTo, setPinnedTo] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ startY: number; startH: number; last: number } | null>(null);
+  const dragging = dragHeight !== null;
+  const canPin = !forcedDensity && !!(origin || snapshot);
+
+  useEffect(() => {
+    if (!pinnedTo) return;
+    const timer = window.setTimeout(() => setPinnedTo(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [pinnedTo]);
+
+  const pinTo = (dashId: string | null, boardName: string) => {
     // Live-data cards pin their producing call (a refreshing tile); everything
     // else pins as a frozen snapshot of the artifact data.
     const tile = origin
       ? { tool: origin.tool, args: { ...origin.args }, label: tileLabelFor(origin), density }
       : snapshot
-        ? { tool: PINNED_TILE, args: {}, label: snapshotLabel(snapshot), density, snapshot }
+        ? { tool: PINNED_TILE, args: {}, label: widgetTitle(snapshot).slice(0, 60), density, snapshot }
         : null;
     if (!tile) return;
     if (dashId) addTile(dashId, tile);
     else createDashboard('My pulse', '⚡', [tile]);
-    setPinOpen(false);
-    setPinned(true);
-    window.setTimeout(() => setPinned(false), 1600);
+    setPinnedTo(boardName);
   };
 
+  // Switching the view glides from the old height to the new one instead of jumping the page.
+  const fromHeight = useRef<number | null>(null);
   const toggleDensity = () => {
-    const next: WidgetDensity = density === 'compact' ? 'detailed' : 'compact';
-    setDensity(next);
-    writeStore(DENSITY_STORE, type, next);
+    fromHeight.current = bodyRef.current?.getBoundingClientRect().height ?? null;
     // Mode switches reset any manual height so the new layout sizes naturally.
-    setHeight(null);
-    writeStore(HEIGHT_STORE, type, undefined);
+    save({ density: density === 'compact' ? 'detailed' : 'compact' });
   };
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    const from = fromHeight.current;
+    fromHeight.current = null;
+    if (!el || from === null || prefersReducedMotion() || typeof el.animate !== 'function') return;
+    const to = el.getBoundingClientRect().height;
+    if (Math.abs(to - from) < 2) return;
+    const timing = { duration: 240, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' };
+    el.style.overflow = 'hidden';
+    const anim = el.animate([{ height: `${from}px` }, { height: `${to}px` }], timing);
+    const done = () => {
+      el.style.overflow = '';
+    };
+    anim.onfinish = done;
+    anim.oncancel = done;
+    el.firstElementChild?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+  }, [density]);
 
   const onHandleDown = (e: React.PointerEvent) => {
     const el = bodyRef.current;
     if (!el) return;
     e.preventDefault();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    dragState.current = { startY: e.clientY, startH: height ?? el.getBoundingClientRect().height };
-    setDragging(true);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const startH = height ?? el.getBoundingClientRect().height;
+    drag.current = { startY: e.clientY, startH, last: startH };
+    setDragHeight(startH);
   };
-
   const onHandleMove = (e: React.PointerEvent) => {
-    if (!dragState.current) return;
-    const next = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, dragState.current.startH + (e.clientY - dragState.current.startY)));
-    setHeight(next);
+    if (!drag.current) return;
+    drag.current.last = clampHeight(drag.current.startH + (e.clientY - drag.current.startY));
+    setDragHeight(drag.current.last);
   };
-
   const onHandleUp = () => {
-    if (!dragState.current) return;
-    dragState.current = null;
-    setDragging(false);
-    setHeight((h) => {
-      writeStore(HEIGHT_STORE, type, h ?? undefined);
-      return h;
+    if (!drag.current) return;
+    const { startH, last } = drag.current;
+    drag.current = null;
+    setDragHeight(null);
+    if (last !== startH) save({ ...prefs, density, height: Math.round(last) });
+  };
+  const resetHeight = useCallback(() => {
+    setPrefs((p) => {
+      const next = { density: p.density };
+      writeWidgetPrefs(prefKey, next);
+      return next;
     });
+  }, [prefKey]);
+  const onHandleKey = (e: React.KeyboardEvent) => {
+    const step = e.key === 'ArrowDown' ? KEY_STEP : e.key === 'ArrowUp' ? -KEY_STEP : 0;
+    if (step) {
+      const from = height ?? bodyRef.current?.getBoundingClientRect().height;
+      if (!from) return;
+      e.preventDefault();
+      save({ ...prefs, density, height: Math.round(clampHeight(from + step)) });
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      resetHeight();
+    }
   };
 
-  const resetHeight = useCallback(() => {
-    setHeight(null);
-    writeStore(HEIGHT_STORE, type, undefined);
-  }, [type]);
-
-  // Escape cancels an in-flight drag (macOS behavior).
+  // Esc puts the card back while it is being dragged.
   useEffect(() => {
     if (!dragging) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        dragState.current = null;
-        setDragging(false);
-      }
+      if (e.key !== 'Escape') return;
+      drag.current = null;
+      setDragHeight(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -176,129 +210,211 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
 
   // Compact fallback for cards without their own compact layout: clamp + fade.
   const clamped = density === 'compact' && !densityAware;
-  const fixedHeight = height != null && density === 'detailed';
+  const shownHeight = density === 'detailed' ? dragHeight ?? height : null;
+
+  const refreshedAt = timeOf(live.asOf);
+  const status = live.refreshing ? (
+    <span className="ds-shimmer-text">Updating</span>
+  ) : live.error ? (
+    <span className={cn('min-w-0 truncate', STATUS_INK.attention)}>{`Couldn't refresh. ${refreshedAt ? `Showing ${refreshedAt}` : 'Showing the last numbers'}`}</span>
+  ) : pinnedTo ? (
+    <span className="ds-fade-in inline-flex min-w-0 items-center gap-1 text-[var(--ds-ink)]">
+      <Check aria-hidden="true" className="size-3 shrink-0" />
+      <span className="truncate">Added to {pinnedTo}</span>
+    </span>
+  ) : refreshedAt ? (
+    <span className="tabular-nums">Updated {refreshedAt}</span>
+  ) : null;
+  const retry = live.error && !live.refreshing && (
+    <Button size="sm" variant="ghost" className="shrink-0 px-2 text-[11px]" onClick={() => void (live.retry ?? live.refresh)()}>
+      Try again
+    </Button>
+  );
+  const densityLabel = density === 'compact' ? 'Show details' : 'Show less';
+  const DensityIcon = density === 'compact' ? Maximize2 : Minimize2;
 
   return (
-    <div className="group/widget relative">
-      {/* Expand in place — the widget opens full-size in a lightbox over the chat
-          (like the video player), never the persistent side panel. */}
-      {!forcedDensity && (
-        <button
-          onClick={() => setExpanded(true)}
-          title="Expand widget"
-          aria-label="Expand widget"
-          className="absolute left-2 top-3 z-20 flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] text-[var(--ds-muted)] opacity-0 shadow-[0_1px_3px_rgba(0,0,0,0.1)] backdrop-blur-sm transition-all duration-200 hover:text-[var(--ds-ink)] focus-visible:opacity-100 group-hover/widget:opacity-100 group-focus-within/widget:opacity-100 [@media(pointer:coarse)]:opacity-70"
+    <WidgetViewProvider>
+      <section
+        aria-label={name}
+        data-widget-frame=""
+        className={cn('group/widget relative isolate', !coarse && !forcedDensity && 'pt-3')}
+      >
+        <div
+          ref={bodyRef}
+          data-widget-content=""
+          className={cn('relative', Z.stage, (clamped || shownHeight !== null) && 'overflow-hidden', dragging && 'select-none')}
+          style={clamped ? { maxHeight: CLAMP_HEIGHT } : shownHeight !== null ? { height: shownHeight, overflowY: 'auto' } : undefined}
         >
-          <Expand className="h-3 w-3" />
-        </button>
-      )}
-      {expanded && (
-        <ExpandLightbox title="Widget" onClose={() => setExpanded(false)}>
-          <DensityProvider value="detailed">{children}</DensityProvider>
-        </ExpandLightbox>
-      )}
-
-      {/* Pin to dashboard — live tiles for refreshable cards, frozen snapshots
-          for everything else. Floats left of refresh. */}
-      {(origin || snapshot) && !forcedDensity && (
-        <div className="absolute right-[4.5rem] top-3 z-30">
-          <button
-            onClick={() => setPinOpen((v) => !v)}
-            title={pinned ? 'Pinned!' : origin ? 'Pin to a dashboard (live tile)' : 'Pin to a dashboard (frozen copy)'}
-            aria-label="Pin widget to a dashboard"
-            className={`flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-[0_1px_3px_rgba(0,0,0,0.1)] backdrop-blur-sm transition-all duration-200 hover:text-[var(--ds-ink)] focus-visible:opacity-100 group-hover/widget:opacity-100 group-focus-within/widget:opacity-100 [@media(pointer:coarse)]:opacity-70 ${
-              pinned ? 'text-emerald-600 opacity-100' : pinOpen ? 'text-[var(--ds-accent)] opacity-100' : 'text-[var(--ds-muted)] opacity-0'
-            }`}
-          >
-            {pinned ? <Check className="h-3 w-3" /> : <LayoutDashboard className="h-3 w-3" />}
-          </button>
-          {pinOpen && (
-            <>
-              <button aria-label="Close" onClick={() => setPinOpen(false)} className="fixed inset-0 z-30 cursor-default" />
-              <div className="absolute right-0 top-full z-40 mt-1 w-44 overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-lg backdrop-blur-sm">
-                {listDashboards().map((d) => (
-                  <button
-                    key={d.id}
-                    onClick={() => pinTo(d.id)}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)]"
-                  >
-                    <span className="text-sm leading-none">{d.icon || '▦'}</span>
-                    <span className="truncate">{d.name}</span>
-                  </button>
-                ))}
-                <button
-                  onClick={() => pinTo(null)}
-                  className="flex w-full items-center gap-2 border-t border-[var(--ds-hairline-soft)] px-3 py-2 text-left text-xs font-medium text-[var(--ds-accent)] transition-colors hover:bg-[var(--ds-hover)]"
-                >
-                  <Plus className="h-3.5 w-3.5" /> New board
-                </button>
-              </div>
-            </>
+          <DensityProvider value={density}>{children}</DensityProvider>
+          {clamped && (
+            <button
+              type="button"
+              onClick={toggleDensity}
+              className={`absolute inset-x-0 bottom-0 flex h-16 items-end justify-center bg-gradient-to-t from-[var(--ds-canvas)] via-[var(--ds-canvas)] to-transparent pb-1.5 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors hover:text-[var(--ds-ink)] ${FOCUS_RING}`}
+            >
+              Show more
+            </button>
           )}
         </div>
-      )}
 
-      {/* Refresh (live-data widgets) — floats left of the density toggle. */}
-      {live.canRefresh && (
-        <button
-          onClick={() => void live.refresh()}
-          disabled={live.refreshing}
-          title={live.asOf ? `Refresh live data (updated ${new Date(live.asOf).toLocaleTimeString()})` : 'Refresh live data'}
-          aria-label="Refresh widget data"
-          className={`absolute right-10 top-3 z-20 flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] text-[var(--ds-muted)] shadow-[0_1px_3px_rgba(0,0,0,0.1)] backdrop-blur-sm transition-all duration-200 hover:text-[var(--ds-ink)] focus-visible:opacity-100 group-hover/widget:opacity-100 group-focus-within/widget:opacity-100 [@media(pointer:coarse)]:opacity-70 ${live.refreshing ? 'opacity-100' : 'opacity-0'}`}
-        >
-          <RefreshCw className={`h-3 w-3 ${live.refreshing ? 'animate-spin' : ''}`} />
-        </button>
-      )}
-
-      {/* Density toggle — floats over the card's top-right corner. */}
-      {!forcedDensity && <button
-        onClick={toggleDensity}
-        title={density === 'compact' ? 'Expand: full detail' : 'Collapse: glance view'}
-        aria-label={density === 'compact' ? 'Show detailed view' : 'Show compact view'}
-        className="absolute right-2 top-3 z-20 flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] text-[var(--ds-muted)] opacity-0 shadow-[0_1px_3px_rgba(0,0,0,0.1)] backdrop-blur-sm transition-all duration-200 hover:text-[var(--ds-ink)] focus-visible:opacity-100 group-hover/widget:opacity-100 group-focus-within/widget:opacity-100 [@media(pointer:coarse)]:opacity-70"
-      >
-        {density === 'compact' ? <Maximize2 className="h-3 w-3" /> : <Minimize2 className="h-3 w-3" />}
-      </button>}
-
-      <div
-        ref={bodyRef}
-        className={`relative ${clamped || fixedHeight ? 'overflow-hidden' : ''} ${dragging ? 'select-none' : ''}`}
-        style={
-          clamped
-            ? { maxHeight: CLAMP_HEIGHT }
-            : fixedHeight
-              ? { height: height!, overflowY: 'auto' }
-              : undefined
-        }
-      >
-        <DensityProvider value={density}>{children}</DensityProvider>
-        {clamped && (
-          <button
-            onClick={toggleDensity}
-            className="absolute inset-x-0 bottom-0 z-10 flex h-16 items-end justify-center bg-gradient-to-t from-[var(--ds-canvas)] via-[var(--ds-canvas)] to-transparent pb-1.5 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors hover:text-[var(--ds-ink)]"
+        {/* A mouse or a keyboard: the bar on the card's top edge, clear of the header under it. */}
+        {!forcedDensity && !coarse && (
+          <div
+            role="group"
+            aria-label={`${name} controls`}
+            data-widget-toolbar=""
+            className={cn(
+              'absolute right-3 top-0.5 flex items-center p-px opacity-0 group-hover/widget:opacity-100 group-has-[:focus-visible]/widget:opacity-100',
+              Z.stage,
+              OVERLAY,
+              TRANSITION,
+              'rounded-[var(--ds-radius-control)]',
+              (pinOpen || live.refreshing) && 'opacity-100'
+            )}
           >
-            Show more
-          </button>
+            <IconButton label="Expand" size="sm" className="size-6" onClick={() => setExpanded(true)}>
+              <Expand className="size-3" />
+            </IconButton>
+            {canPin && (
+              <Menu open={pinOpen} onOpenChange={setPinOpen}>
+                <MenuTrigger asChild>
+                  <IconButton label={origin ? 'Add to dashboard' : 'Add a copy to dashboard'} size="sm" className="size-6">
+                    {pinnedTo ? <Check className="size-3" /> : <LayoutDashboard className="size-3" />}
+                  </IconButton>
+                </MenuTrigger>
+                <MenuContent align="end" className="w-52">
+                  <BoardChoices onPick={pinTo} />
+                </MenuContent>
+              </Menu>
+            )}
+            {live.canRefresh && (
+              <IconButton label="Refresh" size="sm" className="size-6" disabled={live.refreshing} onClick={() => void live.refresh()}>
+                <RefreshCw className={cn('size-3', live.refreshing && 'motion-safe:animate-spin')} />
+              </IconButton>
+            )}
+            <IconButton label={densityLabel} size="sm" className="size-6" onClick={toggleDensity}>
+              <DensityIcon className="size-3" />
+            </IconButton>
+          </div>
         )}
-      </div>
 
-      {/* Resize handle — detailed mode only (compact is fixed-small by design). */}
-      {density === 'detailed' && (
-        <div
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize widget (drag; double-click to reset)"
-          onPointerDown={onHandleDown}
-          onPointerMove={onHandleMove}
-          onPointerUp={onHandleUp}
-          onPointerCancel={onHandleUp}
-          onDoubleClick={resetHeight}
-          className={`mx-auto -mt-1 mb-0.5 flex h-3.5 w-16 cursor-ns-resize touch-none items-center justify-center opacity-0 transition-opacity duration-200 group-hover/widget:opacity-100 [@media(pointer:coarse)]:opacity-60 ${dragging ? 'opacity-100' : ''}`}
-        >
-          <div className={`h-1 w-9 rounded-full transition-colors ${dragging ? "bg-[var(--ds-muted)]" : "bg-[var(--ds-faint)]"}`} />
-        </div>
-      )}
-    </div>
+        {/* Under the card: how fresh it is, the handle (a mouse or a keyboard) and the one button (a finger). */}
+        {(!forcedDensity || status) && (
+          <div data-widget-footer="" className={cn('-mt-1 flex items-center gap-1 px-1 text-[11px] leading-5 text-[var(--ds-muted)]', coarse && !forcedDensity ? '-mt-2 min-h-11' : 'min-h-5')}>
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              {status}
+              {retry}
+            </div>
+            <p className="sr-only" aria-live="polite">
+              {live.error && !live.refreshing ? `Couldn't refresh ${name}.` : pinnedTo ? `Added to ${pinnedTo}.` : ''}
+            </p>
+            {!coarse && !forcedDensity && density === 'detailed' && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={`Resize ${name}`}
+                aria-valuemin={MIN_HEIGHT}
+                aria-valuemax={MAX_HEIGHT}
+                aria-valuenow={shownHeight !== null ? Math.round(shownHeight) : undefined}
+                aria-valuetext={shownHeight !== null ? undefined : 'Automatic height'}
+                tabIndex={0}
+                title="Drag to resize. Double click to reset."
+                onPointerDown={onHandleDown}
+                onPointerMove={onHandleMove}
+                onPointerUp={onHandleUp}
+                onPointerCancel={onHandleUp}
+                onDoubleClick={resetHeight}
+                onKeyDown={onHandleKey}
+                className={cn(
+                  'flex h-4 w-16 shrink-0 cursor-ns-resize touch-none items-center justify-center rounded-[var(--ds-radius-sm)] opacity-0 group-hover/widget:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--ds-focus)]',
+                  TRANSITION,
+                  dragging && 'opacity-100'
+                )}
+              >
+                <span aria-hidden="true" className={cn('h-1 w-9 rounded-full', dragging ? 'bg-[var(--ds-muted)]' : 'bg-[var(--ds-faint)]')} />
+              </div>
+            )}
+            <div className="flex flex-1 justify-end">
+              {coarse && !forcedDensity && (
+                <Menu
+                  open={menuOpen}
+                  onOpenChange={(open) => {
+                    setMenuOpen(open);
+                    if (open) setMenuPage('main');
+                  }}
+                >
+                  <MenuTrigger asChild>
+                    <IconButton label={`More for ${name}`} title={null} className="-mr-1 text-[var(--ds-muted)]">
+                      <MoreHorizontal className="size-5" />
+                    </IconButton>
+                  </MenuTrigger>
+                  <MenuContent align="end" className="w-60">
+                    {menuPage === 'main' ? (
+                      <>
+                        <MenuItem onSelect={() => setExpanded(true)}>
+                          <Expand aria-hidden="true" />
+                          Expand
+                        </MenuItem>
+                        {live.canRefresh && (
+                          <MenuItem disabled={live.refreshing} onSelect={() => void live.refresh()}>
+                            <RefreshCw aria-hidden="true" />
+                            Refresh
+                          </MenuItem>
+                        )}
+                        <MenuItem onSelect={toggleDensity}>
+                          <DensityIcon aria-hidden="true" />
+                          {densityLabel}
+                        </MenuItem>
+                        {height !== null && density === 'detailed' && (
+                          <MenuItem onSelect={resetHeight}>
+                            <RotateCcw aria-hidden="true" />
+                            Reset size
+                          </MenuItem>
+                        )}
+                        {canPin && (
+                          <>
+                            <MenuSeparator />
+                            <MenuItem
+                              onSelect={(e) => {
+                                e.preventDefault();
+                                setMenuPage('boards');
+                              }}
+                            >
+                              <LayoutDashboard aria-hidden="true" />
+                              Add to dashboard
+                            </MenuItem>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <MenuItem
+                          onSelect={(e) => {
+                            e.preventDefault();
+                            setMenuPage('main');
+                          }}
+                        >
+                          <ArrowLeft aria-hidden="true" />
+                          Back
+                        </MenuItem>
+                        <MenuSeparator />
+                        <BoardChoices onPick={pinTo} />
+                      </>
+                    )}
+                  </MenuContent>
+                </Menu>
+              )}
+            </div>
+          </div>
+        )}
+
+        {expanded && (
+          <ExpandLightbox title={name} onClose={() => setExpanded(false)}>
+            <DensityProvider value="detailed">{children}</DensityProvider>
+          </ExpandLightbox>
+        )}
+      </section>
+    </WidgetViewProvider>
   );
 };
