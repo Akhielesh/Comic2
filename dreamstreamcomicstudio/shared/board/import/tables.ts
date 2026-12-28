@@ -1,11 +1,11 @@
 // A broker's positions export, flashcards, and a plain list.
-import { parseAmount } from '../data/money';
-import { aisleOf, parseShopLine } from '../data/kitchen';
-import { packGroup } from '../data/trip';
-import { newCard } from '../data/study';
-import type { DatasetKind, DatasetShapes, HoldingLot, StudyCard } from '../data/types';
-import { findDelimiter, readTable, splitRecords } from './csv';
-import { hashId, type ColumnMap, type ColumnRole, type ImportResult, type ReadContext, type Skipped } from './types';
+import { parseAmount } from '../data/money.js';
+import { aisleOf, parseShopLine } from '../data/kitchen.js';
+import { packGroup } from '../data/trip.js';
+import { newCard } from '../data/study.js';
+import type { DatasetKind, DatasetShapes, HoldingLot, StudyCard } from '../data/types.js';
+import { findDelimiter, readTable, splitRecords } from './csv.js';
+import { hashId, type ColumnMap, type ColumnRole, type ImportResult, type ReadContext, type Skipped } from './types.js';
 
 const HOLDING_HEADERS: [ColumnRole, RegExp][] = [
   ['symbol', /^(?:symbol|ticker|instrument|security symbol|stock symbol|epic)$/i],

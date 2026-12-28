@@ -1,7 +1,7 @@
 // A recipe pasted from anywhere: with headings, without them, or copied off a page with the story still attached.
-import { ingredientAmount, parseIngredient } from '../data/kitchen';
-import type { Ingredient, Recipe } from '../data/types';
-import { hashId, type ImportResult, type ReadContext, type Skipped } from './types';
+import { ingredientAmount, parseIngredient } from '../data/kitchen.js';
+import type { Ingredient, Recipe } from '../data/types.js';
+import { hashId, type ImportResult, type ReadContext, type Skipped } from './types.js';
 
 const ING_HEAD = /^(?:ingredients?|what you(?:'|\u2019)?ll need|you(?:'|\u2019)?ll need|you will need|shopping list)\b[^a-z]*(?:\(.*\))?:?$/i;
 const STEP_HEAD = /^(?:method|instructions?|directions?|steps?|preparation|how to make(?: it)?|procedure|to make)\b[^a-z]*:?$/i;

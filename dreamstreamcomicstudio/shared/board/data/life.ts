@@ -1,6 +1,6 @@
 // Habits and measures, holdings, notes and countdowns.
-import { addDays, atNoon, daysBetween, findDate, findTime, weekStart, without } from './dates';
-import type { Countdown, Habit, HabitsData, HoldingsData, MeasurePoint } from './types';
+import { addDays, atNoon, daysBetween, findDate, findTime, weekStart, without } from './dates.js';
+import type { Countdown, Habit, HabitsData, HoldingsData, MeasurePoint } from './types.js';
 
 // --------------------------------------------------------------- habits ------
 

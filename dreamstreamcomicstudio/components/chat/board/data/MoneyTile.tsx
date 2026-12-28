@@ -23,7 +23,7 @@ const spendAdd = (m: PersonalData<'ledger'>): AddSpec => ({
   label: 'Add spending', placeholder: '12.50 coffee', hint: 'Start with an amount, like 12.50 coffee', onMany: m.openImport,
   preview: (text) => {
     const q = parseQuickMoney(text, { today: m.today, rules: m.data?.rules });
-    return q && `${q.category} ${money(q.amount, m.data?.currency ?? 'USD', { sign: q.amount > 0 })}${q.date === m.today ? '' : `, ${dayWords(q.date, m.today)}`}`;
+    return q && `${q.category}, ${money(Math.abs(q.amount), m.data?.currency ?? 'USD', { sign: q.amount > 0 })}${q.date === m.today ? '' : `, ${dayWords(q.date, m.today)}`}`;
   },
   add: (text) => {
     const q = parseQuickMoney(text, { today: m.today, rules: m.data?.rules });

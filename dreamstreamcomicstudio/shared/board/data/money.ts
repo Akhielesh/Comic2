@@ -1,6 +1,6 @@
 // Spending, computed only from the person's own rows. Nothing here gives advice, and nothing can pay for anything.
-import { addDays, addMonths, atNoon, dayOf, daysBetween, daysInMonth, findDate, monthOf, sameDayMonths, without } from './dates';
-import { TOTAL_BUDGET, type BillEvery, type LedgerData, type MoneyRule, type MoneyTx } from './types';
+import { addDays, addMonths, atNoon, dayOf, daysBetween, daysInMonth, findDate, monthOf, sameDayMonths, without } from './dates.js';
+import { TOTAL_BUDGET, type BillEvery, type LedgerData, type MoneyRule, type MoneyTx } from './types.js';
 
 export const CATEGORIES = [
   'Groceries', 'Eating out', 'Transport', 'Housing', 'Bills', 'Subscriptions', 'Shopping', 'Health', 'Fun', 'Travel', 'Education', 'Cash', 'Other', 'Income', 'Transfers'

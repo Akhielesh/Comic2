@@ -1,6 +1,6 @@
 // Deadlines, cards and time spent. Cards follow SM-2: what you know comes back later, what you miss comes back now.
-import { addDays, daysBetween, findDate, findTime, weekOf, without } from './dates';
-import type { Course, Deadline, Deck, StudyCard, StudyData, StudySession } from './types';
+import { addDays, daysBetween, findDate, findTime, weekOf, without } from './dates.js';
+import type { Course, Deadline, Deck, StudyCard, StudyData, StudySession } from './types.js';
 
 export type Grade = 'again' | 'hard' | 'good' | 'easy';
 export const GRADES: readonly Grade[] = ['again', 'hard', 'good', 'easy'];

@@ -115,7 +115,7 @@ const Week: React.FC<{ k: Kitchen }> = ({ k }) => {
         <ul className={cn('m-0 list-none p-0', wide && '[@container(min-width:44rem)]:grid [@container(min-width:44rem)]:grid-cols-7 [@container(min-width:44rem)]:gap-3')}>
           {days.map((day) => (
             <li key={day} className={cn('flex min-w-0 gap-3 border-t border-[var(--ds-hairline)] py-0.5 text-[13px] leading-5 first:border-t-0', wide && '[@container(min-width:44rem)]:flex-col [@container(min-width:44rem)]:gap-1 [@container(min-width:44rem)]:border-t-0')}>
-              <span className={cn('flex w-14 shrink-0 items-baseline gap-1 pt-1 text-[12px]', day === today ? cn(INK, 'font-medium') : MUTED)}>{day === today ? 'Today' : weekdayName(day)}</span>
+              <span className={cn('flex w-14 shrink-0 items-baseline gap-1 pt-1 text-[12px] coarse:pt-3', day === today ? cn(INK, 'font-medium') : MUTED)}>{day === today ? 'Today' : weekdayName(day)}</span>
               <span className="min-w-0 flex-1">
                 {cell(day, 'dinner', 'py-1')}
                 {(wide ? MEALS.filter((m) => m !== 'dinner') : others).map((m) => (wide || mealName(d, day, m)) && <span key={m} className="flex min-w-0 items-baseline gap-2"><Quiet className="shrink-0">{MEAL_WORDS[m]}</Quiet>{cell(day, m, 'py-0.5')}</span>)}

@@ -324,8 +324,10 @@ const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: strin
         {result.skipped.length > 0 && askAi}
       </div>
       <Foot sent={sent}>
-        <span aria-live="polite" className={cn(MUTED, 'ml-auto min-w-0 text-[12px]')}>{plan?.already ? `${plan.already} already there` : ''}</span>
-        <Button disabled={!plan?.added} onClick={add}>{plan?.added ? `Add ${plan.added}` : plan?.already ? 'All there already' : 'Nothing picked'}</Button>
+        <div className="ml-auto flex min-w-0 items-center gap-3">
+          <span aria-live="polite" className={cn(MUTED, 'min-w-0 text-[12px]')}>{plan?.already ? `${plan.already} already there` : ''}</span>
+          <Button disabled={!plan?.added} onClick={add}>{plan?.added ? `Add ${plan.added}` : plan?.already ? 'All there already' : 'Nothing picked'}</Button>
+        </div>
       </Foot>
     </>
   );

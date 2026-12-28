@@ -1,9 +1,9 @@
 // Calendar files, and plain text with dates in it: a syllabus into deadlines, an itinerary into stops.
-import { addDays, dayOf, daysBetween, findDate, findTime, shortDay, without } from '../data/dates';
-import { matchCourse } from '../data/study';
-import { bySchedule, findRef, isOutdoors, stopKind } from '../data/trip';
-import type { Deadline, StudyData, TripData, TripStop } from '../data/types';
-import { hashId, type ImportResult, type PreviewRow, type ReadContext, type Skipped } from './types';
+import { addDays, dayOf, daysBetween, findDate, findTime, shortDay, without } from '../data/dates.js';
+import { matchCourse } from '../data/study.js';
+import { bySchedule, findRef, isOutdoors, stopKind } from '../data/trip.js';
+import type { Deadline, StudyData, TripData, TripStop } from '../data/types.js';
+import { hashId, type ImportResult, type PreviewRow, type ReadContext, type Skipped } from './types.js';
 
 export interface CalendarEvent { title: string; date: string; time?: string; endDate?: string; endTime?: string; place?: string; text: string; line: number }
 
@@ -179,9 +179,10 @@ const PLACE = "[A-Z\\u00c0-\\u024f][\\w\\u00c0-\\u024f'.-]+(?:[ ](?:de|do|da|del
 const destinationIn = (text: string): string | undefined => {
   const head = text.split('\n').filter((l) => l.trim()).slice(0, 6).join('\n');
   const titled = new RegExp(`^[^\\w]*(${PLACE}) (?:[Tt]rip|[Ii]tinerary|[Hh]oliday|[Vv]acation|[Gg]etaway|[Ww]eekend)\\b`, 'm');
-  const m = titled.exec(head) ?? new RegExp(`(?<![Dd]ay )\\b[Tt](?:rip|ravel|our|ravelling|raveling) (?:to|in|around) (${PLACE})`).exec(head);
-  const name = m?.[1]?.replace(/\s(?:and|of|de|la)$/i, '').trim();
-  return name && !/^(?:My|Our|The|Your|Day|Flight|Hotel|Family|Summer|Winter|Spring|Autumn|Fall)$/i.test(name) ? name : undefined;
+  const toward = new RegExp(`(?<![Dd]ay )\\b[Tt](?:rip|ravel|our|ravelling|raveling) (?:to|in|around) (${PLACE})`);
+  // "Your trip to Lisbon" is about Lisbon, not Your.
+  return [titled, toward].map((re) => re.exec(head)?.[1]?.replace(/\s(?:and|of|de|la)$/i, '').trim())
+    .find((name) => name && !/^(?:My|Our|The|Your|Day|Flight|Hotel|Family|Summer|Winter|Spring|Autumn|Fall)$/i.test(name));
 };
 
 /** Booking emails and day-by-day plans: dates set the day, times and codes attach to what they belong to. */

@@ -1,5 +1,5 @@
 // What reading a paste or a file gives back: rows to look at, what was left out and why, and how to add them.
-import type { DatasetKind, DatasetShapes } from '../data/types';
+import type { DatasetKind, DatasetShapes } from '../data/types.js';
 
 export type ImportFormat = 'bank' | 'broker' | 'calendar' | 'dated' | 'recipe' | 'deck' | 'list';
 

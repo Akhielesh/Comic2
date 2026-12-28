@@ -1,10 +1,10 @@
 // What a paste or a file is, and the reader for it. Everything runs on the device: no request is made from here.
-import type { DatasetKind } from '../data/types';
-import { looksLikeBank, readBank } from './bank';
-import { datesIn, dueWords, eventSpread, readIcs, readItinerary, readSyllabus, studyFromIcs, tripFromIcs } from './calendar';
-import { looksLikeRecipe, readRecipe } from './recipe';
-import { looksLikeDeck, looksLikeHoldings, looksLikeList, readDeck, readHoldings, readList } from './tables';
-import type { ImportFormat, ImportResult, ReadContext } from './types';
+import type { DatasetKind } from '../data/types.js';
+import { looksLikeBank, readBank } from './bank.js';
+import { datesIn, dueWords, eventSpread, readIcs, readItinerary, readSyllabus, studyFromIcs, tripFromIcs } from './calendar.js';
+import { looksLikeRecipe, readRecipe } from './recipe.js';
+import { looksLikeDeck, looksLikeHoldings, looksLikeList, readDeck, readHoldings, readList } from './tables.js';
+import type { ImportFormat, ImportResult, ReadContext } from './types.js';
 
 export interface Guess { kind: DatasetKind; format: ImportFormat; confidence: number }
 

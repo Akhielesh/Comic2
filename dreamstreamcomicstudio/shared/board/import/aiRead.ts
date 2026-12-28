@@ -1,14 +1,14 @@
 // The optional AI read, for text the on-device readers cannot follow. It gives back plain values, and every one is
 // looked for in the person's own text: what is not there starts unticked and says "Check this". Bank and broker files
 // are never sent.
-import { ingredientAmount, parseIngredient } from '../data/kitchen';
-import { stopKind } from '../data/trip';
-import type { DatasetKind } from '../data/types';
-import { recipeResult } from './recipe';
-import { looksLikeBank } from './bank';
-import { studyResult, tripResult } from './calendar';
-import { looksLikeHoldings } from './tables';
-import type { ImportResult, ReadContext, Skipped } from './types';
+import { ingredientAmount, parseIngredient } from '../data/kitchen.js';
+import { stopKind } from '../data/trip.js';
+import type { DatasetKind } from '../data/types.js';
+import { recipeResult } from './recipe.js';
+import { looksLikeBank } from './bank.js';
+import { studyResult, tripResult } from './calendar.js';
+import { looksLikeHoldings } from './tables.js';
+import type { ImportResult, ReadContext, Skipped } from './types.js';
 
 export const AI_KINDS = ['trip', 'study', 'kitchen'] as const;
 export type AiKind = (typeof AI_KINDS)[number];

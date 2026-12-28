@@ -1,13 +1,13 @@
 // One view of a dataset in one line, for the board's brief and suggestions. Always private: never sent anywhere.
-import type { TileSummary } from '../types';
-import { clock, dayOf, daysBetween, dayWords, inDays, monthOf, relativeDay, shortDay } from './dates';
-import { missingFor } from './kitchen';
-import { countdownLeft, habitView } from './life';
-import { monthView, money, nearLimit, upcomingCharges } from './money';
-import { isEmptyDataset } from './shapes';
-import { minutesWords, nextUp, studyWeek } from './study';
-import { nextBooking, nextStop, stopsOn, tripDay, tripLength, tripPhase } from './trip';
-import type { Dataset, DatasetShapes } from './types';
+import type { TileSummary } from '../types.js';
+import { clock, dayOf, daysBetween, dayWords, inDays, monthOf, relativeDay, shortDay } from './dates.js';
+import { missingFor } from './kitchen.js';
+import { countdownLeft, habitView } from './life.js';
+import { monthView, money, nearLimit, upcomingCharges } from './money.js';
+import { isEmptyDataset } from './shapes.js';
+import { minutesWords, nextUp, studyWeek } from './study.js';
+import { nextBooking, nextStop, stopsOn, tripDay, tripLength, tripPhase } from './trip.js';
+import type { Dataset, DatasetShapes } from './types.js';
 
 type Line = Omit<TileSummary, 'private' | 'state'>;
 const hhmm = (now: Date) => `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;

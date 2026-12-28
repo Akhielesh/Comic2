@@ -1,9 +1,9 @@
 // A bank or card export, read on the device. Every row is either kept or listed with the reason it was not.
-import { findDate, makeDay, monthIndex, shortDay } from '../data/dates';
-import { categorize, cleanPayee, parseAmount, money } from '../data/money';
-import { MAX_LEDGER_ROWS, type LedgerData, type MoneyRule, type MoneyTx } from '../data/types';
-import { readTable, type Table } from './csv';
-import { hashId, type ColumnMap, type ColumnRole, type ImportResult, type ReadContext, type Skipped } from './types';
+import { findDate, makeDay, monthIndex, shortDay } from '../data/dates.js';
+import { categorize, cleanPayee, parseAmount, money } from '../data/money.js';
+import { MAX_LEDGER_ROWS, type LedgerData, type MoneyRule, type MoneyTx } from '../data/types.js';
+import { readTable, type Table } from './csv.js';
+import { hashId, type ColumnMap, type ColumnRole, type ImportResult, type ReadContext, type Skipped } from './types.js';
 
 const HEADERS: [ColumnRole, RegExp][] = [
   ['date', /^(?:transaction |trans\.? |trans |posting |posted |post |booking |value |effective |purchase )?date(?: posted| of transaction| processed)?$|^(?:buchungstag|valuta|datum|fecha|data|date op[e\u00e9]ration|completed date|started date|time|when)$/i],

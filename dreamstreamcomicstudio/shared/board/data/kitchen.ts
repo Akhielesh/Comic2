@@ -1,5 +1,5 @@
 // Recipes that can be scaled, shopped for and timed. Reads what the text says and leaves the rest empty.
-import type { Ingredient, KitchenData, Recipe, ShoppingItem } from './types';
+import type { Ingredient, KitchenData, Recipe, ShoppingItem } from './types.js';
 
 const FRACTIONS: Record<string, number> = { '\u00bd': 1 / 2, '\u2153': 1 / 3, '\u2154': 2 / 3, '\u00bc': 1 / 4, '\u00be': 3 / 4, '\u215b': 1 / 8, '\u215c': 3 / 8, '\u215d': 5 / 8, '\u215e': 7 / 8, '\u2155': 1 / 5 };
 const FRACTION_CHARS = Object.keys(FRACTIONS).join('');

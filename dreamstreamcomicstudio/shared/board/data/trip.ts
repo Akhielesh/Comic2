@@ -1,7 +1,7 @@
 // A trip, from the person's own stops, bags and spending.
-import { addDays, daysBetween, findDate, findTime, makeDay, monthIndex, without } from './dates';
-import { parseAmount } from './money';
-import type { StopKind, TripData, TripStop } from './types';
+import { addDays, daysBetween, findDate, findTime, makeDay, monthIndex, without } from './dates.js';
+import { parseAmount } from './money.js';
+import type { StopKind, TripData, TripStop } from './types.js';
 
 export type TripPhase = 'unset' | 'before' | 'during' | 'after';
 export const tripPhase = (t: TripData, today: string): TripPhase => (!t.start || !t.end ? 'unset' : today < t.start ? 'before' : today > t.end ? 'after' : 'during');

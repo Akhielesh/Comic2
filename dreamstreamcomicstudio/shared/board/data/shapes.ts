@@ -1,6 +1,6 @@
 // An empty dataset of each kind, and a saved one made safe to read.
-import { isDay } from './dates';
-import { DATASET_KINDS, type Dataset, type DatasetKind, type DatasetShapes } from './types';
+import { isDay } from './dates.js';
+import { DATASET_KINDS, type Dataset, type DatasetKind, type DatasetShapes } from './types.js';
 
 export const DATASET_TITLES: Record<DatasetKind, string> = {
   ledger: 'Money',

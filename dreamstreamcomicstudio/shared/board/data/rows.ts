@@ -1,6 +1,6 @@
 // What every dataset shares: rows with ids. Stamping what changed, taking one change back without losing later
 // ones, and merging two devices' copies. Pure; works on any of the shapes in types.ts.
-import type { Dataset } from './types';
+import type { Dataset } from './types.js';
 
 type Json = unknown;
 type Obj = Record<string, Json>;
