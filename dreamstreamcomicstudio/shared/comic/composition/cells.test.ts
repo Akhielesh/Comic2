@@ -275,7 +275,7 @@ describe('page layouts for everyone (no drawing into cells)', () => {
     }
     for (const page of laid.pages) expect(cellsMode(laid, page, { composedPages: true })).toBe(false);
     // The marker round-trips, and laying the book out again with cells on drops it.
-    expect(normalizePageComposition(laid.pages[0].composition)).toEqual(laid.pages[0].composition);
+    expect(normalizePageComposition(laid.pages[0].composition, laid.pages[0].panels.length)).toEqual(laid.pages[0].composition);
     const again = withChoices(laid.pages, chooseCompositions(laid, { cells: true }));
     expect(again.some((p) => p.composition?.plain)).toBe(false);
   });
