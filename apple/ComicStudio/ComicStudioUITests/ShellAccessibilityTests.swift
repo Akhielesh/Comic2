@@ -86,6 +86,9 @@ final class ShellAccessibilityTests: XCTestCase {
 
         app.tab("Search").tap()
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        let styles = app.staticTexts["Browse by style"]
+        XCTAssertTrue(styles.waitForExistence(timeout: 15))
+        XCTAssertGreaterThan(styles.frame.height, 50, "Search's headings grow with the text size.")
 
         // Last, as scrolling the Library down shrinks the iOS 26 tab bar to the shown tab: a shelf card's lines, which
         // the audit above leaves out, grow with the text at AX5. The fox's card is the first shelf book of 15 pages.

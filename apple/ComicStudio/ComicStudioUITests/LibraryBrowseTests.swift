@@ -21,7 +21,9 @@ final class LibraryBrowseTests: XCTestCase {
         XCTAssertTrue(app.buttons["comic.share"].exists)
         attachDesignScreenshot(app, named: "comic-page")
         read.tap()
-        assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 15)
+        // The comic's page has the same title, so the reader's own controls show that the comic opened; they come only
+        // with its pages.
+        XCTAssertTrue(app.buttons["Next page"].waitForExistence(timeout: 15), "Read opens the comic in the reader.")
         let close = app.buttons["sharedLink.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 15))
         close.tap()

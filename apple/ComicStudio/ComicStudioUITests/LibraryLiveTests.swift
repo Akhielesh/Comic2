@@ -13,8 +13,15 @@ final class LibraryLiveTests: XCTestCase {
         XCTAssertTrue(library.waitForExistence(timeout: 10))
         library.tap()
         let feature = app.buttons["library.featured"]
-        XCTAssertTrue(feature.waitForExistence(timeout: 30), "The public catalog must load a featured Studio Original.")
+        XCTAssertTrue(feature.waitForExistence(timeout: 30), "The Library opens with a featured Studio Original.")
         XCTAssertTrue(feature.isHittable)
+        // The featured Original comes with the app. Members' comics never do, so their shelf shows that the catalog
+        // answered; the Originals are read before them, and an empty answer would take their shelf away.
+        XCTAssertTrue(app.staticTexts["New comics"].waitForExistence(timeout: 30), "The public catalog must answer.")
+        XCTAssertTrue(app.staticTexts["Studio Originals"].exists)
+        XCTAssertFalse(app.staticTexts["Studio Originals couldn’t load."].exists)
+        XCTAssertFalse(app.staticTexts["Community comics couldn’t load."].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["library.offline"].exists)
         attachDesignScreenshot(app, named: "public-library")
     }
 }
