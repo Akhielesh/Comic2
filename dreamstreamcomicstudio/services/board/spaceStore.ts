@@ -17,8 +17,11 @@ export interface SpaceStore {
   list(ownerUserId: string): Promise<SpaceDoc[]>;
   /** Save a document that came from another device. */
   apply(ownerUserId: string, doc: SpaceDoc): Promise<void>;
-  /** Both devices changed it. Return the document to keep (and, for boards, any copy to keep beside it). */
-  merge(local: SpaceDoc, remote: SpaceDoc): { keep: SpaceDoc; also?: SpaceDoc };
+  /**
+   * Both devices changed it. Return the document to keep (and any copy to keep beside it). `base` says when the two last
+   * agreed, when this device knows, so an item missing on one side can be told apart: added since, or removed.
+   */
+  merge(local: SpaceDoc, remote: SpaceDoc, base?: { rev: number; updatedAt: string }): { keep: SpaceDoc; also?: SpaceDoc };
   /** Tell sync that something changed here. */
   subscribe(onChange: (docId: string) => void): () => void;
 }
