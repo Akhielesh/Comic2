@@ -10,6 +10,7 @@ import { failureCaption, failureFacts, formatFailedAt } from '../conversation/ca
 import { formatElapsed, type VisualStatus } from './boardModel';
 import { ARIA_DISABLED, busyButtonProps } from './busyButton';
 import { SWITCH_HIT_AREA } from '../../ds/Switch';
+import { cn } from '../../../lib/utils';
 
 // Re-exported so existing imports of the helper from the board kit keep working.
 export { busyButtonProps } from './busyButton';
@@ -71,13 +72,15 @@ const sizeCls = (size: ButtonProps['size'] = 'md') =>
       ? 'h-8 px-3 text-[12px] coarse:h-11 coarse:min-w-[44px] coarse:px-3.5'
       : 'h-9 px-4 text-[13px] coarse:h-11 coarse:min-w-[44px]';
 
+// `cn`, not `cx`: a caller's whitespace, height or padding replaces the button's own. Joined, the stylesheet's order
+// decided, and a price could be printed over its button's name.
 export const PrimaryButton: React.FC<ButtonProps> = ({ busy, keepFocusWhileBusy, size, className, children, disabled, type, onClick, onKeyDown, ...rest }) => (
   <button
     type={type || 'button'}
     {...rest}
     {...busyButtonProps({ busy, keepFocusWhileBusy, disabled, onClick, onKeyDown })}
     aria-busy={busy || undefined}
-    className={cx(
+    className={cn(
       `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl font-semibold ${ACCENT_FILL} ${ACCENT_FILL_HOVER} ${ON_ACCENT_TEXT} ${TRANSITION} ${FOCUS_RING} disabled:cursor-not-allowed disabled:opacity-45 ${ARIA_DISABLED}`,
       sizeCls(size),
       className
@@ -94,7 +97,7 @@ export const GhostButton: React.FC<ButtonProps & { tone?: 'default' | 'danger' }
     {...rest}
     {...busyButtonProps({ busy, keepFocusWhileBusy, disabled, onClick, onKeyDown })}
     aria-busy={busy || undefined}
-    className={cx(
+    className={cn(
       `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl ${HAIRLINE} bg-[var(--ds-surface-soft)] font-medium hover:bg-[var(--ds-hover)] ${TRANSITION} ${FOCUS_RING} disabled:cursor-not-allowed disabled:opacity-45 ${ARIA_DISABLED}`,
       tone === 'danger' ? TONE_TEXT.danger : 'text-[var(--ds-ink)]',
       sizeCls(size),

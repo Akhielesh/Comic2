@@ -1957,7 +1957,7 @@ const App: React.FC = () => {
           </Suspense>
         )}
 
-        <AppStatusBar />
+        <AppStatusBar technical={diagnosticsAdmin} />
       </div>
       </AccountProvider>
     </ErrorBoundary>
