@@ -1762,6 +1762,8 @@ const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/ca
 const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/AdaptiveReplyGallery'));
 /** Asks less, asks well: Picked for you tiles, a v2 question (consequence, Recommended, You decide), a must-ask, the drawings card and the settled row (synthetic cards only). */
 const PickedShowcase = React.lazy(() => import('../comicstudio/conversation/cards/PickedGallery'));
+/** Your book and its languages: the book card half drawn (art for drawn pages, plans for the rest) and the translation card (synthetic comic only). */
+const BookShowcase = React.lazy(() => import('../comicstudio/breakdown/BookGallery'));
 /** Work receipts: what a reply changed, each change with its own Undo, the redraw's previous version, the steps (synthetic comic only). */
 const ReceiptShowcase = React.lazy(() => import('../comicstudio/conversation/ReceiptGallery'));
 /** The right book: Shape tiles (Length, Kind, More options) at 320, sideways, a tablet and a desktop, and the picture starters (synthetic formats only). */
@@ -1900,6 +1902,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Picked for you showcase" />}>
         <PickedShowcase />
       </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Your book in the chat: drawn pages and the cover as their art, a page still to draw as its plan, and the chosen page large beside its panels in plain words; then a translation’s result, one short line per language and one next move.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the book and languages demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the book and languages showcase" />}>
+          <BookShowcase />
+        </React.Suspense>
+      </WhenNear>
     </ShowcaseBoundary>
     <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
       Work receipts: under each reply, what it changed — every change with its own Undo, and a redraw’s previous version one tap away.
