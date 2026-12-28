@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Braces, Check, Download, Hash, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Sparkles, X } from 'lucide-react';
 import type { ChatSession, ChatAttachment, ChatTurn } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
-import { prettyModelLabel } from '../../services/modelCatalog';
+import { answeredBy } from './turnStage';
 import { exportChat } from './exportChat';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatModelFeatures } from '../../services/chatFeatures';
@@ -314,8 +314,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   );
 
   // The model behind the newest answer that has one.
-  let lastModel: string | undefined;
-  for (let i = session.turns.length - 1; i >= 0 && !lastModel; i--) if (session.turns[i].role === 'assistant' && session.turns[i].content) lastModel = session.turns[i].model;
+  let lastModel = '';
+  for (let i = session.turns.length - 1; i >= 0 && !lastModel; i--) if (session.turns[i].role === 'assistant' && session.turns[i].content) lastModel = answeredBy(session.turns[i]);
   const answerLanded = React.useCallback(() => {
     const last = turnsRef.current[turnsRef.current.length - 1];
     return Boolean(last && finishedAnswer(last));
@@ -329,7 +329,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         source={session.source}
         autoMode={session.autoMode}
         lockedSource={session.lockedSource}
-        lastAnsweredBy={lastModel ? prettyModelLabel(lastModel) : undefined}
+        lastAnsweredBy={lastModel || undefined}
         locked={lockedModel}
         onClick={actions.openModelPicker}
       />

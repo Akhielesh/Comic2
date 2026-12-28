@@ -442,6 +442,9 @@ type AnswerPayload = {
  * an answer: the turn says so instead.
  */
 export const withAnswer = (t: ChatTurn, res: AnswerPayload, durationMs: number, now = Date.now()): ChatTurn => {
+  // How an answer ended has its own line here, with Continue on it; the notice older clients read would say it twice.
+  const ownLine = res.partial === true || res.finishReason === 'length' || res.finishReason === 'cut';
+  const notices = ownLine ? res.notices?.filter((n) => n.tool !== 'answer_end') : res.notices;
   const content = res.text || t.content || '';
   if (!content.trim() && !res.artifacts?.length && !res.images?.length && !res.notices?.length) {
     return toInterruptedTurn(t, { kind: 'no-answer', message: INTERRUPTED_COPY['no-answer'] });
@@ -457,10 +460,10 @@ export const withAnswer = (t: ChatTurn, res: AnswerPayload, durationMs: number, 
     toolEvents: res.toolEvents,
     images: res.images,
     artifacts: settleLiveTrace(res.artifacts),
-    notices: res.notices,
+    notices: notices?.length ? notices : undefined,
     durationMs,
     createdAt: now,
-    ...((res.attempts?.length ?? 0) > 1 ? { attempts: res.attempts } : {}),
+    ...(res.attempts?.length ? { attempts: res.attempts } : {}),
     ...(res.finishReason === 'length' || res.finishReason === 'cut' ? { finishReason: res.finishReason } : {}),
     ...(res.partial === true ? { partial: true } : {}),
     ...(res.connectorData === true ? { connectorData: true } : {})

@@ -8,7 +8,8 @@ import { prettyModelLabel } from '../../services/modelCatalog';
 import { getTurnLive, subscribeTurnLive, type TurnLive } from '../../services/chatStreams';
 import { attemptWords } from '../../services/chatErrors';
 import type { ChatAttempt } from '../../shared/chatStream';
-import { aboutDuration, answerTime, deriveTurnStage, liveStepsOf, receiptStepsOf, switchWords, type ReceiptStep, type ToolIcon } from './turnStage';
+import { sameModel } from '../../shared/modelIdentity';
+import { aboutDuration, answeredBy, answerTime, deriveTurnStage, liveStepsOf, receiptStepsOf, switchWords, type ReceiptStep, type ToolIcon } from './turnStage';
 import { SourceCard } from './SourceCard';
 import { announce } from '../ds/announce';
 import { Collapse } from '../ds/Collapse';
@@ -89,12 +90,11 @@ const nameOf = (id: string | undefined): string => (id ? prettyModelLabel(id) : 
 /** What the finished line says, in order. */
 const receiptParts = (turn: ActivityTurn, steps: readonly ReceiptStep[]): string[] => {
   const parts: string[] = [];
-  const answered = turn.attempts?.find((a) => a.ok);
-  const model = answered?.modelName || nameOf(turn.model);
+  const model = answeredBy(turn);
   const lost = turn.attempts?.find((a) => !a.ok);
   if (model) parts.push(model);
   if (lost && model) parts.push(switchWords(lost.modelName || nameOf(lost.model), lost.code));
-  else if (model && turn.model && turn.requestedModel && nameOf(turn.requestedModel) !== nameOf(turn.model)) parts.push(`asked for ${nameOf(turn.requestedModel)}`);
+  else if (model && turn.model && turn.requestedModel && !sameModel(turn.requestedModel, turn.model)) parts.push(`asked for ${nameOf(turn.requestedModel)}`);
   if (steps.length) parts.push(`${steps.length} ${steps.length === 1 ? 'tool' : 'tools'}`);
   const sources = turn.citations?.length ?? 0;
   if (sources) parts.push(`${sources} ${sources === 1 ? 'source' : 'sources'}`);

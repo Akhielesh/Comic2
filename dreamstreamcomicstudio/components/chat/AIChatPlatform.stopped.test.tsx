@@ -218,6 +218,29 @@ describe('an answer that failed', () => {
   });
 });
 
+describe('an answer that reached its length limit', () => {
+  const END = { tool: 'answer_end', level: 'warn', message: 'This answer reached the length limit, so it stops early.' };
+  it('says so once, with Continue, and keeps every other notice', async () => {
+    await mount();
+    await send();
+    await act(async () => {
+      net.streams[0].resolve({ text: 'Low tide is at', model: 'fixture/mid', finishReason: 'length', notices: [END, { tool: 'mcp', level: 'warn', message: 'Your server Probe did not answer.' }] });
+    });
+    await flush();
+    const turn = (await stored()).turns.at(-1)!;
+    expect(turn.finishReason).toBe('length');
+    expect(turn.notices?.map((n) => n.tool)).toEqual(['mcp']);
+  });
+
+  it('keeps the notice of a server that says it no other way', async () => {
+    await mount();
+    await send();
+    await act(async () => { net.streams[0].resolve({ text: 'Low tide is at', model: 'fixture/mid', notices: [END] }); });
+    await flush();
+    expect((await stored()).turns.at(-1)!.notices).toHaveLength(1);
+  });
+});
+
 describe('a page closed while the answer was on its way', () => {
   it('saves the question without an empty answer', async () => {
     await mount();

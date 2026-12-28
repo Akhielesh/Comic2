@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TurnLive } from '../../services/chatStreams';
-import { aboutDuration, answerTime, deriveTurnStage, toolsLine, toolWords } from './turnStage';
+import { answeredBy, aboutDuration, answerTime, deriveTurnStage, toolsLine, toolWords } from './turnStage';
 
 const T0 = 1_000_000;
 const live = (patch: Partial<TurnLive>): TurnLive => ({ phase: 'preparing', startedAt: T0, phaseAt: T0, ...patch });
@@ -57,5 +57,14 @@ describe('durations', () => {
   it('reads like a person would say them', () => {
     expect([400, 1_240, 3_400, 42_000, 130_000].map(aboutDuration)).toEqual(['under 1 s', 'about 1.2 s', 'about 3 s', 'about 42 s', 'about 2 min']);
     expect([800, 3_000, 12_300, 64_000, 120_000].map(answerTime)).toEqual(['0.8 s', '3 s', '12 s', '1 min 4 s', '2 min']);
+  });
+});
+
+describe('answeredBy', () => {
+  it('uses the name the live line used, then the id, then nothing', () => {
+    const attempts = [{ model: 'a/one', modelName: 'One', provider: 'p', ok: false, ms: 1 }, { model: 'a/two', modelName: 'Model Two', provider: 'p', ok: true, ms: 1 }];
+    expect(answeredBy({ model: 'a/two', attempts })).toBe('Model Two');
+    expect(answeredBy({ model: 'a/two' })).toBe('two');
+    expect(answeredBy({})).toBe('');
   });
 });

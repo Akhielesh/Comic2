@@ -1,8 +1,8 @@
 // A chat as a Markdown file the person keeps: the words of both sides, who answered, and the sources.
 
-import { prettyModelLabel } from '../../services/modelCatalog';
 import { downloadBlob } from '../../services/download';
 import type { ChatSession, ChatTurn } from '../../services/chatStorage';
+import { answeredBy } from './turnStage';
 
 /** The words stop early. An earlier answer kept after a failed retry is whole (it has its response time). */
 const isUnfinished = (turn: ChatTurn): boolean =>
@@ -14,7 +14,7 @@ export const chatAsMarkdown = (session: ChatSession): string => {
     const words = turn.content.trim();
     const files = (turn.attachments ?? []).map((a) => `Attached: ${a.name}`);
     if (!words && !files.length) continue;
-    parts.push(turn.role === 'user' ? '## You' : `## ${turn.model ? prettyModelLabel(turn.model) : 'Answer'}`);
+    parts.push(turn.role === 'user' ? '## You' : `## ${answeredBy(turn) || 'Answer'}`);
     if (words) parts.push(words);
     if (files.length) parts.push(files.join('  \n'));
     if (words && isUnfinished(turn)) parts.push('_This answer is unfinished._');

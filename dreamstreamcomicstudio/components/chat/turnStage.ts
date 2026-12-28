@@ -3,6 +3,8 @@
 import type { AgentActivityStep, ChatToolEvent } from '../../apiTypes';
 import type { TurnLive } from '../../services/chatStreams';
 import type { ChatFailureCode } from '../../shared/chatStream';
+import type { ChatTurn } from '../../services/chatStorage';
+import { prettyModelLabel } from '../../services/modelCatalog';
 
 /** Nothing back from our own server after this long: say that it is starting. */
 export const STARTING_AFTER_MS = 4_000;
@@ -235,3 +237,9 @@ export const liveStepsOf = (steps: readonly AgentActivityStep[] | undefined): Re
   }));
 
 export { switchWords };
+
+/** Who wrote the shown answer, under the name the person saw while it was being written ('' when not known). */
+export const answeredBy = (turn: Pick<ChatTurn, 'model' | 'attempts'>): string => {
+  const named = turn.attempts?.find((a) => a.ok)?.modelName;
+  return named || (turn.model ? prettyModelLabel(turn.model) : '');
+};
