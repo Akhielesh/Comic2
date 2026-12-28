@@ -52,6 +52,16 @@ const useFoundColours = (urls: readonly string[], palette: readonly string[]): s
   return useMemo(() => newColours(found, palette).slice(0, 4), [found, palette]);
 };
 
+/** A field under the column's one kind of label (the field carries the name for a screen reader). */
+const Labelled: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="min-w-0">
+    <p aria-hidden className={cn('mb-0.5', OVERLINE)}>
+      {label}
+    </p>
+    {children}
+  </div>
+);
+
 export interface LookViewProps {
   studio: StudioController;
   doc: ComicDoc;
@@ -143,7 +153,8 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
           <div className="grid min-w-0 gap-x-8 gap-y-5 [@container(min-width:44rem)]:grid-cols-2">
             <div className="min-w-0 space-y-5">
               <div className="min-w-0">
-                <h3 className={cn('m-0', OVERLINE)}>Your look</h3>
+                {/* The tab already says "Your look"; the name is the heading people see. */}
+                <h3 className="sr-only">Your look</h3>
                 <InlineField
                   label="Style name"
                   value={style.name || ''}
@@ -153,8 +164,8 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
                   submitOnEnter
                   maxLength={80}
                   onCommit={(name) => set({ name })}
-                  className="-mx-2 mt-0.5"
-                  inputClassName={cn(FONT_DISPLAY, 'text-[length:var(--ds-text-2xl)] font-semibold !leading-tight tracking-tight')}
+                  className="-mx-2 -mt-1"
+                  inputClassName={cn(FONT_DISPLAY, 'text-2xl font-semibold !leading-tight tracking-tight sm:text-3xl')}
                 />
                 {asPreset && <p className={cn('m-0 mt-0.5 text-[13.5px] leading-snug', INK)}>{preset.tagline}</p>}
                 <p className={cn('m-0 mt-1.5 text-[12.5px] leading-snug', MUTED)}>
@@ -208,18 +219,21 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
               {!(bare && beside) && palette}
             </div>
 
-            <div className="min-w-0 space-y-4">
-              <InlineField
-                label="Art direction"
-                showLabel
-                multiline
-                rows={2}
-                value={style.spec || ''}
-                placeholder="Medium, line, colour, shading: what you would tell an artist."
-                onCommit={(spec) => set({ spec, ...(style.status === 'empty' ? { status: 'drafted' as const } : {}) })}
-                className="-mx-2"
-              />
-              <InlineField label="Linework" showLabel multiline rows={1} submitOnEnter value={style.linework || ''} placeholder="Tapered brush inks" onCommit={(linework) => set({ linework })} className="-mx-2" />
+            <div className="min-w-0 space-y-5">
+              <Labelled label="Art direction">
+                <InlineField
+                  label="Art direction"
+                  multiline
+                  rows={2}
+                  value={style.spec || ''}
+                  placeholder="Medium, line, colour, shading: what you would tell an artist."
+                  onCommit={(spec) => set({ spec, ...(style.status === 'empty' ? { status: 'drafted' as const } : {}) })}
+                  className="-mx-2"
+                />
+              </Labelled>
+              <Labelled label="Linework">
+                <InlineField label="Linework" multiline rows={1} submitOnEnter value={style.linework || ''} placeholder="Tapered brush inks" onCommit={(linework) => set({ linework })} className="-mx-2" />
+              </Labelled>
               <NeverList avoid={style.avoid ?? []} onChange={(avoid, what) => change({ avoid }, what)} />
               {foot}
             </div>

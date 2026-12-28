@@ -72,9 +72,9 @@ const fit = (plan: Plan, room: MosaicRoom): Mosaic | null => {
 };
 
 /**
- * The best wall for these pictures (aspects = width / height, the lead first): the one that fills most of the room,
- * a little in favour of a tall lead, of showing more pictures and of leaving none out. Never crops, never overflows the room, and leaves pictures out from the
- * end of the list rather than drawing them too small to read.
+ * The best wall for these pictures (aspects = width / height, the lead first): the one that fills most of the room, a
+ * little in favour of a tall lead, of showing more pictures and of leaving none out. Never crops, never overflows the
+ * room, and leaves pictures out from the end of the list rather than drawing them too small to read.
  */
 export const mosaicLayout = (aspects: readonly number[], room: MosaicRoom): Mosaic | null => {
   const list = aspects.map((a) => (Number.isFinite(a) && a > 0 ? Math.min(5, Math.max(0.2, a)) : 0.8));

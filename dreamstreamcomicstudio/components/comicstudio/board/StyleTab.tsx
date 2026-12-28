@@ -236,9 +236,9 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
     <Tabs value={section} onValueChange={go} className="min-w-0 p-3 sm:p-5">
       <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:mb-5">
         <TabsList label="Style sections" className="max-w-full">
-          <TabsTrigger value="look">Your look</TabsTrigger>
-          <TabsTrigger value="looks">Choose a look</TabsTrigger>
-          <TabsTrigger value="lettering">Lettering</TabsTrigger>
+          <TabsTrigger value="look" className="flex-none">Your look</TabsTrigger>
+          <TabsTrigger value="looks" className="flex-none">Choose a look</TabsTrigger>
+          <TabsTrigger value="lettering" className="flex-none">Lettering</TabsTrigger>
         </TabsList>
         {/* LAY-4: the page design (paper, margins, page numbers, where the words go), free with Undo. */}
         {section === 'look' && !empty && <PageDesignRow studio={studio} doc={doc} />}

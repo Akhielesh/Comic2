@@ -229,7 +229,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
           </ul>
         )}
         {/* With drawings the controls are a column beside them; with none, one row under the invitation. */}
-        <div className={cn('flex min-w-0 gap-2', count > 0 ? 'flex-col' : 'flex-wrap')}>
+        <div className={cn('flex min-w-0 gap-2', count > 0 ? 'flex-col' : 'flex-wrap items-center')}>
           {view.leads && !kids && (
             <Segmented<StyleStrength> label={DRAWINGS_COPY.strengthLabel} value={view.strength} onChange={strength} options={STRENGTH_OPTIONS} disabled={view.published} fullWidth />
           )}

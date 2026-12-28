@@ -11,6 +11,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ds/Popover';
 import { HEX, colourName } from './colours';
 
 export const PALETTE_MAX = 8;
+/** Where the picker opens with nothing to start from. */
+const NEUTRAL = '#888888';
 
 const has = (palette: readonly string[], colour: string) => palette.some((c) => c.toLowerCase() === colour.toLowerCase());
 
@@ -31,7 +33,7 @@ const ColourPick: React.FC<{ value: string; label: string; onDraft(hex: string):
     <input
       ref={ref}
       type="color"
-      value={HEX.test(value) ? value : '#888888'}
+      value={HEX.test(value) ? value : NEUTRAL}
       aria-label={label}
       onChange={(e) => onDraft(e.target.value.toLowerCase())}
       className={cn('block h-14 w-full cursor-pointer border-0 bg-transparent p-0 [&::-moz-color-swatch]:rounded-[var(--ds-radius-control)] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-[var(--ds-radius-control)] [&::-webkit-color-swatch]:border-0', RADIUS_CONTROL, FOCUS_RING)}
@@ -89,7 +91,7 @@ const Swatch: React.FC<{ colour: string; index: number; tall?: boolean; edges: s
         <PopoverTrigger asChild>
           <button type="button" aria-label={`Change ${name}, ${colour}`} data-colour={colour} className={cn('group block w-full min-w-0 text-left', RADIUS_CONTROL, FOCUS_RING)}>
             <span
-              className={cn('block w-full border-y border-[color:color-mix(in_srgb,var(--ds-ink)_14%,transparent)] transition-[filter] duration-[var(--ds-motion-medium)] can-hover:group-hover:brightness-95 motion-reduce:transition-none', tall ? 'h-32 sm:h-52' : 'h-16', edges)}
+              className={cn('block w-full border-y border-[color:color-mix(in_srgb,var(--ds-ink)_14%,transparent)] transition-[filter] duration-[var(--ds-motion-medium)] can-hover:group-hover:brightness-95 motion-reduce:transition-none', tall ? 'h-32 sm:h-52' : 'h-16 [@container(min-width:30rem)]:h-28', edges)}
               style={{ background: HEX.test(colour) ? colour : 'var(--ds-well)' }}
             />
             <span className={cn('mt-1.5 block truncate pr-1 text-[12px] font-medium leading-4', INK)}>{name}</span>
@@ -148,7 +150,7 @@ export const PaletteBars: React.FC<PaletteBarsProps> = ({ palette, onChange, fou
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" aria-label="Add a colour" className="w-60 p-3">
-              <ColourEditor start={found[0] ?? '#d97757'} action="Pick a colour to add" onKeep={add} />
+              <ColourEditor start={found[0] ?? NEUTRAL} action="Pick a colour to add" onKeep={add} />
             </PopoverContent>
           </Popover>
         )}

@@ -38,7 +38,7 @@ export interface LookTileProps {
 
 export const LookTile: React.FC<LookTileProps> = ({ preset, current, locked, reasons = [], asking, compact, onPick, role, sizes }) => {
   const art = hasLookArt(preset.id);
-  const fits = reasons.length ? `Fits ${listed(reasons)}` : '';
+  const fits = reasons.length ? `Fits this story: ${reasons.join(', ')}` : '';
   const best = `Best for ${listed(preset.bestFor)}`;
   const made = `${STYLE_MEDIUM_LABELS[preset.tags.medium]}, ${COLOUR_WORDS[preset.tags.colour]}`;
   const state = role === 'radio' ? { role, 'aria-checked': current } : { 'aria-pressed': current };
@@ -64,7 +64,7 @@ export const LookTile: React.FC<LookTileProps> = ({ preset, current, locked, rea
             aria-hidden
             className="absolute inset-x-2 bottom-2 hidden translate-y-1 rounded-[var(--ds-radius-control)] bg-[var(--ds-surface-strong)] p-2 opacity-0 transition-[opacity,transform] duration-[var(--ds-motion-medium)] can-hover:block can-hover:group-hover:translate-y-0 can-hover:group-hover:opacity-100 can-hover:group-focus-visible:translate-y-0 can-hover:group-focus-visible:opacity-100 motion-reduce:transition-none"
           >
-            <ColourFields palette={preset.palette} className="h-5 rounded-[5px]" />
+            <ColourFields palette={preset.palette} className="h-5 rounded-[var(--ds-radius-chip)]" />
             <span className={cn('mt-1.5 block text-[11.5px] leading-4', INK)}>{best}</span>
           </span>
         </span>
