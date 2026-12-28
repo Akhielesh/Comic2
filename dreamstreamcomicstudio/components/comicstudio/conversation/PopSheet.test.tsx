@@ -25,8 +25,21 @@ describe('clampSheetX / placeSheet (pure)', () => {
     });
     const low = { left: 20, right: 60, top: 780, bottom: 820 };
     expect(placeSheet(low, { width: 300, height: 300 }, { width: 390, height: 844 }, 'below', 'start').placement).toBe('above');
-    const wide = placeSheet(anchor, { width: 900, height: 100 }, { width: 390, height: 844 }, 'below', 'stretch');
+    const wide = placeSheet({ ...anchor, left: 0, right: 900 }, { width: 900, height: 100 }, { width: 390, height: 844 }, 'below', 'stretch');
     expect(wide.width).toBeLessThanOrEqual(390 - SHEET_GUTTER * 2);
+  });
+
+  // The blank white pill over the composer: a sheet anchored to a 32 px round button stretched to that button, so all
+  // that was left of it was an empty 32 px pill with its first control's focus ring.
+  it('a sheet stretches along a field, and never shrinks to a small button', () => {
+    const vp = { width: 1440, height: 900 };
+    const field = { left: 400, right: 1000, top: 700, bottom: 760 };
+    expect(placeSheet(field, { width: 320, height: 300 }, vp, 'above', 'stretch').width).toBe(600);
+    const button = { left: 500, right: 532, top: 800, bottom: 832 };
+    const p = placeSheet(button, { width: 320, height: 300 }, vp, 'above', 'stretch');
+    expect(p.width ?? 320).toBe(320);
+    expect(p.left).toBeLessThanOrEqual(500);
+    expect(p.left).toBeGreaterThanOrEqual(SHEET_GUTTER);
   });
 });
 

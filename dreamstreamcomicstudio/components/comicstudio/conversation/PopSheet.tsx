@@ -150,6 +150,12 @@ export const useSheetBehaviour = (
 /** Gutter kept between a fixed popover and the viewport edge. */
 export const SHEET_GUTTER = 12;
 
+/**
+ * The narrowest anchor a 'stretch' sheet takes its width from. Under it (an icon button, a small chip) the sheet keeps
+ * its own width: stretched to a 32 px button, a whole sheet collapsed into a blank pill over that button.
+ */
+export const STRETCH_MIN_PX = 240;
+
 /** Left edge for a popover of `width` aligned to an anchor's right edge, clamped inside the viewport. */
 export const clampSheetX = (anchorRight: number, width: number, vw: number, gutter = SHEET_GUTTER): number =>
   Math.round(Math.max(gutter, Math.min(anchorRight - width, vw - width - gutter)));
@@ -182,8 +188,8 @@ export const segmentBoundsFor = (anchor: { left: number; right: number }, segmen
 };
 
 /**
- * Where a fixed popover goes: aligned to the anchor (start/end/stretch), clamped horizontally,
- * placed on the requested side and flipped when the other side has clearly more room.
+ * Where a fixed popover goes: aligned to the anchor (start/end/stretch; stretch only for an anchor wide enough to lend
+ * its width, STRETCH_MIN_PX), clamped horizontally, placed on the requested side and flipped when the other side has clearly more room.
  */
 export const placeSheet = (
   anchor: { left: number; right: number; top: number; bottom: number },
@@ -201,7 +207,8 @@ export const placeSheet = (
   const lo = bounds ? Math.max(0, bounds.left) : 0;
   const hi = bounds ? Math.min(vw, bounds.right) : vw;
   const span = Math.max(0, hi - lo - gutter * 2);
-  const width = align === 'stretch' ? Math.min(anchor.right - anchor.left, span) : Math.min(sheet.width, span);
+  const stretch = align === 'stretch' && anchor.right - anchor.left >= STRETCH_MIN_PX;
+  const width = stretch ? Math.min(anchor.right - anchor.left, span) : Math.min(sheet.width, span);
   let left: number;
   if (align === 'end') left = Math.round(Math.max(lo + gutter, Math.min(anchor.right - width, hi - width - gutter)));
   else left = Math.round(Math.max(lo + gutter, Math.min(anchor.left, hi - width - gutter)));
@@ -216,7 +223,7 @@ export const placeSheet = (
   return {
     left,
     top: Math.round(top),
-    ...(align === 'stretch' || (bounds && sheet.width > width) ? { width: Math.round(width) } : {}),
+    ...(stretch || (bounds && sheet.width > width) ? { width: Math.round(width) } : {}),
     maxHeight: Math.round(room),
     placement: side,
     ...(bounds ? { maxWidth: Math.round(span) } : {})
