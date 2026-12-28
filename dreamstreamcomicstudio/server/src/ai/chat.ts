@@ -713,8 +713,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   let systemContent = extra ? `${base}\n\nAdditional instructions:\n${extra}` : base;
   const sharedData = [buildContextBlock(params.clientContext)];
   if (params.conversationPreferences) sharedData.push('User preferences and memory:\n' + params.conversationPreferences);
-  // The person's memory and their connected accounts, looked up side by side (a greeting needs neither). Time-boxed so a slow lookup never stalls the chat (it means "no memory" or "no
-  // account context"), with a longer box when the message is about the person.
+  // The person's memory and their connected accounts, looked up side by side (a greeting needs neither).
+  // Time-boxed so a slow lookup never stalls the chat (it means "no memory" or "no account context"),
+  // with a longer box when the message is about the person.
   const personalQuery = lastUserTextOf(params.messages);
   const wantsMemory = Boolean(params.userId && params.userMemory) && !isTrivialChat(personalQuery);
   const wantsConnectors = Boolean(params.userId && params.connectorContext) && !isTrivialChat(personalQuery);
@@ -1167,8 +1168,10 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     if (detectUnsourcedFigures(text, toolEvents, merged)) {
       addNotice({ tool: 'agent', level: 'warn', message: UNSOURCED_FIGURE_NOTICE });
     }
-    if (extra.partial) addNotice({ tool: FINISH_NOTICE_TOOL, level: 'warn', message: PARTIAL_NOTICE });
-    else if (finishReason !== 'stop') addNotice({ tool: FINISH_NOTICE_TOOL, level: 'warn', message: finishReason === 'length' ? LENGTH_NOTICE : CUT_NOTICE });
+    // A helper's own ending (swarm agents and the like run with a systemOverride) says nothing about
+    // the answer the person reads; its caller has finishReason and partial.
+    const ending = extra.partial ? PARTIAL_NOTICE : finishReason === 'length' ? LENGTH_NOTICE : finishReason === 'cut' ? CUT_NOTICE : '';
+    if (ending && !params.systemOverride) addNotice({ tool: FINISH_NOTICE_TOOL, level: 'warn', message: ending });
     return {
       text,
       // The whole turn's provider usage (every call + nested meta-tool runs), summed by the meter.

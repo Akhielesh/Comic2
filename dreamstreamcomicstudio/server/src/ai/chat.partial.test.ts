@@ -82,7 +82,16 @@ describe('an answer that stopped part-way', () => {
 
   it('the length limit is told apart from a finished answer', async () => {
     fake.script = [{ deltas: ['The first half'], result: { finishReason: 'length' } }];
-    expect((await runChat({ ...openrouter, tools: [], onDelta: () => undefined })).finishReason).toBe('length');
+    const out = await runChat({ ...openrouter, tools: [], onDelta: () => undefined });
+    expect(out.finishReason).toBe('length');
+    expect(out.notices?.map((n) => n.tool)).toEqual(['answer_end']);
+  });
+
+  it('a helper that hits its own limit puts no note under the person’s answer', async () => {
+    fake.script = [{ deltas: ['Notes'], result: { finishReason: 'length' } }];
+    const out = await runChat({ ...openrouter, tools: [], systemOverride: 'You are a researcher.' });
+    expect(out).toMatchObject({ finishReason: 'length' });
+    expect(out.notices).toBeUndefined();
   });
 });
 
