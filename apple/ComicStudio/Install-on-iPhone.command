@@ -47,7 +47,7 @@ if [[ "${1:-}" != --self-test ]]; then
     open "${best%/Contents/Developer}"
     until "$best/usr/bin/xcodebuild" -checkFirstLaunchStatus >/dev/null 2>&1; do sleep 5; done
   fi
-fi
+fi </dev/null  # Piped from curl, standard input is the rest of this script: no tool above may read it.
 
 exec python3 -u - "$@" <<'PYTHON'
 import datetime
