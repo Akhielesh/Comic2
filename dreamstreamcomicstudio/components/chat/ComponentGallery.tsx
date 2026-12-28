@@ -744,6 +744,13 @@ const liveBoardDemo: LiveBoardArtifact = {
   ]
 };
 
+const boardUpdateDemo: LiveBoardArtifact = {
+  key: 'trip-lisbon',
+  name: 'Trip · Lisbon',
+  tiles: [],
+  update: { id: 'demo', board: 'Trip · Lisbon', changes: [{ do: 'change', tile: 'the weather', to: 'Porto' }, { do: 'remove', tile: 'gold' }] }
+};
+
 const dashboardDemo: DashboardArtifact = {
   title: 'Tokyo trip · launch week',
   subtitle: 'Flight, prep checklist, budget and countdown in one board — drag cards to rearrange.',
@@ -1543,6 +1550,7 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Generative UI (agent-composed layout · grid · metrics · chart · callout)', type: 'generative_ui', category: 'Data & charts', node: <GenerativeUICard data={generativeUiDemo} /> },
   { title: 'Glass dashboard (drag-drop widgets · clock · countdown · globe · chart · checklist)', type: 'dashboard', category: 'Data & charts', node: <DashboardCard data={dashboardDemo} /> },
   { title: 'Live board (AI-pinned · auto-saved to Dashboards · self-refreshing tiles · Open / Undo)', type: 'live_board', category: 'Data & charts', node: <LiveBoardCard data={liveBoardDemo} preview /> },
+  { title: 'Board change (asked for in chat · receipt · Open / Undo)', type: 'live_board', category: 'Data & charts', node: <LiveBoardCard data={boardUpdateDemo} preview /> },
   { title: 'Market heatmap (sectors · cap-weighted tiles)', type: 'market_heatmap', category: 'Finance', node: <HeatmapCard data={heatmap} /> },
   { title: 'Finance Terminal (composite: quote · KPIs · table · heatmap · news)', type: 'finance_terminal', category: 'Finance', node: <FinanceTerminal data={terminal} /> },
   { title: 'Recipe card (reusable agent workflow · params · tools)', type: 'recipe_card', category: 'Agents & code', node: <RecipeCard data={recipeDemo} /> },

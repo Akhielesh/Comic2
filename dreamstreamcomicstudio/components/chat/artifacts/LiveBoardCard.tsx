@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   LayoutDashboard, ArrowUpRight, Undo2, Plus, CloudSun, LineChart, Newspaper, MapPin, Map as MapIcon,
   Plane, Coins, Navigation, CalendarDays, Mail, Activity, Bitcoin, Check
@@ -11,6 +11,9 @@ import { Surface, SurfaceTitle, SurfaceSubtitle } from './kit';
 import { Button } from '../../ds/Button';
 import { CHIP, RADIUS_CONTROL, ACCENT_SOFT_BG, TONE_TEXT } from '../studioDesign';
 import { cn } from '../../../lib/utils';
+
+// Loaded only when chat changes a board, so the board engine is not part of every conversation.
+const BoardUpdateCard = lazy(() => import('../board/agent/BoardUpdateCard').then((m) => ({ default: m.BoardUpdateCard })));
 
 // A live board the AI pinned (pin_live_board, or plan_trip for a trip). The board is SAVED to
 // Dashboards the moment this card first appears — the user asked the AI to follow something, so it
@@ -46,7 +49,17 @@ const toInput = (data: LiveBoardArtifact) => ({
 
 type Status = 'saved' | 'removed' | 'preview';
 
-export const LiveBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolean }> = ({ data, preview }) => {
+/** A saved board, or a change to one the person already has. */
+export const LiveBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolean }> = ({ data, preview }) =>
+  data?.update ? (
+    <Suspense fallback={null}>
+      <BoardUpdateCard update={data.update} preview={preview} />
+    </Suspense>
+  ) : (
+    <SavedBoardCard data={data} preview={preview} />
+  );
+
+const SavedBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolean }> = ({ data, preview }) => {
   const [status, setStatus] = useState<Status>(preview ? 'preview' : 'saved');
   const [boardId, setBoardId] = useState<string | null>(null);
 

@@ -158,7 +158,8 @@ export const retarget = (board: Board, toRaw: string): BoardOp[] | null => {
     update(args, label);
   }
 
-  if (!ops.length) return null;
+  // With nothing to change yet, the purpose still moves: the next tile added is about the new place.
+  if (!ops.length && !board.purpose?.subject) return null;
   const boardName = swapWords(board.name, subject.name, name);
   ops.unshift({
     op: 'board',
