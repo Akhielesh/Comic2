@@ -1,0 +1,440 @@
+import Foundation
+import XCTest
+@testable import ComicKit
+
+/// Read to me as a state machine (EXPERIENCE § 5.9). The book: a cover with two lines, page 1 with two, page 2 with no
+/// words, page 3 with one, so the lines are 0–1, 2–3, none, 4.
+final class NarrationQueueTests: XCTestCase {
+    private typealias Script = NarrationScript
+    private typealias Command = NarrationQueue.Command
+
+    private let noon = Date(timeIntervalSince1970: 1_000_000)
+    private let breath = NarrationQueue.breath, rest = NarrationQueue.rest, settle = NarrationQueue.settle
+
+    private func words(_ key: String, _ text: String, language: String = "en", clip: String? = nil,
+                       kind: NarrationLineKind = .speech) -> Script.SourceLine {
+        Script.SourceLine(key: key, text: text, language: language, clip: clip.flatMap { URL(string: "https://example.com/\($0)") },
+                          kind: kind)
+    }
+
+    private func book(edition: String = "en", skipsSoundEffects: Bool = false, clips: Bool = false) -> Script {
+        let hindi = edition == "hi"
+        return Script(edition: edition, pages: [
+            .init(id: "cover", lines: [words("title", hindi ? "लालटेन" : "The Lantern", language: edition, clip: clips ? "a.wav" : nil, kind: .title),
+                                       words("tagline", "A light in the rain.", kind: .tagline)]),
+            .init(id: "p1", lines: [words("l1", hindi ? "रुको" : "Wait.", language: edition),
+                                    words("l2", "KRAK", kind: .sfx)]),
+            .init(id: "p2", lines: []),
+            .init(id: "p3", lines: [words("l3", hindi ? "घर" : "Home.", language: edition)])
+        ], skipsSoundEffects: skipsSoundEffects)
+    }
+
+    /// The token of the last command that waits for an answer.
+    private func token(_ commands: [Command], file: StaticString = #filePath, line: UInt = #line) -> Int {
+        for command in commands.reversed() {
+            switch command {
+            case .speak(_, let token), .wait(_, let token): return token
+            default: continue
+            }
+        }
+        XCTFail("Nothing to answer in \(commands)", file: file, line: line)
+        return -1
+    }
+
+    /// What a person hears and sees: tokens left out.
+    private func summary(_ commands: [Command]) -> [String] {
+        commands.compactMap { command in
+            switch command {
+            case .turn(let page): return "turn \(page)"
+            case .prepare: return nil
+            case .speak(let line, _): return "speak \(line)"
+            case .wait(let seconds, _): return "wait \(seconds)"
+            case .hold: return "hold"
+            case .resume: return "resume"
+            case .silence: return "silence"
+            case .rate(let speed): return "rate \(speed.rawValue)"
+            case .report(let problem): return "report \(problem.title)"
+            case .finish: return "finish"
+            case .stop: return "stop"
+            }
+        }
+    }
+
+    /// Answers every command until the queue asks for nothing more; the whole reading as a person would hear it.
+    private func read(_ queue: inout NarrationQueue, from first: [Command], now: Date? = nil) -> [String] {
+        var heard = summary(first)
+        var commands = first
+        for _ in 0..<100 {
+            guard queue.isPlaying, commands.contains(where: {
+                switch $0 { case .speak, .wait: return true; default: return false }
+            }) else { break }
+            let answer = token(commands)
+            if case .speak = commands.last {
+                commands = queue.lineFinished(answer, now: now ?? noon)
+            } else {
+                commands = queue.waitFinished(answer, now: now ?? noon)
+            }
+            heard += summary(commands)
+        }
+        return heard
+    }
+
+    // MARK: The whole book
+
+    func testTheWholeBookPlaysAndTurnsItsOwnPages() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        XCTAssertEqual(first, [.prepare([0, 1, 2]), .speak(line: 0, token: 1)])
+        XCTAssertEqual(read(&queue, from: first), [
+            "speak 0", "speak 1", "wait \(breath)", "turn 1", "wait \(settle)", "speak 2", "speak 3",
+            "wait \(breath)", "turn 2", "wait \(rest)", "turn 3", "wait \(settle)", "speak 4", "finish"
+        ])
+        XCTAssertEqual(queue.status, .idle)
+        XCTAssertNil(queue.line)
+    }
+
+    func testItStartsOnThePageShown() {
+        var queue = NarrationQueue()
+        XCTAssertEqual(summary(queue.start(book(), page: 1)), ["speak 2"])
+        XCTAssertEqual(queue.line?.text, "Wait.")
+        XCTAssertEqual(queue.progress.line, 3)
+        XCTAssertEqual(queue.progress.count, 5)
+    }
+
+    func testAPageWithNoWordsRestsAndThenTurns() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 2)
+        XCTAssertEqual(summary(first), ["wait \(rest)"])
+        XCTAssertNil(queue.line)
+        XCTAssertEqual(queue.progress.line, 4, "the lines before the page are read")
+        XCTAssertEqual(first.first, .prepare([4]), "its next line is made ready while the page rests")
+        XCTAssertEqual(summary(queue.waitFinished(token(first), now: noon)), ["turn 3", "wait \(settle)"])
+    }
+
+    func testWhenNothingIsLeftToReadItStartsFromTheBeginning() {
+        let script = Script(edition: "en", pages: [.init(id: "a", lines: []), .init(id: "b", lines: [words("l", "Hello.")]),
+                                                   .init(id: "c", lines: [])])
+        var queue = NarrationQueue()
+        XCTAssertEqual(summary(queue.start(script, page: 2)), ["turn 1", "wait \(settle)"])
+        XCTAssertEqual(queue.line?.text, "Hello.")
+    }
+
+    func testABookWithNoWordsDoesNotStart() {
+        var queue = NarrationQueue()
+        XCTAssertEqual(queue.start(Script(edition: "en", pages: [.init(id: "a", lines: [])]), page: 0), [])
+        XCTAssertEqual(queue.start(book(), page: 9), [])
+        XCTAssertEqual(queue.status, .idle)
+    }
+
+    func testPagesWithNoWordsAtTheEndAreShownBeforeItFinishes() {
+        let script = Script(edition: "en", pages: [.init(id: "a", lines: [words("l", "The end.")]), .init(id: "b", lines: [])])
+        var queue = NarrationQueue()
+        let first = queue.start(script, page: 0)
+        XCTAssertEqual(read(&queue, from: first), ["speak 0", "wait \(breath)", "turn 1", "wait \(rest)", "finish"])
+    }
+
+    // MARK: Pausing
+
+    func testPlayGoesOnWithTheLineThatWasPaused() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        XCTAssertEqual(queue.pause(), [.hold])
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(queue.pause(), [], "pausing twice does nothing more")
+        XCTAssertEqual(queue.lineFinished(token(first), now: noon), [], "a finish that crosses the pause changes nothing")
+        XCTAssertEqual(queue.play(), [.resume])
+        XCTAssertEqual(queue.play(), [])
+        XCTAssertEqual(summary(queue.lineFinished(token(first), now: noon)), ["speak 1"])
+    }
+
+    func testPausingInTheBreathGoesOnWithTheNextPage() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.nextLine()
+        let speak = queue.previousLine() + queue.nextLine()
+        let wait = queue.lineFinished(token(speak), now: noon)
+        XCTAssertEqual(summary(wait), ["wait \(breath)"])
+        XCTAssertEqual(summary(queue.pause()), ["silence"])
+        XCTAssertEqual(queue.waitFinished(token(wait), now: noon), [], "the wait it cancelled is not answered")
+        XCTAssertEqual(summary(queue.play()), ["turn 1", "wait \(settle)"])
+    }
+
+    func testPausingOnAPageWithNoWordsRestsThereAgain() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 2)
+        XCTAssertEqual(summary(queue.pause()), ["silence"])
+        XCTAssertEqual(summary(queue.play()), ["wait \(rest)"])
+    }
+
+    // MARK: Interruptions, headphones and sheets
+
+    func testACallPausesAndTheSystemSaysWhetherToGoOn() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        XCTAssertEqual(queue.pause(.interruption), [.hold])
+        XCTAssertEqual(queue.release(.interruption, goesOn: true), [.resume])
+
+        XCTAssertEqual(queue.pause(.interruption), [.hold])
+        XCTAssertEqual(queue.release(.interruption, goesOn: false), [])
+        XCTAssertEqual(queue.status, .paused, "it waits for the person")
+        XCTAssertEqual(queue.play(), [.resume])
+    }
+
+    func testACallDoesNotStartAReadingThePersonPaused() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pause()
+        XCTAssertEqual(queue.pause(.interruption), [])
+        XCTAssertEqual(queue.release(.interruption, goesOn: true), [])
+        XCTAssertEqual(queue.status, .paused)
+    }
+
+    func testHeadphonesPulledOutDuringACallKeepItQuiet() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pause(.interruption)
+        XCTAssertEqual(queue.pause(.outputLost), [])
+        XCTAssertEqual(queue.release(.interruption, goesOn: true), [], "never out loud after the headphones are gone")
+        XCTAssertEqual(queue.play(), [.resume])
+    }
+
+    func testASheetOverThePagesPausesUntilItCloses() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        XCTAssertEqual(queue.pause(.covered), [.hold])
+        XCTAssertEqual(queue.release(.covered), [.resume])
+        XCTAssertEqual(queue.release(.covered), [], "a hold ends once")
+    }
+
+    func testAPageChosenInASheetIsReadWhenTheSheetCloses() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pause(.covered)
+        XCTAssertEqual(summary(queue.pageShown(3)), ["silence"])
+        XCTAssertEqual(summary(queue.release(.covered)), ["speak 4"])
+    }
+
+    func testTheAudioServiceRestartingWaitsOnTheLine() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1)
+        XCTAssertEqual(queue.audioLost(), [.silence])
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(summary(queue.play()), ["speak 2"], "the line is read again from its start")
+    }
+
+    // MARK: Moving
+
+    func testNextAndPreviousLineCrossPages() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1)
+        XCTAssertEqual(summary(queue.nextLine()), ["silence", "speak 3"])
+        XCTAssertEqual(summary(queue.nextLine()), ["silence", "turn 3", "wait \(settle)"], "the page with no words is passed over")
+        XCTAssertEqual(summary(queue.previousLine()), ["silence", "turn 1", "wait \(settle)"])
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+    }
+
+    func testPreviousOnTheFirstLineReadsItAgain() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        XCTAssertEqual(summary(queue.previousLine()), ["silence", "speak 0"])
+    }
+
+    func testNextOnTheLastLineEndsTheBookOnlyWhileItPlays() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 3)
+        _ = queue.pause()
+        XCTAssertEqual(queue.nextLine(), [])
+        XCTAssertEqual(queue.status, .paused)
+        _ = queue.play()
+        XCTAssertEqual(queue.nextLine(), [.finish])
+        XCTAssertEqual(queue.status, .idle)
+    }
+
+    func testMovingWhilePausedStaysPaused() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pause()
+        XCTAssertEqual(summary(queue.nextLine()), ["silence"])
+        XCTAssertEqual(summary(queue.nextLine()), ["silence", "turn 1"])
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(summary(queue.play()), ["speak 2"], "the line starts from its beginning, on the page already shown")
+    }
+
+    func testNextAndPreviousPageStopAtEveryPage() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        XCTAssertFalse(queue.canGoToPreviousPage)
+        XCTAssertEqual(summary(queue.nextPage()), ["silence", "turn 1", "wait \(settle)"])
+        XCTAssertEqual(summary(queue.nextPage()), ["silence", "turn 2", "wait \(rest)"])
+        XCTAssertEqual(summary(queue.nextPage()), ["silence", "turn 3", "wait \(settle)"])
+        XCTAssertFalse(queue.canGoToNextPage)
+        XCTAssertEqual(summary(queue.previousPage()), ["silence", "turn 2", "wait \(rest)"])
+        XCTAssertTrue(queue.canGoToPreviousPage && queue.canGoToNextPage)
+    }
+
+    func testAPageThePersonTurnsToTakesOver() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        let turned = queue.pageShown(1)
+        XCTAssertEqual(summary(turned), ["silence", "wait \(settle)"], "it settles first, so flipping on does not start each page")
+        XCTAssertEqual(queue.lineFinished(token(first), now: noon), [], "the line it left has nothing more to say")
+        XCTAssertEqual(summary(queue.pageShown(3)), ["silence", "wait \(settle)"])
+        XCTAssertEqual(queue.waitFinished(token(turned), now: noon), [])
+        XCTAssertEqual(queue.line?.id, "p3:l3")
+    }
+
+    func testTheReadingsOwnTurnChangesNothingWhenTheReaderReportsIt() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        let turned = queue.nextPage()
+        XCTAssertEqual(queue.pageShown(1), [])
+        XCTAssertEqual(summary(queue.waitFinished(token(turned), now: noon)), ["speak 2"])
+        XCTAssertEqual(queue.pageShown(1), [])
+    }
+
+    func testAPageTurnedWhilePausedIsWherePlayPicksUp() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pause()
+        XCTAssertEqual(summary(queue.pageShown(3)), ["silence"])
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(summary(queue.play()), ["speak 4"])
+    }
+
+    // MARK: Another edition
+
+    func testChangingTheEditionPausesOnTheSameLine() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1)
+        XCTAssertEqual(summary(queue.replace(book(edition: "hi"))), ["silence"])
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(queue.line?.text, "रुको")
+        XCTAssertEqual(queue.pageShown(1), [])
+        XCTAssertEqual(summary(queue.play()), ["speak 2"])
+    }
+
+    func testAnEditionWithoutTheLineGoesToTheNextOneItHas() {
+        let other = Script(edition: "hi", pages: [.init(id: "p1", lines: [words("l2", "धम्म", language: "hi", kind: .sfx)]),
+                                                  .init(id: "p3", lines: [words("l3", "घर", language: "hi")])])
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1)
+        XCTAssertEqual(summary(queue.replace(other)), ["silence"])
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+        XCTAssertEqual(queue.pageShown(0), [], "page 1 is now the first page, and it is the one shown")
+    }
+
+    func testAnEditionWithNoWordsEndsTheReading() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1)
+        XCTAssertEqual(queue.replace(Script(edition: "hi", pages: [.init(id: "p1", lines: [])])), [.stop])
+        XCTAssertEqual(queue.status, .idle)
+    }
+
+    func testARefreshThatKeepsTheLineDoesNotInterruptIt() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 1)
+        XCTAssertEqual(queue.replace(book()), [], "the same book")
+        XCTAssertEqual(queue.replace(book(skipsSoundEffects: true)), [.prepare([2, 3])])
+        XCTAssertEqual(summary(queue.lineFinished(token(first), now: noon)), ["wait \(breath)"], "the sound effect is gone")
+    }
+
+    func testSkippingSoundEffectsWhileOneIsReadGoesOnWithTheNextWords() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1)
+        _ = queue.nextLine()
+        XCTAssertEqual(queue.line?.kind, .sfx)
+        XCTAssertEqual(summary(queue.replace(book(skipsSoundEffects: true))), ["silence", "speak 2"])
+        XCTAssertEqual(queue.status, .playing)
+    }
+
+    // MARK: Speed and the sleep timer
+
+    func testSpeedIsKeptForTheNextReading() {
+        var queue = NarrationQueue()
+        XCTAssertEqual(queue.setSpeed(.faster), [], "nothing is being read")
+        _ = queue.start(book(), page: 0)
+        XCTAssertEqual(queue.setSpeed(.faster), [])
+        XCTAssertEqual(queue.setSpeed(.slower), [.rate(.slower)])
+        XCTAssertEqual(queue.close(), [.stop])
+        XCTAssertEqual(queue.speed, .slower)
+    }
+
+    func testStopAfterThisPage() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        queue.setSleep(.endOfPage, now: noon)
+        let heard = read(&queue, from: first)
+        XCTAssertEqual(heard, ["speak 0", "speak 1", "silence"], "the page stays as it was")
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertFalse(queue.sleep.isOn, "it works once")
+        XCTAssertEqual(summary(queue.play()), ["turn 1", "wait \(settle)"], "Play goes on with the next page")
+    }
+
+    func testStopAfterThisPageOnAPageWithNoWords() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 2)
+        queue.setSleep(.endOfPage, now: noon)
+        XCTAssertEqual(summary(queue.waitFinished(token(first), now: noon)), ["silence"])
+        XCTAssertEqual(queue.status, .paused)
+    }
+
+    func testATimedSleepLetsTheLineFinish() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        queue.setSleep(.minutes(5), now: noon)
+        let second = queue.lineFinished(token(first), now: noon.addingTimeInterval(299))
+        XCTAssertEqual(summary(second), ["speak 1"])
+        XCTAssertEqual(summary(queue.lineFinished(token(second), now: noon.addingTimeInterval(300))), ["silence"])
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(queue.line?.id, "p1:l1")
+    }
+
+    func testANewReadingHasNoSleepTimer() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        queue.setSleep(.minutes(10), now: noon)
+        XCTAssertTrue(queue.sleep.isOn)
+        _ = queue.close()
+        XCTAssertFalse(queue.sleep.isOn)
+        queue.setSleep(.endOfPage, now: noon)
+        XCTAssertFalse(queue.sleep.isOn, "nothing is being read")
+    }
+
+    // MARK: Voices and sound that are missing
+
+    func testNoVoiceForTheLanguageEndsTheReadingAndSaysSo() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(edition: "te"), page: 0)
+        XCTAssertEqual(queue.voiceMissing(token(first), now: noon), [.stop, .report(.noVoice(language: "te"))])
+        XCTAssertEqual(queue.status, .idle)
+    }
+
+    func testABookTheCastReadsSkipsALineNoVoiceCanRead() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(edition: "te", clips: true), page: 0)
+        let second = queue.nextLine()
+        XCTAssertEqual(summary(queue.voiceMissing(token(second), now: noon)), ["wait \(breath)"])
+        XCTAssertEqual(queue.voiceMissing(token(second), now: noon), [], "one answer for each line")
+    }
+
+    func testSoundThatCannotPlayWaitsOnItsLine() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        XCTAssertEqual(queue.audioFailed(token(first)), [.silence, .report(.noAudio)])
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(summary(queue.play()), ["speak 0"])
+    }
+
+    func testNothingAnswersAClosedReading() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        XCTAssertEqual(queue.close(), [.stop])
+        XCTAssertEqual(queue.close(), [])
+        XCTAssertEqual(queue.lineFinished(token(first), now: noon), [])
+        XCTAssertEqual(queue.audioFailed(token(first)), [])
+        XCTAssertEqual(queue.play() + queue.pause() + queue.nextLine() + queue.previousPage() + queue.pageShown(2), [])
+        // A new reading does not answer to the old one's tokens.
+        _ = queue.start(book(), page: 0)
+        XCTAssertEqual(queue.lineFinished(token(first), now: noon), [])
+    }
+}
