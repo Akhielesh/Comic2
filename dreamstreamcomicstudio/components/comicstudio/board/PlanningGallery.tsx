@@ -1,11 +1,14 @@
 // Gallery demos (Settings → Gallery → Comic Studio) for planning a comic (docs/features/comic-studio-v4.md § Watch the
 // plan, § One approval): the Pages tab while the Director paces the story, while it writes page 5 of 8, and as the strip
-// over a plan being replaced. Synthetic only: an invented comic; nothing reaches the server.
+// over a plan being replaced; then the plan card (the pages, the price, one Approve) on an own key and on the allowance.
+// Synthetic only: an invented comic; nothing reaches the server.
 
 import React from 'react';
 import type { PlanPreviewPage, PlanPreviewPanel } from '../../../shared/comic/events';
-import type { ShotType } from '../../../shared/comic/doc';
+import { createEmptyDoc, type ComicDoc, type Page, type PanelSize, type ShotType } from '../../../shared/comic/doc';
 import type { PlanPreview } from '../types';
+import type { ComicStudioController } from '../useStudio';
+import { GateCard } from '../conversation/cards/GateCard';
 import { PlanProgress } from './PlanProgress';
 
 const BEATS = [
@@ -60,6 +63,46 @@ const preview = (id: string, over: Partial<PlanPreview>): PlanPreview => ({
 const written = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, previewPage(i + 1)]));
 const outline = BEATS.map((summary, i) => ({ n: i + 1, summary }));
 
+// ── The plan card ───────────────────────────────────────────────────────────
+const SIZES: PanelSize[][] = [
+  ['wide', 'medium', 'medium'],
+  ['large', 'small', 'wide', 'medium', 'medium'],
+  ['splash'],
+  ['medium', 'medium', 'wide', 'small', 'large'],
+  ['wide', 'wide', 'small', 'small', 'small']
+];
+const planPage = (n: number): Page => ({
+  id: `gl_pg_${n}`,
+  n,
+  summary: BEATS[n - 1],
+  layout: '',
+  panels: SIZES[(n - 1) % SIZES.length].map((size, i) => ({
+    id: `gl_pg_${n}_${i}`, n: i + 1, size, shot: SHOTS[(n + i) % SHOTS.length], action: BEATS[n - 1], castIds: [],
+    lines: i % 2 ? [{ id: `gl_ln_${n}_${i}`, kind: 'speech' as const, text: 'Hold it still.' }] : []
+  })),
+  render: { status: 'none', history: [] },
+  balloons: []
+});
+const planDoc = (id: string, gate: Partial<NonNullable<ComicDoc['gate']>> = {}, over: Partial<ComicDoc> = {}): ComicDoc => {
+  const doc = createEmptyDoc(id, 'The Tide Clock', 1);
+  return {
+    ...doc,
+    format: { ...doc.format, pageCount: BEATS.length, storyShape: 'slice' },
+    ...over,
+    pages: BEATS.map((_, i) => planPage(i + 1)),
+    planStatus: 'draft',
+    gate: {
+      id: `${id}_gate`, reason: 'plan_review', title: 'Draw 8 pages and the cover?', summary: '8 pages, the cover and 2 character sheets.', estimateUsd: 0.88, imageCount: 11,
+      model: 'gemini-3.1-flash-image-preview', action: { type: 'render_pages', includeCover: true, pageIds: BEATS.map((_, i) => `gl_pg_${i + 1}`) }, status: 'open', createdAt: 1, ...gate
+    }
+  };
+};
+const studioOf = (doc: ComicDoc, governed: boolean): ComicStudioController =>
+  ({
+    doc, byok: !governed, act: async () => undefined, patch: async () => undefined, openPage: () => undefined, urlFor: () => undefined,
+    caps: governed ? { usage: { governed: true, pctPerStandardPage: 2 } } : null
+  }) as unknown as ComicStudioController;
+
 const Caption: React.FC<{ children: React.ReactNode }> = ({ children }) => <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">{children}</figcaption>;
 
 export function PlanningGallery() {
@@ -67,7 +110,10 @@ export function PlanningGallery() {
     () => ({
       pacing: preview('gl_plan_pacing', { phase: 'outline', total: 4, startedAt: Date.now() }),
       writing: preview('gl_plan_writing', { done: 4, outline, pages: written(4) }),
-      replacing: preview('gl_plan_replacing', { done: 6, outline, pages: written(6), startedAt: Date.now() - 71_000 })
+      replacing: preview('gl_plan_replacing', { done: 6, outline, pages: written(6), startedAt: Date.now() - 71_000 }),
+      own: studioOf(planDoc('gl_plan_own'), false),
+      allowance: studioOf(planDoc('gl_plan_allowance', {}, { format: { ...createEmptyDoc('gl', '', 1).format, pageCount: BEATS.length, storyShape: 'action', storyShapeBy: 'person' }, planInputHash: 'before' }), true),
+      approved: studioOf(planDoc('gl_plan_approved', { status: 'approved' }), false)
     }),
     []
   );
@@ -85,6 +131,20 @@ export function PlanningGallery() {
         <Caption>Planning again: a strip over the pages that stay until the new plan is ready</Caption>
         <PlanProgress preview={demos.replacing} aspect="2:3" replacing={8} />
       </figure>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <figure className="m-0 min-w-0 space-y-1.5">
+          <Caption>The plan card: every page, the price of drawing them and one Approve (an own key reads dollars)</Caption>
+          <GateCard card={{ type: 'gate', id: 'gl_plan_own_card', gateId: 'gl_plan_own_gate' }} studio={demos.own} />
+        </figure>
+        <figure className="m-0 min-w-0 space-y-1.5">
+          <Caption>On an included plan the same card reads a share of the usage. Here another pace was picked, so planning again has its own price</Caption>
+          <GateCard card={{ type: 'gate', id: 'gl_plan_allowance_card', gateId: 'gl_plan_allowance_gate' }} studio={demos.allowance} />
+        </figure>
+        <figure className="m-0 min-w-0 space-y-1.5">
+          <Caption>Approved: the pages stay, the buttons go</Caption>
+          <GateCard card={{ type: 'gate', id: 'gl_plan_approved_card', gateId: 'gl_plan_approved_gate' }} studio={demos.approved} />
+        </figure>
+      </div>
     </div>
   );
 }

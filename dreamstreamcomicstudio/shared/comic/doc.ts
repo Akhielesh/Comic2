@@ -26,6 +26,7 @@ import { BASE_LETTERING_PRESET_IDS, DEFAULT_LETTERING, sanitizeLetteringStyle, s
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
+import { STORY_SHAPE_IDS, type StoryShapeId } from './storyShape.js';
 import { pageContextHash } from './continuity.js';
 import { drawnLookOf } from './style/drawnLook.js';
 import { designFrameStyle } from './composition/designs.js';
@@ -585,6 +586,12 @@ export interface Format {
   layoutFamily?: LayoutFamilyId;
   /** How much the Director varies the pages: one family (steady), its family plus Classic (varied), any family (bold). */
   layoutVariety?: LayoutVariety;
+  /** Story shapes (storyShape.ts): how the page plan is paced. Written by the plan that used it; 'person' = they picked
+   *  it, and it stays. Absent on comics planned before shapes. Never part of a drawing's hash. */
+  storyShape?: StoryShapeId;
+  storyShapeBy?: 'person';
+  /** The person set pageCount themselves: a plan lands on exactly that many pages. */
+  pageCountBy?: 'person';
 }
 
 // ── Composed pages (LAY-1; docs/features/page-compositions.md) ──────────────────────────────────────────────────
@@ -3632,8 +3639,12 @@ export const normalizePageDesign = (raw: unknown): PageDesign | undefined => {
 
 /** The format's layout family and variety kept only when known (absent stays absent: older comics are unchanged). */
 const normalizeFormatLayout = (format: Format): Format => {
-  if (format.layoutFamily === undefined && format.layoutVariety === undefined) return format;
+  const shaped = format.storyShape !== undefined || format.storyShapeBy !== undefined || format.pageCountBy !== undefined;
+  if (format.layoutFamily === undefined && format.layoutVariety === undefined && !shaped) return format;
   const next: Format = { ...format };
+  if (!isOneOf(STORY_SHAPE_IDS, next.storyShape)) delete next.storyShape;
+  if (next.storyShapeBy !== 'person' || !next.storyShape) delete next.storyShapeBy;
+  if (next.pageCountBy !== 'person') delete next.pageCountBy;
   if (!isOneOf(LAYOUT_FAMILY_IDS, next.layoutFamily)) delete next.layoutFamily;
   if (!isOneOf(LAYOUT_VARIETIES, next.layoutVariety)) delete next.layoutVariety;
   return next;

@@ -15,6 +15,7 @@ import { balloonCount, boxArea, fitState, hardFitLimit, needMeter, panelFit, typ
 import { letteringAspect, type Measure } from './lettering/layout.js';
 import { drawnLayoutBoxes, drawnPanelBoxes, estimatePanelBoxes, layoutPanelCount, parseLayout } from './pageGeometry.js';
 import { differs } from './composition/signature.js';
+import { plannedShapeOf } from './storyShape.js';
 import {
   minAreaFor,
   PANEL_LIMITS,
@@ -400,16 +401,23 @@ export function splashIssues(doc: Pick<ComicDoc, 'format'>, pages: Pick<Page, 'i
   if (doc.format.kind !== 'comic' && doc.format.kind !== 'manga') return [];
   if (panelCountRule(doc.format).exact === 1) return [];
   const out: { pageId: string; issue: PlanIssue }[] = [];
+  // Story shapes: how often this kind of story takes a splash, and whether two may stand back to back (one pair, then
+  // the usual wait).
+  const shape = plannedShapeOf(doc.format);
+  const every = shape?.splash.everyPages ?? PANEL_LIMITS.splashEvery;
   let last: Pick<Page, 'n'> | undefined;
+  let paired = false;
   for (const page of [...pages].sort((a, b) => a.n - b.n)) {
     if (!isSplashPage(page)) continue;
-    if (last && page.n - last.n < PANEL_LIMITS.splashEvery) {
+    const pair = !!shape?.splash.allowConsecutive && !!last && page.n - last.n === 1 && !paired;
+    paired = pair;
+    if (last && !pair && page.n - last.n < every) {
       out.push({
         pageId: page.id,
         issue: {
           kind: 'splash',
           severity: 'repair',
-          text: `Page ${page.n} is a splash only ${plural(page.n - last.n, 'page')} after the splash on page ${last.n}: use at most one splash per ${PANEL_LIMITS.splashEvery} pages, never two in a row.`
+          text: `Page ${page.n} is a splash only ${plural(page.n - last.n, 'page')} after the splash on page ${last.n}: use at most one splash per ${every} pages, ${shape?.splash.allowConsecutive ? 'or one pair back to back' : 'never two in a row'}.`
         }
       });
     }

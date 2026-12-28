@@ -121,6 +121,67 @@ counted, on the device's own clock.
   its price. Planning again then writes (the plan is stamped with the story it was made from).
 - **Planning again** over a plan shows a strip above the pages. They stay in use until the new plan is finished.
 
+### Story shapes
+
+A gag strip, a horror story and a how-to are not paced alike. `shared/comic/storyShape.ts` holds one table: how many
+panels a page takes, how often a splash comes, where a page has to pull the reader on, when the place must be shown, and
+two or three lines of rhythm. The shapes are Classic, Gag strip, Slice of life, Action, Horror, Manga, Silent, How-to,
+Picture book and Webtoon.
+
+- **It follows the story by itself** (`inferStoryShape`): the format first, then the genre and tone, then a plain ask in
+  the premise or notes ("without words", "how to…"). Unsure means Classic. A children's comic is never paced for dread.
+- **The person can pick another**: "Paced as" on the plan card, or by saying so (`set_format{storyShape}`). Picking is free
+  and changes no page. "Plan again this way" writes the pages to it, at the price on the button.
+- **In the prompt** only the pacing lines change (`writer.ts` `arcRule`, `hookRules`, `panelsRule`, `splashRule`). What
+  makes a page drawable (lettering budget, identity slots, one moment per panel), language, rating and safety are the same
+  words for every shape. Classic is the prompt from before shapes, byte for byte (`LEGACY_PROMPT_SHA256`).
+- **The checks agree**: a plan is stamped with its shape (`format.storyShape`), and `panelCountRule` and `splashIssues`
+  judge it by that shape. A panel count the author fixed still wins, and the words still have to fit.
+- **Length**: a page count somebody stated (the Format panel, the brief, the chat, the instructions) is exact. One nobody
+  stated is a target: a first plan may land up to a fifth either side (6 pages: 5 to 7; four or fewer: exact), and the
+  message says so. The comic's page count and the price follow the real plan. Writing a plan again keeps its length.
+
+Flag: `COMIC_STORY_SHAPES` (`off`, `admins`, `all`). Off, nothing about the ask changes and a stamped shape is dropped with
+the next plan.
+
+### One approval
+
+A finished plan and the price of drawing it are one card with one Approve (`conversation/cards/PlanApprovalCard.tsx`).
+It shows every page as a wireframe with its sentence (a tap opens the page), the price, **Approve and draw · price**,
+**Change something** and **Not now**.
+
+- `planPages` ends by quoting the book (`jobs.ts` `quotePlan` → `decideSpend` with `quoteBook`), so the card is a real
+  approval in every confirm setting: **nothing is drawn, and nothing is charged for drawing, before a tap on Approve**.
+  `server/src/comic/planCard.test.ts` proves it for every setting. Approve approves the plan and the drawing together.
+- The Director does not draw in the turn that planned. Somebody who said to skip the review ("just draw it") gets no plan
+  card, and the drawing they asked for follows their confirm setting, as before.
+- A page whose words do not fit yet is on the card, marked, and not in the price.
+- The server posts the breakdown beside the gate, as the comic list and older clients read them. The studio shows the two
+  as one card.
+- No card: a handmade book (page 1 first), a plan of work (its own approval), a comic with something drawn, or another
+  question already waiting. The Director then offers the drawing the usual way.
+- Pages of an approved plan that are rewritten and now cost more to draw wait for an OK again.
+
+### Reshape the book
+
+"Make it a webtoon", "read it right to left", "make it longer", "cut it to 6 pages": one Director tool, `reshape_book`
+(`tools/reshape.ts`), over a pure planner (`shared/comic/reshape.ts`). It is offered when the words ask for the whole
+comic (`RESHAPE_HINT_RE`). **A drawn page, a page being drawn and a page worked on by hand (balloons placed, layers, a
+marked spot) keep their id, panels, words and picture whatever is asked.**
+
+- **Another format is free**, applies at once and is one Undo; no model is called. Panels keep their ids, words and order
+  and only move between pages: a scroll takes them as stacked segments of two to four, cut where scenes change; a paged
+  comic takes a scroll's panels by weight, inside what its kind holds and with the words fitting where they can; a new
+  reading direction turns the layouts over. The page shape and the pace follow the kind. When drawn pages would no longer
+  match, the first call only says so with the price of redrawing; going ahead keeps their pictures.
+- **Another length** (`COMIC_BOOK_LENGTH`: `off`, `admins`, `all`). Longer: empty pages go in after the page named (or the
+  last one) and the writer is asked for those alone, with every other page as fixed context; more than five are written in
+  order, each batch reading the one before. Shorter: pages that are not drawn are taken out (to Media → Deleted) and the
+  ones beside them are rewritten to carry their beats; it never goes below the drawn pages and says so. Nothing lands
+  unless the writer answers. The plan then waits for an OK with one price, for the pages still to draw.
+- A number past the limit is said: "Comics here go up to 40 pages, so I set 40."
+- `plan_pages` at another page count over drawn pages takes the same path instead of refusing.
+
 ### Draft it for me (the Director drafts the whole comic)
 
 The Director can plan a whole first draft: the look, the cast and every page, then one drawing estimate the creator
