@@ -132,7 +132,7 @@ enum PublishedComicError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .inactive: return "This comic link is no longer active."
+        case .inactive: return "This comic is no longer available."
         case .denied: return "The studio couldn’t open this comic. You can check access in the web reader."
         case .rateLimited: return "The studio is receiving a lot of requests. Try again in a minute."
         case .temporarilyUnavailable: return "The studio is taking a moment. Try again shortly."
@@ -155,6 +155,41 @@ struct PublishedComicClient {
 
     static func loadBook(_ link: PublishedComicLink) async throws -> PublishedBook {
         try PublishedBook(data: await fetch(link), for: link)
+    }
+
+    /// The comic as `loadBook` gives it, and what the answer means for a copy kept on this device.
+    static func answer(_ link: PublishedComicLink) async -> PublishedAnswer {
+        do {
+            let (data, http) = try await send(request(for: link))
+            return answer(data, response: http, for: link)
+        } catch {
+            return PublishedAnswer(failure: error)
+        }
+    }
+
+    static func answer(_ data: Data, response: HTTPURLResponse, for link: PublishedComicLink) -> PublishedAnswer {
+        let verdict = OfflineVerdict(status: response.statusCode, isJSON: response.mimeType == "application/json",
+                                     isSameAddress: response.url == link.endpoint, body: data)
+        return PublishedAnswer(data, verdict: verdict, for: link) { try validate(response, for: link) }
+    }
+
+    /// How large a published picture or recording is, when the storage says so.
+    static func size(of url: URL) async -> Int? {
+        guard PublicAsset.artwork.accepts(url) || PublicAsset.audio.accepts(url) else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.httpMethod = "HEAD"
+        request.httpShouldHandleCookies = false
+        guard let (_, response) = try? await URLSessionTransport.shared.send(request) else { return nil }
+        return size(in: response, at: url)
+    }
+
+    static func size(in response: HTTPURLResponse, at url: URL) -> Int? {
+        guard response.url == url, response.statusCode == 200,
+              response.value(forHTTPHeaderField: "Content-Encoding") == nil,
+              let length = response.value(forHTTPHeaderField: "Content-Length").flatMap({ Int($0) }), length > 0 else {
+            return nil
+        }
+        return length
     }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -439,6 +474,16 @@ struct PublishedBook: Sendable {
     private func image(for render: Snapshot.Render?) -> URL? {
         guard render?.withheld != "safety", let path = render?.asset?.path else { return nil }
         return artwork[path]
+    }
+
+    /// Every picture the book shows, the cover first and the pages in reading order.
+    var pictures: [URL] {
+        ([doc.cover?.render] + doc.pages.sorted { $0.n < $1.n }.map(\.render)).compactMap { image(for: $0) }
+    }
+
+    /// Every recorded line, in every edition.
+    var recordedLines: [URL] {
+        recordings.values.flatMap(\.values).sorted { $0.absoluteString < $1.absoluteString }
     }
 
     func initialPage(in pages: [PublishedBookPage]) -> Int {

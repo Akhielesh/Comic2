@@ -128,6 +128,11 @@ struct ReaderPages: View {
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
         .readToMeLifecycle(readToMe)
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
+        .task(id: ahead) {
+            // Pages turned quickly go first: only the place where the reader stays is prepared further.
+            guard !ahead.isEmpty, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            await content.keepAhead(ahead)
+        }
         .onChange(of: placeBesideLastPage, initial: true) { _, place in
             if place != nil { sawLastPage() }
         }
@@ -301,6 +306,13 @@ struct ReaderPages: View {
         return Preparation(decoded: urls(window.decoded), visible: Set(urls(visible)),
                            mayFetch: Set(urls(window.mayFetch)),
                            longestSide: max(size.width, size.height) * displayScale)
+    }
+
+    /// The next pages' files, which are kept on this device without being decoded, so reading goes on when the connection
+    /// goes away. Only where that costs nothing.
+    private var ahead: [URL] {
+        guard connection == .unmetered, !isLowPower, !visible.isEmpty else { return [] }
+        return pages[visible.upperBound...].prefix(4).compactMap { $0.isWithheld ? nil : $0.imageURL }
     }
 
     private func prepare(_ wanted: Preparation) {

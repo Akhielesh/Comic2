@@ -172,7 +172,8 @@ final class ReaderPageImages {
             data = try await load(url)
         } catch {
             try Task.checkCancellation()
-            guard !PageLoadProblem.isCancellation(error) else { throw error }
+            // Without any connection a second try is no use; `retryMissing` comes when it is back.
+            guard !PageLoadProblem.isCancellation(error), PageLoadProblem(error) != .offline else { throw error }
             // One quiet second try: a dropped connection is common and says nothing about the page.
             try await Task.sleep(for: .milliseconds(700))
             data = try await load(url)
@@ -207,6 +208,12 @@ final class ReaderConnection {
     /// Starts watching, once. The reader calls it when it appears.
     func start() {
         guard monitor == nil else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["COMIC_UI_TEST_NETWORK"] == "none" {
+            kind = .offline
+            return
+        }
+        #endif
         let monitor = NWPathMonitor()
         self.monitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in

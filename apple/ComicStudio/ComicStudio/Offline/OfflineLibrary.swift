@@ -1,0 +1,413 @@
+import Foundation
+import Network
+import Observation
+
+/// Whose copies a read or a download is for, and where they are.
+struct OfflineAccess: Sendable {
+    let store: OfflineStore
+    let owner: OfflineOwner
+    /// The device says that it has no network at all.
+    let isOffline: Bool
+}
+
+/// The comics kept on this device, as the screens see them: what is here, what is being downloaded and what the person
+/// has set. The files and the rules are `OfflineStore`'s; who they belong to follows `AccountSession`.
+@MainActor
+@Observable
+final class OfflineLibrary {
+    static let shared = OfflineLibrary()
+
+    /// A comic whose copy was removed because the server said that it is gone. A reader that has it open closes it.
+    struct Withdrawal: Equatable {
+        let id = UUID()
+        let slug: String
+    }
+
+    /// What the server says about keeping a comic, before the person decides.
+    enum Offer {
+        case ready(OfflineSnapshot, bytes: Int?)
+        case refused(OfflineWords.Notice)
+    }
+
+    private(set) var shelf = OfflineShelf()
+    private(set) var connection = OfflineConnection.free
+    private(set) var wifiOnly: Bool
+    private(set) var limit: OfflineLimit
+    private(set) var withdrawal: Withdrawal?
+    /// The files still to come, by comic. A comic is in here as long as its download runs.
+    private var pending: [String: Set<URL>] = [:]
+    /// The comics whose download stopped because the device is full.
+    private var outOfRoom: Set<String> = []
+
+    @ObservationIgnored let store: OfflineStore
+    @ObservationIgnored private let network = PublicationNetwork.current
+    @ObservationIgnored private var owner: OfflineOwner
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var fetcher: (any OfflineFetching)?
+    @ObservationIgnored private var attempts: [URL: Int] = [:]
+    @ObservationIgnored private let monitor = NWPathMonitor()
+
+    private static let wifiOnlyKey = "offline.wifiOnly"
+    private static let limitKey = "offline.limit"
+    private static let attemptLimit = 3
+
+    private init() {
+        let defaults = UserDefaults.standard
+        wifiOnly = defaults.object(forKey: Self.wifiOnlyKey) as? Bool ?? true
+        let limit = OfflineLimit(stored: defaults.integer(forKey: Self.limitKey))
+        self.limit = limit
+        owner = Self.currentOwner
+        store = OfflineStore(root: Self.root(), limit: limit.bytes, changed: { owner, shelf in
+            Task { @MainActor in OfflineLibrary.shared.show(shelf, of: owner) }
+        })
+    }
+
+    private static func root() -> URL? {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        #if DEBUG && targetEnvironment(simulator)
+        // A UI test starts with nothing kept. COMIC_UI_TEST_OFFLINE_COPIES `keep` goes on with what the launch before
+        // it, which had `fresh`, left in a folder of their own.
+        if DebugLaunchRoute.isUITestLaunch {
+            let folder = support?.appendingPathComponent("ComicStudio-Offline-UITest", isDirectory: true)
+            if ProcessInfo.processInfo.environment["COMIC_UI_TEST_OFFLINE_COPIES"] != "keep", let folder {
+                try? FileManager.default.removeItem(at: folder)
+            }
+            return folder
+        }
+        #endif
+        return support?.appendingPathComponent("ComicStudio-Offline", isDirectory: true)
+    }
+
+    // MARK: Whose copies
+
+    private static var currentOwner: OfflineOwner {
+        let session = AccountSession.shared
+        guard session.phase == .signedIn, let id = session.user?.id else { return .reader }
+        return .account(id)
+    }
+
+    /// Called at launch, so an account that ended while the app was closed leaves nothing behind. Calling it again
+    /// changes nothing.
+    func start() {
+        guard opening == nil else { return }
+        watchConnection()
+        watchAccount()
+        openShelf()
+    }
+
+    private func openShelf() {
+        let before = opening
+        let owner = owner
+        opening = Task {
+            await before?.value
+            await store.open(owner)
+        }
+        Task {
+            await opening?.value
+            await resumeDownloads(of: owner)
+        }
+    }
+
+    /// Everything that reads or keeps goes through here first.
+    func access() async -> OfflineAccess {
+        start()
+        var opened: Task<Void, Never>?
+        // Somebody may sign in or out meanwhile.
+        while opened != opening {
+            opened = opening
+            await opened?.value
+        }
+        return OfflineAccess(store: store, owner: owner, isOffline: connection == .none)
+    }
+
+    private func watchAccount() {
+        withObservationTracking {
+            _ = AccountSession.shared.phase
+            _ = AccountSession.shared.user
+        } onChange: {
+            Task { @MainActor in OfflineLibrary.shared.accountChanged() }
+        }
+    }
+
+    /// Signing out, deleting the account and signing in as somebody else all end here: the store deletes what the
+    /// account before had kept.
+    private func accountChanged() {
+        watchAccount()
+        let next = Self.currentOwner
+        guard next != owner else { return }
+        owner = next
+        shelf = OfflineShelf()
+        pending = [:]
+        attempts = [:]
+        outOfRoom = []
+        fetcher?.stop(nil)
+        openShelf()
+    }
+
+    private func show(_ shelf: OfflineShelf, of owner: OfflineOwner) {
+        guard owner == self.owner, shelf.revision > self.shelf.revision else { return }
+        self.shelf = shelf
+    }
+
+    private func watchConnection() {
+        #if DEBUG && targetEnvironment(simulator)
+        // A UI test's network is a script, whatever the simulator's own is.
+        if DebugLaunchRoute.isUITestLaunch {
+            if ProcessInfo.processInfo.environment["COMIC_UI_TEST_NETWORK"] == "none" { connection = .none }
+            return
+        }
+        #endif
+        monitor.pathUpdateHandler = { path in
+            let connection: OfflineConnection = path.status == .unsatisfied ? .none
+                : path.isExpensive ? .metered : .free
+            Task { @MainActor in OfflineLibrary.shared.connectionChanged(to: connection) }
+        }
+        monitor.start(queue: DispatchQueue(label: "ai.dreamstreamstudio.comicstudio.offline.connection"))
+    }
+
+    private func connectionChanged(to next: OfflineConnection) {
+        if connection != next { connection = next }
+    }
+
+    // MARK: What the screens show
+
+    private var permission: OfflinePermission { OfflinePermission(connection: connection, wifiOnly: wifiOnly) }
+
+    func state(of slug: String) -> OfflineState {
+        shelf.state(of: slug, download: pending[slug] == nil ? nil : permission)
+    }
+
+    /// The line beside a comic's control, where the control does not say it all.
+    func line(of slug: String) -> String? {
+        let state = state(of: slug)
+        if state == .unfinished, outOfRoom.contains(slug) {
+            return "There isn’t enough room on this \(OnDeviceWords.deviceName)."
+        }
+        return OfflineWords.state(state, bytes: shelf[slug]?.bytes ?? 0)
+    }
+
+    /// "3 comics, 120 MB", for the Account sheet.
+    var summary: String? { OfflineWords.summary(shelf) }
+
+    /// What signing out takes along, for the question before it.
+    var signOutNote: String? { OfflineWords.signOutNote(shelf, device: OnDeviceWords.deviceName) }
+
+    // MARK: What an answer means for a copy
+
+    /// Carries out what the server's answer means for the copy. True when it was removed because the comic is gone.
+    func settle(_ answer: PublishedAnswer, for slug: String, _ access: OfflineAccess) async -> Bool {
+        switch answer.verdict {
+        case .listed:
+            if let copy = answer.copy { await access.store.offer(copy, for: access.owner) }
+            return false
+        case .unlisted:
+            // It still opens from its link, but the Library does not have it any more.
+            await removeCopy(of: slug, access)
+            return false
+        case .gone:
+            guard await removeCopy(of: slug, access) else { return false }
+            LibraryStore.shared.forgetPlace(in: slug)
+            withdrawal = Withdrawal(slug: slug)
+            return true
+        case .unknown:
+            return false
+        }
+    }
+
+    /// True when there was a copy.
+    @discardableResult
+    private func removeCopy(of slug: String, _ access: OfflineAccess) async -> Bool {
+        if access.owner == owner { endDownload(of: slug) }
+        return await access.store.remove(slug, for: access.owner)
+    }
+
+    // MARK: Keep offline
+
+    /// Asks the server for the comic and for the size of what is still missing. Nothing is downloaded yet.
+    func offer(_ slug: String) async -> Offer {
+        let access = await access()
+        switch permission {
+        case .needsConnection: return .refused(.needsConnection)
+        case .needsWiFi: return .refused(.needsWiFi)
+        case .allowed: break
+        }
+        guard let address = DreamStreamHosts.publicComicLink(slug),
+              let link = PublishedComicLink(address.absoluteString) else { return .refused(.notInLibrary) }
+        let answer = await network.answer(link)
+        _ = await settle(answer, for: slug, access)
+        guard let copy = answer.copy else {
+            switch answer.verdict {
+            case .gone: return .refused(.gone)
+            case .unlisted: return .refused(.notInLibrary)
+            case .listed, .unknown: return .refused(connection == .none ? .needsConnection : .noAnswer)
+            }
+        }
+        let missing = await access.store.missing(from: copy.files, for: access.owner)
+        return .ready(copy, bytes: await size(of: missing))
+    }
+
+    /// The size of all of `urls`, or nil when the server did not give every one of them in time.
+    private func size(of urls: [URL]) async -> Int? {
+        guard !urls.isEmpty else { return 0 }
+        let network = network
+        let measuring = Task { () -> Int? in
+            await withTaskGroup(of: Int?.self) { group -> Int? in
+                var rest = urls[...]
+                for url in rest.prefix(8) { group.addTask { await network.size(url) } }
+                rest = rest.dropFirst(8)
+                var total = 0
+                while let size = await group.next() {
+                    guard let size else {
+                        group.cancelAll()
+                        return nil
+                    }
+                    total += size
+                    if let url = rest.popFirst() { group.addTask { await network.size(url) } }
+                }
+                return total
+            }
+        }
+        let size = await FirstAnswer<Int??>.value(of: measuring, within: 6)
+        measuring.cancel()
+        return size ?? nil
+    }
+
+    /// The person's yes. What is missing starts to download, and goes on when they leave the screen or the app.
+    func keep(_ snapshot: OfflineSnapshot) async -> OfflineWords.Notice? {
+        let access = await access()
+        guard let missing = await access.store.ask(snapshot, for: access.owner) else { return .noRoom }
+        outOfRoom.remove(snapshot.slug)
+        if !missing.isEmpty { download(missing, of: snapshot.slug) }
+        return nil
+    }
+
+    /// Stops the download. The pages the person has read stay, like those of any comic they read.
+    func stop(_ slug: String) async {
+        endDownload(of: slug)
+        await store.stopAsking(slug, for: owner)
+    }
+
+    func remove(_ slug: String) async {
+        endDownload(of: slug)
+        await store.remove(slug, for: owner)
+    }
+
+    func removeAll() async {
+        pending = [:]
+        attempts = [:]
+        outOfRoom = []
+        fetcher?.stop(nil)
+        await store.removeAll(for: owner)
+    }
+
+    // MARK: Settings
+
+    func setWiFiOnly(_ isOn: Bool) {
+        guard isOn != wifiOnly else { return }
+        wifiOnly = isOn
+        UserDefaults.standard.set(isOn, forKey: Self.wifiOnlyKey)
+        // What is running goes on as the switch now says.
+        for (slug, urls) in pending {
+            fetcher?.stop(slug)
+            download(Array(urls), of: slug)
+        }
+    }
+
+    func setLimit(_ next: OfflineLimit) {
+        guard next != limit else { return }
+        limit = next
+        UserDefaults.standard.set(next.rawValue, forKey: Self.limitKey)
+        Task { await store.setLimit(next.bytes) }
+    }
+
+    // MARK: Downloads
+
+    private func download(_ urls: [URL], of slug: String) {
+        guard let folder = owner.folder, let fetcher = readyFetcher() else { return }
+        pending[slug, default: []].formUnion(urls)
+        fetcher.begin(urls, for: OfflineTicket(owner: folder, slug: slug), allowsMetered: !wifiOnly)
+    }
+
+    private func endDownload(of slug: String) {
+        outOfRoom.remove(slug)
+        guard let urls = pending.removeValue(forKey: slug) else { return }
+        for url in urls { attempts[url] = nil }
+        fetcher?.stop(slug)
+    }
+
+    private func readyFetcher() -> (any OfflineFetching)? {
+        if let fetcher { return fetcher }
+        guard let arriving = store.arriving else { return nil }
+        let report: OfflineReport = { ticket, url, outcome in
+            Task { @MainActor in await OfflineLibrary.shared.fetched(url, for: ticket, outcome) }
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch {
+            let scripted = ScriptedDownloads(network: network, arriving: arriving, report: report)
+            fetcher = scripted
+            return scripted
+        }
+        #endif
+        let downloads = OfflineDownloads(arriving: arriving, report: report)
+        fetcher = downloads
+        return downloads
+    }
+
+    /// A download that went on while the app was closed is shown again. Without one nothing starts by itself.
+    private func resumeDownloads(of owner: OfflineOwner) async {
+        guard let folder = owner.folder, let shelf = await store.shelf(for: owner),
+              shelf.asked.contains(where: { !$0.isWhole }), let fetcher = readyFetcher() else { return }
+        for (ticket, url) in await fetcher.running() where ticket.owner == folder {
+            let missing = await store.missing(of: ticket.slug, for: owner)
+            if self.owner == owner, missing.contains(url) { pending[ticket.slug, default: []].insert(url) }
+        }
+    }
+
+    private func fetched(_ url: URL, for ticket: OfflineTicket, _ outcome: OfflineOutcome) async {
+        let owner = owner
+        guard ticket.owner == owner.folder else {
+            if case .arrived(let file) = outcome { try? FileManager.default.removeItem(at: file) }
+            return
+        }
+        switch outcome {
+        case .arrived(let file):
+            switch await store.bring(file, at: url, of: ticket.slug, for: owner) {
+            case .kept, .dropped: finish(url, of: ticket.slug)
+            case .unusable: tryAgain(url, of: ticket.slug)
+            case .noRoom: stopForRoom(ticket.slug)
+            }
+        case .failed:
+            tryAgain(url, of: ticket.slug)
+        case .noRoom:
+            stopForRoom(ticket.slug)
+        }
+    }
+
+    /// Nothing more comes for `url`. With the last one the download is over: the comic is kept, or it stays unfinished
+    /// until the person asks again.
+    private func finish(_ url: URL, of slug: String) {
+        attempts[url] = nil
+        guard pending[slug]?.remove(url) != nil, pending[slug]?.isEmpty == true else { return }
+        pending[slug] = nil
+    }
+
+    private func tryAgain(_ url: URL, of slug: String) {
+        guard pending[slug]?.contains(url) == true else { return }
+        let attempt = attempts[url, default: 0] + 1
+        guard attempt < Self.attemptLimit else {
+            finish(url, of: slug)
+            return
+        }
+        attempts[url] = attempt
+        Task {
+            try? await Task.sleep(for: .seconds(2 * attempt))
+            if pending[slug]?.contains(url) == true { download([url], of: slug) }
+        }
+    }
+
+    private func stopForRoom(_ slug: String) {
+        guard pending[slug] != nil else { return }
+        endDownload(of: slug)
+        outOfRoom.insert(slug)
+    }
+}

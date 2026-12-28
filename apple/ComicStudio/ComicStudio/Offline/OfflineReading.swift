@@ -1,0 +1,73 @@
+import Foundation
+
+/// Reads a published comic with what this device keeps of it. Online the server is asked every time, and its answer
+/// decides whether the copy stays (`OfflineVerdict`); without an answer the copy is read. A page comes from the copy
+/// when it is there, and what the reader downloads is kept.
+struct OfflineReading: Sendable {
+    let network: PublicationNetwork
+
+    /// With a copy at hand the server gets this long before the copy opens. Its answer still counts when it comes later.
+    private static let patience: Double = 4
+
+    /// An answer whose meaning for the copy has been carried out.
+    private struct Settled: Sendable {
+        let book: Result<PublishedBook, any Error>
+        let keepsCopy: Bool
+    }
+
+    func book(_ link: PublishedComicLink) async throws -> PublishedBook {
+        let access = await OfflineLibrary.shared.access()
+        let kept = await keptBook(link, access)
+        if let kept, access.isOffline { return kept }
+        let check = Task { await ask(link, access) }
+        guard let kept else { return try await check.value.book.get() }
+        guard let settled = await FirstAnswer<Settled?>.value(of: check, within: Self.patience) else { return kept }
+        if settled.keepsCopy, case .failure = settled.book { return kept }
+        return try settled.book.get()
+    }
+
+    /// Goes on when nobody waits for the answer any more, so a comic that was withdrawn is still removed.
+    private func ask(_ link: PublishedComicLink, _ access: OfflineAccess) async -> Settled {
+        let answer = await network.answer(link)
+        let removed = await OfflineLibrary.shared.settle(answer, for: link.slug, access)
+        return Settled(book: removed ? .failure(PublishedComicError.inactive) : answer.book,
+                       keepsCopy: answer.verdict.keepsCopy)
+    }
+
+    private func keptBook(_ link: PublishedComicLink, _ access: OfflineAccess) async -> PublishedBook? {
+        guard !link.isEmbed, let data = await access.store.publication(of: link.slug, for: access.owner) else {
+            return nil
+        }
+        return try? PublishedBook(data: data, for: link)
+    }
+
+    func artwork(_ url: URL) async throws -> Data {
+        let access = await OfflineLibrary.shared.access()
+        if let kept = await access.store.data(at: url, isReading: true, for: access.owner) { return kept }
+        let data = try await network.artwork(url)
+        // The reader gets its page now; it does not wait for the copy to be written.
+        Task(priority: .utility) { await access.store.keep(data, at: url, for: access.owner) }
+        return data
+    }
+
+    /// Recordings are kept with a comic the person asked for, not by listening.
+    func audio(_ url: URL) async throws -> Data {
+        let access = await OfflineLibrary.shared.access()
+        if let kept = await access.store.data(at: url, isReading: true, for: access.owner) { return kept }
+        return try await network.audio(url)
+    }
+
+    func keepAhead(_ urls: [URL]) async {
+        let access = await OfflineLibrary.shared.access()
+        for url in await access.store.wanted(from: urls, for: access.owner) {
+            guard !Task.isCancelled, let data = try? await network.artwork(url) else { return }
+            await access.store.keep(data, at: url, for: access.owner)
+        }
+    }
+
+    /// A kept comic's cover, for the Library.
+    static func keptPicture(at url: URL) async -> Data? {
+        let access = await OfflineLibrary.shared.access()
+        return await access.store.data(at: url, isReading: false, for: access.owner)
+    }
+}
