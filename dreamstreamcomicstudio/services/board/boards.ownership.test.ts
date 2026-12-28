@@ -139,18 +139,18 @@ describe('boards as documents', () => {
     expect(findDashboardByKey('trip-lisbon')!.id).toBe('r1');
   });
 
-  it('merges two edits: the later one wins, tiles added on the other side stay, removed ones stay removed', () => {
-    const base = { rev: 3, updatedAt: '2026-12-01T00:00:00.000Z' };
+  it('merges two edits: the later one wins, tiles added on either side stay, removed ones stay removed', () => {
+    const base = { items: ['t0', 't1'] };
     const old = { id: 't0', tool: 'get_stock', args: { symbol: 'OLD' }, density: 'detailed', addedAt: '2026-10-01T00:00:00.000Z' };
     const fresh = { id: 't9', tool: 'get_stock', args: { symbol: 'NEW' }, density: 'detailed', addedAt: '2026-12-01T10:00:00.000Z' };
-    const local = doc({ board: { name: 'Local', tiles: [old, fresh], editedAt: '2026-12-01T10:00:00.000Z', rev: 5 } });
+    const local = doc({ board: { name: 'Local', tiles: [{ id: 't1', ...news }, old, fresh], editedAt: '2026-12-01T10:00:00.000Z', rev: 5 } });
     const remote = doc({ board: { name: 'Remote', tiles: [{ id: 't1', ...news }] } });
     const { keep, also } = boardSpaceStore.merge(local, remote, base);
     const board = (keep.data as { board: { name: string; tiles: { id: string }[]; rev: number } }).board;
     expect(board).toMatchObject({ name: 'Remote', rev: 6 });
     expect(board.tiles.map((t) => t.id)).toEqual(['t1', 't9']);
     expect(also).toBeUndefined();
-    // Nothing known about when they last agreed: lose nothing.
+    // Nothing known about what they last agreed on: lose nothing.
     expect(((boardSpaceStore.merge(local, remote).keep.data as { board: { tiles: unknown[] } }).board.tiles)).toHaveLength(3);
   });
 });

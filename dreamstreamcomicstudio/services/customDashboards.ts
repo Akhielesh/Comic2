@@ -667,20 +667,26 @@ export const boardSpaceStore: SpaceStore = {
     announceChange([doc.id, ...(twin ? [twin.id] : [])]);
   },
 
+  items: (doc) => boardIn(doc)?.tiles.map((t) => t.id) ?? [],
+
+  // The later edit decides the layout. Tiles added on either device since the two last agreed are kept; a tile that was
+  // there then and is missing on one side now was taken off on purpose, and stays off.
   merge: (local, remote, base) => {
     const [mine, theirs] = [boardIn(local), boardIn(remote)];
     if (!mine || !theirs) return { keep: mine ? local : remote };
     const localWins = changedAt(mine) >= changedAt(theirs);
     const [first, second] = localWins ? [mine, theirs] : [theirs, mine];
-    const have = new Set(first.tiles.map(tileIdentity));
-    const ids = new Set(first.tiles.map((t) => t.id));
-    const missing = second.tiles.filter((t) => !ids.has(t.id) && (t.tool === PINNED_TILE || !have.has(tileIdentity(t))));
-    // A tile added on the other device since they last agreed is new; one that was there before was taken off on purpose.
-    const added = base ? missing.filter((t) => (t.addedAt ?? '') > base.updatedAt) : missing;
-    const tiles = [...first.tiles, ...added.map((t) => ({ ...t, sectionId: first.sections?.some((x) => x.id === t.sectionId) ? t.sectionId : undefined }))].slice(0, BOARD_LIMITS.tiles);
-    const board: CustomDashboard = { ...first, tiles, rev: Math.max(mine.rev ?? 0, theirs.rev ?? 0) + 1 };
+    const shared = new Set(base?.items ?? []);
+    const theirsNow = new Set(second.tiles.map((t) => t.id));
+    const kept = first.tiles.filter((t) => theirsNow.has(t.id) || !shared.has(t.id));
+    const same = new Set(kept.map(tileIdentity));
+    const known = new Set([...first.tiles.map((t) => t.id), ...shared]);
+    const added = second.tiles.filter((t) => !known.has(t.id) && (t.tool === PINNED_TILE || !same.has(tileIdentity(t))));
+    const sections = new Set((first.sections ?? []).map((x) => x.id));
+    const joined = added.map(({ sectionId, ...t }): DashboardTile => (sectionId && sections.has(sectionId) ? { ...t, sectionId } : t));
     const winner = localWins ? local : remote;
-    return { keep: { ...winner, rev: board.rev!, data: { ...(winner.data as BoardDocData), board } } };
+    const board = { ...first, tiles: [...kept, ...joined].slice(0, BOARD_LIMITS.tiles), rev: Math.max(mine.rev ?? 0, theirs.rev ?? 0) + 1 };
+    return { keep: { ...winner, rev: board.rev, data: { ...(winner.data as BoardDocData), board } } };
   },
 
   subscribe: (onChange) => {

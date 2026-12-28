@@ -232,8 +232,8 @@ export const del = async <TRes>(path: string, options?: { signal?: AbortSignal; 
 };
 
 /** PUT with a JSON body. Throws ApiError on non-OK. */
-export const put = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal }): Promise<TRes> => {
-  const headers = await buildRequestHeaders(path);
+export const put = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal; expectedAccountId?: string }): Promise<TRes> => {
+  const headers = await buildRequestHeaders(path, options);
   const res = await safeFetch(buildApiUrl(path), { method: 'PUT', headers, body: JSON.stringify(body), signal: options?.signal });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;

@@ -1,7 +1,7 @@
 // Whose boards this tab shows. The same rule as chats: the session of the tab, else the account that owns this device's data.
 // A row with no tag, from before ownership, belongs to the account recorded for untagged data (services/localOwner.ts).
-// Made while signed out, a row is tagged 'device': it is nobody's yet, stays visible here, and becomes an account's when
-// that person changes it or says to keep it.
+// Made while signed out, a row is tagged 'device': it is nobody's yet and stays visible here. On a shared computer whoever
+// signs in next may not be the person who made it, so it only goes into an account when that person says to keep it.
 import { getLocalOwner, getUnownedDataOwner } from '../localOwner';
 
 export const DEVICE_OWNER = 'device';
