@@ -1,0 +1,170 @@
+import Foundation
+
+/// One row of covers on the Library.
+public struct LibraryShelf: Equatable, Identifiable, Sendable {
+    public enum Kind: Codable, Hashable, Sendable {
+        case continueReading, originals, new, kidsFriendly, community
+        /// A series or a collection, by its slug.
+        case series(String)
+        /// Comics in one art style.
+        case style(String)
+    }
+
+    public struct Item: Equatable, Identifiable, Sendable {
+        public let comic: LibraryComic
+        /// "Page 4 of 12" on Continue reading, "Issue 2" on a series.
+        public let caption: String?
+        /// How far the person has read, from 0 to 1.
+        public let progress: Double?
+
+        public var id: String { comic.id }
+
+        public init(comic: LibraryComic, caption: String? = nil, progress: Double? = nil) {
+            self.comic = comic
+            self.caption = caption
+            self.progress = progress
+        }
+    }
+
+    public let kind: Kind
+    public let title: String
+    public let items: [Item]
+
+    public var id: Kind { kind }
+
+    public init(kind: Kind, title: String, items: [Item]) {
+        self.kind = kind
+        self.title = title
+        self.items = items
+    }
+
+    /// New comics continues in Community comics below it, and Community comics is already all of them.
+    public var offersSeeAll: Bool {
+        kind != .new && kind != .community && items.count > 3
+    }
+}
+
+/// Which shelves the Library shows, in order: Continue reading, Studio Originals, New comics, Kids-friendly, each
+/// series, each art style with enough comics, then every other community comic. A shelf that would be empty, or would
+/// only repeat the one above it, is not made.
+public enum LibraryShelves {
+    static let newCount = 10
+    static let kidsMinimum = 4
+    static let styleMinimum = 3
+    static let styleLimit = 4
+    static let seriesMinimum = 2
+    static let seriesLimit = 6
+    static let relatedLimit = 10
+
+    /// The comic the Library opens with: the first Studio Original, or else the newest comic that has a cover.
+    public static func featured(in catalog: LibraryCatalog, filter: LibraryFilter) -> LibraryComic? {
+        catalog.originals.first(where: filter.includes)
+            ?? catalog.members.first { filter.includes($0) && $0.cover != nil }
+    }
+
+    public static func home(_ catalog: LibraryCatalog, reading: ReadingLog, filter: LibraryFilter,
+                            now: Date) -> [LibraryShelf] {
+        let featured = featured(in: catalog, filter: filter)?.id
+        var shelves: [LibraryShelf] = []
+        func add(_ shelf: LibraryShelf?, atLeast minimum: Int = 1) {
+            if let shelf, shelf.items.count >= minimum { shelves.append(shelf) }
+        }
+
+        add(shelf(.continueReading, in: catalog, reading: reading, filter: filter, now: now))
+        if let originals = shelf(.originals, in: catalog, reading: reading, filter: filter, now: now) {
+            add(LibraryShelf(kind: .originals, title: originals.title,
+                             items: originals.items.filter { $0.id != featured }))
+        }
+        let members = catalog.members.filter { filter.includes($0) && $0.id != featured }
+        add(LibraryShelf(kind: .new, title: "New comics", items: members.prefix(newCount).map { .init(comic: $0) }))
+        let kids = members.filter(\.isKidsFriendly)
+        // While the filter is on, every shelf is this one.
+        if filter == .all, kids.count >= kidsMinimum, kids.count < members.count {
+            add(LibraryShelf(kind: .kidsFriendly, title: LibraryFilter.kidsFriendly.title,
+                             items: kids.map { .init(comic: $0) }))
+        }
+        for series in catalog.series.prefix(seriesLimit) {
+            add(shelf(.series(series.id), in: catalog, reading: reading, filter: filter, now: now),
+                atLeast: seriesMinimum)
+        }
+        for style in styles(in: members).prefix(styleLimit) where style.comics.count < members.count {
+            add(LibraryShelf(kind: .style(style.name), title: style.name,
+                             items: style.comics.map { .init(comic: $0) }), atLeast: styleMinimum)
+        }
+        add(LibraryShelf(kind: .community, title: "Community comics",
+                         items: members.dropFirst(newCount).map { .init(comic: $0) }))
+        return shelves
+    }
+
+    /// Everything on one shelf, for See all. Nil when the catalog no longer has it.
+    public static func shelf(_ kind: LibraryShelf.Kind, in catalog: LibraryCatalog, reading: ReadingLog,
+                             filter: LibraryFilter, now: Date) -> LibraryShelf? {
+        let title: String
+        let items: [LibraryShelf.Item]
+        switch kind {
+        case .continueReading:
+            title = "Continue reading"
+            items = reading.unfinished(in: catalog, now: now).map {
+                .init(comic: $0.comic, caption: $0.progress, progress: $0.fraction)
+            }
+        case .originals:
+            title = "Studio Originals"
+            items = catalog.originals.map { .init(comic: $0) }
+        case .new, .community:
+            title = kind == .new ? "New comics" : "Community comics"
+            items = catalog.members.map { .init(comic: $0) }
+        case .kidsFriendly:
+            title = LibraryFilter.kidsFriendly.title
+            items = catalog.members.filter(\.isKidsFriendly).map { .init(comic: $0) }
+        case .series(let id):
+            guard let series = catalog.series.first(where: { $0.id == id }) else { return nil }
+            title = series.title
+            items = series.issues.compactMap { issue in
+                guard let comic = catalog.comic(issue.comic) else { return nil }
+                return .init(comic: comic, caption: series.isCollection ? nil : "Issue \(issue.number)")
+            }
+        case .style(let name):
+            title = name
+            items = (styles(in: catalog.comics).first { LibrarySearch.fold($0.name) == LibrarySearch.fold(name) }?
+                .comics ?? []).map { .init(comic: $0) }
+        }
+        let shown = items.filter { filter.includes($0.comic) }
+        return shown.isEmpty ? nil : LibraryShelf(kind: kind, title: title, items: shown)
+    }
+
+    public struct Style: Equatable, Identifiable, Sendable {
+        public let name: String
+        public let comics: [LibraryComic]
+        public var id: String { name }
+    }
+
+    /// The art styles in the catalog, the one with the most comics first. Two spellings that differ only in case or
+    /// accents are one style, under the first spelling.
+    public static func styles(in comics: [LibraryComic]) -> [Style] {
+        var order: [String] = []
+        var groups: [String: (name: String, comics: [LibraryComic])] = [:]
+        for comic in comics {
+            guard let name = comic.style, !name.isEmpty else { continue }
+            let key = LibrarySearch.fold(name)
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: (name, [])].comics.append(comic)
+        }
+        return order.enumerated()
+            .compactMap { index, key in groups[key].map { (index, Style(name: $0.name, comics: $0.comics)) } }
+            .sorted { ($1.1.comics.count, $0.0) < ($0.1.comics.count, $1.0) }
+            .map(\.1)
+    }
+
+    /// "More like this" on a comic's page: its series, then its style, then the other Originals or community comics.
+    public static func related(to comic: LibraryComic, in catalog: LibraryCatalog) -> LibraryShelf? {
+        let series = catalog.series.filter { $0.issues.contains { $0.comic == comic.id } }
+            .flatMap(\.issues).compactMap { catalog.comic($0.comic) }
+        let style = comic.style.map(LibrarySearch.fold)
+        let sameStyle = catalog.comics.filter { $0.style.map(LibrarySearch.fold) == style && style != nil }
+        let sameKind = comic.isOriginal ? catalog.originals : catalog.members
+        let found = LibraryCatalog.unique(series + sameStyle + sameKind).filter { $0.id != comic.id }
+        guard !found.isEmpty else { return nil }
+        return LibraryShelf(kind: comic.isOriginal ? .originals : .community, title: "More like this",
+                            items: found.prefix(relatedLimit).map { .init(comic: $0) })
+    }
+}

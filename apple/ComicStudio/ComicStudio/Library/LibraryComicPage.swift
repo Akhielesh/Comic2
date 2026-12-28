@@ -1,0 +1,238 @@
+import SwiftUI
+
+/// A comic before it is read: its cover, what it is about, its pages, rating and languages, and Read. It draws at once
+/// from the card the Library has; the languages come from the published comic itself.
+struct LibraryComicPage: View {
+    let id: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(LibraryScreen.self) private var screen
+    @Environment(\.openLibraryComic) private var open
+    @State private var problem: PublishedComicError?
+    @State private var attempt = 0
+
+    private var store: LibraryStore { .shared }
+    private var place: String { "page/" + id }
+    private var details: ComicDetails? { store.details[id] }
+
+    /// The Library's card, or, for a page brought back after its comic left the kept copy, the published comic's own.
+    private var comic: LibraryComic? {
+        if let known = store.comic(id) { return known }
+        guard let details, let link = DreamStreamHosts.publicComicLink(id) else { return nil }
+        let comic = LibraryComic(id: id, link: link, title: details.title, summary: details.summary,
+                                 rating: details.rating ?? "", pages: details.pages,
+                                 readsRightToLeft: details.readsRightToLeft)
+        return comic.isListable ? comic : nil
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let metrics = LibraryMetrics(width: geometry.size.width)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    if let comic {
+                        about(comic, metrics)
+                            .padding(.horizontal, metrics.margin)
+                        if let related = LibraryShelves.related(to: comic, in: store.catalog) {
+                            LibraryShelfRow(shelf: LibraryShelf(kind: .new, title: related.title, items: related.items),
+                                            metrics: metrics, place: "related/" + id)
+                        }
+                    } else if let problem {
+                        unavailable(problem)
+                            .padding(.horizontal, metrics.margin)
+                    } else {
+                        ProgressView("Opening the comic…")
+                            .frame(maxWidth: .infinity, minHeight: 240)
+                    }
+                }
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .background(DSColor.paper.ignoresSafeArea())
+        .tint(DSColor.ink)
+        .navigationTitle(comic?.title ?? "Comic")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            // The page's own heading is the title; the bar's would repeat it.
+            ToolbarItem(placement: .principal) {
+                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+            }
+        }
+        .task(id: attempt) { await loadDetails() }
+    }
+
+    private func loadDetails() async {
+        guard details == nil, let address = DreamStreamHosts.publicComicLink(id),
+              let link = PublishedComicLink(address.absoluteString) else { return }
+        do {
+            let loaded = try await ComicDetails.load(link)
+            store.keep(loaded, for: id)
+            problem = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            problem = error as? PublishedComicError ?? .temporarilyUnavailable
+        }
+    }
+
+    // MARK: The page
+
+    private func about(_ comic: LibraryComic, _ metrics: LibraryMetrics) -> some View {
+        let isLandscape = comic.isOriginal && comic.isLandscape
+        let sideBySide = metrics.isWide && !typeSize.isAccessibilitySize
+        let coverWidth = sideBySide
+            ? metrics.contentWidth * (isLandscape ? 0.46 : 0.34)
+            : min(metrics.contentWidth, isLandscape ? metrics.contentWidth : 236)
+        let layout = sideBySide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 36))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
+        return layout {
+            LibraryCoverArt(comic: comic, longEdge: isLandscape ? coverWidth : coverWidth * 1.5,
+                            alignment: sideBySide ? .topLeading : .bottom)
+                .frame(width: coverWidth, height: isLandscape ? coverWidth * 2 / 3 : coverWidth * 1.5)
+                .libraryZoomSource(comic, place: place)
+                .frame(maxWidth: sideBySide ? nil : .infinity)
+            VStack(alignment: .leading, spacing: 20) {
+                heading(comic)
+                if problem == .inactive {
+                    Text("This comic link is no longer active.")
+                        .font(.headline)
+                        .foregroundStyle(DSColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    actions(comic)
+                }
+                if !comic.summary.isEmpty {
+                    Text(comic.summary)
+                        .font(.body)
+                        .foregroundStyle(DSColor.ink)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                facts(comic)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func heading(_ comic: LibraryComic) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(comic.title)
+                .font(.system(.largeTitle, design: .serif, weight: .bold))
+                .foregroundStyle(DSColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("comic.title")
+            Text(comic.creator.map { "By " + $0 } ?? "Made in Comic Studio")
+                .font(.subheadline)
+                .foregroundStyle(DSColor.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func actions(_ comic: LibraryComic) -> some View {
+        let savedPage = store.reading.unfinishedPage(of: comic)
+        let readTitle = savedPage == nil ? "Read" : "Continue from page \(savedPage ?? 1)"
+        return VStack(alignment: .leading, spacing: 10) {
+            Button { screen.read(comic, from: place, open: open) } label: {
+                LibraryPrimaryLabel(title: readTitle, systemImage: "book")
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the reader.")
+            .accessibilityInputLabels(["Read", "Continue"])
+            .accessibilityIdentifier("comic.read")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
+                VStack(alignment: .leading, spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func secondaryActions(_ comic: LibraryComic, savedPage: Int?) -> some View {
+        if savedPage != nil {
+            Button { screen.read(comic, from: place, startingOver: true, open: open) } label: {
+                LibrarySecondaryLabel(title: "Start over", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the comic at its cover.")
+        }
+        ShareLink(item: comic.link, preview: SharePreview(comic.title)) {
+            LibrarySecondaryLabel(title: "Share", systemImage: "square.and.arrow.up")
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("comic.share")
+        Button { screen.copyLink(to: comic) } label: {
+            LibrarySecondaryLabel(title: "Copy link", systemImage: "link")
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Facts
+
+    private struct Fact: Identifiable {
+        let name: String
+        let value: String
+        var id: String { name }
+    }
+
+    private func facts(for comic: LibraryComic) -> [Fact] {
+        var facts: [Fact] = []
+        if let pages = comic.pages ?? details?.pages, pages > 0 {
+            facts.append(Fact(name: "Length", value: LibraryComic.pageCount(pages)))
+        }
+        facts.append(Fact(name: "Rating", value: "Rated " + comic.rating))
+        if let style = comic.style { facts.append(Fact(name: "Style", value: style)) }
+        if let languages = details?.languages, !languages.isEmpty {
+            facts.append(Fact(name: languages.count == 1 ? "Language" : "Languages",
+                              value: languages.joined(separator: ", ")))
+        }
+        if comic.readsRightToLeft || details?.readsRightToLeft == true {
+            facts.append(Fact(name: "Reading", value: "Reads right to left"))
+        }
+        if details?.readsAloud == true {
+            facts.append(Fact(name: "Read to me", value: "In the reader, on every page with words"))
+        }
+        return facts
+    }
+
+    private func facts(_ comic: LibraryComic) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(facts(for: comic)) { fact in
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
+                Divider().overlay(DSColor.controlEdge.opacity(0.5))
+                layout {
+                    Text(fact.name)
+                        .foregroundStyle(DSColor.muted)
+                        .frame(minWidth: 96, alignment: .leading)
+                    Text(fact.value)
+                        .foregroundStyle(DSColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.subheadline)
+                .padding(.vertical, 10)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func unavailable(_ problem: PublishedComicError) -> some View {
+        ContentUnavailableView {
+            Label(problem == .inactive ? "This comic link is no longer active." : "This comic couldn’t load.",
+                  systemImage: "book.closed")
+        } actions: {
+            if problem != .inactive {
+                Button {
+                    self.problem = nil
+                    attempt += 1
+                } label: {
+                    LibrarySecondaryLabel(title: "Try again", systemImage: nil)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}

@@ -1,0 +1,170 @@
+import SwiftUI
+
+/// The Library, the app's first screen: the published comics on shelves, drawn at once from the copy kept on the
+/// device and brought up to date behind it (EXPERIENCE § 2.3 and 4.6.1). It is the root of the shell's Library stack,
+/// which owns the navigation stack and keeps its path; `Kit/Library` decides what is on the shelves.
+@MainActor
+struct DreamStreamLibrary: View {
+    let onOpen: (URL) -> Void
+    let onPaste: () -> Void
+    let onCreate: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(PresentationStack.self) private var presentations
+    @SceneStorage("library.filter") private var filter: LibraryFilter = .all
+    @State private var screen = LibraryScreen()
+
+    private static let top = "library.top"
+    private var store: LibraryStore { .shared }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let metrics = LibraryMetrics(width: geometry.size.width)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 32) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            LibraryMasthead(filter: $filter, onPaste: onPaste, onCreate: onCreate)
+                            if store.showsKeptCopyOffline { LibraryOfflineLine() }
+                        }
+                        .padding(.horizontal, metrics.margin)
+                        .id(Self.top)
+                        catalog(metrics)
+                    }
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .refreshable { await refresh() }
+                // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
+                .onChange(of: scrollToTopRequests) { _, _ in
+                    withAnimation(reduceMotion ? nil : .default) {
+                        proxy.scrollTo(Self.top, anchor: .top)
+                    }
+                }
+            }
+        }
+        .background(DSColor.paper.ignoresSafeArea())
+        .tint(DSColor.ink)
+        .navigationTitle("Library")
+        .toolbar(.hidden, for: .navigationBar)
+        .libraryScreens(screen, open: onOpen)
+        .onAppear(perform: comeBack)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { comeBack() }
+        }
+        .onChange(of: presentations.showsLayers) { _, showsLayers in
+            // The reader has closed: Continue reading shows where it stopped.
+            if !showsLayers { store.noteReading() }
+        }
+    }
+
+    private func comeBack() {
+        store.noteReading()
+        store.refreshIfNeeded()
+    }
+
+    private func refresh() async {
+        CoverImageLoader.shared.forgetMissing()
+        await store.refresh()
+    }
+
+    // MARK: The shelves
+
+    @ViewBuilder
+    private func catalog(_ metrics: LibraryMetrics) -> some View {
+        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, filter: filter, now: Date())
+        let featured = LibraryShelves.featured(in: store.catalog, filter: filter)
+        if let featured {
+            LibraryHero(comic: featured, metrics: metrics)
+                .padding(.horizontal, metrics.margin)
+        }
+        ForEach(shelves.filter { $0.kind.isAboveOriginalsTrouble }) { shelf in row(shelf, metrics) }
+        if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
+            LibraryTroubleNote(message: trouble == .offline ? offlineMessage : "Studio Originals couldn’t load.",
+                               retry: refresh)
+                .padding(.horizontal, metrics.margin)
+        }
+        ForEach(shelves.filter { !$0.kind.isAboveOriginalsTrouble }) { shelf in row(shelf, metrics) }
+        if store.catalog.members.isEmpty && !store.hasAnswered {
+            LibrarySkeleton(metrics: metrics)
+        } else if featured == nil && shelves.isEmpty && store.originalsTrouble == nil && store.membersTrouble == nil {
+            nothingToShow
+                .padding(.horizontal, metrics.margin)
+        }
+        membersEnd
+            .padding(.horizontal, metrics.margin)
+    }
+
+    private var offlineMessage: String { "You’re offline. Connect to see the Library." }
+
+    @ViewBuilder
+    private func row(_ shelf: LibraryShelf, _ metrics: LibraryMetrics) -> some View {
+        if shelf.kind == .community {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(shelf.title)
+                    .font(.system(.title2, design: .serif, weight: .bold))
+                    .foregroundStyle(DSColor.ink)
+                    .accessibilityAddTraits(.isHeader)
+                LibraryGrid(items: shelf.items, metrics: metrics, place: "home/community")
+            }
+            .padding(.horizontal, metrics.margin)
+        } else {
+            LibraryShelfRow(shelf: shelf, metrics: metrics, filter: filter, place: "home/\(shelf.kind.name)")
+        }
+    }
+
+    @ViewBuilder
+    private var membersEnd: some View {
+        if store.membersTrouble == .unavailable {
+            LibraryTroubleNote(message: "Community comics couldn’t load.", retry: refresh)
+        } else if store.laterPageTrouble != nil {
+            LibraryTroubleNote(message: "The next comics couldn’t be loaded. Your place is saved.") {
+                await store.loadMore()
+            }
+        } else if store.catalog.nextOffset != nil {
+            Button {
+                Task { await store.loadMore() }
+            } label: {
+                LibrarySecondaryLabel(title: store.isLoadingMore ? "Loading comics…" : "Load more comics",
+                                      systemImage: nil)
+            }
+            .buttonStyle(.plain)
+            .disabled(store.isLoadingMore)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("library.loadMore")
+        }
+    }
+
+    @ViewBuilder
+    private var nothingToShow: some View {
+        if filter == .kidsFriendly && !store.catalog.isEmpty {
+            ContentUnavailableView {
+                Label("No kids-friendly comics yet.", systemImage: "books.vertical")
+            } actions: {
+                Button { filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
+                    .buttonStyle(.plain)
+            }
+        } else {
+            ContentUnavailableView("No published comics yet", systemImage: "books.vertical")
+        }
+    }
+}
+
+extension LibraryShelf.Kind {
+    /// Continue reading and the Originals come first, so what is said about the Originals follows them.
+    fileprivate var isAboveOriginalsTrouble: Bool { self == .continueReading || self == .originals }
+
+    /// Tells one shelf's covers from another's on the same screen.
+    var name: String {
+        switch self {
+        case .continueReading: return "continue"
+        case .originals: return "originals"
+        case .new: return "new"
+        case .kidsFriendly: return "kids"
+        case .community: return "community"
+        case .series(let id): return "series-" + id
+        case .style(let style): return "style-" + style
+        }
+    }
+}
