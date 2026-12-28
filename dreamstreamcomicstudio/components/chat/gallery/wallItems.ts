@@ -22,11 +22,21 @@ const orderOf = (type: string | undefined): number => ORDER.get(type ?? '') ?? O
 /** "Fare finder (cheapest · fastest)" reads as "Fare finder". */
 const headOf = (title: string): string => title.split(/\s+[(—·]/)[0].trim();
 
-/** The tiles of the wall: one per demo, without the settled and error states developers check. */
+/**
+ * The tiles of the wall. Left to the Developer view: settled and error states, and a second sample of a widget that
+ * has no name of its own (two tiles called the same thing tell nobody anything).
+ */
 export const buildWallItems = (demos: readonly GalleryDemo[]): WallItem[] => {
   const seen = new Map<string, number>();
+  const shown = new Set<string>();
   return demos
-    .filter((d) => !d.state && !(d.type && DEVELOPER_ONLY.has(d.type)))
+    .filter((d) => {
+      if (d.state || (d.type && DEVELOPER_ONLY.has(d.type))) return false;
+      if (!d.type) return true;
+      const again = shown.has(d.type);
+      shown.add(d.type);
+      return !again || !!d.label;
+    })
     .sort((a, b) => orderOf(a.type) - orderOf(b.type))
     .map((d) => {
       const copy = d.type ? WIDGET_COPY[d.type] : undefined;

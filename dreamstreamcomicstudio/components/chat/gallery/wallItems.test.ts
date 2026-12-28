@@ -44,6 +44,12 @@ describe('the wall', () => {
     expect(searchWall([item], 'fare')).toHaveLength(1);
   });
 
+  it('gives a second sample of a widget its own tile only when it has its own name', () => {
+    const quiz = (over: Partial<GalleryDemo>): GalleryDemo => ({ title: 'Quiz again', type: 'quiz', node: React.createElement('i'), ...over });
+    expect(buildWallItems([quiz({}), quiz({})]).map((i) => i.label)).toEqual(['Quiz']);
+    expect(buildWallItems([quiz({}), quiz({ label: 'True or false' })]).map((i) => [i.id, i.label])).toEqual([['quiz', 'Quiz'], ['quiz-2', 'True or false']]);
+  });
+
   it('fills all eight needs, showing each widget once in the All view unless a need is short of its own', () => {
     const sections = wallSections(items);
     expect(sections.map((s) => s.need)).toEqual(NEEDS.map((n) => n.id));

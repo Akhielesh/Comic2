@@ -658,7 +658,7 @@ export interface GalleryDemo {
   node: React.ReactNode;
   // The widget wall (gallery/): each is optional. Without them the wall uses gallery/widgetCopy.ts and EXAMPLE_PROMPT
   // for the type, then the title and the category.
-  /** The tile's name, in plain words. */
+  /** The tile's name, in plain words. A second demo of the same type gets a tile only when it has one. */
   label?: string;
   /** One sentence on what it does. */
   line?: string;
