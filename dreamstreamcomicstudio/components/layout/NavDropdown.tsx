@@ -47,6 +47,9 @@ export const NAV_MENU = `w-64 p-1.5 ${OVERLAY}`;
 export const NAV_MENU_ENTER = SCALE_IN;
 export const NAV_MENU_ROW = `flex w-full items-center gap-3 rounded-[var(--ds-radius-control,0.75rem)] px-3 py-2 text-left hover:bg-[var(--ds-overlay-hover)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent coarse:min-h-[var(--ds-density-touch)] ${NAV_MOTION} ${FOCUS_ITEM}`;
 
+/** Closes the menu that is open, if one is. */
+let closeOpenMenu: (() => void) | null = null;
+
 /**
  * A header nav item that reveals a menu of specific options on hover (and on tap, for touch). Each top-level
  * product uses one so its sub-destinations are one hover away. Hover opens it for a real mouse only: a tap
@@ -55,9 +58,14 @@ export const NAV_MENU_ROW = `flex w-full items-center gap-3 rounded-[var(--ds-ra
  * open it with the click alone. Escape closes it and returns focus to the trigger; moving focus out of it
  * closes it too. The trigger is a disclosure (aria-expanded + aria-controls) over plain buttons, not a menu,
  * so it announces no menu semantics it does not have.
+ *
+ * A mouse always hovers before it clicks, so a click on a menu the hover opened keeps it open (pinned: moving away no
+ * longer closes it); a click on a pinned menu closes it.
  */
 export const NavDropdown: React.FC<NavDropdownProps> = ({ label, icon, items, caption, badge, variant = 'default' }) => {
-  const [open, setOpen] = useState(false);
+  const [openedBy, setOpenedBy] = useState<'hover' | 'click' | null>(null);
+  const open = openedBy !== null;
+  const close = () => setOpenedBy(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -66,11 +74,24 @@ export const NavDropdown: React.FC<NavDropdownProps> = ({ label, icon, items, ca
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      setOpen(false);
+      setOpenedBy(null);
       triggerRef.current?.focus();
     };
+    // Not every browser focuses a clicked button, so a pinned menu also closes on a press anywhere else.
+    const onPress = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node | null)) setOpenedBy(null);
+    };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPress);
+    // One menu at a time: hovering the next product puts a pinned one away.
+    const closeThis = () => setOpenedBy(null);
+    closeOpenMenu?.();
+    closeOpenMenu = closeThis;
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPress);
+      if (closeOpenMenu === closeThis) closeOpenMenu = null;
+    };
   }, [open]);
 
   return (
@@ -78,19 +99,19 @@ export const NavDropdown: React.FC<NavDropdownProps> = ({ label, icon, items, ca
       ref={rootRef}
       className="relative"
       onPointerEnter={(e) => {
-        if (e.pointerType === 'mouse') setOpen(true);
+        if (e.pointerType === 'mouse') setOpenedBy((by) => by ?? 'hover');
       }}
       onPointerLeave={(e) => {
-        if (e.pointerType === 'mouse') setOpen(false);
+        if (e.pointerType === 'mouse') setOpenedBy((by) => (by === 'hover' ? null : by));
       }}
       onBlur={(e) => {
-        if (!rootRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+        if (!rootRef.current?.contains(e.relatedTarget as Node | null)) close();
       }}
     >
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpenedBy((by) => (by === 'click' ? null : 'click'))}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         data-variant={variant}
@@ -114,7 +135,7 @@ export const NavDropdown: React.FC<NavDropdownProps> = ({ label, icon, items, ca
                 disabled={item.disabled}
                 onClick={() => {
                   item.onClick?.();
-                  setOpen(false);
+                  close();
                 }}
                 className={NAV_MENU_ROW}
               >
