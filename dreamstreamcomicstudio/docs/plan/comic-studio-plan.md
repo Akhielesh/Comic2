@@ -59,9 +59,9 @@ Last updated: 2026-12-28, with the third wave of the native iPhone and iPad app.
 | #355, #356, #357 | The native iPhone and iPad app on the main line with its own Mac CI: honest builds checked on iOS 17, 18 and 26, a Release build and an iPad and Mac (Catalyst) run, the app named DreamStream, then one tested kit for talking to the site, design tokens, test seams kept out of Release, a privacy manifest and a signing switch for TestFlight. Simulator only until the Apple developer account is set up. |
 | #358, #359 | The iPhone bridge's second version, the web side of IOS-2 (below), and the native app's second wave: the shell with Library, My comics and Search, comics kept on the device, the Studio's own web view and the reader split into parts. |
 | #360 | Read to me starts without a stutter: the sound session starts away from the main thread. |
-| #361 | The way onto a phone: every change to the app goes to TestFlight once Apple's key is set up, and a one-line Mac installer that puts the app on an iPhone with a free Apple Account. |
+| #361 | The app's third wave (below), and the way onto a phone: every change to the app goes to TestFlight once Apple's key is set up, and a one-line Mac installer puts the app on an iPhone with a free Apple Account. |
 
-## In this release (the native iPhone and iPad app, wave 3)
+## In this release (#361, the native iPhone and iPad app, wave 3)
 
 The app becomes one people can use every day: a Library that opens at once from the copy on the device, with a page for
 each comic, Continue reading and Search; a reader whose pages follow the finger, with zoom, spreads, settings and an
