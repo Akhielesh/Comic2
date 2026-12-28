@@ -121,6 +121,11 @@ describe('BoardAgentBar', () => {
     fireEvent.keyDown(other, { key: '/' });
     other.remove();
     expect(document.activeElement).not.toBe(bar);
+    // Behind an open dialog the page, bar included, is hidden.
+    document.body.firstElementChild!.setAttribute('aria-hidden', 'true');
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement).not.toBe(bar);
+    document.body.firstElementChild!.removeAttribute('aria-hidden');
     fireEvent.keyDown(document.body, { key: '/' });
     expect(document.activeElement).toBe(bar);
   });

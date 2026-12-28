@@ -18,24 +18,24 @@ const PREVIEW: ChatUpdateState = {
 };
 
 export const BoardUpdateCard: React.FC<{ update: BoardUpdate; preview?: boolean }> = ({ update, preview }) => {
-  const [state, setState] = useState<ChatUpdateState | null>(preview ? PREVIEW : null);
+  const [change, setChange] = useState<ChatUpdateState | null>(preview ? PREVIEW : null);
   const [, redraw] = useState(0);
 
   useEffect(() => {
     if (preview) return;
-    setState(chatUpdateState(update.id) ?? applyChatUpdate(update));
+    setChange(chatUpdateState(update.id) ?? applyChatUpdate(update));
     // The board can be renamed, or its Undo used, elsewhere.
     return onDashboardsChanged(() => {
-      setState((s) => chatUpdateState(update.id) ?? s);
+      setChange((s) => chatUpdateState(update.id) ?? s);
       redraw((n) => n + 1);
     });
   }, [preview, update]);
 
-  if (!state) return null;
-  const boardId = 'boardId' in state ? state.boardId : undefined;
+  if (!change) return null;
+  const boardId = 'boardId' in change ? change.boardId : undefined;
   const board = boardId && !preview ? getDashboard(boardId) : undefined;
   const name = preview ? 'Trip · Lisbon' : board?.name;
-  const subtitle = state.status === 'applied' ? 'Board changed' : state.status === 'undone' ? 'Change undone' : state.status === 'which' ? 'Waiting for you' : 'Not changed';
+  const subtitle = change.status === 'applied' ? 'Board changed' : change.status === 'undone' ? 'Change undone' : change.status === 'which' ? 'Waiting for you' : 'Not changed';
   const text = cn('m-0 text-[length:var(--ds-text-base)] leading-6', INK, WRAP_TEXT);
 
   return (
@@ -53,16 +53,16 @@ export const BoardUpdateCard: React.FC<{ update: BoardUpdate; preview?: boolean 
       }
     >
       <div role="status" className="grid gap-1 px-3 pb-3">
-        <p className={text}>{state.status === 'applied' ? `${state.receipt}.` : state.status === 'undone' ? 'The board is back as it was before this change.' : state.message}</p>
-        {'skipped' in state && state.status === 'applied' && state.skipped.length ? (
-          <p className={cn('m-0 text-[13px] leading-5', MUTED, WRAP_TEXT)}>Left alone: {state.skipped.map((s) => `${s.label} (${s.reason})`).join(', ')}.</p>
+        <p className={text}>{change.status === 'applied' ? `${change.receipt}.` : change.status === 'undone' ? 'The board is back as it was before this change.' : change.message}</p>
+        {'skipped' in change && change.status === 'applied' && change.skipped.length ? (
+          <p className={cn('m-0 text-[13px] leading-5', MUTED, WRAP_TEXT)}>Left alone: {change.skipped.map((s) => `${s.label} (${s.reason})`).join(', ')}.</p>
         ) : null}
       </div>
       {preview ? null : (
         <div className="flex flex-wrap items-center gap-2 border-t border-[var(--ds-hairline-soft)] px-3 py-2">
-          {state.status === 'which'
-            ? state.boards.map((b) => (
-                <Button key={b.id} size="sm" variant="outline" onClick={() => setState(applyChatUpdate(update, b.id))}>
+          {change.status === 'which'
+            ? change.boards.map((b) => (
+                <Button key={b.id} size="sm" variant="outline" onClick={() => setChange(applyChatUpdate(update, b.id))}>
                   {b.name}
                 </Button>
               ))
@@ -72,13 +72,13 @@ export const BoardUpdateCard: React.FC<{ update: BoardUpdate; preview?: boolean 
               Open board <ArrowUpRight />
             </Button>
           ) : null}
-          {canUndoChatUpdate(state) ? (
-            <Button size="sm" variant="ghost" onClick={() => setState(undoChatUpdate(update.id))}>
+          {canUndoChatUpdate(change) ? (
+            <Button size="sm" variant="ghost" onClick={() => setChange(undoChatUpdate(update.id))}>
               <Undo2 /> Undo
             </Button>
           ) : null}
-          {state.status === 'none' && state.retry ? (
-            <Button size="sm" variant="outline" onClick={() => setState(applyChatUpdate(update))}>
+          {change.status === 'none' && change.retry ? (
+            <Button size="sm" variant="outline" onClick={() => setChange(applyChatUpdate(update))}>
               Try again
             </Button>
           ) : null}

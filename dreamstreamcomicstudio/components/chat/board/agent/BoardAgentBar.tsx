@@ -79,7 +79,9 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || isEditable(e.target)) return;
-      if (document.querySelector('[role="dialog"][data-state="open"], [aria-modal="true"]')) return;
+      // A dialog hides the page behind it, this bar included. The bar's own answer card does not.
+      if (field.current?.closest('[aria-hidden="true"], [inert]')) return;
+      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]')) return;
       e.preventDefault();
       field.current?.focus();
     };
@@ -88,33 +90,33 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
   }, []);
 
   const show = useCallback(
-    (res: CommandResult, asked: string) => {
-      switch (res.kind) {
+    (done: CommandResult, asked: string) => {
+      switch (done.kind) {
         case 'applied':
-          if (res.changedTileIds.length === 1) touched.current = res.changedTileIds[0];
-          setPanel({ kind: 'receipt', text: res.receipt, entryId: res.entryId, boardId, dropped: res.dropped ?? [] });
+          if (done.changedTileIds.length === 1) touched.current = done.changedTileIds[0];
+          setPanel({ kind: 'receipt', text: done.receipt, entryId: done.entryId, boardId, dropped: done.dropped ?? [] });
           // Undo has no words of its own; anything half typed stays.
           if (asked) setDraft('');
           break;
         case 'created':
-          setPanel({ kind: 'receipt', text: res.receipt, boardId: res.boardId, dropped: [] });
+          setPanel({ kind: 'receipt', text: done.receipt, boardId: done.boardId, dropped: [] });
           setDraft('');
           break;
         case 'answer':
-          setPanel(res);
+          setPanel(done);
           setDraft('');
-          tileElement(res.tileIds?.[0])?.scrollIntoView?.({ block: 'nearest' });
+          tileElement(done.tileIds?.[0])?.scrollIntoView?.({ block: 'nearest' });
           break;
         case 'clarify':
-          setPanel(res);
-          if (res.fill) setDraft(res.fill);
+          setPanel(done);
+          if (done.fill) setDraft(done.fill);
           break;
         default:
           // The words stay, so nothing has to be typed twice.
-          setPanel({ kind: 'unavailable', message: res.message, asked });
+          setPanel({ kind: 'unavailable', message: done.message, asked });
           setDraft(asked);
       }
-      onResult(res);
+      onResult(done);
     },
     [boardId, onResult]
   );
