@@ -1,6 +1,6 @@
 // One change the board has a reason to offer, with Apply and Not now. It arrives quietly once the tiles have settled, never
 // while the person is in the middle of something, and what it did can be undone from the same place.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive, ArrowUpToLine, CalendarClock, Check, ChevronDown, CirclePlus, CloudRain, CloudUpload, Copy, GraduationCap, Luggage, MapPin, MoreHorizontal, Minimize2, Receipt, RefreshCw, Sunrise, TrendingUp, Unplug, Wallet, type LucideIcon
 } from 'lucide-react';
@@ -79,6 +79,17 @@ const Row: React.FC<{
   </div>
 );
 
+/** The person got here with the keyboard, so the focus must not vanish with the button they pressed. */
+const keyboardIn = (el: HTMLElement | null): boolean => {
+  const at = document.activeElement;
+  if (!el || !at || !el.contains(at)) return false;
+  try {
+    return at.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+};
+
 const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply, onHighlight }) => {
   const { settled, ready, signals, now } = useBoardSense(board, summaries);
   const [picks, setPicks] = useState<BoardSuggestion[]>([]);
@@ -88,6 +99,8 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
   const [pointed, setPointed] = useState(false);
   const highlight = useRef(onHighlight);
   highlight.current = onHighlight;
+  const section = useRef<HTMLElement>(null);
+  const carryFocus = useRef(false);
 
   const all = useMemo(() => (ready ? suggest(board, settled, signals, now) : []), [board, settled, signals, now, ready]);
   const found = useMemo(() => pickForVisit(all, signals), [all, signals]);
@@ -97,6 +110,7 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
   const take = useCallback(
     (s: BoardSuggestion, self = false) => {
       const before = boardHistory(board.id)[0]?.id;
+      carryFocus.current = keyboardIn(section.current);
       highlight.current([]);
       onApply(s);
       const entry = boardHistory(board.id)[0];
@@ -134,12 +148,22 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
 
   useEffect(() => () => highlight.current([]), []);
 
+  // A row that goes away never says the pointer or the focus left it.
+  const shown = receipt ? `r:${receipt.text}` : picks.map((s) => s.id).join(' ');
+  useLayoutEffect(() => {
+    setPointed(false);
+    if (carryFocus.current) section.current?.querySelector('button')?.focus();
+    carryFocus.current = false;
+  }, [shown]);
+
   const notNow = (s: BoardSuggestion) => {
+    carryFocus.current = keyboardIn(section.current);
     highlight.current([]);
     setPicks((list) => list.filter((x) => x.id !== s.id));
     dismissSuggestion(board.id, s.id);
   };
   const undo = (r: ReceiptState) => {
+    carryFocus.current = keyboardIn(section.current);
     const out = undoChange(board.id, r.entryId);
     // Undone is a No as much as Not now is.
     if (out.ok && r.suggestion) dismissSuggestion(board.id, r.suggestion.id);
@@ -256,7 +280,7 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
 
   return (
     <Collapse open={showing}>
-      <section aria-label="Suggestions" data-slot="suggestion-strip">
+      <section ref={section} aria-label="Suggestions" data-slot="suggestion-strip">
         <div key={receipt ? `r:${receipt.text}` : first?.id ?? (keep ? KEEP : 'none')} className={FADE_IN}>
           {body ?? last.current}
         </div>

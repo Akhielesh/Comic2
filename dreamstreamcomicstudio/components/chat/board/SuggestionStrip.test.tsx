@@ -89,6 +89,17 @@ describe('one suggestion at a time', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
+  it('lets the receipt go although the button under the pointer vanished with its row', async () => {
+    render(<Host id="b1" summaries={markets()} />);
+    await settle();
+    const apply = screen.getByRole('button', { name: 'Apply' });
+    fireEvent.mouseEnter(apply.closest('div[class*="flex"]')!.parentElement!);
+    fireEvent.focus(apply);
+    fireEvent.click(apply);
+    await settle(RECEIPT_MS + 600);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
   it('forgets one on Not now and moves on to the next', async () => {
     render(<Host id="b1" summaries={markets()} />);
     await settle();

@@ -17,7 +17,7 @@ export const spaceDocsRouter = Router();
 
 const TABLE = 'user_space_docs';
 export const MAX_DOC_BYTES = 512 * 1024;
-export const MAX_DOCS = 300;
+export const MAX_DOCS = 200;
 export const MAX_BODIES = 20;
 const KEEP_REMOVED_MS = 90 * 24 * 60 * 60 * 1000;
 
