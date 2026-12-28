@@ -62,10 +62,10 @@ const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId 
   const title = note?.text.split('\n').find((l) => l.trim())?.trim().slice(0, 60);
   return (
     <TileCard label="Note" unsaved={p.unsaved}>
-      <TileHead title="Note" meta={notes.length > 1 && p.size !== 's' ? `${at + 1} of ${notes.length}` : undefined}>
+      <TileHead title={p.size === 's' && notes.length > 1 ? `${at + 1} of ${notes.length}` : 'Note'} meta={notes.length > 1 && p.size !== 's' ? `${at + 1} of ${notes.length}` : undefined}>
         {notes.length > 1 && <><IconButton size="sm" label="Earlier note" disabled={at <= 0} onClick={() => show(at - 1)}><ChevronLeft /></IconButton><IconButton size="sm" label="Later note" disabled={at >= notes.length - 1} onClick={() => show(at + 1)}><ChevronRight /></IconButton></>}
         {p.size !== 's' && note && <IconButton size="sm" label="Remove this note" onClick={drop}><Trash2 /></IconButton>}
-        {note?.text.trim() && <IconButton size="sm" label="New note" onClick={add}><Plus /></IconButton>}
+        {p.size !== 's' && note?.text.trim() && <IconButton size="sm" label="New note" onClick={add}><Plus /></IconButton>}
       </TileHead>
       <NoteEditor key={note?.id ?? 'new'} value={note?.text ?? ''} onSave={save} label={title ? `Note: ${title}` : 'Note'} />
     </TileCard>
@@ -148,10 +148,10 @@ const Countdowns: React.FC<{ p: Pad }> = ({ p }) => {
   return (
     <TileCard label="Countdowns" unsaved={p.unsaved}>
       <HeadWithAdd title="Counting down" add={isTall(p.size) ? undefined : countAdd(p)} />
-      {isTall(p.size) && <div className="min-w-0 shrink-0 px-3.5 pb-2"><Figure className="text-4xl leading-[2.75rem]">{left.big}</Figure>{left.unit && <Quiet className="pl-2 text-sm">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<Quiet className="block truncate">{`${first.title}, ${when}`}</Quiet></div>}
+      {isTall(p.size) && <div className="min-w-0 shrink-0 px-3.5 pb-2"><EditableRow label={`${first.title}, ${when}. Edit`} className="block min-w-0" form={(close) => <CountForm p={p} c={first} close={close} />}><Figure className="text-4xl leading-[2.75rem]">{left.big}</Figure>{left.unit && <Quiet className="pl-2 text-sm">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<span className="block truncate text-[13px] leading-5"><span className={INK}>{first.title}</span><Quiet className="pl-2">{when}</Quiet></span></EditableRow></div>}
       <TileScroll className={isTall(p.size) ? '' : 'pb-1.5'}>
         <ul className="m-0 list-none p-0">
-          {(isTall(p.size) ? list : list.slice(0, 3)).map((c) => {
+          {(isTall(p.size) ? list.slice(1) : list.slice(0, 3)).map((c) => {
             const l = countdownLeft(c, p.now, p.today);
             return <li key={c.id}><EditableRow label={`${c.title}, ${relativeDay(c.date, p.today)}. Edit`} className="flex items-baseline gap-2 py-1 text-[13px] leading-5" form={(close) => <CountForm p={p} c={c} close={close} />}><span className={cn(INK, CLIP_TEXT)}>{c.title}</span><Quiet className="shrink-0">{relativeDay(c.date, p.today)}</Quiet><span className={cn('ml-auto shrink-0 tabular-nums', l.past ? MUTED : cn(INK, 'font-medium'))}>{[l.big, l.unit, l.past && l.unit && 'ago'].filter(Boolean).join(' ')}</span></EditableRow></li>;
           })}

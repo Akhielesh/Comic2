@@ -53,15 +53,15 @@ const Streaks: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
   if (h.size === 's') return <TileCard label="Streaks" unsaved={h.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>{best?.habit.name}</Quiet><div><Figure>{best?.streakWeeks ?? 0}</Figure><Quiet className="block">{best?.streakWeeks === 1 ? 'week on track' : 'weeks on track'}</Quiet></div></div></TileCard>;
   return (
     <TileCard label="Streaks" unsaved={h.unsaved}>
-      <HeadWithAdd title="Last two weeks" add={isTall(h.size) ? undefined : habitAdd(h)} />
+      <HeadWithAdd title={isTall(h.size) ? 'Last two weeks' : 'Last 7 days'} add={isTall(h.size) ? undefined : habitAdd(h)} />
       <TileScroll className={isTall(h.size) ? '' : 'pb-1.5'}>
         <ul className={cn('m-0 flex list-none flex-col p-0', isTall(h.size) ? 'gap-3' : 'gap-1.5')}>
           {isTall(h.size) && <li aria-hidden="true" className="-mb-2 grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1">{views[0].last14.map((x) => <span key={x.day} className={cn('text-center text-[11px] leading-3', x.day === h.today ? INK : MUTED)}>{weekdayName(x.day, 'narrow')}</span>)}</li>}
           {views.slice(0, isTall(h.size) ? undefined : 3).map((v) => (
             <li key={v.habit.id} className={cn('flex min-w-0 gap-x-3 gap-y-1', isTall(h.size) ? 'flex-col' : 'items-center')}>
               <span className={cn('flex min-w-0 items-baseline gap-2 text-[13px] leading-5', !isTall(h.size) && 'w-32 shrink-0')}><span className={cn(INK, 'truncate')}>{v.habit.name}</span>{isTall(h.size) && <Quiet className="ml-auto shrink-0">{v.streakWeeks ? `${v.streakWeeks} ${v.streakWeeks === 1 ? 'week' : 'weeks'} on track` : weekLine(v)}</Quiet>}</span>
-              <span className="grid min-w-0 flex-1 grid-cols-[repeat(14,minmax(0,1fr))] gap-1">
-                {v.last14.map((x) => (
+              <span className={cn('grid min-w-0 flex-1 gap-1', isTall(h.size) ? 'grid-cols-[repeat(14,minmax(0,1fr))]' : 'grid-cols-7')}>
+                {(isTall(h.size) ? v.last14 : v.last14.slice(-7)).map((x) => (
                   <button key={x.day} type="button" aria-pressed={x.done} aria-label={`${v.habit.name}, ${relativeDay(x.day, h.today)}`} title={`${weekdayName(x.day)} ${shortDay(x.day)}`} onClick={() => setTick(h, v.habit, x.day, !x.done)}
                     className={cn(RADIUS_PILL, 'flex h-6 min-w-0 items-center justify-center border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-ring)] coarse:h-9', TRANSITION, x.done ? 'border-transparent bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : 'border-[var(--ds-hairline)] hover:bg-[var(--ds-hover)]', x.day === h.today && !x.done && 'border-[var(--ds-ink)]')}>{x.done && <Check aria-hidden="true" className="size-3" />}</button>
                 ))}

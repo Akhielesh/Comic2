@@ -92,7 +92,7 @@ const KIND_WORDS: [StopKind, RegExp][] = [
 export const stopKind = (text: string): StopKind => KIND_WORDS.find(([, re]) => re.test(text))?.[0] ?? 'other';
 export const isOutdoors = (text: string): boolean => /\b(park|garden|beach|hike|hiking|walk|walking tour|market|viewpoint|picnic|boat|cruise|castle|zoo|festival|bike|cycling|snorkel|surf|ski|outdoor|trail|waterfall)\b/i.test(text);
 
-const REF = /\b(?:conf(?:irmation)?(?:\s*(?:code|number|no\.?|#))?|booking(?:\s*(?:ref(?:erence)?|code|number|no\.?|id))?|reservation(?:\s*(?:code|number|no\.?|id))?|ref(?:erence)?|pnr|record locator|locator)\s*(?:is)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,14})\b/i;
+const REF = /\b(?:conf(?:irmation)?(?:\s*(?:code|number|no\.?|#))?|booking(?:\s*(?:ref(?:erence)?|code|number|no\.?|id))?|reservation(?:\s*(?:code|number|no\.?|id))?|ref(?:erence)?|pnr|record locator|locator|ticket)\s*(?:is)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,14})\b/i;
 /** A booking code only where the text calls it one, and only when it looks like a code. */
 export const findRef = (text: string): { ref: string; start: number; end: number } | null => {
   const m = REF.exec(text);

@@ -24,7 +24,7 @@ describe('ImportSheet', () => {
     calls.mockReset();
     vi.stubGlobal('fetch', calls);
     vi.stubGlobal('XMLHttpRequest', calls);
-    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { sendBeacon: calls }));
+    Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: calls });
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -44,6 +44,30 @@ describe('ImportSheet', () => {
     expect(calls).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(listDatasets('ledger')).toHaveLength(0));
+  });
+
+  it('sends the text only when the AI read is pressed, and marks what the text does not say', async () => {
+    calls.mockResolvedValue(new Response(JSON.stringify({ read: { kind: 'trip', stops: [{ date: '2027-01-09', title: 'Boat to the island' }, { date: '2027-01-12', title: 'Opera tickets' }] } }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    open({ kind: 'trip' });
+    paste('Mum says the boat to the island goes on the ninth\nsee you there, bring a coat and the good camera');
+    const ask = await screen.findByRole('button', { name: 'Read it with AI' });
+    expect(screen.getByText('Read on this device. Nothing is sent.')).toBeTruthy();
+    expect(calls).not.toHaveBeenCalled();
+    fireEvent.click(ask);
+    expect(await screen.findByText('This text was sent to be read with AI.')).toBeTruthy();
+    expect((await screen.findAllByText('Check this')).length).toBe(2);
+    expect(screen.getByRole('button', { name: 'Nothing picked' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Boat to the island/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1' }));
+    expect(listDatasets('trip')[0].data.stops.map((s) => s.title)).toEqual(['Boat to the island']);
+  });
+
+  it('never offers the AI read for a bank file', async () => {
+    open({ kind: 'trip' });
+    paste(BANK);
+    await screen.findByText(/3 rows/);
+    fireEvent.change(screen.getByLabelText('What this is'), { target: { value: 'trip' } });
+    expect(screen.queryByRole('button', { name: 'Read it with AI' })).toBeNull();
   });
 
   it('says a second time that the same file is already there', async () => {

@@ -86,7 +86,7 @@ const TripSettings: React.FC<{ t: Trip }> = ({ t }) => (
 
 const copyRef = (ref: string) => {
   const code = ref.split(',')[0].trim();
-  void navigator.clipboard?.writeText(code).then(() => toast({ title: `Copied ${code}`, duration: 2500 })).catch(() => toast({ title: `The code is ${code}`, tone: 'warn' }));
+  void navigator.clipboard?.writeText(code).then(() => toast({ title: `Copied ${code}`, duration: 2500 })).catch(() => toast({ title: `The code is ${code}`, tone: 'attention' }));
 };
 
 // ------------------------------------------------------------------- rows ------
@@ -106,7 +106,7 @@ const Glance: React.FC<{ t: Trip; label: string; over: string; figure: string; l
   <TileCard label={label} unsaved={t.unsaved}>
     <div className="flex min-h-0 flex-1 flex-col justify-between p-3.5">
       <Quiet className="truncate">{over}</Quiet>
-      <div className="min-w-0"><Figure className="block truncate">{figure}</Figure><Quiet className="line-clamp-2">{line}</Quiet></div>
+      <div className="min-w-0"><Figure className={cn(figure.length > 9 ? 'line-clamp-2 text-lg leading-6' : 'block truncate')}>{figure}</Figure><Quiet className="line-clamp-2">{line}</Quiet></div>
       {children}
     </div>
   </TileCard>
@@ -237,7 +237,7 @@ const Bookings: React.FC<{ t: Trip }> = ({ t }) => {
   const ahead = all.filter((s) => (s.endDate ?? s.date) >= today);
   const list = isTall(t.size) ? all : (ahead.length ? ahead : all).slice(0, 3);
   const first = nextBooking(d, today, hhmm(t.now));
-  if (t.size === 's') return <Glance t={t} label="Next booking" over="Next booking" figure={first?.ref?.split(',')[0] ?? first?.title ?? 'None'} line={first ? `${first.title}, ${dayWords(first.date, today)}` : 'Paste a booking email to add one'} />;
+  if (t.size === 's') return <Glance t={t} label="Next booking" over="Next booking" figure={first?.ref?.split(',')[0] ?? first?.title ?? 'None'} line={first ? `${first.ref ? `${first.title}, ` : ''}${first.ref ? dayWords(first.date, today) : relativeDay(first.date, today)}` : 'Paste a booking email to add one'} />;
   return (
     <TileCard label="Bookings" unsaved={t.unsaved}>
       <HeadWithAdd title="Bookings" meta={all.length ? `${all.length}` : undefined} add={isTall(t.size) ? undefined : stopAdd(t)} />

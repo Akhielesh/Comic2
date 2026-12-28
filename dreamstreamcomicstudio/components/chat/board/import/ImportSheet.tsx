@@ -1,6 +1,7 @@
-// Paste, drop or pick anything and see it as rows before a single one is added. All of it is read on this device.
-import React, { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, FileUp, Lock } from 'lucide-react';
+// Paste, drop or pick anything and see it as rows before a single one is added. All of it is read on this device,
+// unless the person asks for the AI read, which says so in place and is never offered for a bank or broker file.
+import React, { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, FileUp, Lock, Sparkles } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogTitle, Segmented, Select, Textarea, toast } from '../../../ds';
 import { HAIRLINE, HEADING, INK, MUTED, RADIUS_CONTROL, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../studioDesign';
@@ -9,6 +10,8 @@ import { blankData } from '../../../../shared/board/data/shapes';
 import { addDays, dayOf, shortDay } from '../../../../shared/board/data/dates';
 import type { ColumnMap, ColumnRole, ImportChoices, ImportResult } from '../../../../shared/board/import/types';
 import { detect, readAs, type Guess } from '../../../../shared/board/import/read';
+import { MAX_AI_TEXT, fromAiRead, mayRead, type AiRead } from '../../../../shared/board/import/aiRead';
+import { ApiError, post } from '../../../../services/apiClient';
 import { createDataset, defaultDataset, getDataset, loadDatasets, newRowId, patchDataset, undoDatasetChange, useDatasets } from '../../../../services/board/datasets';
 import { commitOps } from '../../../../services/board/commit';
 import { getDashboard } from '../../../../services/customDashboards';
@@ -27,6 +30,9 @@ const KINDS: { kind: DatasetKind; label: string; from: string; example: string }
 ];
 const LABEL = Object.fromEntries(KINDS.map((k) => [k.kind, k.label])) as Record<DatasetKind, string>;
 const ROLE_WORDS: Record<ColumnRole, string> = { date: 'Date', payee: 'Payee', amount: 'Amount', debit: 'Money out', credit: 'Money in', type: 'In or out', category: 'Category', note: 'Note', symbol: 'Symbol', shares: 'Shares', cost: 'Cost', name: 'Name' };
+/** Columns that move under the one before them when the sheet is phone-wide, so the amount is never off screen. */
+const FOLDED = new Set(['Category']);
+const WIDE_ONLY = 'hidden [@container(min-width:28rem)]:table-cell';
 const NUMBERS = new Set(['Amount', 'Shares', 'Cost each', 'Worth']);
 
 /** A trip import joins a trip it overlaps; anything else joins the dataset the board already shows. */
@@ -40,18 +46,43 @@ const targetFor = (kind: DatasetKind, result: ImportResult | null, boardId: stri
   return bound ?? defaultDataset(kind)?.id ?? 'new';
 };
 
-export const ImportSheet: React.FC<ImportSheetProps> = ({ open, boardId, kind, initialText, initialFile, onClose, onDone }) => (
-  <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-    <DialogContent size="lg" className="flex max-h-[min(46rem,calc(100dvh-1.5rem))] flex-col gap-0 p-0" closeLabel="Close">
-      {open && <Inside boardId={boardId} kind={kind} initialText={initialText} initialFile={initialFile} onClose={onClose} onDone={onDone} />}
-    </DialogContent>
-  </Dialog>
-);
+/** The words at the top follow the step below them, so the dialog keeps one title the whole way through. */
+interface HeadWords { title: string; line: string; back?: () => void }
+type SetHead = (h: HeadWords) => void;
+const useHead = (set: SetHead, title: string, line: string, back?: () => void) => {
+  const latest = useRef(back);
+  latest.current = back;
+  const can = !!back;
+  useLayoutEffect(() => set({ title, line, ...(can ? { back: () => latest.current?.() } : {}) }), [set, title, line, can]);
+};
+
+export const ImportSheet: React.FC<ImportSheetProps> = ({ open, boardId, kind, initialText, initialFile, onClose, onDone }) => {
+  const [head, setHead] = useState<HeadWords>({ title: 'Add your own data', line: '' });
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent size="lg" className="flex max-h-[min(46rem,calc(100dvh-1.5rem))] flex-col gap-0 overflow-hidden p-0" closeLabel="Close">
+        <div className="flex shrink-0 items-start gap-3 border-b border-[var(--ds-hairline)] py-3.5 pl-5 pr-14">
+          {head.back && <Button size="sm" variant="ghost" aria-label="Back" className="-ml-2 px-2" onClick={head.back}><ArrowLeft /></Button>}
+          <div className="min-w-0"><DialogTitle className={cn(HEADING, 'text-base leading-6')}>{head.title}</DialogTitle><DialogDescription className={cn(MUTED, 'm-0 text-[13px] leading-5')}>{head.line}</DialogDescription></div>
+        </div>
+        {open && <Inside boardId={boardId} kind={kind} initialText={initialText} initialFile={initialFile} onClose={onClose} onDone={onDone} setHead={setHead} />}
+      </DialogContent>
+    </Dialog>
+  );
+};
 
 interface Source { text: string; name?: string }
-const Inside: React.FC<Omit<ImportSheetProps, 'open'>> = ({ boardId, kind: wanted, initialText, initialFile, onClose, onDone }) => {
+const Inside: React.FC<Omit<ImportSheetProps, 'open'> & { setHead: SetHead }> = ({ boardId, kind: wanted, initialText, initialFile, onClose, onDone, setHead }) => {
   const [typed, setTyped] = useState('');
   const [source, setSource] = useState<Source | null>(() => (initialText?.trim() ? { text: initialText } : null));
+  // Going back is for choosing something else, so the file it opened with is read once.
+  const [file, setFile] = useState(initialFile);
+  return source
+    ? <CheckStep source={source} wanted={wanted} boardId={boardId} setHead={setHead} onBack={() => { setTyped(source.name ? '' : source.text); setFile(undefined); setSource(null); }} onClose={onClose} onDone={onDone} />
+    : <PasteStep wanted={wanted} typed={typed} setTyped={setTyped} initialFile={file} setSource={setSource} setHead={setHead} />;
+};
+
+const PasteStep: React.FC<{ wanted?: DatasetKind; typed: string; setTyped: (t: string) => void; initialFile?: File; setSource: (s: Source) => void; setHead: SetHead }> = ({ wanted, typed, setTyped, initialFile, setSource, setHead }) => {
   const [problem, setProblem] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
@@ -70,9 +101,9 @@ const Inside: React.FC<Omit<ImportSheetProps, 'open'>> = ({ boardId, kind: wante
   const first = useRef(take);
   useEffect(() => { void loadDatasets(); if (initialFile) void first.current(initialFile); }, [initialFile]);
 
-  if (source) return <CheckStep source={source} wanted={wanted} boardId={boardId} onBack={() => { setTyped(source.name ? '' : source.text); setSource(null); }} onClose={onClose} onDone={onDone} />;
   const read = (text: string) => { if (text.trim()) setSource({ text }); };
   const own = KINDS.find((k) => k.kind === wanted);
+  useHead(setHead, own ? `Add to ${own.label.toLowerCase()}` : 'Add your own data', 'Paste it, drop a file, or pick one. You check every row before it is added.');
   return (
     <div className="flex min-h-0 flex-1 flex-col"
       onDragEnter={(e) => { e.preventDefault(); setOver(true); }} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
@@ -84,7 +115,6 @@ const Inside: React.FC<Omit<ImportSheetProps, 'open'>> = ({ boardId, kind: wante
         if (file) void take(file);
         else read(e.dataTransfer.getData('text/plain'));
       }}>
-      <Head title={own ? `Add to ${own.label.toLowerCase()}` : 'Add your own data'} line="Paste it, drop a file, or pick one. You check every row before it is added." />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
         <div className={cn('flex flex-col gap-2 border border-dashed p-2', RADIUS_CONTROL, TRANSITION, over ? 'border-[var(--ds-ink)] bg-[var(--ds-hover)]' : 'border-[var(--ds-hairline)]')}>
           <Textarea ref={area} autoFocus value={typed} rows={6} aria-label="Paste here" placeholder={own ? `Paste here. ${own.example}.` : 'Paste a bank export, a booking email, a syllabus, a recipe or a list'}
@@ -115,22 +145,16 @@ const Inside: React.FC<Omit<ImportSheetProps, 'open'>> = ({ boardId, kind: wante
   );
 };
 
-const Head: React.FC<{ title: string; line: React.ReactNode; onBack?: () => void }> = ({ title, line, onBack }) => (
-  <div className="flex shrink-0 items-start gap-2 border-b border-[var(--ds-hairline)] py-3.5 pl-5 pr-14">
-    {onBack && <Button size="sm" variant="ghost" aria-label="Back" className="-ml-2 px-2" onClick={onBack}><ArrowLeft /></Button>}
-    <div className="min-w-0"><DialogTitle className={cn(HEADING, 'text-base leading-6')}>{title}</DialogTitle><DialogDescription className={cn(MUTED, 'm-0 text-[13px] leading-5')}>{line}</DialogDescription></div>
-  </div>
-);
-const Foot: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+const Foot: React.FC<{ sent?: boolean; children?: React.ReactNode }> = ({ sent, children }) => (
   <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--ds-hairline)] px-5 py-3">
-    <span className={cn(MUTED, 'inline-flex items-center gap-1.5 text-[12px] leading-4')}><Lock aria-hidden="true" className="size-3.5" />Read on this device. Nothing is sent.</span>
+    <span className={cn(MUTED, 'inline-flex items-center gap-1.5 text-[12px] leading-4')}>{sent ? <Sparkles aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}{sent ? 'This text was sent to be read with AI.' : 'Read on this device. Nothing is sent.'}</span>
     {children}
   </div>
 );
 
 // ------------------------------------------------------------------ check ------
 
-const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: string | null; onBack: () => void; onClose: () => void; onDone: ImportSheetProps['onDone'] }> = ({ source, wanted, boardId, onBack, onClose, onDone }) => {
+const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: string | null; setHead: SetHead; onBack: () => void; onClose: () => void; onDone: ImportSheetProps['onDone'] }> = ({ source, wanted, boardId, setHead, onBack, onClose, onDone }) => {
   const today = dayOf(new Date());
   const guesses = useMemo(() => detect(source.text, today), [source.text, today]);
   // The tile that asked decides, unless the text is plainly something else.
@@ -150,7 +174,14 @@ const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: strin
   const [picked, setPicked] = useState<string | null>(null);
   const current = (picked && picked !== 'new' ? sets.find((d) => d.id === picked) : null) ?? (preview ? sample : defaultDataset(kind));
   const currency = kind === 'ledger' || kind === 'holdings' ? ((current?.data as { currency?: string } | undefined)?.currency ?? localCurrency()) : localCurrency();
-  const result = useMemo(() => readAs(kind, source.text, { today, newId: newRowId, currency, choices, current: current?.data }, { fileName: source.name, format: guess?.format }), [kind, source, today, currency, choices, current, guess?.format]);
+  const [ai, setAi] = useState<AiRead | null>(null);
+  const [reading, setReading] = useState(false);
+  const [aiWords, setAiWords] = useState('');
+  const [sent, setSent] = useState(false);
+  const result = useMemo(() => {
+    const ctx = { today, newId: newRowId, currency, choices, current: current?.data };
+    return ai && ai.kind === kind ? fromAiRead(ai, source.text, ctx) : readAs(kind, source.text, ctx, { fileName: source.name, format: guess?.format });
+  }, [ai, kind, source, today, currency, choices, current, guess?.format]);
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const [all, setAll] = useState(false);
   const [showLeft, setShowLeft] = useState(false);
@@ -162,7 +193,33 @@ const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: strin
   const leaveOut = useMemo(() => new Set((result?.rows ?? []).filter((r) => flipped.has(r.id) !== !!r.off).map((r) => r.id)), [result, flipped]);
   // Worked out before adding, so the button says exactly what it will do.
   const plan = useMemo(() => (result ? result.apply((target?.data ?? blankData(kind, currency)) as DatasetShapes[DatasetKind], leaveOut) : null), [result, target, kind, currency, leaveOut]);
-  const change = (next: DatasetKind) => { setKind(next); setChoices({}); setFlipped(new Set()); setPicked(null); setAll(false); };
+  const change = (next: DatasetKind) => { setKind(next); setChoices({}); setFlipped(new Set()); setPicked(null); setAll(false); setAiWords(''); };
+
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const readWithAi = async () => {
+    setReading(true);
+    setSent(true);
+    setAiWords('');
+    try {
+      const answer = await post<{ kind: DatasetKind; text: string; today: string }, { read: AiRead }>('/api/chat/board-extract', { kind, text: source.text, today });
+      if (!alive.current) return;
+      setAi(answer.read); setFlipped(new Set()); setAll(false);
+    } catch (e) {
+      if (alive.current) setAiWords(AI_WORDS[(e instanceof ApiError && e.code) || ''] ?? 'It could not be read just now. Your text is still here, so you can try again.');
+    } finally {
+      if (alive.current) setReading(false);
+    }
+  };
+  // Asked again on the server. The gallery only shows samples, so it never sends anything.
+  const canAsk = !preview && !ai && source.text.length <= MAX_AI_TEXT && guess?.format !== 'calendar' && mayRead(kind, source.text);
+  const askAi = canAsk && (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+      <Button size="sm" variant="outline" disabled={reading} onClick={() => void readWithAi()}><Sparkles />{reading ? 'Reading' : 'Read it with AI'}</Button>
+      <span className={cn(MUTED, WRAP_TEXT, 'min-w-0 text-[12px] leading-4')}>Sends this text once and uses some of your AI usage.</span>
+      {aiWords && <span role="status" className={cn(INK, WRAP_TEXT, 'w-full text-[13px] leading-5')}>{aiWords}</span>}
+    </div>
+  );
 
   const add = () => {
     if (!result || !plan?.added) return;
@@ -195,27 +252,27 @@ const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: strin
   };
 
   const kindPick = <Select size="sm" aria-label="What this is" wrapperClassName="w-36" value={kind} onChange={(e) => change(e.target.value as DatasetKind)} options={KINDS.map((k) => ({ value: k.kind, label: k.label }))} />;
+  const range = result?.from ? (result.to && result.to !== result.from ? `, ${shortDay(result.from)} to ${shortDay(result.to)}` : `, ${shortDay(result.from)}`) : '';
+  useHead(setHead, result ? `${result.count}${range}` : 'Nothing to add yet', source.name ? `From ${source.name}` : 'From what you pasted', onBack);
   if (!result) {
     return (
       <>
-        <Head title="Nothing to add yet" line={source.name ?? 'What you pasted'} onBack={onBack} />
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-5">
           <p className={cn(INK, WRAP_TEXT, 'm-0 text-sm leading-6')}>{EMPTY_WORDS[kind] ?? 'No rows were found in this.'}</p>
           <div className="flex items-center gap-2 text-[13px]"><span className={MUTED}>Read it as</span>{kindPick}</div>
+          {askAi}
           <pre className={cn(RADIUS_CONTROL, MUTED, 'm-0 max-h-40 overflow-auto whitespace-pre-wrap bg-[var(--ds-well)] p-3 font-mono text-[12px] leading-4 [overflow-wrap:anywhere]')}>{source.text.slice(0, 900)}</pre>
         </div>
-        <Foot><Button size="sm" variant="outline" className="ml-auto" onClick={onBack}>Try something else</Button></Foot>
+        <Foot sent={sent}><Button size="sm" variant="outline" className="ml-auto" onClick={onBack}>Try something else</Button></Foot>
       </>
     );
   }
   const rows = result.rows;
   const shown = all ? rows.slice(0, 400) : rows.slice(0, 8);
-  const range = result.from ? (result.to && result.to !== result.from ? `, ${shortDay(result.from)} to ${shortDay(result.to)}` : `, ${shortDay(result.from)}`) : '';
   const waiting = result.ask.order || result.ask.flip;
   return (
     <>
-      <Head title={`${result.count}${range}`} line={source.name ? `From ${source.name}` : 'From what you pasted'} onBack={onBack} />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 [container-type:inline-size]">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] leading-5">
           <span className="flex items-center gap-2"><span className={MUTED}>This is</span>{kindPick}</span>
           {(sets.length > 0) && <span className="flex min-w-0 items-center gap-2"><span className={MUTED}>Add to</span><Select size="sm" aria-label="Add to" wrapperClassName="w-44" value={into} onChange={(e) => setPicked(e.target.value)} options={[...sets.map((d) => ({ value: d.id, label: d.title })), { value: 'new', label: result.title ? `New: ${result.title}` : 'A new one' }]} /></span>}
@@ -229,14 +286,14 @@ const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: strin
         {result.note && <p className={cn(MUTED, WRAP_TEXT, 'm-0 text-[13px] leading-5')}>{result.note}</p>}
         <div role="region" aria-label="Rows found" tabIndex={0} className={cn(RADIUS_CONTROL, HAIRLINE, 'shrink-0 overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ds-ring)]')}>
           <table className="w-full border-collapse text-left text-[13px] leading-5">
-            <thead><tr className={cn(MUTED, 'text-[12px]')}><th className="w-9 py-1.5 pl-3"><span className="sr-only">Add</span></th>{result.headings.map((h) => <th key={h} scope="col" className={cn('px-2 py-1.5 font-medium', NUMBERS.has(h) && 'text-right')}>{h}</th>)}</tr></thead>
+            <thead><tr className={cn(MUTED, 'text-[12px]')}><th className="w-9 py-1.5 pl-3"><span className="sr-only">Add</span></th>{result.headings.map((h) => <th key={h} scope="col" className={cn('px-2 py-1.5 font-medium', NUMBERS.has(h) && 'text-right', FOLDED.has(h) && WIDE_ONLY)}>{h}</th>)}</tr></thead>
             <tbody>
               {shown.map((r) => {
                 const on = isOn(r.id, r.off);
                 return (
                   <tr key={r.id} className={cn('border-t border-[var(--ds-hairline)]', !on && 'opacity-50')}>
-                    <td className="py-1 pl-3 align-middle"><Checkbox checked={on} aria-label={`Add ${r.cells.filter(Boolean).slice(0, 2).join(', ')}`} onCheckedChange={() => setFlipped((s) => { const n = new Set(s); if (!n.delete(r.id)) n.add(r.id); return n; })} /></td>
-                    {r.cells.map((c, i) => <td key={i} className={cn('max-w-[15rem] truncate px-2 py-1', NUMBERS.has(result.headings[i]) ? cn(INK, 'text-right tabular-nums') : i === 0 ? cn(MUTED, 'whitespace-nowrap') : INK)}>{c}{r.check && i === r.cells.length - 1 && <span className={cn(INK, 'pl-2 font-medium')}>Check this</span>}</td>)}
+                    <td className="py-1 pl-3 align-middle leading-none"><Checkbox className="align-middle" checked={on} aria-label={`Add ${r.cells.filter(Boolean).slice(0, 2).join(', ')}`} onCheckedChange={() => setFlipped((s) => { const n = new Set(s); if (!n.delete(r.id)) n.add(r.id); return n; })} /></td>
+                    {r.cells.map((c, i) => <td key={i} className={cn('max-w-[15rem] truncate px-2 py-1', NUMBERS.has(result.headings[i]) ? cn(INK, 'text-right tabular-nums') : i === 0 ? cn(MUTED, 'whitespace-nowrap') : INK, FOLDED.has(result.headings[i]) && WIDE_ONLY)}>{c}{FOLDED.has(result.headings[i + 1]) && <span className={cn(MUTED, 'block truncate text-[12px] leading-4 [@container(min-width:28rem)]:hidden')}>{r.cells[i + 1]}</span>}{r.check && i === r.cells.length - 1 && <span className={cn(INK, 'pl-2 font-medium')}>Check this</span>}</td>)}
                   </tr>
                 );
               })}
@@ -264,15 +321,21 @@ const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: strin
             </ul>
           </Fold>
         )}
+        {result.skipped.length > 0 && askAi}
       </div>
-      <Foot>
-        <span aria-live="polite" className={cn(MUTED, 'ml-auto text-[12px]')}>{plan?.already ? `${plan.already} already there` : ''}</span>
+      <Foot sent={sent}>
+        <span aria-live="polite" className={cn(MUTED, 'ml-auto min-w-0 text-[12px]')}>{plan?.already ? `${plan.already} already there` : ''}</span>
         <Button disabled={!plan?.added} onClick={add}>{plan?.added ? `Add ${plan.added}` : plan?.already ? 'All there already' : 'Nothing picked'}</Button>
       </Foot>
     </>
   );
 };
 
+const AI_WORDS: Record<string, string> = {
+  USAGE_LIMIT: 'Your AI usage is used up for now.',
+  NOTHING_FOUND: 'Nothing to add was found in this text.',
+  TOO_LONG: 'That is too long to read at once. Paste just the part you need.'
+};
 const EMPTY_WORDS: Partial<Record<DatasetKind, string>> = {
   ledger: 'No payments were found. A bank file needs a date and an amount on each line.',
   trip: 'No dates were found. Paste the part with the days and times.',

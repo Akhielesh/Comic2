@@ -39,8 +39,8 @@ const BoardGallery: React.FC = () => {
           <section className="flex flex-col gap-6" data-testid="board-gallery">
             <div className="flex flex-wrap items-center gap-3">
               <h3 className={cn(HEADING, 'm-0 mr-auto text-base')}>Your own data on a board</h3>
-              <Segmented size="sm" label="Rows" value={fill} onChange={(v) => show(v as Fill)} options={[{ value: 'sample', label: 'Sample rows' }, { value: 'empty', label: 'Empty' }]} />
-              <Segmented size="sm" label="Tile size" value={size} onChange={(v) => setSize(v as TileSize)} options={[{ value: 's', label: 'Small' }, { value: 'm', label: 'Medium' }, { value: 'l', label: 'Large' }, { value: 'xl', label: 'Wide' }]} />
+              <Segmented size="sm" className="shrink-0" label="Rows" value={fill} onChange={(v) => show(v as Fill)} options={[{ value: 'sample', label: 'Sample rows' }, { value: 'empty', label: 'Empty' }]} />
+              <Segmented size="sm" className="shrink-0" label="Tile size" value={size} onChange={(v) => setSize(v as TileSize)} options={[{ value: 's', label: 'Small' }, { value: 'm', label: 'Medium' }, { value: 'l', label: 'Large' }, { value: 'xl', label: 'Wide' }]} />
               <Button size="sm" variant="outline" onClick={() => setAdding({})}>Open the add sheet</Button>
             </div>
             {PERSONAL_TILES.map((t) => (

@@ -77,10 +77,10 @@ const orderIn = (text: string): 'mdy' | 'dmy' | 'ask' | 'none' => {
 };
 
 type StudyDraft = Omit<Deadline, 'id' | 'done'>;
-const studyResult = (drafts: { item: StudyDraft; off: boolean }[], skipped: Skipped[], ctx: ReadContext, extra: Partial<ImportResult<'study'>>): ImportResult<'study'> => {
-  const items = drafts.map(({ item, off }) => ({ ...item, off, id: hashId('d', `${item.due}|${item.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ')}`) }));
+export const studyResult = (drafts: { item: StudyDraft; off: boolean; check?: boolean }[], skipped: Skipped[], ctx: ReadContext, extra: Partial<ImportResult<'study'>>): ImportResult<'study'> => {
+  const items = drafts.map(({ item, off, check }) => ({ ...item, off, check, id: hashId('d', `${item.due}|${item.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ')}`) }));
   const unique = items.filter((x, i) => items.findIndex((y) => y.id === x.id) === i).sort((a, b) => a.due.localeCompare(b.due));
-  const rows: PreviewRow[] = unique.map((d) => ({ id: d.id, cells: [shortDay(d.due), d.title, d.weight ? `${d.weight}%` : ''], ...(d.off ? { off: true } : {}) }));
+  const rows: PreviewRow[] = unique.map((d) => ({ id: d.id, cells: [shortDay(d.due), d.title, d.weight ? `${d.weight}%` : ''], ...(d.off ? { off: true } : {}), ...(d.check ? { check: true } : {}) }));
   const on = unique.filter((d) => !d.off);
   return {
     kind: 'study', format: 'dated', count: `${on.length} ${on.length === 1 ? 'deadline' : 'deadlines'}`, headings: ['Due', 'What', 'Worth'], rows, skipped,
@@ -90,7 +90,7 @@ const studyResult = (drafts: { item: StudyDraft; off: boolean }[], skipped: Skip
       const wanted = unique.filter((d) => !leaveOut?.has(d.id));
       const fresh = wanted.filter((d) => !have.has(d.id));
       const past = (d: StudyDraft) => d.due < ctx.today;
-      return { data: { ...data, deadlines: [...data.deadlines, ...fresh.map(({ off: _off, ...d }) => ({ ...d, done: past(d) }))] }, added: fresh.length, already: wanted.length - fresh.length };
+      return { data: { ...data, deadlines: [...data.deadlines, ...fresh.map(({ off: _off, check: _check, ...d }) => ({ ...d, done: past(d) }))] }, added: fresh.length, already: wanted.length - fresh.length };
     }
   };
 };
@@ -148,7 +148,7 @@ export const studyFromIcs = (events: readonly CalendarEvent[], ctx: ReadContext)
 };
 
 type StopDraft = Omit<TripStop, 'id'>;
-const tripResult = (stops: StopDraft[], skipped: Skipped[], ctx: ReadContext, extra: Partial<ImportResult<'trip'>> & { destination?: string }): ImportResult<'trip'> => {
+export const tripResult = (stops: (StopDraft & { check?: true })[], skipped: Skipped[], ctx: ReadContext, extra: Partial<ImportResult<'trip'>> & { destination?: string }): ImportResult<'trip'> => {
   const items = stops.map((s) => ({ ...s, id: hashId('s', `${s.date}|${s.time ?? ''}|${s.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ')}`) }));
   const unique = items.filter((x, i) => items.findIndex((y) => y.id === x.id) === i).sort(bySchedule);
   const last = unique.reduce((m, s) => ((s.endDate ?? s.date) > m ? (s.endDate ?? s.date) : m), unique[0]?.date ?? '');
@@ -156,14 +156,14 @@ const tripResult = (stops: StopDraft[], skipped: Skipped[], ctx: ReadContext, ex
   const { destination, ...rest } = extra;
   return {
     kind: 'trip', format: 'dated', count: `${unique.length} ${unique.length === 1 ? 'stop' : 'stops'}`, headings: ['When', 'What', 'Code'],
-    rows: unique.map((s) => ({ id: s.id, cells: [`${shortDay(s.date)}${s.time ? `, ${s.time}` : ''}`, s.title, s.ref ?? ''] })), skipped, from, to: last || undefined,
+    rows: unique.map((s) => ({ id: s.id, cells: [`${shortDay(s.date)}${s.time ? `, ${s.time}` : ''}`, s.title, s.ref ?? ''], ...(s.check ? { check: true, off: true } : {}) })), skipped, from, to: last || undefined,
     choices: {}, ask: {}, ...(destination ? { title: destination } : {}), ...rest,
     apply: (data, leaveOut) => {
       const have = new Set(data.stops.map((s) => s.id));
       const wanted = unique.filter((s) => !leaveOut?.has(s.id));
       const fresh = wanted.filter((s) => !have.has(s.id));
       const days = fresh.flatMap((s) => [s.date, s.endDate ?? s.date]).sort();
-      const next: TripData = { ...data, stops: [...data.stops, ...fresh].sort(bySchedule) };
+      const next: TripData = { ...data, stops: [...data.stops, ...fresh.map(({ check: _check, ...s }) => s)].sort(bySchedule) };
       if (days.length) {
         next.start = !data.start || days[0] < data.start ? days[0] : data.start;
         next.end = !data.end || days[days.length - 1] > data.end ? days[days.length - 1] : data.end;
@@ -197,6 +197,8 @@ export const readItinerary = (text: string, ctx: ReadContext): ImportResult<'tri
   /** An undated line that names what comes next: a hotel, a flight number. */
   let heading: { text: string; line: number; used: boolean } | null = null;
   let last: StopDraft | null = null;
+  /** A code at the top of an email, before the booking it belongs to. */
+  let early: { ref: string; line: number; text: string } | null = null;
   const drop = (h: typeof heading) => {
     if (h && !h.used && h.text.length < 140) skipped.push({ line: h.line, text: h.text.slice(0, 120), why: 'No date for this line' });
   };
@@ -250,6 +252,7 @@ export const readItinerary = (text: string, ctx: ReadContext): ImportResult<'tri
     if (onlyRef) {
       if (last && (!last.ref || /^(?:seat|gate|terminal|coach|car|platform|room)/.test(last.ref))) last.ref = [ref.ref, last.ref].filter(Boolean).join(', ');
       else if (heading) heading.text = `${heading.text} ref ${ref.ref}`;
+      else if (!last) early = { ref: ref.ref, line: i + 1, text: line };
       return;
     }
     const address = /^(?:address|location|where|venue|place)\s*:\s*(.+)$/i.exec(line);
@@ -289,10 +292,16 @@ export const readItinerary = (text: string, ctx: ReadContext): ImportResult<'tri
       ...(place ? { place: place[1] } : {}), ...(isOutdoors(line) ? { outdoors: true } : {}),
       ...(ref ? { ref: ref.ref } : heading?.used && findRef(heading.text) && stops.every((s) => s.ref !== findRef(heading!.text)!.ref) ? { ref: findRef(heading.text)!.ref } : {})
     };
+    if (early && !stop.ref && ['flight', 'train', 'stay'].includes(kind)) {
+      stop.ref = early.ref;
+      early = null;
+    }
     stops.push(stop);
     last = stop;
   });
   if (heading && !(heading as { used: boolean }).used) drop(heading);
+  const loose = early as { line: number; text: string } | null;
+  if (loose) skipped.push({ line: loose.line, text: loose.text.slice(0, 120), why: 'No booking beside this code' });
   if (!stops.length) return null;
   return tripResult(stops, skipped, ctx, { choices: { order }, ask: { order: found === 'ask' }, destination });
 };

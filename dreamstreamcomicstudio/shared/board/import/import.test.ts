@@ -120,6 +120,10 @@ describe('dates into a study plan', () => {
 });
 
 describe('a trip', () => {
+  it('gives a code at the top of an email to the first booking below it', () => {
+    const t = trip('Your trip to Lisbon\nConfirmation: K3JH7Q\nFri 9 Jan 2027 08:35 Flight TP 202 Newark to Lisbon\nSat 10 Jan 2027 16:00 Castle walls ticket QX-4471');
+    expect(t.stops.map((s) => [s.title, s.ref])).toEqual([['Flight TP 202 Newark to Lisbon', 'K3JH7Q'], ['Castle walls', 'QX-4471']]);
+  });
   it('reads a booking email: flight, codes, hotel nights', () => {
     const t = trip(`Trip to Lisbon\n\nFlight TP 237\nConfirmation code: K3JH7Q\nDepart: SFO Sat, Jan 9 2027 4:35 PM\nArrive: LIS Sun, Jan 10 2027 11:40 AM\n\nHotel Bairro Alto\nBooking reference: 88213470\nCheck-in: Sun, Jan 10 2027, 3:00 PM\nCheck-out: Thu, Jan 14 2027, 11:00 AM\nTotal price: 640\n`);
     expect(t.destination).toBe('Lisbon');

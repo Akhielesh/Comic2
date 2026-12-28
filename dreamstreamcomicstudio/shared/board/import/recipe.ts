@@ -96,13 +96,15 @@ export const parseRecipe = (text: string): { recipe: Omit<Recipe, 'id'>; skipped
 export const readRecipe = (text: string, ctx: ReadContext, sourceUrl?: string): ImportResult<'kitchen'> | null => {
   const read = parseRecipe(text);
   if (!read) return null;
-  const { recipe } = read;
+  return recipeResult(read.recipe, read.skipped, sourceUrl);
+};
+export const recipeResult = (recipe: Omit<Recipe, 'id'>, skipped: Skipped[], sourceUrl?: string): ImportResult<'kitchen'> => {
   const id = hashId('r', `${recipe.title.toLowerCase()}|${recipe.ingredients.map((i) => i.raw).join('|')}`);
   const full: Recipe = { ...recipe, id, ...(sourceUrl ? { sourceUrl } : {}) };
   return {
     kind: 'kitchen', format: 'recipe', count: '1 recipe', headings: ['Amount', 'Ingredient'], title: recipe.title,
     rows: recipe.ingredients.map((i, n) => ({ id: String(n), cells: [ingredientAmount(i), i.item + (i.note ? `, ${i.note}` : '')] })),
-    skipped: read.skipped, choices: {}, ask: {},
+    skipped, choices: {}, ask: {},
     note: `${recipe.steps.length ? `${recipe.steps.length} ${recipe.steps.length === 1 ? 'step' : 'steps'}` : 'No steps found, so only the ingredients are kept'}${recipe.servings ? `, serves ${recipe.servings}` : ''}${recipe.minutes ? `, ${recipe.minutes} minutes` : ''}.`,
     apply: (data, leaveOut) => {
       if (data.recipes.some((r) => r.id === id)) return { data, added: 0, already: 1 };

@@ -196,7 +196,7 @@ const RecipeView: React.FC<{ k: Kitchen; recipeId?: string }> = ({ k, recipeId }
           <span aria-live="polite" className={cn(INK, 'min-w-[4.5rem] text-center text-[12px] tabular-nums')}>{serves ? `Serves ${serves}` : `${scale === 0.5 ? 'Half' : `${scale} times`}`}</span>
           <IconButton size="sm" label="More" disabled={scale >= 12} onClick={more}><Plus /></IconButton>
         </div>
-        <Button size="sm" variant="outline" className="ml-auto" onClick={() => shopFor(k, [recipe], scale)}><ShoppingBasket />Add to list</Button>
+        <Button size="sm" variant="outline" className="ml-auto" title="Add to the shopping list" onClick={() => shopFor(k, [recipe], scale)}><ShoppingBasket /><span className="sr-only [@container(min-width:26rem)]:not-sr-only">Add to list</span></Button>
         {recipe.steps.length > 0 && <Button size="sm" onClick={() => setCooking(true)}><ChefHat />Cook</Button>}
       </div>
       {cook}
