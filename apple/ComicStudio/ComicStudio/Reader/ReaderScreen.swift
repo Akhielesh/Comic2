@@ -23,6 +23,7 @@ struct ReaderScreen: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.readerLinkChanged) private var linkChanged
+    @Environment(PresentationStack.self) private var presentations
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
 
@@ -46,6 +47,8 @@ struct ReaderScreen: View {
     @State private var afterTranscript: (() -> Void)?
     @State private var hasChosenInitialLayout = false
     @State private var refreshProblem: PublishedComicError?
+    /// This comic, just after it was hidden here, while Undo is offered.
+    @State private var justHidden: HiddenComics.Entry?
 
     private struct Lookup: Equatable {
         let id = UUID()
@@ -188,6 +191,7 @@ struct ReaderScreen: View {
         nextStory = nil
         hasChosenInitialLayout = false
         refreshProblem = nil
+        justHidden = nil
         chrome = ReaderChromeState()
         images.clear()
         phase = .loading
@@ -302,11 +306,9 @@ struct ReaderScreen: View {
             // In steps, so the compiler types each part on its own.
             let page = pagesView(book, pages: pages, index: index, link: link)
                 .overlay(alignment: .top) {
-                    if let refreshProblem, showsChrome {
-                        ReaderRefreshNotice(problem: refreshProblem, retry: retryRefresh)
-                    }
+                    if showsChrome { notices }
                 }
-                .toolbar { readerToolbar(book, pageURL: url) }
+                .toolbar { readerToolbar(book, link: link, pageURL: url) }
                 .toolbar(showsChrome ? .visible : .hidden, for: .navigationBar)
                 .toolbarBackground(palette.paper, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
@@ -341,13 +343,26 @@ struct ReaderScreen: View {
         }
     }
 
+    private var notices: some View {
+        VStack(spacing: 0) {
+            if let refreshProblem {
+                ReaderRefreshNotice(problem: refreshProblem, retry: retryRefresh)
+            }
+            if let justHidden, HiddenComicsStore.shared.isHidden(justHidden.id) {
+                HiddenComicNotice(comic: justHidden) { self.justHidden = nil }
+                    .padding(16)
+                    .environment(\.colorScheme, roomScheme)
+            }
+        }
+    }
+
     private func pagesView(_ book: PublishedBook, pages: [PublishedBookPage], index: Int,
                            link: PublishedComicLink) -> some View {
         ReaderPages(
             book: book, facts: ReaderBookFacts(book, slug: link.slug),
             shareURL: book.webURL(page: pages[0].number, language: language),
             pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
-            images: images, connection: connection.kind, nextStory: nextStory, palette: palette,
+            images: images, connection: connection.kind, nextStory: offeredStory, palette: palette,
             colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome, barsStay: barsStay,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript,
             move: { move(to: $0, by: $1, in: book, link: link) },
@@ -373,27 +388,46 @@ struct ReaderScreen: View {
             close: { dismiss() }
         )
         .environment(\.colorScheme, roomScheme)
+        .environment(\.comicSafety, safety(for: book, link: link))
     }
 
     @ToolbarContentBuilder
-    private func readerToolbar(_ book: PublishedBook, pageURL: URL) -> some ToolbarContent {
+    private func readerToolbar(_ book: PublishedBook, link: PublishedComicLink,
+                               pageURL: URL) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if book.languages.count > 1, let link = lookup?.link {
+            if book.languages.count > 1 {
                 ReaderEditionMenu(languages: book.languages, selection: language) { code in
                     choose(edition: code, in: book, link: link)
                 }
             }
-            ReaderMoreMenu(pageURL: pageURL, openSettings: { overPages { showsSettings = true } },
+            ReaderMoreMenu(pageURL: pageURL, safety: safety(for: book, link: link),
+                           openSettings: { overPages { showsSettings = true } },
                            openWeb: { openBrowser(pageURL) })
         }
+    }
+
+    /// Reporting and hiding the comic on screen. A report from the End card is about the whole comic.
+    private func safety(for book: PublishedBook, link: PublishedComicLink) -> ComicSafety {
+        let title = book.preview.title.isEmpty ? "Untitled comic" : book.preview.title
+        let subject = ReportSubject(slug: link.slug, title: title, page: isAtEnd ? nil : pageNumber)
+        return ComicSafety(slug: link.slug, canHide: !book.isUnlisted,
+                           report: { overPages { _ = presentations.present(ReportLayer(subject: subject)) } },
+                           hide: {
+                               let comic = HiddenComics.Entry(id: link.slug, title: title)
+                               HiddenComicsStore.shared.hide(comic)
+                               justHidden = comic
+                               HiddenComicNotice.announce(comic)
+                           })
     }
 
     private var roomScheme: ColorScheme { room.colorScheme(following: systemScheme) }
     private var palette: ReaderPalette { ReaderPalette(colorScheme: roomScheme) }
 
-    /// Nothing covers the pages: Read to Me stops, and the keys and the fold rest, under a sheet.
+    /// Nothing covers the pages: Read to Me stops, and the keys and the fold rest, under a sheet, whether it is the
+    /// reader's own or a layer over it, such as a report.
     private var isReading: Bool {
         browser == nil && !choosingPage && !choosingEdition && !showsSettings
+            && presentations.layers.entries.last?.style.isFullScreen != false
     }
 
     private func move(to target: ReaderPosition, by source: ReaderTurnSource, in book: PublishedBook,
@@ -443,7 +477,12 @@ struct ReaderScreen: View {
 
     /// The last pages are near, so the End card is ready when it comes.
     private func wantsNextStory(at index: Int, of count: Int) -> Bool {
-        nextStory == nil && (isAtEnd || index >= count - 2)
+        offeredStory == nil && (isAtEnd || index >= count - 2)
+    }
+
+    /// The next story, unless it was hidden after it was found; another is looked for then.
+    private var offeredStory: LibraryComic? {
+        nextStory.flatMap { HiddenComicsStore.shared.isHidden($0.id) ? nil : $0 }
     }
 
     private func findNextStory(after slug: String, rating: String?) async {
@@ -455,7 +494,8 @@ struct ReaderScreen: View {
         let catalog = originalBooks.map { NextStoryCandidate(slug: $0.id, rating: $0.rating, isOriginal: true) }
             + memberBooks.map { NextStoryCandidate(slug: $0.id, rating: $0.rating, isOriginal: false) }
         let places = ReadingPlaceStore()
-        let next = NextStory.choose(after: slug, rating: rating, in: catalog) {
+        let stories = NextStory.candidates(catalog, after: slug, hidden: HiddenComicsStore.shared.ids)
+        let next = NextStory.choose(after: slug, rating: rating, in: stories) {
             places.record(for: $0)?.isFinished == true
         }
         nextStory = next.flatMap { story in (originalBooks + memberBooks).first { $0.id == story.slug } }
