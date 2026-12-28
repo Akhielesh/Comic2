@@ -149,8 +149,10 @@ export const useTileDrag = ({ root, scroller, board, onDrop }: UseTileDragOption
         live.current.onDrop(h.id, h.place);
       } else announce(drop ? `${name} stays where it was.` : `Cancelled. ${name} is back where it was.`);
       hold(null);
+      // The page puts the tile in its new place in the reading order, which drops the focus. Give it back.
+      if (h.by === 'keyboard') window.requestAnimationFrame(() => find(root.current, h.id)?.querySelector<HTMLElement>('[data-drag-handle]')?.focus({ preventScroll: true }));
     },
-    [hold, settle]
+    [hold, root, settle]
   );
 
   const beginPointer = useCallback(
@@ -315,6 +317,15 @@ export const useTileDrag = ({ root, scroller, board, onDrop }: UseTileDragOption
   }, [follow, held, root]);
 
   // Leaving the handle while holding a tile puts it back: nothing stays picked up out of sight.
+  const byKeyboard = held?.by === 'keyboard' ? held.id : null;
+  useEffect(() => {
+    if (!byKeyboard) return;
+    const onFocus = (event: FocusEvent) => {
+      if (!(event.target instanceof Node) || !find(root.current, byKeyboard)?.querySelector('[data-drag-handle]')?.contains(event.target)) finish(false);
+    };
+    document.addEventListener('focusin', onFocus);
+    return () => document.removeEventListener('focusin', onFocus);
+  }, [byKeyboard, finish, root]);
   useEffect(() => () => stop.current?.(), []);
 
   return { held, grab, grabKey, cancel: useCallback(() => finish(false), [finish]) };

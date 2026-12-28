@@ -102,6 +102,9 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
   const [touched, setTouched] = useState<string | undefined>();
   const [dropping, setDropping] = useState(false);
   const [titles, setTitles] = useState<string[]>([]);
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  /** True while something from this page is dragged, which is not something to add. */
+  const ours = useRef(false);
   const boardId = board?.id ?? null;
   const latest = useRef(board);
   latest.current = board;
@@ -200,11 +203,15 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       },
       remove(id) {
         const el = canvas.current?.tileElement(id);
-        const go = () => change([{ op: 'remove', tileId: id }]);
+        const go = () => {
+          const done = !!change([{ op: 'remove', tileId: id }])?.ok;
+          if (done) tileStore.forget(id);
+          return done;
+        };
         if (!el || latest.current?.locked || prefersReducedMotion() || typeof el.animate !== 'function') return void go();
-        // It leaves first; the others close the gap once it is gone.
-        el.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.96)' }], { duration: PRESENCE_EXIT_MS, fill: 'forwards' });
-        window.setTimeout(go, PRESENCE_EXIT_MS);
+        // It leaves first; the others close the gap once it is gone. It comes back if the change was not saved.
+        const leaving = el.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.96)' }], { duration: PRESENCE_EXIT_MS, fill: 'forwards' });
+        window.setTimeout(() => !go() && leaving.cancel(), PRESENCE_EXIT_MS);
       },
       group(id, sectionId) {
         const at = latest.current?.tiles.findIndex((t) => t.id === id) ?? -1;
@@ -228,7 +235,8 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       toggle(section) {
         const board = latest.current;
         if (!board) return;
-        // Folding a section is looking, not changing: no receipt, and a locked board allows it for this visit only.
+        // Folding a section is looking, not changing: no receipt, and on a locked board it lasts for this visit.
+        if (board.locked) return setFolds((now) => ({ ...now, [section.id]: !section.collapsed }));
         const result = commitOps(board.id, [{ op: 'section_update', id: section.id, collapsed: !section.collapsed }], { by: 'you' });
         if (!result.ok) refused(result, board.id);
       },
@@ -270,7 +278,10 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
 
   const onCommand = useCallback(
     (result: CommandResult) => {
-      if (result.kind === 'created') return onSwitch(result.boardId);
+      if (result.kind === 'created') {
+        onSwitch(result.boardId);
+        return void toast({ title: result.receipt });
+      }
       if (result.kind === 'answer' && result.tileIds?.length) return light(result.tileIds, true);
       if (result.kind !== 'applied') return;
       readAgain(result.changedTileIds);
@@ -385,7 +396,10 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
   const locked = !!board?.locked;
   const bare = !!board && !locked && !board.tiles.length && !board.sections?.length;
   /** The board on show: none while a new one is being chosen. */
-  const shown = panel?.kind === 'new' ? null : board;
+  const shown = useMemo(
+    () => (panel?.kind === 'new' ? null : board?.locked && board.sections ? { ...board, sections: board.sections.map((s) => (s.id in folds ? { ...s, collapsed: folds[s.id] } : s)) } : board),
+    [board, folds, panel?.kind]
+  );
   const busy = holding || menuOpen || typing || !!panel;
   const sections = board?.sections ?? [];
 
@@ -394,8 +408,14 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       className={cn('relative flex h-full min-h-0 w-full flex-col', CANVAS_BG)}
       onFocus={(event) => setTyping(isTyping(event.target))}
       onBlur={() => setTyping(false)}
+      onDragStart={() => {
+        ours.current = true;
+      }}
+      onDragEnd={() => {
+        ours.current = false;
+      }}
       onDragOver={(event) => {
-        if (!board || !carriesContent(event)) return;
+        if (!board || ours.current || !carriesContent(event)) return;
         event.preventDefault();
         setDropping(true);
       }}
@@ -404,7 +424,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       }}
       onDrop={(event) => {
         setDropping(false);
-        if (takeIn(event.dataTransfer)) event.preventDefault();
+        if (!ours.current && takeIn(event.dataTransfer)) event.preventDefault();
       }}
     >
       <div className={cn('relative shrink-0 border-b border-[var(--ds-hairline-soft)]', Z.header, CANVAS_BG)}>
@@ -448,7 +468,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <div className="relative min-h-full">
-          <div aria-hidden="true" className={cn('pointer-events-none absolute inset-x-0 top-0 [mask-image:linear-gradient(to_bottom,black_30%,transparent)]', shown ? 'h-52' : 'h-80', WASH_HERO)} />
+          <div aria-hidden="true" className={cn('pointer-events-none absolute inset-x-0 top-0 [mask-image:linear-gradient(to_bottom,black_30%,transparent)]', shown ? 'h-28 md:h-52' : 'h-80', WASH_HERO)} />
           {!shown ? (
             <EmptyBoards onStart={start} onBlank={startEmpty} onCancel={board ? close : undefined} />
           ) : (
