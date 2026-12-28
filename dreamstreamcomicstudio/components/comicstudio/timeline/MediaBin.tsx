@@ -28,6 +28,7 @@ import { UndoToast, useTimelineEdit } from './UndoToast';
 import { Badge, BlockedTile, cx, FOCUS_RING, TimelineDialog } from './ui';
 import { useCostFormat } from '../conversation/cost';
 import { amountInSentence } from '../../../services/costDisplay';
+import { WRAP_TEXT } from '../../chat/studioDesign';
 
 /** The archive counter and its rule show from this share of the cap (80 %). */
 export const ARCHIVE_LINE_FROM = 0.8;
@@ -48,8 +49,10 @@ const tileRatio = (item: MediaItem): number => {
  * One picture at its own shape. The tiles of a row share one height: each starts at that height's width and grows in
  * proportion to its shape, so a row always ends flush and nothing is cropped.
  */
-const MediaTile: React.FC<{ item: MediaItem; studio: StudioController; tint: React.CSSProperties; onOpen(): void }> = ({ item, studio, tint, onOpen }) => {
+const MediaTile: React.FC<{ item: MediaItem; studio: StudioController; tint: React.CSSProperties; several: boolean; onOpen(): void }> = ({ item, studio, tint, several, onOpen }) => {
   const label = `${item.owner.label}${item.versionLabel ? `, ${item.versionLabel}` : ''}${item.archived ? ', archived' : ''}${item.role === 'deleted_page' ? ', deleted' : ''}`;
+  // Which version matters only beside another one: a page with one picture is just "Page 10". The full label is the tile's name.
+  const which = item.panelSource ?? (several ? item.versionLabel : undefined);
   const ratio = tileRatio(item);
   return (
     <li className="min-w-0" style={{ flexGrow: ratio, flexShrink: 1, flexBasis: `calc(var(--tile-h) * ${ratio.toFixed(3)})` }}>
@@ -76,10 +79,10 @@ const MediaTile: React.FC<{ item: MediaItem; studio: StudioController; tint: Rea
             </span>
           )}
         </span>
-        <span aria-hidden className="mt-1 flex min-w-0 items-center gap-1 px-0.5 text-[11.5px] leading-4 text-[var(--ds-muted)]">
-          <span className="min-w-0 truncate text-[var(--ds-ink)]">{item.owner.label}</span>
-          {item.versionLabel && <span className="min-w-0 shrink-[3] truncate tabular-nums">{item.versionLabel}</span>}
-          {item.starred && <Star className="h-3 w-3 shrink-0 fill-current" />}
+        <span aria-hidden className={cx('mt-1 block px-0.5 text-[11.5px] leading-4 text-[var(--ds-muted)]', WRAP_TEXT)}>
+          <span className="text-[var(--ds-ink)]">{item.owner.label}</span>
+          {which && <span className="tabular-nums"> {which}</span>}
+          {item.starred && <Star className="ml-1 inline-block h-3 w-3 fill-current align-[-1px]" />}
         </span>
       </button>
     </li>
@@ -103,6 +106,11 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
   const counts = useMemo(() => mediaCounts(all), [all]);
   const shown = useMemo(() => filterMedia(all, filter, query), [all, filter, query]);
   const flat = useMemo(() => groupMedia(shown, sort).flatMap((g) => g.items), [shown, sort]);
+  const versionsOf = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const it of all) if (it.versionLabel && !it.panelSource) n.set(it.owner.key, (n.get(it.owner.key) ?? 0) + 1);
+    return n;
+  }, [all]);
   // The open image's place in the current list; when it left the filtered set (a restored page leaves
   // "Deleted"), its neighbour is shown instead of closing under the user's finger.
   let preview: number | null = null;
@@ -207,7 +215,7 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
           className="flex min-w-0 flex-wrap gap-x-2 gap-y-3 [--tile-h:7.5rem] [@container(min-width:640px)]:gap-x-2.5 [@container(min-width:640px)_and_(max-width:1239.9px)]:[--tile-h:10.5rem] [@container(min-width:1240px)]:[--tile-h:12.5rem]"
         >
           {flat.map((it) => (
-            <MediaTile key={it.path} item={it} studio={studio} tint={artTint(doc.style.palette, it.owner.key)} onOpen={() => setPreviewPath(it.path)} />
+            <MediaTile key={it.path} item={it} studio={studio} tint={artTint(doc.style.palette, it.owner.key)} several={(versionsOf.get(it.owner.key) ?? 0) > 1} onOpen={() => setPreviewPath(it.path)} />
           ))}
           {/* Takes what is left of the last row, so its pictures keep the wall's height. */}
           <li aria-hidden className="h-0 min-w-0" style={{ flex: '1000 1 0px' }} />

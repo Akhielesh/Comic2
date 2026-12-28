@@ -486,6 +486,8 @@ export interface RenderOverlayProps {
   onRerender?: () => void;
   /** There is an older image under the overlay (dim it instead of shimmering the whole frame). */
   overImage?: boolean;
+  /** On a wall of many frames: no shimmer, the pill and its clock say it is being drawn. */
+  still?: boolean;
   compact?: boolean;
   /** A free re-check of the job (re-poll / resync) offered when a render is far past its usual time. */
   onRefresh?: () => void;
@@ -544,6 +546,7 @@ export const RenderOverlay: React.FC<RenderOverlayProps> = ({
   staleLabel = 'Out of date',
   onRerender,
   overImage,
+  still,
   compact,
   onRefresh,
   render,
@@ -561,7 +564,7 @@ export const RenderOverlay: React.FC<RenderOverlayProps> = ({
     const recheck = onRefresh ?? (stuck ? studioRefresh() : undefined);
     return (
       <div className={cx('absolute inset-0 z-[3] flex flex-col justify-end', overImage ? 'bg-black/25' : '')} aria-live="polite">
-        {!overImage && <div className="studio-shimmer absolute inset-0" aria-hidden />}
+        {!overImage && !still && <div className="studio-shimmer absolute inset-0" aria-hidden />}
         {/* Fade whatever sits under the pill (plan sketch, placeholder copy) so text never overlaps text. */}
         {!overImage && <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--ds-surface)] to-transparent" aria-hidden />}
         <div

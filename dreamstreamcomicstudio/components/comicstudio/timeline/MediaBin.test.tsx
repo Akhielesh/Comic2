@@ -93,6 +93,16 @@ describe('MediaBin', () => {
     expect(deleted.className).toContain('text-[var(--ds-danger-text)]');
   });
 
+  it('the words under a tile name the version only where there are several, and are never cut short', () => {
+    setup();
+    const words = (name: RegExp) => tile(name).querySelector<HTMLElement>(':scope > span[aria-hidden]')!;
+    expect(words(/^Page 1, v2/)).toHaveTextContent(/^Page 1 v2/);
+    const alone = screen.getAllByRole('button').filter((b) => /v1 · current$/.test(b.getAttribute('aria-label') ?? ''));
+    expect(alone.length).toBeGreaterThan(0);
+    for (const b of alone) expect(b.querySelector(':scope > span[aria-hidden]')!.textContent).not.toMatch(/v1/);
+    for (const b of screen.getAllByRole('button')) expect(b.querySelector(':scope > span[aria-hidden] .truncate')).toBeNull();
+  });
+
   it('search narrows by owner; an empty result says so', () => {
     setup();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'maya' } });

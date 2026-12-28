@@ -129,6 +129,7 @@ export const CharacterCard: React.FC<CardProps & { character: Character }> = ({ 
                 onRetry={renderSheet}
                 overImage={drawn && !!src.url}
                 staleLabel="The look changed"
+                still
                 compact
               />
             }
@@ -200,6 +201,7 @@ export const PlaceCard: React.FC<CardProps & { place: Place }> = ({ studio, doc,
                 onRetry={renderSheet}
                 overImage={drawn && !!src.url}
                 staleLabel="The look changed"
+                still
                 compact
               />
             }
