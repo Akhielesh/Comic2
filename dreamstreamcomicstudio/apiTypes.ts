@@ -606,7 +606,16 @@ export type ChatRequest = {
 };
 
 export type ChatToolEvent = { tool: string; query?: string; ok: boolean; summary?: string };
-export type ChatToolImage = { url: string; title?: string; thumbnail?: string; source?: string };
+export type ChatToolImage = {
+  url: string;
+  title?: string;
+  thumbnail?: string;
+  source?: string;
+  /** The page a found picture is on. (Older turns carry it in `source`.) */
+  pageUrl?: string;
+  width?: number;
+  height?: number;
+};
 
 /**
  * A capability gap surfaced to the user/dashboard: something the AI tried to do but
@@ -1675,6 +1684,27 @@ export interface VideoResult {
 export interface VideoResultsArtifact {
   query: string;
   results: VideoResult[];
+}
+
+/** Pictures found on the web, or made for the person (`generated`), shown as one grid with a viewer. */
+export interface ImageResultsArtifact {
+  title?: string;
+  query?: string;
+  /** Made by a picture model for the person: shown whole, never cropped, with no web source. */
+  generated?: boolean;
+  images: {
+    url: string;
+    thumbnail?: string;
+    title?: string;
+    /** Who it is from, in words: a site's host ("nasa.gov") or a service's name. */
+    source?: string;
+    /** The page the picture is on. */
+    pageUrl?: string;
+    /** The full picture's own size in px, so its space is kept before it loads. */
+    width?: number;
+    height?: number;
+  }[];
+  density?: 'compact' | 'detailed';
 }
 
 export interface NewsItem {
