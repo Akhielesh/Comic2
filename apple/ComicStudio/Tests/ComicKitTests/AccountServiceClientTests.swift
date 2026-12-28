@@ -122,6 +122,78 @@ final class AccountServiceClientTests: XCTestCase {
         XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer \(first.access.value)")
     }
 
+    /// A session that owes its code, on an account whose authenticator apps are `ids`, and their answers in turn.
+    private func stepUp(_ ids: [String], _ answers: [ScriptedTransport.Step])
+        async -> (Result<AccountTokens, Error>, [String]) {
+        let factors = ids.map { #"{"id":"\#($0)","status":"verified","factor_type":"totp"}"# }.joined(separator: ",")
+        var routes: [ScriptedTransport.Route] = [
+            .init(host: Fixture.service, path: "/auth/v1/user",
+                  steps: [.respond(200, json: #"{"id":"\#(Fixture.userID)","factors":[\#(factors)]}"#)]),
+            .init(method: "POST", host: Fixture.service, path: Fixture.refreshRoute,
+                  steps: [.respond(200, json: Fixture.sessionJSON(name: "renewed"))])
+        ]
+        for (id, answer) in zip(ids, answers) {
+            routes.append(.init(method: "POST", host: Fixture.service, path: "/auth/v1/factors/\(id)/challenge",
+                                steps: [.respond(200, json: #"{"id":"challenge-\#(id)"}"#)]))
+            routes.append(.init(method: "POST", host: Fixture.service, path: "/auth/v1/factors/\(id)/verify",
+                                steps: [answer]))
+        }
+        let transport = KeptRequestsTransport(routes)
+        // The kept session knows only an authenticator app that has been removed since.
+        let session = Fixture.tokens(factors: [.init(id: "gone")])
+        let result: Result<AccountTokens, Error>
+        do {
+            result = .success(try await Fixture.client(transport).stepUp(code: "123456", session: session))
+        } catch {
+            result = .failure(error)
+        }
+        return (result, transport.requests.compactMap { $0.url?.lastPathComponent })
+    }
+
+    func testACodeIsTriedOnEveryAuthenticatorApp() async throws {
+        let wrong = ScriptedTransport.Step.respond(422, json: #"{"code":422,"error_code":"mfa_verification_failed"}"#)
+        let expired = ScriptedTransport.Step.respond(422, json: #"{"code":422,"error_code":"mfa_challenge_expired"}"#)
+        let right = ScriptedTransport.Step.respond(200, json: Fixture.sessionJSON(name: "three", aal: "aal2"))
+        let (second, asked) = await stepUp(["old-phone", "new-phone"], [wrong, right])
+        XCTAssertEqual(try second.get().refresh.value, "refresh-three")
+        XCTAssertEqual(asked, ["user", "challenge", "verify", "challenge", "verify"])
+        let (afterExpiry, _) = await stepUp(["old-phone", "new-phone"], [expired, right])
+        XCTAssertEqual(try afterExpiry.get().refresh.value, "refresh-three")
+        let (none, _) = await stepUp(["old-phone", "new-phone"], [wrong, wrong])
+        XCTAssertThrowsError(try none.get()) { XCTAssertEqual(SignInProblem.from($0), .wrongCode) }
+    }
+
+    func testOnlyACodeThatDoesNotFitMovesOnToTheNextApp() async {
+        for refusal in [#"{"code":422,"error_code":"mfa_verification_rejected"}"#,
+                        #"{"code":429,"error_code":"over_request_rate_limit"}"#] {
+            let status = refusal.contains("429") ? 429 : 422
+            let (result, asked) = await stepUp(["one", "two"], [.respond(status, json: refusal), .respond(500)])
+            XCTAssertThrowsError(try result.get())
+            XCTAssertEqual(asked, ["user", "challenge", "verify"], refusal)
+        }
+    }
+
+    func testTwoStepSignInTurnedOffMeanwhileNeedsNoCode() async throws {
+        let (result, asked) = await stepUp([], [])
+        let session = try result.get()
+        XCTAssertEqual(session.refresh.value, "refresh-renewed")
+        XCTAssertFalse(session.owesCode)
+        XCTAssertEqual(asked, ["user", "token"])
+    }
+
+    func testARecoveryCodeIsCalledWrongOnlyWhenItIs() async {
+        let cases: [(String, SignInProblem)] = [
+            ("invalid_code", .wrongRecoveryCode), ("too_many", .tooManyRecoveryCodes), ("session_revoked", .sessionEnded),
+            ("signed_out", .sessionEnded), ("failed", .unavailable), ("something_new", .unavailable)
+        ]
+        for (word, problem) in cases {
+            let client = Fixture.client(transport("/rest/v1/rpc/live_mfa_recover",
+                                                  .respond(200, json: #"{"ok":false,"error":"\#(word)"}"#)))
+            let error = await thrown { try await client.redeemRecoveryCode("AAAA-BBBB-CCCC", access: Redacted("a")) }
+            XCTAssertEqual(error as? SignInProblem, problem, word)
+        }
+    }
+
     func testRecoveryCodes() async throws {
         let transport = transport("/rest/v1/rpc/live_mfa_recover",
                                   .respond(200, json: #"{"ok":false,"error":"invalid_code"}"#),

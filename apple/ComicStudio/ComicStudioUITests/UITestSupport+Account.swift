@@ -29,24 +29,29 @@ enum AccountScenario {
     static func session(twoStep: Bool = false) -> [String: Any] {
         let claims = Data(#"{"aal":"\#(twoStep ? "aal2" : "aal1")"}"#.utf8).base64EncodedString()
             .replacingOccurrences(of: "=", with: "")
-        let factors: [[String: Any]] = twoStep
-            ? [["id": "factor-1", "factor_type": "totp", "status": "verified"]] : []
         return ["status": 200, "body": [
             "access_token": "e30.\(claims).signature", "refresh_token": "ui-test-refresh", "token_type": "bearer",
-            "expires_in": 3600,
-            "user": [
-                "id": "11111111-2222-4333-8444-555555555555", "email": "mira@example.com",
-                "email_confirmed_at": "2026-12-01T10:00:00Z",
-                "user_metadata": ["username": "mira_draws", "first_name": "Mira", "last_name": "Vale"],
-                "app_metadata": ["provider": "email", "providers": ["email"]],
-                "factors": factors
-            ] as [String: Any]
+            "expires_in": 3600, "user": mira(twoStep: twoStep)
         ] as [String: Any]]
     }
 
-    /// The two-step code's challenge and its answer.
+    private static func mira(twoStep: Bool) -> [String: Any] {
+        let factors: [[String: Any]] = twoStep
+            ? [["id": "factor-1", "factor_type": "totp", "status": "verified"]] : []
+        return [
+            "id": "11111111-2222-4333-8444-555555555555", "email": "mira@example.com",
+            "email_confirmed_at": "2026-12-01T10:00:00Z",
+            "user_metadata": ["username": "mira_draws", "first_name": "Mira", "last_name": "Vale"],
+            "app_metadata": ["provider": "email", "providers": ["email"]],
+            "factors": factors
+        ]
+    }
+
+    /// The two-step code: which authenticator apps there are, the challenge and its answer.
     static var code: [[String: Any]] {
         [
+            ["method": "GET", "host": service, "path": "/auth/v1/user",
+             "steps": [["status": 200, "body": mira(twoStep: true)] as [String: Any]]],
             ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/challenge",
              "steps": [["status": 200, "body": ["id": "challenge-1"]] as [String: Any]]],
             ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/verify",

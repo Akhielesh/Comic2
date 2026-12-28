@@ -7,6 +7,35 @@ public protocol AccountTokenStore: Sendable {
     func save(_ tokens: AccountTokens?)
 }
 
+/// The Keychain outlives a deleted app. A session that another install left there is removed, never used: whoever
+/// installs the app again starts signed out.
+public struct InstalledTokenStore: AccountTokenStore, @unchecked Sendable {
+    private static let mark = "account.keptByThisInstall"
+
+    private let store: any AccountTokenStore
+    /// Goes with the app when it is deleted. Safe to use from any thread.
+    private let settings: UserDefaults
+
+    public init(_ store: any AccountTokenStore, settings: UserDefaults = .standard) {
+        self.store = store
+        self.settings = settings
+    }
+
+    public func load() -> AccountTokens? {
+        guard let tokens = store.load() else { return nil }
+        guard settings.bool(forKey: Self.mark) else {
+            store.save(nil)
+            return nil
+        }
+        return tokens
+    }
+
+    public func save(_ tokens: AccountTokens?) {
+        if tokens != nil { settings.set(true, forKey: Self.mark) }
+        store.save(tokens)
+    }
+}
+
 /// Holds the session and renews it. A refresh token works once, so there is one renewal at a time: everyone who asks
 /// while it runs waits for the same answer. The new session is stored before anyone uses it.
 public actor AccountKeeper {
