@@ -100,6 +100,8 @@ private struct Publication: Decodable {
         let v: Int
         let title, description: String
         let pageCount: Int
+        /// Present only when the author shows a byline.
+        let creator: String?
         let i18n: [String: Edition]?
     }
     let slug, visibility: String
@@ -253,11 +255,12 @@ struct PublishedNarrationLine: Equatable, Sendable {
     let text: String
     let language: String
     let clipURL: URL?
-
-    fileprivate static func line(_ words: PublishedTranscriptRun, clipURL: URL?) -> Self? {
-        let text = words.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        return text.isEmpty ? nil : Self(text: text, language: words.language, clipURL: clipURL)
-    }
+    /// The line's name in the document, the same in every edition.
+    var key: String?
+    var kind = NarrationLineKind.caption
+    var speaker: String?
+    /// Its panel on the artwork, when the page's panels are measured.
+    var place: NarrationPlace?
 }
 
 struct PublishedTranscriptRun: Equatable, Sendable {
@@ -304,6 +307,11 @@ struct PublishedBook: Sendable {
     let selectedLanguage: String
     var isUnlisted: Bool { publication.visibility == "unlisted" }
     var isRightToLeft: Bool { doc.format?.readingDirection == "rtl" }
+    /// The byline, when the author shows it.
+    var creator: String? {
+        let name = publication.card.creator?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? nil : name
+    }
 
     var needsWebRenderer: Bool { pages(in: selectedLanguage).contains(where: \.needsWebRenderer) }
 
@@ -482,7 +490,8 @@ private struct Snapshot: Decodable, Sendable {
             return fields.compactMap { key, original, localized in
                 let text = firstWords(localized)
                 guard !text.isEmpty else { return nil }
-                return PublishedNarrationLine(text: text, language: text == firstWords(original) ? source : language, clipURL: clips[key])
+                return PublishedNarrationLine(text: text, language: text == firstWords(original) ? source : language, clipURL: clips[key],
+                                              key: key, kind: key == "title" ? .title : .tagline)
             }
         }
     }
@@ -565,9 +574,15 @@ private struct Snapshot: Decodable, Sendable {
 
         func narration(edition: Edition?, rtl: Bool, source: String, language: String, clips: [String: URL]) -> [PublishedNarrationLine] {
             guard render?.withheld != "safety" else { return [] }
-            return orderedPanels(rtl: rtl).flatMap { panel in
-                (panel.lines ?? []).compactMap { line in
-                    .line(line.words(edition: edition, source: source, language: language), clipURL: clips[line.id])
+            return orderedPanels(rtl: rtl).flatMap { panel, box in
+                let place = box.flatMap { NarrationPlace(x: $0.x, y: $0.y, width: $0.w, height: $0.h) }
+                return (panel.lines ?? []).compactMap { line -> PublishedNarrationLine? in
+                    let words = line.words(edition: edition, source: source, language: language)
+                    let text = words.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                    guard !text.isEmpty else { return nil }
+                    return PublishedNarrationLine(text: text, language: words.language, clipURL: clips[line.id], key: line.id,
+                                                  kind: NarrationLineKind(rawValue: line.kind) ?? .speech,
+                                                  speaker: line.speakerId, place: place)
                 }
             }
         }
@@ -576,7 +591,7 @@ private struct Snapshot: Decodable, Sendable {
                         source: String, language: String) -> [PublishedTranscriptRun] {
             let descriptions = [chapterTitle, readerAlt?.isEmpty == false ? readerAlt : summary].compactMap { $0 }.filter { !$0.isEmpty }
             var paragraphs = descriptions.map { [PublishedTranscriptRun($0, source)] }
-            for (i, panel) in orderedPanels(rtl: rtl).enumerated() {
+            for (i, (panel, _)) in orderedPanels(rtl: rtl).enumerated() {
                 var words = [[PublishedTranscriptRun("Panel \(i + 1).", "en")]]
                 if let action = panel.action, !action.isEmpty { words.append([PublishedTranscriptRun(action, source)]) }
                 words.append(contentsOf: (panel.lines ?? []).map {
@@ -588,7 +603,7 @@ private struct Snapshot: Decodable, Sendable {
         }
 
         /// Row bands and direction follow shared/comic/readingOrder.ts when measured geometry is available.
-        private func orderedPanels(rtl: Bool) -> [Panel] {
+        private func orderedPanels(rtl: Bool) -> [(Panel, Box?)] {
             let panels = panels ?? []
             let boxes: [Box]
             if artMode == "panels", panels.allSatisfy({ $0.frame?.box != nil }) {
@@ -596,7 +611,7 @@ private struct Snapshot: Decodable, Sendable {
             } else if let measured = render?.qc?.panelBoxes, measured.count == panels.count {
                 boxes = measured
             } else {
-                return panels
+                return panels.map { ($0, nil) }
             }
             let ordered = boxes.indices.filter { boxes[$0].w > 0 && boxes[$0].h > 0 }.sorted {
                 (boxes[$0].y, boxes[$0].x) < (boxes[$1].y, boxes[$1].x)
@@ -613,7 +628,7 @@ private struct Snapshot: Decodable, Sendable {
                 row.sorted { rtl ? boxes[$0].x + boxes[$0].w > boxes[$1].x + boxes[$1].w : boxes[$0].x < boxes[$1].x }
             }
             let placed = Set(visualOrder)
-            return (visualOrder + panels.indices.filter { !placed.contains($0) }).map { panels[$0] }
+            return (visualOrder + panels.indices.filter { !placed.contains($0) }).map { (panels[$0], boxes[$0]) }
         }
     }
     let format: Format?
