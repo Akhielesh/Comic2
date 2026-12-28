@@ -595,13 +595,14 @@ export const onDashboardsChanged = (handler: () => void): (() => void) => {
 
 // ------------------------------------------------------ account and sync ------
 
-/** Boards here that belong to no account yet: made while signed out, or left from before boards had owners. */
-export const unclaimedBoards = (): CustomDashboard[] => (boardOwner() ? read().filter((d) => rowOwner(d.ownerUserId) === null) : []);
+/** Someone is signed in and this board is not in anyone's account: made while signed out, or from before boards had owners. */
+export const isUnclaimed = (d: Pick<CustomDashboard, 'ownerUserId'>): boolean => !!boardOwner() && rowOwner(d.ownerUserId) === null;
+export const unclaimedBoards = (): CustomDashboard[] => read().filter(isUnclaimed);
 
-/** Put this device's unclaimed boards in the signed-in account. Only ever on the person's word. */
-export const claimBoards = (): number => {
+/** Put unclaimed boards (these, or all of them) in the signed-in account. Only ever on the person's word. */
+export const claimBoards = (only?: string[]): number => {
   const owner = boardOwner();
-  const ids = new Set(unclaimedBoards().map((d) => d.id));
+  const ids = new Set(unclaimedBoards().map((d) => d.id).filter((id) => !only || only.includes(id)));
   if (!owner || !ids.size) return 0;
   if (!store(readAll().map((d) => (ids.has(d.id) ? { ...d, ownerUserId: owner } : d)))) return 0;
   announceChange([...ids]);

@@ -54,7 +54,7 @@ describe('the line at the top of a board', () => {
     }, lastTime({}));
     expect(out.lead).toBe('NVIDIA is down 4.1%, the biggest move here. Apple is up 3.2%.');
     expect(out.parts[0].tileId).toBe('n');
-    expect(out.facts).toEqual([{ text: '2 new stories about chips', tileId: 'news' }, { text: '2 of 3 up', tileId: 'n' }]);
+    expect(out.facts).toEqual([{ text: '2 new stories about chips', tileId: 'news' }, { text: '2 of 3 up', tileId: 'tape' }]);
   });
 
   it('says a quiet board is quiet', () => {

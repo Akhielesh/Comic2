@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DASHBOARDS_CHANGED, addTile, autoSaveLiveBoard, boardSpaceStore, claimBoards, createDashboard, findDashboardByKey, getDashboard, listDashboards, removeDashboard, saveBoard, unclaimedBoards, updateDashboard, upsertLiveBoard
 } from '../customDashboards';
-import { UNOWNED_DATA_OWNER_KEY } from '../localOwner';
+import { LOCAL_OWNER_KEY, UNOWNED_DATA_OWNER_KEY } from '../localOwner';
 import { commitOps } from './commit';
-import { setBoardSessionUser } from './owner';
+import { recordUntaggedOwner, setBoardSessionUser } from './owner';
 import type { SpaceDoc } from './spaceStore';
 
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -53,6 +53,25 @@ describe('whose boards are shown', () => {
     setBoardSessionUser(A);
     expect(names()).toEqual(['Old']);
     expect(unclaimedBoards()).toEqual([]);
+  });
+
+  it('gives them to whoever was signed in when owners arrived, never to the next person to sign in', () => {
+    window.localStorage.setItem('ds.dashboards.v1', JSON.stringify([{ id: 'old', name: 'Old', tiles: [], createdAt: '2026-01-01' }]));
+    window.localStorage.setItem(LOCAL_OWNER_KEY, A);
+    recordUntaggedOwner();
+    window.localStorage.setItem(LOCAL_OWNER_KEY, B);
+    recordUntaggedOwner();
+    setBoardSessionUser(B);
+    expect(names()).toEqual([]);
+    setBoardSessionUser(A);
+    expect(names()).toEqual(['Old']);
+  });
+
+  it('leaves them nobody\'s when nobody was signed in then', () => {
+    window.localStorage.setItem('ds.dashboards.v1', JSON.stringify([{ id: 'old', name: 'Old', tiles: [], createdAt: '2026-01-01' }]));
+    recordUntaggedOwner();
+    setBoardSessionUser(B);
+    expect(unclaimedBoards().map((d) => d.name)).toEqual(['Old']);
   });
 
   it('keeps signed-out boards on the device until the person says to keep them in the account', async () => {

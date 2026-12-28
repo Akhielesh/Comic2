@@ -184,6 +184,8 @@ const movePoints = (c: Ctx): Point[] => {
     rank: 30 + Math.min(8, Math.abs(m.pct) / 2) - i
   }));
   const top = list[0];
+  // A count over everything belongs to the tile that shows the most of it.
+  const widest = [...c.tiles].sort((a, b) => (b.said.movers?.length ?? 0) - (a.said.movers?.length ?? 0))[0].tile.id;
   if (!loud.length && list.length >= 3)
     points.push({
       about: 'market',
@@ -193,7 +195,7 @@ const movePoints = (c: Ctx): Point[] => {
       rank: 11
     });
   else if (!loud.length) for (const m of list) points.push({ about: `sym:${m.key}`, say: `${m.name} is ${move(m.pct)}.`, chip: `${m.name} ${move(m.pct)}`, tileId: m.tileId, rank: 9 });
-  else if (list.length >= 3) points.push({ about: 'market', say: `${cap(upCount(list.map((m) => ({ changePct: m.pct }))))}.`, chip: cap(upCount(list.map((m) => ({ changePct: m.pct })))), tileId: top.tileId, rank: 8 });
+  else if (list.length >= 3) points.push({ about: 'market', say: `${cap(upCount(list.map((m) => ({ changePct: m.pct }))))}.`, chip: cap(upCount(list.map((m) => ({ changePct: m.pct })))), tileId: widest, rank: 8 });
   return points;
 };
 
@@ -310,8 +312,9 @@ export const composeBrief = (board: Board, summaries: TileSummaries, signals: Bo
   }
   if (!parts.length) {
     const plain = c.tiles.find((t) => t.said.headline && t.said.headline !== t.tile.label);
-    if (intro) parts.push({ text: intro });
-    else if (plain) parts.push({ text: sentence(`${tileName(plain.tile)}: ${plain.said.headline}`), tileId: plain.tile.id });
+    // What a tile says beats a line about what the board is for.
+    if (!plain && intro) parts.push({ text: intro });
+    else if (plain) parts.push({ text: sentence(`${(plain.tile.tool === 'get_weather' && plain.said.subject) || tileName(plain.tile)}: ${plain.said.headline}`), tileId: plain.tile.id });
   }
   const facts = points.filter((p) => !used.has(p)).slice(0, 3).map((p) => ({ text: p.chip, tileId: p.tileId }));
   return { lead: parts.map((p) => p.text).join(' '), parts, facts, hasNews: used.size > 0 };
