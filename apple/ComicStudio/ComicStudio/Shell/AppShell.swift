@@ -48,6 +48,8 @@ struct AppShell: View {
     /// The tabs and what is presented over them, with every way in from outside the app.
     private var openToOutside: some View {
         tabs
+            // The app's tint is ink: no colour in the navigation.
+            .tint(DSColor.ink)
             .dsMinimizeTabBarOnScroll(selection == .library)
             .presentsLayers(of: presentations, from: 0)
             .readerZoomNamespace(readerZoom)

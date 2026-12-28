@@ -6,7 +6,7 @@ struct LibraryMasthead: View {
     @Binding var filter: LibraryFilter
     let onPaste: () -> Void
     let onCreate: () -> Void
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 58
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 53
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -31,12 +31,13 @@ struct LibraryMasthead: View {
                 }
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
+                // One line on every iPhone from 390 points up; the title's size is chosen for that.
+                HStack(spacing: 0) {
                     libraryTitle.fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 12)
                     createComicButton.fixedSize(horizontal: true, vertical: false)
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 10) {
                     libraryTitle
                     createComicButton
                 }

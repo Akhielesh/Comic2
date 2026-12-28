@@ -48,7 +48,7 @@ struct LibraryHero: View {
     var body: some View {
         let layout = isStacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: metrics.isWide ? 32 : 16))
+            : AnyLayout(HStackLayout(alignment: metrics.isWide ? .center : .top, spacing: metrics.isWide ? 32 : 16))
         layout {
             NavigationLink(value: LibraryRoute.comic(comic.id, place: place)) {
                 LibraryCoverArt(comic: comic, longEdge: isLandscape ? coverWidth : coverWidth * 1.5)
