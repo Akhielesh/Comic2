@@ -169,7 +169,8 @@ It shows every page as a wireframe with its sentence (a tap opens the page), the
 comic (`RESHAPE_HINT_RE`). **A drawn page, a page being drawn and a page worked on by hand (balloons placed, layers, a
 marked spot) keep their id, panels, words and picture whatever is asked.**
 
-- **Another format is free**, applies at once and is one Undo; no model is called. Panels keep their ids, words and order
+- **Another format is free**, applies at once and is one Undo (`reflowOps`: panel and page moves with their exact inverse,
+  never the whole-plan op, which has none); no model is called. Panels keep their ids, words and order
   and only move between pages: a scroll takes them as stacked segments of two to four, cut where scenes change; a paged
   comic takes a scroll's panels by weight, inside what its kind holds and with the words fitting where they can; a new
   reading direction turns the layouts over. The page shape and the pace follow the kind. When drawn pages would no longer

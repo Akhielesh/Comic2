@@ -127,6 +127,9 @@ import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckO
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
 import { isPlanLive, stopHeadline } from '../../../shared/comic/workPlan.js';
+import { UNASKED_MAX, statedPageCount } from '../../../shared/comic/draftLength.js';
+import { STORY_SHAPE_IDS, pageRangeAround, shapeFor, type PageRange, type StoryShapeId } from '../../../shared/comic/storyShape.js';
+import { applyResize, planResize, type Resize } from '../../../shared/comic/reshape.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
 import { publicationBehind } from '../../../shared/comic/stage.js';
@@ -2365,21 +2368,28 @@ export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: (
  * the one card that shows its pages, its price and Approve. A quote only, whatever the confirm setting: nothing here can
  * start a spend. `gate` is set when the card is up; without it the cards say why nothing can be drawn yet (no key, a model
  * that is down). Null: there is nothing to offer (a handmade book draws page 1 first, a plan of work carries its own
- * approval, or something is drawn already).
+ * approval, or something is drawn already and its length did not change: `grown`).
  */
-async function quotePlan(ctx: StudioContext, opts: RunActionOptions, assertActive?: () => void): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
+async function quotePlan(ctx: StudioContext, opts: RunActionOptions, assertActive?: () => void, grown = false): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
   const prices = await priceBookFor(ctx);
   assertActive?.();
   const doc = ctx.session.doc;
   if (doc.handmade || doc.planStatus !== 'draft' || !doc.pages.length || isPlanLive(doc.workPlan)) return null;
-  if (doc.pages.some((p) => hasArt(p) || isBusy(p.render))) return null;
+  // A comic that got more pages (or fewer) is quoted for the ones still to draw; its drawn pages are not part of it.
+  const partly = doc.pages.some((p) => hasArt(p) || isBusy(p.render));
+  if (partly && !grown) return null;
+  const undrawn = partly ? doc.pages.filter((p) => !hasArt(p) && !isBusy(p.render) && p.panels.length).map((p) => p.id) : [];
+  const fit = partly ? planCheckGate(doc, undrawn) : null;
+  const rest = undrawn.filter((id) => !fit?.heldBack.some((h) => h.pageId === id));
+  if (partly && !rest.length) return null;
   // Another question is already waiting for its answer (looks, a cover, a translation): it is never pushed aside.
   if (doc.gate?.status === 'open' && doc.gate.action.type !== 'render_pages') return null;
   const cards: Card[] = [];
   const steps: NextStep[] = [];
+  const held = fit ? heldBackNotice(doc, fit, spendIsByok(ctx.keys), prices) : null;
   const decision = decideSpend(
     ctx,
-    { type: 'render_pages', includeCover: true },
+    partly ? { type: 'render_pages', pageIds: rest } : { type: 'render_pages', includeCover: true },
     { ...opts, confirmed: false, budgetApproved: false, quoteBook: true, collectCard: (c) => cards.push(c), collectNextSteps: (s) => steps.push(...s) },
     prices
   );
@@ -2388,6 +2398,7 @@ async function quotePlan(ctx: StudioContext, opts: RunActionOptions, assertActiv
   // the two as one card.
   if (outcome?.status === 'gated') {
     // The card holds the only draw button. Beside it: what is free to do first (pick a look, change a page).
+    if (held) cards.push(held);
     const free = nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices }).filter((s) => !s.action || s.action.type === 'patch');
     return { cards: cards.map((c) => (c.type === 'breakdown' ? withPlanCounts({ ...c, view: 'plan' as const }, ctx.session.doc) : c)), steps: [...steps, ...free], gate: outcome.gate };
   }
@@ -6392,7 +6403,7 @@ const knownPlanHash = (session: StudioSessionApi): string | undefined => session
  */
 export async function planPages(
   ctx: StudioContext,
-  args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number },
+  args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number; resize?: { pages: number; after?: number } },
   opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
     /** `landed`: the pages are on the comic, its price card is not up yet (an untitled comic takes its title here). */
     draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void; landed?(): void };
@@ -6433,7 +6444,7 @@ export async function planPages(
   // Real prices for the chips (the draw chips start at the price they show): fetched while the writer works.
   void priceBookFor(ctx);
 
-  if (!pageIds && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
+  if (!pageIds && !args.resize && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
     const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts);
     const steps = offer ? offer.steps : nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) });
     const text = `Nothing changed since the plan was written, so here it is again — ${plural(before.pages.length, 'page')}, no writer call (${costOf(ctx).governed ? 'free' : '$0'}).`;
@@ -6454,8 +6465,23 @@ export async function planPages(
 
   const drawn = before.pages.filter(hasArt);
   let rewroteAll = false;
+  // Another length for a comic that has pages (Reshape the book): only new pages are written, or the undrawn ones are
+  // brought together. What is drawn is locked, by id, before anything is asked of the writer.
+  let resize: Exclude<Resize, { kind: 'held' }> | null = null;
+  const wantedPages = args.resize?.pages ?? Math.max(1, Math.round(before.format.pageCount || before.pages.length));
+  if (!pageIds && (args.resize || drawn.length) && planFlagOn('length', ctx.caps?.admin === true)) {
+    const change = planResize(before, wantedPages, () => newId('pg'), args.resize?.after);
+    if (change?.kind === 'held') {
+      const text = `The pages that are drawn stay as they are, so this comic can be ${plural(change.least, 'page')} at the shortest. Tell me which drawn pages to take out and they go to Media → Deleted. Nothing was spent.`;
+      deliver(ctx, runOpts, text, [noticeCard('info', text)]);
+      return { status: 'blocked', message: text, code: 'CONFLICT' };
+    }
+    resize = change;
+    if (resize?.kind === 'shorter' && !resize.rewrite.length) return dropLoosePages(ctx, runOpts, resize);
+    if (resize) pageIds = resize.kind === 'longer' ? resize.fresh.map((p) => p.id) : resize.rewrite;
+  }
   if (!pageIds && drawn.length) {
-    const wanted = Math.max(1, Math.round(before.format.pageCount || before.pages.length));
+    const wanted = wantedPages;
     if (wanted !== before.pages.length) {
       const message =
         `${drawn.length === 1 ? `Page ${drawn[0].n} is` : `${capitalize(pagesPhrase(drawn))} are`} already drawn, so I won't re-plan the whole book from scratch — ` +
@@ -6474,7 +6500,7 @@ export async function planPages(
   // bound the quote gives (PLAN_WRITER_PASSES for a whole plan, REVISION_WRITER_PASSES for chosen pages), for the pages being written.
   const rewriting = revising && !rewroteAll ? before.pages.filter((p) => pageIds!.includes(p.id)) : [];
   const short = await planCreditShort(ctx, runOpts, {
-    what: revising && !rewroteAll ? (rewriting.length ? `rewriting ${pagesPhrase(rewriting)}` : 'rewriting pages') : 'the page plan',
+    what: resize?.kind === 'longer' ? `writing ${plural(resize.fresh.length, 'new page')}` : revising && !rewroteAll ? (rewriting.length ? `rewriting ${pagesPhrase(rewriting)}` : 'rewriting pages') : 'the page plan',
     usd: (revising ? REVISION_WRITER_PASSES : PLAN_WRITER_PASSES) * (revising && !rewroteAll ? planUsd(pageIds!.length, byok, await planRates()) : planPagesUsd(before, byok, await planRates()))
   });
   if (short) return short;
@@ -6487,9 +6513,15 @@ export async function planPages(
   // of the rate, since the quote bounds the repairs separately (up to PLAN_WRITER_PASSES times the pass).
   const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, before.format.pageCount || 1)) : undefined;
   // One line for the whole step; a book the Director lays out says its layouts come with it (free, no line of its own).
-  const end = activity(ctx, planActivityLabel(revising && !rewroteAll, isComposed(ctx.session.doc)), 'text');
+  const end = activity(ctx, resize?.kind === 'longer' ? `Writing ${plural(resize.fresh.length, 'new page')}` : planActivityLabel(revising && !rewroteAll, isComposed(ctx.session.doc)), 'text');
   // The story as the writer reads it. What the person changes meanwhile is kept (planMerge.ts).
-  const read = ctx.session.doc;
+  const seen = ctx.session.doc;
+  const read = resize ? resizedDoc(seen, resize) : seen;
+  // Story shapes (COMIC_STORY_SHAPES): a new plan is paced as its story asks, a rewrite as the plan it belongs to.
+  const shapesOn = planFlagOn('shapes', ctx.caps?.admin === true);
+  const shape = shapesOn ? (revising && !rewroteAll ? read.format.storyShape : shapeFor(read, layoutAudienceOf(read, ctx.caps)).id) : undefined;
+  const paced = withStoryShape(read, shape);
+  const pageRange = shapesOn && !revising && !opts.planStep ? planPageRange(ctx, read, instructions) : null;
   // Watch the plan: a whole new plan shows its outline and pages on the board as they are written. Previews only.
   const planned = Math.min(MAX_PAGES, Math.max(1, Math.round(read.format.pageCount || 1)));
   const report = revising ? null : planReporter(ctx.session, planned, { outlined: planned > SINGLE_CALL_PAGES, say: end.say });
@@ -6499,13 +6531,15 @@ export async function planPages(
   try {
     result = await writePagePlan({
       doc: opts.draft?.writerSource
-        ? { ...read, source: { ...read.source, script: opts.draft.writerSource } }
-        : read,
+        ? { ...paced, source: { ...paced.source, script: opts.draft.writerSource } }
+        : paced,
+      ...(pageRange ? { pageRange } : {}),
       llm: billedLlm(ctx, { stage: 'plan', operation: 'comic.text.writer', tracker,
         draft: opts.draft && { assertActive: opts.draft.assertActive, hold: holds.hold },
         ...(planOp ? { textOp: planOp } : {}) }),
-      ...(instructions ? { instructions } : {}),
+      ...(instructions || resize?.kind === 'shorter' ? { instructions: [resize?.kind === 'shorter' ? shorterNote(seen, resize) : '', instructions].filter(Boolean).join('\n') } : {}),
       ...(revising ? { pageIds } : {}),
+      ...(resize?.kind === 'longer' ? { newPages: true } : {}),
       // The account-clamped rating: a kids comic (or a young account) is never written above its ceiling.
       rating: ctx.rating ?? effectiveRating(ctx.session.doc, ctx.caps?.ratingCeiling).rating,
       ...(styleSamplesOn(ctx.caps) ? { styleSamples: true } : {}),
@@ -6543,8 +6577,8 @@ export async function planPages(
   const drawUsd = () => (approvedIds.length ? estimateSpendAction(ctx.session.doc, undrawn, spendActionIsByok(ctx.session.doc, undrawn, ctx.keys), drawPrices).usd : 0);
   const approvedUsd = drawUsd();
   const doc = ctx.session.doc;
-  const changed = storyChanges(read, doc);
-  const inputsHeld = planInputHashOf(read) === planInputHashOf(doc);
+  const changed = storyChanges(seen, doc);
+  const inputsHeld = planInputHashOf(seen) === planInputHashOf(doc);
   const fitted = fitPlanToNow(doc, { pages: result.pages, newCast: result.newCast });
   // Pages the person made while the writer worked are theirs: they follow the plan, never replaced by position.
   const madeMeanwhile = revising ? [] : doc.pages.filter((p) => !read.pages.some((r) => r.id === p.id)).sort((a, b) => a.n - b.n);
@@ -6556,7 +6590,9 @@ export async function planPages(
   let pages: Page[];
   if (revising) {
     // By id: every returned page lands on the page with the same id (art stays with its beat).
-    pages = mergeRevisedPages(doc.pages, fitted.pages);
+    pages = mergeRevisedPages(resize ? applyResize(doc.pages, resize) : doc.pages, fitted.pages);
+    // Pages taken out go to Media → Deleted, like any page: their beats are on the pages beside them now.
+    if (resize) for (const p of doc.pages) if (!pages.some((k) => k.id === p.id)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
   } else {
     const old = doc.pages.filter((p) => !madeMeanwhile.includes(p)).sort((a, b) => a.n - b.n);
     const fresh = [...fitted.pages].sort((a, b) => a.n - b.n);
@@ -6582,8 +6618,18 @@ export async function planPages(
   }
   ops.push({ op: 'pages', pages });
   // A (re)written plan is a draft again until the user approves it (a revision of some pages keeps the status).
-  if (!revising || rewroteAll || doc.planStatus === 'none') ops.push({ op: 'plan_status', status: 'draft' });
-  commitAs(ctx, ops, origin, revising && !rewroteAll ? 'Revise pages' : 'Plan pages');
+  // New pages nobody has priced yet wait for the same OK.
+  if (!revising || rewroteAll || resize || doc.planStatus === 'none') ops.push({ op: 'plan_status', status: 'draft' });
+  if (resize && doc.format.pageCount !== pages.length) ops.push({ op: 'format', patch: { pageCount: pages.length } });
+  // The rules this plan was written to go with it (the page checks read them), and its length is the length it has.
+  if (!revising || rewroteAll) {
+    const settled: Partial<Format> = {
+      ...(shape !== doc.format.storyShape && doc.format.storyShape === read.format.storyShape ? { storyShape: shape ?? (null as never) } : {}),
+      ...(pageRange && doc.format.pageCount === read.format.pageCount && pages.length !== doc.format.pageCount ? { pageCount: pages.length } : {})
+    };
+    if (Object.keys(settled).length) ops.push({ op: 'format', patch: settled });
+  }
+  commitAs(ctx, ops, origin, resize ? (resize.kind === 'longer' ? 'Add pages' : 'Shorten the comic') : revising && !rewroteAll ? 'Revise pages' : 'Plan pages');
   report?.end(true);
 
   // Software safety net: recurring animals, toys, vehicles… that the plan uses become cast.
@@ -6602,12 +6648,12 @@ export async function planPages(
 
   // R5: remember what the writer read (server-only op; a reload keeps it, so an unchanged re-plan stays free). A story
   // changed meanwhile keeps the stamp of the one that was read: planning again then writes, it is never "unchanged".
-  commitAs(ctx, [{ op: 'plan_input_hash', hash: planInputHashOf(inputsHeld ? ctx.session.doc : read) }], 'job');
+  commitAs(ctx, [{ op: 'plan_input_hash', hash: planInputHashOf(inputsHeld ? ctx.session.doc : seen) }], 'job');
   opts.draft?.landed?.();
   const dearer = drawUsd() > approvedUsd + 0.005;
   if (dearer) commitAs(ctx, [{ op: 'plan_status', status: 'draft' }], 'job');
   // One approval: a plan nobody has drawn from is quoted now, and its card is the plan, the price and Approve in one.
-  const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts, opts.draft?.assertActive);
+  const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts, opts.draft?.assertActive, !!resize);
   const after = ctx.session.doc;
   const headline = planHeadline(after, revising && !rewroteAll ? pageIds : undefined);
   // Counts stamped at creation (settled cards): a passed plan card reads "Page plan · 12 pages · 38 panels".
@@ -6630,7 +6676,9 @@ export async function planPages(
   // The story moved on while it was written: the edits are kept, and a fresh plan is one priced tap away.
   const behind = !revising || rewroteAll ? changed : [];
   const changedNote = behind.length ? ` ${storyChangedLine(behind)}` : '';
-  const text = revising && !rewroteAll
+  const text = resize
+    ? `${resizedLine(seen, after, resize)}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}`
+    : revising && !rewroteAll
     ? `Rewrote ${plural(result.pages.length, 'page')}.${dearer ? ` ${result.pages.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}`
     : `${planReady} ${planReview}${fitNote}${drawnNote}${castNote}${changedNote}`;
   const prices = await priceBookWithin(ctx);
@@ -6639,8 +6687,65 @@ export async function planPages(
   if (!priced) opts.draft?.assertActive();
   deliver(ctx, runOpts, text, priced ? offer!.cards : [card, ...(offer?.cards ?? [])], steps);
   const told = behind.length ? ` The user changed ${wordsList(behind)} while it was written; their edits are saved but not in this plan. Say so and offer to update the plan.` : '';
-  return { status: 'done', message: `${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
+  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
 }
+
+// ── Reshape the book: another length (docs/features/comic-studio-v4.md § Reshape the book) ──
+
+/** The comic with its new pages in place (or the taken-out ones gone), as the writer reads it. Never committed. */
+const resizedDoc = (doc: ComicDoc, change: Exclude<Resize, { kind: 'held' }>): ComicDoc => {
+  const pages = applyResize(doc.pages, change);
+  return { ...doc, pages, format: { ...doc.format, pageCount: pages.length } };
+};
+
+/** What the pages beside the ones taken out have to carry. */
+const shorterNote = (doc: ComicDoc, change: Extract<Resize, { kind: 'shorter' }>): string => {
+  const beats = doc.pages.filter((p) => change.out.includes(p.id)).map((p) => `"${clean(p.summary || p.panels[0]?.action, 300) ?? ''}"`);
+  return `The comic gets shorter: ${beats.length === 1 ? 'this beat has lost its page' : 'these beats have lost their pages'} and must still be told on the pages you rewrite, brought together with theirs: ${beats.join('; ')}. Keep the panel counts inside the rules: join or drop small moments, never the turns of the story.`;
+};
+
+/** "Added pages 5 to 8. Pages 1 to 4 are exactly as they were." */
+const resizedLine = (was: ComicDoc, now: ComicDoc, change: Exclude<Resize, { kind: 'held' }>): string => {
+  const total = `The comic has ${plural(now.pages.length, 'page')} now.`;
+  if (change.kind === 'shorter') {
+    const out = was.pages.filter((p) => !now.pages.some((k) => k.id === p.id));
+    return `${total} ${capitalize(pagesPhrase(out))} ${out.length === 1 ? 'is' : 'are'} in Media → Deleted${change.rewrite.length ? `, and what happened there is told on ${plural(change.rewrite.length, 'rewritten page')}` : ''}. Drawn pages are exactly as they were.`;
+  }
+  const fresh = now.pages.filter((p) => change.fresh.some((f) => f.id === p.id));
+  return `Added ${pagesPhrase(fresh)}. ${total} Every other page is exactly as it was.`;
+};
+
+/** Fewer pages with nothing left beside them to rewrite: the pages move to Media → Deleted. Free, with Undo. */
+const dropLoosePages = (ctx: StudioContext, opts: RunActionOptions, change: Extract<Resize, { kind: 'shorter' }>): ActionOutcome => {
+  const was = ctx.session.doc;
+  const pages = applyResize(was.pages, change);
+  const gone = was.pages.filter((p) => !pages.some((k) => k.id === p.id));
+  commitAs(ctx, [...gone.map((p): DocOp => ({ op: 'page_delete', id: p.id, deletedAt: Date.now() })), { op: 'format', patch: { pageCount: pages.length } }], originOf(opts), 'Shorten the comic');
+  const text = `${resizedLine(was, ctx.session.doc, { ...change, rewrite: [] })} Nothing was spent.`;
+  deliver(ctx, opts, text, []);
+  return { status: 'done', message: text, nextSteps: [] };
+};
+
+/** The comic as the writer reads it: its format says the shape this plan is written to (or none: the usual rules). */
+const withStoryShape = (doc: ComicDoc, shape: StoryShapeId | undefined): ComicDoc => {
+  if (doc.format.storyShape === shape) return doc;
+  const { storyShape: _was, ...format } = doc.format;
+  return { ...doc, format: shape ? { ...format, storyShape: shape } : format };
+};
+
+/**
+ * How far this plan's length may land from the page count: not at all when anybody stated it (the Format panel, the
+ * brief, these instructions, the chat), nor for a young creator. Never past the length an unasked comic may have.
+ */
+const planPageRange = (ctx: StudioContext, doc: ComicDoc, instructions?: string): PageRange | null => {
+  // A plan they have already seen keeps its length when it is written again: it never creeps.
+  if (doc.pages.length || doc.format.pageCountBy === 'person' || youngCreatorOf(ctx.caps)) return null;
+  const b = doc.brief;
+  const said = [instructions, b.premise, b.logline, ...b.notes, doc.directorDraft?.idea, ...doc.conversation.filter((m) => m.role === 'user').slice(-20).map((m) => m.text)];
+  if (said.some((t) => t && statedPageCount(t) !== undefined)) return null;
+  const target = Math.max(1, Math.round(doc.format.pageCount || 1));
+  return pageRangeAround(target, target <= UNASKED_MAX ? UNASKED_MAX : Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES));
+};
 
 /** What the Director is told when its plan is up on the plan card. */
 const planCardNote = (gate: Gate | undefined): string =>
@@ -6902,7 +7007,11 @@ export const sanitizeFormatPatch = (raw: unknown): Partial<Format> =>
       // Composed pages (page-compositions.md): the family the Director lays pages out in and how much it varies them.
       // null clears them: the Undo of a book's first family (its inverse, undo.ts prevValues).
       layoutFamily: (v) => (v === null ? CLEAR : oneOf(v, LAYOUT_FAMILY_IDS)),
-      layoutVariety: (v) => (v === null ? CLEAR : oneOf(v, LAYOUT_VARIETIES))
+      layoutVariety: (v) => (v === null ? CLEAR : oneOf(v, LAYOUT_VARIETIES)),
+      // Story shapes: picked by the person (null = the story decides again). The next plan is paced to it.
+      storyShape: (v) => (v === null ? CLEAR : oneOf(v, STORY_SHAPE_IDS)),
+      storyShapeBy: (v) => (v === null ? CLEAR : oneOf(v, ['person'] as const)),
+      pageCountBy: (v) => (v === null ? CLEAR : oneOf(v, ['person'] as const))
     },
     'format'
   ) as Partial<Format>;
@@ -7162,6 +7271,9 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         // A book's first page family turns composed pages on for it (page-compositions.md § 11): with them off for the
         // account, only a family change on a book that already has one, or clearing it (an Undo), passes.
         if (patch.layoutFamily && !working.format.layoutFamily && !composedPagesOn(sanitizeCtx?.caps)) throw new StudioError('FORBIDDEN', 'Page layouts are not on for this account yet.', { status: 403 });
+        // A page count the person sets is the one their plan lands on (Story shapes: an unstated one has some leeway).
+        // With pages there already it is an Undo putting the count back, not a choice.
+        if (patch.pageCount !== undefined && !working.pages.length && !('pageCountBy' in patch) && planFlagOn('shapes', sanitizeCtx?.caps?.admin === true)) patch.pageCountBy = 'person';
         out.push({ op: 'format', patch });
         break;
       }

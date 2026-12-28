@@ -71,6 +71,8 @@ import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry.js';
 import { panelBudgetSentence } from '../../../shared/comic/pagePlanCheck.js';
 import { OFF_PANEL_SHOTS, PANEL_LIMITS, panelCountNote } from '../../../shared/comic/panelRules.js';
+import { STORY_SHAPES, STORY_SHAPE_IDS } from '../../../shared/comic/storyShape.js';
+import { planFlagOn } from './planFlags.js';
 import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
 import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
 import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
@@ -123,6 +125,7 @@ import { PANEL_FIX_HINT_RE } from '../../../shared/comic/panelFix.js';
 import { DESIGN_HINT_RE, LAYOUT_HINT_RE } from '../../../shared/comic/composition/hint.js';
 import { EFFECT_HINT_RE } from '../../../shared/comic/assets/effects.js';
 import { DIRECT_HINT_RE } from '../../../shared/comic/direct/hint.js';
+import { RESHAPE_HINT_RE } from '../../../shared/comic/reshapeHint.js';
 import { pictureVisualOf } from '../../../shared/comic/direct/pictures.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, layoutAskRefusal, materialGaps, nothingNextSteps } from './replies.js';
@@ -597,10 +600,10 @@ export function forcedGateReason(doc: ComicDoc, turn: DirectorTurn, kind: SpendK
 }
 
 /** The one case with no plan card: "just draw it". The drawing they asked for then follows their own confirm setting. */
-const planReviewOf = (turn: DirectorTurn): { skipReview?: true } => (SKIP_REVIEW_RE.test(turn.userText) ? { skipReview: true } : {});
+export const planReviewOf = (turn: DirectorTurn): { skipReview?: true } => (SKIP_REVIEW_RE.test(turn.userText) ? { skipReview: true } : {});
 
 /** A plan (or a rewrite) landed this turn. On its plan card it waits for Approve, so nothing else is started this turn. */
-const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof planPages>>): void => {
+export const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof planPages>>): void => {
   turn.plannedThisTurn = true;
   if (outcome.status !== 'done') return;
   pushNextSteps(turn, (outcome.nextSteps ?? []).filter((s) => s.action?.type === 'plan_pages'));
@@ -682,7 +685,7 @@ export { spend as directorSpend };
  * neither the approval gate nor the budget, so an over-eager (or injected) run could spend
  * freely. Throws a ToolArgError the model surfaces to the user.
  */
-function guardPaidText(ctx: StudioContext, turn: DirectorTurn): void {
+export function guardPaidText(ctx: StudioContext, turn: DirectorTurn): void {
   if (turn.paidText >= MAX_PAID_TEXT_PER_TURN) {
     throw argError('Already ran the writer twice this turn — show the user the result and ask before planning, revising or re-reading the script again.');
   }
@@ -711,7 +714,7 @@ const imageQuoteIsByok = (ctx: StudioContext, kind: 'page' | 'cover' | 'sheet'):
  *  (models.md §3.4 item 1), so the director quotes the model that will really draw. */
 const lockOfDoc = (doc: ComicDoc) => doc.imageModel ?? deriveLock(doc);
 
-const priceOf = (ctx: StudioContext, kind: 'page' | 'cover' | 'sheet', count = 1): number => {
+export const priceOf = (ctx: StudioContext, kind: 'page' | 'cover' | 'sheet', count = 1): number => {
   const doc = ctx.session.doc;
   const lock = lockOfDoc(doc);
   return estimateJobs([{ kind, count }], doc.settings.quality, { override: doc.settings.imageModelOverride, byok: imageQuoteIsByok(ctx, kind), ...(lock ? { lock } : {}) }).usd;
@@ -1035,6 +1038,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
   const byok = () => spendIsByok(ctx.keys);
   // Your drawings lead (COMIC_STYLE_SAMPLES): off, the director sees today's tools byte for byte.
   const samplesOn = styleSamplesOn(ctx.caps);
+  const shapesOn = planFlagOn('shapes', ctx.caps?.admin === true);
   // Prices in the user's terms (governed users: "≈2% of your usage", never dollars).
   const cost = costFormatterFor(ctx);
   /** letterStyle.auto: the preset follows the comic (kids → storybook, manga, webtoon, noir) — free, never over a manual pick. */
@@ -1116,6 +1120,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         lettering: S('overlay (default) = editable balloons.', { enum: LETTERING_MODES }),
         colorMode: { type: 'string', enum: COLOR_MODES },
         language: S('BCP-47 (en, hi, te).'),
+        // Story shapes (COMIC_STORY_SHAPES): the genre picks one by itself; this is for a person who asks for another.
+        ...(shapesOn ? { storyShape: S('How the next plan is paced. The genre decides; set it only when the user asks.', { enum: STORY_SHAPE_IDS }) } : {}),
         confirm: B('Apply although drawn pages go stale.')
       }),
       (args) => {
@@ -1124,6 +1130,10 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         // The page family is arrange_book's alone (offered only with composed pages on), never a format field said here.
         delete raw.layoutFamily;
         delete raw.layoutVariety;
+        delete raw.storyShapeBy;
+        delete raw.pageCountBy;
+        if (!shapesOn) delete raw.storyShape;
+        else if (raw.storyShape !== undefined) raw.storyShapeBy = 'person';
         if (typeof raw.pageCount === 'string') raw.pageCount = int(raw.pageCount);
         if (raw.panelsPerPage !== undefined && raw.panelsPerPage !== 'auto') {
           raw.panelsPerPage = int(raw.panelsPerPage);
@@ -1169,7 +1179,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const lettering = patch.kind !== undefined || patch.lettering !== undefined ? followLetteringPreset() : '';
         // A storybook set above its new-plan maximum: say what new plans will do (PD-2; existing pages untouched).
         const clamp = patch.panelsPerPage !== undefined || patch.kind !== undefined ? panelCountNote(f) : undefined;
-        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${stale}${lettering}${clamp ? ` ${clamp}` : ''}${clampedLine}`;
+        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${patch.storyShape ? ` The next plan is paced as: ${STORY_SHAPES[patch.storyShape].label}.` : ''}${stale}${lettering}${clamp ? ` ${clamp}` : ''}${clampedLine}`;
       }
     ),
 
@@ -2992,6 +3002,8 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   effects: EFFECT_HINT_RE,
   // VIS-5: a panel's camera, light, pose or face, or "redraw what I changed" (shared/comic/direct/hint.ts).
   direct: DIRECT_HINT_RE,
+  // Another format or length for the whole comic (tools/reshape.ts, which its `when` reads too).
+  reshape: RESHAPE_HINT_RE,
   // `left` only as "what's left / pages left / left to draw": a bare `left` ("top left") made breakdown hot on balloon moves.
   breakdown: new RegExp(String.raw`\b(?:${BREAKDOWN_WORDS})\b|^(?![\s\S]*${PAGE_ACTION})[\s\S]*\b(?:pages?|panels?)\b`, 'i'),
   // models.md §3.8: a model ask ("just switch it to GPT") also wakes the timeline ("switch"); the models group must stay

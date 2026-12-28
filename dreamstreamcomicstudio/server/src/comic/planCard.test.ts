@@ -154,7 +154,7 @@ describe('the one plan card', () => {
 
   it('never pushes aside another question that is waiting', async () => {
     const { ctx } = start(story());
-    const looks: Gate = { id: 'gate_looks', reason: 'policy', model: 'm', title: 'Looks', summary: 'Draw 3 looks', estimateUsd: 0.1, imageCount: 3, action: { type: 'render_style_options', optionIds: ['so_1'] }, status: 'open', createdAt: Date.now() };
+    const looks: Gate = { id: 'gate_looks', reason: 'policy', model: 'm', title: 'Looks', summary: 'Draw 3 looks', estimateUsd: 0.1, imageCount: 3, action: { type: 'render_style_options', count: 3 }, status: 'open', createdAt: Date.now() };
     ctx.session.commit([{ op: 'gate', gate: looks }]);
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
     expect(ctx.session.doc.gate).toMatchObject({ id: 'gate_looks', status: 'open' });

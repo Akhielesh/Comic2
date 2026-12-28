@@ -116,7 +116,9 @@
     "COMIC_PLAN_STREAM": "admins",
     // Story shapes (docs/features/comic-studio-v4.md § Story shapes): a gag strip, a horror story, a how-to or a webtoon is
     // paced its own way. Changes what the writer is asked. Admins first: off | admins | all; + deploy.
-    "COMIC_STORY_SHAPES": "admins"
+    "COMIC_STORY_SHAPES": "admins",
+    // Longer or shorter on a comic that has pages: the writer is asked for the new pages only. off | admins | all.
+    "COMIC_BOOK_LENGTH": "admins"
   },
 
   "d1_databases": [

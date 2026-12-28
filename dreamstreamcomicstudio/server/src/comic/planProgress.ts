@@ -54,17 +54,21 @@ export interface PlanReporter extends Required<PlanWatcher> {
  * Report one plan of `total` pages. `say` changes the words of the step's own activity line. `outlined`: the story is
  * paced first (a long book). Never throws: a preview that cannot be built is simply not shown.
  */
-export function planReporter(session: ProgressSession, total: number, opts: { outlined: boolean; say?: (label: string) => void }): PlanReporter {
-  const base = { id: newId('plan'), total };
-  let state: PlanProgress = { ...base, phase: opts.outlined ? 'outline' : 'pages', done: 0 };
+export function planReporter(session: ProgressSession, target: number, opts: { outlined: boolean; say?: (label: string) => void }): PlanReporter {
+  const id = newId('plan');
+  // The page count it is headed for; a plan with some leeway settles it when its outline (or its last page) is in.
+  let total = target;
+  const most = PLAN_PROGRESS_LIMITS.pages;
+  let state: PlanProgress = { id, total, phase: opts.outlined ? 'outline' : 'pages', done: 0 };
   let ended = false;
   let label = '';
-  const publish = (next: PlanProgress, delta: Partial<Pick<PlanProgress, 'outline' | 'pages'>> = {}) => {
+  const publish = (change: PlanProgress, delta: Partial<Pick<PlanProgress, 'outline' | 'pages'>> = {}) => {
+    const next = { ...change, total };
     state = next;
     const live = next.phase !== 'done' && next.phase !== 'failed';
     if (live) running.set(session, next);
     else running.delete(session);
-    session.emit({ type: 'plan_progress', ...base, phase: next.phase, done: next.done, ...delta });
+    session.emit({ type: 'plan_progress', id, total, phase: next.phase, done: next.done, ...delta });
     if (!live) return;
     const words = planProgressLabel(next);
     if (words !== label) opts.say?.(words);
@@ -83,10 +87,12 @@ export function planReporter(session: ProgressSession, total: number, opts: { ou
     onOutline: (outline) =>
       quietly('outline', () => {
         const rows = outline.pages.slice(0, PLAN_PROGRESS_LIMITS.pages).map((p) => ({ n: p.n, summary: p.summary.slice(0, PLAN_PROGRESS_LIMITS.summaryChars) }));
+        total = rows.length || total;
         publish({ ...state, phase: 'pages', outline: rows }, { outline: rows });
       }),
-    onPages: (pages, done) =>
+    onPages: (pages, done, count) =>
       quietly('pages', () => {
+        total = Math.min(most, Math.max(1, count, ...pages.map((p) => p.n)));
         const fresh = pages.filter((p) => p.n >= 1 && p.n <= total && p.panels.length).map((p) => previewPageOf(session.doc, p));
         const all = new Map((state.pages ?? []).map((p) => [p.n, p]));
         for (const p of fresh) all.set(p.n, p);
