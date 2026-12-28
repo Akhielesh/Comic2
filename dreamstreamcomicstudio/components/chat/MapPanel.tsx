@@ -317,7 +317,7 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
 
   return (
     <div className="relative h-full w-full">
-      <div ref={elRef} className="ds-map h-full w-full" />
+      <div ref={elRef} className="ds-map isolate h-full w-full" />
       {missing && <MapNotice href={data.markers[0] && openInMapsUrl(data.markers[0])} />}
     </div>
   );

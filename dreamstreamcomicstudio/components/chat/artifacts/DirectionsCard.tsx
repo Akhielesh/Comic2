@@ -192,7 +192,7 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
 
     return (
       <div className="relative h-full w-full">
-        <div ref={elRef} className="ds-map h-full w-full" />
+        <div ref={elRef} className="ds-map isolate h-full w-full" />
         {missing && <MapNotice href={openInMapsUrl(destination)} />}
       </div>
     );
